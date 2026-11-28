@@ -64,5 +64,6 @@ Save behaviour lives under `save_sync` in `config.json`:
 - `enabled` — turn save sync on or off.
 - `play_gate` — set it to `false` to launch even when saving fails.
 - `conflicts` — `block` by default; `local`, `server` or `newest` choose a side automatically.
+- `states_enabled` — set it to `false` to hide the **States** tab; state files are left untouched.
 
 A server that has no save-sync API is detected and the app plays normally.

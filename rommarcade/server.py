@@ -1224,7 +1224,15 @@ class App:
             else:
                 server = active
             self._cache_clear()
-        for key in ("emudeck", "library", "ui", "launch", "downloads", "web"):
+        for key in (
+            "emudeck",
+            "library",
+            "ui",
+            "launch",
+            "downloads",
+            "web",
+            "save_sync",
+        ):
             if key in body and isinstance(body[key], dict):
                 self.config.update({key: body[key]})
         if body.get("active_server"):

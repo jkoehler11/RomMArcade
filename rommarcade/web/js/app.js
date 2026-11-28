@@ -530,10 +530,13 @@ function playSaveNote(saves, installed) {
 
 async function renderGame(id, token, tab = "") {
   viewEl.replaceChildren(h("div", { class: "skel card", style: { height: "360px" } }));
+  const statesEnabled = state.config?.save_sync?.states_enabled !== false;
   const [detail, installs, platforms, saves, states] = await Promise.all([
     api.rom(id), getInstalls(), getPlatforms(),
     api.romSaves(id).catch(() => null),
-    api.romStates(id).catch((error) => ({ error: error.message, server: [], local: [] })),
+    statesEnabled
+      ? api.romStates(id).catch((error) => ({ error: error.message, server: [], local: [] }))
+      : Promise.resolve(null),
   ]);
   if (token !== state.renderToken) return;
   const rom = detail.rom;
@@ -635,7 +638,7 @@ async function renderGame(id, token, tab = "") {
     facts,
   );
   const savePanel = savesSection(rom, saves, updateSaveNote);
-  const statePanel = statesSection(rom, states);
+  const statePanel = statesEnabled ? statesSection(rom, states) : null;
   const stateCount = (states?.server?.length || 0) + (states?.local?.length || 0);
   const filePanel = (rom.files || []).length
     ? fileListSection(rom.files)
@@ -644,7 +647,7 @@ async function renderGame(id, token, tab = "") {
   const tabDefs = [
     { id: "overview", label: "Overview", node: overviewPanel },
     { id: "saves", label: "Saves", node: savePanel },
-    { id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel },
+    ...(statePanel ? [{ id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel }] : []),
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
   ];
@@ -3287,7 +3290,32 @@ async function settingsEmulators(body, token) {
       ),
     ),
   );
-  body.append(emuCard, mapCard);
+  const statesOn = state.config?.save_sync?.states_enabled !== false;
+  const statesButton = h("button", { class: "btn small" }, statesOn ? "Turn off" : "Turn on");
+  statesButton.addEventListener("click", async () => {
+    statesButton.disabled = true;
+    try {
+      const result = await api.saveConfig({ save_sync: { states_enabled: !statesOn } });
+      state.config = result.config;
+      toast(statesOn ? "Save-state tab hidden" : "Save-state tab shown", "good");
+      route();
+    } catch (error) {
+      toast(error.message, "bad");
+      statesButton.disabled = false;
+    }
+  });
+  const statesCard = h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Save states"),
+        h("p", { class: "sub" },
+          "Show save-state management on game pages. Turning it off hides the States tab and leaves every state file untouched."),
+      ),
+      statesButton,
+    ),
+  );
+
+  body.append(emuCard, statesCard, mapCard);
 }
 
 async function refreshEmudeck() {

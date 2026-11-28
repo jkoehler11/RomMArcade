@@ -169,6 +169,7 @@ def default_config() -> dict[str, Any]:
             "enabled": True,
             "play_gate": True,
             "conflicts": "block",
+            "states_enabled": True,
             "devices": {},
         },
     }

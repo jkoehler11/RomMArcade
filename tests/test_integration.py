@@ -1008,6 +1008,14 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("mesen", payload["options"]["nes"]["cores"])
         self.assertEqual(payload["options"]["switch"]["launchers"], [])
 
+    def test_02c_save_state_preference_persists(self):
+        status, payload = self.call("/api/config", "PUT", {"save_sync": {"states_enabled": False}})
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(payload["config"]["save_sync"]["states_enabled"])
+        status, payload = self.call("/api/config", "PUT", {"save_sync": {"states_enabled": True}})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["config"]["save_sync"]["states_enabled"])
+
     def test_03_cover_proxy(self):
         request = urllib.request.Request(self.base + "/api/cover/180?size=small")
         with urllib.request.urlopen(request, timeout=10) as response:
