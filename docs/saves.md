@@ -37,9 +37,11 @@ Save states are emulator snapshots, not the battery save a game writes for itsel
 - states RomM holds for the game, with the emulator and core that wrote them.
 
 **Use** copies one RomM state into the emulator's state folder under the game's plain state name and
-backs up the previous file first. **Upload** sends a local state to RomM. Nothing is pulled automatically before a launch: a state can be tied to a particular
-emulator, core and version, so silently replacing it during launch would be unsafe. Load a
-copied state from the emulator's own state menu.
+backs up the previous file first. **Don't use a state** moves the game's local state files into the
+hidden `.rommarcade/backups` folder, so the emulator starts without one; the files are not deleted.
+**Upload** sends a local state to RomM. Nothing is pulled automatically before a launch: a state can
+be tied to a particular emulator, core and version, so silently replacing it during launch would be
+unsafe. Load a copied state from the emulator's own state menu.
 
 For RetroArch the folder is `saves/retroarch/states`; melonDS uses `saves/melonds/states`. Other
 launchers fall back to `saves/<platform>/states`, and the States tab shows the exact path it used.

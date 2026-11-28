@@ -1238,13 +1238,24 @@ function statesSection(rom, initial) {
     }
     const header = h("div", { class: "saves-head" },
       h("div", { class: "section-title" }, "Save states"),
-      h("span", { class: "chip" }, "manual"),
+      h("div", { class: "row" },
+        local.length
+          ? h("button", {
+              class: "btn small",
+              title: "Move this game's local state files into RomMArcade's backup folder so the emulator starts without one",
+              onClick: (event) => act(event.currentTarget,
+                () => api.clearStates(rom.id),
+                "Save state cleared; this game will start without it"),
+            }, icon("trash"), "Don't use a state")
+          : null,
+        h("span", { class: "chip" }, "manual"),
+      ),
     );
     mount(wrap,
       header,
       h("p", { class: "note" },
         data.root
-          ? `Save states are emulator snapshots, so they are not synced automatically. Use copies one into ${data.root} under this game's state name; the previous state is backed up. Load it from ${data.launcher_name || "the emulator"}'s state menu.`
+          ? `Save states are emulator snapshots, so they are not synced automatically. Use copies one into ${data.root} under this game's state name; the previous state is backed up. Don't use a state moves the local files into that backup folder, so the emulator starts without one. Load a copied state from ${data.launcher_name || "the emulator"}'s state menu.`
           : "Save states are emulator snapshots, so they are not synced automatically."),
       data.supported === false ? h("p", { class: "note" }, data.reason || "No save-state folder is known for this platform.") : null,
       h("div", { class: "section-title small" }, "On this machine"),

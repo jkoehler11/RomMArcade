@@ -1446,6 +1446,15 @@ class SaveManagementTests(unittest.TestCase):
         self.assertEqual(FakeRomM.state_upload_queries[-1]["query"]["emulator"], ["retroarch"])
         self.assertEqual(FakeRomM.state_upload_queries[-1]["query"]["core"], ["mesen"])
 
+        status, cleared = self.call("/api/roms/180/states/clear", "POST", {})
+        self.assertEqual(status, 200, cleared)
+        self.assertEqual(cleared["cleared"], ["1942 (Japan, USA).state"])
+        self.assertFalse(os.path.exists(state_file))
+        self.assertTrue(os.path.isdir(cleared["backup"]))
+        self.assertEqual(len(os.listdir(cleared["backup"])), 1)
+        _, panel = self.call("/api/roms/180/states")
+        self.assertEqual(panel["local"], [])
+
     def test_10_create_a_sync_slot_seeds_it(self):
         with open(os.path.join(self.save_dir, "1942 (Japan, USA).srm"), "wb") as handle:
             handle.write(b"LOCAL-SAVE")

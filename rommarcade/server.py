@@ -61,7 +61,7 @@ from .emudeck import (
 )
 from .romm import RomMClient, RomMError
 from .saves import SaveSyncError, SaveSyncService
-from .states import StateError, download_state, list_states, upload_state
+from .states import StateError, clear_local_states, download_state, list_states, upload_state
 from .state import StateStore, ensure_dirs
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -909,6 +909,10 @@ class App:
         if method == "GET" and match:
             return 200, JSON, self.rom_states(int(match.group(1)))
 
+        match = re.fullmatch(r"/api/roms/(\d+)/states/clear", path)
+        if method == "POST" and match:
+            return 200, JSON, self.clear_rom_states(int(match.group(1)))
+
         match = re.fullmatch(r"/api/roms/(\d+)/states/(\d+)/download", path)
         if method == "POST" and match:
             return 200, JSON, self.download_rom_state(
@@ -1346,6 +1350,14 @@ class App:
     def rom_states(self, rom_id: int) -> dict[str, Any]:
         rom, mapping, emu_root = self._saves_context(rom_id)
         return list_states(rom, mapping, emu_root, self.client(), self.active_server())
+
+    def clear_rom_states(self, rom_id: int) -> dict[str, Any]:
+        self.require_emudeck()
+        rom, mapping, emu_root = self._saves_context(rom_id)
+        try:
+            return clear_local_states(rom, mapping, emu_root)
+        except StateError as exc:
+            raise HttpError(409, str(exc)) from None
 
     def download_rom_state(self, rom_id: int, state_id: int) -> dict[str, Any]:
         self.require_emudeck()

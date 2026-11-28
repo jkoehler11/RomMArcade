@@ -246,6 +246,46 @@ def download_state(
     }
 
 
+def clear_local_states(
+    rom: dict[str, Any],
+    mapping: dict[str, Any],
+    emulation_root: str,
+) -> dict[str, Any]:
+    """Move this game's local state files aside so none is loaded.
+
+    The files stay recoverable under the state folder's hidden backup folder;
+    the emulator then starts from its battery save (or a fresh start) because
+    its state menu no longer finds a state for this game.
+    """
+    root = state_root_for(emulation_root, mapping)
+    if not root:
+        raise StateError("No save-state folder is known for this platform.")
+    local = local_states(root, rom_stem(rom))
+    if not local:
+        return {"root": root, "cleared": [], "backup": ""}
+    backup_dir = os.path.join(root, ".rommarcade", "backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    cleared: list[str] = []
+    for item in local:
+        source = item["path"]
+        target = os.path.join(backup_dir, f"{item['name']}.pre-clear-{stamp}")
+        suffix = 1
+        while os.path.exists(target):
+            target = os.path.join(
+                backup_dir, f"{item['name']}.pre-clear-{stamp}-{suffix}"
+            )
+            suffix += 1
+        try:
+            shutil.move(source, target)
+        except OSError as exc:
+            raise StateError(
+                f"Could not move {item['name']} out of the state folder: {exc}"
+            ) from None
+        cleared.append(item["name"])
+    return {"root": root, "cleared": cleared, "backup": backup_dir}
+
+
 def upload_state(
     rom: dict[str, Any],
     mapping: dict[str, Any],
