@@ -58,7 +58,7 @@ from rommarcade.emudeck import (
     sanitize_name,
 )
 from rommarcade.romm import RomMClient
-from rommarcade.saves import SyncState, local_saves
+from rommarcade.saves import SyncState, local_saves, build_save_context, folder_hash, SaveSyncService
 from rommarcade.server import App, Server, Handler, _is_game_rom, collapse_sibling_roms
 
 TOKEN = "rmm_testtoken"
@@ -2049,6 +2049,228 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertEqual(FakeRomM.shot_deletes, [52])
         self.assertNotIn(52, [shot["id"] for shot in payload["media"]["screenshots"]["user"]])
+
+
+class CemuSaveTests(unittest.TestCase):
+    """Cemu saves are title-id folders under the MLC, synced as folder zips."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-cemu-")
+        cls.old_home = os.environ.get("HOME")
+        cls.old_arcade = os.environ.get("ROMARCADE_HOME")
+        os.environ["HOME"] = os.path.join(cls.tmp, "home")
+        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "rommarcade")
+        os.makedirs(os.environ["HOME"], exist_ok=True)
+        cls.mlc = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "mlc01")
+        cls.title_dir = os.path.join(cls.mlc, "usr", "save", "00050000", "10184d00")
+        os.makedirs(os.path.join(cls.title_dir, "meta"), exist_ok=True)
+        with open(os.path.join(cls.title_dir, "meta", "meta.xml"), "w", encoding="utf-8") as handle:
+            handle.write(
+                '<?xml version="1.0" encoding="utf-8"?>\n<menu>\n'
+                "  <title_id type=\"hexBinary\" length=\"8\">0005000010184D00</title_id>\n"
+                "  <longname_en>Yoshi&apos;s Woolly World</longname_en>\n"
+                "  <shortname_en>Yoshi&apos;s Woolly World</shortname_en>\n"
+                "</menu>\n"
+            )
+        cls.rom = {
+            "id": 400,
+            "name": "Yoshi's Woolly World",
+            "platform_fs_slug": "wiiu",
+            "title_id": "",
+            "fs_name": "Yoshi's Woolly World (USA) (En,Fr,Es).wux",
+            "fs_name_no_ext": "Yoshi's Woolly World (USA) (En,Fr,Es)",
+            "fs_size_bytes": 100,
+            "files": [{
+                "file_name": "Yoshi's Woolly World (USA) (En,Fr,Es).wux",
+                "is_top_level": True,
+                "category": "game",
+            }],
+        }
+        cls.mapping = {"launcher": "cemu", "launcher_name": "Cemu", "dir": "wiiu"}
+        cls.server = {"id": "s1", "url": "http://example.test"}
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.old_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = cls.old_home
+        if cls.old_arcade is None:
+            os.environ.pop("ROMARCADE_HOME", None)
+        else:
+            os.environ["ROMARCADE_HOME"] = cls.old_arcade
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        shutil.rmtree(os.path.join(self.title_dir, "user"), ignore_errors=True)
+        state_file = os.path.join(os.environ["ROMARCADE_HOME"], "save-sync.json")
+        if os.path.exists(state_file):
+            os.unlink(state_file)
+        self.store = ConfigStore()
+        self.store.update({"save_sync": {"devices": {"s1": {"mode": "explicit", "device_id": "device-test"}}}})
+        self.service = SaveSyncService(self.store, lambda message: None, "device-test")
+        self.service.state = SyncState(state_file)
+
+    def write_save(self, text="SERVER"):
+        folder = os.path.join(self.title_dir, "user", "80000001")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "save.dat"), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return folder
+
+    def test_01_context_finds_the_title_by_meta_name(self):
+        context = build_save_context(self.rom, self.mapping, "")
+        self.assertEqual(context.kind, "cemu")
+        self.assertEqual(context.title_id, "0005000010184d00")
+        self.assertEqual(context.stem, "user")
+        self.assertEqual(context.root, self.title_dir)
+        self.assertEqual(context.saves, [])
+
+        self.write_save("PROGRESS")
+        context = build_save_context(self.rom, self.mapping, "")
+        self.assertEqual(len(context.saves), 1)
+        save = context.saves[0]
+        self.assertTrue(save.is_dir)
+        self.assertEqual(save.name, "00050000-10184d00")
+        self.assertEqual(save.path, os.path.join(self.title_dir, "user"))
+        self.assertTrue(save.hash)
+
+    def test_02_meta_folder_name_is_not_required(self):
+        # Cemu's log is the fallback when the save folder has no meta yet.
+        log = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "log.txt")
+        with open(log, "w", encoding="utf-8") as handle:
+            handle.write(
+                "[11:10:08.207] Base: /games/Yoshi's Woolly World (USA) (En,Fr,Es).wux [WUD]\n"
+                "[11:10:10.940] TitleId: 00050000-10184d00\n"
+            )
+        shutil.rmtree(os.path.join(self.title_dir, "meta"), ignore_errors=True)
+        try:
+            context = build_save_context(self.rom, self.mapping, "")
+            self.assertEqual(context.title_id, "0005000010184d00")
+        finally:
+            os.makedirs(os.path.join(self.title_dir, "meta"), exist_ok=True)
+            with open(os.path.join(self.title_dir, "meta", "meta.xml"), "w", encoding="utf-8") as handle:
+                handle.write(
+                    '<?xml version="1.0" encoding="utf-8"?>\n<menu>\n'
+                    "  <title_id type=\"hexBinary\" length=\"8\">0005000010184D00</title_id>\n"
+                    "  <longname_en>Yoshi&apos;s Woolly World</longname_en>\n"
+                    "</menu>\n"
+                )
+
+    def test_03_download_then_upload_a_folder_save(self):
+        self.write_save("SERVER")
+        expected = os.path.join(self.tmp, "expected")
+        shutil.rmtree(expected, ignore_errors=True)
+        os.makedirs(os.path.join(expected, "80000001"))
+        with open(os.path.join(expected, "80000001", "save.dat"), "w", encoding="utf-8") as handle:
+            handle.write("SERVER")
+        server_hash = folder_hash(expected)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            bundle.writestr("80000001/save.dat", "SERVER")
+        client = _CemuClient(buffer.getvalue(), server_hash)
+        shutil.rmtree(os.path.join(self.title_dir, "user"), ignore_errors=True)
+        os.makedirs(os.path.join(self.title_dir, "user"), exist_ok=True)
+
+        summary = self.service.before_play(self.rom, self.mapping, "", client, self.server)
+        self.assertEqual(summary["status"], "synced", summary)
+        self.assertEqual(summary["downloaded"], 1, summary)
+        restored = os.path.join(self.title_dir, "user", "80000001", "save.dat")
+        with open(restored, "r", encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "SERVER")
+        self.assertEqual(client.confirmed, [(900, "device-test", server_hash)])
+
+        with open(restored, "w", encoding="utf-8") as handle:
+            handle.write("LOCAL")
+        after = self.service.after_play(self.rom, self.mapping, "", client, self.server)
+        self.assertEqual(after["status"], "synced", after)
+        self.assertEqual(after["uploaded"], 1, after)
+        upload = client.uploaded[-1]
+        self.assertEqual(upload["slot"], "autosave")
+        self.assertEqual(upload["file_name"], "00050000-10184d00.zip")
+        with zipfile.ZipFile(io.BytesIO(upload["data"])) as bundle:
+            self.assertEqual(bundle.read("80000001/save.dat"), b"LOCAL")
+
+    def test_04_restore_writes_the_user_subtree_and_promotes(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as bundle:
+            bundle.writestr("80000001/save.dat", "RESTORED")
+        client = _CemuClient(buffer.getvalue(), "hash")
+        client.row = {
+            "id": 900, "rom_id": 400, "file_name": "00050000-10184d00.zip",
+            "slot": "autosave", "emulator": "cemu", "file_size_bytes": 10,
+            "content_hash": "hash", "updated_at": "2026-11-29T10:00:00+00:00",
+        }
+        result = self.service.restore_save(self.rom, self.mapping, "", client, self.server, 900)
+        self.assertEqual(result["file"], "00050000-10184d00")
+        with open(os.path.join(self.title_dir, "user", "80000001", "save.dat"), "r", encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "RESTORED")
+        self.assertTrue(client.uploaded)
+
+    def test_05_no_save_yet_is_a_reason_not_a_crash(self):
+        shutil.rmtree(os.path.join(self.title_dir, "meta"), ignore_errors=True)
+        log = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "log.txt")
+        if os.path.exists(log):
+            os.unlink(log)
+        context = build_save_context({**self.rom, "name": "Twilight Princess HD"}, self.mapping, "")
+        self.assertEqual(context.title_id, "")
+        self.assertIn("Play it once", context.reason)
+        # restore meta for the other tests
+        os.makedirs(os.path.join(self.title_dir, "meta"), exist_ok=True)
+        with open(os.path.join(self.title_dir, "meta", "meta.xml"), "w", encoding="utf-8") as handle:
+            handle.write(
+                '<?xml version="1.0" encoding="utf-8"?>\n<menu>\n'
+                "  <title_id type=\"hexBinary\" length=\"8\">0005000010184D00</title_id>\n"
+                "  <longname_en>Yoshi&apos;s Woolly World</longname_en>\n"
+                "</menu>\n"
+            )
+
+
+class _FakeResponse:
+    def __init__(self, data, content_type="application/octet-stream"):
+        self._data = data
+        self.headers = {"Content-Type": content_type}
+
+    def read(self, size=-1):
+        return self._data if size < 0 else self._data[:size]
+
+    def close(self):
+        pass
+
+
+class _CemuClient:
+    def __init__(self, server_zip, server_hash):
+        self.server_zip = server_zip
+        self.server_hash = server_hash
+        self.confirmed = []
+        self.uploaded = []
+        self.row = {}
+
+    def sync_negotiate(self, payload):
+        return {"operations": [{
+            "action": "download", "rom_id": 400, "save_id": 900, "slot": "autosave",
+            "file_name": "00050000-10184d00.zip", "reason": "server has a save",
+            "server_updated_at": "2026-11-29T10:00:00+00:00",
+            "server_content_hash": self.server_hash,
+        }]}
+
+    def open_save_content(self, save_id, device_id="", optimistic=False):
+        return _FakeResponse(self.server_zip, "application/zip")
+
+    def save(self, save_id):
+        return self.row
+
+    def confirm_save_downloaded(self, save_id, device_id, content_hash=None):
+        self.confirmed.append((save_id, device_id, content_hash))
+        return {}
+
+    def upload_save(self, rom_id, data, **kwargs):
+        self.uploaded.append({"rom_id": rom_id, "data": data, **kwargs})
+        return {"id": 901, "content_hash": kwargs.get("content_hash")}
+
+    def saves(self, rom_id=None, **params):
+        return [self.row] if self.row else []
 
 
 if __name__ == "__main__":
