@@ -18,7 +18,7 @@ import shutil
 from datetime import datetime, timezone
 from typing import Any
 
-from .emudeck import matches_rom_stem, save_roots
+from .emudeck import matches_rom_stem, retroarch_core_path, save_roots
 from .romm import RomMError
 from .saves import MAX_UPLOAD, rom_stem
 
@@ -58,7 +58,7 @@ def local_states(root: str, stem: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for name in sorted(os.listdir(root)):
         lowered = name.lower()
-        if name.startswith(".") or lowered.endswith((".part", ".tmp", "~")):
+        if name.startswith(".") or lowered.endswith((".part", ".tmp", "~", ".entry")):
             continue
         path = os.path.join(root, name)
         if not os.path.isfile(path) or not matches_rom_stem(name, stem):
@@ -160,6 +160,68 @@ def _active_state_name(rom: dict[str, Any], state: dict[str, Any]) -> str:
     return rom_stem(rom) + extension
 
 
+ENTRY_SLOT = 9
+
+
+def _state_core(mapping: dict[str, Any], state: dict[str, Any]) -> str:
+    """The RetroArch core that can read this state.
+
+    A state is bound to the core that wrote it.  Prefer the mapped core when it
+    matches, otherwise use the reported core if it is installed.  Do not hand a
+    state to a different core and hope: that is why a copied state can look
+    present but never load.
+    """
+    if (mapping.get("launcher") or "").casefold() != "retroarch":
+        raise StateError("Playing from a save state is only supported for RetroArch right now.")
+    mapped = str(mapping.get("core") or "").strip()
+    reported = str(state.get("core") or state.get("emulator") or "").strip()
+    reported = reported.removesuffix("_libretro")
+    if not reported or reported.casefold() in ("unknown", "retroarch"):
+        if mapped:
+            return mapped
+        raise StateError("This state does not say which RetroArch core wrote it.")
+    if mapped and reported.casefold() == mapped.casefold():
+        return mapped
+    if retroarch_core_path(reported):
+        return reported
+    raise StateError(
+        f"This state was saved with the {reported} core, but {mapped or 'the configured core'} "
+        f"is mapped for this game. Install {reported} in RetroArch or choose a state from the "
+        "matching core."
+    )
+
+
+def stage_state(
+    rom: dict[str, Any],
+    mapping: dict[str, Any],
+    emulation_root: str,
+    client,
+    state_id: int,
+) -> dict[str, Any]:
+    """Download a state and prepare RetroArch's entry-state file for launch."""
+    if (mapping.get("launcher") or "").casefold() != "retroarch":
+        raise StateError("Playing from a save state is only supported for RetroArch right now.")
+    state = client.state(int(state_id)) or {}
+    if int(state.get("rom_id") or 0) != int(rom["id"]):
+        raise StateError("That save state belongs to a different game.")
+    core = _state_core(mapping, state)
+    staged = download_state(
+        rom, mapping, emulation_root, client, None, int(state_id), state_row=state
+    )
+    entry = os.path.join(
+        staged["root"], f"{rom_stem(rom)}.state{ENTRY_SLOT}.entry"
+    )
+    backup = _backup(entry) if os.path.exists(entry) else ""
+    shutil.copy2(staged["path"], entry)
+    staged.update({
+        "entry": entry,
+        "entry_slot": ENTRY_SLOT,
+        "core": core,
+        "entry_backup": backup,
+    })
+    return staged
+
+
 def _safe_name(value: str) -> str:
     name = os.path.basename(str(value or "").replace("\\", "/")).strip()
     name = name.replace("\x00", "")
@@ -202,12 +264,13 @@ def download_state(
     client,
     server: dict[str, Any] | None,
     state_id: int,
+    state_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Download one RomM state into the mapped emulator's state folder."""
     root = state_root_for(emulation_root, mapping)
     if not root:
         raise StateError("No save-state folder is known for this platform.")
-    state = client.state(int(state_id)) or {}
+    state = state_row or client.state(int(state_id)) or {}
     if int(state.get("rom_id") or 0) != int(rom["id"]):
         raise StateError("That save state belongs to a different game.")
     name = _active_state_name(rom, state)

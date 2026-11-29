@@ -1567,7 +1567,9 @@ def ryujinx_game_path(file_path: str) -> str:
     return max(candidates)[1] if candidates else ""
 
 
-def build_command(mapping: dict[str, Any], file_path: str) -> list[str]:
+def build_command(
+    mapping: dict[str, Any], file_path: str, entry_slot: int | None = None
+) -> list[str]:
     launcher = mapping.get("launcher_path") or ""
     if not launcher or not os.path.exists(launcher):
         raise EmuDeckError(
@@ -1607,6 +1609,8 @@ def build_command(mapping: dict[str, Any], file_path: str) -> list[str]:
     if mapping.get("launcher") == "retroarch" and mapping.get("core"):
         core = mapping["core"]
         command += ["-L", retroarch_core_path(core) or core]
+    if entry_slot is not None and mapping.get("launcher") == "retroarch":
+        command += ["-e", str(int(entry_slot))]
     command.append(file_path)
     return command
 

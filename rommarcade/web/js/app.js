@@ -1139,7 +1139,7 @@ function statesSection(rom, initial) {
   };
   wrap.__refresh = refresh;
 
-  const act = async (button, run, message) => {
+  const act = async (button, run, message, after = null) => {
     if (button) {
       button.disabled = true;
       button.classList.add("busy");
@@ -1148,6 +1148,7 @@ function statesSection(rom, initial) {
       const result = await run();
       if (message) toast(message, "good");
       await refresh();
+      if (after) after(result);
       return result;
     } catch (error) {
       toast(error.message, "bad");
@@ -1206,11 +1207,15 @@ function statesSection(rom, initial) {
       h("span", { class: "acts" },
         h("button", {
           class: "btn small primary",
-          title: `Use this state here; the current state is backed up first`,
+          disabled: !rom.installed,
+          title: rom.installed
+            ? `Play this game from ${state.file_name || "this state"}`
+            : "Install the game first",
           onClick: (event) => act(event.currentTarget,
-            () => api.useState(rom.id, state.id),
-            `This machine now uses ${state.file_name || "the save state"}`),
-        }, icon("download"), "Use"),
+            () => api.playState(rom.id, state.id),
+            `Launching ${rom.name || "the game"} from ${state.file_name || "this state"}`,
+            () => rememberPlayed(rom.id)),
+        }, icon("play"), "Play"),
       ),
     );
   }
@@ -1255,7 +1260,7 @@ function statesSection(rom, initial) {
       header,
       h("p", { class: "note" },
         data.root
-          ? `Save states are emulator snapshots, so they are not synced automatically. Use copies one into ${data.root} under this game's state name; the previous state is backed up. Don't use a state moves the local files into that backup folder, so the emulator starts without one. Load a copied state from ${data.launcher_name || "the emulator"}'s state menu.`
+          ? `Save states are emulator snapshots, so they are not synced automatically. Play copies one into ${data.root} under this game's state name, then launches the game with that state. The previous state is backed up. Don't use a state moves the local files into that backup folder, so the emulator starts without one.`
           : "Save states are emulator snapshots, so they are not synced automatically."),
       data.supported === false ? h("p", { class: "note" }, data.reason || "No save-state folder is known for this platform.") : null,
       h("div", { class: "section-title small" }, "On this machine"),

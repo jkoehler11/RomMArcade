@@ -61,7 +61,14 @@ from .emudeck import (
 )
 from .romm import RomMClient, RomMError
 from .saves import SaveSyncError, SaveSyncService
-from .states import StateError, clear_local_states, download_state, list_states, upload_state
+from .states import (
+    StateError,
+    clear_local_states,
+    download_state,
+    list_states,
+    stage_state,
+    upload_state,
+)
 from .state import StateStore, ensure_dirs
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -919,6 +926,12 @@ class App:
                 int(match.group(1)), int(match.group(2))
             )
 
+        match = re.fullmatch(r"/api/roms/(\d+)/states/(\d+)/play", path)
+        if method == "POST" and match:
+            return 200, JSON, self.play_rom_state(
+                int(match.group(1)), int(match.group(2))
+            )
+
         match = re.fullmatch(r"/api/roms/(\d+)/states/upload", path)
         if method == "POST" and match:
             data = body or {}
@@ -1371,6 +1384,29 @@ class App:
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
 
+    def play_rom_state(self, rom_id: int, state_id: int) -> dict[str, Any]:
+        self.require_emudeck()
+        rom, mapping, emu_root = self._saves_context(rom_id)
+        try:
+            staged = stage_state(rom, mapping, emu_root, self.client(), state_id)
+        except StateError as exc:
+            raise HttpError(409, str(exc)) from None
+        except RomMError as exc:
+            raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        result = self._play(int(rom_id), False, state=staged)
+        self.log(
+            f"play state {state_id} for rom {rom_id} with {staged.get('core')} "
+            f"entry slot {staged.get('entry_slot')}"
+        )
+        result["state"] = {
+            "id": int(state_id),
+            "file": staged.get("file"),
+            "path": staged.get("path"),
+            "entry": staged.get("entry"),
+            "entry_slot": staged.get("entry_slot"),
+        }
+        return result
+
     def upload_rom_state(self, rom_id: int, name: str) -> dict[str, Any]:
         self.require_emudeck()
         rom, mapping, emu_root = self._saves_context(rom_id)
@@ -1464,10 +1500,13 @@ class App:
             return {"deleted": True, "id": int(save_id)}
         return {"save": save}
 
-    def _play(self, rom_id: int, dry_run: bool) -> dict[str, Any]:
+    def _play(self, rom_id: int, dry_run: bool, state: dict[str, Any] | None = None) -> dict[str, Any]:
         self.require_emudeck()
         rom = self.rom_detail(rom_id)
         mapping = rom.get("mapping") or {}
+        if state and state.get("core"):
+            mapping = dict(mapping)
+            mapping["core"] = state["core"]
         installed = rom.get("installed")
         if not installed:
             raise HttpError(
@@ -1476,7 +1515,11 @@ class App:
                 needs_install=True,
                 rom_id=rom_id,
             )
-        command = build_command(mapping, installed["path"])
+        command = build_command(
+            mapping,
+            installed["path"],
+            entry_slot=state.get("entry_slot") if state else None,
+        )
         emu_root = detect_emudeck(self.config.get()).get("root") or ""
         cemu_keys: dict[str, Any] | None = None
         if mapping.get("launcher") == "cemu":

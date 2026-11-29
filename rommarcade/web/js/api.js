@@ -163,6 +163,7 @@ export const api = {
   romStates: (id) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000 }),
   downloadState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   useState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
+  playState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/play`, { method: "POST", body: {}, timeout: 180000 }),
   clearStates: (romId) => request(`/api/roms/${Number(romId)}/states/clear`, { method: "POST", body: {}, timeout: 60000 }),
   uploadLocalState: (romId, name) => request(`/api/roms/${Number(romId)}/states/upload`, { method: "POST", body: { name }, timeout: 180000 }),
   restoreSave: (romId, saveId, play = false) => request(`/api/roms/${Number(romId)}/saves/restore`, { method: "POST", body: { save_id: Number(saveId), play: Boolean(play) }, timeout: 180000 }),

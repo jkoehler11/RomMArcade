@@ -1455,6 +1455,19 @@ class SaveManagementTests(unittest.TestCase):
         _, panel = self.call("/api/roms/180/states")
         self.assertEqual(panel["local"], [])
 
+    def test_17_playing_a_state_launches_with_an_entry_slot(self):
+        FakeRomM.reset_saves("download")
+        status, payload = self.call("/api/roms/180/states/950/play", "POST", {})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["launched"])
+        self.assertEqual(payload["state"]["entry_slot"], 9)
+        self.assertEqual(payload["state"]["file"], "1942 (Japan, USA).state")
+        self.assertTrue(os.path.isfile(os.path.join(self.state_dir,
+                                                   "1942 (Japan, USA).state9.entry")))
+        args = open(self.args_file).read().splitlines()
+        self.assertIn("-e", args)
+        self.assertEqual(args[args.index("-e") + 1], "9")
+
     def test_10_create_a_sync_slot_seeds_it(self):
         with open(os.path.join(self.save_dir, "1942 (Japan, USA).srm"), "wb") as handle:
             handle.write(b"LOCAL-SAVE")
