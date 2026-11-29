@@ -213,6 +213,10 @@ def save_unsupported_reason(mapping: dict[str, Any]) -> str:
     launcher = str(mapping.get("launcher") or "").casefold()
     if launcher in FLAT_SAVE_DIRS or not launcher:
         return ""
+    if launcher == "cemu":
+        # Resolved per title by build_save_context; it has its own 'no save yet'
+        # reason instead of an unsupported one.
+        return ""
     if launcher in UNSUPPORTED_SAVE_LAUNCHERS:
         name = mapping.get("launcher_name") or mapping.get("launcher") or "this emulator"
         return f"Save management is not implemented for {name} yet; use the emulator's own save menu."

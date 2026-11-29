@@ -2120,6 +2120,7 @@ class CemuSaveTests(unittest.TestCase):
         return folder
 
     def test_01_context_finds_the_title_by_meta_name(self):
+        self.assertEqual(save_unsupported_reason({"launcher": "cemu"}), "")
         context = build_save_context(self.rom, self.mapping, "")
         self.assertEqual(context.kind, "cemu")
         self.assertEqual(context.title_id, "0005000010184d00")
@@ -2208,8 +2209,19 @@ class CemuSaveTests(unittest.TestCase):
             self.assertEqual(handle.read(), "RESTORED")
         self.assertTrue(client.uploaded)
 
-    def test_05_no_save_yet_is_a_reason_not_a_crash(self):
-        shutil.rmtree(os.path.join(self.title_dir, "meta"), ignore_errors=True)
+    def test_05_upload_local_from_the_saves_panel(self):
+        self.write_save("PANEL")
+        client = _CemuClient(b"", "hash")
+        result = self.service.upload_local(
+            self.rom, self.mapping, "", client, self.server, "00050000-10184d00"
+        )
+        self.assertEqual(result["file"], "00050000-10184d00")
+        upload = client.uploaded[-1]
+        self.assertEqual(upload["slot"], "autosave")
+        with zipfile.ZipFile(io.BytesIO(upload["data"])) as bundle:
+            self.assertEqual(bundle.read("80000001/save.dat"), b"PANEL")
+
+    def test_06_no_save_yet_is_a_reason_not_a_crash(self):
         log = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "log.txt")
         if os.path.exists(log):
             os.unlink(log)
