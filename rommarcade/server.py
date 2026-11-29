@@ -75,6 +75,7 @@ WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MAX_BODY = 2 * 1024 * 1024
 COVER_LIMIT = 12 * 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
+MEDIA_LIMIT = 64 * 1024 * 1024
 MAX_LIBRARY = 5000
 TOOL_PLATFORMS = {"emulators", "cloud", "remoteplay"}
 SAVE_FILE_EXTENSIONS = {
@@ -576,13 +577,208 @@ class App:
                             "file_name": f.get("file_name"),
                             "size": f.get("file_size_bytes"),
                             "is_top_level": f.get("is_top_level"),
+                            "category": f.get("category") or "game",
                         }
                         for f in rom.get("files") or []
                     ],
                     "target_name": rom_target_name(rom),
+                    "media": _rom_media(rom),
                 }
             )
         return out
+
+    # -- media ------------------------------------------------------------
+    def _forget_rom(self, rom_id: int) -> None:
+        key = f"rom:{self.config.get().get('active_server')}:{int(rom_id)}"
+        with self._lock:
+            self._cache.pop(key, None)
+
+    def rom_media(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        detail = self.rom_detail(int(rom_id), use_cache=not fresh)
+        media = detail.get("media")
+        if not isinstance(media, dict):
+            media = _rom_media(detail)
+        return media
+
+    def _media_action(self, action: str, scope: str, call):
+        try:
+            return call()
+        except RomMError as exc:
+            if exc.status == 403:
+                raise ConfigError(
+                    f"RomM refused the {action}: this client token needs the {scope} scope. "
+                    f"Re-pair the server or create a token with {scope} in RomM."
+                ) from None
+            raise
+
+    @staticmethod
+    def _upload_body(body: dict[str, Any], limit: int, noun: str) -> tuple[str, bytes]:
+        file_name = str(body.get("file_name") or "").strip()
+        encoded = body.get("content") or ""
+        if not file_name or not encoded:
+            raise ConfigError(f"Choose a {noun} file to upload.")
+        if "/" in file_name or "\\" in file_name or file_name in (".", ".."):
+            raise ConfigError("That file name cannot be stored on the server.")
+        try:
+            content = base64.b64decode(str(encoded), validate=True)
+        except (ValueError, TypeError):
+            raise ConfigError(f"The {noun} file could not be decoded.") from None
+        if not content:
+            raise ConfigError(f"The {noun} file is empty.")
+        if len(content) > limit:
+            raise ConfigError(f"That {noun} file is larger than {limit // (1024 * 1024)} MB.")
+        return file_name, content
+
+    def _media_refresh(self, rom_id: int, result: Any = None) -> dict[str, Any]:
+        self._forget_rom(rom_id)
+        return {"ok": True, "result": result or {}, "media": self.rom_media(rom_id, fresh=True)}
+
+    def upload_rom_doc(self, rom_id: int, category: str, body: dict[str, Any]) -> dict[str, Any]:
+        noun = "manual" if category == "manual" else "walkthrough"
+        if category not in ("manual", "walkthrough"):
+            raise HttpError(400, "Unknown media category.")
+        file_name, content = self._upload_body(body, 64 * 1024 * 1024, noun)
+        result = self._media_action(
+            f"{noun} upload",
+            "roms.write",
+            lambda: self.client().upload_rom_doc(int(rom_id), category, file_name, content),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def add_gamefaqs_walkthrough(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        url = str(body.get("url") or "").strip()
+        if not url.lower().startswith("https://gamefaqs.gamespot.com/"):
+            raise ConfigError("Paste an https://gamefaqs.gamespot.com guide URL.")
+        result = self._media_action(
+            "GameFAQs fetch",
+            "roms.write",
+            lambda: self.client().add_gamefaqs_walkthrough(int(rom_id), url),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def delete_rom_doc(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        category = str(body.get("category") or "")
+        if category not in ("manual", "walkthrough"):
+            raise ConfigError("Say whether the file is a manual or a walkthrough.")
+        file_id = int(body.get("file_id") or 0)
+        if file_id <= 0:
+            raise ConfigError("A file id is required.")
+        result = self._media_action(
+            "document delete",
+            "roms.write",
+            lambda: self.client().delete_rom_doc(int(rom_id), category, file_id),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def redownload_manual(self, rom_id: int) -> dict[str, Any]:
+        result = self._media_action(
+            "manual download",
+            "roms.write",
+            lambda: self.client().redownload_manual(int(rom_id)),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def delete_scraped_manual(self, rom_id: int) -> dict[str, Any]:
+        result = self._media_action(
+            "manual delete",
+            "roms.write",
+            lambda: self.client().delete_manual(int(rom_id)),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def upload_rom_screenshot(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        file_name, content = self._upload_body(body, 24 * 1024 * 1024, "screenshot")
+        result = self._media_action(
+            "screenshot upload",
+            "assets.write",
+            lambda: self.client().upload_screenshot(int(rom_id), file_name, content),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def delete_rom_screenshot(self, rom_id: int, screenshot_id: int) -> dict[str, Any]:
+        result = self._media_action(
+            "screenshot delete",
+            "assets.write",
+            lambda: self.client().delete_screenshot(int(screenshot_id)),
+        )
+        return self._media_refresh(int(rom_id), result)
+
+    def _read_media(self, opener, kind: str, file_name: str) -> tuple[int, dict[str, str], bytes]:
+        response = opener()
+        try:
+            declared = response.headers.get("Content-Type") or ""
+            data = response.read(MEDIA_LIMIT + 1)
+        finally:
+            response.close()
+        if len(data) > MEDIA_LIMIT:
+            raise HttpError(502, "That media file is larger than RomMArcade will serve.")
+        content_type = _media_content_type(kind, declared, data)
+        headers = {
+            "Content-Type": content_type,
+            "Content-Disposition": _content_disposition("inline", file_name),
+            "Cache-Control": "private, max-age=300",
+        }
+        return 200, headers, data
+
+    def media_manual(self, rom_id: int) -> tuple[int, dict[str, str], bytes]:
+        media = self.rom_media(int(rom_id))
+        item = next(
+            (entry for entry in (media.get("manual") or {}).get("items") or [] if entry.get("scraped")),
+            None,
+        )
+        if not item:
+            raise HttpError(404, "This game has no scraped manual.")
+        path = str(item.get("path") or "")
+        if not path:
+            raise HttpError(404, "RomM does not say where that manual is stored.")
+        relative = path if path.startswith("/") else "/assets/romm/resources/" + path.lstrip("/")
+        return self._read_media(
+            lambda: self.client().open(relative, timeout=120),
+            str(item.get("kind") or "pdf"),
+            str(item.get("file_name") or "manual.pdf"),
+        )
+
+    def media_doc(self, rom_id: int, file_id: int) -> tuple[int, dict[str, str], bytes]:
+        media = self.rom_media(int(rom_id))
+        buckets = [
+            (media.get("manual") or {}).get("items") or [],
+            media.get("walkthroughs") or [],
+            (media.get("screenshots") or {}).get("files") or [],
+        ]
+        item = next(
+            (
+                entry
+                for bucket in buckets
+                for entry in bucket
+                if int(entry.get("file_id") or 0) == int(file_id)
+            ),
+            None,
+        )
+        if not item:
+            raise HttpError(404, "That media file is not part of this game.")
+        name = str(item.get("file_name") or "")
+        return self._read_media(
+            lambda: self.client().open_media_file(int(file_id), name),
+            str(item.get("kind") or "file"),
+            name or "document",
+        )
+
+    def media_asset(self, rom_id: int, path: str) -> tuple[int, dict[str, str], bytes]:
+        path = str(path or "")
+        if not path.startswith("/assets/romm/") or ".." in path:
+            raise HttpError(400, "That URL is not a RomM media asset.")
+        media = self.rom_media(int(rom_id))
+        known = {
+            str(shot.get("path") or "")
+            for shot in (media.get("screenshots") or {}).get("scraped") or []
+        }
+        if path not in known:
+            raise HttpError(404, "That screenshot is not part of this game.")
+        return self._read_media(
+            lambda: self.client().open(path, timeout=60),
+            "image",
+            os.path.basename(path),
+        )
 
     def roms(self, platform_key: str | None, search: str, limit: int, offset: int, sort: str) -> dict[str, Any]:
         platform = None
@@ -997,6 +1193,59 @@ class App:
         match = re.fullmatch(r"/api/state-screenshot/(\d+)", path)
         if method == "GET" and match:
             return self._state_screenshot(int(match.group(1)))
+
+        match = re.fullmatch(r"/api/screenshot/(\d+)", path)
+        if method == "GET" and match:
+            return self._state_screenshot(int(match.group(1)))
+
+        # -- media (manual, walkthroughs, screenshots) ---------------------
+        match = re.fullmatch(r"/api/roms/(\d+)/media", path)
+        if method == "GET" and match:
+            fresh = _q(query, "fresh") in ("1", "true", "yes")
+            return 200, JSON, {"media": self.rom_media(int(match.group(1)), fresh)}
+
+        match = re.fullmatch(r"/api/media/(\d+)/manual", path)
+        if match:
+            if method == "GET":
+                return self.media_manual(int(match.group(1)))
+            if method == "DELETE":
+                return 200, JSON, self.delete_scraped_manual(int(match.group(1)))
+
+        match = re.fullmatch(r"/api/media/(\d+)/doc/(\d+)", path)
+        if method == "GET" and match:
+            return self.media_doc(int(match.group(1)), int(match.group(2)))
+
+        match = re.fullmatch(r"/api/media/(\d+)/asset", path)
+        if method == "GET" and match:
+            return self.media_asset(int(match.group(1)), _q(query, "path"))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/media/(manual|walkthrough)/upload", path)
+        if method == "POST" and match:
+            return 200, JSON, self.upload_rom_doc(
+                int(match.group(1)), match.group(2), body or {}
+            )
+
+        match = re.fullmatch(r"/api/roms/(\d+)/media/walkthrough/gamefaqs", path)
+        if method == "POST" and match:
+            return 200, JSON, self.add_gamefaqs_walkthrough(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/media/doc/delete", path)
+        if method == "POST" and match:
+            return 200, JSON, self.delete_rom_doc(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/media/manual/redownload", path)
+        if method == "POST" and match:
+            return 200, JSON, self.redownload_manual(int(match.group(1)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/media/screenshot/upload", path)
+        if method == "POST" and match:
+            return 200, JSON, self.upload_rom_screenshot(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/media/screenshot/(\d+)", path)
+        if method == "DELETE" and match:
+            return 200, JSON, self.delete_rom_screenshot(
+                int(match.group(1)), int(match.group(2))
+            )
 
         if route == ("GET", "/api/emudeck"):
             return 200, JSON, self.emudeck_snapshot()
@@ -1778,7 +2027,11 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
-        limit = 64 * 1024 * 1024 if parsed.path == "/api/firmware/upload" else MAX_BODY
+        limit = MAX_BODY
+        if parsed.path == "/api/firmware/upload" or re.fullmatch(
+            r"/api/roms/\d+/media/(manual|walkthrough|screenshot)/upload", parsed.path
+        ):
+            limit = 96 * 1024 * 1024
         if length > limit:
             self._send(413, {"Content-Type": "application/json"}, {"error": "Request body too large."}, head=method == "HEAD")
             return
@@ -1841,6 +2094,161 @@ def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = No
 
 
 # -- small utilities -----------------------------------------------------
+DOC_KINDS = {
+    ".pdf": "pdf",
+    ".md": "md",
+    ".markdown": "md",
+    ".txt": "text",
+    ".text": "text",
+    ".htm": "text",
+    ".html": "text",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".webp": "image",
+    ".gif": "image",
+}
+
+
+def _doc_kind(name: str) -> str:
+    return DOC_KINDS.get(os.path.splitext(str(name or ""))[1].lower(), "file")
+
+
+def _media_content_type(kind: str, declared: str, data: bytes) -> str:
+    if kind == "pdf":
+        return "application/pdf"
+    if kind == "md":
+        return "text/markdown; charset=utf-8"
+    if kind == "text":
+        # Uploaded HTML is shown as text: media documents never run scripts here.
+        return "text/plain; charset=utf-8"
+    if kind == "image":
+        return _image_type(data, declared or "image/png")
+    if declared.startswith(("image/", "text/", "application/pdf")):
+        return declared
+    return "application/octet-stream"
+
+
+def _content_disposition(disposition: str, file_name: str) -> str:
+    ascii_name = str(file_name or "").encode("ascii", "replace").decode("ascii").replace('"', "_")
+    return f'{disposition}; filename="{ascii_name}"' if ascii_name else disposition
+
+
+def _rom_media(rom: dict[str, Any]) -> dict[str, Any]:
+    """Shape the ROM's manuals, walkthroughs and screenshots for the browser.
+
+    RomM stores manuals and walkthroughs as ordinary RomFile rows whose
+    `category` says what they are; the scraped manual is not a file row at all
+    but `has_manual` plus a `path_manual` under the server's resources.
+    """
+    rom_id = int(rom.get("id") or 0)
+    manual_items: list[dict[str, Any]] = []
+    path_manual = str(rom.get("path_manual") or "")
+    if rom.get("has_manual") and path_manual:
+        meta = rom.get("manual_metadata") if isinstance(rom.get("manual_metadata"), dict) else {}
+        manual_items.append(
+            {
+                "id": "scraped",
+                "file_id": None,
+                "file_name": os.path.basename(path_manual),
+                "path": path_manual,
+                "label": str(meta.get("title") or os.path.basename(path_manual) or "Scraped manual"),
+                "kind": _doc_kind(path_manual),
+                "size": 0,
+                "scraped": True,
+                "source": str(meta.get("source") or "scraper"),
+                "title": str(meta.get("title") or ""),
+                "author": "",
+                "source_url": str(rom.get("url_manual") or ""),
+                "url": f"/api/media/{rom_id}/manual",
+            }
+        )
+    walkthroughs: list[dict[str, Any]] = []
+    screenshot_files: list[dict[str, Any]] = []
+    for entry in rom.get("files") or []:
+        if not isinstance(entry, dict):
+            continue
+        category = str(entry.get("category") or "")
+        if category not in ("manual", "walkthrough", "screenshot"):
+            continue
+        file_id = int(entry.get("id") or 0)
+        if file_id <= 0:
+            continue
+        meta = entry.get("doc_meta") if isinstance(entry.get("doc_meta"), dict) else {}
+        name = str(entry.get("file_name") or "")
+        item = {
+            "id": f"file-{file_id}",
+            "file_id": file_id,
+            "file_name": name,
+            "label": str(meta.get("title") or name or "document"),
+            "kind": _doc_kind(name),
+            "size": int(entry.get("file_size_bytes") or 0),
+            "scraped": False,
+            "source": str(meta.get("source") or ""),
+            "title": str(meta.get("title") or ""),
+            "author": str(meta.get("author") or ""),
+            "source_url": str(meta.get("source_url") or ""),
+            "url": f"/api/media/{rom_id}/doc/{file_id}",
+        }
+        if category == "manual":
+            manual_items.append(item)
+        elif category == "walkthrough":
+            walkthroughs.append(item)
+        else:
+            screenshot_files.append(item)
+
+    scraped: list[dict[str, Any]] = []
+    for shot in rom.get("merged_screenshots") or []:
+        path = shot.get("path") if isinstance(shot, dict) else shot
+        if not isinstance(path, str) or not path.startswith("/assets/"):
+            continue
+        scraped.append(
+            {
+                "path": path,
+                "url": f"/api/media/{rom_id}/asset?path=" + urllib.parse.quote(path, safe=""),
+            }
+        )
+
+    rows = rom.get("all_user_screenshots")
+    if not isinstance(rows, list):
+        rows = [
+            shot
+            for shot in rom.get("user_screenshots") or []
+            if isinstance(shot, dict) and shot.get("is_gallery", True)
+        ]
+    user: list[dict[str, Any]] = []
+    for shot in rows:
+        if not isinstance(shot, dict) or not shot.get("id"):
+            continue
+        shot_id = int(shot["id"])
+        updated = str(shot.get("updated_at") or "")
+        user.append(
+            {
+                "id": shot_id,
+                "file_name": str(shot.get("file_name") or ""),
+                "size": int(shot.get("file_size_bytes") or 0),
+                "is_public": bool(shot.get("is_public")),
+                "user_id": shot.get("user_id"),
+                "username": str(shot.get("username") or ""),
+                "updated_at": updated,
+                "url": f"/api/screenshot/{shot_id}?v=" + urllib.parse.quote(updated, safe=""),
+            }
+        )
+
+    return {
+        "supported": ("has_manual" in rom) or ("path_manual" in rom) or bool(
+            manual_items or walkthroughs or scraped or user
+        ),
+        "manual": {
+            "items": manual_items,
+            "can_redownload": bool(rom.get("url_manual")),
+            "scrape_url": str(rom.get("url_manual") or ""),
+        },
+        "walkthroughs": walkthroughs,
+        "screenshots": {"scraped": scraped, "files": screenshot_files, "user": user},
+    }
+
+
 def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, Any]:
     """The mapping fields the browser may rely on; add new keys here once."""
     return {

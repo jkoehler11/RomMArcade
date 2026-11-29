@@ -27,6 +27,7 @@ const state = {
   timer: null,
   setup: null,
   sort: {},
+  mediaPane: {},
 };
 
 const viewEl = document.getElementById("view");
@@ -156,7 +157,7 @@ async function route() {
   try {
     if (current.name === "setup") await renderSetup();
     else if (current.name === "platform") await renderPlatform(current.args[0] || "", token);
-    else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "");
+    else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "installed") await renderInstalled(token);
     else if (current.name === "emudeck") await renderEmudeck(token);
     else if (current.name === "settings") await renderSettings(current.args[0] || "server", token);
@@ -528,7 +529,7 @@ function playSaveNote(saves, installed) {
   };
 }
 
-async function renderGame(id, token, tab = "") {
+async function renderGame(id, token, tab = "", sub = "") {
   viewEl.replaceChildren(h("div", { class: "skel card", style: { height: "360px" } }));
   const statesEnabled = state.config?.save_sync?.states_enabled !== false;
   const [detail, installs, platforms, saves, states] = await Promise.all([
@@ -644,11 +645,19 @@ async function renderGame(id, token, tab = "") {
     ? fileListSection(rom.files)
     : h("p", { class: "note" }, "RomM did not list individual files for this game.");
   const biosPanel = biosAvailable ? biosManagerBody(platform) : null;
+  const mediaHost = h("div", { class: "media-host" });
+  let mediaBuilt = false;
+  const ensureMedia = () => {
+    if (mediaBuilt) return;
+    mediaBuilt = true;
+    mediaHost.append(mediaSection(rom, rom.media || {}, sub));
+  };
   const tabDefs = [
     { id: "overview", label: "Overview", node: overviewPanel },
     { id: "saves", label: "Saves", node: savePanel },
     ...(statePanel ? [{ id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel }] : []),
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
+    { id: "media", label: "Media", node: mediaHost, onShow: ensureMedia },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
   ];
   const wantedTab = tab && tabDefs.some((entry) => entry.id === tab) ? tab : "";
@@ -656,13 +665,16 @@ async function renderGame(id, token, tab = "") {
   else if (state.gameTabRom !== rom.id) { state.gameTabRom = rom.id; state.gameTab = "overview"; }
   let activeTab = state.gameTab || "overview";
   if (!tabDefs.some((tab) => tab.id === activeTab)) activeTab = "overview";
+  if (activeTab === "media") ensureMedia();
   const panelWrap = h("div");
   const tabBar = h("div", { class: "game-tabs" });
   const activate = (id) => {
     state.gameTab = id;
-    history.replaceState(null, "", `#/game/${rom.id}/${id}`);
+    const suffix = id === "media" && state.mediaPane?.[rom.id] ? `/${state.mediaPane[rom.id]}` : "";
+    history.replaceState(null, "", `#/game/${rom.id}/${id}${suffix}`);
     tabBar.querySelectorAll(".game-tab").forEach((el) => el.classList.toggle("active", el.dataset.tab === id));
     panelWrap.querySelectorAll(".game-panel").forEach((el) => el.classList.toggle("active", el.dataset.tab === id));
+    tabDefs.find((entry) => entry.id === id)?.onShow?.();
   };
   for (const def of tabDefs) {
     tabBar.append(h("button", {
@@ -1496,6 +1508,653 @@ function statesSection(rom, initial) {
     );
   }
 
+  draw();
+  return wrap;
+}
+
+// ---------------------------------------------------------------- media ---
+const MEDIA_PANES = [
+  { id: "manual", label: "Manual" },
+  { id: "walkthrough", label: "Walkthrough" },
+  { id: "screenshots", label: "Screenshots" },
+];
+
+let pdfjsLoader = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (!pdfjsLoader) {
+    pdfjsLoader = new Promise((resolve, reject) => {
+      const script = h("script", { src: "/vendor/pdfjs/pdf.min.js" });
+      script.addEventListener("load", () => {
+        if (!window.pdfjsLib) { reject(new Error("the viewer did not load")); return; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.min.js";
+        resolve(window.pdfjsLib);
+      });
+      script.addEventListener("error", () => reject(new Error("the viewer did not load")));
+      document.head.append(script);
+    });
+    pdfjsLoader.catch(() => { pdfjsLoader = null; });
+  }
+  return pdfjsLoader;
+}
+
+function busyButton(button, label) {
+  if (!button) return () => {};
+  const kids = [...button.childNodes];
+  button.disabled = true;
+  button.classList.add("busy");
+  button.replaceChildren(h("span", { class: "spinner", "aria-hidden": "true" }), label);
+  return () => {
+    button.disabled = false;
+    button.classList.remove("busy");
+    button.replaceChildren(...kids);
+  };
+}
+
+function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      const result = String(reader.result || "");
+      const comma = result.indexOf(",");
+      if (comma < 0) { reject(new Error(`Could not read ${file.name}.`)); return; }
+      resolve(result.slice(comma + 1));
+    });
+    reader.addEventListener("error", () => reject(new Error(`Could not read ${file.name}.`)));
+    reader.readAsDataURL(file);
+  });
+}
+
+function filePickerButton(label, accept, onFiles) {
+  const input = h("input", { type: "file", accept, multiple: true, class: "hidden-file", "aria-hidden": "true", tabindex: "-1" });
+  input.addEventListener("change", () => {
+    const files = [...(input.files || [])];
+    input.value = "";
+    if (files.length) onFiles(files);
+  });
+  const button = h("button", { class: "btn small", type: "button", onClick: () => input.click() }, icon("upload"), label);
+  return { input, button };
+}
+
+function mediaDocKind(item) {
+  if (!item) return "";
+  if (item.kind === "pdf") return "PDF";
+  if (item.kind === "md") return "Markdown";
+  if (item.kind === "text") return "Text";
+  if (item.kind === "image") return "Image";
+  return "File";
+}
+
+function pdfViewer(url, title) {
+  const root = h("div", { class: "pdf-viewer" });
+  const canvas = h("canvas", { class: "pdf-canvas" });
+  const stage = h("div", { class: "pdf-stage" },
+    h("div", { class: "doc-status" }, h("span", { class: "spinner", "aria-hidden": "true" }), "Loading the document…"));
+  const pageLabel = h("span", { class: "pdf-count" }, "Page 1");
+  const zoomLabel = h("span", { class: "pdf-zoom" }, "100%");
+  let doc = null;
+  let pageNo = 1;
+  let zoom = 1;
+  let dead = false;
+  let renderTask = null;
+  let resizeTimer = null;
+
+  function go(delta) {
+    if (!doc) return;
+    const next = Math.max(1, Math.min(doc.numPages, pageNo + delta));
+    if (next === pageNo) return;
+    pageNo = next;
+    render();
+  }
+
+  function setZoom(next) {
+    zoom = Math.max(0.5, Math.min(3, next));
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    render();
+  }
+
+  async function render() {
+    if (!doc || dead) return;
+    try { renderTask?.cancel?.(); } catch { /* a cancelled page is expected */ }
+    try {
+      const page = await doc.getPage(pageNo);
+      if (dead) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const base = page.getViewport({ scale: 1 });
+      const available = Math.max(240, (stage.clientWidth || root.clientWidth || 640) - 6);
+      const viewport = page.getViewport({ scale: (available / base.width) * zoom * dpr });
+      canvas.width = Math.max(1, Math.floor(viewport.width));
+      canvas.height = Math.max(1, Math.floor(viewport.height));
+      canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+      canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+      const context = canvas.getContext("2d");
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      renderTask = page.render({ canvasContext: context, viewport });
+      await renderTask.promise;
+      if (dead) return;
+      stage.replaceChildren(canvas);
+      pageLabel.textContent = `Page ${pageNo} of ${doc.numPages}`;
+      prev.disabled = pageNo <= 1;
+      next.disabled = pageNo >= doc.numPages;
+    } catch (error) {
+      if (dead || error?.name === "RenderingCancelledException") return;
+      stage.replaceChildren(h("p", { class: "note" }, `Page ${pageNo} could not be drawn.`));
+    }
+  }
+
+  const prev = h("button", { class: "btn small ghost", type: "button", onClick: () => go(-1) }, "Prev");
+  const next = h("button", { class: "btn small ghost", type: "button", onClick: () => go(1) }, "Next");
+  const out = h("button", { class: "icon-btn", type: "button", title: "Zoom out", "aria-label": "Zoom out", onClick: () => setZoom(zoom - 0.15) }, h("span", { class: "zoom-glyph" }, "−"));
+  const into = h("button", { class: "icon-btn", type: "button", title: "Zoom in", "aria-label": "Zoom in", onClick: () => setZoom(zoom + 0.15) }, h("span", { class: "zoom-glyph" }, "+"));
+  const fit = h("button", { class: "btn small ghost", type: "button", title: "Fit the page to the panel", onClick: () => setZoom(1) }, "Fit");
+  const bar = h("div", { class: "pdf-bar" },
+    h("div", { class: "pdf-nav" }, prev, pageLabel, next),
+    h("div", { class: "pdf-zoom-row" }, out, zoomLabel, into, fit),
+    h("a", { class: "btn small ghost", href: url, download: title || "manual", title: "Download this file" }, icon("download"), "Download"),
+  );
+  prev.disabled = true;
+  next.disabled = true;
+  root.append(bar, stage);
+
+  (async () => {
+    try {
+      const pdfjs = await loadPdfJs();
+      if (dead) return;
+      doc = await pdfjs.getDocument({
+        url,
+        disableRange: true,
+        disableStream: true,
+        isEvalSupported: false,
+        cMapUrl: "/vendor/pdfjs/cmaps/",
+        cMapPacked: true,
+        standardFontDataUrl: "/vendor/pdfjs/standard_fonts/",
+      }).promise;
+      if (dead) { doc.destroy(); return; }
+      pageLabel.textContent = `Page 1 of ${doc.numPages}`;
+      next.disabled = doc.numPages <= 1;
+      await render();
+    } catch (error) {
+      if (dead) return;
+      stage.replaceChildren(h("div", { class: "doc-fail" },
+        icon("alert"),
+        h("p", null, `This PDF could not be shown here (${error.message}).`),
+        h("a", { class: "btn small", href: url, target: "_blank", rel: "noopener" }, icon("external"), "Open the file"),
+      ));
+    }
+  })();
+
+  const observer = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => render(), 200);
+      })
+    : null;
+  observer?.observe(stage);
+  root.__cleanup = () => {
+    dead = true;
+    clearTimeout(resizeTimer);
+    observer?.disconnect();
+    try { renderTask?.cancel?.(); } catch { /* nothing to cancel */ }
+    try { doc?.destroy(); } catch { /* already gone */ }
+  };
+  return root;
+}
+
+function textViewer(url) {
+  const pre = h("pre", { class: "doc-text" }, "Loading…");
+  const root = h("div", { class: "doc-text-wrap" }, pre);
+  fetch(url, { cache: "no-store" })
+    .then((response) => {
+      if (!response.ok) throw new Error(`the file answered ${response.status}`);
+      return response.text();
+    })
+    .then((text) => {
+      if (!text.trim()) { pre.textContent = "This file is empty."; return; }
+      pre.textContent = text.length > 900000
+        ? `${text.slice(0, 900000)}\n\n… truncated here — download the file to read the rest.`
+        : text;
+    })
+    .catch((error) => {
+      pre.replaceChildren(h("span", { class: "bad" }, `Could not load this document (${error.message}).`));
+    });
+  root.__cleanup = () => { pre.textContent = ""; };
+  return root;
+}
+
+function docViewer(item) {
+  if (!item) return null;
+  if (item.kind === "pdf") return pdfViewer(item.url, item.file_name || item.label);
+  if (item.kind === "md" || item.kind === "text") return textViewer(item.url);
+  if (item.kind === "image") {
+    return h("div", { class: "doc-image" }, h("img", { src: item.url, alt: item.label || "Document", loading: "lazy" }));
+  }
+  return h("div", { class: "doc-fail" },
+    icon("alert"),
+    h("p", null, "This file type cannot be shown inside RomMArcade."),
+    h("a", { class: "btn small", href: item.url, target: "_blank", rel: "noopener" }, icon("download"), "Open the file"),
+  );
+}
+
+function mediaSection(rom, initial, initialPane = "") {
+  const wrap = h("div", { class: "media-section", "data-media": String(rom.id) });
+  let data = initial || {};
+  let pane = MEDIA_PANES.some((entry) => entry.id === initialPane)
+    ? initialPane
+    : (MEDIA_PANES.some((entry) => entry.id === state.mediaPane?.[rom.id]) ? state.mediaPane[rom.id] : "manual");
+  let manualPick = "";
+  let walkPick = "";
+  let cleanup = null;
+
+  const manual = () => data.manual || { items: [] };
+  const docItems = () => manual().items || [];
+  const walkthroughs = () => data.walkthroughs || [];
+  const shots = () => data.screenshots || { scraped: [], files: [], user: [] };
+
+  function refresh(next) {
+    if (next && typeof next === "object") data = next;
+    draw();
+  }
+
+  async function reload() {
+    try { const result = await api.romMedia(rom.id, true); refresh(result.media); }
+    catch (error) { toast(error.message, "bad"); }
+  }
+
+  function selectPane(next) {
+    pane = next;
+    state.mediaPane = state.mediaPane || {};
+    state.mediaPane[rom.id] = next;
+    try { history.replaceState(null, "", `#/game/${rom.id}/media/${next}`); } catch { /* keep the pane */ }
+    draw();
+  }
+
+  function header(actions) {
+    return h("div", { class: "media-bar" }, h("div", { class: "media-bar-actions" }, actions));
+  }
+
+  function chip(text, tone = "") {
+    return h("span", { class: `chip${tone ? " " + tone : ""}` }, text);
+  }
+
+  async function uploadDocs(button, category, files) {
+    const noun = category === "manual" ? "manual" : "walkthrough";
+    const done = busyButton(button, `Uploading ${files.length === 1 ? files[0].name : `${files.length} files`}…`);
+    const failures = [];
+    let last = null;
+    for (const file of files) {
+      try {
+        const content = await fileBase64(file);
+        last = await api.uploadRomDoc(rom.id, category, file.name, content);
+      } catch (error) {
+        failures.push(`${file.name}: ${error.message}`);
+      }
+    }
+    done();
+    if (last && !failures.length) {
+      toast(`${files.length} ${noun}${files.length === 1 ? "" : "s"} added to RomM`, "good");
+      if (category === "manual") manualPick = "";
+      else walkPick = "";
+      refresh(last.media);
+    } else if (last) {
+      toast(`${files.length - failures.length} uploaded, ${failures.length} failed — ${failures[0]}`, "bad", 9000);
+      refresh(last.media);
+    } else {
+      toast(failures[0] || `The ${noun} upload failed.`, "bad", 9000);
+    }
+  }
+
+  async function uploadScreenshots(button, files) {
+    const done = busyButton(button, `Uploading ${files.length === 1 ? files[0].name : `${files.length} files`}…`);
+    const failures = [];
+    let last = null;
+    for (const file of files) {
+      try {
+        const content = await fileBase64(file);
+        last = await api.uploadRomScreenshot(rom.id, file.name, content);
+      } catch (error) {
+        failures.push(`${file.name}: ${error.message}`);
+      }
+    }
+    done();
+    if (last && !failures.length) toast(`${files.length} screenshot${files.length === 1 ? "" : "s"} added to RomM`, "good");
+    else if (last) toast(`${files.length - failures.length} uploaded, ${failures.length} failed — ${failures[0]}`, "bad", 9000);
+    else toast(failures[0] || "The screenshot upload failed.", "bad", 9000);
+    if (last) refresh(last.media);
+  }
+
+  function openShot(row, group) {
+    openModal(h("div", { class: "sheet shot-sheet" },
+      h("h2", null, group || "Screenshot"),
+      h("img", { class: "state-shot-full", src: row.url, alt: row.label || "Screenshot" }),
+      h("p", { class: "note mono" }, row.label || ""),
+      h("div", { class: "row end" },
+        h("a", { class: "btn ghost", href: row.url, target: "_blank", rel: "noopener" }, icon("external"), "Open full size"),
+        h("button", { class: "btn ghost", onClick: closeModal }, "Close"),
+      ),
+    ));
+  }
+
+  function confirmDeleteScreenshot(row) {
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), "Delete");
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      try {
+        const result = await api.deleteRomScreenshot(rom.id, row.screenshotId);
+        closeModal();
+        toast("Screenshot deleted from RomM", "good");
+        refresh(result.media);
+      } catch (error) {
+        confirm.disabled = false;
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, "Delete this screenshot?"),
+      h("p", null, "It is removed from your RomM gallery. The game and its other media are not touched."),
+      h("ul", { class: "delete-list" }, h("li", null, row.label || "screenshot")),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
+  }
+
+  function confirmDeleteDoc(item, category) {
+    const name = item.file_name || item.label || "document";
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), "Delete");
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      try {
+        const result = await api.deleteRomDoc(rom.id, category, item.file_id);
+        closeModal();
+        toast(`${category === "manual" ? "Manual" : "Walkthrough"} deleted from RomM`, "good");
+        if (category === "manual") manualPick = "";
+        else walkPick = "";
+        refresh(result.media);
+      } catch (error) {
+        confirm.disabled = false;
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, `Delete this ${category}?`),
+      h("p", null, `${name} is removed from RomM. The game itself is not touched.`),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
+  }
+
+  function confirmDeleteScrapedManual() {
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), "Delete");
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      try {
+        const result = await api.deleteManual(rom.id);
+        closeModal();
+        toast("Scraped manual deleted from RomM", "good");
+        manualPick = "";
+        refresh(result.media);
+      } catch (error) {
+        confirm.disabled = false;
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, "Delete the scraped manual?"),
+      h("p", null, "RomM removes the downloaded manual file. You can fetch it again with Redownload while the scraper still knows the source."),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
+  }
+
+  function docToolbar(category, items, pick) {
+    const noun = category === "manual" ? "manual" : "walkthrough";
+    const accept = ".pdf,.md,.markdown,.txt";
+    const picker = filePickerButton(`Upload ${noun}`, accept, (files) => uploadDocs(picker.button, category, files));
+    const actions = [picker.input, picker.button];
+    if (pick?.file_id) {
+      actions.push(h("button", {
+        class: "icon-btn danger",
+        type: "button",
+        title: `Delete ${pick.file_name || noun} from RomM`,
+        "aria-label": `Delete ${pick.file_name || noun}`,
+        onClick: () => confirmDeleteDoc(pick, category),
+      }, icon("trash")));
+    }
+    if (pick?.scraped) {
+      actions.push(h("button", {
+        class: "icon-btn danger",
+        type: "button",
+        title: "Delete the scraped manual from RomM",
+        "aria-label": "Delete the scraped manual",
+        onClick: confirmDeleteScrapedManual,
+      }, icon("trash")));
+    }
+    if (category === "manual" && manual().can_redownload) {
+      const button = h("button", { class: "btn small ghost", type: "button", title: "Fetch the manual again from RomM's scraper" }, icon("refresh"), "Redownload");
+      button.addEventListener("click", async () => {
+        const done = busyButton(button, "Downloading…");
+        try {
+          const result = await api.redownloadManual(rom.id);
+          toast("Manual downloaded again", "good");
+          manualPick = "scraped";
+          refresh(result.media);
+        } catch (error) {
+          toast(error.message, "bad", 8000);
+        } finally { done(); }
+      });
+      actions.push(button);
+    }
+    if (pick) {
+      actions.push(h("a", { class: "btn small ghost", href: pick.url, download: pick.file_name || noun, title: "Download this file" }, icon("download"), "Download"));
+    }
+    return { node: header(actions), picker };
+  }
+
+  function docTabs(items, pick, category, setPick) {
+    if (!items.length) return null;
+    return h("div", { class: "doc-tabs", role: "tablist" },
+      items.map((item) => h("button", {
+        class: `doc-tab${pick && item.id === pick.id ? " active" : ""}${item.scraped ? " scraped" : ""}`,
+        type: "button",
+        role: "tab",
+        "aria-selected": pick && item.id === pick.id ? "true" : "false",
+        title: [item.file_name, item.source ? `from ${item.source}` : ""].filter(Boolean).join(" · "),
+        onClick: () => { setPick(item.id); draw(); },
+      },
+        h("span", { class: "doc-name" }, item.label || item.file_name || "document"),
+        item.scraped ? h("span", { class: "chip ok" }, "scraped") : null,
+        item.kind ? h("span", { class: "chip" }, mediaDocKind(item)) : null,
+      )),
+    );
+  }
+
+  function docMeta(item) {
+    if (!item) return null;
+    return h("div", { class: "doc-meta" },
+      h("div", { class: "doc-title" }, item.label || item.file_name || "Document"),
+      h("div", { class: "chips" },
+        item.kind ? chip(mediaDocKind(item)) : null,
+        item.size ? chip(fmtBytes(item.size)) : null,
+        item.source ? chip(item.source === "scraper" ? "RomM scraper" : item.source) : null,
+        item.author ? chip(item.author) : null,
+        item.source_url ? h("a", { class: "chip link-chip", href: item.source_url, target: "_blank", rel: "noopener noreferrer" }, icon("external"), "source") : null,
+      ),
+    );
+  }
+
+  function manualPane() {
+    const items = docItems();
+    const pick = items.find((item) => item.id === manualPick) || items[0] || null;
+    if (pick) manualPick = pick.id;
+    const toolbar = docToolbar("manual", items, pick);
+    const tabs = docTabs(items, pick, "manual", (id) => { manualPick = id; });
+    const body = items.length
+      ? h("div", null, docMeta(pick), docViewer(pick))
+      : emptyState({
+          glyph: "cart",
+          title: "No manual for this game",
+          body: "RomM has no manual stored here yet. Upload a PDF, Markdown or text file, or use Redownload when RomM's scraper already knows a source.",
+        });
+    return h("div", { class: "media-pane", "data-pane": "manual" }, toolbar.node, tabs, body);
+  }
+
+  function walkthroughPane() {
+    const items = walkthroughs();
+    const pick = items.find((item) => item.id === walkPick) || items[0] || null;
+    if (pick) walkPick = pick.id;
+    const toolbar = docToolbar("walkthrough", items, pick);
+    const tabs = docTabs(items, pick, "walkthrough", (id) => { walkPick = id; });
+    const input = h("input", {
+      class: "input",
+      type: "url",
+      inputmode: "url",
+      spellcheck: "false",
+      placeholder: "https://gamefaqs.gamespot.com/…",
+      "aria-label": "GameFAQs guide URL",
+    });
+    const add = h("button", { class: "btn small", type: "button" }, icon("plus"), "Add from GameFAQs");
+    add.addEventListener("click", async () => {
+      const url = input.value.trim();
+      if (!url) { input.focus(); return; }
+      const done = busyButton(add, "Fetching guide…");
+      try {
+        const result = await api.addGamefaqs(rom.id, url);
+        toast("Walkthrough added from GameFAQs", "good");
+        input.value = "";
+        walkPick = "";
+        refresh(result.media);
+      } catch (error) {
+        toast(error.message, "bad", 9000);
+      } finally { done(); }
+    });
+    const gamefaqs = h("div", { class: "gamefaqs-row" },
+      h("div", { class: "gamefaqs-label" }, icon("server"), "From GameFAQs"),
+      input,
+      add,
+    );
+    const body = items.length
+      ? h("div", null, docMeta(pick), docViewer(pick))
+      : emptyState({
+          glyph: "cart",
+          title: "No walkthrough yet",
+          body: "Paste a GameFAQs guide URL and RomM fetches it as plain text, or upload a PDF, Markdown or text file.",
+        });
+    return h("div", { class: "media-pane", "data-pane": "walkthrough" }, toolbar.node, gamefaqs, tabs, body);
+  }
+
+  function screenshotTile(group, row) {
+    const img = h("img", { src: row.url, alt: row.label || "Screenshot", loading: "lazy", decoding: "async" });
+    return h("figure", { class: "shot-tile" },
+      h("button", {
+        class: "shot-open",
+        type: "button",
+        title: "Open this screenshot",
+        "aria-label": `Open ${row.label || "screenshot"}`,
+        onClick: () => openShot(row, group.title),
+      }, img),
+      row.screenshotId != null
+        ? h("button", {
+            class: "icon-btn danger shot-del",
+            type: "button",
+            title: "Delete this screenshot from RomM",
+            "aria-label": `Delete ${row.label || "screenshot"}`,
+            onClick: () => confirmDeleteScreenshot(row),
+          }, icon("trash"))
+        : null,
+      h("figcaption", { title: row.label || "" }, row.label || "Screenshot"),
+      row.public ? h("span", { class: "chip shot-public" }, "public") : null,
+    );
+  }
+
+  function screenshotsPane() {
+    const groups = [
+      {
+        title: "Scraped screenshots",
+        rows: (shots().scraped || []).map((shot, index) => ({
+          key: shot.url,
+          url: shot.url,
+          label: `Screenshot ${index + 1}`,
+        })),
+      },
+      {
+        title: "In the game folder",
+        rows: (shots().files || []).map((item) => ({
+          key: item.url,
+          url: item.url,
+          label: item.file_name || "ROM screenshot",
+        })),
+      },
+      {
+        title: "Uploaded to RomM",
+        rows: (shots().user || []).map((shot) => ({
+          key: shot.url,
+          url: shot.url,
+          label: shot.file_name || "Screenshot",
+          screenshotId: shot.id,
+          public: shot.is_public,
+        })),
+      },
+    ];
+    const total = groups.reduce((sum, group) => sum + group.rows.length, 0);
+    const picker = filePickerButton("Upload screenshots", "image/*", (files) => uploadScreenshots(picker.button, files));
+    const body = h("div", { class: "shot-groups" });
+    if (total) {
+      for (const group of groups) {
+        if (!group.rows.length) continue;
+        body.append(
+          h("div", { class: "section-title small" }, `${group.title} · ${group.rows.length}`),
+          h("div", { class: "shot-grid" }, group.rows.map((row) => screenshotTile(group, row))),
+        );
+      }
+    } else {
+      body.append(emptyState({
+        glyph: "cart",
+        title: "No screenshots for this game",
+        body: "RomM has no scraped screenshots, the game folder has none, and nothing has been uploaded yet.",
+      }));
+    }
+    return h("div", { class: "media-pane", "data-pane": "screenshots" },
+      header([picker.input, picker.button,
+        h("span", { class: "hint" }, "Scraped shots come from RomM's metadata; uploads go to your RomM gallery.")]),
+      body,
+    );
+  }
+
+  function draw() {
+    cleanup?.();
+    cleanup = null;
+    const counts = {
+      manual: docItems().length,
+      walkthrough: walkthroughs().length,
+      screenshots: (shots().scraped?.length || 0) + (shots().files?.length || 0) + (shots().user?.length || 0),
+    };
+    const tabs = h("div", { class: "media-subtabs", role: "tablist", "aria-label": "Media" },
+      MEDIA_PANES.map((entry) => h("button", {
+        class: `media-subtab${pane === entry.id ? " active" : ""}`,
+        type: "button",
+        role: "tab",
+        "aria-selected": pane === entry.id ? "true" : "false",
+        onClick: () => selectPane(entry.id),
+      },
+        entry.label,
+        counts[entry.id] ? h("span", { class: "media-count" }, String(counts[entry.id])) : null,
+      )),
+    );
+    let paneNode;
+    if (pane === "manual") paneNode = manualPane();
+    else if (pane === "walkthrough") paneNode = walkthroughPane();
+    else paneNode = screenshotsPane();
+    if (pane === "manual") cleanup = paneNode.querySelector(".pdf-viewer")?.__cleanup || null;
+    if (pane === "walkthrough") cleanup = paneNode.querySelector(".pdf-viewer")?.__cleanup || null;
+    mount(wrap, tabs, paneNode);
+  }
+
+  if (!data || typeof data !== "object") data = {};
   draw();
   return wrap;
 }

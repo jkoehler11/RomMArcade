@@ -118,6 +118,26 @@ export const api = {
     return request(`/api/roms?${query}`, { timeout: 60000 });
   },
   rom: (id) => request(`/api/roms/${Number(id)}`, { timeout: 60000 }),
+  romMedia: (id, fresh = false) => request(`/api/roms/${Number(id)}/media${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
+  uploadRomDoc: (id, category, fileName, content) => request(`/api/roms/${Number(id)}/media/${category}/upload`, {
+    method: "POST", body: { file_name: fileName, content }, timeout: 240000,
+  }),
+  addGamefaqs: (id, url) => request(`/api/roms/${Number(id)}/media/walkthrough/gamefaqs`, {
+    method: "POST", body: { url }, timeout: 180000,
+  }),
+  deleteRomDoc: (id, category, fileId) => request(`/api/roms/${Number(id)}/media/doc/delete`, {
+    method: "POST", body: { category, file_id: Number(fileId) },
+  }),
+  redownloadManual: (id) => request(`/api/roms/${Number(id)}/media/manual/redownload`, {
+    method: "POST", body: {}, timeout: 180000,
+  }),
+  deleteManual: (id) => request(`/api/media/${Number(id)}/manual`, { method: "DELETE" }),
+  uploadRomScreenshot: (id, fileName, content) => request(`/api/roms/${Number(id)}/media/screenshot/upload`, {
+    method: "POST", body: { file_name: fileName, content }, timeout: 240000,
+  }),
+  deleteRomScreenshot: (id, screenshotId) => request(`/api/roms/${Number(id)}/media/screenshot/${Number(screenshotId)}`, {
+    method: "DELETE",
+  }),
   firmware: (platformId) => request(`/api/firmware/${Number(platformId)}`),
   uploadFirmware: (platformId, fileName, content) => request("/api/firmware/upload", {
     method: "POST",

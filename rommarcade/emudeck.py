@@ -21,6 +21,9 @@ import threading
 import time
 from typing import Any
 
+# RomM files the app must not treat as game content (install targets, stems).
+MEDIA_CATEGORIES = {"manual", "walkthrough", "screenshot", "soundtrack"}
+
 # RomM's fs_slug is normally the EmuDeck folder name.  These are the real
 # disagreements between the two catalogues.
 ALIASES: dict[str, list[str]] = {
@@ -1396,8 +1399,20 @@ def platform_mapping(
     }
 
 
+def _game_files(rom: dict[str, Any]) -> list[dict[str, Any]]:
+    """The ROM's own files, without documents or soundtrack tracks.
+
+    RomM lists manuals, walkthroughs, screenshots and soundtrack files in the
+    same ``files`` array as the game.  Counting those as extra ROM files made a
+    game with a manual look like a multi-file install and changed its target
+    name; only launchable content belongs in these decisions.
+    """
+    files = [f for f in (rom.get("files") or []) if isinstance(f, dict)]
+    return [f for f in files if str(f.get("category") or "game") not in MEDIA_CATEGORIES]
+
+
 def rom_file(rom: dict[str, Any]) -> dict[str, Any] | None:
-    files = rom.get("files") or []
+    files = _game_files(rom)
     top = [f for f in files if f.get("is_top_level")] or files
     if not top:
         return None
@@ -1412,7 +1427,7 @@ def is_multi_file(rom: dict[str, Any]) -> bool:
     its ``files`` list holds every member.  Either shape must install into a
     directory and be extracted.
     """
-    return bool(rom.get("has_multiple_files")) or len(rom.get("files") or []) > 1
+    return bool(rom.get("has_multiple_files")) or len(_game_files(rom)) > 1
 
 
 def rom_target_name(rom: dict[str, Any]) -> str:

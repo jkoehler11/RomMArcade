@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -62,6 +63,8 @@ from rommarcade.server import App, Server, Handler, _is_game_rom, collapse_sibli
 
 TOKEN = "rmm_testtoken"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+PDF_BYTES = b"%PDF-1.6\n" + b"manual pages" * 40
+WALK_BYTES = b"1942 WALKTHROUGH\n\nStage 1: keep firing.\n" * 20
 
 
 class FakeRomM(BaseHTTPRequestHandler):
@@ -82,6 +85,71 @@ class FakeRomM(BaseHTTPRequestHandler):
     flags = []
     firmware_uploads = []
     firmware_deleted = []
+    # Media state shared by the media tests; reset in MediaTests.setUp.
+    manual_deleted = False
+    media_files = []
+    media_content = {}
+    user_shots = []
+    doc_uploads = []
+    doc_deletes = []
+    manual_redownloads = 0
+    gamefaqs_urls = []
+    shot_uploads = []
+    shot_deletes = []
+    write_forbidden = False
+
+    @classmethod
+    def reset_media(cls):
+        cls.manual_deleted = False
+        cls.doc_uploads = []
+        cls.doc_deletes = []
+        cls.manual_redownloads = 0
+        cls.gamefaqs_urls = []
+        cls.shot_uploads = []
+        cls.shot_deletes = []
+        cls.write_forbidden = False
+        cls.media_files = [
+            {
+                "id": 2001, "rom_id": 180, "file_name": "1942-manual.pdf", "file_path": "roms/nes/180/manual",
+                "file_size_bytes": len(PDF_BYTES), "full_path": "roms/nes/180/manual/1942-manual.pdf",
+                "is_top_level": False, "missing_from_fs": False, "category": "manual",
+                "doc_meta": {"source": "upload", "title": "Printed manual", "author": "Capcom", "source_url": None},
+            },
+            {
+                "id": 2002, "rom_id": 180, "file_name": "1942-walkthrough.txt", "file_path": "roms/nes/180/walkthrough",
+                "file_size_bytes": len(WALK_BYTES), "full_path": "roms/nes/180/walkthrough/1942-walkthrough.txt",
+                "is_top_level": False, "missing_from_fs": False, "category": "walkthrough",
+                "doc_meta": {"source": "gamefaqs", "title": "1942 FAQ", "author": "pilot", "source_url": "https://gamefaqs.gamespot.com/nes/1/faqs/2"},
+            },
+            {
+                "id": 2003, "rom_id": 180, "file_name": "1942-shot.png", "file_path": "roms/nes/180/screenshots",
+                "file_size_bytes": len(PNG), "full_path": "roms/nes/180/screenshots/1942-shot.png",
+                "is_top_level": False, "missing_from_fs": False, "category": "screenshot",
+                "doc_meta": None,
+            },
+        ]
+        cls.media_content = {2001: PDF_BYTES, 2002: WALK_BYTES, 2003: PNG}
+        cls.user_shots = [{
+            "id": 52, "rom_id": 180, "user_id": 1, "file_name": "my-shot.png",
+            "file_size_bytes": len(PNG), "is_public": False, "is_gallery": True,
+            "username": "james", "updated_at": "2026-11-26T15:52:50+00:00",
+        }]
+
+    @classmethod
+    def media_fields(cls):
+        files = list(cls.media_files)
+        return {
+            "files": ROM_NES["files"] + files,
+            "has_manual": not cls.manual_deleted,
+            "path_manual": "" if cls.manual_deleted else "roms/13/180/manual/1942.pdf",
+            "url_manual": "https://example.test/manual",
+            "manual_metadata": {"source": "scraper", "title": "1942 (scraped)"} if not cls.manual_deleted else {},
+            "merged_screenshots": [
+                "/assets/romm/resources/roms/13/180/screenshots/0.jpg",
+                "/assets/romm/resources/roms/13/180/screenshots/1.jpg",
+            ],
+            "all_user_screenshots": list(cls.user_shots),
+        }
 
     @classmethod
     def reset_saves(cls, mode="download"):
@@ -173,12 +241,26 @@ class FakeRomM(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         if path == "/api/heartbeat":
             return self._json(200, {"SYSTEM": {"VERSION": "5.4.1-test"}})
+        if path == "/assets/romm/resources/roms/13/180/manual/1942.pdf":
+            return self._bytes(200, PDF_BYTES, "application/pdf", "1942.pdf")
+        if path == "/assets/romm/resources/roms/13/180/screenshots/0.jpg":
+            return self._bytes(200, PNG, "image/png", "0.jpg")
         if path.startswith("/assets/"):
             return self._bytes(200, PNG, "image/png")
         if not path.startswith("/api/"):
             return self._json(404, {"detail": "not found"})
         if not self._auth():
             return self._json(401, {"detail": "Not authenticated"})
+        if path.startswith("/api/roms/") and "/files/content/" in path:
+            try:
+                file_id = int(path.split("/api/roms/", 1)[1].split("/", 1)[0])
+            except ValueError:
+                file_id = 0
+            data = self.media_content.get(file_id)
+            if data is None:
+                return self._json(404, {"detail": "File not found"})
+            content_type = "application/pdf" if data.startswith(b"%PDF") else "image/png" if data.startswith(b"\x89PNG") else "text/plain; charset=utf-8"
+            return self._bytes(200, data, content_type)
         if path == "/api/users/me":
             return self._json(200, {"id": 1, "username": "james", "role": "admin"})
         if path == "/api/platforms":
@@ -208,7 +290,7 @@ class FakeRomM(BaseHTTPRequestHandler):
                 page = [{k: v for k, v in r.items() if k != "files"} for r in page]
             return self._json(200, {"items": page, "total": len(items), "limit": limit, "offset": offset})
         if path == "/api/roms/180":
-            return self._json(200, ROM_NES)
+            return self._json(200, {**ROM_NES, **self.media_fields()})
         if path == "/api/roms/181":
             return self._json(200, ROM_SWITCH)
         if path == "/api/roms/180/content/1942%20(Japan%2C%20USA).zip" or path == "/api/roms/180/content/1942 (Japan, USA).zip":
@@ -251,6 +333,8 @@ class FakeRomM(BaseHTTPRequestHandler):
         if path.startswith("/api/screenshots/700/content"):
             return self._bytes(200, self.state_shot_bytes, "image/png",
                                "1942 (Japan, USA) [2026-11-26 12-00-00-000].png")
+        if path.startswith("/api/screenshots/52/content"):
+            return self._bytes(200, PNG, "image/png", "my-shot.png")
         return self._json(404, {"detail": "no such endpoint " + path})
 
     def do_POST(self):
@@ -358,6 +442,79 @@ class FakeRomM(BaseHTTPRequestHandler):
         if path == "/api/states/delete":
             self.state_deleted.extend(body.get("states") or [])
             return self._json(200, body.get("states") or [])
+        if path in ("/api/roms/180/manuals/files", "/api/roms/180/walkthroughs/files"):
+            if self.write_forbidden:
+                return self._json(403, {"detail": "The token lacks a scope this route needs."})
+            name, data = raw if isinstance(raw, tuple) else ("", b"")
+            part_name = ""
+            for line in original_raw.split(b"\r\n"):
+                if line.lower().startswith(b"content-disposition:"):
+                    for piece in line.split(b";"):
+                        piece = piece.strip()
+                        if piece.startswith(b'name="'):
+                            part_name = piece[len(b'name="'):-1].decode("utf-8", "replace")
+                    break
+            category = "manual" if "/manuals/" in path else "walkthrough"
+            file_id = 3000 + len(self.media_files)
+            row = {
+                "id": file_id, "rom_id": 180, "file_name": name or "upload.bin",
+                "file_path": f"roms/nes/180/{category}", "file_size_bytes": len(data),
+                "full_path": f"roms/nes/180/{category}/{name or 'upload.bin'}",
+                "is_top_level": False, "missing_from_fs": False, "category": category,
+                "doc_meta": {"source": "upload", "title": name or "upload", "author": None, "source_url": None},
+            }
+            type(self).media_files.append(row)
+            self.media_content[file_id] = data
+            type(self).doc_uploads.append({
+                "path": path, "category": category, "part_name": part_name,
+                "filename": name, "header": self.headers.get("X-Upload-Filename"), "data": data,
+            })
+            return self._json(201, row)
+        if path == "/api/roms/180/walkthroughs/gamefaqs":
+            if self.write_forbidden:
+                return self._json(403, {"detail": "The token lacks a scope this route needs."})
+            url = body.get("url") if isinstance(body, dict) else ""
+            if not isinstance(url, str) or not url.startswith("https://gamefaqs.gamespot.com/"):
+                return self._json(400, {"detail": "The URL is not an https GameFAQs URL"})
+            type(self).gamefaqs_urls.append(url)
+            file_id = 3000 + len(self.media_files)
+            data = f"GUIDE FOR {url}".encode()
+            row = {
+                "id": file_id, "rom_id": 180, "file_name": "gamefaqs-guide.txt",
+                "file_path": "roms/nes/180/walkthrough", "file_size_bytes": len(data),
+                "full_path": "roms/nes/180/walkthrough/gamefaqs-guide.txt",
+                "is_top_level": False, "missing_from_fs": False, "category": "walkthrough",
+                "doc_meta": {"source": "gamefaqs", "title": "Fetched guide", "author": None, "source_url": url},
+            }
+            type(self).media_files.append(row)
+            self.media_content[file_id] = data
+            return self._json(201, row)
+        if path == "/api/roms/180/manuals/redownload":
+            if self.write_forbidden:
+                return self._json(403, {"detail": "The token lacks a scope this route needs."})
+            type(self).manual_redownloads += 1
+            return self._json(200, {"ok": True})
+        if path == "/api/screenshots" and (query.get("rom_id") or [""])[0] == "180":
+            if self.write_forbidden:
+                return self._json(403, {"detail": "The token lacks a scope this route needs."})
+            name, data = raw if isinstance(raw, tuple) else ("", b"")
+            part_name = ""
+            for line in original_raw.split(b"\r\n"):
+                if line.lower().startswith(b"content-disposition:"):
+                    for piece in line.split(b";"):
+                        piece = piece.strip()
+                        if piece.startswith(b'name="'):
+                            part_name = piece[len(b'name="'):-1].decode("utf-8", "replace")
+                    break
+            shot_id = 60 + len(self.user_shots)
+            row = {
+                "id": shot_id, "rom_id": 180, "user_id": 1, "file_name": name or "upload.png",
+                "file_size_bytes": len(data), "is_public": False, "is_gallery": True,
+                "username": "james", "updated_at": "2026-11-29T10:00:00+00:00",
+            }
+            type(self).user_shots.append(row)
+            type(self).shot_uploads.append({"part_name": part_name, "filename": name, "data": data})
+            return self._json(200, row)
         if path == "/api/auth/device/init":
             return self._json(200, {
                 "device_code": "dev-1",
@@ -391,6 +548,39 @@ class FakeRomM(BaseHTTPRequestHandler):
         elif path.endswith("/labels"):
             overrides["labels"] = body.get("labels") or []
         return self._json(200, self.save_row(**overrides))
+
+    def do_DELETE(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = urllib.parse.unquote(parsed.path)
+        if not self._auth():
+            return self._json(401, {"detail": "Not authenticated"})
+        if self.write_forbidden:
+            return self._json(403, {"detail": "The token lacks a scope this route needs."})
+        for prefix, category in (
+            ("/api/roms/180/manuals/files/", "manual"),
+            ("/api/roms/180/walkthroughs/files/", "walkthrough"),
+        ):
+            if path.startswith(prefix):
+                try:
+                    file_id = int(path[len(prefix):])
+                except ValueError:
+                    return self._json(400, {"detail": "bad file id"})
+                type(self).media_files[:] = [row for row in type(self).media_files if row["id"] != file_id]
+                self.media_content.pop(file_id, None)
+                type(self).doc_deletes.append({"category": category, "file_id": file_id})
+                return self._json(200, {"ok": True})
+        if path == "/api/roms/180/manuals":
+            type(self).manual_deleted = True
+            return self._json(200, {"ok": True})
+        if path.startswith("/api/screenshots/"):
+            try:
+                shot_id = int(path.split("/api/screenshots/", 1)[1])
+            except ValueError:
+                return self._json(400, {"detail": "bad screenshot id"})
+            type(self).user_shots[:] = [row for row in type(self).user_shots if row["id"] != shot_id]
+            type(self).shot_deletes.append(shot_id)
+            return self._json(200, {"ok": True})
+        return self._json(404, {"detail": "no such endpoint " + path})
 
 
 ROM_NES = {
@@ -1682,6 +1872,183 @@ class LibraryIntegrationTests(unittest.TestCase):
         _, status_payload = self.call("/api/status")
         self.assertEqual(status_payload["emudeck"]["mode"], "")
         self.assertFalse(status_payload["emudeck"]["usable"])
+
+
+class MediaTests(unittest.TestCase):
+    """The Media tab's server side: list, stream, upload and delete."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-media-")
+        cls.fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeRomM)
+        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
+
+        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
+        os.environ["HOME"] = os.path.join(cls.tmp, "user")
+        os.makedirs(os.environ["HOME"], exist_ok=True)
+
+        cls.store = ConfigStore()
+        cls.store.add_server(f"http://127.0.0.1:{cls.fake.server_address[1]}", {"mode": "token", "token": TOKEN})
+        cls.app = App(cls.store)
+        cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.app.downloads.shutdown()
+        cls.fake.shutdown()
+        cls.fake.server_close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        os.environ.pop("ROMARCADE_HOME", None)
+
+    def setUp(self):
+        FakeRomM.reset_media()
+        self.app._cache_clear()
+
+    def call(self, path, method="GET", body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(self.base + path, data=data, method=method,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}")
+
+    def fetch(self, path):
+        with urllib.request.urlopen(self.base + path, timeout=20) as response:
+            return response.status, dict(response.headers), response.read()
+
+    def test_01_media_detail(self):
+        status, payload = self.call("/api/roms/180")
+        self.assertEqual(status, 200, payload)
+        media = payload["rom"]["media"]
+        self.assertTrue(media["supported"])
+        manual = media["manual"]
+        self.assertTrue(manual["can_redownload"])
+        self.assertEqual([item["id"] for item in manual["items"]], ["scraped", "file-2001"])
+        self.assertEqual(manual["items"][0]["kind"], "pdf")
+        self.assertTrue(manual["items"][0]["scraped"])
+        self.assertEqual(manual["items"][1]["label"], "Printed manual")
+        self.assertEqual(media["walkthroughs"][0]["kind"], "text")
+        self.assertEqual(media["walkthroughs"][0]["source"], "gamefaqs")
+        self.assertEqual(len(media["screenshots"]["scraped"]), 2)
+        self.assertEqual(media["screenshots"]["files"][0]["file_id"], 2003)
+        self.assertEqual(media["screenshots"]["user"][0]["id"], 52)
+        self.assertTrue(media["screenshots"]["user"][0]["url"].startswith("/api/screenshot/52"))
+
+    def test_02_media_streaming(self):
+        status, headers, data = self.fetch("/api/media/180/manual")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "application/pdf")
+        self.assertTrue(data.startswith(b"%PDF"))
+
+        status, headers, data = self.fetch("/api/media/180/doc/2001")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "application/pdf")
+        self.assertTrue(data.startswith(b"%PDF"))
+
+        status, headers, data = self.fetch("/api/media/180/doc/2002")
+        self.assertEqual(status, 200)
+        self.assertIn("text/plain", headers.get("Content-Type"))
+        self.assertIn(b"WALKTHROUGH", data)
+
+        shot = "/assets/romm/resources/roms/13/180/screenshots/0.jpg"
+        status, headers, data = self.fetch("/api/media/180/asset?path=" + urllib.parse.quote(shot, safe=""))
+        self.assertEqual(status, 200)
+        self.assertTrue(headers.get("Content-Type", "").startswith("image/"))
+        self.assertTrue(data.startswith(b"\x89PNG"))
+
+        status, headers, data = self.fetch("/api/screenshot/52")
+        self.assertEqual(status, 200)
+        self.assertTrue(headers.get("Content-Type", "").startswith("image/"))
+
+    def test_03_media_paths_are_checked(self):
+        status, payload = self.call("/api/media/180/doc/9999")
+        self.assertEqual(status, 404, payload)
+        status, payload = self.call("/api/media/180/asset?path=/etc/passwd")
+        self.assertEqual(status, 400, payload)
+        other = "/assets/romm/resources/roms/13/181/screenshots/0.jpg"
+        status, payload = self.call("/api/media/180/asset?path=" + urllib.parse.quote(other, safe=""))
+        self.assertEqual(status, 404, payload)
+
+    def test_04_upload_manual_and_walkthrough(self):
+        content = base64.b64encode(PDF_BYTES).decode()
+        status, payload = self.call("/api/roms/180/media/manual/upload", "POST",
+                                    {"file_name": "my-manual.pdf", "content": content})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["ok"])
+        self.assertIn("file-3003", [item["id"] for item in payload["media"]["manual"]["items"]])
+        upload = FakeRomM.doc_uploads[-1]
+        self.assertEqual(upload["path"], "/api/roms/180/manuals/files")
+        self.assertEqual(upload["part_name"], "my-manual.pdf")
+        self.assertEqual(upload["header"], "my-manual.pdf")
+        self.assertEqual(upload["filename"], "my-manual.pdf")
+        self.assertEqual(upload["data"], PDF_BYTES)
+
+        status, payload = self.call("/api/roms/180/media/walkthrough/upload", "POST",
+                                    {"file_name": "notes.txt", "content": base64.b64encode(b"hello").decode()})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.doc_uploads[-1]["path"], "/api/roms/180/walkthroughs/files")
+
+    def test_05_gamefaqs(self):
+        url = "https://gamefaqs.gamespot.com/nes/587693-1942/faqs/1234"
+        status, payload = self.call("/api/roms/180/media/walkthrough/gamefaqs", "POST", {"url": url})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.gamefaqs_urls, [url])
+        labels = [item["label"] for item in payload["media"]["walkthroughs"]]
+        self.assertIn("Fetched guide", labels)
+
+        status, payload = self.call("/api/roms/180/media/walkthrough/gamefaqs", "POST",
+                                    {"url": "http://example.com/guide"})
+        self.assertEqual(status, 400, payload)
+        self.assertIn("gamefaqs", payload["error"].lower())
+
+    def test_06_delete_and_redownload(self):
+        status, payload = self.call("/api/roms/180/media/doc/delete", "POST",
+                                    {"category": "manual", "file_id": 2001})
+        self.assertEqual(status, 200, payload)
+        self.assertNotIn("file-2001", [item["id"] for item in payload["media"]["manual"]["items"]])
+        self.assertEqual(FakeRomM.doc_deletes, [{"category": "manual", "file_id": 2001}])
+
+        status, payload = self.call("/api/media/180/manual", "DELETE")
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(payload["media"]["manual"]["items"])
+        self.assertFalse(payload["media"]["manual"]["items"])
+
+        status, payload = self.call("/api/roms/180/media/manual/redownload", "POST", {})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.manual_redownloads, 1)
+
+    def test_07_uploads_need_the_scope(self):
+        FakeRomM.write_forbidden = True
+        status, payload = self.call("/api/roms/180/media/manual/upload", "POST",
+                                    {"file_name": "x.pdf", "content": base64.b64encode(b"%PDF").decode()})
+        self.assertEqual(status, 400, payload)
+        self.assertIn("roms.write", payload["error"])
+        status, payload = self.call("/api/roms/180/media/screenshot/upload", "POST",
+                                    {"file_name": "x.png", "content": base64.b64encode(PNG).decode()})
+        self.assertEqual(status, 400, payload)
+        self.assertIn("assets.write", payload["error"])
+
+    def test_08_screenshot_upload_and_delete(self):
+        status, payload = self.call("/api/roms/180/media/screenshot/upload", "POST",
+                                    {"file_name": "new-shot.png", "content": base64.b64encode(PNG).decode()})
+        self.assertEqual(status, 200, payload)
+        upload = FakeRomM.shot_uploads[-1]
+        self.assertEqual(upload["part_name"], "screenshotFile")
+        self.assertEqual(upload["filename"], "new-shot.png")
+        self.assertEqual(upload["data"], PNG)
+        ids = [shot["id"] for shot in payload["media"]["screenshots"]["user"]]
+        self.assertIn(61, ids)
+
+        status, payload = self.call("/api/roms/180/media/screenshot/52", "DELETE")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.shot_deletes, [52])
+        self.assertNotIn(52, [shot["id"] for shot in payload["media"]["screenshots"]["user"]])
 
 
 if __name__ == "__main__":

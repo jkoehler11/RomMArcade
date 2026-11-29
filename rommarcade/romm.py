@@ -224,6 +224,91 @@ class RomMClient:
         quoted = urllib.parse.quote(str(file_name), safe="")
         return f"/api/roms/{int(rom_id)}/content/{quoted}"
 
+    # -- media (manuals, walkthroughs, screenshots) -----------------------
+    def media_file_path(self, file_id: int, file_name: str) -> str:
+        """RomM serves a RomFile row's bytes under the *file* id, not the ROM id."""
+        quoted = urllib.parse.quote(str(file_name), safe="")
+        return f"/api/roms/{int(file_id)}/files/content/{quoted}"
+
+    def open_media_file(self, file_id: int, file_name: str):
+        """Open one media file's bytes; the caller owns the response."""
+        return self.open(self.media_file_path(file_id, file_name), timeout=180)
+
+    def _multipart_upload(
+        self,
+        path: str,
+        params: dict[str, Any] | None,
+        field_name: str,
+        file_name: str,
+        content: bytes,
+        timeout: float = 180,
+    ) -> Any:
+        """Post one file as multipart/form-data with the part named after it.
+
+        RomM's document routes look the part up by the name in the
+        `X-Upload-Filename` header, so both carry the same file name.
+        """
+        boundary = "----rommarcade" + uuid.uuid4().hex
+        ascii_name = file_name.encode("ascii", "replace").decode("ascii").replace('"', "_")
+        quoted = urllib.parse.quote(file_name)
+        part_name = (field_name or ascii_name or "file").replace('"', "_")
+        head = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{part_name}"; filename="{ascii_name}"; '
+            f"filename*=UTF-8''{quoted}\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("utf-8")
+        body = head + content + f"\r\n--{boundary}--\r\n".encode("ascii")
+        with self._open(
+            "POST",
+            path,
+            params,
+            data=body,
+            content_type=f"multipart/form-data; boundary={boundary}",
+            headers={"X-Upload-Filename": file_name},
+            timeout=timeout,
+        ) as response:
+            raw = response.read()
+        if not raw:
+            return {}
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise RomMError("The server answered that upload with something that was not JSON.") from None
+
+    def upload_rom_doc(self, rom_id: int, category: str, file_name: str, content: bytes) -> Any:
+        """Upload a manual or walkthrough into its own subfolder on RomM."""
+        kind = "manuals" if str(category) == "manual" else "walkthroughs"
+        return self._multipart_upload(
+            f"/api/roms/{int(rom_id)}/{kind}/files", None, file_name, file_name, content
+        )
+
+    def add_gamefaqs_walkthrough(self, rom_id: int, url: str) -> Any:
+        return self.json(
+            "POST",
+            f"/api/roms/{int(rom_id)}/walkthroughs/gamefaqs",
+            body={"url": str(url)},
+            timeout=120,
+        )
+
+    def delete_rom_doc(self, rom_id: int, category: str, file_id: int) -> Any:
+        kind = "manuals" if str(category) == "manual" else "walkthroughs"
+        return self.json("DELETE", f"/api/roms/{int(rom_id)}/{kind}/files/{int(file_id)}")
+
+    def redownload_manual(self, rom_id: int) -> Any:
+        return self.json("POST", f"/api/roms/{int(rom_id)}/manuals/redownload", timeout=180)
+
+    def delete_manual(self, rom_id: int) -> Any:
+        return self.json("DELETE", f"/api/roms/{int(rom_id)}/manuals")
+
+    def upload_screenshot(self, rom_id: int, file_name: str, content: bytes) -> Any:
+        return self._multipart_upload(
+            "/api/screenshots", {"rom_id": int(rom_id)}, "screenshotFile", file_name, content
+        )
+
+    def delete_screenshot(self, screenshot_id: int) -> Any:
+        return self.json("DELETE", f"/api/screenshots/{int(screenshot_id)}")
+
     def firmware_path(self, firmware_id: int, file_name: str) -> str:
         quoted = urllib.parse.quote(str(file_name), safe="")
         return f"/api/firmware/{int(firmware_id)}/content/{quoted}"
