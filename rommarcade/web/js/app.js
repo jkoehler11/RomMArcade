@@ -501,7 +501,7 @@ function banner({ tone = "warn", title, text, action }) {
 // ----------------------------------------------------------------- game ---
 function playSaveNote(saves, installed) {
   if (!installed || !saves) return null;
-  if (saves.supported === false) return { text: "Save sync unavailable — this machine's save is used" };
+  if (saves.supported === false) return { text: saves.reason || "Save sync unavailable — this machine's save is used" };
   if (saves.sync?.enabled === false) return { text: "Save sync is off — this machine's save is used" };
   const slot = saves.slot || "default";
   const serverRows = (saves.server || []).filter((row) => (row.slot || null) === slot);
