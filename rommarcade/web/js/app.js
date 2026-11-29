@@ -1303,8 +1303,42 @@ function statesSection(rom, initial) {
             `Launching ${rom.name || "the game"} from ${state.file_name || "this state"}`,
             () => rememberPlayed(rom.id)),
         }, icon("play"), "Play"),
+        h("button", {
+          class: "icon-btn danger",
+          title: "Delete this save state from RomM",
+          "aria-label": `Delete ${state.file_name || "save state"} from RomM`,
+          onClick: () => openDelete(state),
+        }, icon("trash")),
       ),
     );
+  }
+
+  function openDelete(state) {
+    const stateId = Number(state.id);
+    const name = state.file_name || "save state";
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), "Delete");
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      try {
+        await api.deleteStates([stateId]);
+        closeModal();
+        selected.delete(stateId);
+        toast("Deleted save state from RomM", "good");
+        await refresh();
+      } catch (error) {
+        confirm.disabled = false;
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, "Delete this save state?"),
+      h("p", null, "It is removed from RomM. The local state file and backups are not touched."),
+      h("ul", { class: "delete-list" }, h("li", null, name)),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
   }
 
   function openBulkDelete() {
