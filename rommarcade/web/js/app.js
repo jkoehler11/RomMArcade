@@ -1796,8 +1796,10 @@ function mediaSection(rom, initial, initialPane = "") {
     done();
     if (last && !failures.length) {
       toast(`${files.length} ${noun}${files.length === 1 ? "" : "s"} added to RomM`, "good");
-      if (category === "manual") manualPick = "";
-      else walkPick = "";
+      const list = category === "manual" ? (last.media?.manual?.items || []) : (last.media?.walkthroughs || []);
+      const newest = [...list].reverse().find((item) => item.file_name === files[files.length - 1].name);
+      if (category === "manual") manualPick = newest?.id || "";
+      else walkPick = newest?.id || "";
       refresh(last.media);
     } else if (last) {
       toast(`${files.length - failures.length} uploaded, ${failures.length} failed — ${failures[0]}`, "bad", 9000);
@@ -2030,7 +2032,9 @@ function mediaSection(rom, initial, initialPane = "") {
         const result = await api.addGamefaqs(rom.id, url);
         toast("Walkthrough added from GameFAQs", "good");
         input.value = "";
-        walkPick = "";
+        const added = [...(result.media?.walkthroughs || [])].reverse()
+          .find((item) => item.source_url === url) || (result.media?.walkthroughs || []).at(-1) || null;
+        walkPick = added?.id || "";
         refresh(result.media);
       } catch (error) {
         toast(error.message, "bad", 9000);
