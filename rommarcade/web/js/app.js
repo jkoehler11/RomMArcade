@@ -1274,15 +1274,23 @@ function statesSection(rom, initial) {
     });
     const shot = state.screenshot;
     const shotTime = shot?.updated_at ? timeAgo(shot.updated_at) : "";
+    const shotUrl = shot
+      ? `/api/state-screenshot/${Number(shot.id)}?v=${encodeURIComponent(shot.updated_at || "")}`
+      : "";
     const thumb = shot
-      ? h("img", {
+      ? h("button", {
+          class: "shot-btn",
+          type: "button",
+          title: shotTime ? `Open screenshot from ${shotTime}` : "Open screenshot",
+          "aria-label": `Open screenshot of ${state.file_name || "this save state"}`,
+          onClick: () => openShot(state, shotUrl),
+        }, h("img", {
           class: "state-shot",
-          src: `/api/state-screenshot/${Number(shot.id)}?v=${encodeURIComponent(shot.updated_at || "")}`,
+          src: shotUrl,
           alt: `Screenshot of ${state.file_name || "this save state"}`,
-          title: shotTime ? `Screenshot from ${shotTime}` : "Save-state screenshot",
           loading: "lazy",
           decoding: "async",
-        })
+        }))
       : h("div", {
           class: "state-shot empty",
           title: "RomM has no screenshot for this save state",
@@ -1328,6 +1336,21 @@ function statesSection(rom, initial) {
         }, icon("trash")),
       ),
     );
+  }
+
+  function openShot(state, url) {
+    openModal(h("div", { class: "sheet shot-sheet" },
+      h("h2", null, "Save-state screenshot"),
+      h("img", {
+        class: "state-shot-full",
+        src: url,
+        alt: `Screenshot of ${state.file_name || "this save state"}`,
+      }),
+      h("p", { class: "note mono" }, state.file_name || ""),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Close"),
+      ),
+    ));
   }
 
   function openDelete(state) {

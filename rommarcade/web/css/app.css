@@ -642,6 +642,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .save-row .pick { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--cyan); cursor: pointer; }
 .save-row .state-shot { flex: none; width: 96px; height: 64px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: rgba(0, 0, 0, .35); }
 .save-row .state-shot.empty { display: grid; place-items: center; border-style: dashed; color: var(--muted-2); font-family: var(--mono); font-size: 12px; }
+.shot-btn { flex: none; display: inline-flex; padding: 0; border: 0; border-radius: 6px; background: none; cursor: zoom-in; line-height: 0; }
+.shot-btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.state-shot-full { display: block; width: auto; max-width: min(880px, 86vw); max-height: 68vh; margin: 2px auto 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(0, 0, 0, .4); image-rendering: pixelated; }
 .bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 7px 0 9px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(57, 230, 255, .035); }
 .bulk-bar .note { flex: 1; min-width: 120px; margin: 0; }
 .delete-list { margin: 10px 0 12px; padding: 9px 12px; list-style: none; max-height: 190px; overflow: auto; border: 1px solid var(--line-soft); border-radius: 8px; background: rgba(0, 0, 0, .18); }
