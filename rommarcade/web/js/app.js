@@ -1157,7 +1157,10 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
             class: "btn small ghost",
             onClick: () => {
               if (allSelected) selected.clear();
-              else rows.forEach((row) => selected.add(Number(row.id)));
+              else {
+                rows.forEach((row) => selected.add(Number(row.id)));
+                expanded = true;
+              }
               draw();
             },
           }, allSelected ? "Clear selection" : "Select all"),
@@ -1361,7 +1364,10 @@ function statesSection(rom, initial) {
             class: "btn small ghost",
             onClick: () => {
               if (allSelected) selected.clear();
-              else rows.forEach((row) => selected.add(Number(row.id)));
+              else {
+                rows.forEach((row) => selected.add(Number(row.id)));
+                expanded = true;
+              }
               draw();
             },
           }, allSelected ? "Clear selection" : "Select all"),
