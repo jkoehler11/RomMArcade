@@ -313,8 +313,9 @@ def cemu_config_and_mlc() -> tuple[str, str]:
     home = os.path.expanduser("~")
     if sys.platform == "win32":
         base = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+        local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
         config = os.path.join(base, "Cemu")
-        candidates = [os.path.join(config, "mlc01")]
+        candidates = [os.path.join(config, "mlc01"), os.path.join(local, "Cemu", "mlc01")]
     elif sys.platform == "darwin":
         config = os.path.join(home, "Library", "Application Support", "Cemu")
         candidates = [os.path.join(config, "mlc01")]
@@ -1001,6 +1002,9 @@ class SaveSyncService:
             target_dir = os.path.join(root, stem)
             if os.path.isdir(target_dir):
                 backup = _backup_path(target_dir)
+                import shutil
+
+                shutil.rmtree(target_dir, ignore_errors=True)
             _extract_zip(content, target_dir)
             name = (f"{context.title_id[:8]}-{context.title_id[8:]}"
                     if context.kind == "cemu" else os.path.basename(target_dir))
@@ -1273,6 +1277,11 @@ class SaveSyncService:
         os.makedirs(root, exist_ok=True)
         if content[:4] == b"PK\x03\x04" or "zip" in content_type:
             target_dir = local.path if local and local.is_dir else os.path.join(root, stem)
+            if local and local.is_dir and os.path.isdir(target_dir):
+                _backup_path(target_dir)
+                import shutil
+
+                shutil.rmtree(target_dir, ignore_errors=True)
             _extract_zip(content, target_dir)
             local_hash = folder_hash(target_dir)
             path = target_dir

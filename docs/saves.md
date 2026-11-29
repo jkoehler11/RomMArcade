@@ -56,13 +56,17 @@ and copy states but their launch syntax has not been wired up.
 
 ## Emulator coverage
 
-Save sync currently supports emulators that keep one flat save file per game:
+Save sync currently supports these save shapes:
 
 - **RetroArch** platforms: arcade, Atari 2600/5200, Game Gear, GBA, Genesis, N64, NDS, NES, Saturn,
   SNES, and other RetroArch-backed systems.
 - **Standalone melonDS** when it is mapped as the launcher.
+- **Cemu** (Wii U): the game's `user/` save folder under
+  `mlc01/usr/save/<title-high>/<title-low>/`, synced as one zip named after the 16-hex title id.
+  `meta/` stays local. The title is found from the save folder's own metadata (or Cemu's log), so a
+  game Cemu has never saved yet says "play it once" instead of guessing a folder.
 
-Structured emulators — Dolphin, Ryujinx, Azahar, Cemu, Xenia, Flycast, PPSSPP, RPCS3 and similar —
+Structured emulators — Dolphin, Ryujinx, Azahar, Xenia, Flycast, PPSSPP, RPCS3 and similar — still
 store saves in title-ID trees, not `<rom>.<ext>` files. RomMArcade marks save sync as unavailable
 for those rather than writing into a folder the emulator ignores. Save states are handled separately
 in the **States** tab as manual copies/uploads; they are not auto-synced.

@@ -2194,6 +2194,9 @@ class CemuSaveTests(unittest.TestCase):
             self.assertEqual(bundle.read("80000001/save.dat"), b"LOCAL")
 
     def test_04_restore_writes_the_user_subtree_and_promotes(self):
+        os.makedirs(os.path.join(self.title_dir, "user", "80000001"), exist_ok=True)
+        with open(os.path.join(self.title_dir, "user", "80000001", "stale.txt"), "w", encoding="utf-8") as handle:
+            handle.write("STALE")
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as bundle:
             bundle.writestr("80000001/save.dat", "RESTORED")
@@ -2207,6 +2210,7 @@ class CemuSaveTests(unittest.TestCase):
         self.assertEqual(result["file"], "00050000-10184d00")
         with open(os.path.join(self.title_dir, "user", "80000001", "save.dat"), "r", encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "RESTORED")
+        self.assertFalse(os.path.exists(os.path.join(self.title_dir, "user", "80000001", "stale.txt")))
         self.assertTrue(client.uploaded)
 
     def test_05_upload_local_from_the_saves_panel(self):
