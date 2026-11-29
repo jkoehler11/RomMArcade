@@ -3337,6 +3337,17 @@ async function pollDeeplink() {
 }
 
 function handleDeepLink(target) {
+  // A link names a game or a platform: the platform one lands on its page so a
+  // game can be picked there.
+  if (!target.rom && target.platform) {
+    toast(`RomMArcade opening ${target.name || target.platform}`, "info", 2600);
+    if (target.server) {
+      state.platforms = null;
+      state.installs = null;
+    }
+    setRoute("platform", String(target.platform));
+    return;
+  }
   const label = target.name ? `“${target.name}”` : `ROM ${target.rom}`;
   toast(`RomMArcade opening ${label}`, "info", 2600);
   if (target.server) {

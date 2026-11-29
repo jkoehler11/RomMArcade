@@ -31,10 +31,13 @@ rommarcade://open?rom=180
 rommarcade://open?rom=180&platform=nes&name=1942
 rommarcade://open?rom=180&play=1
 rommarcade://play?rom=180
+rommarcade://open?platform=gba&name=Game%20Boy%20Advance
 ```
 
 `play=1` (or the `play` action) installs the game first when it is missing, then launches it. A
-target is consumed once; reloading the page does not navigate again.
+target with no `rom` names a platform and lands on that platform's page, which is the link RomM's
+play marker on a platform opens. A target is consumed once; reloading the page does not navigate
+again.
 
 `packaging/install.sh` registers `x-scheme-handler/rommarcade`; `rommarcade-open` hands the URL to
 the running service and starts it if necessary.

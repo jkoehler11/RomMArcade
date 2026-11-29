@@ -28,7 +28,7 @@ sys.path.insert(0, ROOT)
 
 from rommarcade import config as config_mod
 from rommarcade.config import ConfigStore, normalize_url
-from rommarcade.deeplink import DeepLinkQueue, parse_deeplink
+from rommarcade.deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from rommarcade.saves import save_root, save_unsupported_reason
 from rommarcade.emudeck import (
     ALIASES,
@@ -644,6 +644,21 @@ class UnitTests(unittest.TestCase):
         self.assertTrue(target["play"])
         with self.assertRaises(Exception):
             parse_deeplink("http://example.com")
+
+    def test_deeplink_platform(self):
+        target = parse_deeplink("rommarcade://open?platform=gba&name=Game%20Boy%20Advance")
+        self.assertEqual(target["rom"], 0)
+        self.assertEqual(target["platform"], "gba")
+        self.assertEqual(target["name"], "Game Boy Advance")
+        self.assertFalse(target["play"])
+        with self.assertRaises(DeepLinkError):
+            parse_deeplink("rommarcade://open?name=Nothing")
+
+    def test_deeplink_platform_survives_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "deeplink.json")
+            DeepLinkQueue(path).push({"rom": 0, "platform": "gba"})
+            self.assertEqual(DeepLinkQueue(path).peek()["platform"], "gba")
 
     def test_deeplink_queue_consumes_once(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1352,6 +1367,21 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(payload["target"]["rom"], 180)
         _, payload = self.call("/api/deeplink")
         self.assertEqual(payload["target"]["rom"], 180)
+        _, payload = self.call("/api/deeplink")
+        self.assertIsNone(payload["target"])
+
+    def test_09b_deeplink_platform_http(self):
+        status, payload = self.call(
+            "/api/deeplink",
+            "POST",
+            {"url": "rommarcade://open?platform=gba&name=Game%20Boy%20Advance"},
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["target"]["rom"], 0)
+        self.assertEqual(payload["target"]["platform"], "gba")
+        self.assertEqual(payload["target"]["name"], "Game Boy Advance")
+        _, payload = self.call("/api/deeplink")
+        self.assertEqual(payload["target"]["platform"], "gba")
         _, payload = self.call("/api/deeplink")
         self.assertIsNone(payload["target"])
 

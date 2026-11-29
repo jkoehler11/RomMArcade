@@ -1,5 +1,9 @@
 """Deep links: rommarcade://open?rom=…&platform=…&name=…&play=1
 
+A link names a game or a platform. The game link is what RomM's plugin button
+opens; the platform link is what the play marker on a platform opens, and lands
+on that platform's page so a game can be picked there.
+
 The pending target is persisted so a URL that arrives while the service is
 starting still lands on the game after the UI loads.  `take` consumes it once,
 which is what keeps a page reload from navigating again.
@@ -45,13 +49,15 @@ def parse_deeplink(raw: str) -> dict[str, Any]:
         rom_id = int(values.get("rom") or values.get("rom_id") or 0)
     except ValueError:
         raise DeepLinkError("The link has a ROM id that is not a number.") from None
-    if rom_id <= 0:
-        raise DeepLinkError("The link does not name a ROM id.")
+    platform = values.get("platform") or values.get("platform_slug") or ""
+    if rom_id <= 0 and not platform:
+        raise DeepLinkError("The link does not name a ROM id or a platform.")
     target = {
-        "rom": rom_id,
-        "platform": values.get("platform") or values.get("platform_slug") or "",
+        "rom": max(rom_id, 0),
+        "platform": platform,
         "name": values.get("name") or values.get("rom_name") or "",
-        "play": action == "play" or str(values.get("play") or "").lower() in ("1", "true", "yes"),
+        "play": (action == "play" or str(values.get("play") or "").lower() in ("1", "true", "yes"))
+        and rom_id > 0,
         "server": values.get("server") or "",
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }
@@ -69,7 +75,9 @@ class DeepLinkQueue:
         try:
             with open(self._path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
-            if isinstance(data, dict) and data.get("rom"):
+            # A platform link has no rom id, so either half keeps a target alive
+            # across a restart.
+            if isinstance(data, dict) and (data.get("rom") or data.get("platform")):
                 self._target = data
         except (OSError, json.JSONDecodeError):
             pass
