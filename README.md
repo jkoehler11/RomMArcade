@@ -37,6 +37,9 @@ EmuDeck already owns, so the setup you have is the setup that plays.
   page that tells you exactly what will open the game.
 - **One-click installs.** Games land in the right EmuDeck folder. Multi-file games become one
   folder. Downloads show live progress and can start playing when they finish.
+- **The manual, walkthrough and screenshots on the game page.** RomM's media comes with the game:
+  page through a scanned manual in the app, read a GameFAQs guide, and browse or upload
+  screenshots without opening RomM in a browser.
 - **EmuDeck stays in charge.** RomMArcade never installs or updates emulators behind your back.
   It finds the launcher EmuDeck wrote and hands it the right ROM and core.
 - **Saves before and after play.** Pull the latest save before the emulator starts, push the new

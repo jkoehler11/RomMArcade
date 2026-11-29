@@ -1629,7 +1629,11 @@ function pdfViewer(url, title) {
       canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
       const context = canvas.getContext("2d");
       context.clearRect(0, 0, canvas.width, canvas.height);
-      renderTask = page.render({ canvasContext: context, viewport });
+      // pdf.js paints display-intent pages on requestAnimationFrame, which a
+      // hidden document never fires (headless Chrome, a backgrounded window).
+      // Print intent renders the same page through microtasks instead.
+      const intent = document.hidden ? "print" : "display";
+      renderTask = page.render({ canvasContext: context, viewport, intent });
       await renderTask.promise;
       if (dead) return;
       stage.replaceChildren(canvas);

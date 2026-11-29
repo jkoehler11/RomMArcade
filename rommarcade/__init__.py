@@ -1,6 +1,6 @@
 """RomMArcade: an EmuDeck-native arcade front-end for RomM libraries."""
 
-__version__ = "0.2.3"
+__version__ = "0.3.0"
 
 PRODUCT = "RomMArcade"
 PRODUCT_TAGLINE = "Your RomM library, in an arcade shell."
@@ -11,6 +11,7 @@ REQUESTED_SCOPES = [
     "me.read",
     "platforms.read",
     "roms.read",
+    "roms.write",
     "assets.read",
     "assets.write",
     "firmware.read",
