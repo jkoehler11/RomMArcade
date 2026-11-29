@@ -238,13 +238,13 @@ a { color: inherit; text-decoration: none; }
 .plat-card:hover::before { opacity: 1; }
 .plat-card.active { border-color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(57, 230, 255, .35), 0 0 30px rgba(57, 230, 255, .08); }
 .plat-art {
-  position: relative; z-index: 1; width: 100%; height: 84px; flex: none;
+  position: relative; z-index: 1; width: 100%; height: 88px; flex: none;
   display: grid; place-items: center; overflow: hidden; border-radius: 11px;
-  background: radial-gradient(150px 90px at 50% 45%, #0a1020, #060911 80%);
-  border: 1px solid rgba(255, 255, 255, .055); isolation: isolate;
+  background: radial-gradient(160px 100px at 50% 45%, #141d33, #080c16 80%);
+  border: 1px solid rgba(255, 255, 255, .08); isolation: isolate;
 }
 .plat-art img {
-  max-width: calc(100% - 22px); max-height: 72px; width: auto; height: auto;
+  max-width: calc(100% - 22px); max-height: 76px; width: auto; height: auto;
   object-fit: contain;
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45));
   transition: transform .2s ease;
@@ -617,8 +617,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   .hero-title { font-size: 27px; }
   .view { padding-bottom: 110px; }
   .rail-track { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
-  .plat-art { height: 72px; }
-  .plat-art img { max-height: 60px; }
+  .plat-art { height: 74px; }
+  .plat-art img { max-height: 62px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
