@@ -15,6 +15,7 @@
   <img alt="RomM 5.x" src="https://img.shields.io/badge/RomM-5.x-ff4fd8?style=flat-square">
   <img alt="EmuDeck ready" src="https://img.shields.io/badge/EmuDeck-ready-ffc857?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/jkoehler11/RomMArcade?style=flat-square"></a>
+  <a href="https://chat.koehlerkilleen.org/signup_user_complete/?id=8y5fzfzz9tdaxkw8ypo93f1ezo"><img alt="Join the Mattermost team" src="https://img.shields.io/badge/Mattermost-Join%20the%20team-0058CC?logo=mattermost&logoColor=white&style=flat-square"></a>
 </p>
 
 <p align="center">
