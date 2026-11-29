@@ -74,6 +74,7 @@ from .state import StateStore, ensure_dirs
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MAX_BODY = 2 * 1024 * 1024
 COVER_LIMIT = 12 * 1024 * 1024
+SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MAX_LIBRARY = 5000
 TOOL_PLATFORMS = {"emulators", "cloud", "remoteplay"}
 SAVE_FILE_EXTENSIONS = {
@@ -993,6 +994,10 @@ class App:
         if method == "GET" and match:
             return self._platform_logo(int(match.group(1)))
 
+        match = re.fullmatch(r"/api/state-screenshot/(\d+)", path)
+        if method == "GET" and match:
+            return self._state_screenshot(int(match.group(1)))
+
         if route == ("GET", "/api/emudeck"):
             return 200, JSON, self.emudeck_snapshot()
 
@@ -1693,6 +1698,25 @@ class App:
         with open(meta_path, "w", encoding="utf-8") as handle:
             json.dump({"type": content_type}, handle)
         return 200, {"Content-Type": content_type, "Cache-Control": "max-age=604800"}, data
+
+    def _state_screenshot(self, screenshot_id: int) -> tuple[int, dict[str, str], bytes]:
+        """Stream a save state's RomM thumbnail without exposing the token."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        relative = f"/api/screenshots/{int(screenshot_id)}/content"
+        response = self.client(server).open(relative, timeout=30)
+        try:
+            declared = response.headers.get("Content-Type") or "image/png"
+            data = response.read(SCREENSHOT_LIMIT + 1)
+        finally:
+            response.close()
+        if len(data) > SCREENSHOT_LIMIT:
+            raise HttpError(502, "That save-state screenshot is larger than RomMArcade will serve.")
+        content_type = _image_type(data, declared)
+        if not content_type.startswith("image/"):
+            raise HttpError(502, "RomM did not answer with an image for that save-state screenshot.")
+        return 200, {"Content-Type": content_type, "Cache-Control": "private, max-age=86400"}, data
 
     # -- static -----------------------------------------------------------
     def _static(self, method: str, path: str) -> tuple[int, dict[str, str], Any]:

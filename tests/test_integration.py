@@ -71,6 +71,7 @@ class FakeRomM(BaseHTTPRequestHandler):
     save_mode = "absent"
     save_bytes = b"SAVE-FROM-SERVER"
     state_bytes = b"STATE-FROM-SERVER"
+    state_shot_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
     uploaded = []
     upload_queries = []
     state_uploaded = []
@@ -131,6 +132,14 @@ class FakeRomM(BaseHTTPRequestHandler):
             "labels": [],
             "is_public": False,
             "missing_from_fs": False,
+            "screenshot": {
+                "id": 700,
+                "rom_id": 180,
+                "file_name": "1942 (Japan, USA) [2026-11-26 12-00-00-000].png",
+                "file_size_bytes": len(cls.state_shot_bytes),
+                "updated_at": "2026-11-26T12:00:01+00:00",
+                "missing_from_fs": False,
+            },
         }
         row.update(overrides)
         return row
@@ -239,6 +248,9 @@ class FakeRomM(BaseHTTPRequestHandler):
         if path.startswith("/api/states/950/content"):
             return self._bytes(200, self.state_bytes, "application/octet-stream",
                                "1942 (Japan, USA) [2026-11-26 12-00-00-000].state")
+        if path.startswith("/api/screenshots/700/content"):
+            return self._bytes(200, self.state_shot_bytes, "image/png",
+                               "1942 (Japan, USA) [2026-11-26 12-00-00-000].png")
         return self._json(404, {"detail": "no such endpoint " + path})
 
     def do_POST(self):
@@ -1297,6 +1309,10 @@ class SaveManagementTests(unittest.TestCase):
         except urllib.error.HTTPError as exc:
             return exc.code, json.loads(exc.read() or b"{}")
 
+    def call_raw(self, path):
+        with urllib.request.urlopen(self.base + path, timeout=20) as response:
+            return response.status, response.headers.get("Content-Type"), response.read()
+
     def wait_for(self, path, timeout=6):
         deadline = time.time() + timeout
         while time.time() < deadline:
@@ -1432,6 +1448,12 @@ class SaveManagementTests(unittest.TestCase):
         self.assertEqual([row["file_name"] for row in panel["server"]],
                          ["1942 (Japan, USA) [2026-11-26 12-00-00-000].state"])
         self.assertEqual(panel["local"], [])
+        self.assertEqual(panel["server"][0]["screenshot"]["id"], 700)
+        self.assertEqual(panel["server"][0]["screenshot"]["size"], len(FakeRomM.state_shot_bytes))
+        status, content_type, raw = self.call_raw("/api/state-screenshot/700")
+        self.assertEqual(status, 200)
+        self.assertEqual(content_type, "image/png")
+        self.assertEqual(raw, FakeRomM.state_shot_bytes)
 
         status, downloaded = self.call("/api/roms/180/states/950/download", "POST", {})
         self.assertEqual(status, 200, downloaded)

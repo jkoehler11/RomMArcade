@@ -1272,6 +1272,22 @@ function statesSection(rom, initial) {
         draw();
       },
     });
+    const shot = state.screenshot;
+    const shotTime = shot?.updated_at ? timeAgo(shot.updated_at) : "";
+    const thumb = shot
+      ? h("img", {
+          class: "state-shot",
+          src: `/api/state-screenshot/${Number(shot.id)}?v=${encodeURIComponent(shot.updated_at || "")}`,
+          alt: `Screenshot of ${state.file_name || "this save state"}`,
+          title: shotTime ? `Screenshot from ${shotTime}` : "Save-state screenshot",
+          loading: "lazy",
+          decoding: "async",
+        })
+      : h("div", {
+          class: "state-shot empty",
+          title: "RomM has no screenshot for this save state",
+          "aria-hidden": "true",
+        }, "—");
     const chips = h("span", { class: "chips" },
       state.emulator ? h("span", { class: "chip" }, state.emulator) : null,
       state.core ? h("span", { class: "chip" }, state.core) : null,
@@ -1280,6 +1296,7 @@ function statesSection(rom, initial) {
     );
     return h("div", { class: "save-row" },
       pick,
+      thumb,
       h("div", { class: "save-main" },
         h("div", { class: "save-title" },
           h("span", { class: "n mono", title: state.file_name }, state.file_name || "state"),

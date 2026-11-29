@@ -78,6 +78,28 @@ def local_states(root: str, stem: str) -> list[dict[str, Any]]:
     return out
 
 
+def _screenshot(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The thumbnail RomM files beside a state, when it still exists."""
+    shot = row.get("screenshot")
+    if not isinstance(shot, dict) or shot.get("missing_from_fs"):
+        return None
+    raw_id = shot.get("id")
+    if raw_id is None or isinstance(raw_id, bool):
+        return None
+    try:
+        shot_id = int(str(raw_id))
+    except ValueError:
+        return None
+    if shot_id <= 0:
+        return None
+    return {
+        "id": shot_id,
+        "file_name": shot.get("file_name") or "",
+        "size": int(shot.get("file_size_bytes") or 0),
+        "updated_at": _iso(shot.get("updated_at")),
+    }
+
+
 def _public(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row.get("id"),
@@ -92,6 +114,7 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
         "public": bool(row.get("is_public")),
         "labels": row.get("labels") or [],
         "missing": bool(row.get("missing_from_fs")),
+        "screenshot": _screenshot(row),
     }
 
 
