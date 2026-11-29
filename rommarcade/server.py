@@ -1190,6 +1190,10 @@ class App:
         if method == "GET" and match:
             return self._platform_logo(int(match.group(1)))
 
+        match = re.fullmatch(r"/api/platform-icon/([A-Za-z0-9][A-Za-z0-9._-]{0,80})", path)
+        if method == "GET" and match:
+            return self._platform_icon(match.group(1), (query.get("alt") or [""])[0])
+
         match = re.fullmatch(r"/api/state-screenshot/(\d+)", path)
         if method == "GET" and match:
             return self._state_screenshot(int(match.group(1)))
@@ -1947,6 +1951,71 @@ class App:
         with open(meta_path, "w", encoding="utf-8") as handle:
             json.dump({"type": content_type}, handle)
         return 200, {"Content-Type": content_type, "Cache-Control": "max-age=604800"}, data
+
+    def _platform_icon(self, key: str, alt: str = "") -> tuple[int, dict[str, str], bytes]:
+        """Serve the icon RomM itself ships for a platform, not a scraped logo."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        key = str(key or "").strip().lower()
+        alt = str(alt or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,80}", key):
+            raise HttpError(400, "That is not a platform icon name.")
+        if alt and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,80}", alt):
+            alt = ""
+        directory = os.path.join(cache_dir(), "platform-icons", str(server.get("id")))
+        cache_key = f"{key}--{alt or 'none'}"
+        path = os.path.join(directory, cache_key + ".img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {
+                        "Content-Type": meta.get("type") or "image/svg+xml",
+                        "Cache-Control": "public, max-age=604800",
+                    }, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        names: list[str] = []
+        for name in (key, alt):
+            if name and name not in names:
+                names.append(name)
+        files = [f"{name}.svg" for name in names] + [f"{name}.ico" for name in names]
+        files.append("default.svg")
+        client = self.client(server)
+        data = b""
+        content_type = ""
+        for file_name in files:
+            try:
+                response = client.open(
+                    f"/assets/platforms/{urllib.parse.quote(file_name, safe='')}", timeout=15
+                )
+            except RomMError:
+                continue
+            try:
+                declared = (response.headers.get("Content-Type") or "").lower()
+                data = response.read(2 * 1024 * 1024)
+            finally:
+                response.close()
+            if not data:
+                continue
+            if declared.startswith("image/"):
+                content_type = declared.split(";", 1)[0]
+            else:
+                content_type = "image/svg+xml" if file_name.endswith(".svg") else "image/x-icon"
+            break
+        if not data:
+            raise HttpError(404, "RomM has no icon for that platform.")
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(data)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        return 200, {"Content-Type": content_type, "Cache-Control": "public, max-age=604800"}, data
 
     def _state_screenshot(self, screenshot_id: int) -> tuple[int, dict[str, str], bytes]:
         """Stream a save state's RomM thumbnail without exposing the token."""

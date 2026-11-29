@@ -103,6 +103,7 @@ class RomMClient:
         except urllib.error.HTTPError as exc:
             detail = _error_detail(exc)
             message, status = _describe_http_error(exc, detail)
+            exc.close()
             raise RomMError(message, status, detail=detail) from None
         except urllib.error.URLError as exc:
             reason = getattr(exc, "reason", exc)

@@ -63,6 +63,7 @@ from rommarcade.server import App, Server, Handler, _is_game_rom, collapse_sibli
 
 TOKEN = "rmm_testtoken"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+PLATFORM_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#39e6ff"/></svg>'
 PDF_BYTES = b"%PDF-1.6\n" + b"manual pages" * 40
 WALK_BYTES = b"1942 WALKTHROUGH\n\nStage 1: keep firing.\n" * 20
 
@@ -245,6 +246,11 @@ class FakeRomM(BaseHTTPRequestHandler):
             return self._bytes(200, PDF_BYTES, "application/pdf", "1942.pdf")
         if path == "/assets/romm/resources/roms/13/180/screenshots/0.jpg":
             return self._bytes(200, PNG, "image/png", "0.jpg")
+        if path.startswith("/assets/platforms/"):
+            name = path.rsplit("/", 1)[-1]
+            if name in {"nes.svg", "switch.svg", "default.svg", "snes.svg"}:
+                return self._bytes(200, PLATFORM_SVG, "image/svg+xml")
+            return self._json(404, {"detail": "no icon"})
         if path.startswith("/assets/"):
             return self._bytes(200, PNG, "image/png")
         if not path.startswith("/api/"):
@@ -1205,6 +1211,18 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(by["nes"]["local"]["launcher_ready"])
         self.assertEqual(by["nes"]["local"]["launcher_url"], "https://www.retroarch.com/")
         self.assertTrue(by["nes"]["logo_url"].startswith("/api/platform-logo/"))
+
+    def test_02c_platform_icons(self):
+        with urllib.request.urlopen(self.base + "/api/platform-icon/nes", timeout=10) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers.get("Content-Type"), "image/svg+xml")
+            self.assertIn(b"<svg", response.read())
+        with urllib.request.urlopen(self.base + "/api/platform-icon/not-a-platform", timeout=10) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn(b"<svg", response.read())
+        cache = os.path.join(os.environ["ROMARCADE_HOME"], "cache", "platform-icons")
+        cached = [name for _, _, files in os.walk(cache) for name in files]
+        self.assertTrue(any(name.endswith("nes--none.img") for name in cached), cached)
 
     def test_02b_emudeck_rescan(self):
         status, payload = self.call("/api/emudeck/rescan", "POST", {})
