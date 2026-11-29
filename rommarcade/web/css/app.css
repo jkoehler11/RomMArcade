@@ -217,7 +217,7 @@ a { color: inherit; text-decoration: none; }
 .rail-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .rail-head h2 { margin: 0; font-size: 17px; font-weight: 750; letter-spacing: -.01em; }
 .rail-head .count { font-family: var(--mono); font-size: 12px; color: var(--muted-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
-.rail-head .more { margin-left: auto; }
+.rail-head .more { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .rail-track {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(186px, 1fr));
   gap: 14px; overflow: visible; padding: 2px; max-width: 100%; min-width: 0;
@@ -240,13 +240,13 @@ a { color: inherit; text-decoration: none; }
 .plat-art {
   position: relative; z-index: 1; width: 100%; height: 88px; flex: none;
   display: grid; place-items: center; overflow: hidden; border-radius: 11px;
-  background: radial-gradient(160px 100px at 50% 45%, #141d33, #080c16 80%);
-  border: 1px solid rgba(255, 255, 255, .08); isolation: isolate;
+  background: var(--bg);
+  border: 1px solid var(--line-soft); isolation: isolate;
 }
 .plat-art img {
   max-width: calc(100% - 22px); max-height: 76px; width: auto; height: auto;
   object-fit: contain;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45));
+  filter: drop-shadow(0 0 1px rgba(233, 237, 255, .38)) drop-shadow(0 6px 14px rgba(0, 0, 0, .45));
   transition: transform .2s ease;
 }
 .plat-card:hover .plat-art img { transform: scale(1.04); }
@@ -301,7 +301,7 @@ a { color: inherit; text-decoration: none; }
 .game-card:hover { transform: translateY(-4px); }
 .game-card .cover {
   position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: var(--radius);
-  background: linear-gradient(160deg, var(--panel-2), #0a0d19);
+  background: linear-gradient(160deg, var(--panel), var(--bg) 78%);
   border: 1px solid var(--line);
   box-shadow: 0 10px 26px rgba(0, 0, 0, .35);
 }

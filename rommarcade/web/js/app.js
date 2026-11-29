@@ -159,10 +159,12 @@ async function route() {
     else if (current.name === "platform") await renderPlatform(current.args[0] || "", token);
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "installed") await renderInstalled(token);
+    else if (current.name === "all") await renderAll(current.args[0] || "recent", token);
     else if (current.name === "emudeck") await renderEmudeck(token);
     else if (current.name === "settings") await renderSettings(current.args[0] || "server", token);
     else if (current.name === "search") await renderSearch(current.args.join("/"), token);
     else await renderLibrary(token);
+    capRailRows();
   } catch (error) {
     if (token !== state.renderToken) return;
     viewEl.replaceChildren(emptyState({
@@ -177,7 +179,7 @@ async function route() {
 function setActiveNav(current) {
   document.querySelectorAll("[data-nav]").forEach((el) => {
     const key = el.dataset.nav;
-    const on = (key === "library" && ["library", "platform", "game", "search"].includes(current.name))
+    const on = (key === "library" && ["library", "platform", "game", "search", "all"].includes(current.name))
       || (key === "installed" && current.name === "installed")
       || (key === "emudeck" && ["emudeck", "settings"].includes(current.name));
     el.classList.toggle("active", on);
@@ -230,7 +232,7 @@ async function renderLibrary(token) {
   const [platforms, installs, recent] = await Promise.all([
     getPlatforms(),
     getInstalls(),
-    api.roms({ limit: 18, sort: "newest" }),
+    api.roms({ limit: 24, sort: "newest" }),
   ]);
   if (token !== state.renderToken) return;
   const roms = recent.items || [];
@@ -243,21 +245,20 @@ async function renderLibrary(token) {
   const installsByRom = new Map(installs.map((entry) => [Number(entry.rom_id), entry]));
   const continueEntries = (state.history || [])
     .map((entry) => ({ entry, install: installsByRom.get(Number(entry.rom_id)) }))
-    .filter((item) => item.install)
-    .slice(0, 8);
+    .filter((item) => item.install);
   if (continueEntries.length) {
     frag.append(rail("Continue playing", `${continueEntries.length} recent`, continueEntries.map(({ entry, install }) =>
       gameCard(withInstallJob(pseudoRomFromInstall(install)), {
         showPlay: playable,
         eager: true,
         playedAt: entry.played_at,
-      }))));
+      })), null, { allHref: "#/all/continue" }));
   }
   frag.append(emudeckStrip(withGames));
   frag.append(platformRail(withGames, ""));
-  if (roms.length) frag.append(rail("Recently added", `${recent.total} in library`, roms.map((r) => gameCard(withInstallJob(r), { showPlay: playable }))));
+  if (roms.length) frag.append(rail("Recently added", `${recent.total} in library`, roms.map((r) => gameCard(withInstallJob(r), { showPlay: playable })), null, { allHref: "#/all/recent" }));
   if (installs.length) {
-    frag.append(rail("Ready to play", `${installs.length} local`, installs.slice(0, 12).map((entry) => gameCard(withInstallJob(pseudoRomFromInstall(entry)), { showPlay: playable, eager: true }))));
+    frag.append(rail("Ready to play", `${installs.length} local`, installs.map((entry) => gameCard(withInstallJob(pseudoRomFromInstall(entry)), { showPlay: playable, eager: true })), null, { allHref: "#/installed" }));
   }
   if (!roms.length && !installs.length) {
     frag.append(emptyState({
@@ -319,9 +320,13 @@ function platformRail(platforms, activeSlug) {
     h("div", { class: "rail-head" },
       h("h2", null, "Platforms"),
       h("span", { class: "count" }, `${platforms.length}`),
-      h("button", { class: "btn small ghost more", onClick: () => setRoute("emudeck") }, icon("settings"), "EmuDeck map"),
+      h("div", { class: "more" },
+        h("a", { class: "btn small ghost", href: "#/all/platforms", dataset: { railAll: "1" } }, icon("grid"), "See all"),
+        h("button", { class: "btn small ghost", onClick: () => setRoute("emudeck") }, icon("settings"), "EmuDeck map"),
+      ),
     ),
-    h("div", { class: "rail-track" }, platforms.map((p) => platformCard(p, (p.fs_slug || p.slug) === activeSlug))),
+    h("div", { class: "rail-track", dataset: { railRows: String(RAIL_ROWS) } },
+      platforms.map((p) => platformCard(p, (p.fs_slug || p.slug) === activeSlug))),
   );
 }
 
@@ -376,16 +381,52 @@ function emudeckStrip(platforms) {
   );
 }
 
-function rail(title, subtitle, cards, extra = null) {
+function rail(title, subtitle, cards, extra = null, options = {}) {
+  const grid = h("div", {
+    class: options.track ? "rail-track" : "grid",
+    dataset: { railRows: String(options.rows || RAIL_ROWS) },
+  }, cards);
+  const controls = extra || options.allHref
+    ? h("div", { class: "more" },
+        extra || null,
+        options.allHref
+          ? h("a", { class: "btn small ghost", href: options.allHref, dataset: { railAll: "1" } }, icon("grid"), options.allLabel || "See all")
+          : null)
+    : null;
   return h("section", { class: "rail" },
     h("div", { class: "rail-head" },
       h("h2", null, title),
       subtitle ? h("span", { class: "count" }, subtitle) : null,
-      extra ? h("div", { class: "more" }, extra) : null,
+      controls,
     ),
-    h("div", { class: "grid" }, cards),
+    grid,
   );
 }
+
+const RAIL_ROWS = 2;
+
+// Clip every rail to its first N rows (default 2) at the current column count,
+// and hide a "See all" control when the rail already fits. Measurement is
+// synchronous, so this runs before the first paint and does not flash.
+function capRailRows() {
+  document.querySelectorAll("[data-rail-rows]").forEach((grid) => {
+    const rows = Math.max(1, Number(grid.dataset.railRows) || RAIL_ROWS);
+    const columns = getComputedStyle(grid).gridTemplateColumns
+      .split(/\s+/)
+      .filter((value) => value && value !== "none").length || 1;
+    const limit = columns * rows;
+    Array.from(grid.children).forEach((child, index) => { child.hidden = index >= limit; });
+    const section = grid.closest(".rail");
+    const seeAll = section ? section.querySelector("[data-rail-all]") : null;
+    if (seeAll) seeAll.hidden = grid.children.length <= limit;
+  });
+}
+
+let railResizeTimer = 0;
+window.addEventListener("resize", () => {
+  clearTimeout(railResizeTimer);
+  railResizeTimer = setTimeout(capRailRows, 120);
+});
 
 async function reloadLibrary() {
   state.platforms = null;
@@ -2242,6 +2283,61 @@ async function repairInstalls() {
     toast(result.removed ? `Removed ${result.removed} missing install${result.removed === 1 ? "" : "s"}` : "Every install still exists on disk", "good");
     renderInstalled(++state.renderToken);
   } catch (error) { toast(error.message, "bad"); }
+}
+
+// ------------------------------------------------------------------ all ---
+// Full listing behind each homepage rail's "See all" control.
+async function renderAll(kind, token) {
+  const playable = state.status?.emudeck?.enabled !== false;
+  const back = h("a", { class: "btn ghost", href: "#/library" }, "Back to library");
+  const head = (title, sub) => h("div", { class: "page-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, "Library"),
+      h("h1", { class: "page-title" }, title),
+      h("p", { class: "page-sub" }, sub),
+    ),
+    h("div", { class: "page-actions" }, back),
+  );
+
+  if (kind === "platforms") {
+    const platforms = await getPlatforms();
+    if (token !== state.renderToken) return;
+    const withGames = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0);
+    viewEl.replaceChildren(
+      head("Platforms", `${withGames.length} system${withGames.length === 1 ? "" : "s"} in this library`),
+      withGames.length
+        ? h("div", { class: "rail-track" }, withGames.map((p) => platformCard(p, false)))
+        : emptyState({ glyph: "grid", title: "No platforms yet", body: "RomM has not reported any platforms with games on this server." }),
+    );
+    return;
+  }
+
+  const installs = await getInstalls();
+  if (token !== state.renderToken) return;
+
+  if (kind === "continue") {
+    const installsByRom = new Map(installs.map((entry) => [Number(entry.rom_id), entry]));
+    const entries = (state.history || [])
+      .map((entry) => ({ entry, install: installsByRom.get(Number(entry.rom_id)) }))
+      .filter((item) => item.install);
+    viewEl.replaceChildren(
+      head("Continue playing", `${entries.length} game${entries.length === 1 ? "" : "s"} played from this machine`),
+      entries.length
+        ? h("div", { class: "grid" }, entries.map(({ entry, install }) =>
+            gameCard(withInstallJob(pseudoRomFromInstall(install)), { showPlay: playable, eager: true, playedAt: entry.played_at })))
+        : emptyState({ glyph: "clock", title: "Nothing played yet", body: "Games you launch from RomMArcade show up here.", action: h("a", { class: "btn primary", href: "#/library" }, "Browse the library") }),
+    );
+    return;
+  }
+
+  const data = await api.roms({ limit: 300, sort: "newest" });
+  if (token !== state.renderToken) return;
+  viewEl.replaceChildren(
+    head("Recently added", `${data.total} game${data.total === 1 ? "" : "s"} in this RomM library`),
+    data.items?.length
+      ? h("div", { class: "grid" }, data.items.map((rom) => gameCard(withInstallJob(rom), { showPlay: playable })))
+      : emptyState({ glyph: "cart", title: "This library is empty", body: "RomM has no games on this server yet." }),
+  );
 }
 
 // --------------------------------------------------------------- search ---
