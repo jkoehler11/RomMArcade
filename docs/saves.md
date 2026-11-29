@@ -36,6 +36,11 @@ Save states are emulator snapshots, not the battery save a game writes for itsel
 - state files in the mapped emulator's EmuDeck state folder that belong to this game;
 - states RomM holds for the game, with the emulator and core that wrote them.
 
+Both the **Saves** list and the **States** list support batch cleanup: tick one or more RomM rows,
+or use **Select all**, then choose **Delete selected**. The confirmation dialog lists the exact
+versions being removed. Only the RomM copies are deleted; files on this machine and RomMArcade's
+backups are left alone.
+
 **Play** copies one RomM state into the emulator's state folder under the game's plain state name,
 stages it as a RetroArch entry state, and launches the game with that state loaded. The previous
 files are backed up first. RetroArch states are tied to the core that wrote them: if the state says

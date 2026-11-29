@@ -389,6 +389,9 @@ class RomMClient:
     def delete_saves(self, save_ids: Iterable[int]) -> Any:
         return self.json("POST", "/api/saves/delete", body={"saves": [int(i) for i in save_ids]})
 
+    def delete_states(self, state_ids: Iterable[int]) -> Any:
+        return self.json("POST", "/api/states/delete", body={"states": [int(i) for i in state_ids]})
+
     def update_save_favorite(self, save_id: int, is_favorite: bool) -> dict[str, Any]:
         return self.json(
             "PUT", f"/api/saves/{int(save_id)}/favorite", body={"is_favorite": bool(is_favorite)}

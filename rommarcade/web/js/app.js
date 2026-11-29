@@ -826,6 +826,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
   const wrap = h("div", { class: "saves-section", "data-saves": String(rom.id) });
   let data = initial;
   let expanded = false;
+  const selected = new Set();
 
   const refresh = async () => {
     try {
@@ -939,6 +940,17 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
   }
 
   function serverRow(save) {
+    const pick = h("input", {
+      type: "checkbox",
+      class: "pick",
+      checked: selected.has(Number(save.id)),
+      "aria-label": `Select ${save.file_name || "save"}`,
+      onChange: (event) => {
+        if (event.currentTarget.checked) selected.add(Number(save.id));
+        else selected.delete(Number(save.id));
+        draw();
+      },
+    });
     const chips = h("span", { class: "chips" },
       h("span", { class: "chip" }, save.slot || "archive"),
       save.current ? h("span", { class: "chip ok" }, "current") : null,
@@ -978,6 +990,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       h("button", { class: "icon-btn danger", title: "Delete from RomM", onClick: () => openDelete(save) }, icon("trash")),
     );
     return h("div", { class: `save-row ${save.favorite ? "fav" : ""} ${save.current ? "current" : ""}` },
+      pick,
       h("div", { class: "save-main" },
         h("div", { class: "save-title" },
           h("span", { class: "n mono", title: save.file_name }, save.file_name),
@@ -1031,6 +1044,41 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       ),
     ));
     input.focus();
+  }
+
+  function openBulkDelete() {
+    const chosenRows = [...selected]
+      .map((id) => (data?.server || []).find((save) => Number(save.id) === Number(id)))
+      .filter(Boolean);
+    const chosen = chosenRows.map((save) => Number(save.id));
+    if (!chosen.length) return;
+    const names = chosenRows.map((save) => save.file_name || "save");
+    const shownNames = names.slice(0, 8);
+    const noun = chosen.length === 1 ? "save" : "saves";
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), `Delete ${chosen.length}`);
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      try {
+        await api.deleteSaves(chosen);
+        closeModal();
+        chosen.forEach((id) => selected.delete(id));
+        toast(`Deleted ${chosen.length} ${noun} from RomM`, "good");
+        await refresh();
+      } catch (error) {
+        confirm.disabled = false;
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, `Delete ${chosen.length} ${noun}?`),
+      h("p", null, `The selected ${noun} ${chosen.length === 1 ? "is" : "are"} removed from RomM. The save on this machine is not touched.`),
+      h("ul", { class: "delete-list" }, shownNames.map((name) => h("li", null, name))),
+      names.length > shownNames.length ? h("p", { class: "note" }, `and ${names.length - shownNames.length} more`) : null,
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
   }
 
   function draw() {
@@ -1096,7 +1144,29 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
         )))
       : h("p", { class: "note" }, "No save for this game on this machine yet.");
     const rows = data.server || [];
+    for (const id of [...selected]) {
+      if (!rows.some((row) => Number(row.id) === Number(id))) selected.delete(id);
+    }
     const shown = expanded ? rows : rows.slice(0, SAVE_PREVIEW);
+    const selectedCount = selected.size;
+    const allSelected = rows.length > 0 && selectedCount === rows.length;
+    const bulk = rows.length
+      ? h("div", { class: "bulk-bar" },
+          h("span", { class: "note" }, selectedCount ? `${selectedCount} selected` : "Select saves to delete"),
+          h("button", {
+            class: "btn small ghost",
+            onClick: () => {
+              if (allSelected) selected.clear();
+              else rows.forEach((row) => selected.add(Number(row.id)));
+              draw();
+            },
+          }, allSelected ? "Clear selection" : "Select all"),
+          selectedCount
+            ? h("button", { class: "btn small danger", onClick: openBulkDelete },
+                icon("trash"), `Delete selected · ${selectedCount}`)
+            : null,
+        )
+      : null;
     const serverBlock = rows.length
       ? h("div", { class: "save-list" }, shown.map(serverRow))
       : h("p", { class: "note" }, "No saves for this game on RomM yet. Play it, or upload the save from this machine.");
@@ -1112,6 +1182,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       h("div", { class: "section-title small" }, "On this machine"),
       localBlock,
       h("div", { class: "section-title small" }, "On RomM"),
+      bulk,
       serverBlock,
       rows.length > SAVE_PREVIEW
         ? h("button", { class: "btn small ghost file-more", onClick: () => { expanded = !expanded; draw(); } },
@@ -1128,6 +1199,7 @@ function statesSection(rom, initial) {
   const wrap = h("div", { class: "saves-section states-section", "data-states": String(rom.id) });
   let data = initial || { server: [], local: [] };
   let expanded = false;
+  const selected = new Set();
 
   const refresh = async () => {
     try {
@@ -1186,6 +1258,17 @@ function statesSection(rom, initial) {
   }
 
   function serverRow(state) {
+    const pick = h("input", {
+      type: "checkbox",
+      class: "pick",
+      checked: selected.has(Number(state.id)),
+      "aria-label": `Select ${state.file_name || "state"}`,
+      onChange: (event) => {
+        if (event.currentTarget.checked) selected.add(Number(state.id));
+        else selected.delete(Number(state.id));
+        draw();
+      },
+    });
     const chips = h("span", { class: "chips" },
       state.emulator ? h("span", { class: "chip" }, state.emulator) : null,
       state.core ? h("span", { class: "chip" }, state.core) : null,
@@ -1193,6 +1276,7 @@ function statesSection(rom, initial) {
       ...(state.labels || []).map((label) => h("span", { class: "chip" }, label)),
     );
     return h("div", { class: "save-row" },
+      pick,
       h("div", { class: "save-main" },
         h("div", { class: "save-title" },
           h("span", { class: "n mono", title: state.file_name }, state.file_name || "state"),
@@ -1220,6 +1304,41 @@ function statesSection(rom, initial) {
     );
   }
 
+  function openBulkDelete() {
+    const chosenRows = [...selected]
+      .map((id) => (data?.server || []).find((state) => Number(state.id) === Number(id)))
+      .filter(Boolean);
+    const chosen = chosenRows.map((state) => Number(state.id));
+    if (!chosen.length) return;
+    const names = chosenRows.map((state) => state.file_name || "state");
+    const shownNames = names.slice(0, 8);
+    const noun = chosen.length === 1 ? "save state" : "save states";
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), `Delete ${chosen.length}`);
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      try {
+        await api.deleteStates(chosen);
+        closeModal();
+        chosen.forEach((id) => selected.delete(id));
+        toast(`Deleted ${chosen.length} ${noun} from RomM`, "good");
+        await refresh();
+      } catch (error) {
+        confirm.disabled = false;
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, `Delete ${chosen.length} ${noun}?`),
+      h("p", null, `The selected ${noun} ${chosen.length === 1 ? "is" : "are"} removed from RomM. Local state files and backups are not touched.`),
+      h("ul", { class: "delete-list" }, shownNames.map((name) => h("li", null, name))),
+      names.length > shownNames.length ? h("p", { class: "note" }, `and ${names.length - shownNames.length} more`) : null,
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
+  }
+
   function draw() {
     if (!data) {
       mount(wrap,
@@ -1229,7 +1348,29 @@ function statesSection(rom, initial) {
     }
     const local = data.local || [];
     const rows = data.server || [];
+    for (const id of [...selected]) {
+      if (!rows.some((row) => Number(row.id) === Number(id))) selected.delete(id);
+    }
     const shown = expanded ? rows : rows.slice(0, SAVE_PREVIEW);
+    const selectedCount = selected.size;
+    const allSelected = rows.length > 0 && selectedCount === rows.length;
+    const bulk = rows.length
+      ? h("div", { class: "bulk-bar" },
+          h("span", { class: "note" }, selectedCount ? `${selectedCount} selected` : "Select states to delete"),
+          h("button", {
+            class: "btn small ghost",
+            onClick: () => {
+              if (allSelected) selected.clear();
+              else rows.forEach((row) => selected.add(Number(row.id)));
+              draw();
+            },
+          }, allSelected ? "Clear selection" : "Select all"),
+          selectedCount
+            ? h("button", { class: "btn small danger", onClick: openBulkDelete },
+                icon("trash"), `Delete selected · ${selectedCount}`)
+            : null,
+        )
+      : null;
     const localBlock = local.length
       ? h("div", { class: "save-list" }, local.map(localRow))
       : h("p", { class: "note" }, "No save state for this game on this machine yet.");
@@ -1266,6 +1407,7 @@ function statesSection(rom, initial) {
       h("div", { class: "section-title small" }, "On this machine"),
       localBlock,
       h("div", { class: "section-title small" }, "On RomM"),
+      bulk,
       serverBlock,
       rows.length > SAVE_PREVIEW
         ? h("button", { class: "btn small ghost file-more", onClick: () => { expanded = !expanded; draw(); } },

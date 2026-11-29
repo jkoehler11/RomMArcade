@@ -970,6 +970,12 @@ class App:
         if method == "GET" and match:
             return self.save_download(int(match.group(1)))
 
+        if route == ("POST", "/api/saves/delete"):
+            return 200, JSON, self.delete_assets("saves", body or {})
+
+        if route == ("POST", "/api/states/delete"):
+            return 200, JSON, self.delete_assets("states", body or {})
+
         match = re.fullmatch(r"/api/saves/(\d+)/(favorite|rename|visibility|delete|labels)", path)
         if method == "POST" and match:
             return 200, JSON, self.update_save(int(match.group(1)), match.group(2), body or {})
@@ -1479,6 +1485,33 @@ class App:
             "Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
             "Cache-Control": "no-store",
         }, data
+
+    def delete_assets(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Delete one or more saves or states from RomM, never local files."""
+        raw = body.get(kind) if kind in ("saves", "states") else None
+        if raw is None:
+            raw = body.get("ids")
+        if not isinstance(raw, list):
+            raise HttpError(400, "A list of IDs is required.")
+        ids: list[int] = []
+        for value in raw:
+            try:
+                item = int(value)
+            except (TypeError, ValueError):
+                raise HttpError(400, "Every ID must be a number.") from None
+            if item > 0 and item not in ids:
+                ids.append(item)
+        if not ids:
+            raise HttpError(400, "Choose at least one item to delete.")
+        try:
+            if kind == "saves":
+                self.client().delete_saves(ids)
+            else:
+                self.client().delete_states(ids)
+        except RomMError as exc:
+            raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        self.log(f"deleted {len(ids)} RomM {kind}: {', '.join(map(str, ids))}")
+        return {"deleted": ids, "kind": kind}
 
     def update_save(self, save_id: int, action: str, body: dict[str, Any]) -> dict[str, Any]:
         client = self.client()

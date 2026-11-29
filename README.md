@@ -106,8 +106,9 @@ Saves are pulled before the emulator starts and pushed back when it exits. A con
 launch and explains what changed; it never silently picks a side.
 
 The **Saves** panel is a proper save manager: use any version, upload a local file, choose a sync
-slot, favorite, rename, make public, download or delete. A green **Synced** badge tells you the
-copy on this machine and the current save on RomM are the same.
+slot, favorite, rename, make public, download or delete. Tick several versions and **Delete
+selected** to clean up RomM in one request; local files stay put. A green **Synced** badge tells you
+the copy on this machine and the current save on RomM are the same.
 
 Save sync supports flat-file emulators today (RetroArch systems and standalone melonDS). Structured
 emulators such as Dolphin, Ryujinx and Azahar use title-ID save trees and show **Sync off** instead

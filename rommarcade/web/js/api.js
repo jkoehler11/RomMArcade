@@ -175,6 +175,8 @@ export const api = {
   saveLabels: (id, labels) => request(`/api/saves/${Number(id)}/labels`, { method: "POST", body: { labels } }),
   renameSave: (id, name) => request(`/api/saves/${Number(id)}/rename`, { method: "POST", body: { file_name: name } }),
   deleteSave: (id) => request(`/api/saves/${Number(id)}/delete`, { method: "POST", body: {} }),
+  deleteSaves: (ids) => request("/api/saves/delete", { method: "POST", body: { saves: ids } }),
+  deleteStates: (ids) => request("/api/states/delete", { method: "POST", body: { states: ids } }),
   log: (lines = 200) => request(`/api/log?lines=${lines}`),
 };
 

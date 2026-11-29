@@ -77,6 +77,7 @@ class FakeRomM(BaseHTTPRequestHandler):
     state_upload_queries = []
     confirmed = []
     deleted = []
+    state_deleted = []
     flags = []
     firmware_uploads = []
     firmware_deleted = []
@@ -92,6 +93,7 @@ class FakeRomM(BaseHTTPRequestHandler):
         cls.state_upload_queries = []
         cls.confirmed = []
         cls.deleted = []
+        cls.state_deleted = []
         cls.flags = []
 
     @classmethod
@@ -341,6 +343,9 @@ class FakeRomM(BaseHTTPRequestHandler):
         if path == "/api/saves/delete":
             self.deleted.extend(body.get("saves") or [])
             return self._json(200, body.get("saves") or [])
+        if path == "/api/states/delete":
+            self.state_deleted.extend(body.get("states") or [])
+            return self._json(200, body.get("states") or [])
         if path == "/api/auth/device/init":
             return self._json(200, {
                 "device_code": "dev-1",
@@ -1467,6 +1472,23 @@ class SaveManagementTests(unittest.TestCase):
         args = open(self.args_file).read().splitlines()
         self.assertIn("-e", args)
         self.assertEqual(args[args.index("-e") + 1], "9")
+
+    def test_18_bulk_delete_saves_and_states(self):
+        FakeRomM.reset_saves("download")
+        status, payload = self.call("/api/saves/delete", "POST", {"saves": [900, 901]})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["deleted"], [900, 901])
+        self.assertEqual(FakeRomM.deleted, [900, 901])
+
+        status, payload = self.call("/api/states/delete", "POST", {"states": [950, 951]})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["deleted"], [950, 951])
+        self.assertEqual(FakeRomM.state_deleted, [950, 951])
+
+        status, payload = self.call("/api/saves/delete", "POST", {"saves": []})
+        self.assertEqual(status, 400, payload)
+        status, payload = self.call("/api/states/delete", "POST", {"states": "nope"})
+        self.assertEqual(status, 400, payload)
 
     def test_10_create_a_sync_slot_seeds_it(self):
         with open(os.path.join(self.save_dir, "1942 (Japan, USA).srm"), "wb") as handle:
