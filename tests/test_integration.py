@@ -1353,6 +1353,14 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.emu, "roms", "nes")))
         self.assertTrue(os.path.exists(target))
         self.assertEqual(open(target, "rb").read(), b"NES-ROM-DATA")
+        # The platform list is cached for 90 s; a finished install must not
+        # leave the "created on install" banner up until the app restarts.
+        _, after = self.call("/api/platforms")
+        after_nes = next(p for p in after["platforms"] if p["fs_slug"] == "nes")
+        self.assertTrue(after_nes["local"]["exists"])
+        self.assertEqual(after_nes["local"]["installed_count"], 1)
+        _, after_detail = self.call("/api/roms/180")
+        self.assertTrue(after_detail["rom"]["mapping"]["exists"])
         _, installs = self.call("/api/installs")
         self.assertTrue(any(i["rom_id"] == 180 for i in installs["installs"]))
         _, detail = self.call("/api/roms/180")

@@ -3346,6 +3346,12 @@ function markInstalledInView(romId, name = "", platform = "") {
   const heroActions = document.querySelector(`.hero[data-rom="${romId}"] .hero-actions`);
   const heroPrimary = heroActions?.querySelector(".btn.primary");
   if (heroPrimary) heroPrimary.replaceWith(playButtonFor(romId, "Play now", { enabled: canPlay }));
+  const folderFact = [...document.querySelectorAll(".facts .fact")]
+    .find((row) => row.querySelector(".k")?.textContent.trim() === "Game folder");
+  const folderValue = folderFact?.querySelector(".v");
+  if (folderValue && folderValue.textContent.includes(" · created on install")) {
+    folderValue.textContent = folderValue.textContent.replace(" · created on install", "");
+  }
   document.querySelectorAll(`.game-card[data-rom="${romId}"]`).forEach((card) => {
     card.classList.remove("installing");
     const button = card.querySelector(".card-play.installing");
@@ -3453,6 +3459,8 @@ async function pollDownloads() {
       if (job.kind === "rom") {
         toast(`${job.name} installed`, "good");
         state.installs = null;
+        state.platforms = null;
+        state.emudeck = null;
         const current = parseRoute();
         const wantsPlay = state.pendingPlay.get(Number(job.rom_id));
         state.pendingPlay.delete(Number(job.rom_id));

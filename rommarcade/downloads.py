@@ -15,7 +15,7 @@ import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Callable
 
 from .emudeck import EmuDeckError, bios_target, install_path, is_multi_file, rom_file, sanitize_name
 from .state import StateStore
@@ -42,9 +42,16 @@ def _free_bytes(path: str) -> int:
 
 
 class DownloadManager:
-    def __init__(self, state: StateStore, log_file: str, concurrency: int = 2):
+    def __init__(
+        self,
+        state: StateStore,
+        log_file: str,
+        concurrency: int = 2,
+        on_rom_installed: Callable[[int, str], None] | None = None,
+    ):
         self._state = state
         self._log_file = log_file
+        self._on_rom_installed = on_rom_installed
         self._lock = threading.RLock()
         self._jobs: dict[str, dict[str, Any]] = {}
         self._cancels: dict[str, threading.Event] = {}
@@ -211,6 +218,11 @@ class DownloadManager:
             response.close()
         size = int(rom.get("fs_size_bytes") or rom.get("size") or job.get("received") or 0)
         self._state.record_install(rom, dest, size, mapping.get("platform") or "")
+        if self._on_rom_installed is not None:
+            try:
+                self._on_rom_installed(int(rom.get("id") or 0), mapping.get("platform") or "")
+            except Exception as exc:  # noqa: BLE001 - the install itself already succeeded
+                self._log(f"install callback failed: {exc}")
         self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or size)
         self._log(f"installed rom {rom.get('id')} {rom.get('name')!r} -> {dest}")
 

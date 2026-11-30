@@ -120,13 +120,16 @@ class App:
         self.deeplinks = DeepLinkQueue()
         self.log_file = log_path()
         cfg = self.config.get()
+        self._lock = threading.RLock()
+        self._cache: dict[str, tuple[float, Any]] = {}
         self.downloads = DownloadManager(
-            self.state, self.log_file, int(cfg.get("downloads", {}).get("concurrency", 2))
+            self.state,
+            self.log_file,
+            int(cfg.get("downloads", {}).get("concurrency", 2)),
+            on_rom_installed=self._rom_installed,
         )
         self._bios_done_seen: set[str] = set()
         self.started = _now()
-        self._lock = threading.RLock()
-        self._cache: dict[str, tuple[float, Any]] = {}
         self._pairings: dict[str, dict[str, Any]] = {}
         self._device_identifier = self._load_device_identifier()
         self._reachability: tuple[float, dict[str, Any]] | None = None
@@ -179,6 +182,30 @@ class App:
         with self._lock:
             self._cache.clear()
             self._reachability = None
+
+    def _rom_installed(self, rom_id: int, platform: str) -> None:
+        """A finished install changes a platform's folder and installed count.
+
+        The platform list is cached for 90 seconds and its ``exists`` /
+        ``installed_count`` fields come from disk and install state, not RomM.
+        Drop that list, plus cached details for the affected platform, so the
+        next view shows the folder instead of "will be created on install".
+        """
+        with self._lock:
+            self._cache.pop("platforms", None)
+            server_id = self.config.get().get("active_server")
+            prefix = f"rom:{server_id}:"
+            if not platform:
+                self._cache.pop(f"{prefix}{int(rom_id)}", None)
+                return
+            stale = [
+                key
+                for key, entry in self._cache.items()
+                if key.startswith(prefix)
+                and str(((entry[1] or {}).get("mapping") or {}).get("platform") or "") == platform
+            ]
+            for key in stale:
+                self._cache.pop(key, None)
 
     def client(self, server: dict[str, Any] | None = None, url: str | None = None, auth: dict[str, Any] | None = None, timeout: float = 25.0) -> RomMClient:
         if server is None:
