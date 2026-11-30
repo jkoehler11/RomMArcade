@@ -13,9 +13,15 @@ default; installation is an explicit job created by the API route.
 from __future__ import annotations
 
 import importlib
+import io
 import os
+import re
+import shutil
+import subprocess
 import sys
 import threading
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -50,6 +56,16 @@ def _import_package():
         raise EmuLibraryUnavailable(
             "emulibrary is not installed; set EMULIBRARY_PATH to the checkout"
         ) from first_error
+
+
+def _domain_error(code: str, message: str, *, status: int = 400) -> Exception:
+    """Return the core's typed error when available, otherwise a plain error."""
+    try:
+        from emulibrary.core.errors import EmuError
+
+        return EmuError(code, message, http_status=status)
+    except Exception:  # noqa: BLE001 - compatibility core may not be importable yet
+        return RuntimeError(message)
 
 
 class EmuLibraryService:
@@ -444,7 +460,24 @@ class EmuLibraryService:
     def emulators(self, platform: str | None = None) -> dict[str, Any]:
         if self._native is not None:
             try:
-                return self._native_call("emulators", {"platform": platform or ""})
+                result = self._native_call("emulators", {"platform": platform or ""})
+                # The native inventory owns detection, but install method
+                # applicability is richer in the compatibility core.  Merge it
+                # so the page can offer a safe install/uninstall action.
+                catalog = self._catalog
+                for row in result.get("emulators") or []:
+                    spec = catalog.emulators.get(str(row.get("id") or ""))
+                    if spec is None:
+                        continue
+                    detected = self._detect(spec)
+                    row["install_methods"] = detected.get("install_methods", row.get("install_methods", []))
+                    row["installs"] = detected.get("installs", row.get("installs", []))
+                    row["binaries"] = detected.get("binaries", row.get("binaries", []))
+                    row["installed"] = bool(detected.get("installed"))
+                    row["install_state"] = detected.get("install_state", row.get("install_state", ""))
+                    row["preferred_variant"] = detected.get("preferred_variant")
+                    row["emudeck"] = detected.get("emudeck")
+                return result
             except Exception as exc:  # noqa: BLE001
                 self.log(f"native emulator inventory failed: {exc}")
         env = self._env()
@@ -557,6 +590,245 @@ class EmuLibraryService:
             include_content=include_content, include_diff=True,
         )
         return {"config": config, "render": rendered}
+
+    # -- emulator and core lifecycle --------------------------------------
+    def uninstall(self, emulator: str, *, kind: str | None = None,
+                  dry_run: bool = False) -> dict[str, Any]:
+        """Remove a user-scoped emulator install, never a system package.
+
+        Flatpak uninstalls use the user installation and keep app data. AppImage
+        removal is restricted to RomMArcade's conventional user directories.
+        Native binaries and distro packages remain package-manager/EmuDeck owned.
+        """
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        result = self.emulators(None)
+        row = next((item for item in result.get("emulators") or []
+                    if str(item.get("id")) == emulator), None)
+        if row is None:
+            raise _domain_error("EMULATOR_NOT_FOUND", f"unknown emulator {emulator}", status=404)
+        installs = list(row.get("installs") or [])
+        candidates = [item for item in installs if item.get("kind") in ("flatpak", "appimage")]
+        if kind:
+            candidates = [item for item in candidates if item.get("kind") == kind]
+        target = candidates[0] if candidates else None
+        if target is None:
+            if installs:
+                raise _domain_error(
+                    "UNINSTALL_SYSTEM_MANAGED",
+                    f"{row.get('name') or emulator} is managed by the system package manager or EmuDeck. "
+                    "RomMArcade will not remove it.",
+                    status=409,
+                )
+            raise _domain_error("EMULATOR_NOT_INSTALLED", f"{row.get('name') or emulator} is not installed.", status=409)
+
+        target_kind = str(target.get("kind") or "")
+        app_id = str(target.get("app_id") or "")
+        path = str(target.get("path") or "")
+        if target_kind == "flatpak":
+            if not app_id:
+                raise _domain_error("UNINSTALL_UNSUPPORTED", "This Flatpak install has no app id.", status=409)
+            if str(target.get("scope") or "").lower() == "system":
+                raise _domain_error(
+                    "UNINSTALL_SYSTEM_MANAGED",
+                    "This Flatpak is installed system-wide. RomMArcade only removes user-scoped apps.",
+                    status=409,
+                )
+            flatpak = shutil.which("flatpak")
+            if not flatpak:
+                raise _domain_error("FLATPAK_NOT_AVAILABLE", "flatpak is not installed.", status=409)
+            command = [flatpak, "uninstall", "--user", "--noninteractive", app_id]
+            action = {
+                "emulator": emulator, "name": row.get("name") or emulator,
+                "kind": "flatpak", "app_id": app_id, "path": None,
+                "command": command, "dry_run": bool(dry_run),
+                "deletes_user_data": False,
+            }
+            if dry_run:
+                return action
+            completed = subprocess.run(
+                command, capture_output=True, text=True, timeout=300,
+                env=dict(os.environ), check=False,
+            )
+            if completed.returncode != 0:
+                detail = (completed.stderr or completed.stdout or "").strip()
+                raise _domain_error(
+                    "FLATPAK_UNINSTALL_FAILED",
+                    detail[-1500:] or f"flatpak exited {completed.returncode}",
+                    status=502,
+                )
+            action["removed"] = True
+            action["output"] = (completed.stdout or "").strip()[-2000:]
+            self.refresh()
+            return action
+
+        if target_kind == "appimage":
+            if not path:
+                raise _domain_error("UNINSTALL_UNSUPPORTED", "This AppImage install has no path.", status=409)
+            image = Path(path).expanduser().resolve()
+            if not image.is_file():
+                raise _domain_error("EMULATOR_NOT_INSTALLED", f"AppImage is missing: {image}", status=409)
+            roots = [
+                (Path.home() / "Applications").resolve(),
+                (Path.home() / ".local" / "bin").resolve(),
+            ]
+            try:
+                tools_root = str(self.layout().get("tools_root") or "").strip()
+                if tools_root:
+                    roots.append(Path(tools_root).expanduser().resolve())
+            except Exception:  # noqa: BLE001 - layout is optional for safety
+                pass
+            if not any(image == root or image.is_relative_to(root) for root in roots if str(root)):
+                raise _domain_error(
+                    "UNINSTALL_PATH_UNSAFE",
+                    f"Refusing to remove an AppImage outside a user-managed directory: {image}",
+                    status=409,
+                )
+            action = {
+                "emulator": emulator, "name": row.get("name") or emulator,
+                "kind": "appimage", "app_id": None, "path": str(image),
+                "command": None, "dry_run": bool(dry_run),
+                "deletes_user_data": False,
+            }
+            if dry_run:
+                return action
+            image.unlink()
+            action["removed"] = True
+            self.refresh()
+            return action
+
+        raise _domain_error("UNINSTALL_UNSUPPORTED", "This install cannot be removed from RomMArcade.", status=409)
+
+    def cores(self, platform: str, emulator: str = "retroarch") -> dict[str, Any]:
+        """Return libretro core inventory and the preferred cores for a platform."""
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        from emulibrary.core.detect import detect_emulator
+        from emulibrary.core.launch import _available_cores, _expand, load_specs
+
+        platform_id = self._platform_id(platform) or platform
+        spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
+        if spec is None:
+            return {"platform": platform_id, "emulator": emulator, "supported": False,
+                    "reason": "EMULATOR_NOT_FOUND", "installed": [], "preferred": [], "missing": []}
+        launch = load_specs(self._catalog).get(spec.id)
+        if launch is None or not launch.core_required:
+            return {"platform": platform_id, "emulator": spec.id, "supported": False,
+                    "reason": "NO_CORE_CONTRACT", "installed": [], "preferred": [], "missing": []}
+        env = self._env()
+        detected = detect_emulator(self._catalog, spec, env)
+        app_id = next((item.get("app_id") for item in detected.installs
+                       if item.get("kind") == "flatpak" and item.get("app_id")), None)
+        dirs: list[str] = []
+        for template in launch.core_dirs:
+            resolved = _expand(env, template, app_id)
+            if resolved is not None:
+                dirs.append(str(resolved))
+        installed = [
+            {
+                "name": name,
+                "path": str(path),
+                "size_bytes": path.stat().st_size if path.is_file() else None,
+            }
+            for name, path in _available_cores(env, launch, app_id)
+        ]
+        preferred = list(launch.platform_cores.get(platform_id, []))
+        present = {item["name"] for item in installed}
+        missing = [name for name in preferred if name not in present]
+        chosen = next((name for name in preferred if name in present), None)
+        if chosen is None and installed:
+            chosen = installed[0]["name"]
+        return {
+            "platform": platform_id, "emulator": spec.id, "supported": True,
+            "core_required": True, "core_dirs": dirs, "installed": installed,
+            "preferred": preferred, "missing": missing, "platform_core": chosen,
+            "can_install": env.os.family == "linux",
+            "install_note": "Install downloads a core from the Libretro buildbot." if env.os.family == "linux"
+                            else "Core installation is not implemented for this OS; use RetroArch's online updater.",
+        }
+
+    def install_core(self, platform: str, core: str, emulator: str = "retroarch",
+                     *, allow_download: bool = False) -> dict[str, Any]:
+        if not allow_download:
+            raise _domain_error(
+                "CORE_DOWNLOAD_NOT_ALLOWED",
+                "Core installation downloads a binary from the Libretro buildbot; confirm the download first.",
+                status=409,
+            )
+        if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,64}", core or ""):
+            raise _domain_error("CORE_NAME_INVALID", "Invalid core name.", status=400)
+        info = self.cores(platform, emulator)
+        if not info.get("supported"):
+            raise _domain_error("CORE_NOT_SUPPORTED", info.get("reason") or "This emulator has no core contract.", status=409)
+        if any(item["name"] == core for item in info.get("installed") or []):
+            raise _domain_error("CORE_ALREADY_INSTALLED", f"{core} is already installed.", status=409)
+        if core not in (info.get("preferred") or []):
+            raise _domain_error("CORE_NOT_PREFERRED", f"{core} is not a preferred core for this platform.", status=400)
+        if not info.get("can_install"):
+            raise _domain_error("CORE_INSTALL_UNSUPPORTED", info.get("install_note") or "Core install is unsupported on this OS.", status=409)
+        dirs = [Path(item) for item in info.get("core_dirs") or []]
+        target_dir = next((item for item in dirs if item.is_dir()), None)
+        if target_dir is None:
+            if not dirs:
+                raise _domain_error("CORE_DIRECTORY_MISSING", "No RetroArch core directory was found.", status=409)
+            target_dir = dirs[0]
+            target_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"{core}_libretro.so"
+        suffix = "_libretro.so"
+        env = self._env()
+        if env.os.arch in ("x86_64", "amd64"):
+            arch = "x86_64"
+        elif env.os.arch in ("aarch64", "arm64"):
+            arch = "aarch64"
+        else:
+            raise _domain_error("CORE_ARCH_UNSUPPORTED", f"Core downloads are not available for {env.os.arch}.", status=409)
+        url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
+        request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                payload = response.read(64 * 1024 * 1024 + 1)
+        except Exception as exc:  # noqa: BLE001
+            raise _domain_error("CORE_DOWNLOAD_FAILED", f"Could not download {core}: {exc}", status=502) from exc
+        if len(payload) > 64 * 1024 * 1024:
+            raise _domain_error("CORE_DOWNLOAD_TOO_LARGE", "The core archive is larger than 64 MiB.", status=413)
+        try:
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                names = [name for name in archive.namelist() if name.rsplit("/", 1)[-1] == filename]
+                if not names:
+                    raise _domain_error("CORE_ARCHIVE_INVALID", f"The archive does not contain {filename}.", status=502)
+                data = archive.read(names[0])
+        except zipfile.BadZipFile as exc:
+            raise _domain_error("CORE_ARCHIVE_INVALID", f"{core} was not a valid zip archive.", status=502) from exc
+        target = target_dir / filename
+        temp = target.with_name(f".{filename}.tmp-{os.getpid()}")
+        try:
+            with open(temp, "wb") as handle:
+                handle.write(data)
+            os.chmod(temp, 0o644)
+            os.replace(temp, target)
+        finally:
+            try:
+                if temp.exists():
+                    temp.unlink()
+            except OSError:
+                pass
+        self.refresh()
+        return {"platform": info.get("platform"), "emulator": info.get("emulator"), "core": core,
+                "path": str(target), "size_bytes": len(data), "source": url, "installed": True}
+
+    def uninstall_core(self, platform: str, core: str, emulator: str = "retroarch") -> dict[str, Any]:
+        info = self.cores(platform, emulator)
+        item = next((entry for entry in info.get("installed") or [] if entry["name"] == core), None)
+        if item is None:
+            raise _domain_error("CORE_NOT_INSTALLED", f"{core} is not installed.", status=404)
+        path = Path(item["path"]).resolve()
+        roots = [Path(value).resolve() for value in info.get("core_dirs") or []]
+        if not any(path == root or path.is_relative_to(root) for root in roots):
+            raise _domain_error("CORE_PATH_UNSAFE", "Refusing to remove a file outside the core directories.", status=409)
+        path.unlink()
+        self.refresh()
+        return {"platform": info.get("platform"), "emulator": info.get("emulator"),
+                "core": core, "path": str(path), "removed": True}
 
     # -- install jobs -----------------------------------------------------
     def install(self, emulator: str, *, method: str | None = None, dry_run: bool = True,

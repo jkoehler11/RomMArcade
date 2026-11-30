@@ -778,6 +778,99 @@ class App:
             self.log("EmuLibrary install failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             raise HttpError(409, f"EmuLibrary could not start the install: {exc}") from None
 
+    def emulibrary_uninstall(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.require_emulibrary()
+        emulator = str(body.get("emulator") or "").strip()
+        if not emulator:
+            raise HttpError(400, "An emulator id is required.")
+        kind = str(body.get("kind") or "").strip() or None
+        dry_run = bool(body.get("dry_run", False))
+        try:
+            result = self.emulibrary.uninstall(emulator, kind=kind, dry_run=dry_run)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            try:
+                from emulibrary.core.errors import EmuError
+
+                if isinstance(exc, EmuError):
+                    raise HttpError(
+                        exc.http_status or 400, str(exc), code=exc.code,
+                        details=exc.details, remediation=exc.remediation,
+                    ) from None
+            except ImportError:
+                pass
+            self.log("EmuLibrary uninstall failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(409, f"EmuLibrary could not uninstall the emulator: {exc}") from None
+        self._cache_clear()
+        return {"uninstall": result, "emulation": self.emulation_status()}
+
+    def emulibrary_cores(self, platform: str, emulator: str = "retroarch") -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.cores(platform, emulator)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary core scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not inspect cores: {exc}") from None
+
+    def emulibrary_core_install(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.require_emulibrary()
+        platform = str(body.get("platform") or "").strip()
+        core = str(body.get("core") or "").strip()
+        emulator = str(body.get("emulator") or "retroarch").strip() or "retroarch"
+        if not platform or not core:
+            raise HttpError(400, "A platform and core are required.")
+        try:
+            result = self.emulibrary.install_core(
+                platform, core, emulator, allow_download=bool(body.get("allow_download", False)),
+            )
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            try:
+                from emulibrary.core.errors import EmuError
+
+                if isinstance(exc, EmuError):
+                    raise HttpError(
+                        exc.http_status or 400, str(exc), code=exc.code,
+                        details=exc.details, remediation=exc.remediation,
+                    ) from None
+            except ImportError:
+                pass
+            self.log("EmuLibrary core install failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(409, f"EmuLibrary could not install the core: {exc}") from None
+        self._cache_clear()
+        return {"core": result, "cores": self.emulibrary.cores(platform, emulator)}
+
+    def emulibrary_core_uninstall(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.require_emulibrary()
+        platform = str(body.get("platform") or "").strip()
+        core = str(body.get("core") or "").strip()
+        emulator = str(body.get("emulator") or "retroarch").strip() or "retroarch"
+        if not platform or not core:
+            raise HttpError(400, "A platform and core are required.")
+        try:
+            result = self.emulibrary.uninstall_core(platform, core, emulator)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            try:
+                from emulibrary.core.errors import EmuError
+
+                if isinstance(exc, EmuError):
+                    raise HttpError(
+                        exc.http_status or 400, str(exc), code=exc.code,
+                        details=exc.details, remediation=exc.remediation,
+                    ) from None
+            except ImportError:
+                pass
+            self.log("EmuLibrary core uninstall failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(409, f"EmuLibrary could not uninstall the core: {exc}") from None
+        self._cache_clear()
+        return {"core": result, "cores": self.emulibrary.cores(platform, emulator)}
+
     def emulibrary_job(self, job_id: str) -> dict[str, Any]:
         self.require_emulibrary()
         try:
@@ -1767,6 +1860,23 @@ class App:
         match = re.fullmatch(r"/api/emulation/configs/([^/]+)", path)
         if method == "GET" and match:
             return 200, JSON, self.emulibrary_config(urllib.parse.unquote(match.group(1)))
+
+        if route == ("POST", "/api/emulation/uninstall"):
+            return 200, JSON, self.emulibrary_uninstall(body if isinstance(body, dict) else {})
+
+        if route == ("GET", "/api/emulation/cores"):
+            platform = _q(query, "platform")
+            if not platform:
+                raise HttpError(400, "A platform is required.")
+            return 200, JSON, self.emulibrary_cores(
+                platform, _q(query, "emulator") or "retroarch",
+            )
+
+        if route == ("POST", "/api/emulation/cores/install"):
+            return 200, JSON, self.emulibrary_core_install(body if isinstance(body, dict) else {})
+
+        if route == ("POST", "/api/emulation/cores/uninstall"):
+            return 200, JSON, self.emulibrary_core_uninstall(body if isinstance(body, dict) else {})
 
         if route == ("POST", "/api/emulation/install"):
             job = self.emulibrary_install(body or {})

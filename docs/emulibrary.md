@@ -59,10 +59,25 @@ object on its own.
 | `PUT /api/emulation/layout` | choose and optionally create a directory structure |
 | `GET /api/emulation/launch-plan` | argv/env/cwd for an installed emulator and ROM |
 | `POST /api/emulation/install` | create a visible install job; `dry_run` defaults to true |
+| `POST /api/emulation/uninstall` | remove a user Flatpak or AppImage install; system/EmuDeck installs are refused |
+| `GET /api/emulation/cores?platform=snes` | RetroArch core directory, installed/preferred/missing cores |
+| `POST /api/emulation/cores/install` | download a preferred libretro core after `allow_download` confirmation |
+| `POST /api/emulation/cores/uninstall` | remove a core from RetroArch's core directory |
 | `GET /api/emulation/jobs/{id}` | job phase, progress, messages, error and remediation |
 
 The API is intentionally separate from RomM's save API. RomM remains the server-side save store;
 EmuLibrary reads the local artefacts that the emulator itself writes.
+
+### Emulator installs and RetroArch cores
+
+The Emulators page offers **Install** for a missing Flatpak or AppImage and **Uninstall** for a
+user-scoped Flatpak or AppImage that RomMArcade can safely remove. Native binaries, distro
+packages and EmuDeck-managed emulators stay under their own owner; the page refuses to remove them.
+
+RetroArch is a frontend, not a per-platform emulator. Its useful unit is the **libretro core**, so
+the page lists the preferred cores for the selected platform. Missing cores can be downloaded from
+the Libretro buildbot after an explicit confirmation; installed cores can be removed individually.
+Uninstalling the RetroArch Flatpak itself keeps its user data and core files.
 
 ## Installing the native core during development
 

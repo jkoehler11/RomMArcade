@@ -874,6 +874,39 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         self.assertIn("-e", payload["command"])
         self.assertEqual(payload["command"][-1], rom)
 
+    def test_08_retroarch_cores(self):
+        status, payload = self.call("/api/emulation/cores?platform=snes&emulator=retroarch")
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["supported"])
+        self.assertIn("snes9x", payload["preferred"])
+        self.assertIn("installed", payload)
+        self.assertIn("core_dirs", payload)
+
+    def test_09_uninstall_refuses_system_managed(self):
+        status, payload = self.call("/api/emulation/uninstall", "POST", {
+            "emulator": "dolphin", "kind": "native",
+        })
+        self.assertEqual(status, 409, payload)
+        self.assertEqual(payload["code"], "UNINSTALL_SYSTEM_MANAGED")
+
+    def test_10_uninstall_appimage(self):
+        applications = os.path.join(os.environ["HOME"], "Applications")
+        os.makedirs(applications, exist_ok=True)
+        image = os.path.join(applications, "DuckStation.AppImage")
+        with open(image, "wb") as handle:
+            handle.write(b"fake appimage")
+        os.chmod(image, 0o755)
+        status, payload = self.call("/api/emulation/emulators?platform=psx")
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(any(item["id"] == "duckstation" and item["installed"]
+                            for item in payload["emulators"]), payload)
+        status, result = self.call("/api/emulation/uninstall", "POST", {
+            "emulator": "duckstation", "kind": "appimage",
+        })
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["uninstall"]["kind"], "appimage")
+        self.assertFalse(os.path.exists(image))
+
 
 class UnitTests(unittest.TestCase):
     def test_normalize_url(self):

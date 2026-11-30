@@ -4372,12 +4372,13 @@ async function renderEmulators(token) {
     || gamePlatforms[0]?.fs_slug
     || "";
   state.emulationPlatform = selected;
-  const [emulatorData, bios, saves, configs, layout] = await Promise.all([
+  const [emulatorData, bios, saves, configs, layout, cores] = await Promise.all([
     api.emulationEmulators(selected).catch((error) => ({ error: error.message, emulators: [] })),
     selected ? api.emulationBios(selected).catch((error) => ({ error: error.message, groups: [] })) : Promise.resolve(null),
     selected ? api.emulationSaves(selected).catch((error) => ({ error: error.message, saves: [] })) : Promise.resolve(null),
     selected ? api.emulationConfigs({ platform: selected }).catch((error) => ({ error: error.message, items: [] })) : Promise.resolve({ items: [] }),
     api.emulationLayout().catch((error) => ({ error: error.message })),
+    selected ? api.emulationCores({ platform: selected, emulator: "retroarch" }).catch((error) => ({ error: error.message, supported: false })) : Promise.resolve(null),
   ]);
   if (token !== state.renderToken) return;
 
@@ -4496,6 +4497,7 @@ async function renderEmulators(token) {
     ));
   }
 
+  if (cores && selected) body.append(coresCard(cores));
   if (bios && selected) body.append(biosCard(bios));
   if (saves && selected) body.append(savesCard(saves));
   if (configs && selected) body.append(configsCard(configs));
@@ -4578,6 +4580,17 @@ function emulationRow(emulator, platform, provider) {
   const method = methods.find((entry) => entry.available) || methods[0] || null;
   const installed = Boolean(emulator.installed);
   const installPath = (emulator.installs || []).find((entry) => entry.path)?.path || "";
+  const removable = (emulator.installs || []).find((entry) =>
+    ["flatpak", "appimage"].includes(entry.kind) && (entry.app_id || entry.path));
+  const uninstall = installed && provider === "emulibrary" && removable
+    ? h("button", {
+        class: "btn small ghost",
+        title: removable.kind === "flatpak"
+          ? `Uninstall the Flatpak app ${removable.app_id || ""}`
+          : `Remove ${removable.path || "the AppImage"}`,
+        onClick: () => openEmulatorUninstall(emulator),
+      }, icon("trash"), removable.kind === "flatpak" ? "Uninstall app" : "Uninstall")
+    : null;
   return h("tr", null,
     h("td", { class: "platform" }, emulator.name,
       h("small", null, emulator.homepage ? emulator.homepage.replace(/^https?:\/\//, "") : emulator.id)),
@@ -4594,7 +4607,9 @@ function emulationRow(emulator, platform, provider) {
       : h("span", { class: "muted" }, "No applicable method")),
     h("td", null,
       installed
-        ? h("span", { class: "chip ok" }, icon("check"), "Ready")
+        ? h("div", { class: "row" },
+            h("span", { class: "chip ok" }, icon("check"), "Ready"),
+            uninstall)
         : provider !== "emulibrary"
           ? h("span", { class: "chip warn", title: "Choose EmuLibrary in the provider picker to install" }, "EmuDeck active")
           : method && method.type === "manual"
@@ -4609,6 +4624,160 @@ function emulationRow(emulator, platform, provider) {
                   title: `Install ${emulator.name} with ${method.type}`,
                 }, icon("download"), "Install")
               : h("span", { class: "chip warn" }, "Manual")),
+  );
+}
+
+function openEmulatorUninstall(emulator) {
+  const target = (emulator.installs || []).find((entry) =>
+    ["flatpak", "appimage"].includes(entry.kind) && (entry.app_id || entry.path));
+  if (!target) {
+    toast("This emulator is managed by the system or EmuDeck.", "bad");
+    return;
+  }
+  const isFlatpak = target.kind === "flatpak";
+  const label = isFlatpak ? target.app_id : target.path;
+  const confirm = h("button", { class: "btn danger" }, icon("trash"), "Uninstall");
+  confirm.addEventListener("click", async () => {
+    confirm.disabled = true;
+    confirm.textContent = "Removing…";
+    try {
+      const result = await api.emulationUninstall({
+        emulator: emulator.id,
+        kind: target.kind,
+      });
+      closeModal();
+      state.emulation = result.emulation || null;
+      state.platforms = null;
+      state.installs = null;
+      state.emulationJob = null;
+      toast(`Uninstalled ${emulator.name}${isFlatpak ? " (user data kept)" : ""}`, "good");
+      await route();
+    } catch (error) {
+      confirm.disabled = false;
+      confirm.replaceChildren(icon("trash"), "Uninstall");
+      toast(error.message, "bad");
+    }
+  });
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, `Uninstall ${emulator.name}?`),
+    h("p", null, isFlatpak
+      ? `This removes the user Flatpak app ${label}. Save data and configuration inside the app remain.`
+      : `This deletes the AppImage at ${label}. Save data remains.`),
+    h("p", { class: "hint" }, "System packages and EmuDeck-managed emulators are never removed from here."),
+    h("div", { class: "row end" },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+      confirm,
+    ),
+  ));
+}
+
+function coresCard(cores) {
+  if (!cores || cores.error) {
+    return cores?.error
+      ? h("div", { class: "card" }, h("div", { class: "card-head" },
+          h("div", { class: "grow" }, h("h3", null, "RetroArch cores"),
+            h("p", { class: "sub" }, cores.error))))
+      : null;
+  }
+  if (!cores.supported) return null;
+  const installed = new Map((cores.installed || []).map((item) => [item.name, item]));
+  const preferred = cores.preferred || [];
+  const others = (cores.installed || []).filter((item) => !preferred.includes(item.name));
+  const refresh = async () => { state.emulation = null; await route(); };
+
+  const install = (core) => {
+    const confirm = h("button", { class: "btn primary" }, icon("download"), "Download core");
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      confirm.textContent = "Downloading…";
+      try {
+        await api.emulationCoreInstall({
+          platform: cores.platform, emulator: cores.emulator, core, allow_download: true,
+        });
+        closeModal();
+        toast(`Installed ${core}`, "good");
+        await refresh();
+      } catch (error) {
+        confirm.disabled = false;
+        confirm.replaceChildren(icon("download"), "Download core");
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, `Install ${core}?`),
+      h("p", null, "This downloads the core from the Libretro buildbot and places it in the RetroArch core directory."),
+      h("p", { class: "hint" }, cores.core_dirs?.[0] || ""),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
+  };
+
+  const remove = (core) => {
+    const confirm = h("button", { class: "btn danger" }, icon("trash"), "Uninstall core");
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true;
+      confirm.textContent = "Removing…";
+      try {
+        await api.emulationCoreUninstall({ platform: cores.platform, emulator: cores.emulator, core });
+        closeModal();
+        toast(`Uninstalled ${core}`, "good");
+        await refresh();
+      } catch (error) {
+        confirm.disabled = false;
+        confirm.replaceChildren(icon("trash"), "Uninstall core");
+        toast(error.message, "bad");
+      }
+    });
+    openModal(h("div", { class: "sheet" },
+      h("h2", null, `Uninstall ${core}?`),
+      h("p", null, "This removes the core file from RetroArch. Games that need this core will not launch until it is installed again."),
+      h("div", { class: "row end" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        confirm,
+      ),
+    ));
+  };
+
+  const rowFor = (core) => {
+    const item = installed.get(core);
+    return h("div", { class: "row", style: { justifyContent: "space-between", padding: "7px 0", borderBottom: "1px solid var(--border)" } },
+      h("div", { class: "row" },
+        h("span", { class: `chip ${item ? "ok" : "warn"}` }, item ? "Installed" : "Missing"),
+        h("span", { class: "mono" }, core),
+      ),
+      item
+        ? h("button", { class: "btn small ghost", onClick: () => remove(core) }, icon("trash"), "Uninstall")
+        : h("button", {
+            class: "btn small",
+            disabled: !cores.can_install,
+            title: cores.can_install ? `Download ${core} from the Libretro buildbot` : cores.install_note,
+            onClick: () => install(core),
+          }, icon("download"), "Install"),
+    );
+  };
+
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "RetroArch cores"),
+        h("p", { class: "sub" }, "RetroArch launches a libretro core rather than an emulator binary. Install or remove the core for this platform."),
+      ),
+      h("span", { class: `chip ${cores.platform_core ? "ok" : "warn"}` }, cores.platform_core || "No core"),
+    ),
+    h("div", { class: "hint" }, cores.core_dirs?.[0] || "No core directory was found."),
+    preferred.length
+      ? h("div", null, preferred.map(rowFor))
+      : h("p", { class: "sub" }, "No preferred core is registered for this platform."),
+    others.length
+      ? h("div", { class: "row", style: { marginTop: "10px" } },
+          h("span", { class: "muted" }, "Other installed:"),
+          others.slice(0, 12).map((item) => h("span", { class: "launcher-chip ready" }, item.name)))
+      : null,
+    !cores.can_install
+      ? h("p", { class: "hint", style: { marginTop: "10px" } }, cores.install_note || "")
+      : null,
   );
 }
 

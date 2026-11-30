@@ -183,6 +183,13 @@ export const api = {
   },
   emulationConfig: (id) => request(`/api/emulation/configs/${encodeURIComponent(id)}`, { timeout: 60000 }),
   emulationInstall: (body) => request("/api/emulation/install", { method: "POST", body, timeout: 60000 }),
+  emulationUninstall: (body) => request("/api/emulation/uninstall", { method: "POST", body, timeout: 300000 }),
+  emulationCores: (params = {}) => {
+    const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== ""));
+    return request(`/api/emulation/cores?${query}`, { timeout: 60000 });
+  },
+  emulationCoreInstall: (body) => request("/api/emulation/cores/install", { method: "POST", body, timeout: 180000 }),
+  emulationCoreUninstall: (body) => request("/api/emulation/cores/uninstall", { method: "POST", body, timeout: 60000 }),
   emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000 }),
   displays: () => request("/api/displays"),
   migrateScan: () => request("/api/emudeck/migrate/scan", { timeout: 120000 }),
