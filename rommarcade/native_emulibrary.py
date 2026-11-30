@@ -70,7 +70,7 @@ def find_data_dir() -> Path | None:
 
 class NativeLibrary:
     def __init__(self, path: str | Path | None = None, config: dict[str, Any] | None = None):
-        self.path = Path(path).expanduser() if path else find_library()
+        self.path = Path(path).expanduser().resolve() if path else find_library()
         if self.path is None:
             raise NativeLibraryError("native EmuLibrary library was not found")
         self._lib = ctypes.CDLL(str(self.path))

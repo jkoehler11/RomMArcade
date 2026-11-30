@@ -608,7 +608,7 @@ function heroBlock(rom, localCount) {
       h("div", { class: "hero-empty" },
         h("p", { class: "eyebrow", style: { justifyContent: "center" } }, "No games yet"),
         h("h1", { class: "page-title" }, "Your arcade is waiting"),
-        h("p", { class: "page-sub" }, "Connect RomMArcade to a RomM server with games in it, then install one and play it through EmuDeck."),
+        h("p", { class: "page-sub" }, "Connect RomMArcade to a RomM server with games in it, then install one and play it through your emulation provider."),
         h("div", { class: "row", style: { justifyContent: "center" } },
           h("a", { class: "btn primary", href: "#/settings/server" }, icon("server"), "Server settings"),
         ),
