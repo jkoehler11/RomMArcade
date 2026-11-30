@@ -14,6 +14,7 @@ const state = {
   emulation: null,
   emulationPlatform: "",
   emulationJob: null,
+  emulationJobPoll: null,
   downloads: [],
   history: null,
   renderToken: 0,
@@ -4503,6 +4504,9 @@ async function renderEmulators(token) {
   if (configs && selected) body.append(configsCard(configs));
 
   mount(viewEl, head, body);
+  if (state.emulationJob && !isEmulationJobTerminal(state.emulationJob)) {
+    void pollEmulationJob(state.emulationJob.id);
+  }
 }
 
 function layoutCard(layout, canEdit) {
@@ -4815,17 +4819,56 @@ async function runEmulationInstall(emulator, method, dryRun) {
       toast(`Install ${job.state || "queued"}: ${emulator}`, "good");
     }
     await route();
+    if (job.id && !isEmulationJobTerminal(job)) void pollEmulationJob(job.id);
   } catch (error) {
     toast(error.message, "bad");
   }
 }
 
+function isEmulationJobTerminal(job) {
+  return !job || ["succeeded", "failed", "cancelled", "planned"].includes(job.state);
+}
+
+function updateEmulationJobCard(job) {
+  const card = document.querySelector("[data-emulation-job]");
+  if (card) card.replaceWith(emulationJobCard(job, state.renderToken));
+}
+
+async function pollEmulationJob(jobId) {
+  if (!jobId || state.emulationJobPoll === jobId) return;
+  state.emulationJobPoll = jobId;
+  try {
+    while (state.emulationJobPoll === jobId) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const result = await api.emulationJob(jobId);
+      const job = result.job || {};
+      state.emulationJob = job;
+      updateEmulationJobCard(job);
+      if (!isEmulationJobTerminal(job)) continue;
+      state.emulationJobPoll = null;
+      state.emulation = null;
+      state.platforms = null;
+      if (job.state === "succeeded") {
+        toast(`Installed ${job.emulator || "emulator"}`, "good");
+      } else if (job.state === "failed") {
+        toast(`${job.error?.code || "Install failed"}: ${job.error?.message || "not applicable"}`, "bad");
+      }
+      if (parseRoute().name === "emulators") await route();
+      return;
+    }
+  } catch (error) {
+    state.emulationJobPoll = null;
+    toast(error.message, "bad");
+  }
+}
+
 function emulationJobCard(job, token) {
-  const terminal = ["succeeded", "failed", "cancelled", "planned"].includes(job.state);
-  return h("div", { class: "card" },
+  const terminal = isEmulationJobTerminal(job);
+  const progress = Math.max(0, Math.min(100, Number(job.progress || 0)));
+  return h("div", { class: "card", dataset: { emulationJob: job.id || "" } },
     h("div", { class: "card-head" },
       h("div", { class: "grow" },
-        h("h3", null, `Install job ${job.emulator || ""}`),
+        h("h3", null, `${terminal ? "Install result" : "Installing"} ${job.emulator || ""}`),
         h("p", { class: "sub" }, `${job.state || "queued"} · ${job.phase || ""} · ${job.method || job.method_id || ""}`),
       ),
       h("div", { class: "row" },
@@ -4842,6 +4885,8 @@ function emulationJobCard(job, token) {
         }, icon("refresh"), "Refresh"),
       ),
     ),
+    h("div", { class: "update-progress", title: `${progress}%` },
+      h("i", { style: { width: `${progress}%` } })),
     job.error
       ? h("div", { class: "bios-banner" }, icon("alert"),
           h("div", { class: "txt" }, h("b", null, job.error.code || "Install failed"),
