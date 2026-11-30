@@ -159,38 +159,38 @@ export const api = {
   downloadStorage: (platformId, kind = "hdd") => request("/api/storage/download", {
     method: "POST", body: { platform_id: Number(platformId), kind },
   }),
-  emudeck: () => request("/api/emudeck", { timeout: 60000 }),
-  emulation: () => request("/api/emulation", { timeout: 60000 }),
-  emulationEmulators: (platform = "") => request(`/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`, { timeout: 60000 }),
-  emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000 }),
-  emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000 }),
-  emulationSaves: (platform, emulator = "") => request(`/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000 }),
-  emulationLayout: () => request("/api/emulation/layout", { timeout: 60000 }),
-  setEmulationLayout: (body) => request("/api/emulation/layout", { method: "PUT", body, timeout: 60000 }),
+  emudeck: () => request("/api/emudeck", { timeout: 60000, quiet: true }),
+  emulation: () => request("/api/emulation", { timeout: 60000, quiet: true }),
+  emulationEmulators: (platform = "") => request(`/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`, { timeout: 60000, quiet: true }),
+  emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),
+  emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
+  emulationSaves: (platform, emulator = "") => request(`/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
+  emulationLayout: () => request("/api/emulation/layout", { timeout: 60000, quiet: true }),
+  setEmulationLayout: (body) => request("/api/emulation/layout", { method: "PUT", body, timeout: 60000, quiet: true }),
   emulationLaunch: (params) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params || {})) {
       if (value !== null && value !== undefined && value !== "") query.set(key, value);
     }
-    return request(`/api/emulation/launch-plan?${query}`, { timeout: 60000 });
+    return request(`/api/emulation/launch-plan?${query}`, { timeout: 60000, quiet: true });
   },
   emulationConfigs: (params = {}) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value !== null && value !== undefined && value !== "") query.set(key, value);
     }
-    return request(`/api/emulation/configs?${query}`, { timeout: 60000 });
+    return request(`/api/emulation/configs?${query}`, { timeout: 60000, quiet: true });
   },
-  emulationConfig: (id) => request(`/api/emulation/configs/${encodeURIComponent(id)}`, { timeout: 60000 }),
-  emulationInstall: (body) => request("/api/emulation/install", { method: "POST", body, timeout: 60000 }),
-  emulationUninstall: (body) => request("/api/emulation/uninstall", { method: "POST", body, timeout: 300000 }),
+  emulationConfig: (id) => request(`/api/emulation/configs/${encodeURIComponent(id)}`, { timeout: 60000, quiet: true }),
+  emulationInstall: (body) => request("/api/emulation/install", { method: "POST", body, timeout: 60000, quiet: true }),
+  emulationUninstall: (body) => request("/api/emulation/uninstall", { method: "POST", body, timeout: 300000, quiet: true }),
   emulationCores: (params = {}) => {
     const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== ""));
-    return request(`/api/emulation/cores?${query}`, { timeout: 60000 });
+    return request(`/api/emulation/cores?${query}`, { timeout: 60000, quiet: true });
   },
-  emulationCoreInstall: (body) => request("/api/emulation/cores/install", { method: "POST", body, timeout: 180000 }),
-  emulationCoreUninstall: (body) => request("/api/emulation/cores/uninstall", { method: "POST", body, timeout: 60000 }),
-  emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000 }),
+  emulationCoreInstall: (body) => request("/api/emulation/cores/install", { method: "POST", body, timeout: 180000, quiet: true }),
+  emulationCoreUninstall: (body) => request("/api/emulation/cores/uninstall", { method: "POST", body, timeout: 60000, quiet: true }),
+  emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000, quiet: true }),
   displays: () => request("/api/displays"),
   migrateScan: () => request("/api/emudeck/migrate/scan", { timeout: 120000 }),
   migrateMove: () => request("/api/emudeck/migrate/move", {

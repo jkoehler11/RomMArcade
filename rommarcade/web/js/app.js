@@ -488,9 +488,9 @@ function setActiveNav(current) {
 }
 
 // ---------------------------------------------------------------- data ----
-async function getPlatforms(force = false) {
+async function getPlatforms(force = false, options = {}) {
   if (!state.platforms || force) {
-    const data = await api.platforms();
+    const data = await api.platforms(options);
     state.platforms = data.platforms || [];
   }
   return state.platforms;
@@ -4366,7 +4366,7 @@ async function renderEmulators(token) {
       return;
     }
   }
-  const platforms = await getPlatforms().catch(() => []);
+  const platforms = await getPlatforms(false, { quiet: true }).catch(() => []);
   const gamePlatforms = platforms.filter((p) => p.is_game_platform !== false);
   const selected = state.emulationPlatform
     || gamePlatforms.find((p) => p.local?.path)?.fs_slug
