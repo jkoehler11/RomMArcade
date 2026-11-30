@@ -93,6 +93,32 @@ def _shut_down(webview) -> None:  # noqa: ANN001 - the pywebview module
     timer.start()
 
 
+def _raise_window(window) -> None:  # noqa: ANN001 - the pywebview window
+    """Show and raise the window, on the GTK main loop when there is one.
+
+    A press in the browser leaves the browser on top, so the page the link
+    changes is one the user cannot see. `on_top` is the call every backend
+    answers, and it is released straight away so the window is not left above
+    everything else. GTK is not thread-safe and the link arrives on the HTTP
+    thread, hence the idle callback the shutdown path also uses.
+    """
+
+    def raise_it() -> None:
+        try:
+            window.show()
+            window.on_top = True
+            window.on_top = False
+        except Exception:  # noqa: BLE001 - a backend without on_top still shows
+            pass
+
+    try:
+        from gi.repository import GLib  # type: ignore[import-not-found]
+
+        GLib.idle_add(raise_it)
+    except Exception:  # noqa: BLE001 - no GTK (macOS/Windows)
+        raise_it()
+
+
 def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
     try:
         import webview  # type: ignore[import-not-found]
@@ -142,7 +168,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
     print(f"{PRODUCT} {__version__} — {PRODUCT_TAGLINE}")
     print(f"Desktop window: {base}  (config: {config_dir()})")
 
-    webview.create_window(
+    window = webview.create_window(
         PRODUCT,
         base,
         width=1440,
@@ -151,6 +177,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
         confirm_close=False,
         text_select=True,
     )
+    app.focus_hook = lambda: _raise_window(window)
     try:
         webview.start(debug=debug)
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.

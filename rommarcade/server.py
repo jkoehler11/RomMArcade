@@ -136,6 +136,9 @@ class App:
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         # Set by the desktop shell: how to quit after an update swapped the files.
         self.exit_hook: Any = None
+        # Set by the desktop shell: how to bring its window forward when a
+        # deep link lands.
+        self.focus_hook: Any = None
         self.updates = UpdateService(log=self.log, busy=self.downloads_busy, on_exit=self.request_exit)
 
     # -- helpers ----------------------------------------------------------
@@ -239,6 +242,22 @@ class App:
         return any(
             job.get("status") in ("queued", "downloading", "extracting") for job in self.downloads.list()
         )
+
+    def _focus_window(self) -> None:
+        """Bring the desktop window forward because a link just landed.
+
+        The press came from a browser that is on top, so a navigation the user
+        cannot see reads as a button that did nothing. A shell without a window
+        (a service run, or a backend that cannot raise one) leaves this unset,
+        and a raise that fails must not cost the target.
+        """
+        hook = self.focus_hook
+        if hook is None:
+            return
+        try:
+            hook()
+        except Exception:  # noqa: BLE001 - the link still lands
+            pass
 
     def request_exit(self) -> None:
         """Quit so a freshly installed copy can take over the port and the window."""
@@ -1502,7 +1521,10 @@ class App:
             return 200, JSON, {"history": self.game_history(30)}
 
         if route == ("GET", "/api/deeplink"):
-            return 200, JSON, {"target": self.deeplinks.take()}
+            target = self.deeplinks.take()
+            if target:
+                self._focus_window()
+            return 200, JSON, {"target": target}
 
         if route == ("POST", "/api/deeplink"):
             data = body or {}

@@ -663,6 +663,25 @@ class UnitTests(unittest.TestCase):
             DeepLinkQueue(path).push({"rom": 0, "platform": "gba"})
             self.assertEqual(DeepLinkQueue(path).peek()["platform"], "gba")
 
+    def test_a_taken_link_raises_the_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
+                app = App(ConfigStore(os.path.join(tmp, "config.json")))
+                calls = []
+                app.focus_hook = lambda: calls.append("raised")
+                app._focus_window()
+                self.assertEqual(calls, ["raised"])
+
+                def boom():
+                    raise RuntimeError("no display")
+
+                # A window that will not raise must not cost the link.
+                app.focus_hook = boom
+                app._focus_window()
+                app.focus_hook = None
+                app._focus_window()
+                app.downloads.shutdown()
+
     def test_deeplink_queue_consumes_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             queue = DeepLinkQueue(os.path.join(tmp, "deeplink.json"))
@@ -1457,6 +1476,26 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(payload["target"]["platform"], "gba")
         _, payload = self.call("/api/deeplink")
         self.assertIsNone(payload["target"])
+
+    def test_09c_deeplink_take_raises_the_window(self):
+        raised = []
+        self.app.focus_hook = lambda: raised.append("raised")
+        try:
+            self.call(
+                "/api/deeplink",
+                "POST",
+                {"url": "rommarcade://open?platform=gba&name=Game%20Boy%20Advance"},
+            )
+            _, payload = self.call("/api/deeplink")
+            self.assertEqual(payload["target"]["platform"], "gba")
+            self.assertEqual(raised, ["raised"])
+
+            # An empty queue is not a press: nothing to bring forward.
+            _, payload = self.call("/api/deeplink")
+            self.assertIsNone(payload["target"])
+            self.assertEqual(raised, ["raised"])
+        finally:
+            self.app.focus_hook = None
 
     def test_10_pairing(self):
         status, payload = self.call("/api/config/pair/start", "POST", {"url": self.base.replace(str(self.port), str(self.fake_port))})
