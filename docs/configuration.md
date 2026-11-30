@@ -19,6 +19,10 @@ hosts default to `http://`; public hostnames default to `https://`.
 You can keep several servers and switch between them. Each server gets its own library and save
 state.
 
+The wizard can be run again at any time from **Settings → Run setup again**. It opens prefilled
+with the active server and its sign-in method; a stored token or password is kept unless a new one
+is typed. Servers you added stay in the list, and installed games are never touched.
+
 ## Pairing and credentials
 
 RomM's device flow gives this machine its own revocable token. A pasted client token or HTTP Basic

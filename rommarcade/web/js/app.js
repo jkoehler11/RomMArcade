@@ -29,6 +29,7 @@ const state = {
   updateAnnounced: "",
   restarting: false,
   setup: null,
+  setupReturn: null,
   sort: {},
   mediaPane: {},
 };
@@ -383,6 +384,7 @@ function setRoute(name, ...args) {
 
 async function route() {
   const current = parseRoute();
+  if (current.name !== "setup") state.setupReturn = null;
   setActiveNav(current);
   clearInterval(state.updateTimer);
   state.updateTimer = null;
@@ -3595,24 +3597,60 @@ function handleDeepLink(target) {
 }
 
 // --------------------------------------------------------------- setup ----
+function activeServer() {
+  const cfg = state.config || {};
+  return (cfg.servers || []).find((server) => server.id === cfg.active_server) || {};
+}
+
 function setupState() {
   if (!state.setup) {
+    const active = activeServer();
+    const auth = active.auth || {};
     state.setup = {
       step: 1,
-      url: state.config?.servers?.[0]?.url || "",
-      authMode: "pair",
+      url: active.url || "",
+      authMode: auth.mode === "token" ? "token" : auth.mode === "password" ? "password" : "pair",
+      storedMode: auth.mode || "none",
+      storedAuth: Boolean(auth.has_secret),
+      keepStored: false,
       token: "",
-      username: "",
+      username: auth.mode === "password" ? auth.username || "" : "",
       password: "",
       probe: null,
       pair: null,
       pairing: false,
       error: "",
-      emudeckOn: true,
+      emudeckOn: state.config?.emudeck?.enabled !== false,
       busy: false,
     };
   }
   return state.setup;
+}
+
+function setupCredential(setup) {
+  if (setup.authMode === "token" && setup.token.trim()) return { mode: "token", token: setup.token.trim() };
+  if (setup.authMode === "password" && setup.username.trim() && setup.password) {
+    return { mode: "password", username: setup.username.trim(), password: setup.password };
+  }
+  return null;
+}
+
+// Only the sign-in method that already has a stored secret can be kept blank.
+function keepsStored(setup) {
+  return Boolean(setup.keepStored && setup.authMode === setup.storedMode);
+}
+
+function startSetup() {
+  state.setup = null;
+  state.setupReturn = String(location.hash || "").startsWith("#/settings") ? location.hash : "#/settings/server";
+  setRoute("setup");
+}
+
+function cancelSetup() {
+  const back = state.setupReturn || "#/library";
+  state.setup = null;
+  state.setupReturn = null;
+  location.hash = back;
 }
 
 async function renderSetup() {
@@ -3626,6 +3664,10 @@ async function renderSetup() {
   else await setupEmudeckStep(card, setup);
   viewEl.replaceChildren(
     h("div", { class: "setup" },
+      state.setupReturn
+        ? h("div", { class: "setup-cancel" },
+            h("button", { class: "btn ghost small", onClick: cancelSetup }, icon("close"), "Cancel setup"))
+        : null,
       h("div", { class: "setup-brand" },
         h("div", { class: "mark" }, h("span", null, "RomM"), h("span", null, "Arcade")),
         h("p", null, "Point it at a RomM server, pair this machine, and let EmuDeck do the playing."),
@@ -3669,12 +3711,14 @@ async function testSetupServer(setup, card) {
   setup.busy = true;
   setupServerStep(card, setup);
   try {
-    const auth = setup.authMode === "token" ? { mode: "token", token: setup.token }
-      : setup.authMode === "password" ? { mode: "password", username: setup.username, password: setup.password }
-      : { mode: "none" };
-    const result = await api.testServer({ url: setup.url, auth });
+    // With no typed secret the service reuses the stored credentials when the
+    // URL matches the active server, so re-running setup can keep them.
+    const auth = setupCredential(setup);
+    const result = await api.testServer(auth ? { url: setup.url, auth } : { url: setup.url });
     setup.probe = result.server;
     setup.url = result.server.url;
+    const activeUrl = state.status?.server?.url || "";
+    setup.keepStored = Boolean(setup.storedAuth && activeUrl && result.server.url === activeUrl);
     setup.step = 2;
   } catch (error) {
     setup.error = error.message;
@@ -3691,6 +3735,7 @@ async function setupAuthStep(card, setup) {
   }, h("span", { class: "radio" }), h("div", null, h("div", { class: "t" }, title), h("div", { class: "s" }, subtitle)));
 
   const widgets = [];
+  const keeps = keepsStored(setup);
   if (setup.authMode === "pair") {
     if (setup.pair) {
       widgets.push(h("div", { class: "pair-box" },
@@ -3708,22 +3753,31 @@ async function setupAuthStep(card, setup) {
     widgets.push(h("div", { class: "field" },
       h("label", { for: "setupToken" }, "Client token"),
       h("input", {
-        class: "input", id: "setupToken", type: "password", placeholder: "rmm_…", autocomplete: "off",
+        class: "input", id: "setupToken", type: "password",
+        placeholder: keeps ? "•••••••• stored — leave blank to keep" : "rmm_…",
+        autocomplete: "off",
         onInput: (event) => { setup.token = event.target.value; },
       }),
-      h("div", { class: "hint" }, "Create one in RomM under Settings, Client tokens. RomMArcade asks for roms.read, platforms.read, assets.read, firmware.read and devices."),
+      h("div", { class: "hint" }, keeps
+        ? "A token is stored for this server. Leave this blank to keep it, or paste a new one."
+        : "Create one in RomM under Settings, Client tokens. RomMArcade asks for roms.read, platforms.read, assets.read, firmware.read and devices."),
     ));
   } else if (setup.authMode === "password") {
     widgets.push(h("div", { class: "form-grid" },
       h("div", { class: "field" }, h("label", { for: "setupUser" }, "Username"),
         h("input", { class: "input", id: "setupUser", autocomplete: "username", value: setup.username, onInput: (event) => { setup.username = event.target.value; } })),
       h("div", { class: "field" }, h("label", { for: "setupPass" }, "Password"),
-        h("input", { class: "input", id: "setupPass", type: "password", autocomplete: "current-password", onInput: (event) => { setup.password = event.target.value; } })),
+        h("input", {
+          class: "input", id: "setupPass", type: "password", autocomplete: "current-password",
+          placeholder: keeps ? "•••••••• stored — leave blank to keep" : "",
+          onInput: (event) => { setup.password = event.target.value; },
+        })),
     ));
-    widgets.push(h("p", { class: "hint", style: { marginTop: "10px" } }, "Stored in RomMArcade's config file (mode 600) and sent as HTTP Basic to RomM."));
+    widgets.push(h("p", { class: "hint", style: { marginTop: "10px" } }, keeps
+      ? "A password is stored for this server. Leave it blank to keep it."
+      : "Stored in RomMArcade's config file (mode 600) and sent as HTTP Basic to RomM."));
   }
 
-  const canContinue = !setup.pairing;
   mount(card, 
     h("h2", null, "How should this machine sign in?"),
     h("p", { class: "lead" }, "Pairing is the cleanest: RomM issues a token for RomMArcade alone and you can revoke it later."),
@@ -3737,11 +3791,11 @@ async function setupAuthStep(card, setup) {
     h("div", { class: "row", style: { marginTop: "6px" } },
       h("button", { class: "btn ghost small", onClick: () => { setup.step = 1; setup.error = ""; renderSetup(); } }, "Back"),
       h("div", { class: "spacer" }),
-      setup.authMode === "pair" && !setup.pair
-        ? h("button", { class: "btn primary", disabled: setup.busy, onClick: () => startPairing(setup) }, icon("server"), "Start pairing")
-        : canContinue
-          ? h("button", { class: "btn primary", disabled: setup.busy, onClick: () => finishAuth(setup) }, icon("arrow"), "Continue")
-          : null,
+      setup.authMode === "pair"
+        ? (setup.pairing ? null
+          : h("button", { class: "btn primary", disabled: setup.busy, onClick: () => { setup.pair = null; setup.error = ""; startPairing(setup); } },
+              icon("server"), setup.pair ? "Start pairing again" : "Start pairing"))
+        : h("button", { class: "btn primary", disabled: setup.busy, onClick: () => finishAuth(setup) }, icon("arrow"), "Continue"),
     ),
   );
   if (setup.pairing) schedulePairPoll(setup);
@@ -3804,14 +3858,16 @@ async function finishAuth(setup) {
   setup.busy = true;
   setup.error = "";
   try {
-    const auth = setup.authMode === "token"
-      ? { mode: "token", token: setup.token }
-      : { mode: "password", username: setup.username, password: setup.password };
-    if (setup.authMode !== "pair") {
+    const auth = setupCredential(setup);
+    if (!auth && !keepsStored(setup)) throw new Error("Enter the credentials for this server.");
+    if (auth) {
       const probe = await api.testServer({ url: setup.url, auth });
       setup.probe = probe.server;
+      setup.url = probe.server.url;
     }
-    const result = await api.saveConfig({ server: { url: setup.url, auth } });
+    const server = { url: setup.url };
+    if (auth) server.auth = auth;
+    const result = await api.saveConfig({ server });
     state.config = result.config;
     state.status = await api.status();
     paintServerPill();
@@ -3980,8 +4036,10 @@ async function setupEmudeckStep(card, setup) {
         h("span", { class: "badge local" }, "Ready"),
       ),
       h("div", { class: "setup-actions" },
-        h("a", { class: "btn ghost", href: "#/library", onClick: () => finishSetup(setup, false) }, "Skip for now"),
-        h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"), "Enter the arcade"),
+        state.setupReturn ? null
+          : h("a", { class: "btn ghost", href: "#/library", onClick: () => finishSetup(setup, false) }, "Skip for now"),
+        h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"),
+          state.setupReturn ? "Done" : "Enter the arcade"),
       ),
     );
     return;
@@ -3992,7 +4050,8 @@ async function setupEmudeckStep(card, setup) {
       h("p", { class: "lead" }, "This machine keeps its games outside EmuDeck, so installs work right away. EmuDeck is only needed when you want RomMArcade to launch a game."),
       libraryCard(lib),
       h("div", { class: "setup-actions" },
-        h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"), "Enter the arcade"),
+        h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"),
+          state.setupReturn ? "Done" : "Enter the arcade"),
       ),
     );
     return;
@@ -4002,17 +4061,23 @@ async function setupEmudeckStep(card, setup) {
 
 async function finishSetup(setup, save) {
   if (save) {
-    try { await api.saveConfig({ emudeck: { enabled: Boolean(setup.emudeckOn) } }); } catch { /* keep going */ }
+    try {
+      const result = await api.saveConfig({ emudeck: { enabled: Boolean(setup.emudeckOn) } });
+      state.config = result.config;
+    } catch { /* keep going */ }
   }
+  const back = state.setupReturn || "#/library";
   state.setup = null;
+  state.setupReturn = null;
   state.status = await api.status();
   state.platforms = null;
   state.installs = null;
+  paintServerPill();
   if (!state.status.configured) {
     toast("No server is configured yet", "bad");
     return;
   }
-  location.hash = "#/library";
+  location.hash = back;
   await route();
 }
 
@@ -4207,6 +4272,13 @@ async function renderSettings(tab, token) {
         h("p", { class: "eyebrow" }, "Setup"),
         h("h1", { class: "page-title" }, "Settings"),
         h("p", { class: "page-sub" }, "Server, EmuDeck and how RomMArcade behaves on this machine."),
+      ),
+      h("div", { class: "page-actions" },
+        h("button", {
+          class: "btn",
+          onClick: startSetup,
+          title: "Reopen the first-run wizard for the server, sign-in and game folders",
+        }, icon("refresh"), "Run setup again"),
       ),
     ),
     h("div", { class: "settings-grid" }, tabs, body),
