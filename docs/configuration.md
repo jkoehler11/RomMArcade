@@ -74,10 +74,11 @@ Config and data are per installation:
 RomMArcade ships with two emulator-management providers:
 
 - **EmuLibrary** — default when the `emulibrary` package is available. It supplies emulator
-  inventory, BIOS/system-file checks, local save discovery, named configs, and explicit install
-  plans. Set `EMULIBRARY_PATH` to a checkout during development, or install the package.
-- **EmuDeck** — the existing integration and the launcher for game folders. It remains available in
-  the provider picker.
+  inventory, BIOS/system-file checks, local save discovery, named configs, explicit install plans,
+  directory layout and launch argv. Set `EMULIBRARY_PATH` to a checkout during development, or
+  install the package.
+- **EmuDeck** — the existing integration, with its own tree and launcher scripts. It remains
+  available in the provider picker.
 
 The per-installation config carries:
 
@@ -91,15 +92,17 @@ The per-installation config carries:
 }
 ```
 
-`enabled` is the emulator-management switch; the EmuDeck integration has its own `emudeck.enabled`
-switch. They are intentionally separate so turning one off does not silently disable the other.
+`emulation.enabled` is the EmuLibrary master switch and `emulation.provider` picks the active
+provider; the EmuDeck integration has its own `emudeck.enabled` switch. They are intentionally
+separate so turning one off does not silently disable the other. Only the selected provider is
+active, even when both switches are on.
 If EmuLibrary is unavailable and `fallback_to_emudeck` is true, the API reports the effective
 provider as `emudeck` with `fallback: true` rather than failing the page.
 
 ## One app, one machine
 
-Because this is a desktop app, each computer runs its own copy and uses its own EmuDeck, ROM
-folders and launchers. There is no shared browser profile and no remote service to point at. Two
+Because this is a desktop app, each computer runs its own copy and uses its own provider, ROM
+folders and emulators. There is no shared browser profile and no remote service to point at. Two
 desktops can browse the same RomM library while installing and playing against their own local
 emulators.
 

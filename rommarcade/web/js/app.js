@@ -989,8 +989,9 @@ async function renderGame(id, token, tab = "", sub = "") {
 
   const actions = [];
   const emuOn = mapping.enabled !== false;
+  const provider = state.status?.emulation?.provider || "off";
   const library = state.status?.emudeck?.library || {};
-  const libraryMode = Boolean(library.configured) && !state.status?.emudeck?.detected;
+  const libraryMode = provider === "emudeck" && Boolean(library.configured) && !state.status?.emudeck?.detected;
   const canPlay = Boolean(mapping.launcher && mapping.launcher_ready !== false);
   const missingEmulator = emuOn && Boolean(mapping.launcher) && mapping.launcher_ready === false;
   const missingEmuBios = !missingEmulator && emuOn ? (mapping.bios_missing || []) : [];
@@ -1002,7 +1003,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   const emuInstaller = state.status?.emudeck?.installer || "";
   const installJob = activeInstallJob(rom.id);
   if (!emuOn) {
-    actions.push(h("a", { class: "btn", href: "#/emudeck" }, icon("settings"), "Turn on EmuDeck integration"));
+    actions.push(h("a", { class: "btn", href: "#/emulators" }, icon("settings"), "Turn on emulation"));
     if (installed) {
       actions.push(h("button", { class: "btn danger", onClick: () => openUninstall(rom) }, icon("trash"), "Uninstall"));
     }
@@ -1027,7 +1028,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   } else if (mapping.path) {
     actions.push(h("button", { class: "btn primary", onClick: () => installRom(rom.id) }, icon("download"), "Install game"));
   } else {
-    actions.push(h("a", { class: "btn", href: "#/emudeck" }, icon("settings"), library.configured ? "Fix this platform's folder" : "Set up game folders"));
+    actions.push(h("a", { class: "btn", href: provider === "emulibrary" ? "#/emulators" : "#/emudeck" }, icon("settings"), library.configured && provider === "emudeck" ? "Fix this platform's folder" : "Set up game folders"));
   }
   const rommLink = openInRomm(`/rom/${encodeURIComponent(String(rom.id))}`, "btn ghost", "Open in RomM");
   if (rommLink) actions.push(rommLink);
@@ -1069,8 +1070,10 @@ async function renderGame(id, token, tab = "", sub = "") {
     rom.summary ? h("p", { class: "game-summary" }, rom.summary) : null,
     facts,
   );
-  const savePanel = savesSection(rom, saves, updateSaveNote);
-  const statePanel = statesEnabled ? statesSection(rom, states) : null;
+  const savePanel = provider === "emulibrary"
+    ? h("p", { class: "note" }, "RomM save sync belongs to the EmuDeck provider. EmuLibrary reads local saves on the Emulators page; switch providers to sync saves before and after play.")
+    : savesSection(rom, saves, updateSaveNote);
+  const statePanel = statesEnabled && provider !== "emulibrary" ? statesSection(rom, states) : null;
   const stateCount = (states?.server?.length || 0) + (states?.local?.length || 0);
   const filePanel = (rom.files || []).length
     ? fileListSection(rom.files)
@@ -1124,15 +1127,19 @@ async function renderGame(id, token, tab = "", sub = "") {
             icon("alert"),
             h("div", { class: "txt" },
               h("b", null, `${launcherName} is not installed`),
-              h("div", null, emuInstaller
-                ? "Install it with EmuDeck, then rescan this game."
-                : `Install it from the ${launcherName} website, then rescan this game.`)),
+              h("div", null, provider === "emulibrary"
+                ? "Install it from the Emulators page, then rescan this game."
+                : emuInstaller
+                  ? "Install it with EmuDeck, then rescan this game."
+                  : `Install it from the ${launcherName} website, then rescan this game.`)),
             h("div", { class: "row" },
-              emuInstaller
-                ? h("button", { class: "btn small", onClick: openEmudeckInstaller }, icon("external"), "Install with EmuDeck")
-                : mapping.launcher_url
-                  ? h("a", { class: "btn small", href: mapping.launcher_url, target: "_blank", rel: "noreferrer" }, icon("external"), `Get ${launcherName}`)
-                  : h("a", { class: "btn small", href: "#/emudeck" }, icon("settings"), "Emulator settings"),
+              provider === "emulibrary"
+                ? h("a", { class: "btn small", href: "#/emulators" }, icon("settings"), "Emulator settings")
+                : emuInstaller
+                  ? h("button", { class: "btn small", onClick: openEmudeckInstaller }, icon("external"), "Install with EmuDeck")
+                  : mapping.launcher_url
+                    ? h("a", { class: "btn small", href: mapping.launcher_url, target: "_blank", rel: "noreferrer" }, icon("external"), `Get ${launcherName}`)
+                    : h("a", { class: "btn small", href: "#/emudeck" }, icon("settings"), "Emulator settings"),
               h("button", { class: "btn small ghost", onClick: (event) => rescanEmulator(event.currentTarget) }, icon("refresh"), "Rescan"),
             ),
           )
@@ -1142,7 +1149,7 @@ async function renderGame(id, token, tab = "", sub = "") {
             icon("alert"),
             h("div", { class: "txt" },
               h("b", null, `${launcherName} needs BIOS files`),
-              h("div", null, `Missing ${missingEmuBios.join(" and ")} in ${mapping.bios_folder || "the EmuDeck BIOS folder"}. The emulator opens but cannot boot a game until these are present.`)),
+              h("div", null, `Missing ${missingEmuBios.join(" and ")} in ${mapping.bios_folder || "the provider BIOS folder"}. The emulator opens but cannot boot a game until these are present.`)),
             h("div", { class: "row" },
               h("button", { class: "btn small ghost", onClick: () => renderGame(id, state.renderToken) }, icon("refresh"), "Recheck"),
               platform ? h("button", { class: "btn small", onClick: () => openBiosManager(platform) }, icon("download"), "BIOS files") : null,
@@ -1154,7 +1161,7 @@ async function renderGame(id, token, tab = "", sub = "") {
             icon("alert"),
             h("div", { class: "txt" }, h("b", null, `${missingBios.length} BIOS file${missingBios.length === 1 ? "" : "s"} missing`),
               h("div", null, `${rom.platform_name || "This platform"} needs firmware in this machine's BIOS folder before some games will boot.`)),
-            state.status?.emudeck?.usable
+            state.status?.emudeck?.usable || provider === "emulibrary"
               ? h("button", { class: "btn small", onClick: (event) => downloadBios(platform.id, event.currentTarget) }, icon("download"), "Download BIOS")
               : h("a", { class: "btn small", href: "#/emudeck" }, icon("settings"), "Set up game folders"),
           )
@@ -3370,7 +3377,7 @@ function setupBody(platform) {
         }, icon("download"), "BIOS files"),
       ),
       h("p", { class: "note" },
-        "EmuDeck owns the emulator; RomMArcade only prepares the system files it needs."),
+        "The active provider owns the emulator; RomMArcade only prepares the system files it needs."),
     );
   };
   manager.render(platform);
@@ -4156,6 +4163,22 @@ function libraryChooser(container, lib, { onDone = null, onCancel = null } = {})
     draw();
     try {
       const result = await api.saveLibrary({ mode: ui.mode, root, create: true });
+      let provider = state.emulation?.provider || state.status?.emulation?.provider;
+      if (!provider) {
+        try { provider = (await api.emulation()).provider; } catch { provider = ""; }
+      }
+      if (provider === "emulibrary") {
+        const clean = root.replace(/\/+$/, "");
+        const biosRoot = ui.mode === "romm"
+          ? `${clean}/bios`
+          : clean.endsWith("/roms") ? `${clean.slice(0, -5)}bios` : `${clean}/bios`;
+        try {
+          await api.setEmulationLayout(ui.mode === "romm"
+            ? { preset: "romm", root: clean, create: true }
+            : { preset: "custom", root: clean, roms_root: clean, bios_root: biosRoot, create: true });
+          state.emulation = null;
+        } catch { /* the Emulators page can still set it later */ }
+      }
       state.status = await api.status();
       state.platforms = null;
       state.installs = null;
@@ -4246,7 +4269,9 @@ async function setupEmudeckStep(card, setup) {
     const platforms = emu?.platforms?.filter((p) => p.dir)?.length || 0;
     mount(card,
       h("h2", null, "Give it a place to play"),
-      h("p", { class: "lead" }, "RomMArcade uses the EmuDeck you already have. It installs games into EmuDeck's ROM folders and starts EmuDeck's own launchers, so saves and BIOS stay where EmuDeck expects them."),
+      h("p", { class: "lead" }, emu.provider === "emulibrary"
+        ? "EmuLibrary is the active provider. It can use the EmuDeck tree already on this machine for ROMs and BIOS, while launching through the installed emulators directly."
+        : "RomMArcade uses the EmuDeck you already have. It installs games into EmuDeck's ROM folders and starts EmuDeck's own launchers, so saves and BIOS stay where EmuDeck expects them."),
       h("div", { class: "emu-status" },
         h("div", { class: "glyph" }, icon("folder")),
         h("div", { class: "txt" },
@@ -4268,7 +4293,7 @@ async function setupEmudeckStep(card, setup) {
   if (lib?.configured) {
     mount(card,
       h("h2", null, "Games have a home"),
-      h("p", { class: "lead" }, "This machine keeps its games outside EmuDeck, so installs work right away. EmuDeck is only needed when you want RomMArcade to launch a game."),
+      h("p", { class: "lead" }, "This machine keeps its games in its own folders, so installs work right away. The active emulation provider launches the games; switch to EmuDeck only if you want its tree."),
       libraryCard(lib),
       h("div", { class: "setup-actions" },
         h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"),
@@ -4323,11 +4348,12 @@ async function renderEmulators(token) {
     || gamePlatforms[0]?.fs_slug
     || "";
   state.emulationPlatform = selected;
-  const [emulatorData, bios, saves, configs] = await Promise.all([
+  const [emulatorData, bios, saves, configs, layout] = await Promise.all([
     api.emulationEmulators(selected).catch((error) => ({ error: error.message, emulators: [] })),
     selected ? api.emulationBios(selected).catch((error) => ({ error: error.message, groups: [] })) : Promise.resolve(null),
     selected ? api.emulationSaves(selected).catch((error) => ({ error: error.message, saves: [] })) : Promise.resolve(null),
     selected ? api.emulationConfigs({ platform: selected }).catch((error) => ({ error: error.message, items: [] })) : Promise.resolve({ items: [] }),
+    api.emulationLayout().catch((error) => ({ error: error.message })),
   ]);
   if (token !== state.renderToken) return;
 
@@ -4371,7 +4397,7 @@ async function renderEmulators(token) {
     h("div", { class: "grow" },
       h("p", { class: "eyebrow" }, "Emulation"),
       h("h1", { class: "page-title" }, "Emulators"),
-      h("p", { class: "page-sub" }, "EmuLibrary manages emulators, BIOS, saves and named configs. EmuDeck stays available as the launcher and for machines that already use it."),
+      h("p", { class: "page-sub" }, "EmuLibrary manages emulators, BIOS, saves, named configs and launches. EmuDeck is a separate provider; only one is active at a time."),
     ),
     h("div", { class: "page-actions" },
       h("span", { class: `chip ${available ? "ok" : "warn"}` }, available ? `EmuLibrary ${lib.version || ""}` : "EmuLibrary unavailable"),
@@ -4385,7 +4411,7 @@ async function renderEmulators(token) {
     h("div", { class: "card-head" },
       h("div", { class: "grow" },
         h("h3", null, "Emulator manager"),
-        h("p", { class: "sub" }, "Pick which library owns emulator inventory, BIOS checks, saves and configuration. Game folders and launching stay with EmuDeck."),
+        h("p", { class: "sub" }, "Pick which library owns emulator inventory, BIOS checks, saves, configuration, game folders and launching. Only one provider is active at a time."),
       ),
       h("div", { class: "row" },
         h("label", { class: "switch", title: "Toggle emulator management" },
@@ -4417,6 +4443,7 @@ async function renderEmulators(token) {
           ),
   );
   body.append(providerCard);
+  if (layout && !layout.error) body.append(layoutCard(layout, provider === "emulibrary"));
 
   if (state.emulationJob) body.append(emulationJobCard(state.emulationJob, token));
 
@@ -4448,6 +4475,71 @@ async function renderEmulators(token) {
   if (configs && selected) body.append(configsCard(configs));
 
   mount(viewEl, head, body);
+}
+
+function layoutCard(layout, canEdit) {
+  const presets = layout.presets || [];
+  const select = h("select", { class: "select", disabled: !canEdit, "aria-label": "EmuLibrary directory structure" },
+    presets.map((preset) => h("option", {
+      value: preset.id,
+      selected: preset.id === (layout.requested_preset || layout.preset),
+    }, preset.label)),
+  );
+  const rootInput = h("input", {
+    class: "input",
+    value: layout.root || "",
+    disabled: !canEdit,
+    spellcheck: "false",
+    placeholder: "Absolute path, for example /home/james/EmuLibrary",
+  });
+  const description = h("p", { class: "sub" }, (presets.find((p) => p.id === select.value) || {}).description || "");
+  select.addEventListener("change", () => {
+    const preset = presets.find((item) => item.id === select.value) || {};
+    description.textContent = preset.description || "";
+    rootInput.disabled = !canEdit;
+  });
+  const save = h("button", {
+    class: "btn",
+    disabled: !canEdit,
+    title: canEdit ? "Create the selected folders and save this layout" : "Switch the provider to EmuLibrary to edit",
+    onClick: async () => {
+      save.disabled = true;
+      try {
+        await api.setEmulationLayout({ preset: select.value, root: rootInput.value.trim(), create: true });
+        state.emulation = null;
+        state.platforms = null;
+        state.installs = null;
+        toast("EmuLibrary directory structure saved", "good");
+        await route();
+      } catch (error) {
+        save.disabled = false;
+        toast(error.message, "bad");
+      }
+    },
+  }, icon("check"), "Save layout");
+  const facts = h("div", { class: "row", style: { marginTop: "12px" } },
+    fact("ROMs", layout.roms_root, "", true),
+    fact("BIOS", layout.bios_root, "", true),
+    fact("Saves", layout.saves_root, "", true),
+    fact("States", layout.states_root, "", true),
+    fact("Tools", layout.tools_root, "", true),
+  );
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "EmuLibrary directory structure"),
+        h("p", { class: "sub" }, "Where EmuLibrary keeps its ROM, BIOS, save, state and tool roots. ROM/BIOS installs use these roots; emulator save discovery still follows each emulator's own folders. Emulator binaries stay in their normal Flatpak/native locations."),
+        description,
+      ),
+      h("div", { class: "row" }, select, rootInput, save),
+    ),
+    facts,
+    layout.warnings?.length
+      ? h("div", { class: "hint", style: { marginTop: "10px" } }, layout.warnings.join(" · "))
+      : null,
+    h("p", { class: "hint", style: { marginTop: "10px" } },
+      `Resolved preset: ${layout.preset} · folder naming: ${layout.naming}${canEdit ? "" : " · switch to EmuLibrary to edit"}`),
+  );
 }
 
 function platformName(platforms, slug) {
@@ -4632,8 +4724,9 @@ async function renderEmudeck(token) {
   let platforms = [];
   try { platforms = await getPlatforms(); } catch { platforms = []; }
   const enabled = emu?.enabled !== false;
+  const active = emu?.active !== false;
   const library = emu?.library || {};
-  const libraryMode = Boolean(library.configured) && !emu?.detected;
+  const libraryMode = Boolean(library.configured) && !emu?.detected && active;
   const canOpen = Boolean(emu?.detected && emu?.installer);
   const mapped = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0 && p.local?.path && (p.local?.launcher || libraryMode)).length;
   const head = h("div", { class: "page-head" },
@@ -4642,7 +4735,7 @@ async function renderEmudeck(token) {
       h("h1", { class: "page-title" }, "EmuDeck"),
       h("p", { class: "page-sub" }, libraryMode
         ? "The library is games only. This machine keeps games in its own folders; EmuDeck is only needed to launch them."
-        : "The library is games only. EmuDeck owns the emulators, the ROM folders and the launchers; RomMArcade hands it the right file."),
+        : "When EmuDeck is the active provider it owns the emulators, ROM folders and launcher scripts; RomMArcade hands it the right file. EmuLibrary is the alternative provider."),
     ),
     h("div", { class: "page-actions" },
       h("button", {
@@ -4651,12 +4744,46 @@ async function renderEmudeck(token) {
         disabled: !canOpen,
         title: canOpen ? "Open the EmuDeck installer" : "EmuDeck was not found",
       }, icon("external"), "Open EmuDeck"),
-      emudeckSwitch(enabled),
-      h("span", { class: `chip ${enabled ? "ok" : ""}` }, enabled ? "On" : "Off"),
-      enabled ? h("span", { class: `chip ${emu?.detected ? "ok" : libraryMode ? "" : "warn"}` }, emu?.detected ? "Detected" : libraryMode ? "Game folder" : "Not found") : null,
-      enabled ? h("span", { class: "chip" }, `${mapped} systems mapped`) : null,
+      active ? emudeckSwitch(enabled) : null,
+      h("span", { class: `chip ${active && enabled ? "ok" : ""}` }, active ? (enabled ? "On" : "Off") : "Available"),
+      active && enabled ? h("span", { class: `chip ${emu?.detected ? "ok" : libraryMode ? "" : "warn"}` }, emu?.detected ? "Detected" : libraryMode ? "Game folder" : "Not found") : null,
+      active && enabled ? h("span", { class: "chip" }, `${mapped} systems mapped`) : null,
     ),
   );
+
+  if (!active) {
+    const inactiveProvider = emu?.provider || "off";
+    mount(viewEl, head, h("div", { class: "settings-body" },
+      h("div", { class: "card" },
+        h("div", { class: "card-head" },
+          h("div", { class: "grow" },
+            h("h3", null, inactiveProvider === "emulibrary" ? "EmuLibrary is the active provider" : "Emulation is turned off"),
+            h("p", { class: "sub" }, inactiveProvider === "emulibrary"
+              ? (emu?.detected
+                ? "EmuDeck is installed, but it is not managing this machine while EmuLibrary is active."
+                : "EmuDeck is available, but it is not managing this machine while EmuLibrary is active.")
+              : "Turn the provider back on and use EmuDeck for this machine."),
+          ),
+        ),
+        h("button", {
+          class: "btn primary",
+          onClick: async () => {
+            try {
+              await api.saveConfig({ emulation: { provider: "emudeck", enabled: true } });
+              state.status = await api.status();
+              state.emulation = null;
+              state.emudeck = null;
+              state.platforms = null;
+              state.installs = null;
+              toast("EmuDeck is now the active provider", "good");
+              await route();
+            } catch (error) { toast(error.message, "bad"); }
+          },
+        }, icon("check"), "Use EmuDeck instead"),
+      ),
+    ));
+    return;
+  }
 
   if (!enabled) {
     mount(viewEl, head, h("div", { class: "settings-body" }, emudeckDisabledCard()));
@@ -5349,7 +5476,7 @@ function settingsAbout(body) {
     h("div", { class: "card" },
       h("h3", null, "How the pieces fit"),
       h("p", { class: "sub", style: { marginTop: "8px", lineHeight: "1.65" } },
-        "RomMArcade is a local service and this web UI. It reads your RomM library over HTTP, installs games into EmuDeck's folders, and launches EmuDeck's own launcher scripts. Saves, BIOS and emulator settings stay EmuDeck's, not ours."),
+        "RomMArcade is a local service and this web UI. It reads your RomM library over HTTP, installs games into the active provider's folders, and launches through that provider. Saves, BIOS and emulator settings stay with the provider, not RomMArcade."),
     ),
   );
 }

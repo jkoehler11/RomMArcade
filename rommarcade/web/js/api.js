@@ -165,6 +165,15 @@ export const api = {
   emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000 }),
   emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000 }),
   emulationSaves: (platform, emulator = "") => request(`/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000 }),
+  emulationLayout: () => request("/api/emulation/layout", { timeout: 60000 }),
+  setEmulationLayout: (body) => request("/api/emulation/layout", { method: "PUT", body, timeout: 60000 }),
+  emulationLaunch: (params) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params || {})) {
+      if (value !== null && value !== undefined && value !== "") query.set(key, value);
+    }
+    return request(`/api/emulation/launch-plan?${query}`, { timeout: 60000 });
+  },
   emulationConfigs: (params = {}) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {

@@ -688,6 +688,48 @@ class EmulationProviderTests(unittest.TestCase):
                 app.updates.stop()
 
 
+class EmuLibraryPlayTests(unittest.TestCase):
+    def test_play_uses_emulibrary_launch_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = os.path.join(tmp, "home")
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(home)
+            os.makedirs(bin_dir)
+            emulator = os.path.join(bin_dir, "dolphin-emu")
+            with open(emulator, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\nexit 0\n")
+            os.chmod(emulator, 0o755)
+            rom = os.path.join(tmp, "game.gcm")
+            with open(rom, "wb") as handle:
+                handle.write(b"game")
+            env = {
+                "ROMARCADE_HOME": os.path.join(tmp, "app"),
+                "HOME": home,
+                "EMULIBRARY_PATH": "/home/james/Projects/emulibrary",
+                "PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""),
+            }
+            with patch.dict(os.environ, env):
+                store = ConfigStore(os.path.join(tmp, "config.json"))
+                store.update({"emulation": {"provider": "emulibrary"}})
+                app = App(store)
+                app.rom_detail = lambda rom_id, use_cache=True: {
+                    "id": rom_id,
+                    "name": "Game",
+                    "platform_fs_slug": "gc",
+                    "mapping": {
+                        "platform": "gc", "launcher": "dolphin",
+                        "launcher_name": "Dolphin", "launcher_ready": True, "core": "",
+                    },
+                    "installed": {"path": rom},
+                }
+                result = app._play(1, True)
+                self.assertEqual(result["provider"], "emulibrary")
+                self.assertEqual(result["command"][0], emulator)
+                self.assertEqual(result["command"][-1], rom)
+                app.emulibrary.close()
+                app.downloads.shutdown()
+                app.updates.stop()
+
 class EmuLibraryIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -705,6 +747,14 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
         os.makedirs(os.environ["HOME"], exist_ok=True)
+        cls.bindir = os.path.join(cls.tmp, "bin")
+        os.makedirs(cls.bindir, exist_ok=True)
+        emulator = os.path.join(cls.bindir, "dolphin-emu")
+        with open(emulator, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        os.chmod(emulator, 0o755)
+        cls._old_path_env = os.environ.get("PATH", "")
+        os.environ["PATH"] = cls.bindir + os.pathsep + cls._old_path_env
         os.environ["EMULIBRARY_PATH"] = chosen
         cls.store = ConfigStore()
         cls.store.update({"emulation": {"provider": "emulibrary", "fallback_to_emudeck": True}})
@@ -725,6 +775,7 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
             os.environ.pop("EMULIBRARY_PATH", None)
         else:
             os.environ["EMULIBRARY_PATH"] = cls._old_path
+        os.environ["PATH"] = getattr(cls, "_old_path_env", "")
         os.environ.pop("ROMARCADE_HOME", None)
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
@@ -778,12 +829,47 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
             self.assertEqual(job["plan"]["method"], "flatpak")
 
     def test_05_switch_provider(self):
+        status, _ = self.call("/api/emudeck/rescan", "POST", {})
+        self.assertEqual(status, 409, "EmuDeck must not control a machine while EmuLibrary is active")
         status, payload = self.call("/api/config", "PUT", {"emulation": {"provider": "emudeck"}})
         self.assertEqual(status, 200)
         self.assertEqual(payload["config"]["emulation"]["provider"], "emudeck")
         _, status_payload = self.call("/api/status")
         self.assertEqual(status_payload["emulation"]["provider"], "emudeck")
+        status, _ = self.call("/api/emulation/install", "POST", {
+            "platform": "gc", "emulator": "dolphin", "dry_run": True,
+        })
+        self.assertEqual(status, 409, "EmuLibrary mutations must stop while EmuDeck is active")
         self.call("/api/config", "PUT", {"emulation": {"provider": "emulibrary"}})
+
+    def test_06_layout(self):
+        status, payload = self.call("/api/emulation/layout")
+        self.assertEqual(status, 200)
+        self.assertIn(payload["preset"], ("portable", "romm", "emudeck"))
+        self.assertIn("roms_root", payload)
+        status, updated = self.call("/api/emulation/layout", "PUT", {
+            "preset": "romm",
+            "root": os.path.join(self.tmp, "RomM"),
+            "create": True,
+        })
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated["preset"], "romm")
+        self.assertEqual(updated["roms_root"], os.path.join(self.tmp, "RomM", "roms"))
+        self.assertTrue(os.path.isdir(updated["bios_root"]))
+
+    def test_07_launch_plan(self):
+        rom = os.path.join(self.tmp, "game.gcm")
+        with open(rom, "wb") as handle:
+            handle.write(b"game")
+        status, payload = self.call(
+            "/api/emulation/launch-plan?platform=gc&emulator=dolphin&rom_path="
+            + urllib.parse.quote(rom)
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["available"], payload)
+        self.assertEqual(payload["command"][0], os.path.join(self.bindir, "dolphin-emu"))
+        self.assertIn("-e", payload["command"])
+        self.assertEqual(payload["command"][-1], rom)
 
 
 class UnitTests(unittest.TestCase):
@@ -1473,7 +1559,7 @@ class IntegrationTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emudeck": {"root": cls.emu}})
+        cls.store.update({"emudeck": {"root": cls.emu}, "emulation": {"provider": "emudeck"}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.port = cls.httpd.server_address[1]
@@ -1852,7 +1938,7 @@ class SaveManagementTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emudeck": {"root": cls.emu}})
+        cls.store.update({"emudeck": {"root": cls.emu}, "emulation": {"provider": "emudeck"}})
         server_id = cls.store.active_server()["id"]
         cls.store.update({"save_sync": {"enabled": True, "play_gate": True,
                                         "devices": {server_id: {"mode": "explicit", "device_id": "dev-test"}}}})
@@ -2206,6 +2292,7 @@ class LibraryIntegrationTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
+        cls.store.update({"emulation": {"provider": "emudeck"}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.port = cls.httpd.server_address[1]
@@ -2334,6 +2421,7 @@ class MediaTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake.server_address[1]}", {"mode": "token", "token": TOKEN})
+        cls.store.update({"emulation": {"provider": "emudeck"}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"

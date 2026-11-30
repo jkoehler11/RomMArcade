@@ -1,8 +1,8 @@
 # EmuDeck integration
 
-RomMArcade is a front end for an EmuDeck machine. EmuDeck owns the emulators, the ROM folders and
-the launcher scripts; RomMArcade finds them and hands over the right file. EmuLibrary is the default
-**emulator manager** on the separate Emulators page; this guide is the EmuDeck provider.
+This guide covers the **EmuDeck provider**. RomMArcade can also manage and launch emulators through
+**EmuLibrary**, the default provider on the separate Emulators page. Only one provider is active at
+a time; this page's actions apply when EmuDeck is selected.
 
 ## The tree it expects
 
@@ -43,9 +43,9 @@ Wii U game and keeps a timestamped backup, so encrypted WUD/WUX discs can be dec
 
 ## The on/off switch
 
-**Settings → EmuDeck** (or the EmuDeck page) toggles the whole integration. With it off, install,
-play, BIOS, and launcher actions are refused by the API; the library remains browsable. The
-default is on.
+**Settings → EmuDeck** (or the EmuDeck page) toggles the EmuDeck provider. With it off—or while
+EmuLibrary is the active provider—install, play, BIOS, and launcher actions are refused by the API;
+the library remains browsable. The default is on.
 
 RomMArcade's EmuDeck page never installs or updates EmuDeck-managed emulators itself. If something
 is missing, it opens EmuDeck or links to the emulator's official site. The separate **Emulators**
@@ -69,9 +69,10 @@ Only platforms that have games on the server get a folder, and existing folders 
 that already uses EmuDeck names (`psx` for `ps1`, `gc` for `ngc`) is reused rather than duplicated.
 A system folder that disappears later is recreated by the next install.
 
-Installs, uninstall and BIOS downloads work in this mode. **Launching still needs EmuDeck** — the
-game page says so, Play is disabled rather than failing, and card buttons install without the
-"play" half. Naming an EmuDeck root in **Settings → EmuDeck** (or installing EmuDeck and rescanning)
+Installs, uninstall and BIOS downloads work in this mode. **With EmuDeck as the provider, launching
+still needs an EmuDeck tree** — Play is disabled rather than failing, and card buttons install
+without the "play" half. Choose EmuLibrary as the provider if you want it to launch an emulator
+without EmuDeck. Naming an EmuDeck root in **Settings → EmuDeck** (or installing EmuDeck and rescanning)
 switches the app back to EmuDeck's folders; a configured game folder takes precedence over
 auto-detection, so the choice is always explicit.
 

@@ -290,6 +290,12 @@ class App:
                 409,
                 "Installs and launches are turned off. Turn the EmuDeck integration back on in Settings, EmuDeck.",
             )
+        status = self.emulation_status()
+        if status.get("provider") != "emudeck":
+            raise HttpError(
+                409,
+                "EmuDeck is not the active provider. Choose EmuDeck in Settings, Emulators.",
+            )
 
     # -- emulation provider ----------------------------------------------
     def emulation_section(self) -> dict[str, Any]:
@@ -362,6 +368,15 @@ class App:
                 or "EmuLibrary is not the active provider. Choose EmuLibrary in Settings, Emulators.",
             )
         return status
+
+    def emulation_bios_root(self) -> str:
+        status = self.emulation_status()
+        if status.get("provider") == "emulibrary":
+            try:
+                return str(self.emulibrary.layout().get("bios_root") or "")
+            except Exception:  # noqa: BLE001 - fall back rather than hiding the panel
+                return ""
+        return str(detect_emudeck(self.config.get()).get("bios_root") or "")
 
     # -- updates ----------------------------------------------------------
     def downloads_busy(self) -> bool:
@@ -488,7 +503,7 @@ class App:
         elif os.path.exists(target):
             raise HttpError(409, "That install is not a file or folder RomMArcade can remove.")
         removed_saves: list[str] = []
-        if remove_saves and emu.get("detected"):
+        if remove_saves and emu.get("detected") and self.emulation_status().get("provider") == "emudeck":
             platform_dir = str(mapping.get("dir") or entry.get("platform_slug") or entry.get("platform") or "")
             removed_saves = remove_game_saves(
                 emu.get("root") or "", platform_dir, stem,
@@ -525,7 +540,9 @@ class App:
         raw = self.client(server).platforms()
         cfg = self.config.get()
         emu_cfg = cfg.get("emudeck", {})
-        enabled = self.emudeck_enabled()
+        provider_status = self.emulation_status()
+        provider = provider_status.get("provider") or "off"
+        enabled = bool(provider_status.get("enabled")) and provider not in ("off", "unavailable")
         emu = detect_emudeck(cfg)
         overrides = emu_cfg.get("overrides", {})
         installs = self.state.installs()
@@ -546,23 +563,18 @@ class App:
         out = []
         for platform in raw:
             fs_slug = str(platform.get("fs_slug") or platform.get("slug") or "")
-            if enabled:
+            if enabled and provider == "emulibrary":
+                try:
+                    mapping = self.emulibrary.platform_mapping(fs_slug)
+                except Exception as exc:  # noqa: BLE001 - optional backend boundary
+                    self.log(f"EmuLibrary mapping failed for {fs_slug}: {exc}")
+                    mapping = None
+                if mapping is None:
+                    mapping = _empty_mapping(fs_slug, platform, "emulibrary")
+            elif enabled:
                 mapping = platform_mapping(platform, emu, emu["launchers"], emu["cores"], overrides)
             else:
-                mapping = {
-                    "platform": fs_slug,
-                    "slug": platform.get("slug"),
-                    "name": platform.get("display_name") or platform.get("name") or fs_slug,
-                    "dir": "",
-                    "path": "",
-                    "exists": False,
-                    "launcher": "",
-                    "launcher_name": "",
-                    "launcher_path": "",
-                    "launcher_ready": False,
-                    "core": "",
-                    "source": "disabled",
-                }
+                mapping = _empty_mapping(fs_slug, platform, "disabled")
             mapping["enabled"] = enabled
             item = dict(platform)
             item["logo_url"] = f"/api/platform-logo/{platform.get('id')}" if platform.get("url_logo") else ""
@@ -571,7 +583,8 @@ class App:
             item["is_game_platform"] = fs_slug.lower() not in TOOL_PLATFORMS
             item["local"] = {
                 **_public_mapping(mapping, enabled),
-                "installed_count": counts.get(mapping["platform"], 0),
+                "installed_count": counts.get(mapping.get("platform") or "", counts.get(fs_slug, 0)),
+                "provider": provider,
             }
             out.append(item)
         out.sort(key=lambda p: (str(p.get("display_name") or p.get("name") or "").lower()))
@@ -617,6 +630,9 @@ class App:
                 pass
         emu = dict(emu)
         emu["enabled"] = self.emudeck_enabled()
+        emulation = self.emulation_status()
+        emu["active"] = emulation.get("provider") == "emudeck"
+        emu["provider"] = emulation.get("provider")
         emu["installer"] = _find_emudeck_installer()
         emu["platforms"] = platforms
         emu["options"] = options
@@ -689,6 +705,59 @@ class App:
         except Exception as exc:  # noqa: BLE001
             self.log("EmuLibrary config render failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             raise HttpError(404, f"EmuLibrary could not render this config: {exc}") from None
+
+    def emulibrary_layout(self) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.layout()
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary layout read failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not read the layout: {exc}") from None
+
+    def emulibrary_set_layout(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.require_emulibrary()
+        try:
+            layout = self.emulibrary.set_layout(body or {}, create=bool((body or {}).get("create", False)))
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            try:
+                from emulibrary.core.errors import EmuError
+
+                if isinstance(exc, EmuError):
+                    raise HttpError(
+                        exc.http_status or 400, str(exc), code=exc.code,
+                        details=exc.details, remediation=exc.remediation,
+                    ) from None
+            except ImportError:
+                pass
+            self.log("EmuLibrary layout update failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(409, f"EmuLibrary could not save the layout: {exc}") from None
+        self._cache_clear()
+        return layout
+
+    def emulibrary_launch(self, platform: str, rom_path: str,
+                          emulator: str | None = None, core: str | None = None) -> dict[str, Any]:
+        self.require_emulibrary()
+        try:
+            return self.emulibrary.launch_plan(platform, rom_path, emulator=emulator, core=core)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            try:
+                from emulibrary.core.errors import EmuError
+
+                if isinstance(exc, EmuError):
+                    raise HttpError(
+                        exc.http_status or 400, str(exc), code=exc.code,
+                        details=exc.details, remediation=exc.remediation,
+                    ) from None
+            except ImportError:
+                pass
+            self.log("EmuLibrary launch plan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(409, f"EmuLibrary could not build a launch plan: {exc}") from None
 
     def emulibrary_install(self, body: dict[str, Any]) -> dict[str, Any]:
         self.require_emulibrary()
@@ -1156,15 +1225,50 @@ class App:
     def _bios_context(self, platform_id: int) -> dict[str, Any]:
         cfg = self.config.get()
         emu = detect_emudeck(cfg)
-        root = emu.get("bios_root") or ""
+        root = self.emulation_bios_root()
         platform = self.resolve_platform(platform_id)
         slug = str(platform.get("fs_slug") or platform.get("slug") or "")
-        mapping = platform_mapping(
-            platform, emu, emu.get("launchers") or [], emu.get("cores") or [],
-            (cfg.get("emudeck") or {}).get("overrides") or {},
-        )
-        folder = os.path.join(root, slug) if root and slug and os.path.isdir(os.path.join(root, slug)) else ""
-        storage_root = os.path.join(emu.get("root") or "", "storage") if emu.get("root") else ""
+        provider = self.emulation_status().get("provider")
+        if provider == "emulibrary":
+            mapping = self.emulibrary.platform_mapping(slug) or _empty_mapping(slug, platform, "emulibrary")
+            try:
+                bios = self.emulibrary.bios(slug)
+                statuses: list[dict[str, Any]] = []
+                required: list[str] = []
+                missing: list[str] = []
+                for group in bios.get("groups") or []:
+                    for entry in group.get("files") or []:
+                        if entry.get("required"):
+                            required.append(entry.get("name") or "")
+                        found = entry.get("found") or {}
+                        status = "present" if entry.get("status") in ("valid", "present_unverified") else entry.get("status") or "missing"
+                        if entry.get("required") and status != "present":
+                            missing.append(entry.get("name") or "")
+                        statuses.append({
+                            "name": entry.get("name") or "",
+                            "status": status,
+                            "path": found.get("path") or "",
+                            "hash_status": entry.get("status"),
+                        })
+                mapping = dict(mapping)
+                mapping.update({
+                    "bios_required": required,
+                    "bios_missing": missing,
+                    "bios_status": statuses,
+                    "bios_folder": root,
+                })
+            except Exception as exc:  # noqa: BLE001 - the panel still lists the folder
+                self.log(f"EmuLibrary BIOS detail failed for {slug}: {exc}")
+        else:
+            mapping = platform_mapping(
+                platform, emu, emu.get("launchers") or [], emu.get("cores") or [],
+                (cfg.get("emudeck") or {}).get("overrides") or {},
+            )
+        if provider == "emulibrary":
+            folder = root if root and os.path.isdir(root) else ""
+        else:
+            folder = os.path.join(root, slug) if root and slug and os.path.isdir(os.path.join(root, slug)) else ""
+        storage_root = os.path.join(emu.get("root") or "", "storage") if provider != "emulibrary" and emu.get("root") else ""
         return {
             "root": root, "storage_root": storage_root, "platform": platform,
             "slug": slug, "mapping": mapping, "folder": folder,
@@ -1282,11 +1386,10 @@ class App:
             items = self.client().firmware(int(platform_id))
         except RomMError:
             items = []
-        cfg = self.config.get()
-        emu = detect_emudeck(cfg)
+        bios_root = self.emulation_bios_root()
         out = []
         for item in items:
-            target = bios_target(item, emu["bios_root"]) if emu["bios_root"] else ""
+            target = bios_target(item, bios_root) if bios_root else ""
             out.append(
                 {
                     **item,
@@ -1386,7 +1489,7 @@ class App:
                 },
                 "web_port": int(cfg.get("web", {}).get("port") or 8790),
                 "device_identifier": self._device_identifier,
-                "save_sync": self.save_sync.snapshot(),
+                "save_sync": _save_sync_status(self.save_sync, self.emulation_status()),
                 "update": self.updates.snapshot(),
                 "started": self.started,
                 "downloads": len([j for j in self.downloads.list() if j["status"] in ("queued", "downloading", "extracting")]),
@@ -1613,6 +1716,23 @@ class App:
         if route == ("GET", "/api/emulation/emulators"):
             return 200, JSON, self.emulibrary_emulators(_q(query, "platform") or None)
 
+        if route == ("GET", "/api/emulation/layout"):
+            return 200, JSON, self.emulibrary_layout()
+
+        if route == ("PUT", "/api/emulation/layout"):
+            return 200, JSON, self.emulibrary_set_layout(body or {})
+
+        if route == ("GET", "/api/emulation/launch-plan"):
+            platform = _q(query, "platform")
+            rom_path = _q(query, "rom_path")
+            if not platform or not rom_path:
+                raise HttpError(400, "platform and rom_path are required.")
+            return 200, JSON, self.emulibrary_launch(
+                platform, rom_path,
+                emulator=_q(query, "emulator") or None,
+                core=_q(query, "core") or None,
+            )
+
         match = re.fullmatch(r"/api/emulation/platform/([^/]+)", path)
         if method == "GET" and match:
             return 200, JSON, self.emulibrary_platform(urllib.parse.unquote(match.group(1)))
@@ -1784,9 +1904,7 @@ class App:
                 firmware = [item for item in firmware if int(item.get("id") or 0) == firmware_id]
                 if not firmware:
                     raise HttpError(404, "No such BIOS file in RomM for this platform.")
-            cfg = self.config.get()
-            emu = detect_emudeck(cfg)
-            jobs = self.downloads.enqueue_bios(platform, firmware, emu["bios_root"], self.client())
+            jobs = self.downloads.enqueue_bios(platform, firmware, self.emulation_bios_root(), self.client())
             return 200, JSON, {
                 "downloads": jobs,
                 "platform": platform.get("fs_slug"),
@@ -2051,6 +2169,15 @@ class App:
 
     # -- saves ------------------------------------------------------------
     def _saves_context(self, rom_id: int) -> tuple[dict[str, Any], dict[str, Any], str]:
+        provider = self.emulation_status().get("provider")
+        if provider != "emudeck":
+            raise HttpError(
+                409,
+                "RomM save sync is part of the EmuDeck provider. Switch providers to sync saves, "
+                "or use the Emulators page for EmuLibrary's local save inventory.",
+                code="SAVE_SYNC_PROVIDER_UNAVAILABLE",
+                provider=provider,
+            )
         rom = self.rom_detail(int(rom_id))
         mapping = rom.get("mapping") or {}
         emu_root = detect_emudeck(self.config.get()).get("root") or ""
@@ -2263,10 +2390,21 @@ class App:
         return {"save": save}
 
     def _play(self, rom_id: int, dry_run: bool, state: dict[str, Any] | None = None) -> dict[str, Any]:
-        self.require_emudeck()
+        provider_status = self.emulation_status()
+        provider = provider_status.get("provider") or "off"
+        if not provider_status.get("enabled") or provider in ("off", "unavailable"):
+            raise HttpError(
+                409,
+                provider_status.get("reason")
+                or "Emulation is turned off. Choose a provider in Settings, Emulators.",
+            )
+        if provider == "emulibrary":
+            self.require_emulibrary()
+        elif provider == "emudeck":
+            self.require_emudeck()
         rom = self.rom_detail(rom_id)
         mapping = rom.get("mapping") or {}
-        if not mapping.get("launcher") and not dry_run:
+        if not mapping.get("launcher") and provider == "emudeck" and not dry_run:
             # A platform list cached before EmuDeck wrote its launchers (an
             # emulator was just installed, or the game folder appeared with
             # it) must not keep Play dead until the app restarts.  Re-detect
@@ -2287,22 +2425,42 @@ class App:
                 needs_install=True,
                 rom_id=rom_id,
             )
-        command = build_command(
-            mapping,
-            installed["path"],
-            entry_slot=state.get("entry_slot") if state else None,
-        )
+        platform_key = str(mapping.get("platform") or rom.get("platform_fs_slug") or "")
+        extra_env: dict[str, str] = {}
+        launch: dict[str, Any] | None = None
+        if provider == "emulibrary":
+            launch = self.emulibrary.launch_plan(
+                platform_key, installed["path"],
+                emulator=mapping.get("launcher") or None,
+                core=(state or {}).get("core") or mapping.get("core") or None,
+            )
+            if not launch.get("available"):
+                raise HttpError(
+                    409,
+                    str(launch.get("message") or "EmuLibrary could not build a launch plan."),
+                    launch=launch,
+                    rom_id=rom_id,
+                    provider=provider,
+                )
+            command = list(launch["command"])
+            extra_env.update(launch.get("env") or {})
+        else:
+            command = build_command(
+                mapping,
+                installed["path"],
+                entry_slot=state.get("entry_slot") if state else None,
+            )
         # A chosen display is a request to the emulator, not a guarantee: the
         # desktop compositor can still place the window itself.
         display = str((self.config.get().get("launch") or {}).get("display") or "").strip()
-        extra_env: dict[str, str] = {}
         if display:
-            command, extra_env = apply_display(
+            command, display_env = apply_display(
                 command, display, os.path.join(data_dir(), "launch-display.cfg")
             )
-        emu_root = detect_emudeck(self.config.get()).get("root") or ""
+            extra_env.update(display_env)
+        emu_root = (detect_emudeck(self.config.get()).get("root") or "") if provider == "emudeck" else ""
         cemu_keys: dict[str, Any] | None = None
-        if mapping.get("launcher") == "cemu":
+        if provider == "emudeck" and mapping.get("launcher") == "cemu":
             cemu_keys = cemu_keys_status(emu_root)
             if not dry_run:
                 cemu_keys = sync_cemu_keys(emu_root)
@@ -2311,32 +2469,38 @@ class App:
                     f"({cemu_keys.get('target_keys', 0)} keys)"
                 )
         if dry_run:
-            result = {"dry_run": True, "command": command, "rom": rom_id, "path": installed["path"]}
+            result = {
+                "dry_run": True, "command": command, "rom": rom_id,
+                "path": installed["path"], "provider": provider,
+            }
+            if launch is not None:
+                result["launch"] = launch
             if cemu_keys is not None:
                 result["cemu_keys"] = cemu_keys
             return result
-        if not os.path.exists(command[0]):
+        if not os.path.exists(command[0]) and not shutil.which(command[0]):
             raise HttpError(409, f"The {mapping.get('launcher_name') or 'emulator'} launcher is missing.")
         # A launch must not start on a stale save: the game's saves are brought
         # in step with RomM first, and a save that cannot be restored or that
         # changed on both sides stops the launch instead of picking a winner.
         sync: dict[str, Any] | None = None
-        try:
-            sync = self.save_sync.before_play(rom, mapping, emu_root, self.client(), self.active_server())
-        except SaveSyncError as exc:
-            raise HttpError(
-                409,
-                str(exc),
-                rom_id=rom_id,
-                save_sync=exc.summary,
-                save_conflict=exc.summary.get("status") == "conflict",
-            ) from None
+        if provider == "emudeck":
+            try:
+                sync = self.save_sync.before_play(rom, mapping, emu_root, self.client(), self.active_server())
+            except SaveSyncError as exc:
+                raise HttpError(
+                    409,
+                    str(exc),
+                    rom_id=rom_id,
+                    save_sync=exc.summary,
+                    save_conflict=exc.summary.get("status") == "conflict",
+                ) from None
         log = os.path.join(data_dir(), "launcher.log")
         process = spawn_process(command, log, extra_env or None)
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
-        if sync and sync.get("enabled"):
+        if provider == "emudeck" and sync and sync.get("enabled"):
             self.save_sync.watch_exit(process, rom, mapping, emu_root, self.client(), self.active_server())
         self._saves_changed(int(rom_id))
         return {
@@ -2345,7 +2509,9 @@ class App:
             "command": command,
             "path": installed["path"],
             "launcher": mapping.get("launcher"),
-            "core": mapping.get("core"),
+            "core": launch.get("core") if launch else mapping.get("core"),
+            "provider": provider,
+            "launch": launch,
             "log": log,
             "saves": sync,
         }
@@ -2821,6 +2987,49 @@ def _rom_media(rom: dict[str, Any]) -> dict[str, Any]:
         },
         "walkthroughs": walkthroughs,
         "screenshots": {"scraped": scraped, "files": screenshot_files, "user": user},
+    }
+
+
+def _save_sync_status(service: Any, emulation: dict[str, Any]) -> dict[str, Any]:
+    snapshot = service.snapshot()
+    provider = emulation.get("provider") or "off"
+    if provider != "emudeck":
+        snapshot = dict(snapshot)
+        snapshot.update({
+            "enabled": False,
+            "supported": False,
+            "provider": provider,
+            "reason": "RomM save sync is provided by the EmuDeck integration.",
+        })
+    else:
+        snapshot = dict(snapshot)
+        snapshot["provider"] = "emudeck"
+        snapshot["supported"] = True
+    return snapshot
+
+
+def _empty_mapping(fs_slug: str, platform: dict[str, Any], source: str) -> dict[str, Any]:
+    return {
+        "platform": fs_slug,
+        "slug": platform.get("slug"),
+        "name": platform.get("display_name") or platform.get("name") or fs_slug,
+        "dir": "",
+        "path": "",
+        "exists": False,
+        "launcher": "",
+        "launcher_name": "",
+        "launcher_path": "",
+        "launcher_ready": False,
+        "launcher_url": "",
+        "core": "",
+        "source": source,
+        "bios_required": [],
+        "bios_missing": [],
+        "bios_status": [],
+        "bios_folder": "",
+        "storage_status": [],
+        "storage_missing": [],
+        "storage_folder": "",
     }
 
 

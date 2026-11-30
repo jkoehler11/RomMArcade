@@ -74,8 +74,9 @@ packaging/
 ## Design notes
 
 - A server is a URL. RomM addresses are configurable and can include a sub-path or `/api`.
-- EmuLibrary is the default emulator-management provider; EmuDeck is the default launcher and
-  remains a first-class provider option. The adapter is optional and falls back explicitly.
+- EmuLibrary is the default emulation provider and owns inventory, folders and launching; EmuDeck
+  remains a first-class alternative with its own provider switch. The adapter is optional and
+  falls back explicitly.
 - Installs and downloads are atomic. A download that is not the expected file is rejected, not
   installed.
 - API responses are `no-store`; a stale status panel would otherwise lie about the filesystem.

@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Your RomM library, in an arcade shell.</b><br>
-  Browse the shelf. Install in one click. Play through the EmuDeck machine you already set up.
+  Browse the shelf. Install in one click. Play through EmuLibrary or the EmuDeck machine you already set up.
 </p>
 
 <p align="center">
@@ -25,13 +25,13 @@
   <a href="#documentation">Documentation</a>
 </p>
 
-RomM is the library. **EmuLibrary** is the default emulator manager; **EmuDeck** remains a
-first-class option and the launcher for machines that already use it. RomMArcade is the front door
-between them: a native desktop app that makes your RomM collection feel like a shelf instead of a
-server directory.
+RomM is the library. **EmuLibrary** is the default emulation provider; **EmuDeck** remains a
+first-class alternative for machines that already use it. RomMArcade is the front door between
+them: a native desktop app that makes your RomM collection feel like a shelf instead of a server
+directory.
 
-It doesn't configure a second set of emulators. It uses the ROM folders, BIOS and launcher scripts
-EmuDeck already owns, so the setup you have is the setup that plays.
+Exactly one provider is active at a time. It owns emulator management, game folders, BIOS and
+launching, so the setup you have is the setup that plays.
 
 ## What it does
 
@@ -40,23 +40,24 @@ EmuDeck already owns, so the setup you have is the setup that plays.
   compact row layout from the grid/list control on any full listing.
 - **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
   emulators are asked to use it.
-- **One-click installs.** Games land in the right EmuDeck folder. Multi-file games become one
+- **One-click installs.** Games land in the active provider's folder. Multi-file games become one
   folder. Downloads show live progress and can start playing when they finish.
 - **The manual, walkthrough and screenshots on the game page.** RomM's media comes with the game:
   page through a scanned manual in the app, read a GameFAQs guide, and browse or upload
   screenshots without opening RomM in a browser.
-- **Pick your emulator manager.** EmuLibrary is on by default for emulator inventory, BIOS
-  checks, saves, named configs and explicit install plans; EmuDeck remains a one-click option.
+- **Pick one emulator provider.** EmuLibrary is on by default and handles inventory, BIOS,
+  saves, named configs, explicit install plans, directory layout and launching; EmuDeck remains a
+  one-click alternative with its own provider switch.
   Nothing is installed behind your back — every install is a visible job with typed status.
-- **Saves before and after play.** Pull the latest save before the emulator starts, push the new
-  one when it closes, and stop rather than choose a winner when both sides changed.
+- **Saves before and after play.** With the EmuDeck provider, pull the latest save before the
+  emulator starts, push the new one when it closes, and stop rather than choose a winner when both
+  sides changed. EmuLibrary exposes local saves on the Emulators page.
 - **A real game page.** Every version on RomM, every save on this machine, the launcher, the core,
   the file and the install path — all visible before you press Play.
 - **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
   Play menu with the companion plugin.
 - **No EmuDeck? Still a library.** Mirror your server's folder layout or choose your own. Manage
-  emulators through EmuLibrary and install games now; add EmuDeck when you want RomMArcade to
-  launch them.
+  emulators, install games and launch through EmuLibrary; add EmuDeck later if you want its tree.
 
 ## A look around
 
@@ -77,8 +78,8 @@ EmuDeck already owns, so the setup you have is the setup that plays.
   <img src="docs/images/flow.svg" alt="RomMArcade sits between the RomM server and EmuDeck" width="100%">
 </p>
 
-RomMArcade reads your library and saves from RomM, then writes the game into EmuDeck's folders and
-starts the matching EmuDeck launcher. Nothing is installed twice and nothing is configured twice.
+RomMArcade reads your library and saves from RomM, then writes the game into the active provider's
+folders and starts the matching emulator. Nothing is installed twice and nothing is configured twice.
 
 ## Quick start
 
@@ -108,8 +109,9 @@ pasted token or HTTP Basic credentials work too.
 ### 3. Choose where games live
 
 RomMArcade looks for EmuDeck and shows you the tree it found. Keep it, or choose a folder if this
-machine doesn't have EmuDeck yet. **Emulators** is the new default page for EmuLibrary inventory,
-BIOS checks and install plans; **EmuDeck** stays available in the same navigation.
+machine doesn't have EmuDeck yet. **Emulators** is the default page for EmuLibrary inventory,
+BIOS checks, install plans, directory layout and provider choice; **EmuDeck** stays available in the
+same navigation.
 
 ## Saves
 
@@ -133,7 +135,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | Guide | What's inside |
 | --- | --- |
 | [Configuration](docs/configuration.md) | Server addresses, pairing, deep links, config paths, headless mode |
-| [EmuLibrary](docs/emulibrary.md) | Default emulator manager, provider switch, install jobs, current launch boundary |
+| [EmuLibrary](docs/emulibrary.md) | Default emulation provider, provider switch, install jobs, layout and launching |
 | [EmuDeck](docs/emudeck.md) | Folder layout, platform mappings, launchers, machines without EmuDeck |
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |

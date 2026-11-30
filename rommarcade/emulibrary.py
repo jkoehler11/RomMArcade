@@ -71,8 +71,10 @@ class EmuLibraryService:
         self._env_cache = None
         self._jobs = None
         self._configs = None
+        self._settings = None
         self._state_dir = Path(romm_data_dir()) / "emulibrary"
         self._cache: dict[str, Any] = {}
+        self._bios_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     # -- lifecycle --------------------------------------------------------
     def _emulation_root(self) -> str | None:
@@ -91,7 +93,7 @@ class EmuLibraryService:
                 from emulibrary.core.detect import EnvironmentCache
                 from emulibrary.core.osinfo import detect_os, load_os_catalog
                 from emulibrary.core.paths import PathContext
-                from emulibrary.core.settings import PACKAGE_DATA_DIR
+                from emulibrary.core.settings import PACKAGE_DATA_DIR, Settings
 
                 data_root = Path(PACKAGE_DATA_DIR)
                 if not (data_root / "catalog.json").is_file():
@@ -100,9 +102,14 @@ class EmuLibraryService:
                 self._catalog = Catalog.load(data_root, strict=True)
                 self._os_data = load_os_catalog(data_root)
                 self._os = detect_os()
+                self._settings = Settings.from_env(home=Path.home())
+                self._settings.data_dir = data_root
+                self._settings.state_dir = self._state_dir
                 self._path_ctx = PathContext.create(
-                    home=Path.home(), emulation_root=self._emulation_root()
+                    home=Path.home(), emulation_root=self._emulation_root(),
+                    layout_config=self._settings.layout,
                 )
+                self._settings._emudeck_layout = self._path_ctx.emudeck
                 self._env_cache = EnvironmentCache(
                     self._path_ctx, self._os, self._catalog,
                     ttl=5.0, os_data=self._os_data,
@@ -132,6 +139,7 @@ class EmuLibraryService:
     def refresh(self) -> None:
         with self._lock:
             self._cache.clear()
+            self._bios_cache.clear()
             if self._env_cache is not None:
                 self._env_cache.get(refresh=True)
 
@@ -212,7 +220,135 @@ class EmuLibraryService:
                 chosen = detected[0]
         return chosen, detected
 
+    def _bios_fields(self, platform_id: str, emulator_id: str | None,
+                     bios_root: str) -> dict[str, Any]:
+        import time
+
+        key = f"{platform_id}:{emulator_id or ''}"
+        now = time.monotonic()
+        cached = self._bios_cache.get(key)
+        if cached is not None and now - cached[0] < 30:
+            fields = dict(cached[1])
+            fields["bios_folder"] = bios_root
+            return fields
+        fields: dict[str, Any] = {
+            "bios_required": [], "bios_missing": [], "bios_status": [],
+            "bios_folder": bios_root,
+        }
+        try:
+            result = self.bios(platform_id, emulator_id)
+            required: list[str] = []
+            missing: list[str] = []
+            statuses: list[dict[str, Any]] = []
+            for group in result.get("groups") or []:
+                for entry in group.get("files") or []:
+                    name = str(entry.get("name") or "")
+                    state = str(entry.get("status") or "missing")
+                    found = entry.get("found") or {}
+                    present = state in ("valid", "present_unverified")
+                    if entry.get("required"):
+                        required.append(name)
+                        if not present:
+                            missing.append(name)
+                    statuses.append({
+                        "name": name,
+                        "status": "present" if present else state,
+                        "path": found.get("path") or "",
+                        "hash_status": state,
+                    })
+            fields.update({
+                "bios_required": required,
+                "bios_missing": missing,
+                "bios_status": statuses,
+            })
+        except Exception as exc:  # noqa: BLE001 - BIOS detail is optional here
+            self.log(f"EmuLibrary BIOS summary failed for {platform_id}: {exc}")
+        self._bios_cache[key] = (now, fields)
+        return fields
+
+    def platform_id(self, value: str | None) -> str | None:
+        return self._platform_id(value)
+
+    def platform_mapping(self, value: str) -> dict[str, Any] | None:
+        """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary."""
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        from emulibrary.core.layout import platform_folder
+
+        platform_id = self._platform_id(value)
+        if not platform_id:
+            return None
+        platform = self._catalog.platforms[platform_id]
+        layout = self.layout()
+        chosen, detected = self._choose_emulator(platform_id)
+        folder = platform_folder(platform, layout["naming"])
+        path = Path(layout["roms_root"]) / folder
+        bios = self._bios_fields(
+            platform_id, chosen["id"] if chosen else None, layout["bios_root"],
+        )
+        return {
+            "platform": platform_id,
+            "slug": platform_id,
+            "name": platform.name,
+            "dir": folder,
+            "path": str(path),
+            "exists": path.is_dir(),
+            "launcher": chosen["id"] if chosen else "",
+            "launcher_name": chosen["name"] if chosen else "",
+            "launcher_path": "",
+            "launcher_ready": bool(chosen and chosen["installed"]),
+            "launcher_url": chosen.get("homepage") if chosen else "",
+            "core": "",
+            "source": "emulibrary",
+            **bios,
+            "bios_folder": layout["bios_root"],
+            "storage_status": [],
+            "storage_missing": [],
+            "storage_folder": "",
+            "emulator": chosen,
+            "emulators": detected,
+            "installed_count": sum(1 for item in detected if item["installed"]),
+            "layout": layout,
+        }
+
     # -- public read API --------------------------------------------------
+    def layout(self) -> dict[str, Any]:
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        from emulibrary.core.layout import layout_summary
+
+        return layout_summary(self._path_ctx.layout, list(self._catalog.platforms.values()))
+
+    def set_layout(self, payload: dict[str, Any], *, create: bool = False) -> dict[str, Any]:
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        from emulibrary.core.layout import layout_summary, write_config
+
+        settings = self._settings
+        if settings is None:  # pragma: no cover - _load() guarantees this
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        layout = write_config(settings, payload, create=create)
+        self._path_ctx = self._path_ctx.__class__.create(
+            home=Path(settings.home), emulation_root=self._emulation_root(),
+            layout_config=settings.layout,
+        )
+        settings._emudeck_layout = self._path_ctx.emudeck
+        self._env_cache.path_ctx = self._path_ctx
+        self._env_cache._value = None
+        self._env_cache._at = 0.0
+        self._cache.clear()
+        self._bios_cache.clear()
+        return layout_summary(layout, list(self._catalog.platforms.values()))
+
+    def launch_plan(self, platform: str, rom_path: str,
+                    emulator: str | None = None, core: str | None = None) -> dict[str, Any]:
+        from emulibrary.core.launch import build_launch_plan
+
+        return build_launch_plan(
+            self._catalog, self._env(), self._platform_id(platform) or platform,
+            emulator, rom_path, core=core,
+        )
+
     def status(self) -> dict[str, Any]:
         try:
             env = self._env()
@@ -223,6 +359,7 @@ class EmuLibraryService:
                 "device": env.device.to_dict(),
                 "catalog": self._catalog.summary(),
                 "emudeck": env.path_ctx.emudeck.to_dict(),
+                "layout": self.layout(),
                 "warnings": list(env.warnings),
                 "generated_at": env.generated_at,
             }
