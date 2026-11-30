@@ -4577,7 +4577,9 @@ function platformName(platforms, slug) {
 
 function emulationRow(emulator, platform, provider) {
   const methods = (emulator.install_methods || []).filter((method) => method.applicable);
-  const method = methods.find((entry) => entry.available) || methods[0] || null;
+  const method = methods.find((entry) => entry.available && entry.type !== "system")
+    || methods.find((entry) => entry.available)
+    || methods[0] || null;
   const installed = Boolean(emulator.installed);
   const installPath = (emulator.installs || []).find((entry) => entry.path)?.path || "";
   const removable = (emulator.installs || []).find((entry) =>
@@ -4615,6 +4617,8 @@ function emulationRow(emulator, platform, provider) {
           : method && method.type === "manual"
           ? h("a", { class: "btn small ghost", href: emulator.homepage || "#", target: "_blank", rel: "noopener noreferrer", title: `Install ${emulator.name} from its project page` },
               icon("external"), "Get it")
+          : method && method.type === "system"
+          ? h("span", { class: "chip warn", title: "System packages require sudo. Install from your package manager or choose a Flatpak/AppImage." }, "Needs sudo")
           : method && !method.available
             ? h("button", { class: "btn small", disabled: true, title: method.reason || "This install method is not available" }, icon("alert"), method.reason === "FLATPAK_NOT_AVAILABLE" ? "Needs Flatpak" : "Unavailable")
             : method
