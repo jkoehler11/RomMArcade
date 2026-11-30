@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -17,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
 from rommarcade import __version__
+from rommarcade import updates as updates_mod
 from rommarcade.config import ConfigStore
 from rommarcade.server import App, Handler, Server
 from rommarcade.updates import (
@@ -302,6 +304,29 @@ class UpdateServiceTests(unittest.TestCase):
         self.assertEqual(job["status"], "error")
         self.assertIn("stopped after", job["error"])
         self.assertEqual(service.applied, [])
+
+    def test_the_extractor_never_runs_the_appimage(self):
+        service = self.service(kind="bundle")
+        calls = []
+
+        def fake_run(argv, cwd=None, env=None, **kwargs):
+            calls.append((argv, env))
+            tree = os.path.join(cwd, "squashfs-root", "usr", "lib", "rommarcade")
+            os.makedirs(tree)
+            open(os.path.join(tree, "RomMArcade"), "w").close()
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        download = os.path.join(self.tmp, "RomMArcade-9.9.9-linux-x86_64.AppImage")
+        with open(download, "wb") as handle:
+            handle.write(ASSET_BYTES)
+        with mock.patch.object(updates_mod.subprocess, "run", fake_run), \
+             mock.patch.dict(os.environ, {"APPIMAGE_EXTRACT_AND_RUN": "1", "LD_LIBRARY_PATH": "/bundle/_internal"}):
+            with tempfile.TemporaryDirectory() as temp:
+                tree = service._extract_bundle(download, temp)
+                self.assertTrue(os.path.isfile(os.path.join(tree, "RomMArcade")))
+        self.assertEqual(calls[0][0][1], "--appimage-extract")
+        self.assertNotIn("APPIMAGE_EXTRACT_AND_RUN", calls[0][1])
+        self.assertNotIn("LD_LIBRARY_PATH", calls[0][1])
 
     def test_dismissal_follows_the_version(self):
         service = self.service()
