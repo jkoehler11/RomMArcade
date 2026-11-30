@@ -68,10 +68,10 @@ function endLoading() {
   hideTimer = setTimeout(hideLoading, wait);
 }
 
-async function request(path, { method = "GET", body = null, timeout = 30000 } = {}) {
+async function request(path, { method = "GET", body = null, timeout = 30000, quiet = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
-  beginLoading();
+  if (!quiet) beginLoading();
   try {
     const response = await fetch(path, {
       method,
@@ -94,12 +94,12 @@ async function request(path, { method = "GET", body = null, timeout = 30000 } = 
     throw error;
   } finally {
     clearTimeout(timer);
-    endLoading();
+    if (!quiet) endLoading();
   }
 }
 
 export const api = {
-  status: () => request("/api/status"),
+  status: () => request("/api/status", { quiet: true }),
   update: () => request("/api/update"),
   checkUpdate: () => request("/api/update/check", { method: "POST", body: {}, timeout: 45000 }),
   installUpdate: () => request("/api/update/install", { method: "POST", body: {}, timeout: 30000 }),
@@ -113,15 +113,15 @@ export const api = {
   addServer: (body) => request("/api/servers", { method: "POST", body }),
   activateServer: (id) => request(`/api/servers/${encodeURIComponent(id)}/activate`, { method: "POST" }),
   removeServer: (id) => request(`/api/servers/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  platforms: () => request("/api/platforms", { timeout: 60000 }),
-  roms: (params) => {
+  platforms: (options = {}) => request("/api/platforms", { timeout: 60000, ...options }),
+  roms: (params, options = {}) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params || {})) {
       if (value !== null && value !== undefined && value !== "") query.set(key, value);
     }
-    return request(`/api/roms?${query}`, { timeout: 60000 });
+    return request(`/api/roms?${query}`, { timeout: 60000, ...options });
   },
-  rom: (id) => request(`/api/roms/${Number(id)}`, { timeout: 60000 }),
+  rom: (id, options = {}) => request(`/api/roms/${Number(id)}`, { timeout: 60000, ...options }),
   romMedia: (id, fresh = false) => request(`/api/roms/${Number(id)}/media${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
   uploadRomDoc: (id, category, fileName, content) => request(`/api/roms/${Number(id)}/media/${category}/upload`, {
     method: "POST", body: { file_name: fileName, content }, timeout: 240000,
@@ -170,10 +170,11 @@ export const api = {
   openInstaller: () => request("/api/emudeck/open-installer", { method: "POST", body: {} }),
   rescanEmudeck: () => request("/api/emudeck/rescan", { method: "POST", body: {} }),
   mapPlatform: (body) => request("/api/emudeck/mapping", { method: "POST", body }),
-  installs: () => request("/api/installs"),
+  installs: (options = {}) => request("/api/installs", options),
   uninstall: (romId, removeSaves = true) => request(`/api/installs/${Number(romId)}/uninstall`, { method: "POST", body: { remove_saves: Boolean(removeSaves) } }),
   repairInstalls: () => request("/api/installs/repair", { method: "POST" }),
-  downloads: () => request("/api/downloads"),
+  downloads: () => request("/api/downloads", { quiet: true }),
+  pulse: () => request("/api/pulse", { quiet: true }),
   cancelDownload: (id) => request(`/api/downloads/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   install: (romId) => request("/api/install", { method: "POST", body: { rom_id: romId } }),
   bios: (platformId, firmwareId = null) => request("/api/bios", {
@@ -181,11 +182,11 @@ export const api = {
     body: { platform_id: platformId, ...(firmwareId ? { firmware_id: Number(firmwareId) } : {}) },
   }),
   play: (romId, dryRun = false) => request("/api/play", { method: "POST", body: { rom_id: romId, dry_run: dryRun } }),
-  deeplink: () => request("/api/deeplink"),
+  deeplink: () => request("/api/deeplink", { quiet: true }),
   pushDeeplink: (url) => request("/api/deeplink", { method: "POST", body: { url } }),
   history: () => request("/api/history"),
-  romSaves: (id) => request(`/api/roms/${Number(id)}/saves`, { timeout: 60000 }),
-  romStates: (id) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000 }),
+  romSaves: (id, options = {}) => request(`/api/roms/${Number(id)}/saves`, { timeout: 60000, ...options }),
+  romStates: (id, options = {}) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000, ...options }),
   downloadState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   useState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   playState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/play`, { method: "POST", body: {}, timeout: 180000 }),

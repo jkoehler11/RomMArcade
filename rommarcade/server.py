@@ -123,6 +123,10 @@ class App:
         self.log_file = log_path()
         cfg = self.config.get()
         self._lock = threading.RLock()
+        # One builder at a time: a warm thread and a request both wanting the
+        # platform list must not run RomM's 4-second scan twice in parallel.
+        self._platforms_lock = threading.Lock()
+        self._library_lock = threading.Lock()
         self._cache: dict[str, tuple[float, Any]] = {}
         self.downloads = DownloadManager(
             self.state,
@@ -142,6 +146,9 @@ class App:
         # deep link lands.
         self.focus_hook: Any = None
         self.updates = UpdateService(log=self.log, busy=self.downloads_busy, on_exit=self.request_exit)
+        # Start the expensive library scan before the first page asks for it, so
+        # opening the app does not sit through RomM's slow platform list.
+        self._warm_platforms()
 
     # -- helpers ----------------------------------------------------------
     def log(self, message: str) -> None:
@@ -187,6 +194,48 @@ class App:
         with self._lock:
             self._cache.clear()
             self._reachability = None
+        self._warm_platforms()
+
+    def _warm_library(self) -> None:
+        now = _now()
+        with self._lock:
+            if now - getattr(self, "_warm_library_at", 0.0) < 5.0:
+                return
+            self._warm_library_at = now
+        if not self.active_server():
+            return
+
+        def run() -> None:
+            try:
+                self.library_roms()
+            except Exception:
+                pass
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _warm_platforms(self) -> None:
+        """Rebuild the platform list in the background after a cache drop.
+
+        The first `/api/platforms` after an install, a rescan or a server switch
+        costs seconds (RomM's platform list plus a library scan); warming it means
+        the next view opens from a filled cache instead of a spinner.  Throttled
+        so a burst of cache drops does not hammer RomM.
+        """
+        now = _now()
+        with self._lock:
+            if now - getattr(self, "_warm_at", 0.0) < 5.0:
+                return
+            self._warm_at = now
+        if not self.active_server():
+            return
+
+        def run() -> None:
+            try:
+                self.platforms()
+            except Exception:
+                pass
+
+        threading.Thread(target=run, daemon=True).start()
 
     def _rom_installed(self, rom_id: int, platform: str) -> None:
         """A finished install changes a platform's folder and installed count.
@@ -198,6 +247,7 @@ class App:
         """
         with self._lock:
             self._cache.pop("platforms", None)
+            self._cache.pop("library", None)
             server_id = self.config.get().get("active_server")
             prefix = f"rom:{server_id}:"
             if not platform:
@@ -281,9 +331,16 @@ class App:
         only takes entries with a real game file; emulator management belongs
         to EmuDeck, not to the game shelf.
         """
-        cached = self._cache_get("library", 45)
+        cached = self._cache_get("library", LIBRARY_TTL)
         if cached is not None:
             return cached
+        with self._library_lock:
+            cached = self._cache_get("library", LIBRARY_TTL)
+            if cached is not None:
+                return cached
+            return self._build_library()
+
+    def _build_library(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         try:
             offset = 0
@@ -378,9 +435,16 @@ class App:
         }
 
     def platforms(self) -> list[dict[str, Any]]:
-        cached = self._cache_get("platforms", 90)
+        cached = self._cache_get("platforms", PLATFORMS_TTL)
         if cached is not None:
             return cached
+        with self._platforms_lock:
+            cached = self._cache_get("platforms", PLATFORMS_TTL)
+            if cached is not None:
+                return cached
+            return self._build_platforms()
+
+    def _build_platforms(self) -> list[dict[str, Any]]:
         server = self.active_server()
         if not server:
             return []
@@ -395,7 +459,12 @@ class App:
         for entry in installs:
             counts[str(entry.get("platform") or "")] = counts.get(str(entry.get("platform") or ""), 0) + 1
         game_counts: dict[str, int] = {}
-        for game in self.library_roms():
+        library = self._cache_get("library", LIBRARY_TTL)
+        if library is None:
+            # Do not make the first paint wait for the full scan; RomM's own
+            # count is close enough until the background build lands.
+            self._warm_library()
+        for game in library or []:
             if game.get("hidden_sibling"):
                 continue
             key = str(game.get("platform_fs_slug") or game.get("platform_slug") or "")
@@ -424,7 +493,7 @@ class App:
             item = dict(platform)
             item["logo_url"] = f"/api/platform-logo/{platform.get('id')}" if platform.get("url_logo") else ""
             item["logo_normalized"] = PIL_AVAILABLE
-            item["game_count"] = game_counts.get(fs_slug, 0)
+            item["game_count"] = game_counts.get(fs_slug, int(platform.get("rom_count") or 0))
             item["is_game_platform"] = fs_slug.lower() not in TOOL_PLATFORMS
             item["local"] = {
                 **_public_mapping(mapping, enabled),
@@ -490,13 +559,25 @@ class App:
                 platforms = self.platforms()
             except (RomMError, HttpError):
                 platforms = []
+            # The setup preview decides which folders to create, so it wants the
+            # exact game counts, not the fast approximation a cold platform list
+            # carries for the rails.
+            exact: dict[str, int] = {}
+            try:
+                for game in self.library_roms():
+                    if game.get("hidden_sibling"):
+                        continue
+                    key = str(game.get("platform_fs_slug") or game.get("platform_slug") or "")
+                    exact[key] = exact.get(key, 0) + 1
+            except RomMError:
+                exact = {}
             for platform in platforms:
                 if platform.get("is_game_platform") is False:
                     continue
-                games = int(platform.get("game_count") or platform.get("rom_count") or 0)
+                slug = str(platform.get("fs_slug") or platform.get("slug") or "")
+                games = int(exact.get(slug) or platform.get("game_count") or platform.get("rom_count") or 0)
                 if games <= 0:
                     continue
-                slug = str(platform.get("fs_slug") or platform.get("slug") or "")
                 if not slug:
                     continue
                 local = platform.get("local") or {}
@@ -1414,6 +1495,17 @@ class App:
                 bool(data.get("remove_saves", True)),
             )
 
+        if route == ("GET", "/api/pulse"):
+            # One poll for everything the UI watches between actions: download
+            # jobs and the deep-link queue.  The client hits this instead of two
+            # endpoints every second.
+            payload = self.downloads_payload()
+            target = self.deeplinks.take()
+            if target:
+                self._focus_window()
+            payload["deeplink"] = target
+            return 200, JSON, payload
+
         if route == ("GET", "/api/downloads"):
             return 200, JSON, self.downloads_payload()
 
@@ -1717,32 +1809,55 @@ class App:
         return rom, mapping, emu_root
 
     def rom_saves(self, rom_id: int) -> dict[str, Any]:
+        # The panel is opened, left and reopened constantly; a short cache keeps
+        # that from costing a RomM round trip each time.  Every save action drops
+        # the entry.
+        key = f"saves:{self.config.get().get('active_server')}:{int(rom_id)}"
+        cached = self._cache_get(key, 15)
+        if cached is not None:
+            return cached
         rom, mapping, emu_root = self._saves_context(rom_id)
-        return self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        data = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        return self._cache_set(key, data)
+
+    def _saves_changed(self, rom_id: int | None = None) -> None:
+        with self._lock:
+            for key in [name for name in self._cache if name.startswith(("saves:", "states:"))]:
+                if rom_id is None or key.endswith(f":{int(rom_id)}"):
+                    self._cache.pop(key, None)
 
     def rom_states(self, rom_id: int) -> dict[str, Any]:
+        key = f"states:{self.config.get().get('active_server')}:{int(rom_id)}"
+        cached = self._cache_get(key, 30)
+        if cached is not None:
+            return cached
         rom, mapping, emu_root = self._saves_context(rom_id)
-        return list_states(rom, mapping, emu_root, self.client(), self.active_server())
+        data = list_states(rom, mapping, emu_root, self.client(), self.active_server())
+        return self._cache_set(key, data)
 
     def clear_rom_states(self, rom_id: int) -> dict[str, Any]:
         self.require_emudeck()
         rom, mapping, emu_root = self._saves_context(rom_id)
         try:
-            return clear_local_states(rom, mapping, emu_root)
+            data = clear_local_states(rom, mapping, emu_root)
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
+        self._saves_changed(int(rom_id))
+        return data
 
     def download_rom_state(self, rom_id: int, state_id: int) -> dict[str, Any]:
         self.require_emudeck()
         rom, mapping, emu_root = self._saves_context(rom_id)
         try:
-            return download_state(
+            data = download_state(
                 rom, mapping, emu_root, self.client(), self.active_server(), state_id
             )
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        self._saves_changed(int(rom_id))
+        return data
 
     def play_rom_state(self, rom_id: int, state_id: int) -> dict[str, Any]:
         self.require_emudeck()
@@ -1754,6 +1869,7 @@ class App:
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
         result = self._play(int(rom_id), False, state=staged)
+        self._saves_changed(int(rom_id))
         self.log(
             f"play state {state_id} for rom {rom_id} with {staged.get('core')} "
             f"entry slot {staged.get('entry_slot')}"
@@ -1771,13 +1887,15 @@ class App:
         self.require_emudeck()
         rom, mapping, emu_root = self._saves_context(rom_id)
         try:
-            return upload_state(
+            data = upload_state(
                 rom, mapping, emu_root, self.client(), self.active_server(), name
             )
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        self._saves_changed(int(rom_id))
+        return data
 
     def restore_rom_save(self, rom_id: int, save_id: int, play: bool) -> dict[str, Any]:
         self.require_emudeck()
@@ -1792,19 +1910,22 @@ class App:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
         if play:
             result["play"] = self._play(int(rom_id), False)
+        self._saves_changed(int(rom_id))
         return result
 
     def upload_rom_save(self, rom_id: int, name: str) -> dict[str, Any]:
         self.require_emudeck()
         rom, mapping, emu_root = self._saves_context(rom_id)
         try:
-            return self.save_sync.upload_local(
+            data = self.save_sync.upload_local(
                 rom, mapping, emu_root, self.client(), self.active_server(), name
             )
         except SaveSyncError as exc:
             raise HttpError(409, str(exc), save_sync=exc.summary) from None
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        self._saves_changed(int(rom_id))
+        return data
 
     def set_rom_save_slot(self, rom_id: int, slot: str) -> dict[str, Any]:
         rom, mapping, emu_root = self._saves_context(rom_id)
@@ -1812,7 +1933,9 @@ class App:
             self.save_sync.set_active_slot(self.active_server(), int(rom_id), slot)
         except SaveSyncError as exc:
             raise HttpError(400, str(exc)) from None
-        return self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        data = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        self._saves_changed(int(rom_id))
+        return data
 
     def create_rom_save_slot(self, rom_id: int, slot: str, seed: bool = True) -> dict[str, Any]:
         rom, mapping, emu_root = self._saves_context(rom_id)
@@ -1826,6 +1949,7 @@ class App:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
         snapshot = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
         snapshot["created"] = created
+        self._saves_changed(int(rom_id))
         return snapshot
 
     def save_download(self, save_id: int) -> tuple[int, dict[str, str], bytes]:
@@ -1864,6 +1988,7 @@ class App:
                 self.client().delete_states(ids)
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        self._saves_changed()
         self.log(f"deleted {len(ids)} RomM {kind}: {', '.join(map(str, ids))}")
         return {"deleted": ids, "kind": kind}
 
@@ -1884,7 +2009,9 @@ class App:
         else:  # delete
             client.delete_saves([int(save_id)])
             self.log(f"deleted RomM save {save_id}")
+            self._saves_changed()
             return {"deleted": True, "id": int(save_id)}
+        self._saves_changed()
         return {"save": save}
 
     def _play(self, rom_id: int, dry_run: bool, state: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1963,6 +2090,7 @@ class App:
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
         if sync and sync.get("enabled"):
             self.save_sync.watch_exit(process, rom, mapping, emu_root, self.client(), self.active_server())
+        self._saves_changed(int(rom_id))
         return {
             "launched": True,
             "pid": process.pid,
@@ -2176,6 +2304,12 @@ class App:
 
 JSON = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}
 
+# The library scan costs seconds, not milliseconds.  These caches are dropped
+# explicitly on install, rescan, server switch and library changes, so a long
+# TTL only means "ask RomM again when something happened", not "serve stale".
+LIBRARY_TTL = 600.0
+PLATFORMS_TTL = 300.0
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "RomMArcade/" + __version__
@@ -2183,7 +2317,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args) -> None:  # route access logs to our file
         try:
-            self.server.app.log("%s %s" % (self.address_string(), fmt % args))  # type: ignore[attr-defined]
+            line = fmt % args
+            # The UI polls between actions; logging every 200 would bury the
+            # lines that matter (and grew this file into the tens of megabytes).
+            if "/api/pulse" in line or "/api/downloads" in line or "/api/deeplink" in line:
+                return
+            if "/api/status" in line and " 200 " in line:
+                return
+            self.server.app.log("%s %s" % (self.address_string(), line))  # type: ignore[attr-defined]
         except Exception:
             pass
 

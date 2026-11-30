@@ -34,6 +34,8 @@ const state = {
   sort: {},
   view: {},
   mediaPane: {},
+  pollTick: 0,
+  cache: { library: null, games: new Map(), romLists: new Map() },
 };
 
 const viewEl = document.getElementById("view");
@@ -92,13 +94,45 @@ function showFatal(message) {
 }
 
 function startTimers() {
-  clearInterval(state.timer);
-  state.timer = setInterval(async () => {
-    await pollDownloads();
-    await pollDeeplink();
-    if (Math.random() < 0.12) refreshStatus();
-  }, 1400);
+  clearTimeout(state.timer);
+  const tick = async () => {
+    clearTimeout(state.timer);
+    await pollPulse();
+    state.timer = setTimeout(tick, pollDelay());
+  };
+  state.timer = setTimeout(tick, POLL_BUSY_MS);
 }
+
+// One request per tick instead of two, slower when nothing is happening, and no
+// polling at all while the window is hidden.
+const POLL_BUSY_MS = 1200;
+const POLL_IDLE_MS = 5000;
+
+function pollDelay() {
+  const busy = (state.downloads || []).some((job) =>
+    ["queued", "downloading", "extracting"].includes(job.status));
+  return busy || state.pendingPlay.size || state.pendingSave || state.autoPlay
+    ? POLL_BUSY_MS
+    : POLL_IDLE_MS;
+}
+
+async function pollPulse() {
+  if (document.hidden) return;
+  let data = null;
+  try {
+    data = await api.pulse();
+  } catch {
+    return;
+  }
+  state.pollTick += 1;
+  if (data.deeplink) handleDeepLink(data.deeplink);
+  applyDownloads(data.downloads || []);
+  if (state.pollTick % 6 === 0) refreshStatus();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) pollPulse();
+});
 
 async function refreshStatus() {
   try {
@@ -467,6 +501,15 @@ function mount(el, ...children) {
 
 // -------------------------------------------------------------- library ---
 async function renderLibrary(token) {
+  const cached = state.cache.library;
+  const age = cached ? Date.now() - cached.at : Infinity;
+  if (cached) {
+    // Paint what we already have; the spinner only belongs on a first visit.
+    paintLibrary(cached.platforms, cached.installs, cached.recent);
+    if (age < 30000) return;
+    refreshLibraryCache();
+    return;
+  }
   viewEl.replaceChildren(h("div", { class: "grid" }, Array.from({ length: 10 }, () => h("div", { class: "skel card" }))));
   const [platforms, installs, recent] = await Promise.all([
     getPlatforms(),
@@ -474,6 +517,30 @@ async function renderLibrary(token) {
     api.roms({ limit: 24, sort: "newest" }),
   ]);
   if (token !== state.renderToken) return;
+  state.cache.library = { platforms, installs, recent, at: Date.now() };
+  paintLibrary(platforms, installs, recent);
+}
+
+// Quiet revalidation: fills the cache for the next visit without touching the
+// screen the person is already looking at.
+async function refreshLibraryCache() {
+  if (state.refreshingLibrary) return;
+  state.refreshingLibrary = true;
+  try {
+    const [platforms, installs, recent] = await Promise.all([
+      api.platforms({ quiet: true }),
+      api.installs({ quiet: true }),
+      api.roms({ limit: 24, sort: "newest", quiet: true }),
+    ]);
+    state.platforms = platforms.platforms || state.platforms;
+    state.installs = installs.installs || state.installs;
+    state.history = installs.history || state.history;
+    state.cache.library = { platforms: state.platforms || [], installs: state.installs || [], recent, at: Date.now() };
+  } catch { /* keep the old snapshot */ }
+  finally { state.refreshingLibrary = false; }
+}
+
+function paintLibrary(platforms, installs, recent) {
   const roms = recent.items || [];
   const withGames = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0);
   const playable = state.status?.emudeck?.enabled !== false;
@@ -710,7 +777,20 @@ function romCollection(items, { mode = "grid", showPlay = true, eager = false } 
 async function reloadLibrary() {
   state.platforms = null;
   state.installs = null;
+  state.cache.library = null;
+  state.cache.romLists.clear();
   await route();
+}
+
+// A different server, or a different library, invalidates everything the page
+// remembers: platform list, installs and every cached view.
+function clearClientCaches() {
+  state.platforms = null;
+  state.installs = null;
+  state.emudeck = null;
+  state.cache.library = null;
+  state.cache.games.clear();
+  state.cache.romLists.clear();
 }
 
 // ------------------------------------------------------------- platform ---
@@ -866,16 +946,26 @@ function playSaveNote(saves, installed) {
 }
 
 async function renderGame(id, token, tab = "", sub = "") {
-  viewEl.replaceChildren(h("div", { class: "skel card", style: { height: "360px" } }));
+  const cacheKey = String(id);
+  const cached = state.cache.games.get(cacheKey);
+  const fresh = Boolean(cached) && Date.now() - cached.at < 60000;
+  if (!cached) viewEl.replaceChildren(h("div", { class: "skel card", style: { height: "360px" } }));
   const statesEnabled = state.config?.save_sync?.states_enabled !== false;
-  const [detail, installs, platforms, saves, states] = await Promise.all([
-    api.rom(id), getInstalls(), getPlatforms(),
-    api.romSaves(id).catch(() => null),
-    statesEnabled
-      ? api.romStates(id).catch((error) => ({ error: error.message, server: [], local: [] }))
-      : Promise.resolve(null),
-  ]);
-  if (token !== state.renderToken) return;
+  let detail, installs, platforms, saves, states;
+  if (cached) {
+    ({ detail, installs, platforms, saves, states } = cached);
+    if (!fresh && token === state.renderToken) refreshGameCache(id);
+  } else {
+    [detail, installs, platforms, saves, states] = await Promise.all([
+      api.rom(id), getInstalls(), getPlatforms(),
+      api.romSaves(id).catch(() => null),
+      statesEnabled
+        ? api.romStates(id).catch((error) => ({ error: error.message, server: [], local: [] }))
+        : Promise.resolve(null),
+    ]);
+    if (token !== state.renderToken) return;
+    state.cache.games.set(cacheKey, { detail, installs, platforms, saves, states, at: Date.now() });
+  }
   const rom = detail.rom;
   const platform = platforms.find((p) => p.id === rom.platform_id);
   const installed = rom.installed;
@@ -1145,6 +1235,27 @@ async function renderGame(id, token, tab = "", sub = "") {
       else if (mapping.exists) installRom(rom.id, { play: canPlay });
     }
   }
+}
+
+// Quiet revalidation of one game page: the cache is ready for the next visit
+// without a spinner or a redraw under the reader's hands.
+async function refreshGameCache(id) {
+  const key = String(id);
+  if (!state.refreshingGames) state.refreshingGames = new Set();
+  if (state.refreshingGames.has(key)) return;
+  state.refreshingGames.add(key);
+  try {
+    const statesEnabled = state.config?.save_sync?.states_enabled !== false;
+    const [detail, installs, platforms, saves, states] = await Promise.all([
+      api.rom(id, { quiet: true }),
+      api.installs({ quiet: true }),
+      api.platforms({ quiet: true }),
+      api.romSaves(id, { quiet: true }).catch(() => null),
+      statesEnabled ? api.romStates(id, { quiet: true }).catch(() => null) : Promise.resolve(null),
+    ]);
+    state.cache.games.set(key, { detail, installs, platforms, saves, states, at: Date.now() });
+  } catch { /* keep the cached copy */ }
+  finally { state.refreshingGames.delete(key); }
 }
 
 function needsBios(platform, mapping = {}) {
@@ -3526,8 +3637,12 @@ function syncInstallState() {
 async function pollDownloads() {
   try {
     const data = await api.downloads();
-    state.downloads = data.downloads || [];
-  } catch { return; }
+    applyDownloads(data.downloads || []);
+  } catch { /* service busy */ }
+}
+
+function applyDownloads(jobs) {
+  state.downloads = jobs || [];
   if (!state.downloadsPrimed) {
     // The server keeps completed jobs around for the tray.  On the first poll
     // mark old terminal jobs as already seen so they do not replay toasts or
@@ -3550,6 +3665,8 @@ async function pollDownloads() {
         state.installs = null;
         state.platforms = null;
         state.emudeck = null;
+        state.cache.library = null;
+        state.cache.games.delete(String(job.rom_id));
         const current = parseRoute();
         const wantsPlay = state.pendingPlay.get(Number(job.rom_id));
         state.pendingPlay.delete(Number(job.rom_id));
@@ -3679,33 +3796,18 @@ async function cancelJob(id) {
   } catch (error) { toast(error.message, "bad"); }
 }
 
-async function pollDeeplink() {
-  if (!state.status?.configured) return;
-  try {
-    const { target } = await api.deeplink();
-    if (!target) return;
-    handleDeepLink(target);
-  } catch { /* service busy */ }
-}
-
 function handleDeepLink(target) {
   // A link names a game or a platform: the platform one lands on its page so a
   // game can be picked there.
   if (!target.rom && target.platform) {
     toast(`RomMArcade opening ${target.name || target.platform}`, "info", 2600);
-    if (target.server) {
-      state.platforms = null;
-      state.installs = null;
-    }
+    if (target.server) clearClientCaches();
     setRoute("platform", String(target.platform));
     return;
   }
   const label = target.name ? `“${target.name}”` : `ROM ${target.rom}`;
   toast(`RomMArcade opening ${label}`, "info", 2600);
-  if (target.server) {
-    state.platforms = null;
-    state.installs = null;
-  }
+  if (target.server) clearClientCaches();
   state.autoPlay = { romId: target.rom, play: Boolean(target.play) };
   setRoute("game", String(target.rom));
 }
@@ -4476,8 +4578,7 @@ async function activateServer(id) {
   try {
     const result = await api.activateServer(id);
     state.status = await api.status();
-    state.platforms = null;
-    state.installs = null;
+    clearClientCaches();
     state.config = (await api.config()).config;
     paintServerPill();
     toast(`Now using ${result.server.name || hostOf(result.server.url)}`, "good");
@@ -4491,8 +4592,7 @@ async function removeServer(id) {
     await api.removeServer(id);
     state.config = (await api.config()).config;
     state.status = await api.status();
-    state.platforms = null;
-    state.installs = null;
+    clearClientCaches();
     paintServerPill();
     route();
   } catch (error) { toast(error.message, "bad"); }
