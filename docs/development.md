@@ -11,6 +11,8 @@ cd RomMArcade
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e ".[build]"
+# Optional but default-on: install the EmuLibrary checkout into the build venv.
+python -m pip install -e ../emulibrary
 python packaging/build_desktop.py
 ```
 

@@ -55,7 +55,8 @@ EmuDeck already owns, so the setup you have is the setup that plays.
 - **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
   Play menu with the companion plugin.
 - **No EmuDeck? Still a library.** Mirror your server's folder layout or choose your own. Manage
-  emulators through EmuLibrary, install and play games; add EmuDeck whenever you're ready.
+  emulators through EmuLibrary and install games now; add EmuDeck when you want RomMArcade to
+  launch them.
 
 ## A look around
 

@@ -27,6 +27,13 @@ datas = collect_data_files(
     ],
 )
 hiddenimports = collect_submodules("webview")
+try:  # Optional default emulator manager; a build without it falls back to EmuDeck.
+    import emulibrary  # noqa: F401
+
+    datas += collect_data_files("emulibrary", includes=["data/*.json"])
+    hiddenimports += collect_submodules("emulibrary.core")
+except ImportError:
+    pass
 excludes = ["tkinter", "unittest", "tests"]
 if sys.platform.startswith("linux"):
     hiddenimports += [
