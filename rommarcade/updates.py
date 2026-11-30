@@ -554,10 +554,16 @@ class UpdateService:
         tree = os.path.join(temp, "squashfs-root", "usr", "lib", "rommarcade")
         if completed.returncode != 0 or not os.path.isfile(os.path.join(tree, "RomMArcade")):
             detail = (completed.stderr or completed.stdout or "").strip().splitlines()
+            self._log(
+                f"unpacking {os.path.basename(download)} failed: rc={completed.returncode} "
+                f"tree={os.path.isdir(tree)} stdout={(completed.stdout or '')[-200:]!r} "
+                f"stderr={(completed.stderr or '')[-200:]!r}"
+            )
             raise UpdateError(
                 "The downloaded AppImage did not contain a RomMArcade bundle"
                 + (f": {detail[-1]}" if detail else ".")
             )
+        self._log(f"unpacked {os.path.basename(download)}")
         return tree
 
     def _prune_backups(self, root: str, keep: str = "") -> None:
