@@ -320,13 +320,18 @@ class UpdateServiceTests(unittest.TestCase):
         with open(download, "wb") as handle:
             handle.write(ASSET_BYTES)
         with mock.patch.object(updates_mod.subprocess, "run", fake_run), \
-             mock.patch.dict(os.environ, {"APPIMAGE_EXTRACT_AND_RUN": "1", "LD_LIBRARY_PATH": "/bundle/_internal"}):
+             mock.patch.dict(os.environ, {"APPIMAGE_EXTRACT_AND_RUN": "1",
+                                          "LD_LIBRARY_PATH": "/bundle/_internal",
+                                          "DISPLAY": ":0"}):
             with tempfile.TemporaryDirectory() as temp:
                 tree = service._extract_bundle(download, temp)
                 self.assertTrue(os.path.isfile(os.path.join(tree, "RomMArcade")))
         self.assertEqual(calls[0][0][1], "--appimage-extract")
-        self.assertNotIn("APPIMAGE_EXTRACT_AND_RUN", calls[0][1])
-        self.assertNotIn("LD_LIBRARY_PATH", calls[0][1])
+        env = calls[0][1]
+        self.assertNotIn("APPIMAGE_EXTRACT_AND_RUN", env)
+        self.assertNotIn("LD_LIBRARY_PATH", env)
+        self.assertNotIn("DISPLAY", env, "a display must not reach a binfmt AppImage handler")
+        self.assertIn("PATH", env)
 
     def test_dismissal_follows_the_version(self):
         service = self.service()

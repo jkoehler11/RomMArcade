@@ -532,13 +532,15 @@ class UpdateService:
         staged = os.path.join(temp, "installer")
         shutil.copyfile(download, staged)
         os.chmod(staged, 0o755)
-        # APPIMAGE_EXTRACT_AND_RUN would run the payload instead of unpacking it,
-        # and the bundle's own library paths must not leak into the AppImage runtime.
+        # A minimal environment: APPIMAGE_EXTRACT_AND_RUN would run the payload
+        # instead of unpacking it, a desktop's DISPLAY can send a binfmt_misc
+        # AppImage handler down its "launch it" path, and the bundle's own
+        # library paths must not leak into the AppImage runtime.
         env = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in ("APPIMAGE_EXTRACT_AND_RUN", "APPIMAGE", "APPDIR",
-                           "LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH")
+            "PATH": os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin",
+            "HOME": os.path.expanduser("~"),
+            "LANG": os.environ.get("LANG") or "C.UTF-8",
+            "TMPDIR": temp,
         }
         try:
             completed = subprocess.run(
