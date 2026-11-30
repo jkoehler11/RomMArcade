@@ -152,7 +152,7 @@ python packaging/build_desktop.py
 ```
 
 ```bash
-python3 -m unittest tests.test_integration -v   # 104 tests, no network
+python3 -m unittest tests.test_integration -v   # 126 tests, no network
 ```
 
 ## License
