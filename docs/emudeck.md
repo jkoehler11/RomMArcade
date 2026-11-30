@@ -1,7 +1,8 @@
 # EmuDeck integration
 
 RomMArcade is a front end for an EmuDeck machine. EmuDeck owns the emulators, the ROM folders and
-the launcher scripts; RomMArcade finds them and hands over the right file.
+the launcher scripts; RomMArcade finds them and hands over the right file. EmuLibrary is the default
+**emulator manager** on the separate Emulators page; this guide is the EmuDeck provider.
 
 ## The tree it expects
 

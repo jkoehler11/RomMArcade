@@ -692,9 +692,6 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="rommarcade-emulib-")
-        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
-        os.environ["HOME"] = os.path.join(cls.tmp, "user")
-        os.makedirs(os.environ["HOME"], exist_ok=True)
         cls._old_path = os.environ.get("EMULIBRARY_PATH")
         candidates = [
             cls._old_path,
@@ -703,7 +700,11 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         ]
         chosen = next((path for path in candidates if path and os.path.isfile(os.path.join(path, "emulibrary", "__init__.py"))), None)
         if not chosen:
+            shutil.rmtree(cls.tmp, ignore_errors=True)
             raise unittest.SkipTest("emulibrary checkout is not available for the integration test")
+        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
+        os.environ["HOME"] = os.path.join(cls.tmp, "user")
+        os.makedirs(os.environ["HOME"], exist_ok=True)
         os.environ["EMULIBRARY_PATH"] = chosen
         cls.store = ConfigStore()
         cls.store.update({"emulation": {"provider": "emulibrary", "fallback_to_emudeck": True}})

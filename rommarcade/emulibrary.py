@@ -264,7 +264,7 @@ class EmuLibraryService:
         # Emulator ids are not platform ids; use the catalogue directly.
         emulator_id = None
         if emulator:
-            spec = self._catalog.emulators.get(emulator)
+            spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
             if spec is None:
                 return {"platform": platform_id, "emulator": emulator, "known": False,
                         "ready": False, "groups": []}
@@ -285,7 +285,7 @@ class EmuLibraryService:
             return {"platform": platform, "platform_known": False, "count": 0, "saves": []}
         env = self._env()
         if emulator:
-            spec = self._catalog.emulators.get(emulator)
+            spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
             if spec is None:
                 return {"platform": platform_id, "emulator": emulator, "known": False,
                         "count": 0, "saves": []}
