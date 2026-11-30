@@ -69,6 +69,33 @@ Config and data are per installation:
 - **macOS:** `~/Library/Application Support/RomMArcade`
 - **Windows:** `%APPDATA%\RomMArcade` and `%LOCALAPPDATA%\RomMArcade`
 
+## Emulator provider
+
+RomMArcade ships with two emulator-management providers:
+
+- **EmuLibrary** — default when the `emulibrary` package is available. It supplies emulator
+  inventory, BIOS/system-file checks, local save discovery, named configs, and explicit install
+  plans. Set `EMULIBRARY_PATH` to a checkout during development, or install the package.
+- **EmuDeck** — the existing integration and the launcher for game folders. It remains available in
+  the provider picker.
+
+The per-installation config carries:
+
+```json
+{
+  "emulation": {
+    "enabled": true,
+    "provider": "emulibrary",
+    "fallback_to_emudeck": true
+  }
+}
+```
+
+`enabled` is the emulator-management switch; the EmuDeck integration has its own `emudeck.enabled`
+switch. They are intentionally separate so turning one off does not silently disable the other.
+If EmuLibrary is unavailable and `fallback_to_emudeck` is true, the API reports the effective
+provider as `emudeck` with `fallback: true` rather than failing the page.
+
 ## One app, one machine
 
 Because this is a desktop app, each computer runs its own copy and uses its own EmuDeck, ROM

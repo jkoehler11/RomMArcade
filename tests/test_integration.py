@@ -639,6 +639,152 @@ ROM_SWITCH = {
 }
 
 
+class EmulationProviderTests(unittest.TestCase):
+    def test_default_provider_is_emulibrary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(os.path.join(tmp, "config.json"))
+            cfg = store.get()
+            self.assertEqual(cfg["emulation"]["provider"], "emulibrary")
+            self.assertTrue(cfg["emulation"]["fallback_to_emudeck"])
+
+    def test_manager_switch_is_independent_of_emudeck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
+                app = App(ConfigStore(os.path.join(tmp, "config.json")))
+                app.emulibrary.status = lambda: {"available": True, "version": "test", "catalog": {}, "os": {}, "device": {}, "emudeck": {}, "warnings": []}
+                app.config.update({"emudeck": {"enabled": False}, "emulation": {"enabled": True}})
+                status = app.emulation_status()
+                self.assertTrue(status["enabled"])
+                self.assertEqual(status["provider"], "emulibrary")
+                app.config.update({"emulation": {"enabled": False}})
+                status = app.emulation_status()
+                self.assertFalse(status["enabled"])
+                self.assertEqual(status["provider"], "off")
+                app.emulibrary.close()
+                app.downloads.shutdown()
+                app.updates.stop()
+
+    def test_missing_emulibrary_falls_back_to_emudeck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
+                app = App(ConfigStore(os.path.join(tmp, "config.json")))
+                app.emulibrary.status = lambda: {"available": False, "error": "test"}
+                status = app.emulation_status()
+                self.assertEqual(status["requested"], "emulibrary")
+                self.assertEqual(status["provider"], "emudeck")
+                self.assertTrue(status["fallback"])
+                app.emulibrary.close()
+                app.downloads.shutdown()
+                app.updates.stop()
+
+    def test_unknown_provider_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
+                app = App(ConfigStore(os.path.join(tmp, "config.json")))
+                with self.assertRaises(config_mod.ConfigError):
+                    app._apply_config({"emulation": {"provider": "not-a-provider"}})
+                app.emulibrary.close()
+                app.downloads.shutdown()
+                app.updates.stop()
+
+
+class EmuLibraryIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-emulib-")
+        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
+        os.environ["HOME"] = os.path.join(cls.tmp, "user")
+        os.makedirs(os.environ["HOME"], exist_ok=True)
+        cls._old_path = os.environ.get("EMULIBRARY_PATH")
+        candidates = [
+            cls._old_path,
+            os.path.join(os.path.dirname(ROOT), "emulibrary"),
+            "/home/james/Projects/emulibrary",
+        ]
+        chosen = next((path for path in candidates if path and os.path.isfile(os.path.join(path, "emulibrary", "__init__.py"))), None)
+        if not chosen:
+            raise unittest.SkipTest("emulibrary checkout is not available for the integration test")
+        os.environ["EMULIBRARY_PATH"] = chosen
+        cls.store = ConfigStore()
+        cls.store.update({"emulation": {"provider": "emulibrary", "fallback_to_emudeck": True}})
+        cls.app = App(cls.store)
+        cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.app.emulibrary.close()
+        cls.app.downloads.shutdown()
+        cls.app.updates.stop()
+        if cls._old_path is None:
+            os.environ.pop("EMULIBRARY_PATH", None)
+        else:
+            os.environ["EMULIBRARY_PATH"] = cls._old_path
+        os.environ.pop("ROMARCADE_HOME", None)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def call(self, path, method="GET", body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(self.base + path, data=data, method=method,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}")
+
+    def test_01_status_and_provider(self):
+        status, payload = self.call("/api/status")
+        self.assertEqual(status, 200)
+        emulation = payload["emulation"]
+        self.assertEqual(emulation["requested"], "emulibrary")
+        self.assertEqual(emulation["provider"], "emulibrary")
+        self.assertTrue(emulation["emulibrary"]["available"])
+
+    def test_02_emulators_per_platform(self):
+        status, payload = self.call("/api/emulation/emulators?platform=nes")
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(payload["count"], 1)
+        ids = [item["id"] for item in payload["emulators"]]
+        self.assertIn("retroarch", ids)
+        self.assertTrue(any(item["install_methods"] for item in payload["emulators"]))
+
+    def test_03_bios_saves_configs(self):
+        status, bios = self.call("/api/emulation/bios?platform=psx")
+        self.assertEqual(status, 200)
+        self.assertIn("groups", bios)
+        self.assertIn("ready", bios)
+        status, saves = self.call("/api/emulation/saves?platform=psx")
+        self.assertEqual(status, 200)
+        self.assertIn("saves", saves)
+        status, configs = self.call("/api/emulation/configs?emulator=dolphin")
+        self.assertEqual(status, 200)
+        self.assertGreaterEqual(len(configs["items"]), 1)
+        self.assertTrue(any(item["name"] for item in configs["items"]))
+
+    def test_04_install_dry_run(self):
+        status, payload = self.call("/api/emulation/install", "POST", {
+            "emulator": "dolphin", "method": "flatpak", "dry_run": True,
+        })
+        self.assertIn(status, (200, 202))
+        job = payload["job"]
+        self.assertIn(job["state"], ("planned", "failed", "succeeded"))
+        if job["state"] == "planned":
+            self.assertEqual(job["plan"]["method"], "flatpak")
+
+    def test_05_switch_provider(self):
+        status, payload = self.call("/api/config", "PUT", {"emulation": {"provider": "emudeck"}})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["config"]["emulation"]["provider"], "emudeck")
+        _, status_payload = self.call("/api/status")
+        self.assertEqual(status_payload["emulation"]["provider"], "emudeck")
+        self.call("/api/config", "PUT", {"emulation": {"provider": "emulibrary"}})
+
+
 class UnitTests(unittest.TestCase):
     def test_normalize_url(self):
         self.assertEqual(normalize_url("192.168.86.30:7676/"), "http://192.168.86.30:7676")

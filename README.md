@@ -25,7 +25,8 @@
   <a href="#documentation">Documentation</a>
 </p>
 
-RomM is the library. EmuDeck is the machine that knows how to play. RomMArcade is the front door
+RomM is the library. **EmuLibrary** is the default emulator manager; **EmuDeck** remains a
+first-class option and the launcher for machines that already use it. RomMArcade is the front door
 between them: a native desktop app that makes your RomM collection feel like a shelf instead of a
 server directory.
 
@@ -44,16 +45,17 @@ EmuDeck already owns, so the setup you have is the setup that plays.
 - **The manual, walkthrough and screenshots on the game page.** RomM's media comes with the game:
   page through a scanned manual in the app, read a GameFAQs guide, and browse or upload
   screenshots without opening RomM in a browser.
-- **EmuDeck stays in charge.** RomMArcade never installs or updates emulators behind your back.
-  It finds the launcher EmuDeck wrote and hands it the right ROM and core.
+- **Pick your emulator manager.** EmuLibrary is on by default for emulator inventory, BIOS
+  checks, saves, named configs and explicit install plans; EmuDeck remains a one-click option.
+  Nothing is installed behind your back — every install is a visible job with typed status.
 - **Saves before and after play.** Pull the latest save before the emulator starts, push the new
   one when it closes, and stop rather than choose a winner when both sides changed.
 - **A real game page.** Every version on RomM, every save on this machine, the launcher, the core,
   the file and the install path — all visible before you press Play.
 - **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
   Play menu with the companion plugin.
-- **No EmuDeck? Still a library.** Mirror your server's folder layout or choose your own. Install
-  and manage games now; add EmuDeck whenever you're ready.
+- **No EmuDeck? Still a library.** Mirror your server's folder layout or choose your own. Manage
+  emulators through EmuLibrary, install and play games; add EmuDeck whenever you're ready.
 
 ## A look around
 
@@ -105,7 +107,8 @@ pasted token or HTTP Basic credentials work too.
 ### 3. Choose where games live
 
 RomMArcade looks for EmuDeck and shows you the tree it found. Keep it, or choose a folder if this
-machine doesn't have EmuDeck yet. Then browse the shelf and press **Play**.
+machine doesn't have EmuDeck yet. **Emulators** is the new default page for EmuLibrary inventory,
+BIOS checks and install plans; **EmuDeck** stays available in the same navigation.
 
 ## Saves
 
@@ -129,6 +132,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | Guide | What's inside |
 | --- | --- |
 | [Configuration](docs/configuration.md) | Server addresses, pairing, deep links, config paths, headless mode |
+| [EmuLibrary](docs/emulibrary.md) | Default emulator manager, provider switch, install jobs, current launch boundary |
 | [EmuDeck](docs/emudeck.md) | Folder layout, platform mappings, launchers, machines without EmuDeck |
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |
@@ -145,7 +149,7 @@ python packaging/build_desktop.py
 ```
 
 ```bash
-python3 -m unittest tests.test_integration -v   # 63 tests, no network
+python3 -m unittest tests.test_integration -v   # 104 tests, no network
 ```
 
 ## License

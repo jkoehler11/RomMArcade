@@ -188,6 +188,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
         httpd.server_close()
         app.updates.stop()
         app.downloads.shutdown()
+        app.emulibrary.close()
         _forget_port(actual)
         app.log(f"{PRODUCT} desktop closed")
     return 0

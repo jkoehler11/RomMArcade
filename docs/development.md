@@ -39,7 +39,8 @@ python3 -m unittest tests.test_integration -v
 The integration suite uses a fake RomM server, a throwaway EmuDeck tree, and a laptop-style
 game-folder setup. It covers pairing, browsing, the games-only filter, cover caching, installs
 (single-file and multi-file zip), the mirrored RomM folder layout, BIOS, launching, save sync and
-the deep-link queue end to end. It needs no network and currently runs 63 tests.
+the deep-link queue end to end. It needs no network and currently runs 104 tests; `tests.test_updates` adds 19
+more for the update service.
 
 For UI work, run a local service and point a browser at it:
 
@@ -54,6 +55,7 @@ rommarcade/
 ├── config.py       # URLs, server profiles, secrets, atomic config
 ├── romm.py         # RomM HTTP API client (Bearer/Basic, streams)
 ├── emudeck.py      # discovery, platform map, launchers, cores, spawn
+├── emulibrary.py   # optional EmuLibrary provider: inventory, BIOS, saves, configs, install jobs
 ├── downloads.py    # threaded queue, atomic writes, safe zip extraction
 ├── state.py        # installs and play history
 ├── deeplink.py     # rommarcade:// parsing and the consume-once queue
@@ -70,7 +72,8 @@ packaging/
 ## Design notes
 
 - A server is a URL. RomM addresses are configurable and can include a sub-path or `/api`.
-- EmuDeck is the source of truth for emulators, launch scripts, cores and ROM folders.
+- EmuLibrary is the default emulator-management provider; EmuDeck is the default launcher and
+  remains a first-class provider option. The adapter is optional and falls back explicitly.
 - Installs and downloads are atomic. A download that is not the expected file is rejected, not
   installed.
 - API responses are `no-store`; a stale status panel would otherwise lie about the filesystem.

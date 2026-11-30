@@ -61,6 +61,7 @@ from .emudeck import (
     suggest_library_root,
     sync_cemu_keys,
 )
+from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
 from .romm import RomMClient, RomMError
 from .saves import SaveSyncError, SaveSyncService
 from .states import (
@@ -140,6 +141,7 @@ class App:
         self._device_identifier = self._load_device_identifier()
         self._reachability: tuple[float, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
+        self.emulibrary = EmuLibraryService(self.config, self.log)
         # Set by the desktop shell: how to quit after an update swapped the files.
         self.exit_hook: Any = None
         # Set by the desktop shell: how to bring its window forward when a
@@ -288,6 +290,78 @@ class App:
                 409,
                 "Installs and launches are turned off. Turn the EmuDeck integration back on in Settings, EmuDeck.",
             )
+
+    # -- emulation provider ----------------------------------------------
+    def emulation_section(self) -> dict[str, Any]:
+        cfg = self.config.get()
+        section = cfg.get("emulation") or {}
+        return section if isinstance(section, dict) else {}
+
+    def emulation_status(self) -> dict[str, Any]:
+        """Which emulator-management backend is effective right now.
+
+        EmuLibrary is requested by default.  It is an optional package during
+        the integration period, so a missing checkout falls back to EmuDeck
+        instead of turning the whole app into a browser.  The fallback is
+        explicit in the payload; the UI never claims EmuLibrary is active when
+        it is not.
+        """
+        section = self.emulation_section()
+        requested = str(section.get("provider") or "emulibrary").strip().lower()
+        if requested not in {"emulibrary", "emudeck"}:
+            requested = "emulibrary"
+        enabled = bool(section.get("enabled", True))
+        library = self.emulibrary.status()
+        fallback = False
+        reason = ""
+        provider = requested
+        if not enabled:
+            provider = "off"
+            reason = "Emulator management is off."
+        elif requested == "emudeck" and not self.emudeck_enabled():
+            provider = "off"
+            reason = "EmuDeck integration is off."
+        elif requested == "emulibrary" and not library.get("available"):
+            if bool(section.get("fallback_to_emudeck", True)) and self.emudeck_enabled():
+                provider = "emudeck"
+                fallback = True
+                reason = "EmuLibrary is unavailable; EmuDeck is handling emulators."
+            elif bool(section.get("fallback_to_emudeck", True)):
+                provider = "unavailable"
+                reason = "EmuLibrary is unavailable and EmuDeck integration is off."
+            else:
+                provider = "unavailable"
+                reason = library.get("error") or "EmuLibrary is unavailable."
+        return {
+            "enabled": enabled,
+            "requested": requested,
+            "provider": provider,
+            "fallback": fallback,
+            "reason": reason,
+            "emulibrary": library,
+            "emudeck": {"enabled": self.emudeck_enabled(), "detected": bool(detect_emudeck(self.config.get())["detected"])},
+        }
+
+    def require_emulation(self) -> dict[str, Any]:
+        status = self.emulation_status()
+        if not status["enabled"]:
+            raise HttpError(
+                409,
+                "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+            )
+        if status["provider"] == "unavailable":
+            raise HttpError(409, status.get("reason") or "No emulation provider is available.")
+        return status
+
+    def require_emulibrary(self) -> dict[str, Any]:
+        status = self.require_emulation()
+        if status["provider"] != "emulibrary":
+            raise HttpError(
+                409,
+                status.get("reason")
+                or "EmuLibrary is not the active provider. Choose EmuLibrary in Settings, Emulators.",
+            )
+        return status
 
     # -- updates ----------------------------------------------------------
     def downloads_busy(self) -> bool:
@@ -548,6 +622,113 @@ class App:
         emu["options"] = options
         emu["overrides"] = emu_cfg.get("overrides", {})
         return emu
+
+    def emulibrary_emulators(self, platform: str | None = None) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.emulators(platform)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001 - optional backend boundary
+            self.log("EmuLibrary emulator scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not scan emulators: {exc}") from None
+
+    def emulibrary_platform(self, platform: str) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.platform_info(platform)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary platform scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not inspect this platform: {exc}") from None
+
+    def emulibrary_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.bios(platform, emulator)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary BIOS scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not scan BIOS files: {exc}") from None
+
+    def emulibrary_saves(self, platform: str, emulator: str | None = None,
+                         checksum: bool = False, include_missing: bool = False) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.saves(
+                platform, emulator, checksum=checksum, include_missing=include_missing,
+            )
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary save scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not scan saves: {exc}") from None
+
+    def emulibrary_configs(self, *, emulator: str | None = None, platform: str | None = None,
+                           device: str | None = None, q: str | None = None,
+                           limit: int = 50) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.configs(
+                emulator=emulator, platform=platform, device=device, q=q, limit=limit,
+            )
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary config list failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(502, f"EmuLibrary could not list configs: {exc}") from None
+
+    def emulibrary_config(self, id_or_slug: str) -> dict[str, Any]:
+        self.require_emulation()
+        try:
+            return self.emulibrary.render_config(id_or_slug)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary config render failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(404, f"EmuLibrary could not render this config: {exc}") from None
+
+    def emulibrary_install(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.require_emulibrary()
+        emulator = str(body.get("emulator") or "").strip()
+        if not emulator:
+            raise HttpError(400, "An emulator id is required.")
+        method = str(body.get("method") or "").strip() or None
+        dry_run = bool(body.get("dry_run", True))
+        scope = str(body.get("scope") or "").strip() or None
+        allow_sudo = bool(body.get("allow_sudo", False))
+        try:
+            return self.emulibrary.install(
+                emulator, method=method, dry_run=dry_run, scope=scope, allow_sudo=allow_sudo,
+            )
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            self.log("EmuLibrary install failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+            raise HttpError(409, f"EmuLibrary could not start the install: {exc}") from None
+
+    def emulibrary_job(self, job_id: str) -> dict[str, Any]:
+        self.require_emulibrary()
+        try:
+            return self.emulibrary.job(job_id)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            raise HttpError(404, f"EmuLibrary install job not found: {exc}") from None
+
+    def emulibrary_jobs(self, limit: int = 25) -> dict[str, Any]:
+        self.require_emulibrary()
+        try:
+            return self.emulibrary.jobs(limit=limit)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001
+            raise HttpError(502, f"EmuLibrary could not list install jobs: {exc}") from None
+
+    def emulibrary_snapshot(self) -> dict[str, Any]:
+        return self.emulation_status()
 
     def library_snapshot(self) -> dict[str, Any]:
         """The plain game-folder setup, with one row per platform worth creating."""
@@ -1188,6 +1369,7 @@ class App:
                 "tagline": PRODUCT_TAGLINE,
                 "configured": bool(self.active_server()),
                 "server": self.server_status(),
+                "emulation": self.emulation_status(),
                 "emudeck": {
                     "enabled": self.emudeck_enabled(),
                     "mode": emu["mode"],
@@ -1424,6 +1606,62 @@ class App:
             return 200, JSON, self.delete_rom_screenshot(
                 int(match.group(1)), int(match.group(2))
             )
+
+        if route == ("GET", "/api/emulation"):
+            return 200, JSON, self.emulation_status()
+
+        if route == ("GET", "/api/emulation/emulators"):
+            return 200, JSON, self.emulibrary_emulators(_q(query, "platform") or None)
+
+        match = re.fullmatch(r"/api/emulation/platform/([^/]+)", path)
+        if method == "GET" and match:
+            return 200, JSON, self.emulibrary_platform(urllib.parse.unquote(match.group(1)))
+
+        if route == ("GET", "/api/emulation/bios"):
+            platform = _q(query, "platform")
+            if not platform:
+                raise HttpError(400, "A platform is required.")
+            return 200, JSON, self.emulibrary_bios(
+                platform, _q(query, "emulator") or None,
+            )
+
+        if route == ("GET", "/api/emulation/saves"):
+            platform = _q(query, "platform")
+            if not platform:
+                raise HttpError(400, "A platform is required.")
+            return 200, JSON, self.emulibrary_saves(
+                platform, _q(query, "emulator") or None,
+                checksum=_q(query, "checksum") in ("1", "true", "yes"),
+                include_missing=_q(query, "include_missing") in ("1", "true", "yes"),
+            )
+
+        if route == ("GET", "/api/emulation/configs"):
+            return 200, JSON, self.emulibrary_configs(
+                emulator=_q(query, "emulator") or None,
+                platform=_q(query, "platform") or None,
+                device=_q(query, "device") or None,
+                q=_q(query, "q") or None,
+                limit=_int(_q(query, "limit"), 50, 1, 200),
+            )
+
+        match = re.fullmatch(r"/api/emulation/configs/([^/]+)", path)
+        if method == "GET" and match:
+            return 200, JSON, self.emulibrary_config(urllib.parse.unquote(match.group(1)))
+
+        if route == ("POST", "/api/emulation/install"):
+            job = self.emulibrary_install(body or {})
+            state = str(job.get("state") or "")
+            code = 202 if state in ("queued", "running", "cancelling") else 200
+            headers = dict(JSON)
+            headers["Location"] = f"/api/emulation/jobs/{job.get('id')}"
+            return code, headers, {"job": job, "emulation": self.emulation_status()}
+
+        if route == ("GET", "/api/emulation/jobs"):
+            return 200, JSON, self.emulibrary_jobs(_int(_q(query, "limit"), 25, 1, 100))
+
+        match = re.fullmatch(r"/api/emulation/jobs/([A-Za-z0-9_-]+)", path)
+        if method == "GET" and match:
+            return 200, JSON, {"job": self.emulibrary_job(match.group(1))}
 
         if route == ("GET", "/api/emudeck"):
             return 200, JSON, self.emudeck_snapshot()
@@ -1695,6 +1933,7 @@ class App:
             self._cache_clear()
         for key in (
             "emudeck",
+            "emulation",
             "library",
             "ui",
             "launch",
@@ -1703,14 +1942,23 @@ class App:
             "save_sync",
         ):
             if key in body and isinstance(body[key], dict):
+                if key == "emulation":
+                    section = body[key]
+                    provider = str(section.get("provider") or "").strip().lower()
+                    if provider and provider not in {"emulibrary", "emudeck"}:
+                        raise ConfigError("Emulation provider must be emulibrary or emudeck.")
                 self.config.update({key: body[key]})
         if body.get("active_server"):
             self.config.activate_server(str(body["active_server"]))
             self._cache_clear()
-        if "emudeck" in body or "library" in body:
+        if "emudeck" in body or "emulation" in body or "library" in body:
             invalidate_emudeck()
             self._cache_clear()
-        return {"config": self.config.masked(), "status": self.server_status(fresh=True)}
+        return {
+            "config": self.config.masked(),
+            "status": self.server_status(fresh=True),
+            "emulation": self.emulation_status(),
+        }
 
     def _test_server(self, body: dict[str, Any]) -> dict[str, Any]:
         url = str(body.get("url") or "").strip()
@@ -2415,6 +2663,7 @@ def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = No
     finally:
         app.updates.stop()
         app.downloads.shutdown()
+        app.emulibrary.close()
         httpd.server_close()
         app.log("RomMArcade stopped")
 

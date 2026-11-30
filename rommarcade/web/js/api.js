@@ -160,6 +160,21 @@ export const api = {
     method: "POST", body: { platform_id: Number(platformId), kind },
   }),
   emudeck: () => request("/api/emudeck", { timeout: 60000 }),
+  emulation: () => request("/api/emulation", { timeout: 60000 }),
+  emulationEmulators: (platform = "") => request(`/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`, { timeout: 60000 }),
+  emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000 }),
+  emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000 }),
+  emulationSaves: (platform, emulator = "") => request(`/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000 }),
+  emulationConfigs: (params = {}) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== null && value !== undefined && value !== "") query.set(key, value);
+    }
+    return request(`/api/emulation/configs?${query}`, { timeout: 60000 });
+  },
+  emulationConfig: (id) => request(`/api/emulation/configs/${encodeURIComponent(id)}`, { timeout: 60000 }),
+  emulationInstall: (body) => request("/api/emulation/install", { method: "POST", body, timeout: 60000 }),
+  emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000 }),
   displays: () => request("/api/displays"),
   migrateScan: () => request("/api/emudeck/migrate/scan", { timeout: 120000 }),
   migrateMove: () => request("/api/emudeck/migrate/move", {

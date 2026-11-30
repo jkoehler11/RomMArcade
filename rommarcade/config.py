@@ -157,6 +157,11 @@ def default_config() -> dict[str, Any]:
             "launchers_root": "",
             "overrides": {},
         },
+        "emulation": {
+            "enabled": True,
+            "provider": "emulibrary",
+            "fallback_to_emudeck": True,
+        },
         "library": {
             "mode": "",
             "root": "",
@@ -325,7 +330,7 @@ class ConfigStore:
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            allowed = {"web", "emudeck", "library", "ui", "launch", "downloads", "save_sync"}
+            allowed = {"web", "emudeck", "emulation", "library", "ui", "launch", "downloads", "save_sync"}
             for key, value in (patch or {}).items():
                 if key in allowed and isinstance(value, dict):
                     self._data[key] = _merge(self._data.get(key, {}), value)

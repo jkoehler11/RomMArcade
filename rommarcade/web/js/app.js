@@ -11,6 +11,9 @@ const state = {
   platforms: null,
   installs: null,
   emudeck: null,
+  emulation: null,
+  emulationPlatform: "",
+  emulationJob: null,
   downloads: [],
   history: null,
   renderToken: 0,
@@ -434,6 +437,7 @@ async function route() {
     else if (current.name === "installed") await renderInstalled(token);
     else if (current.name === "all") await renderAll(current.args[0] || "recent", token);
     else if (current.name === "emudeck") await renderEmudeck(token);
+    else if (current.name === "emulators") await renderEmulators(token);
     else if (current.name === "settings") await renderSettings(current.args[0] || "server", token);
     else if (current.name === "search") await renderSearch(current.args.join("/"), token);
     else await renderLibrary(token);
@@ -454,6 +458,7 @@ function setActiveNav(current) {
     const key = el.dataset.nav;
     const on = (key === "library" && ["library", "platform", "game", "search", "all"].includes(current.name))
       || (key === "installed" && current.name === "installed")
+      || (key === "emulators" && current.name === "emulators")
       || (key === "emudeck" && ["emudeck", "settings"].includes(current.name));
     el.classList.toggle("active", on);
   });
@@ -4295,6 +4300,327 @@ async function finishSetup(setup, save) {
   }
   location.hash = back;
   await route();
+}
+
+// ----------------------------------------------------------- emulators ---
+async function renderEmulators(token) {
+  let emulation = state.emulation;
+  if (!emulation) {
+    try { emulation = await api.emulation(); state.emulation = emulation; } catch (error) {
+      mount(viewEl, emptyState({
+        glyph: "alert",
+        title: "The emulator page could not load",
+        body: error.message || String(error),
+        action: h("button", { class: "btn", onClick: () => route() }, icon("refresh"), "Retry"),
+      }));
+      return;
+    }
+  }
+  const platforms = await getPlatforms().catch(() => []);
+  const gamePlatforms = platforms.filter((p) => p.is_game_platform !== false);
+  const selected = state.emulationPlatform
+    || gamePlatforms.find((p) => p.local?.path)?.fs_slug
+    || gamePlatforms[0]?.fs_slug
+    || "";
+  state.emulationPlatform = selected;
+  const [emulatorData, bios, saves, configs] = await Promise.all([
+    api.emulationEmulators(selected).catch((error) => ({ error: error.message, emulators: [] })),
+    selected ? api.emulationBios(selected).catch((error) => ({ error: error.message, groups: [] })) : Promise.resolve(null),
+    selected ? api.emulationSaves(selected).catch((error) => ({ error: error.message, saves: [] })) : Promise.resolve(null),
+    selected ? api.emulationConfigs({ platform: selected }).catch((error) => ({ error: error.message, items: [] })) : Promise.resolve({ items: [] }),
+  ]);
+  if (token !== state.renderToken) return;
+
+  const lib = emulation.emulibrary || {};
+  const available = Boolean(lib.available);
+  const provider = emulation.provider || "off";
+  const requested = emulation.requested || "emulibrary";
+  const providerSelect = h("select", { class: "select", id: "emulationProvider", "aria-label": "Emulator management provider", disabled: !emulation.enabled },
+    h("option", { value: "emulibrary", selected: requested === "emulibrary" }, "EmuLibrary (default)"),
+    h("option", { value: "emudeck", selected: requested === "emudeck" }, "EmuDeck"),
+  );
+  providerSelect.addEventListener("change", async (event) => {
+    providerSelect.disabled = true;
+    try {
+      const result = await api.saveConfig({ emulation: { provider: event.target.value } });
+      state.config = result.config;
+      state.status = await api.status();
+      state.emulation = null;
+      state.platforms = null;
+      state.installs = null;
+      state.emulationJob = null;
+      paintServerPill();
+      toast(event.target.value === "emulibrary" ? "EmuLibrary is the emulator manager" : "EmuDeck is the emulator manager", "good");
+      await route();
+    } catch (error) {
+      providerSelect.disabled = false;
+      toast(error.message, "bad");
+    }
+  });
+
+  const platformSelect = h("select", { class: "select", id: "emulationPlatform", "aria-label": "Platform to inspect" },
+    gamePlatforms.map((p) => h("option", { value: p.fs_slug, selected: p.fs_slug === selected },
+      `${p.display_name || p.name || p.fs_slug}${p.game_count ? ` · ${p.game_count} games` : ""}`)),
+  );
+  platformSelect.addEventListener("change", async (event) => {
+    state.emulationPlatform = event.target.value;
+    await route();
+  });
+
+  const head = h("div", { class: "page-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, "Emulation"),
+      h("h1", { class: "page-title" }, "Emulators"),
+      h("p", { class: "page-sub" }, "EmuLibrary manages emulators, BIOS, saves and named configs. EmuDeck stays available as the launcher and for machines that already use it."),
+    ),
+    h("div", { class: "page-actions" },
+      h("span", { class: `chip ${available ? "ok" : "warn"}` }, available ? `EmuLibrary ${lib.version || ""}` : "EmuLibrary unavailable"),
+      h("span", { class: "chip" }, provider === "emulibrary" ? "Provider: EmuLibrary" : provider === "emudeck" ? "Provider: EmuDeck" : "Provider off"),
+      h("a", { class: "btn small ghost", href: "#/emudeck" }, icon("settings"), "EmuDeck settings"),
+    ),
+  );
+
+  const body = h("div", { class: "settings-body" });
+  const providerCard = h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Emulator manager"),
+        h("p", { class: "sub" }, "Pick which library owns emulator inventory, BIOS checks, saves and configuration. Game folders and launching stay with EmuDeck."),
+      ),
+      h("div", { class: "row" },
+        h("label", { class: "switch", title: "Toggle emulator management" },
+          h("input", {
+            type: "checkbox",
+            checked: emulation.enabled,
+            onChange: (event) => setEmulationEnabled(event.target.checked),
+          }),
+          h("span", null, emulation.enabled ? "Manager on" : "Manager off"),
+        ),
+        providerSelect, platformSelect),
+    ),
+    emulation.fallback
+      ? h("div", { class: "bios-banner" }, icon("alert"),
+          h("div", { class: "txt" }, h("b", null, "EmuLibrary is unavailable, so EmuDeck is active."),
+            h("div", null, emulation.reason || "Set EMULIBRARY_PATH or install the EmuLibrary package, then reload.")))
+      : !available
+        ? h("div", { class: "bios-banner" }, icon("alert"),
+            h("div", { class: "txt" }, h("b", null, "EmuLibrary is not installed."),
+              h("div", null, lib.error || "Set EMULIBRARY_PATH to a checkout, or install the package.")))
+        : h("div", { class: "emu-status" },
+            h("div", { class: "glyph" }, icon("cart")),
+            h("div", { class: "txt" },
+              h("div", { class: "t" }, `${lib.os?.label || lib.os?.canonical || "This host"}`),
+              h("div", { class: "s" }, `${lib.catalog?.platforms || 0} platforms · ${lib.catalog?.emulators || 0} emulators · ${lib.catalog?.bios_groups || 0} BIOS groups · ${lib.catalog?.builtin_configs || 0} configs`),
+              h("div", { class: "s" }, lib.emudeck?.detected ? `EmuDeck tree ${lib.emudeck.active_root || lib.emudeck.root || ""}` : "No EmuDeck tree detected; EmuLibrary paths are still available"),
+            ),
+            h("span", { class: "badge local" }, "Ready"),
+          ),
+  );
+  body.append(providerCard);
+
+  if (state.emulationJob) body.append(emulationJobCard(state.emulationJob, token));
+
+  const emulators = emulatorData.emulators || [];
+  if (emulatorData.error) {
+    body.append(h("div", { class: "bios-banner" }, icon("alert"),
+      h("div", { class: "txt" }, h("b", null, "Emulator inventory unavailable"), h("div", null, emulatorData.error))));
+  } else {
+    body.append(h("div", { class: "card" },
+      h("div", { class: "card-head" },
+        h("div", { class: "grow" },
+          h("h3", null, selected ? `Emulators for ${platformName(platforms, selected)}` : "Emulators"),
+          h("p", { class: "sub" }, `${emulatorData.installed_count || 0} installed of ${emulatorData.count || 0} known ${selected ? "for this platform" : "on this host"} on ${emulatorData.host_os || "this OS"}.`),
+        ),
+      ),
+      emulators.length
+        ? h("div", { class: "map-wrap" }, h("table", { class: "map-table" },
+            h("thead", null, h("tr", null,
+              h("th", null, "Emulator"), h("th", null, "Platforms"), h("th", null, "State"),
+              h("th", null, "Method"), h("th", null, "Action"))),
+            h("tbody", null, emulators.map((emulator) => emulationRow(emulator, selected, provider))),
+          ))
+        : h("p", { class: "sub" }, "No emulator is registered for this platform."),
+    ));
+  }
+
+  if (bios && selected) body.append(biosCard(bios));
+  if (saves && selected) body.append(savesCard(saves));
+  if (configs && selected) body.append(configsCard(configs));
+
+  mount(viewEl, head, body);
+}
+
+function platformName(platforms, slug) {
+  const found = platforms.find((p) => p.fs_slug === slug || p.slug === slug);
+  return found?.display_name || found?.name || slug;
+}
+
+function emulationRow(emulator, platform, provider) {
+  const methods = (emulator.install_methods || []).filter((method) => method.applicable);
+  const method = methods.find((entry) => entry.available) || methods[0] || null;
+  const installed = Boolean(emulator.installed);
+  const installPath = (emulator.installs || []).find((entry) => entry.path)?.path || "";
+  return h("tr", null,
+    h("td", { class: "platform" }, emulator.name,
+      h("small", null, emulator.homepage ? emulator.homepage.replace(/^https?:\/\//, "") : emulator.id)),
+    h("td", null, h("span", { class: "launcher-chips" }, (emulator.platforms || []).slice(0, 5).map((id) =>
+      h("span", { class: "launcher-chip" }, id)),
+      (emulator.platforms || []).length > 5 ? h("span", { class: "launcher-chip" }, `+${emulator.platforms.length - 5}`) : null)),
+    h("td", null,
+      h("span", { class: `chip ${installed ? "ok" : "warn"}` }, installed ? "Installed" : (emulator.install_state || "not installed").replace(/_/g, " ")),
+      installPath ? h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)", marginTop: "4px" } }, installPath) : null),
+    h("td", null, method
+      ? h("div", null,
+          h("div", null, method.type + (method.app_id ? ` · ${method.app_id}` : method.package ? ` · ${method.package}` : "")),
+          h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)" } }, method.reason || method.runtime_support || ""))
+      : h("span", { class: "muted" }, "No applicable method")),
+    h("td", null,
+      installed
+        ? h("span", { class: "chip ok" }, icon("check"), "Ready")
+        : provider !== "emulibrary"
+          ? h("span", { class: "chip warn", title: "Choose EmuLibrary in the provider picker to install" }, "EmuDeck active")
+          : method && method.type === "manual"
+          ? h("a", { class: "btn small ghost", href: emulator.homepage || "#", target: "_blank", rel: "noopener noreferrer", title: `Install ${emulator.name} from its project page` },
+              icon("external"), "Get it")
+          : method && !method.available
+            ? h("button", { class: "btn small", disabled: true, title: method.reason || "This install method is not available" }, icon("alert"), method.reason === "FLATPAK_NOT_AVAILABLE" ? "Needs Flatpak" : "Unavailable")
+            : method
+              ? h("button", {
+                  class: "btn small",
+                  onClick: () => runEmulationInstall(emulator.id, method.id, false),
+                  title: `Install ${emulator.name} with ${method.type}`,
+                }, icon("download"), "Install")
+              : h("span", { class: "chip warn" }, "Manual")),
+  );
+}
+
+async function setEmulationEnabled(enabled) {
+  try {
+    const result = await api.saveConfig({ emulation: { enabled: Boolean(enabled) } });
+    state.config = result.config;
+    state.status = await api.status();
+    state.emulation = null;
+    state.platforms = null;
+    state.installs = null;
+    paintServerPill();
+    toast(enabled ? "Emulator management is on" : "Emulator management is off", "good");
+    await route();
+  } catch (error) {
+    toast(error.message, "bad");
+  }
+}
+
+async function runEmulationInstall(emulator, method, dryRun) {
+  try {
+    const result = await api.emulationInstall({ emulator, method, dry_run: Boolean(dryRun) });
+    state.emulation = result.emulation || state.emulation;
+    state.emulationJob = result.job || null;
+    const job = result.job || {};
+    if (job.state === "failed") {
+      toast(`${job.error?.code || "Install failed"}: ${job.error?.message || job.plan?.reason || "not applicable"}`, "bad");
+    } else if (job.state === "planned") {
+      toast(`Plan ready: ${job.plan?.reason || job.plan?.method || "no changes"}`, job.plan?.applicable ? "good" : "bad");
+    } else {
+      toast(`Install ${job.state || "queued"}: ${emulator}`, "good");
+    }
+    await route();
+  } catch (error) {
+    toast(error.message, "bad");
+  }
+}
+
+function emulationJobCard(job, token) {
+  const terminal = ["succeeded", "failed", "cancelled", "planned"].includes(job.state);
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, `Install job ${job.emulator || ""}`),
+        h("p", { class: "sub" }, `${job.state || "queued"} · ${job.phase || ""} · ${job.method || job.method_id || ""}`),
+      ),
+      h("div", { class: "row" },
+        h("button", {
+          class: "btn small ghost",
+          disabled: terminal,
+          onClick: async () => {
+            try {
+              const result = await api.emulationJob(job.id);
+              state.emulationJob = result.job;
+              if (token === state.renderToken) await route();
+            } catch (error) { toast(error.message, "bad"); }
+          },
+        }, icon("refresh"), "Refresh"),
+      ),
+    ),
+    job.error
+      ? h("div", { class: "bios-banner" }, icon("alert"),
+          h("div", { class: "txt" }, h("b", null, job.error.code || "Install failed"),
+            h("div", null, job.error.message || ""), job.error.remediation ? h("div", null, job.error.remediation) : null))
+      : null,
+    h("div", { class: "fact wide" },
+      h("div", { class: "k" }, "Progress"),
+      h("div", { class: "v" }, `${Number(job.progress || 0)}% · ${job.id || ""}`),
+    ),
+    job.messages?.length
+      ? h("div", { class: "launcher-chips", style: { marginTop: "10px" } },
+          job.messages.slice(-4).map((message) => h("span", { class: `launcher-chip ${message.level === "error" ? "dead" : message.level === "warning" ? "" : "ready"}` },
+            `${message.code || message.level}: ${message.message || ""}`)))
+      : null,
+  );
+}
+
+function biosCard(bios) {
+  const groups = bios.groups || [];
+  const missing = groups.flatMap((group) => (group.files || []).filter((file) =>
+    file.required && !["valid", "present_unverified"].includes(file.status)).map((file) => file.name));
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "BIOS and system files"),
+        h("p", { class: "sub" }, `${bios.platform_name || bios.platform || ""}${bios.emulator_name ? ` · ${bios.emulator_name}` : ""} · ${bios.summary?.required_satisfied || 0}/${bios.summary?.required_groups || 0} required groups satisfied`),
+      ),
+      h("span", { class: `chip ${bios.ready ? "ok" : "warn"}` }, bios.ready ? "Ready" : "Needs files"),
+    ),
+    missing.length
+      ? h("div", { class: "launcher-chips" }, missing.slice(0, 12).map((name) => h("span", { class: "launcher-chip dead" }, name)))
+      : h("p", { class: "sub" }, "No required file is missing for this emulator."),
+    groups.length
+      ? h("div", { class: "launcher-chips", style: { marginTop: "10px" } },
+          groups.map((group) => h("span", { class: `launcher-chip ${group.satisfied ? "ready" : "dead"}` }, `${group.label}: ${group.status}`)))
+      : null,
+  );
+}
+
+function savesCard(saves) {
+  const items = saves.saves || [];
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Local saves"),
+        h("p", { class: "sub" }, `${saves.count || 0} save artefacts found for ${saves.platform_name || saves.platform || "this platform"} across the registered emulator locations.`),
+      ),
+    ),
+    items.length
+      ? h("div", { class: "launcher-chips" }, items.slice(0, 10).map((save) =>
+          h("span", { class: "launcher-chip", title: save.path }, `${save.rom_key || save.name || "save"} · ${save.kind || "save"}`)))
+      : h("p", { class: "sub" }, "No saves found yet. Launch the emulator once, then refresh."),
+  );
+}
+
+function configsCard(configs) {
+  const items = configs.items || [];
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Named configs"),
+        h("p", { class: "sub" }, "Per-OS and per-device profiles from EmuLibrary, including community submissions after approval."),
+      ),
+    ),
+    items.length
+      ? h("div", { class: "launcher-chips" }, items.slice(0, 12).map((config) =>
+          h("span", { class: "launcher-chip ready", title: `${config.os_label || ""} ${config.device || ""}` },
+            `${config.name}${config.device ? ` · ${config.device}` : ""}`)))
+      : h("p", { class: "sub" }, "No published config matches this platform and host."),
+  );
 }
 
 // ------------------------------------------------------------- settings ---
