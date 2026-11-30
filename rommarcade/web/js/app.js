@@ -412,12 +412,13 @@ function openInRomm(path, cls = "btn ghost", label = "Open in RomM") {
 // ---------------------------------------------------------------- route ---
 function emuDeckActive() {
   const provider = state.status?.emulation?.provider;
-  if (provider) return provider === "emudeck";
+  if (provider) return provider === "emudeck" && state.status?.emudeck?.enabled !== false;
   return state.status?.emudeck?.enabled !== false;
 }
 
 function emulationReady() {
   const provider = state.status?.emulation?.provider;
+  if (provider === "emudeck") return state.status?.emudeck?.enabled !== false;
   if (provider) return provider !== "off" && provider !== "unavailable";
   return state.status?.emudeck?.enabled !== false;
 }
