@@ -4608,7 +4608,7 @@ function emulationRow(emulator, platform, provider) {
       installPath ? h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)", marginTop: "4px" } }, installPath) : null),
     h("td", null, method
       ? h("div", null,
-          h("div", null, method.type + (method.app_id ? ` · ${method.app_id}` : method.package ? ` · ${method.package}` : "")),
+          h("div", null, method.type + (method.app_id ? ` · ${method.app_id}` : method.package ? ` · ${method.package}` : "") + (method.scope ? ` · ${method.scope} scope` : "")),
           h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)" } }, method.reason || method.runtime_support || ""))
       : h("span", { class: "muted" }, "No applicable method")),
     h("td", null,
@@ -4819,7 +4819,11 @@ async function runEmulationInstall(emulator, method, dryRun) {
       toast(`Install ${job.state || "queued"}: ${emulator}`, "good");
     }
     await route();
-    if (job.id && !isEmulationJobTerminal(job)) void pollEmulationJob(job.id);
+    if (job.id && !isEmulationJobTerminal(job)) {
+      void pollEmulationJob(job.id);
+    } else if (job.id) {
+      scheduleEmulationJobDismiss(job);
+    }
   } catch (error) {
     toast(error.message, "bad");
   }
@@ -4858,12 +4862,30 @@ async function pollEmulationJob(jobId) {
         toast(`${job.error?.code || "Install failed"}: ${job.error?.message || "not applicable"}`, "bad");
       }
       if (parseRoute().name === "emulators") await route();
+      scheduleEmulationJobDismiss(job);
       return;
     }
   } catch (error) {
     state.emulationJobPoll = null;
     toast(error.message, "bad");
   }
+}
+
+function dismissEmulationJob() {
+  state.emulationJob = null;
+  state.emulationJobPoll = null;
+  if (parseRoute().name === "emulators") void route();
+}
+
+function scheduleEmulationJobDismiss(job) {
+  const jobId = job?.id;
+  if (!jobId) return;
+  setTimeout(() => {
+    if (state.emulationJob?.id !== jobId) return;
+    state.emulationJob = null;
+    state.emulationJobPoll = null;
+    if (parseRoute().name === "emulators") void route();
+  }, 8000);
 }
 
 function emulationJobCard(job, token) {
@@ -4876,17 +4898,18 @@ function emulationJobCard(job, token) {
         h("p", { class: "sub" }, `${job.state || "queued"} · ${job.phase || ""} · ${job.method || job.method_id || ""}`),
       ),
       h("div", { class: "row" },
-        h("button", {
-          class: "btn small ghost",
-          disabled: terminal,
-          onClick: async () => {
-            try {
-              const result = await api.emulationJob(job.id);
-              state.emulationJob = result.job;
-              if (token === state.renderToken) await route();
-            } catch (error) { toast(error.message, "bad"); }
-          },
-        }, icon("refresh"), "Refresh"),
+        terminal
+          ? h("button", { class: "btn small ghost", onClick: dismissEmulationJob }, "Dismiss")
+          : h("button", {
+              class: "btn small ghost",
+              onClick: async () => {
+                try {
+                  const result = await api.emulationJob(job.id);
+                  state.emulationJob = result.job;
+                  if (token === state.renderToken) await route();
+                } catch (error) { toast(error.message, "bad"); }
+              },
+            }, icon("refresh"), "Refresh"),
       ),
     ),
     h("div", { class: "update-progress", title: `${progress}%` },
@@ -4897,7 +4920,7 @@ function emulationJobCard(job, token) {
             h("div", null, job.error.message || ""), job.error.remediation ? h("div", null, job.error.remediation) : null))
       : null,
     h("div", { class: "fact wide" },
-      h("div", { class: "k" }, "Progress"),
+      h("div", { class: "k" }, job.state === "failed" ? "Failed at" : "Progress"),
       h("div", { class: "v" }, `${Number(job.progress || 0)}% · ${job.id || ""}`),
     ),
     job.messages?.length
