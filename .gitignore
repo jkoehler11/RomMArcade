@@ -7,3 +7,6 @@ dist/
 *.egg-info/
 .DS_Store
 *.part
+
+# Native EmuLibrary build artifacts staged by packaging/build_desktop.py
+rommarcade/native/

@@ -410,6 +410,22 @@ function openInRomm(path, cls = "btn ghost", label = "Open in RomM") {
 }
 
 // ---------------------------------------------------------------- route ---
+function emuDeckActive() {
+  const provider = state.status?.emulation?.provider;
+  if (provider) return provider === "emudeck";
+  return state.status?.emudeck?.enabled !== false;
+}
+
+function emulationReady() {
+  const provider = state.status?.emulation?.provider;
+  if (provider) return provider !== "off" && provider !== "unavailable";
+  return state.status?.emudeck?.enabled !== false;
+}
+
+function emulationHref() {
+  return emuDeckActive() ? "#/emudeck" : "#/emulators";
+}
+
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [name, ...rest] = raw.split("/");
@@ -434,6 +450,7 @@ async function route() {
     if (current.name === "setup") await renderSetup();
     else if (current.name === "platform") await renderPlatform(current.args[0] || "", token);
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
+    else if (current.name === "platforms") await renderAll("platforms", token);
     else if (current.name === "installed") await renderInstalled(token);
     else if (current.name === "all") await renderAll(current.args[0] || "recent", token);
     else if (current.name === "emudeck") await renderEmudeck(token);
@@ -457,11 +474,14 @@ function setActiveNav(current) {
   document.querySelectorAll("[data-nav]").forEach((el) => {
     const key = el.dataset.nav;
     const on = (key === "library" && ["library", "platform", "game", "search", "all"].includes(current.name))
+      || (key === "platforms" && current.name === "platforms")
       || (key === "installed" && current.name === "installed")
       || (key === "emulators" && current.name === "emulators")
       || (key === "emudeck" && ["emudeck", "settings"].includes(current.name));
     el.classList.toggle("active", on);
   });
+  const emudeckNav = document.querySelector('[data-nav="emudeck"]');
+  if (emudeckNav) emudeckNav.style.display = emuDeckActive() ? "" : "none";
   if (current.name === "setup") searchEl.value = "";
 }
 
@@ -548,7 +568,7 @@ async function refreshLibraryCache() {
 function paintLibrary(platforms, installs, recent) {
   const roms = recent.items || [];
   const withGames = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0);
-  const playable = state.status?.emudeck?.enabled !== false;
+  const playable = emulationReady();
   const featured = roms.find((r) => r.installed) || roms[0] || installs[0];
 
   const frag = document.createDocumentFragment();
@@ -565,7 +585,7 @@ function paintLibrary(platforms, installs, recent) {
         playedAt: entry.played_at,
       })), null, { allHref: "#/all/continue" }));
   }
-  frag.append(emudeckStrip(withGames));
+  if (emuDeckActive()) frag.append(emudeckStrip(withGames));
   frag.append(platformRail(withGames, ""));
   if (roms.length) frag.append(rail("Recently added", `${recent.total} in library`, roms.map((r) => gameCard(withInstallJob(r), { showPlay: playable })), null, { allHref: "#/all/recent" }));
   if (installs.length) {
@@ -596,7 +616,7 @@ function heroBlock(rom, localCount) {
     );
   }
   const installed = Boolean(rom.installed);
-  const playable = state.status?.emudeck?.enabled !== false;
+  const playable = emulationReady();
   const canPlay = Boolean(rom.mapping?.launcher && rom.mapping?.launcher_ready !== false);
   const installJob = activeInstallJob(rom.id);
   return h("section", { class: "hero", dataset: { rom: rom.id } },
@@ -618,7 +638,7 @@ function heroBlock(rom, localCount) {
             : (installed
               ? h("button", { class: "btn primary", disabled: !canPlay, title: canPlay ? "" : "EmuDeck is needed to launch games", onClick: () => playRom(rom.id) }, icon("play"), "Play now")
               : h("button", { class: "btn primary", onClick: () => installRom(rom.id, { play: canPlay }) }, icon("download"), canPlay ? "Install & play" : "Install game")))
-          : h("a", { class: "btn primary", href: "#/emudeck" }, icon("settings"), "Turn on EmuDeck"),
+          : h("a", { class: "btn primary", href: emulationHref() }, icon("settings"), "Turn on emulation"),
         h("a", { class: "btn ghost", href: `#/game/${rom.id}` }, "Details", icon("arrow")),
       ),
     ),
@@ -632,7 +652,9 @@ function platformRail(platforms, activeSlug) {
       h("h2", null, "Platforms"),
       h("span", { class: "count" }, `${platforms.length}`),
       h("div", { class: "more" },
-        h("button", { class: "btn small ghost", onClick: () => setRoute("emudeck") }, icon("settings"), "EmuDeck map"),
+        emuDeckActive()
+          ? h("button", { class: "btn small ghost", onClick: () => setRoute("emudeck") }, icon("settings"), "EmuDeck map")
+          : null,
         h("a", { class: "btn small ghost", href: "#/all/platforms", dataset: { railAll: "1" } }, icon("grid"), "See all"),
       ),
     ),
@@ -642,6 +664,7 @@ function platformRail(platforms, activeSlug) {
 }
 
 function emudeckStrip(platforms) {
+  if (!emuDeckActive()) return null;
   const emu = state.status?.emudeck || {};
   const library = emu.library || {};
   const enabled = emu.enabled !== false;
@@ -649,7 +672,7 @@ function emudeckStrip(platforms) {
   const localCount = platforms.filter((p) => p.local?.exists).length;
   const detected = Boolean(emu.detected);
   if (!enabled) {
-    return h("a", { class: "emu-strip missing", href: "#/emudeck" },
+    return h("a", { class: "emu-strip missing", href: emulationHref() },
       h("span", { class: "glyph" }, icon("alert")),
       h("span", { class: "txt" },
         h("span", { class: "t" }, "EmuDeck integration off"),
@@ -660,7 +683,7 @@ function emudeckStrip(platforms) {
     );
   }
   if (!detected && library.configured) {
-    return h("a", { class: "emu-strip", href: "#/emudeck" },
+    return h("a", { class: "emu-strip", href: emulationHref() },
       h("span", { class: "glyph" }, icon("folder")),
       h("span", { class: "txt" },
         h("span", { class: "t" }, "Game folders ready"),
@@ -671,7 +694,7 @@ function emudeckStrip(platforms) {
     );
   }
   if (!detected) {
-    return h("a", { class: "emu-strip missing", href: "#/emudeck" },
+    return h("a", { class: "emu-strip missing", href: emulationHref() },
       h("span", { class: "glyph" }, icon("alert")),
       h("span", { class: "txt" },
         h("span", { class: "t" }, "No game folders yet"),
@@ -681,7 +704,7 @@ function emudeckStrip(platforms) {
       h("span", { class: "go" }, icon("arrow")),
     );
   }
-  return h("a", { class: "emu-strip", href: "#/emudeck" },
+  return h("a", { class: "emu-strip", href: emulationHref() },
     h("span", { class: "glyph" }, icon("cart")),
     h("span", { class: "txt" },
       h("span", { class: "t" }, "EmuDeck connected"),
@@ -852,9 +875,9 @@ async function renderPlatform(slug, token) {
   if (!enabled) {
     body.push(banner({
       tone: "warn",
-      title: "EmuDeck integration is off",
-      text: "Games are still browsable. Turn the integration on to install and launch them through EmuDeck.",
-      action: h("a", { class: "btn small", href: "#/emudeck" }, "Open EmuDeck settings"),
+      title: "Emulation is off",
+      text: "Games are still browsable. Choose a provider and turn it on to install and launch them.",
+      action: h("a", { class: "btn small", href: emulationHref() }, "Open emulator settings"),
     }));
   } else if (!local.path) {
     const library = state.status?.emudeck?.library || {};
@@ -864,21 +887,21 @@ async function renderPlatform(slug, token) {
       text: library.configured
         ? `RomMArcade could not find a folder for ${platform.fs_slug} under ${library.roms_root}. Create one or map another folder for this system.`
         : "RomMArcade has nowhere to put games on this machine yet. Choose a folder that mirrors your RomM server, or one of your own.",
-      action: h("a", { class: "btn small", href: "#/emudeck" }, library.configured ? "Set the mapping" : "Set up game folders"),
+      action: h("a", { class: "btn small", href: emulationHref() }, library.configured ? "Set the mapping" : "Set up game folders"),
     }));
   } else if (!local.exists) {
     body.push(banner({
       tone: "warn",
       title: "The game folder is created on first install",
       text: `${local.path} is not there yet. RomMArcade creates it when you install a game for ${platform.display_name || platform.fs_slug}.`,
-      action: h("a", { class: "btn small", href: "#/emudeck" }, "Change folder"),
+      action: h("a", { class: "btn small", href: emulationHref() }, "Change folder"),
     }));
   } else if (!local.launcher && (state.status?.emudeck?.detected || !state.status?.emudeck?.library?.configured)) {
     body.push(banner({
       tone: "warn",
       title: "No launcher for this platform",
       text: "The game folder exists, but no installed emulator launcher maps to this system. Install it in EmuDeck or pick a launcher.",
-      action: h("a", { class: "btn small", href: "#/emudeck" }, "Pick a launcher"),
+      action: h("a", { class: "btn small", href: emulationHref() }, "Pick a launcher"),
     }));
   }
   body.push(data.items?.length
@@ -1028,7 +1051,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   } else if (mapping.path) {
     actions.push(h("button", { class: "btn primary", onClick: () => installRom(rom.id) }, icon("download"), "Install game"));
   } else {
-    actions.push(h("a", { class: "btn", href: provider === "emulibrary" ? "#/emulators" : "#/emudeck" }, icon("settings"), library.configured && provider === "emudeck" ? "Fix this platform's folder" : "Set up game folders"));
+    actions.push(h("a", { class: "btn", href: emulationHref() }, icon("settings"), provider === "emulibrary" ? "Set up game folders" : (library.configured ? "Fix this platform's folder" : "Set up game folders")));
   }
   const rommLink = openInRomm(`/rom/${encodeURIComponent(String(rom.id))}`, "btn ghost", "Open in RomM");
   if (rommLink) actions.push(rommLink);
@@ -1139,7 +1162,7 @@ async function renderGame(id, token, tab = "", sub = "") {
                   ? h("button", { class: "btn small", onClick: openEmudeckInstaller }, icon("external"), "Install with EmuDeck")
                   : mapping.launcher_url
                     ? h("a", { class: "btn small", href: mapping.launcher_url, target: "_blank", rel: "noreferrer" }, icon("external"), `Get ${launcherName}`)
-                    : h("a", { class: "btn small", href: "#/emudeck" }, icon("settings"), "Emulator settings"),
+                    : h("a", { class: "btn small", href: emulationHref() }, icon("settings"), "Emulator settings"),
               h("button", { class: "btn small ghost", onClick: (event) => rescanEmulator(event.currentTarget) }, icon("refresh"), "Rescan"),
             ),
           )
@@ -1163,7 +1186,7 @@ async function renderGame(id, token, tab = "", sub = "") {
               h("div", null, `${rom.platform_name || "This platform"} needs firmware in this machine's BIOS folder before some games will boot.`)),
             state.status?.emudeck?.usable || provider === "emulibrary"
               ? h("button", { class: "btn small", onClick: (event) => downloadBios(platform.id, event.currentTarget) }, icon("download"), "Download BIOS")
-              : h("a", { class: "btn small", href: "#/emudeck" }, icon("settings"), "Set up game folders"),
+              : h("a", { class: "btn small", href: emulationHref() }, icon("settings"), "Set up game folders"),
           )
         : null,
       missingStorage.length
@@ -2673,7 +2696,7 @@ async function renderInstalled(token) {
       h("p", { class: "eyebrow" }, "On this machine"),
       h("h1", { class: "page-title" }, "Installed"),
       h("p", { class: "page-sub" }, installs.length
-        ? `${installs.length} game${installs.length === 1 ? "" : "s"} ready ${libraryMode ? "in your game folders" : "in EmuDeck folders"}${state.status?.emudeck?.enabled === false ? " (integration off)" : ""}`
+        ? `${installs.length} game${installs.length === 1 ? "" : "s"} ready ${libraryMode ? "in your game folders" : "in the active provider's folders"}${!playable ? " (emulation off)" : ""}`
         : "Nothing installed by RomMArcade yet"),
     ),
     h("div", { class: "page-actions" },
@@ -2720,11 +2743,11 @@ async function repairInstalls() {
 // ------------------------------------------------------------------ all ---
 // Full listing behind each homepage rail's "See all" control.
 async function renderAll(kind, token) {
-  const playable = state.status?.emudeck?.enabled !== false;
+  const playable = emulationReady();
   const back = h("a", { class: "btn ghost", href: "#/library" }, "Back to library");
   const head = (title, sub, actions = null) => h("div", { class: "page-head" },
     h("div", { class: "grow" },
-      h("p", { class: "eyebrow" }, "Library"),
+      h("p", { class: "eyebrow" }, kind === "platforms" ? "Browse" : "Library"),
       h("h1", { class: "page-title" }, title),
       h("p", { class: "page-sub" }, sub),
     ),
@@ -4402,7 +4425,9 @@ async function renderEmulators(token) {
     h("div", { class: "page-actions" },
       h("span", { class: `chip ${available ? "ok" : "warn"}` }, available ? `EmuLibrary ${lib.version || ""}` : "EmuLibrary unavailable"),
       h("span", { class: "chip" }, provider === "emulibrary" ? "Provider: EmuLibrary" : provider === "emudeck" ? "Provider: EmuDeck" : "Provider off"),
-      h("a", { class: "btn small ghost", href: "#/emudeck" }, icon("settings"), "EmuDeck settings"),
+      emuDeckActive()
+        ? h("a", { class: "btn small ghost", href: emulationHref() }, icon("settings"), "EmuDeck settings")
+        : null,
     ),
   );
 

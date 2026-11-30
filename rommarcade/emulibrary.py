@@ -75,6 +75,8 @@ class EmuLibraryService:
         self._state_dir = Path(romm_data_dir()) / "emulibrary"
         self._cache: dict[str, Any] = {}
         self._bios_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._native = None
+        self._native_error = ""
 
     # -- lifecycle --------------------------------------------------------
     def _emulation_root(self) -> str | None:
@@ -117,6 +119,7 @@ class EmuLibraryService:
                 self._state_dir.mkdir(parents=True, exist_ok=True)
                 self._version = str(getattr(module, "__version__", ""))
                 self._available = True
+                self._load_native(data_root)
                 self.log(f"EmuLibrary {self._version} ready ({self._catalog.summary()})")
             except Exception as exc:  # noqa: BLE001 - optional integration
                 self._error = f"{type(exc).__name__}: {exc}"
@@ -124,12 +127,46 @@ class EmuLibraryService:
                 self.log(f"EmuLibrary unavailable: {self._error}")
             return self._available
 
+    def _load_native(self, data_root: Path) -> None:
+        """Load the native core when a shared library is installed."""
+        try:
+            from .native_emulibrary import NativeLibrary, find_library
+
+            path = find_library()
+            if path is None:
+                return
+            config = {
+                "home": str(Path.home()),
+                "data_dir": str(data_root),
+                "emulation_root": self._emulation_root() or "",
+                "config_file": str(Path.home() / ".config" / "emulibrary" / "config.json"),
+                "state_dir": str(self._state_dir),
+            }
+            native = NativeLibrary(path=path, config=config)
+            with self._lock:
+                old, self._native = self._native, native
+                if old is not None:
+                    old.close()
+            self.log(f"EmuLibrary native core {native.version} ready ({path})")
+        except Exception as exc:  # noqa: BLE001 - native acceleration is optional
+            self._native_error = f"{type(exc).__name__}: {exc}"
+            self.log(f"EmuLibrary native core unavailable: {self._native_error}")
+
+    def _native_call(self, method: str, payload: dict[str, Any] | None = None):
+        with self._lock:
+            native = self._native
+        if native is None:
+            raise EmuLibraryUnavailable(self._native_error or "native EmuLibrary core is unavailable")
+        return native.call(method, payload or {})
+
     def close(self) -> None:
         with self._lock:
+            native = self._native
+            self._native = None
             jobs, configs = self._jobs, self._configs
             self._jobs = None
             self._configs = None
-        for resource in (jobs, configs):
+        for resource in (jobs, configs, native):
             if resource is not None:
                 try:
                     resource.close()
@@ -273,6 +310,15 @@ class EmuLibraryService:
         """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary."""
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        if self._native is not None:
+            try:
+                return self._native_call("platform_mapping", {"platform": value})
+            except EmuLibraryUnavailable:
+                pass
+            except Exception as exc:  # noqa: BLE001 - fall back to the Python core
+                if getattr(exc, "code", "") == "PLATFORM_NOT_FOUND":
+                    return None
+                self.log(f"native platform mapping failed for {value}: {exc}")
         from emulibrary.core.layout import platform_folder
 
         platform_id = self._platform_id(value)
@@ -315,6 +361,11 @@ class EmuLibraryService:
     def layout(self) -> dict[str, Any]:
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        if self._native is not None:
+            try:
+                return self._native_call("layout")
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"native layout failed: {exc}")
         from emulibrary.core.layout import layout_summary
 
         return layout_summary(self._path_ctx.layout, list(self._catalog.platforms.values()))
@@ -322,6 +373,11 @@ class EmuLibraryService:
     def set_layout(self, payload: dict[str, Any], *, create: bool = False) -> dict[str, Any]:
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        if self._native is not None:
+            try:
+                return self._native_call("layout.set", {**payload, "create": bool(create)})
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"native layout update failed: {exc}")
         from emulibrary.core.layout import layout_summary, write_config
 
         settings = self._settings
@@ -342,6 +398,16 @@ class EmuLibraryService:
 
     def launch_plan(self, platform: str, rom_path: str,
                     emulator: str | None = None, core: str | None = None) -> dict[str, Any]:
+        if self._native is not None:
+            try:
+                payload = {"platform": platform, "rom_path": rom_path}
+                if emulator:
+                    payload["emulator"] = emulator
+                if core:
+                    payload["core"] = core
+                return self._native_call("launch_plan", payload)
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"native launch plan failed: {exc}")
         from emulibrary.core.launch import build_launch_plan
 
         return build_launch_plan(
@@ -350,6 +416,11 @@ class EmuLibraryService:
         )
 
     def status(self) -> dict[str, Any]:
+        if self._native is not None:
+            try:
+                return self._native_call("status")
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"native status failed: {exc}")
         try:
             env = self._env()
             return {
@@ -371,6 +442,11 @@ class EmuLibraryService:
             }
 
     def emulators(self, platform: str | None = None) -> dict[str, Any]:
+        if self._native is not None:
+            try:
+                return self._native_call("emulators", {"platform": platform or ""})
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"native emulator inventory failed: {exc}")
         env = self._env()
         platform_id = self._platform_id(platform) if platform else None
         if platform and not platform_id:

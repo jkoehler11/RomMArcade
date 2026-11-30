@@ -7,9 +7,10 @@ saves, named configs, game-folder layout and launching.
 
 ## Why there are two
 
-EmuLibrary is API-first: it knows which emulators exist for a platform, which are installed, what
+EmuLibrary is a native cross-platform library: it knows which emulators exist for a platform, which are installed, what
 BIOS files an emulator needs, where each emulator keeps saves, which named configs apply to a
-particular OS or device, and how to build a launch argv. EmuDeck is a complete appliance: it writes
+particular OS or device, and how to build a launch argv. The C++ core ships with a stable C ABI;
+RomMArcade embeds it through a small ctypes adapter. EmuDeck is a complete appliance: it writes
 launcher scripts, installs emulators, and owns its own tree.
 
 The integration lets the library own the whole emulation path while EmuDeck remains an alternative
@@ -63,19 +64,28 @@ object on its own.
 The API is intentionally separate from RomM's save API. RomM remains the server-side save store;
 EmuLibrary reads the local artefacts that the emulator itself writes.
 
-## Installing the backend during development
+## Installing the native core during development
 
-The integration imports the `emulibrary` package. If it is not installed, point the app at a
-checkout:
+The adapter first looks for a bundled `rommarcade/native/libemulibrary.so` (or the platform
+equivalent), then `EMULIBRARY_NATIVE_LIB`. Build the C++ library from the EmuLibrary repo:
 
 ```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+and point the app at it while developing:
+
+```bash
+export EMULIBRARY_NATIVE_LIB=/home/james/Projects/emulibrary/build/libemulibrary.so
+export EMULIBRARY_DATA_DIR=/home/james/Projects/emulibrary/data
 export EMULIBRARY_PATH=/home/james/Projects/emulibrary
 rommarcade serve
 ```
 
-The adapter also looks for a sibling `../emulibrary` checkout and `~/Projects/emulibrary`. Production
-packaging still needs to ship or install the package; the fallback exists so a missing package never
-turns the shelf into an error page.
+If no native library is available, the Python compatibility core remains a fallback. Production
+packaging copies the shared library and `data/*.json` into `rommarcade/native/` so the desktop app
+does not depend on a separate install.
 
 ## Directory structures
 

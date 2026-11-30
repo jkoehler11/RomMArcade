@@ -15,6 +15,7 @@ ENTRY = os.path.join(ROOT, "packaging", "desktop_entry.py")
 ICON_ICO = os.path.join(ROOT, "packaging", "rommarcade.ico")
 ICON_ICNS = os.path.join(ROOT, "packaging", "rommarcade.icns")
 
+native_dir = os.path.join(ROOT, "rommarcade", "native")
 datas = collect_data_files(
     "rommarcade",
     includes=[
@@ -33,6 +34,11 @@ import emulibrary  # noqa: F401
 
 datas += collect_data_files("emulibrary", includes=["data/*.json"])
 hiddenimports += collect_submodules("emulibrary.core")
+if os.path.isdir(native_dir):
+    for entry in sorted(os.listdir(native_dir)):
+        path = os.path.join(native_dir, entry)
+        if os.path.isfile(path) and not entry.endswith((".so", ".dylib", ".dll")):
+            datas.append((path, "rommarcade/native"))
 excludes = ["tkinter", "unittest", "tests"]
 if sys.platform.startswith("linux"):
     hiddenimports += [
@@ -48,10 +54,17 @@ if sys.platform.startswith("linux"):
     # to be installed on the build machine.
     excludes += ["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy"]
 
+native_binaries = []
+if os.path.isdir(native_dir):
+    for entry in sorted(os.listdir(native_dir)):
+        path = os.path.join(native_dir, entry)
+        if os.path.isfile(path) and entry.endswith((".so", ".dylib", ".dll")):
+            native_binaries.append((path, "rommarcade/native"))
+
 a = Analysis(
     [ENTRY],
     pathex=[ROOT],
-    binaries=[],
+    binaries=native_binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
