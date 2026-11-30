@@ -2496,7 +2496,10 @@ class App:
                     save_conflict=exc.summary.get("status") == "conflict",
                 ) from None
         log = os.path.join(data_dir(), "launcher.log")
-        process = spawn_process(command, log, extra_env or None)
+        process = spawn_process(
+            command, log, extra_env or None,
+            cwd=(launch or {}).get("cwd") or None,
+        )
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")

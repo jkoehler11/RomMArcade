@@ -1665,7 +1665,8 @@ def build_command(
     return command
 
 
-def spawn_process(command: list[str], log_file: str, env: dict[str, str] | None = None):
+def spawn_process(command: list[str], log_file: str, env: dict[str, str] | None = None,
+                  cwd: str | None = None):
     """Start an emulator detached from the app, returning the process handle."""
     user_env = dict(os.environ)
     user_env.update(env or {})
@@ -1705,6 +1706,8 @@ def spawn_process(command: list[str], log_file: str, env: dict[str, str] | None 
             "stdin": subprocess.DEVNULL,
             "env": user_env,
         }
+        if cwd:
+            kwargs["cwd"] = cwd
         if sys.platform == "win32":
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
         else:
