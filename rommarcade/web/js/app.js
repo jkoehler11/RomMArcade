@@ -1,7 +1,7 @@
 // RomMArcade web client: hash routing, library views, installs, deep links.
 import { api } from "./api.js";
 import {
-  h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard,
+  h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard, gameRow,
   platformCard, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials, installLabel,
 } from "./ui.js";
 
@@ -31,6 +31,7 @@ const state = {
   setup: null,
   setupReturn: null,
   sort: {},
+  view: {},
   mediaPane: {},
 };
 
@@ -665,6 +666,46 @@ window.addEventListener("resize", () => {
   railResizeTimer = setTimeout(capRailRows, 120);
 });
 
+// --------------------------------------------------------------- layout ---
+// A grid/list switch for full-page game listings (See all, platform, search,
+// installed). Session memory only, like the per-platform sort.
+function layoutFor(key) {
+  return state.view[key] === "list" ? "list" : "grid";
+}
+
+async function setLayout(key, mode) {
+  if (layoutFor(key) === mode) return;
+  state.view[key] = mode;
+  const y = window.scrollY;
+  await route();
+  window.scrollTo({ top: y, behavior: "auto" });
+}
+
+function layoutToggle(key) {
+  const mode = layoutFor(key);
+  return h("div", { class: "view-toggle", role: "group", "aria-label": "Layout" },
+    [["grid", "grid", "Grid"], ["list", "list", "List"]].map(([value, glyph, label]) =>
+      h("button", {
+        class: `view-toggle-btn${mode === value ? " on" : ""}`,
+        type: "button",
+        title: `${label} view`,
+        "aria-label": `${label} view`,
+        "aria-pressed": mode === value ? "true" : "false",
+        onClick: () => setLayout(key, value),
+      }, icon(glyph))),
+  );
+}
+
+// items: [{ rom, playedAt? }] — the one place that picks card vs row markup.
+function romCollection(items, { mode = "grid", showPlay = true, eager = false } = {}) {
+  if (mode === "list") {
+    return h("div", { class: "game-list" }, items.map(({ rom, playedAt }) =>
+      gameRow(rom, { showPlay, playedAt: playedAt || "" })));
+  }
+  return h("div", { class: "grid" }, items.map(({ rom, playedAt }) =>
+    gameCard(rom, { showPlay, eager, playedAt: playedAt || "" })));
+}
+
 async function reloadLibrary() {
   state.platforms = null;
   state.installs = null;
@@ -681,6 +722,8 @@ async function renderPlatform(slug, token) {
   const sort = state.sort[slug] || "name";
   const data = await api.roms({ platform: platform.fs_slug || platform.slug, limit: 150, sort });
   if (token !== state.renderToken) return;
+  const layoutKey = `platform:${platform.fs_slug || platform.slug}`;
+  const mode = layoutFor(layoutKey);
 
   const local = platform.local || {};
   const enabled = local.enabled !== false;
@@ -707,6 +750,7 @@ async function renderPlatform(slug, token) {
       enabled && biosAvailable && state.status?.emudeck?.usable
         ? h("button", { class: "btn", onClick: () => openBiosManager(platform) }, icon("download"), "BIOS files")
         : null,
+      layoutToggle(layoutKey),
       h("select", {
         class: "select",
         style: { width: "160px" },
@@ -752,7 +796,7 @@ async function renderPlatform(slug, token) {
     }));
   }
   body.push(data.items?.length
-    ? h("div", { class: "grid" }, data.items.map((rom) => gameCard(withInstallJob(rom), { showPlay: enabled })))
+    ? romCollection(data.items.map((rom) => ({ rom: withInstallJob(rom) })), { mode, showPlay: enabled })
     : emptyState({ glyph: "cart", title: "No games here yet", body: "This platform exists in RomM but has no visible games on this server." }));
   if (data.total > (data.items?.length || 0)) {
     body.push(h("div", { class: "row", style: { justifyContent: "center", marginTop: "26px" } },
@@ -766,9 +810,15 @@ async function loadMorePlatform(platform, data, button) {
   button.disabled = true;
   try {
     const more = await api.roms({ platform: platform.fs_slug || platform.slug, limit: 150, offset: data.items.length, sort: state.sort[platform.fs_slug] || "name" });
-    const grid = viewEl.querySelector(".grid");
+    const mode = layoutFor(`platform:${platform.fs_slug || platform.slug}`);
+    const track = viewEl.querySelector(mode === "list" ? ".game-list" : ".grid");
     const playable = state.status?.emudeck?.enabled !== false;
-    (more.items || []).forEach((rom) => grid.append(gameCard(withInstallJob(rom), { showPlay: playable })));
+    (more.items || []).forEach((rom) => {
+      const item = withInstallJob(rom);
+      track?.append(mode === "list"
+        ? gameRow(item, { showPlay: playable })
+        : gameCard(item, { showPlay: playable }));
+    });
     data.items.push(...(more.items || []));
     if (data.items.length >= data.total) button.parentElement.remove();
   } catch (error) { toast(error.message, "bad"); }
@@ -2493,13 +2543,17 @@ async function renderInstalled(token) {
         : "Nothing installed by RomMArcade yet"),
     ),
     h("div", { class: "page-actions" },
+      installs.length ? layoutToggle("installed") : null,
       h("button", { class: "btn", onClick: repairInstalls }, icon("refresh"), "Check files"),
     ),
   );
   const body = [head];
   if (installs.length) {
     const playable = state.status?.emudeck?.enabled !== false;
-    body.push(h("div", { class: "grid" }, installs.map((entry) => gameCard(withInstallJob(pseudoRomFromInstall(entry)), { showPlay: playable, eager: true }))));
+    body.push(romCollection(
+      installs.map((entry) => ({ rom: withInstallJob(pseudoRomFromInstall(entry)) })),
+      { mode: layoutFor("installed"), showPlay: playable, eager: true },
+    ));
   } else {
     body.push(emptyState({
       glyph: "download",
@@ -2534,13 +2588,13 @@ async function repairInstalls() {
 async function renderAll(kind, token) {
   const playable = state.status?.emudeck?.enabled !== false;
   const back = h("a", { class: "btn ghost", href: "#/library" }, "Back to library");
-  const head = (title, sub) => h("div", { class: "page-head" },
+  const head = (title, sub, actions = null) => h("div", { class: "page-head" },
     h("div", { class: "grow" },
       h("p", { class: "eyebrow" }, "Library"),
       h("h1", { class: "page-title" }, title),
       h("p", { class: "page-sub" }, sub),
     ),
-    h("div", { class: "page-actions" }, back),
+    h("div", { class: "page-actions" }, actions, back),
   );
 
   if (kind === "platforms") {
@@ -2565,10 +2619,12 @@ async function renderAll(kind, token) {
       .map((entry) => ({ entry, install: installsByRom.get(Number(entry.rom_id)) }))
       .filter((item) => item.install);
     viewEl.replaceChildren(
-      head("Continue playing", `${entries.length} game${entries.length === 1 ? "" : "s"} played from this machine`),
+      head("Continue playing", `${entries.length} game${entries.length === 1 ? "" : "s"} played from this machine`, layoutToggle("all:continue")),
       entries.length
-        ? h("div", { class: "grid" }, entries.map(({ entry, install }) =>
-            gameCard(withInstallJob(pseudoRomFromInstall(install)), { showPlay: playable, eager: true, playedAt: entry.played_at })))
+        ? romCollection(entries.map(({ entry, install }) => ({
+            rom: withInstallJob(pseudoRomFromInstall(install)),
+            playedAt: entry.played_at,
+          })), { mode: layoutFor("all:continue"), showPlay: playable, eager: true })
         : emptyState({ glyph: "clock", title: "Nothing played yet", body: "Games you launch from RomMArcade show up here.", action: h("a", { class: "btn primary", href: "#/library" }, "Browse the library") }),
     );
     return;
@@ -2577,9 +2633,9 @@ async function renderAll(kind, token) {
   const data = await api.roms({ limit: 300, sort: "newest" });
   if (token !== state.renderToken) return;
   viewEl.replaceChildren(
-    head("Recently added", `${data.total} game${data.total === 1 ? "" : "s"} in this RomM library`),
+    head("Recently added", `${data.total} game${data.total === 1 ? "" : "s"} in this RomM library`, layoutToggle("all:recent")),
     data.items?.length
-      ? h("div", { class: "grid" }, data.items.map((rom) => gameCard(withInstallJob(rom), { showPlay: playable })))
+      ? romCollection(data.items.map((rom) => ({ rom: withInstallJob(rom) })), { mode: layoutFor("all:recent"), showPlay: playable })
       : emptyState({ glyph: "cart", title: "This library is empty", body: "RomM has no games on this server yet." }),
   );
 }
@@ -2596,9 +2652,10 @@ async function renderSearch(query, token) {
       h("h1", { class: "page-title" }, `“${q}”`),
       h("p", { class: "page-sub" }, `${data.total} match${data.total === 1 ? "" : "es"} in this RomM library`),
     ),
+    h("div", { class: "page-actions" }, layoutToggle("search")),
   );
   viewEl.replaceChildren(head, data.items?.length
-    ? h("div", { class: "grid" }, data.items.map((rom) => gameCard(withInstallJob(rom), { showPlay: state.status?.emudeck?.enabled !== false })))
+    ? romCollection(data.items.map((rom) => ({ rom: withInstallJob(rom) })), { mode: layoutFor("search"), showPlay: state.status?.emudeck?.enabled !== false })
     : emptyState({ glyph: "search", title: "Nothing matched", body: "Try a shorter title, or search for the platform name." }));
 }
 

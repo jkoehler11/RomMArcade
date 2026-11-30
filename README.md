@@ -35,7 +35,8 @@ EmuDeck already owns, so the setup you have is the setup that plays.
 ## What it does
 
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
-  page that tells you exactly what will open the game.
+  page that tells you exactly what will open the game. Long lists switch between cover art and a
+  compact row layout from the grid/list control on any full listing.
 - **One-click installs.** Games land in the right EmuDeck folder. Multi-file games become one
   folder. Downloads show live progress and can start playing when they finish.
 - **The manual, walkthrough and screenshots on the game page.** RomM's media comes with the game:

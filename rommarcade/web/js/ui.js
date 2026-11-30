@@ -174,29 +174,11 @@ function fallbackCover(rom) {
   );
 }
 
-export function gameCard(rom, { showPlay = true, eager = false, playedAt = "" } = {}) {
+function cardState(rom) {
   const installed = Boolean(rom.installed);
   const job = rom.install_job || null;
   const installing = Boolean(job);
   const canPlay = Boolean(rom.mapping?.launcher && rom.mapping?.launcher_ready !== false);
-  const card = h("article", {
-    class: `game-card ${installing || rom.installing ? "installing" : ""}`,
-    dataset: { rom: rom.id },
-    tabindex: "0",
-    role: "link",
-    "aria-label": rom.name,
-    onClick: (event) => {
-      if (event.target.closest("[data-stop]")) return;
-      location.hash = `#/game/${rom.id}`;
-    },
-    onKeydown: (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        location.hash = `#/game/${rom.id}`;
-      }
-    },
-  });
-  const cover = coverImage(rom, { size: "small", loading: eager ? "eager" : "lazy" });
   const badges = h("div", { class: "badges" });
   if (installed) badges.append(h("span", { class: "badge local" }, "Local"));
   if (installing) badges.append(h("span", { class: "badge cloud", "data-install-badge": rom.id }, installLabel(job)));
@@ -209,38 +191,105 @@ export function gameCard(rom, { showPlay = true, eager = false, playedAt = "" } 
       title: pending ? "This folder is created on the first install" : "No game folder is mapped",
     }, pending ? "Creates folder" : "No folder"));
   }
-  card.append(cover, badges);
-  if (showPlay && installing) {
-    cover.append(h("button", {
+  return { installed, installing, canPlay, badges };
+}
+
+// One play control for both layouts; CSS decides whether it floats over a cover
+// or sits inline at the end of a row.
+function playControl(rom, { installed, installing, canPlay, showPlay = true }) {
+  if (!showPlay) return null;
+  if (installing) {
+    return h("button", {
       class: "card-play installing",
       disabled: true,
       "data-install-rom": rom.id,
-      title: installLabel(job),
-      "aria-label": `${installLabel(job)}: ${rom.name}`,
-    }, h("span", { class: "spinner", "aria-hidden": "true" })));
-  } else if (showPlay && (!installed || canPlay)) {
-    cover.append(h("button", {
-      class: "card-play",
-      "data-stop": "",
-      dataset: { playRom: String(rom.id) },
-      title: installed ? "Play" : canPlay ? "Install and play" : "Install game",
-      "aria-label": installed ? `Play ${rom.name}` : `Install ${rom.name}`,
-      onClick: (event) => {
-        event.stopPropagation();
-        if (installed) window.dispatchEvent(new CustomEvent("rommarcade:play", { detail: { romId: rom.id } }));
-        else window.dispatchEvent(new CustomEvent("rommarcade:install", { detail: { romId: rom.id, play: canPlay } }));
-      },
-    }, icon("play")));
+      title: installLabel(rom.install_job),
+      "aria-label": `${installLabel(rom.install_job)}: ${rom.name}`,
+    }, h("span", { class: "spinner", "aria-hidden": "true" }));
   }
+  if (installed && !canPlay) return null;
+  return h("button", {
+    class: "card-play",
+    "data-stop": "",
+    dataset: { playRom: String(rom.id) },
+    title: installed ? "Play" : canPlay ? "Install and play" : "Install game",
+    "aria-label": installed ? `Play ${rom.name}` : `Install ${rom.name}`,
+    onClick: (event) => {
+      event.stopPropagation();
+      if (installed) window.dispatchEvent(new CustomEvent("rommarcade:play", { detail: { romId: rom.id } }));
+      else window.dispatchEvent(new CustomEvent("rommarcade:install", { detail: { romId: rom.id, play: canPlay } }));
+    },
+  }, icon("play"));
+}
+
+function openGame(rom) {
+  return {
+    onClick: (event) => {
+      if (event.target.closest("[data-stop]")) return;
+      location.hash = `#/game/${rom.id}`;
+    },
+    onKeydown: (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        location.hash = `#/game/${rom.id}`;
+      }
+    },
+  };
+}
+
+function gameSub(rom, playedAt) {
+  return h("p", { class: "game-sub" },
+    h("span", null, rom.platform_name || rom.platform_fs_slug || "Unknown"),
+    h("span", { class: "size" }, rom.size ? fmtBytes(rom.size) : ""),
+    playedAt ? h("span", { class: "played" }, timeAgo(playedAt)) : null,
+  );
+}
+
+export function gameCard(rom, { showPlay = true, eager = false, playedAt = "" } = {}) {
+  const info = cardState(rom);
+  const card = h("article", {
+    class: `game-card ${info.installing || rom.installing ? "installing" : ""}`,
+    dataset: { rom: rom.id },
+    tabindex: "0",
+    role: "link",
+    "aria-label": rom.name,
+    ...openGame(rom),
+  });
+  const cover = coverImage(rom, { size: "small", loading: eager ? "eager" : "lazy" });
+  const play = playControl(rom, { ...info, showPlay });
+  if (play) cover.append(play);
+  card.append(cover, info.badges);
   card.append(h("div", { class: "meta" },
     h("h3", { class: "game-name" }, rom.name),
-    h("p", { class: "game-sub" },
-      h("span", null, rom.platform_name || rom.platform_fs_slug || "Unknown"),
-      h("span", { class: "size" }, rom.size ? fmtBytes(rom.size) : ""),
-      playedAt ? h("span", { class: "played" }, timeAgo(playedAt)) : null,
-    ),
+    gameSub(rom, playedAt),
   ));
   return card;
+}
+
+// The same game as a table-like row: thumbnail, title, platform/size, actions.
+// Shares gameCard's classes and data attributes so live install updates and
+// play buttons keep working without a second code path.
+export function gameRow(rom, { showPlay = true, playedAt = "" } = {}) {
+  const info = cardState(rom);
+  return h("article", {
+    class: `game-card game-row ${info.installing || rom.installing ? "installing" : ""}`,
+    dataset: { rom: rom.id },
+    tabindex: "0",
+    role: "link",
+    "aria-label": rom.name,
+    ...openGame(rom),
+  },
+    coverImage(rom, { size: "small", className: "row-cover" }),
+    h("div", { class: "row-body" },
+      h("h3", { class: "game-name" }, rom.name),
+      gameSub(rom, playedAt),
+      info.badges,
+    ),
+    h("div", { class: "row-side" },
+      playControl(rom, { ...info, showPlay }),
+      h("span", { class: "row-go", "aria-hidden": "true" }, icon("arrow")),
+    ),
+  );
 }
 
 const NO_LOGO_LABELS = { gba: "GBA", n64: "N64", "3ds": "3DS", n3ds: "3DS", ps4: "PS4", psx: "PS1" };
