@@ -4497,7 +4497,7 @@ async function renderEmulators(token) {
     ));
   }
 
-  if (cores && selected) body.append(coresCard(cores));
+  if (cores && selected && provider === "emulibrary") body.append(coresCard(cores));
   if (bios && selected) body.append(biosCard(bios));
   if (saves && selected) body.append(savesCard(saves));
   if (configs && selected) body.append(configsCard(configs));
