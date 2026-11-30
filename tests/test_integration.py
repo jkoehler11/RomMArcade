@@ -44,6 +44,11 @@ from rommarcade.emudeck import (
     install_path,
     invalidate_cache as invalidate_emudeck,
     library_roots,
+    apply_display,
+    _parse_kscreen,
+    _parse_wlr,
+    _parse_windows,
+    _parse_xrandr,
     mark_superseded,
     matches_rom_stem,
     plan_library,
@@ -649,6 +654,62 @@ class UnitTests(unittest.TestCase):
         self.assertFalse(matches_rom_stem("1942 (Japan, USA) (En,Fr).srm", "1942 (Japan, USA)"),
                          "a differently tagged dump is another ROM's save")
         self.assertFalse(matches_rom_stem("1942 (Japan, USA) 2.srm", "1942 (Japan, USA)"))
+
+    def test_display_lists_from_each_platform(self):
+        kscreen = json.dumps({"outputs": [
+            {"id": 1, "name": "HDMI-A-1", "connected": True, "enabled": True, "priority": 2,
+             "currentModeId": "2", "modes": [{"id": "2", "size": {"width": 1920, "height": 1080}}]},
+            {"id": 2, "name": "DP-3", "connected": True, "enabled": True, "priority": 1,
+             "currentModeId": "7", "modes": [{"id": "7", "size": {"width": 2560, "height": 1440}}]},
+            {"id": 3, "name": "HDMI-A-2", "connected": False, "enabled": False, "priority": 3},
+        ]})
+        displays = _parse_kscreen(kscreen)
+        self.assertEqual([row["name"] for row in displays], ["HDMI-A-1", "DP-3"],
+                         "disabled and unplugged outputs are not displays")
+        self.assertEqual([row["index"] for row in displays], [0, 1])
+        self.assertTrue(displays[1]["primary"], "priority 1 is the primary output")
+        self.assertEqual((displays[1]["width"], displays[1]["height"]), (2560, 1440))
+
+        xrandr = ("Monitors: 2\n"
+                  " 0: +*DP-3 2560/597x1440/336+1920+0  DP-3\n"
+                  " 1: +HDMI-A-1 1920/509x1080/286+0+0  HDMI-A-1\n")
+        rows = _parse_xrandr(xrandr)
+        self.assertEqual([row["name"] for row in rows], ["DP-3", "HDMI-A-1"])
+        self.assertTrue(rows[0]["primary"])
+        self.assertEqual(rows[1]["width"], 1920)
+
+        windows = "\\\\.\\DISPLAY1|True|0|0|2560|1440\n\\\\.\\DISPLAY2|False|2560|0|1920|1080\n"
+        rows = _parse_windows(windows)
+        self.assertEqual([row["label"] for row in rows], ["DISPLAY1", "DISPLAY2"])
+        self.assertTrue(rows[0]["primary"])
+        self.assertEqual(rows[1]["index"], 1)
+
+        wlr = json.dumps([{"name": "eDP-1", "enabled": True, "modes": [
+            {"width": 1280, "height": 800, "current": True}]}])
+        rows = _parse_wlr(wlr)
+        self.assertEqual((rows[0]["name"], rows[0]["width"], rows[0]["height"]), ("eDP-1", 1280, 800))
+
+    def test_apply_display_asks_the_emulator(self):
+        displays = [{"name": "HDMI-A-1", "index": 0}, {"name": "HDMI-A-2", "index": 1}]
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "launch-display.cfg")
+            command, env = apply_display(["/x/retroarch.sh", "-L", "core.so", "game.srm"],
+                                         "HDMI-A-2", cfg, displays)
+            self.assertEqual(env, {"SDL_VIDEO_FULLSCREEN_DISPLAY": "1"})
+            self.assertEqual(command[-1], f"--appendconfig={cfg}")
+            with open(cfg, encoding="utf-8") as handle:
+                self.assertEqual(handle.read().strip(), 'video_monitor_index = "1"')
+
+            command, env = apply_display(["/x/cemu.sh", "game.wux"], "HDMI-A-2", cfg, displays)
+            self.assertEqual(command, ["/x/cemu.sh", "game.wux"],
+                             "an emulator without a monitor argument keeps its own choice")
+            self.assertEqual(env["SDL_VIDEO_FULLSCREEN_DISPLAY"], "1")
+
+            command, env = apply_display(["/x/retroarch.sh"], "", cfg, displays)
+            self.assertEqual((command, env), (["/x/retroarch.sh"], {}))
+            command, env = apply_display(["/x/retroarch.sh"], "GONE-1", cfg, displays)
+            self.assertEqual((command, env), (["/x/retroarch.sh"], {}),
+                             "an unplugged display changes nothing")
 
     def test_secret_masking(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1418,6 +1479,24 @@ class IntegrationTests(unittest.TestCase):
         args = open(self.args_file).read().splitlines()
         self.assertEqual(args[-1], os.path.join(self.emu, "roms/nes/1942 (Japan, USA).zip"))
         self.assertEqual(args[0], "-L")
+
+    def test_06b_chosen_display_reaches_the_launch(self):
+        status, payload = self.call("/api/config", "PUT", {"launch": {"display": "HDMI-A-2"}})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["launch"]["display"], "HDMI-A-2")
+        _, displays = self.call("/api/displays")
+        self.assertIn("displays", displays)
+        self.assertEqual(displays["current"], "HDMI-A-2")
+        fake = [{"name": "HDMI-A-1", "index": 0}, {"name": "HDMI-A-2", "index": 1}]
+        with patch("rommarcade.emudeck.list_displays", return_value={"source": "test", "displays": fake}):
+            status, payload = self.call("/api/play", "POST", {"rom_id": 180, "dry_run": True})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(any(part.startswith("--appendconfig=") for part in payload["command"]),
+                        "RetroArch is handed the monitor index")
+        cfg = os.path.join(os.environ["ROMARCADE_HOME"], "launch-display.cfg")
+        with open(cfg, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().strip(), 'video_monitor_index = "1"')
+        self.call("/api/config", "PUT", {"launch": {"display": ""}})
 
     def test_07_multifile_zip(self):
         status, payload = self.call("/api/install", "POST", {"rom_id": 181})

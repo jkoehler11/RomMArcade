@@ -4582,10 +4582,12 @@ async function startPairFromSettings(url, name) {
 async function settingsEmulators(body, token) {
   let emu = null;
   let platforms = [];
+  let displays = { displays: [], source: "none", current: "" };
   try { [emu, platforms] = await Promise.all([api.emudeck(), getPlatforms()]); } catch (error) {
     body.append(h("div", { class: "card" }, h("h3", null, "EmuDeck"), h("p", { class: "sub" }, error.message)));
     return;
   }
+  try { displays = await api.displays(); } catch { /* the list stays empty */ }
   if (token !== state.renderToken) return;
   state.emudeck = emu;
   const enabled = emu.enabled !== false;
@@ -4717,6 +4719,46 @@ async function settingsEmulators(body, token) {
     ),
   );
 
+  const currentDisplay = displays.current || state.config?.launch?.display || "";
+  const displaySelect = h("select", { class: "select", id: "launchDisplay", "aria-label": "Display for game windows" },
+    h("option", { value: "" }, "Automatic — the emulator decides"),
+    (displays.displays || []).map((entry) => h("option", {
+      value: entry.name,
+      selected: entry.name === currentDisplay,
+    }, `${entry.label || entry.name}${entry.primary ? " · primary" : ""}${entry.width ? ` · ${entry.width}×${entry.height}` : ""}`)),
+  );
+  if (currentDisplay && !(displays.displays || []).some((entry) => entry.name === currentDisplay)) {
+    displaySelect.prepend(h("option", { value: currentDisplay, selected: true }, `${currentDisplay} (not connected)`));
+  }
+  displaySelect.addEventListener("change", async () => {
+    displaySelect.disabled = true;
+    try {
+      await api.saveConfig({ launch: { display: displaySelect.value } });
+      state.config = (await api.config()).config;
+      toast(displaySelect.value ? `New games are asked to open on ${displaySelect.value}` : "Games use the emulator's own display", "good");
+    } catch (error) { toast(error.message, "bad"); }
+    finally { displaySelect.disabled = false; }
+  });
+
+  const playbackCard = h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Game display"),
+        h("p", { class: "sub" }, "Which monitor a game should open on. One setting for every system."),
+      ),
+    ),
+    h("div", { class: "form-grid" },
+      h("div", { class: "field span" },
+        h("label", { for: "launchDisplay" }, "Display"),
+        displaySelect,
+        h("div", { class: "hint" },
+          (displays.displays || []).length
+            ? "RetroArch is asked for this monitor and SDL-based emulators get the display hint. The desktop compositor still owns window placement, so on Wayland an emulator can open where it likes."
+            : "No displays were reported. A headless service (`rommarcade serve` on another machine) cannot see this screen's monitors."),
+      ),
+    ),
+  );
+
   const mapCard = h("div", { class: "card" },
     h("div", { class: "card-head" },
       h("div", { class: "grow" }, h("h3", null, "Platform map"), h("p", { class: "sub" }, "Where each RomM platform lands on this machine, and which launcher and core opens it. Changes apply immediately.")),
@@ -4757,7 +4799,7 @@ async function settingsEmulators(body, token) {
     ),
   );
 
-  body.append(emuCard, statesCard, mapCard);
+  body.append(emuCard, playbackCard, statesCard, mapCard);
 }
 
 async function refreshEmudeck() {

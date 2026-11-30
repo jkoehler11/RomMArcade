@@ -45,9 +45,11 @@ from .emudeck import (
     repair_emulator_bios,
     create_library,
     detect as detect_emudeck,
+    apply_display,
     install_path,
     invalidate_cache as invalidate_emudeck,
     library_roots,
+    list_displays,
     plan_library,
     platform_choices,
     platform_mapping,
@@ -1090,6 +1092,12 @@ class App:
     def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any) -> tuple[int, dict[str, str], Any]:
         route = (method.upper(), path.rstrip("/") or "/")
 
+        if route == ("GET", "/api/displays"):
+            config = self.config.get()
+            result = list_displays()
+            result["current"] = str((config.get("launch") or {}).get("display") or "")
+            return 200, JSON, result
+
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
             emu = detect_emudeck(cfg)
@@ -1909,6 +1917,14 @@ class App:
             installed["path"],
             entry_slot=state.get("entry_slot") if state else None,
         )
+        # A chosen display is a request to the emulator, not a guarantee: the
+        # desktop compositor can still place the window itself.
+        display = str((self.config.get().get("launch") or {}).get("display") or "").strip()
+        extra_env: dict[str, str] = {}
+        if display:
+            command, extra_env = apply_display(
+                command, display, os.path.join(data_dir(), "launch-display.cfg")
+            )
         emu_root = detect_emudeck(self.config.get()).get("root") or ""
         cemu_keys: dict[str, Any] | None = None
         if mapping.get("launcher") == "cemu":
@@ -1941,7 +1957,7 @@ class App:
                 save_conflict=exc.summary.get("status") == "conflict",
             ) from None
         log = os.path.join(data_dir(), "launcher.log")
-        process = spawn_process(command, log)
+        process = spawn_process(command, log, extra_env or None)
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")

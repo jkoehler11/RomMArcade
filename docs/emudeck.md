@@ -72,6 +72,18 @@ game page says so, Play is disabled rather than failing, and card buttons instal
 switches the app back to EmuDeck's folders; a configured game folder takes precedence over
 auto-detection, so the choice is always explicit.
 
+## A game on a second monitor
+
+**Settings → EmuDeck → Game display** picks the screen a game should open on. The list comes from
+the machine itself (`kscreen-doctor` on Plasma, `xrandr` on X11, `Screen.AllScreens` on Windows,
+`system_profiler` on macOS) and the choice is stored by output name, so it survives a reorder.
+
+RomMArcade can only ask: RetroArch is handed `video_monitor_index` through an appended config,
+and every launch carries `SDL_VIDEO_FULLSCREEN_DISPLAY` for SDL-based emulators. A Wayland
+compositor still owns window placement — KWin can put a fullscreen RetroArch on the focused
+monitor regardless — while X11 and Windows honour the request. Emulators that keep their own
+video settings (Dolphin, PCSX2, …) are left alone; set those in the emulator.
+
 ## What RomMArcade does not do
 
 - It does not auto-sync save states (`states/`); the **States** tab copies and uploads them

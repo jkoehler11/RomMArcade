@@ -163,7 +163,7 @@ def default_config() -> dict[str, Any]:
             "bios_root": "",
         },
         "ui": {"theme": "arcade", "sort": "name", "view": "grid"},
-        "launch": {"detach": True, "keep_open": False},
+        "launch": {"detach": True, "keep_open": False, "display": ""},
         "downloads": {"concurrency": 2},
         "save_sync": {
             "enabled": True,

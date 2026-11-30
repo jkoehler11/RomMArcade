@@ -160,6 +160,7 @@ export const api = {
     method: "POST", body: { platform_id: Number(platformId), kind },
   }),
   emudeck: () => request("/api/emudeck", { timeout: 60000 }),
+  displays: () => request("/api/displays"),
   migrateScan: () => request("/api/emudeck/migrate/scan", { timeout: 120000 }),
   migrateMove: () => request("/api/emudeck/migrate/move", {
     method: "POST", body: {}, timeout: 300000,
