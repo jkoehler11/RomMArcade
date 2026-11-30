@@ -11,8 +11,7 @@ cd RomMArcade
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e ".[build]"
-# Optional but default-on: install the EmuLibrary checkout into the build venv.
-python -m pip install -e ../emulibrary
+# EmuLibrary is a required dependency: pip installs the tagged GitHub package.
 python packaging/build_desktop.py
 ```
 
@@ -57,7 +56,7 @@ rommarcade/
 ├── config.py       # URLs, server profiles, secrets, atomic config
 ├── romm.py         # RomM HTTP API client (Bearer/Basic, streams)
 ├── emudeck.py      # discovery, platform map, launchers, cores, spawn
-├── emulibrary.py   # optional EmuLibrary provider: inventory, BIOS, saves, configs, install jobs
+├── emulibrary.py   # default EmuLibrary provider: inventory, BIOS, saves, configs, install jobs
 ├── downloads.py    # threaded queue, atomic writes, safe zip extraction
 ├── state.py        # installs and play history
 ├── deeplink.py     # rommarcade:// parsing and the consume-once queue
@@ -74,9 +73,9 @@ packaging/
 ## Design notes
 
 - A server is a URL. RomM addresses are configurable and can include a sub-path or `/api`.
-- EmuLibrary is the default emulation provider and owns inventory, folders and launching; EmuDeck
-  remains a first-class alternative with its own provider switch. The adapter is optional and
-  falls back explicitly.
+- EmuLibrary is the default emulation provider and a required dependency; it owns inventory,
+  folders and launching. EmuDeck remains a first-class alternative with its own provider switch.
+  The adapter still falls back explicitly if an older install cannot import EmuLibrary.
 - Installs and downloads are atomic. A download that is not the expected file is rejected, not
   installed.
 - API responses are `no-store`; a stale status panel would otherwise lie about the filesystem.

@@ -27,13 +27,12 @@ datas = collect_data_files(
     ],
 )
 hiddenimports = collect_submodules("webview")
-try:  # Optional default emulator manager; a build without it falls back to EmuDeck.
-    import emulibrary  # noqa: F401
+# EmuLibrary is the default provider and a required dependency.  A build that
+# silently omitted it would ship an EmuDeck-only app, so fail the build instead.
+import emulibrary  # noqa: F401
 
-    datas += collect_data_files("emulibrary", includes=["data/*.json"])
-    hiddenimports += collect_submodules("emulibrary.core")
-except ImportError:
-    pass
+datas += collect_data_files("emulibrary", includes=["data/*.json"])
+hiddenimports += collect_submodules("emulibrary.core")
 excludes = ["tkinter", "unittest", "tests"]
 if sys.platform.startswith("linux"):
     hiddenimports += [
