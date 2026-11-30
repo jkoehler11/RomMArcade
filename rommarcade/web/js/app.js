@@ -4654,7 +4654,7 @@ function openEmulatorUninstall(emulator) {
         kind: target.kind,
       });
       closeModal();
-      state.emulation = result.emulation || null;
+      state.emulation = null;
       state.platforms = null;
       state.installs = null;
       state.emulationJob = null;
@@ -4808,9 +4808,12 @@ async function setEmulationEnabled(enabled) {
 async function runEmulationInstall(emulator, method, dryRun) {
   try {
     const result = await api.emulationInstall({ emulator, method, dry_run: Boolean(dryRun) });
-    state.emulation = result.emulation || state.emulation;
-    state.emulationJob = result.job || null;
     const job = result.job || {};
+    state.emulationJob = job;
+    // A terminal install result is already reflected in the server status; do
+    // not render the pre-install snapshot or the row will look stale.
+    state.emulation = isEmulationJobTerminal(job) ? null : (result.emulation || state.emulation);
+    if (isEmulationJobTerminal(job)) state.platforms = null;
     if (job.state === "failed") {
       toast(`${job.error?.code || "Install failed"}: ${job.error?.message || job.plan?.reason || "not applicable"}`, "bad");
     } else if (job.state === "planned") {
