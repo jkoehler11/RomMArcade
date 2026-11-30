@@ -2692,6 +2692,7 @@ async function renderInstalled(token) {
   try { await getPlatforms(); } catch { /* mapping stays empty */ }
   if (token !== state.renderToken) return;
   const libraryMode = Boolean(state.status?.emudeck?.library?.configured) && !state.status?.emudeck?.detected;
+  const playable = emulationReady();
   const head = h("div", { class: "page-head" },
     h("div", { class: "grow" },
       h("p", { class: "eyebrow" }, "On this machine"),
@@ -2707,7 +2708,6 @@ async function renderInstalled(token) {
   );
   const body = [head];
   if (installs.length) {
-    const playable = state.status?.emudeck?.enabled !== false;
     body.push(romCollection(
       installs.map((entry) => ({ rom: withInstallJob(pseudoRomFromInstall(entry)) })),
       { mode: layoutFor("installed"), showPlay: playable, eager: true },
