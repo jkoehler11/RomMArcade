@@ -93,6 +93,10 @@ The chosen layout is written to `~/.config/emulibrary/config.json` (or `EMULIB_C
 used for game installs, the BIOS root and the launch plan's ROM paths. Emulator binaries still live
 where Flatpak, the distro or an AppImage puts them.
 
+When EmuLibrary is the active provider, its layout is authoritative for game folders. The first-run
+game-folder chooser also mirrors the chosen RomM/custom root into the EmuLibrary layout, so an
+existing plain-library setup keeps the same paths instead of silently moving to `~/EmuLibrary`.
+
 ## Launching
 
 `GET /api/emulation/launch-plan?platform=gc&emulator=dolphin&rom_path=/path/game.rvz` returns the
