@@ -46,8 +46,10 @@ Wii U game and keeps a timestamped backup, so encrypted WUD/WUX discs can be dec
 play, BIOS, and launcher actions are refused by the API; the library remains browsable. The
 default is on.
 
-RomMArcade never installs or updates emulators itself. If something is missing, it opens EmuDeck
-or links to the emulator's official site; it never installs software behind your back.
+RomMArcade's EmuDeck page never installs or updates EmuDeck-managed emulators itself. If something
+is missing, it opens EmuDeck or links to the emulator's official site. The separate **Emulators**
+page can ask EmuLibrary for an explicit install job; that action is always visible and typed, never
+a background change.
 
 ## Machines without EmuDeck
 
