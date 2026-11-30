@@ -4842,6 +4842,10 @@ async function pollEmulationJob(jobId) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const result = await api.emulationJob(jobId);
       const job = result.job || {};
+      if (state.emulationJob?.id !== jobId) {
+        state.emulationJobPoll = null;
+        return;
+      }
       state.emulationJob = job;
       updateEmulationJobCard(job);
       if (!isEmulationJobTerminal(job)) continue;
