@@ -70,6 +70,7 @@ from .states import (
     upload_state,
 )
 from .state import StateStore, ensure_dirs
+from .updates import UpdateError, UpdateService
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MAX_BODY = 2 * 1024 * 1024
@@ -130,6 +131,9 @@ class App:
         self._device_identifier = self._load_device_identifier()
         self._reachability: tuple[float, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
+        # Set by the desktop shell: how to quit after an update swapped the files.
+        self.exit_hook: Any = None
+        self.updates = UpdateService(log=self.log, busy=self.downloads_busy, on_exit=self.request_exit)
 
     # -- helpers ----------------------------------------------------------
     def log(self, message: str) -> None:
@@ -202,6 +206,23 @@ class App:
                 409,
                 "Installs and launches are turned off. Turn the EmuDeck integration back on in Settings, EmuDeck.",
             )
+
+    # -- updates ----------------------------------------------------------
+    def downloads_busy(self) -> bool:
+        return any(
+            job.get("status") in ("queued", "downloading", "extracting") for job in self.downloads.list()
+        )
+
+    def request_exit(self) -> None:
+        """Quit so a freshly installed copy can take over the port and the window."""
+        hook = self.exit_hook
+        if hook is None:
+            self.log("an update is installed; restart RomMArcade to run it")
+            return
+        try:
+            hook()
+        except Exception as exc:  # noqa: BLE001 - a broken hook must not hide the update
+            self.log(f"the desktop shell would not close for the update: {exc}")
 
     # -- RomM data --------------------------------------------------------
     def library_roms(self) -> list[dict[str, Any]]:
@@ -1049,9 +1070,27 @@ class App:
                 "web_port": int(cfg.get("web", {}).get("port") or 8790),
                 "device_identifier": self._device_identifier,
                 "save_sync": self.save_sync.snapshot(),
+                "update": self.updates.snapshot(),
                 "started": self.started,
                 "downloads": len([j for j in self.downloads.list() if j["status"] in ("queued", "downloading", "extracting")]),
             }
+
+        if route == ("GET", "/api/update"):
+            return 200, JSON, {"update": self.updates.snapshot()}
+
+        if route == ("POST", "/api/update/check"):
+            return 200, JSON, {"update": self.updates.check(force=True)}
+
+        if route == ("POST", "/api/update/install"):
+            try:
+                return 200, JSON, {"update": self.updates.install()}
+            except UpdateError as exc:
+                raise HttpError(409, str(exc)) from exc
+
+        if route == ("POST", "/api/update/dismiss"):
+            data = body or {}
+            version = data.get("version") if isinstance(data, dict) else None
+            return 200, JSON, {"update": self.updates.dismiss(str(version or ""))}
 
         if route == ("GET", "/api/config"):
             return 200, JSON, {"config": self.config.masked(), "status": self.server_status()}
@@ -2154,9 +2193,11 @@ def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = No
     app = App(config)
     httpd = Server((host, int(port)), Handler, app)
     app.log(f"RomMArcade {__version__} listening on http://{host}:{port}")
+    app.updates.start()
     try:
         httpd.serve_forever()
     finally:
+        app.updates.stop()
         app.downloads.shutdown()
         httpd.server_close()
         app.log("RomMArcade stopped")

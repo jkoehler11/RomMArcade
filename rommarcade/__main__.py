@@ -93,11 +93,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
     print(f"{PRODUCT} {__version__} — {PRODUCT_TAGLINE}")
     print(f"Listening on http://{host}:{port}  (config: {config_dir()})")
     app.log(f"{PRODUCT} {__version__} listening on http://{host}:{port}")
+    app.updates.start()
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     while not stop.is_set():
         stop.wait(0.5)
     httpd.shutdown()
+    app.updates.stop()
     app.downloads.shutdown()
     httpd.server_close()
     app.log(f"{PRODUCT} stopped")
@@ -141,6 +143,11 @@ def cmd_status(args: argparse.Namespace) -> int:  # noqa: ARG001
         print("Server: not configured yet")
     emu = status.get("emudeck") or {}
     print(f"EmuDeck: {'detected at ' + emu.get('root', '') if emu.get('detected') else 'not found'}")
+    update = status.get("update") or {}
+    if update.get("available"):
+        print(f"Update:  {update.get('latest')} is available (this copy is {update.get('current')})")
+    elif update.get("latest"):
+        print(f"Update:  up to date ({update.get('current')})")
     print(f"Active downloads: {status.get('downloads', 0)}")
     return 0
 

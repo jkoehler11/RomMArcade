@@ -67,6 +67,32 @@ def _existing_base() -> str:
     return ""
 
 
+def _shut_down(webview) -> None:  # noqa: ANN001 - the pywebview module
+    """Close the window so `webview.start()` returns and `run()` cleans up.
+
+    Called from the update thread once the new files are in place.  GTK is not
+    thread-safe, so the destroy goes through the main loop when GLib is around;
+    a short timer is the backstop if the window never closes on its own.
+    """
+
+    def close() -> None:
+        try:
+            for window in list(webview.windows):
+                window.destroy()
+        except Exception:  # noqa: BLE001 - the timer below still ends the app
+            pass
+
+    try:
+        from gi.repository import GLib  # type: ignore[import-not-found]
+
+        GLib.idle_add(close)
+    except Exception:  # noqa: BLE001 - no GTK (macOS/Windows): destroy directly
+        close()
+    timer = threading.Timer(5.0, lambda: os._exit(0))
+    timer.daemon = True
+    timer.start()
+
+
 def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
     try:
         import webview  # type: ignore[import-not-found]
@@ -99,6 +125,8 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
     host = "127.0.0.1"
     wanted = int(port or data.get("web", {}).get("port") or 8790)
     app = App(cfg)
+    app.exit_hook = lambda: _shut_down(webview)
+    app.updates.start()
     httpd: Server | None = None
     try:
         httpd = Server((host, wanted), Handler, app)
@@ -131,6 +159,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
     finally:
         httpd.shutdown()
         httpd.server_close()
+        app.updates.stop()
         app.downloads.shutdown()
         _forget_port(actual)
         app.log(f"{PRODUCT} desktop closed")

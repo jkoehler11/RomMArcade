@@ -1,0 +1,469 @@
+"""Tests for the release check and the self-update path."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+from rommarcade import __version__
+from rommarcade.config import ConfigStore
+from rommarcade.server import App, Handler, Server
+from rommarcade.updates import (
+    UpdateError,
+    UpdateService,
+    clean_notes,
+    install_plan,
+    is_newer,
+    pick_asset,
+    version_key,
+)
+
+ASSET_NAME = "RomMArcade-9.9.9-linux-x86_64.AppImage"
+ASSET_BYTES = (b"FAKE-APPIMAGE\n" * 400)[:4096]
+
+
+class FakeGitHub(BaseHTTPRequestHandler):
+    """Just enough of the releases API for the updater to work against."""
+
+    protocol_version = "HTTP/1.0"
+    release = {}
+    asset_bytes = ASSET_BYTES
+    hits = 0
+    no_length = False
+
+    def log_message(self, format, *args):  # noqa: A002 - matches the base class
+        pass
+
+    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        type(self).hits += 1
+        if self.path.split("?")[0].rstrip("/").endswith("/releases/latest"):
+            body = json.dumps(type(self).release).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path.startswith("/download/"):
+            body = type(self).asset_bytes
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            if not type(self).no_length:
+                self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+class RecordingUpdates(UpdateService):
+    """Skips the real install, and records what would have happened."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.applied: list[tuple[str, bytes]] = []
+        self.relaunched: list[list[str]] = []
+
+    def _apply(self, plan, download):  # noqa: ANN001, ANN201 - test double
+        with open(download, "rb") as handle:
+            self.applied.append((plan["kind"], handle.read()))
+        return "test install"
+
+    def _relaunch(self, argv):  # noqa: ANN001, ANN201 - test double
+        self.relaunched.append(list(argv))
+
+
+class UpdateUnitTests(unittest.TestCase):
+    def test_versions_compare_numerically(self):
+        self.assertTrue(is_newer("0.3.0", "0.2.6"))
+        self.assertTrue(is_newer("v0.2.10", "0.2.9"))
+        self.assertFalse(is_newer("0.2.6", "0.2.6"))
+        self.assertFalse(is_newer("0.1.9", "0.2.0"))
+        self.assertEqual(version_key("v1.2.3-beta.4"), (1, 2, 3))
+        self.assertEqual(version_key(""), (0,))
+
+    def test_asset_picking_follows_the_platform(self):
+        assets = [
+            {"name": "RomMArcade-1.0.0-linux-x86_64.AppImage", "browser_download_url": "l"},
+            {"name": "RomMArcade-1.0.0-macos-x86_64.pkg", "browser_download_url": "m"},
+            {"name": "RomMArcade-1.0.0-windows-x64-setup.exe", "browser_download_url": "w"},
+            {"name": "source.tar.gz", "browser_download_url": "s"},
+        ]
+        linux = pick_asset(assets, "linux") or {}
+        mac = pick_asset(assets, "darwin") or {}
+        windows = pick_asset(assets, "win32") or {}
+        self.assertEqual(linux.get("name"), assets[0]["name"])
+        self.assertEqual(mac.get("name"), assets[1]["name"])
+        self.assertEqual(windows.get("name"), assets[2]["name"])
+        self.assertIsNone(pick_asset([{"name": "notes.txt", "browser_download_url": "n"}], "linux"))
+
+    def test_notes_are_flattened(self):
+        notes = clean_notes(
+            "## Highlights\n\n- **Faster** \u2014 *really*\n- Fixed [an issue](https://example.com/x)\n\n"
+            "<!-- hidden -->\n![shot](https://example.com/a.png)\n`code`\n"
+        )
+        self.assertIn("Highlights", notes)
+        self.assertIn("\u2022 Faster \u2014 *really*", notes)
+        self.assertIn("Fixed an issue", notes)
+        self.assertNotIn("<!--", notes)
+        self.assertNotIn("![", notes)
+        self.assertNotIn("`", notes)
+
+    def test_only_installed_layouts_may_update_themselves(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = os.path.join(temp, "rommarcade-desktop")
+            os.makedirs(os.path.join(root, "_internal"))
+            open(os.path.join(root, "RomMArcade"), "w").close()
+            plan = install_plan(kind="bundle", exe=os.path.join(root, "RomMArcade"))
+            self.assertTrue(plan["can_install"])
+            self.assertEqual(plan["target"], os.path.realpath(root))
+
+            other = os.path.join(temp, "build", "RomMArcade")
+            os.makedirs(os.path.dirname(other))
+            self.assertFalse(install_plan(kind="bundle", exe=other)["can_install"])
+
+            self.assertFalse(install_plan(kind="source")["can_install"])
+            self.assertTrue(install_plan(kind="macos")["can_install"])
+            self.assertTrue(install_plan(kind="windows")["can_install"])
+
+
+class UpdateServiceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-update-test-")
+        cls.github = ThreadingHTTPServer(("127.0.0.1", 0), FakeGitHub)
+        cls.github_port = cls.github.server_address[1]
+        threading.Thread(target=cls.github.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.github_port}"
+        digest = hashlib.sha256(ASSET_BYTES).hexdigest()
+        cls.release = {
+            "tag_name": "v9.9.9",
+            "name": "RomMArcade 9.9.9",
+            "body": "## What is new\n\n- **Updates** in Settings\n\n- A second line\n",
+            "html_url": "https://github.com/jkoehler11/RomMArcade/releases/tag/v9.9.9",
+            "published_at": "2026-12-01T10:00:00Z",
+            "assets": [
+                {
+                    "name": ASSET_NAME,
+                    "size": len(ASSET_BYTES),
+                    "digest": f"sha256:{digest}",
+                    "browser_download_url": cls.base + "/download/" + ASSET_NAME,
+                }
+            ],
+        }
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.github.shutdown()
+        cls.github.server_close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(dir=self.tmp, prefix="home-")
+        FakeGitHub.release = json.loads(json.dumps(self.release))
+        FakeGitHub.asset_bytes = ASSET_BYTES
+        FakeGitHub.no_length = False
+        FakeGitHub.hits = 0
+        self.logs: list[str] = []
+
+    def service(self, current="0.2.6", **kwargs):
+        return RecordingUpdates(
+            log=self.logs.append,
+            api_url=self.base + "/repos/jkoehler11/RomMArcade/releases/latest",
+            current=current,
+            state_path=os.path.join(self.home, "update-state.json"),
+            download_dir=os.path.join(self.home, "updates"),
+            **kwargs,
+        )
+
+    def bundle_root(self) -> str:
+        root = os.path.join(tempfile.mkdtemp(dir=self.tmp), "rommarcade-desktop")
+        os.makedirs(os.path.join(root, "_internal"))
+        open(os.path.join(root, "RomMArcade"), "w").close()
+        return root
+
+    def wait_for_job(self, service, timeout=20.0):
+        deadline = time.time() + timeout
+        job = None
+        while time.time() < deadline:
+            job = service.snapshot()["job"]
+            if job and job.get("status") in ("done", "error"):
+                return job
+            time.sleep(0.02)
+        self.fail(f"the update job never finished: {job}")
+
+    def test_check_reports_the_newer_release_once(self):
+        service = self.service()
+        first = service.check()
+        self.assertTrue(first["available"])
+        self.assertEqual(first["latest"], "9.9.9")
+        self.assertEqual(first["current"], "0.2.6")
+        self.assertEqual(first["asset"]["name"], ASSET_NAME)
+        self.assertIn("Updates in Settings", first["notes"])
+        self.assertEqual(first["url"], self.release["html_url"])
+        self.assertEqual(FakeGitHub.hits, 1)
+
+        # Inside the TTL the cached answer is used; a forced check asks again.
+        self.assertTrue(service.check()["available"])
+        self.assertEqual(FakeGitHub.hits, 1)
+        service.check(force=True)
+        self.assertEqual(FakeGitHub.hits, 2)
+
+    def test_a_newer_local_build_is_not_an_update(self):
+        service = self.service(current="9.9.9")
+        snapshot = service.check()
+        self.assertFalse(snapshot["available"])
+        self.assertFalse(snapshot["ahead"])
+
+        service = self.service(current="10.0.0")
+        snapshot = service.check()
+        self.assertFalse(snapshot["available"])
+        self.assertTrue(snapshot["ahead"])
+
+    def test_network_failure_is_reported_not_raised(self):
+        service = RecordingUpdates(
+            log=self.logs.append,
+            api_url="http://127.0.0.1:9/releases/latest",
+            current="0.2.6",
+            state_path=os.path.join(self.home, "update-state.json"),
+            download_dir=os.path.join(self.home, "updates"),
+        )
+        snapshot = service.check()
+        self.assertIn("GitHub", snapshot["error"])
+        self.assertFalse(snapshot["available"])
+
+    def test_install_refuses_a_source_checkout(self):
+        service = self.service(kind="source")
+        service.check()
+        with self.assertRaises(UpdateError):
+            service.install()
+        self.assertEqual(service.snapshot()["job"], None)
+
+    def test_install_refuses_while_a_download_runs(self):
+        root = self.bundle_root()
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
+            service = self.service(kind="bundle", busy=lambda: True)
+            service.check()
+            with self.assertRaises(UpdateError) as caught:
+                service.install()
+        self.assertIn("download", str(caught.exception))
+
+    def test_install_downloads_verifies_and_applies(self):
+        root = self.bundle_root()
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
+            service = self.service(kind="bundle")
+            service.check()
+            snapshot = service.install()
+            self.assertEqual(snapshot["job"]["status"], "downloading")
+            job = self.wait_for_job(service)
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual([kind for kind, _ in service.applied], ["bundle"])
+        self.assertEqual(service.applied[0][1], ASSET_BYTES)
+        # The staged download is copied into place, then removed.
+        self.assertEqual(os.listdir(os.path.join(self.home, "updates")), [])
+        self.assertIn("checksum", " ".join(self.logs).lower())
+
+    def test_a_bad_checksum_installs_nothing(self):
+        FakeGitHub.release["assets"][0]["digest"] = "sha256:" + "0" * 64
+        root = self.bundle_root()
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
+            service = self.service(kind="bundle")
+            service.check()
+            service.install()
+            job = self.wait_for_job(service)
+        self.assertEqual(job["status"], "error")
+        self.assertIn("checksum", job["error"])
+        self.assertEqual(service.applied, [])
+        self.assertEqual(os.listdir(os.path.join(self.home, "updates")), [])
+
+    def test_a_truncated_download_installs_nothing(self):
+        # No Content-Length, so the API's advertised size is the only total.
+        FakeGitHub.asset_bytes = ASSET_BYTES[:100]
+        FakeGitHub.no_length = True
+        root = self.bundle_root()
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
+            service = self.service(kind="bundle")
+            service.check()
+            service.install()
+            job = self.wait_for_job(service)
+        self.assertEqual(job["status"], "error")
+        self.assertIn("stopped after", job["error"])
+        self.assertEqual(service.applied, [])
+
+    def test_dismissal_follows_the_version(self):
+        service = self.service()
+        service.check()
+        self.assertTrue(service.dismiss("9.9.9")["dismissed"])
+        self.assertFalse(service.dismiss("")["dismissed"])
+
+    def test_bundle_swap_keeps_a_backup_and_prunes_old_ones(self):
+        root = os.path.join(self.tmp, "swap", "rommarcade-desktop")
+        os.makedirs(os.path.join(root, "_internal"))
+        with open(os.path.join(root, "RomMArcade"), "w") as handle:
+            handle.write("old")
+        with open(os.path.join(root, "marker"), "w") as handle:
+            handle.write("old")
+
+        tree = os.path.join(self.tmp, "swap", "tree")
+        os.makedirs(os.path.join(tree, "_internal"))
+        with open(os.path.join(tree, "RomMArcade"), "w") as handle:
+            handle.write("new")
+        os.chmod(os.path.join(tree, "RomMArcade"), 0o644)
+
+        stale = os.path.join(os.path.dirname(root), "rommarcade-desktop.old-20200101-000000")
+        os.makedirs(stale)
+        old_time = time.time() - 3 * 24 * 3600
+        os.utime(stale, (old_time, old_time))
+
+        service = self.service(kind="bundle")
+        with mock.patch.object(service, "_extract_bundle", lambda download, temp: tree):
+            message = service._install_bundle(root, os.path.join(tree, "RomMArcade"))
+        self.assertIn("replaced", message)
+        self.assertTrue(os.path.isfile(os.path.join(root, "RomMArcade")))
+        self.assertFalse(os.path.exists(os.path.join(root, "marker")))
+        with open(os.path.join(root, "RomMArcade")) as handle:
+            self.assertEqual(handle.read(), "new")
+        self.assertTrue(os.access(os.path.join(root, "RomMArcade"), os.X_OK))
+
+        backups = [name for name in os.listdir(os.path.dirname(root)) if ".old-" in name]
+        self.assertTrue(backups, "the previous install should be kept as a backup")
+        self.assertFalse(os.path.exists(stale), "backups older than a day are pruned")
+        for name in backups:
+            if name != os.path.basename(stale):
+                with open(os.path.join(os.path.dirname(root), name, "marker")) as handle:
+                    self.assertEqual(handle.read(), "old")
+
+
+class UpdateApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-update-api-")
+        cls.github = ThreadingHTTPServer(("127.0.0.1", 0), FakeGitHub)
+        cls.github_port = cls.github.server_address[1]
+        threading.Thread(target=cls.github.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{cls.github_port}"
+        FakeGitHub.release = {
+            "tag_name": "v9.9.9",
+            "name": "RomMArcade 9.9.9",
+            "body": "- One fix\n",
+            "html_url": "https://github.com/jkoehler11/RomMArcade/releases/tag/v9.9.9",
+            "assets": [
+                {
+                    "name": ASSET_NAME,
+                    "size": len(ASSET_BYTES),
+                    "digest": "sha256:" + hashlib.sha256(ASSET_BYTES).hexdigest(),
+                    "browser_download_url": base + "/download/" + ASSET_NAME,
+                }
+            ],
+        }
+        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
+        os.makedirs(os.environ["ROMARCADE_HOME"], exist_ok=True)
+        cls.install_root = os.path.join(cls.tmp, "rommarcade-desktop")
+        os.makedirs(os.path.join(cls.install_root, "_internal"))
+        open(os.path.join(cls.install_root, "RomMArcade"), "w").close()
+        os.environ["ROMMARCADE_UPDATE_TARGET"] = cls.install_root
+        cls.app = App(ConfigStore())
+        cls.app.updates = RecordingUpdates(
+            log=cls.app.log,
+            api_url=base + "/repos/jkoehler11/RomMArcade/releases/latest",
+            current="0.2.6",
+            kind="bundle",
+            state_path=os.path.join(os.environ["ROMARCADE_HOME"], "update-state.json"),
+            download_dir=os.path.join(os.environ["ROMARCADE_HOME"], "updates"),
+        )
+        cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.app.downloads.shutdown()
+        cls.github.shutdown()
+        cls.github.server_close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        os.environ.pop("ROMARCADE_HOME", None)
+        os.environ.pop("ROMMARCADE_UPDATE_TARGET", None)
+
+    def call(self, path, method="GET", body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(
+            self.base + path, data=data, method=method, headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            try:
+                return exc.code, json.loads(exc.read() or b"{}")
+            finally:
+                exc.close()
+
+    def test_01_status_carries_the_update_block(self):
+        status, payload = self.call("/api/status")
+        self.assertEqual(status, 200)
+        self.assertIn("update", payload)
+        self.assertEqual(payload["update"]["current"], "0.2.6")
+        self.assertTrue(payload["update"]["can_install"] is False or payload["update"]["available"] is False)
+
+    def test_02_check_and_dismiss_over_http(self):
+        status, payload = self.call("/api/update/check", "POST", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["update"]["available"])
+        self.assertEqual(payload["update"]["latest"], "9.9.9")
+
+        status, payload = self.call("/api/update", "GET")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["update"]["available"])
+
+        status, payload = self.call("/api/update/dismiss", "POST", {"version": "9.9.9"})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["update"]["dismissed"])
+
+        status, payload = self.call("/api/update/dismiss", "POST", {})
+        self.assertFalse(payload["update"]["dismissed"])
+
+    def test_03_install_refuses_a_copy_that_cannot_update_itself(self):
+        self.call("/api/update/check", "POST", {})
+        service = self.app.updates
+        previous = service._kind
+        service._kind = "source"
+        try:
+            status, payload = self.call("/api/update/install", "POST", {})
+        finally:
+            service._kind = previous
+        self.assertEqual(status, 409)
+        self.assertIn("source", payload["error"])
+
+    def test_04_install_runs_the_job(self):
+        self.call("/api/update/check", "POST", {})
+        status, payload = self.call("/api/update/install", "POST", {})
+        self.assertEqual(status, 200, payload)
+        self.assertIn(payload["update"]["job"]["status"], ("downloading", "installing", "done"))
+        deadline = time.time() + 20
+        job = None
+        while time.time() < deadline:
+            job = self.call("/api/update", "GET")[1]["update"]["job"]
+            if job and job["status"] in ("done", "error"):
+                break
+            time.sleep(0.05)
+        self.assertEqual(job["status"], "done", job)
+
+
+if __name__ == "__main__":
+    unittest.main()

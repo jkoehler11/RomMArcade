@@ -25,6 +25,9 @@ const state = {
   biosTimer: null,
   biosBatch: null,
   timer: null,
+  updateTimer: null,
+  updateAnnounced: "",
+  restarting: false,
   setup: null,
   sort: {},
   mediaPane: {},
@@ -50,6 +53,8 @@ async function boot() {
     state.config = cfg.config;
   } catch { state.config = null; }
   finishBoot();
+  paintUpdatePill();
+  announceUpdate();
   if (!status.configured) {
     if (location.hash !== "#/setup") location.hash = "#/setup";
   }
@@ -96,6 +101,8 @@ async function refreshStatus() {
   try {
     state.status = await api.status();
     paintServerPill();
+    paintUpdatePill();
+    announceUpdate();
   } catch { /* service restarting */ }
 }
 
@@ -117,6 +124,232 @@ function paintServerPill() {
   pill.title = server.configured
     ? `${server.url}${server.reachable ? "" : " — " + (server.error || "unreachable")}`
     : "Connect a RomM server";
+}
+
+// -------------------------------------------------------------- updates ---
+const UPDATE_ACTIVE = ["downloading", "installing", "restarting"];
+const UPDATE_RESTARTS = ["appimage", "bundle", "windows"];
+
+function updateInfo() {
+  return state.status?.update || null;
+}
+
+function updateJobActive(job) {
+  return Boolean(job && UPDATE_ACTIVE.includes(job.status));
+}
+
+function paintUpdatePill() {
+  const info = updateInfo();
+  const existing = document.getElementById("updatePill");
+  if (!info?.available || info.dismissed) {
+    existing?.remove();
+    return;
+  }
+  let pill = existing;
+  if (!pill) {
+    pill = h("button", { class: "update-pill", id: "updatePill", type: "button", "data-action": "update" },
+      icon("download"), h("span", null, "Update"));
+    topbar.insertBefore(pill, document.getElementById("serverPill"));
+  }
+  pill.querySelector("span").textContent = `Update ${info.latest}`;
+  pill.title = `RomMArcade ${info.latest} is available — Settings, About installs it`;
+}
+
+function announceUpdate() {
+  const info = updateInfo();
+  if (!info?.available || info.dismissed || state.updateAnnounced === info.latest) return;
+  state.updateAnnounced = info.latest;
+  toast(`RomMArcade ${info.latest} is available — Settings, About installs it`, "info", 9000);
+}
+
+async function probeStatus() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1500);
+  try {
+    const response = await fetch("/api/status", { cache: "no-store", signal: controller.signal });
+    return response.ok ? await response.json() : null;
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
+async function waitForRestart(startedBefore) {
+  if (state.restarting) return;
+  state.restarting = true;
+  const began = Date.now();
+  let wentDown = false;
+  try {
+    while (Date.now() - began < 120000) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      const status = await probeStatus();
+      if (!status) { wentDown = true; continue; }
+      if (wentDown || (startedBefore && status.started && status.started !== startedBefore)) {
+        location.reload();
+        return;
+      }
+      if (Date.now() - began > 15000) break;
+    }
+  } finally {
+    state.restarting = false;
+  }
+}
+
+function updateActionLabel(info) {
+  if (info?.install_kind === "macos") return "Download installer";
+  if (info?.install_kind === "windows") return "Run installer";
+  return "Install update";
+}
+
+function releaseLink(info, cls = "btn small ghost") {
+  return h("a", {
+    class: cls,
+    href: info?.url || "https://github.com/jkoehler11/RomMArcade/releases",
+    target: "_blank",
+    rel: "noopener noreferrer",
+  }, "Release notes", icon("external"));
+}
+
+function updateCard() {
+  const card = h("div", { class: "card update-card", id: "updateCard" });
+
+  const stopPoll = () => {
+    if (!state.updateTimer) return;
+    clearInterval(state.updateTimer);
+    state.updateTimer = null;
+  };
+
+  const paint = (info) => {
+    const job = info?.job || null;
+    const status = job?.status || "";
+    const available = Boolean(info?.available);
+    const chip = available
+      ? h("span", { class: "chip warn" }, "Update available")
+      : info?.ahead
+        ? h("span", { class: "chip" }, "Ahead of GitHub")
+        : info?.latest
+          ? h("span", { class: "chip ok" }, "Up to date")
+          : h("span", { class: "chip" }, "Not checked yet");
+    const parts = [
+      h("div", { class: "card-head" },
+        h("div", { class: "grow" },
+          h("h3", null, "Updates"),
+          h("p", { class: "sub" }, `RomMArcade ${info?.current || state.status?.version || "—"} on this machine${info?.latest ? ` · latest release ${info.latest}` : ""}.`),
+        ),
+        chip,
+      ),
+    ];
+
+    if (updateJobActive(job)) {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(job.progress || 0) * 100)));
+      parts.push(
+        h("p", { class: "update-state" }, job.message || "Working…"),
+        h("div", { class: "update-progress" }, h("i", { style: { width: `${status === "downloading" ? Math.max(4, pct) : 100}%` } })),
+        h("p", { class: "hint" },
+          status === "restarting" ? "The window reopens by itself once the new copy starts. This page reloads when it does."
+            : status === "downloading" ? `${pct}%${job.total ? ` · ${fmtBytes(job.received)} of ${fmtBytes(job.total)}` : ""}`
+              : "Replacing the files…"),
+      );
+    } else if (status === "done") {
+      parts.push(
+        h("p", { class: "update-state good" }, job.message || "The update is installed."),
+        h("div", { class: "row", style: { marginTop: "12px" } },
+          releaseLink(info, "btn small"),
+          h("button", { class: "btn small", onClick: () => location.reload() }, icon("refresh"), "Reload")),
+      );
+    } else if (status === "error") {
+      parts.push(
+        h("p", { class: "update-state bad" }, job.error || "The update failed."),
+        h("div", { class: "row", style: { marginTop: "12px" } },
+          h("button", { class: "btn small", onClick: (event) => installNow(event.currentTarget) }, icon("download"), "Try again"),
+          releaseLink(info)),
+      );
+    } else if (available) {
+      parts.push(h("pre", { class: "update-notes" }, info.notes || "This release has no notes."));
+      parts.push(h("div", { class: "row", style: { marginTop: "14px" } },
+        h("button", { class: "btn primary", disabled: !info.can_install, onClick: (event) => installNow(event.currentTarget) }, icon("download"), updateActionLabel(info)),
+        releaseLink(info),
+        h("button", { class: "btn small ghost", onClick: () => setDismissed(!info.dismissed) }, info.dismissed ? "Show the notice again" : "Remind me later"),
+      ));
+      if (info.asset) {
+        parts.push(h("p", { class: "hint" }, `${info.asset.name}${info.asset.size ? ` · ${fmtBytes(info.asset.size)}` : ""}`));
+      }
+    } else {
+      parts.push(h("p", { class: "sub", style: { marginTop: "4px", lineHeight: "1.6" } },
+        info?.error ? info.error
+          : info?.ahead ? `This copy is newer than the latest published release${info?.published_at ? ` (${shortDate(info.published_at)})` : ""}, so there is nothing to install.`
+            : "RomMArcade looks at GitHub once every few hours and says so when a newer release appears."));
+      parts.push(h("div", { class: "row", style: { marginTop: "14px" } },
+        h("button", { class: "btn small", onClick: (event) => checkNow(event.currentTarget) }, icon("refresh"), "Check now"),
+        releaseLink(info)));
+    }
+    if (info?.install_note) parts.push(h("p", { class: "hint" }, info.install_note));
+    if (info?.checked_at) parts.push(h("p", { class: "hint" }, `Last checked ${timeAgo(info.checked_at)}.`));
+    card.replaceChildren(...parts);
+  };
+
+  const apply = (info) => {
+    if (state.status) state.status.update = info;
+    paint(info);
+    paintUpdatePill();
+  };
+
+  const refresh = async () => {
+    let data = null;
+    try {
+      data = (await api.update()).update;
+    } catch {   /* the service is restarting; the waiter below owns the reload */
+      return;
+    }
+    apply(data);
+    if (!updateJobActive(data.job)) stopPoll();
+    if (data.job && UPDATE_RESTARTS.includes(data.install_kind)
+      && ["restarting", "done"].includes(data.job.status)) {
+      await waitForRestart(state.updateStartedAt);
+    }
+  };
+
+  const installNow = async (button) => {
+    if (button) button.disabled = true;
+    state.updateStartedAt = state.status?.started || null;
+    try {
+      const data = await api.installUpdate();
+      apply(data.update);
+      stopPoll();
+      state.updateTimer = setInterval(refresh, 900);
+    } catch (error) {
+      if (button) button.disabled = false;
+      toast(error.message, "bad");
+    }
+  };
+
+  const checkNow = async (button) => {
+    if (button) button.disabled = true;
+    try {
+      const data = await api.checkUpdate();
+      apply(data.update);
+      const info = data.update || {};
+      if (info.error) toast(info.error, "bad");
+      else if (info.available) toast(`RomMArcade ${info.latest} is available`, "good");
+      else toast("RomMArcade is on the latest release", "good");
+    } catch (error) {
+      toast(error.message, "bad");
+    } finally {
+      if (button && button.isConnected) button.disabled = false;
+    }
+  };
+
+  const setDismissed = async (dismissed) => {
+    const info = updateInfo() || {};
+    try {
+      const data = await api.dismissUpdate(dismissed ? info.latest : "");
+      apply(data.update);
+    } catch (error) {
+      toast(error.message, "bad");
+    }
+  };
+
+  paint(updateInfo());
+  refresh();
+  return card;
 }
 
 function rommUrl(path) {
@@ -151,6 +384,8 @@ function setRoute(name, ...args) {
 async function route() {
   const current = parseRoute();
   setActiveNav(current);
+  clearInterval(state.updateTimer);
+  state.updateTimer = null;
   const token = ++state.renderToken;
   viewEl.replaceChildren();
   window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
@@ -2988,6 +3223,7 @@ function onDocumentClick(event) {
     const name = action.dataset.action;
     if (name === "install" && action.dataset.rom) installRom(Number(action.dataset.rom), { play: action.dataset.play === "1" });
     if (name === "play" && action.dataset.rom) playRom(Number(action.dataset.rom));
+    if (name === "update") setRoute("settings", "about");
     if (name === "refresh") { action.classList.add("spin"); reloadLibrary().finally(() => action.classList.remove("spin")); }
   }
 }
@@ -4431,6 +4667,7 @@ async function saveEmuRoot() {
 function settingsAbout(body) {
   const link = (href, label) => h("a", { class: "btn small", href, target: "_blank", rel: "noreferrer" }, label, icon("external"));
   body.append(
+    updateCard(),
     h("div", { class: "card" },
       h("div", { class: "card-head" },
         h("div", { class: "grow" }, h("h3", null, "RomMArcade"), h("p", { class: "sub" }, state.status?.tagline || "Your RomM library, in an arcade shell.")),

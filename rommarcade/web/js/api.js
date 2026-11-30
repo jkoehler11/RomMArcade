@@ -100,6 +100,10 @@ async function request(path, { method = "GET", body = null, timeout = 30000 } = 
 
 export const api = {
   status: () => request("/api/status"),
+  update: () => request("/api/update"),
+  checkUpdate: () => request("/api/update/check", { method: "POST", body: {}, timeout: 45000 }),
+  installUpdate: () => request("/api/update/install", { method: "POST", body: {}, timeout: 30000 }),
+  dismissUpdate: (version) => request("/api/update/dismiss", { method: "POST", body: { version } }),
   config: () => request("/api/config"),
   saveConfig: (body) => request("/api/config", { method: "PUT", body }),
   testServer: (body) => request("/api/config/test", { method: "POST", body, timeout: 40000 }),
