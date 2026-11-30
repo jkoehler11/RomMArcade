@@ -45,6 +45,7 @@ from rommarcade.emudeck import (
     invalidate_cache as invalidate_emudeck,
     library_roots,
     mark_superseded,
+    matches_rom_stem,
     plan_library,
     platform_choices,
     is_multi_file,
@@ -390,7 +391,10 @@ class FakeRomM(BaseHTTPRequestHandler):
             match = next((s for s in saves if s.get("slot") == "autosave"), None)
             server_hash = hashlib.md5(self.save_bytes, usedforsecurity=False).hexdigest()
             if self.save_mode == "download":
-                operations = [] if match and match.get("content_hash") == server_hash else [{
+                operations = [{
+                    "action": "no_op", "rom_id": 180, "save_id": 900,
+                    "slot": "autosave", "server_content_hash": server_hash,
+                }] if match and match.get("content_hash") == server_hash else [{
                     "action": "download", "rom_id": 180, "save_id": 900,
                     "file_name": "1942 (Japan, USA) [tagged].srm", "slot": "autosave",
                     "emulator": "mesen", "reason": "Server has a newer save",
@@ -412,7 +416,13 @@ class FakeRomM(BaseHTTPRequestHandler):
                     "emulator": "mesen", "reason": "Local save changed",
                 }]
             else:
-                operations = []
+                # RomM still answers for a slot it already agrees with; a
+                # silent slot would read as "the server has no copy" and push
+                # an identical save back up.
+                operations = [{
+                    "action": "no_op", "rom_id": 180, "save_id": 900,
+                    "slot": "autosave", "server_content_hash": server_hash,
+                }] if match else []
             return self._json(200, {
                 "session_id": 1, "operations": operations,
                 "total_upload": 0, "total_download": 0, "total_conflict": 0,
@@ -631,6 +641,14 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(normalize_url("https://romm.example.com/romm/"), "https://romm.example.com/romm")
         with self.assertRaises(config_mod.ConfigError):
             normalize_url("ftp://nope")
+
+    def test_save_name_belongs_to_exactly_one_rom(self):
+        self.assertTrue(matches_rom_stem("1942 (Japan, USA).srm", "1942 (Japan, USA)"))
+        self.assertTrue(matches_rom_stem("1942 (Japan, USA)", "1942 (Japan, USA)"))
+        self.assertTrue(matches_rom_stem("1942 (Japan, USA).state.auto", "1942 (Japan, USA)"))
+        self.assertFalse(matches_rom_stem("1942 (Japan, USA) (En,Fr).srm", "1942 (Japan, USA)"),
+                         "a differently tagged dump is another ROM's save")
+        self.assertFalse(matches_rom_stem("1942 (Japan, USA) 2.srm", "1942 (Japan, USA)"))
 
     def test_secret_masking(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1704,14 +1722,25 @@ class SaveManagementTests(unittest.TestCase):
             self.assertEqual(handle.read(), FakeRomM.save_bytes)
         self.assertTrue(self.wait_for_content(self.marker, FakeRomM.save_bytes),
                         "the emulator must start after the save is in place")
-        self.assertEqual(payload["uploaded"], 900, "the chosen version is promoted in place")
+        self.assertEqual(payload["uploaded"], 900, "the chosen version is the slot head")
+        self.assertFalse(payload["promoted"],
+                         "the slot's newest save already holds these bytes")
         self.assertEqual(FakeRomM.uploaded, [], "an identical version is not stored again")
-        self.assertTrue(any(query["slot"] == "autosave" and not query["overwrite"]
-                            for query in FakeRomM.upload_queries))
+        self.assertEqual(FakeRomM.upload_queries, [],
+                         "restoring the head itself uploads nothing")
         _, panel = self.call("/api/roms/180/saves")
         self.assertEqual(panel["playing"], "1942 (Japan, USA).srm")
         self.assertTrue(panel["synced"])
         self.assertTrue(any(item["matches_local"] for item in panel["server"]))
+
+    def test_02b_restore_promotes_into_the_active_slot(self):
+        status, payload = self.call("/api/roms/180/saves/slot", "POST", {"slot": "before-boss"})
+        self.assertEqual(status, 200, payload)
+        status, payload = self.call("/api/roms/180/saves/restore", "POST", {"save_id": 900})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["promoted"], "a different slot has no head to reuse")
+        self.assertEqual(FakeRomM.uploaded[-1]["row"]["slot"], "before-boss")
+        self.assertEqual(FakeRomM.uploaded[-1]["data"], FakeRomM.save_bytes)
 
     def test_03_conflict_stops_the_launch(self):
         with open(os.path.join(self.save_dir, "1942 (Japan, USA).srm"), "wb") as handle:
@@ -1769,6 +1798,24 @@ class SaveManagementTests(unittest.TestCase):
         self.assertEqual(summary["uploaded"], 0)
         self.assertEqual(summary.get("skipped"), 1)
         self.assertEqual(FakeRomM.uploaded, [])
+
+    def test_08b_a_sibling_roms_save_is_not_this_games_save(self):
+        # RetroArch keeps every system in one saves folder.  A save for a
+        # differently tagged dump of the same title belongs to that other ROM:
+        # taking it uploaded a stranger's save into this game's slot and made
+        # the real save look like a conflict.
+        sibling = os.path.join(self.save_dir, "1942 (Japan, USA) (En,Fr).srm")
+        with open(sibling, "wb") as handle:
+            handle.write(b"SIBLING-SAVE" * 64)
+        status, panel = self.call("/api/roms/180/saves")
+        self.assertEqual(status, 200, panel)
+        self.assertEqual([row["name"] for row in panel["local"]], [],
+                         "no save for this game exists yet")
+        FakeRomM.reset_saves("upload")
+        status, payload = self.call("/api/play", "POST", {"rom_id": 180})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.uploaded, [],
+                         "the sibling's save must not be pushed to this game's slot")
 
     def test_12_retroarch_uses_its_emulator_save_folder(self):
         self.assertEqual(

@@ -967,6 +967,28 @@ class SaveSyncService:
         out["slots"] = sorted(slots.values(), key=lambda entry: (entry["slot"] is None, entry["slot"] or ""))
         return out
 
+    def _slot_head_matches(self, client, rom_id: int, slot: str,
+                           content_hash: str | None) -> bool:
+        """Whether the slot's newest save already holds exactly these bytes.
+
+        RomM stores a new save version per upload unless the file name and
+        hashes line up, so a promote that changes nothing still leaves a
+        duplicate in the list.
+        """
+        if not content_hash:
+            return False
+        try:
+            rows = client.saves(rom_id=int(rom_id)) or []
+        except RomMError:
+            return False
+        head: dict[str, Any] | None = None
+        for row in rows:
+            if (row.get("slot") or None) != (slot or None):
+                continue
+            if head is None or str(row.get("updated_at") or "") > str(head.get("updated_at") or ""):
+                head = row
+        return bool(head) and str(head.get("content_hash") or "") == str(content_hash)
+
     def restore_save(self, rom: dict[str, Any], mapping: dict[str, Any], emulation_root: str,
                      client, server: dict[str, Any] | None, save_id: int) -> dict[str, Any]:
         """Write one server save here and make it this game's synced save."""
@@ -1035,8 +1057,25 @@ class SaveSyncService:
         local.extra["mtime_iso"] = datetime.fromtimestamp(local.mtime, timezone.utc).isoformat()
         # Promote the chosen version into the sync slot, so the next launch on
         # this machine or another one starts from it instead of the old head.
+        # When the slot's newest save already holds these exact bytes there is
+        # nothing to promote, and uploading anyway stores another copy of a
+        # save the server already has.
         item = {"do": "upload", "slot": slot, "local": local, "reason": "restored"}
-        self._push(client, server_key, rom_id, item, identity, mapping)
+        promoted = not self._slot_head_matches(client, rom_id, slot, local.hash)
+        if promoted:
+            self._push(client, server_key, rom_id, item, identity, mapping)
+        else:
+            item["save_id"] = int(save_id)
+            self.state.put(
+                f"{server_key}|{rom_id}|{slot}",
+                {
+                    "local_hash": local.hash,
+                    "server_hash": local.hash,
+                    "save_id": int(save_id),
+                    "path": local.path,
+                    "synced_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
         self.state.set_slot(f"{server_key}|{rom_id}", slot)
         if identity.get("device_id"):
             try:
@@ -1044,7 +1083,8 @@ class SaveSyncService:
                                                 save.get("content_hash"))
             except RomMError:
                 pass
-        self.log(f"save sync: restored save {save_id} into {local.path}")
+        self.log(f"save sync: restored save {save_id} into {local.path}"
+                 f"{' (slot already held it)' if not promoted else ' (promoted)'}")
         return {
             "save_id": int(save_id),
             "slot": slot,
@@ -1052,6 +1092,7 @@ class SaveSyncService:
             "bytes": len(content),
             "backup": backup,
             "uploaded": item.get("save_id"),
+            "promoted": promoted,
             "file": local.name,
         }
 
@@ -1234,9 +1275,16 @@ class SaveSyncService:
             plan.append({"do": "skip", "slot": slot, "local": local, "op": op,
                          "reason": f"Unknown operation {action}."})
         # A local save the server never answered still has to go up, or the
-        # server silently falls behind this machine.
+        # server silently falls behind this machine.  Unless the last agreed
+        # state already holds these bytes: then the silence means "no change",
+        # and uploading would store a duplicate of a save the server has.
         for save in saves:
             if save.slot in answered:
+                continue
+            record = self.state.get(f"{server_key}|{rom_id}|{save.slot}")
+            if record and (record.get("server_hash") or "") == (save.hash or ""):
+                plan.append({"do": "skip", "slot": save.slot, "local": save, "op": {},
+                             "reason": "Already in step with the server."})
                 continue
             plan.append({"do": "upload", "slot": save.slot, "local": save, "op": {},
                          "reason": "The server has no copy of this save."})

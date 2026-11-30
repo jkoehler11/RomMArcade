@@ -1521,12 +1521,21 @@ def save_roots(emulation_root: str, platform_dir: str, launcher: str = "") -> li
 
 
 def _save_matches(name: str, stem: str) -> bool:
+    """Whether a save file belongs to one ROM.
+
+    The emulator names a save after the ROM file, so the stem has to match
+    whole: ``Game (USA).srm`` belongs to ``Game (USA)``, while
+    ``Game (USA) (En,Fr).srm`` is another ROM's save that merely starts with
+    the same words.  RetroArch keeps every system in one saves folder, so
+    accepting a shared prefix let a sibling game's save be taken for this
+    one: it was uploaded into this game's slot and the real save then read as
+    a conflict.
+    """
     lowered = name.lower()
     wanted = stem.lower()
     return (
         lowered == wanted
         or lowered.startswith(wanted + ".")
-        or lowered.startswith(wanted + " ")
     )
 
 

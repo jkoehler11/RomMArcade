@@ -1883,6 +1883,16 @@ class App:
         self.require_emudeck()
         rom = self.rom_detail(rom_id)
         mapping = rom.get("mapping") or {}
+        if not mapping.get("launcher") and not dry_run:
+            # A platform list cached before EmuDeck wrote its launchers (an
+            # emulator was just installed, or the game folder appeared with
+            # it) must not keep Play dead until the app restarts.  Re-detect
+            # once and answer from the fresh map.
+            invalidate_emudeck()
+            self._cache_clear()
+            rom = self.rom_detail(rom_id, use_cache=False)
+            mapping = rom.get("mapping") or {}
+            self.log(f"play rom {rom_id}: no launcher was mapped, re-detected EmuDeck")
         if state and state.get("core"):
             mapping = dict(mapping)
             mapping["core"] = state["core"]

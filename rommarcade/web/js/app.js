@@ -20,6 +20,7 @@ const state = {
   sessionStart: Date.now() / 1000,
   installRenderJobs: new Set(),
   pendingPlay: new Map(),
+  pendingSave: null,
   autoPlay: null,
   trayHidden: 0,
   biosTimer: null,
@@ -1308,13 +1309,23 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       ...(save.labels || []).map((label) => h("span", { class: "chip" }, label)),
     );
     const actions = h("span", { class: "acts" });
-    if (rom.installed) {
-      actions.append(h("button", {
-        class: "btn small primary",
-        title: "Restore this save here, make it the synced save, and launch the game",
-        onClick: (event) => act(event.currentTarget, () => api.restoreSave(rom.id, save.id, true), `Playing with ${save.file_name}`),
-      }, icon("play"), "Use & play"));
-    }
+    actions.append(h("button", {
+      class: "btn small primary",
+      title: rom.installed
+        ? "Restore this save here, make it the synced save, and launch the game"
+        : "Install the game, restore this save and launch it",
+      onClick: (event) => {
+        if (!rom.installed) {
+          // One button for the whole job: install, then restore this save,
+          // then start the game.  Polling below picks it up when the file lands.
+          state.pendingSave = { romId: Number(rom.id), saveId: Number(save.id), file: save.file_name };
+          installRom(rom.id);
+          toast(`Installing ${rom.name} — it will start with ${save.file_name}`, "info");
+          return;
+        }
+        act(event.currentTarget, () => api.restoreSave(rom.id, save.id, true), `Playing with ${save.file_name}`);
+      },
+    }, icon("play"), "Use & play"));
     actions.append(
       h("button", {
         class: "btn small",
@@ -2728,6 +2739,22 @@ async function installRom(romId, { play = false } = {}) {
   }
 }
 
+// After an install that came from a save's "Use & play": restore that save
+// and launch, instead of a plain play that would sync the slot's old head.
+function pendingSaveFor(romId) {
+  return state.pendingSave && Number(state.pendingSave.romId) === Number(romId)
+    ? state.pendingSave : null;
+}
+
+function restoreAndPlay(romId, request) {
+  return api.restoreSave(romId, request.saveId, true)
+    .then(() => { refreshSavesViews(); })
+    .catch((error) => {
+      if (error.payload?.save_conflict || error.payload?.save_sync) openSyncProblem(romId, error);
+      else toast(error.message, "bad");
+    });
+}
+
 function setPlayBusy(romId, busy) {
   document.querySelectorAll(`[data-play-rom="${Number(romId)}"]`).forEach((el) => {
     if (busy) {
@@ -3367,7 +3394,12 @@ function playButtonFor(romId, label = "Play", { enabled = true, title = "" } = {
 }
 
 function platformCanPlay(slug) {
-  const mapping = platformFor(slug)?.local || {};
+  const platform = platformFor(slug);
+  // The platform list is dropped the moment an install finishes; an empty
+  // cache is not evidence that no launcher exists.  Let the button stay
+  // usable and let /api/play answer with the real mapping.
+  if (!platform) return true;
+  const mapping = platform.local || {};
   return Boolean(mapping.launcher && mapping.launcher_ready !== false);
 }
 
@@ -3521,17 +3553,26 @@ async function pollDownloads() {
         const current = parseRoute();
         const wantsPlay = state.pendingPlay.get(Number(job.rom_id));
         state.pendingPlay.delete(Number(job.rom_id));
+        const pendingSave = pendingSaveFor(job.rom_id);
+        if (pendingSave) state.pendingSave = null;
         markInstalledInView(job.rom_id, job.name, job.platform);
-        if (wantsPlay) playRom(job.rom_id);
-        // A game page is already correct after the in-place swap.  Other
-        // views still need a refresh so the new install appears in their rails.
-        if (current.name !== "settings" && current.name !== "game") route();
+        if (pendingSave) {
+          restoreAndPlay(job.rom_id, pendingSave);
+        } else if (wantsPlay) {
+          playRom(job.rom_id);
+        }
+        // The platform list was dropped above, so the in-place swap cannot
+        // know whether the launcher is mapped; redraw the page from the
+        // server.  Without this a game page keeps Play disabled until the app
+        // is restarted.
+        if (current.name !== "settings") route();
       }
     }
     if (job.status === "error" && !state.seenErrors.has(job.id)) {
       state.seenErrors.add(job.id);
       toast(`${job.name}: ${job.error || "download failed"}`, "bad");
       state.pendingPlay.delete(Number(job.rom_id));
+      if (pendingSaveFor(job.rom_id)) state.pendingSave = null;
       if (job.kind === "bios" && state.biosBatch?.ids.has(job.id)) {
         state.biosBatch.ids.delete(job.id);
         state.biosBatch.failed += 1;
@@ -3543,6 +3584,7 @@ async function pollDownloads() {
       state.seenErrors.add(job.id);
       toast(`${job.name}: install canceled`, "info");
       state.pendingPlay.delete(Number(job.rom_id));
+      if (pendingSaveFor(job.rom_id)) state.pendingSave = null;
       if (job.kind === "bios" && state.biosBatch?.ids.has(job.id)) {
         state.biosBatch.ids.delete(job.id);
         state.biosBatch.failed += 1;
