@@ -29,6 +29,7 @@ sys.path.insert(0, ROOT)
 from rommarcade import config as config_mod
 from rommarcade.config import ConfigStore, normalize_url
 from rommarcade.deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
+from rommarcade.downloads import _free_bytes
 from rommarcade.saves import save_root, save_unsupported_reason
 from rommarcade.emudeck import (
     ALIASES,
@@ -40,6 +41,8 @@ from rommarcade.emudeck import (
     create_library,
     discover_launchers,
     find_platform_dir,
+    install_path,
+    invalidate_cache as invalidate_emudeck,
     library_roots,
     mark_superseded,
     plan_library,
@@ -676,6 +679,51 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(sanitize_name("A/B"), "A-B")
         self.assertEqual(choose_core("nes", {"mesen", "snes9x"}), "mesen")
 
+    def test_missing_platform_folder_keeps_its_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            roms = os.path.join(tmp, "roms")
+            os.makedirs(roms)
+            self.assertGreater(_free_bytes(os.path.join(roms, "new-system", "game.zip")), 0)
+            launchers = [{"id": "retroarch", "name": "RetroArch", "ready": True}]
+            empty = platform_mapping(
+                {"fs_slug": "nes", "slug": "nes"},
+                {"mode": "emudeck", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
+                launchers, ["mesen"], {},
+            )
+            self.assertEqual(empty["dir"], "nes")
+            self.assertEqual(empty["path"], os.path.join(roms, "nes"))
+            self.assertFalse(empty["exists"], "the folder is created by the install")
+            rom = {"id": 1, "files": [{"file_name": "game.nes", "is_top_level": True}]}
+            self.assertEqual(install_path(rom, empty), os.path.join(roms, "nes", "game.nes"))
+            alias = platform_mapping(
+                {"fs_slug": "ps1", "slug": "ps1"},
+                {"mode": "emudeck", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
+                [{"id": "duckstation", "name": "DuckStation", "ready": True}], [], {},
+            )
+            self.assertEqual(alias["dir"], "psx", "the EmuDeck folder name, not RomM's fs_slug")
+            self.assertEqual(alias["path"], os.path.join(roms, "psx"))
+            library = platform_mapping(
+                {"fs_slug": "ps1", "slug": "ps1"},
+                {"mode": "library", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
+                [], [], {},
+            )
+            self.assertEqual(library["dir"], "ps1", "a plain library keeps the layout it created")
+            hostile = platform_mapping(
+                {"fs_slug": "../escape", "slug": "escape"},
+                {"mode": "emudeck", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
+                [], [], {},
+            )
+            self.assertEqual(hostile["path"], "", "a slug cannot escape the ROM root")
+            # A root that is not mounted must not turn an install into folders
+            # on the system drive.
+            absent = platform_mapping(
+                {"fs_slug": "nes", "slug": "nes"},
+                {"mode": "emudeck", "roms_root": os.path.join(tmp, "missing", "roms"), "bios_root": ""},
+                launchers, ["mesen"], {},
+            )
+            self.assertEqual(absent["dir"], "")
+            self.assertEqual(absent["path"], "")
+
     def test_game_filter(self):
         self.assertTrue(_is_game_rom({"platform_fs_slug": "nes", "files": [{"file_name": "1942.zip", "is_top_level": True}]}))
         self.assertFalse(_is_game_rom({"platform_fs_slug": "emulators", "files": [{"file_name": "azahar.sh", "is_top_level": True}]}))
@@ -1274,6 +1322,22 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(rom["mapping"]["bios_missing"], [])
 
     def test_05_install_and_download(self):
+        # EmuDeck only creates the system folders selected during its own
+        # setup. A missing folder must not hide the install: the catalogue
+        # target is used and the install creates it.
+        os.rmdir(os.path.join(self.emu, "roms", "nes"))
+        invalidate_emudeck()
+        self.app._cache_clear()
+        _, platforms = self.call("/api/platforms")
+        nes = next(p for p in platforms["platforms"] if p["fs_slug"] == "nes")
+        self.assertEqual(nes["local"]["dir"], "nes")
+        self.assertEqual(nes["local"]["path"], os.path.join(self.emu, "roms", "nes"))
+        self.assertFalse(nes["local"]["exists"])
+        _, detail = self.call("/api/roms/180")
+        self.assertEqual(
+            detail["rom"]["target"],
+            os.path.join(self.emu, "roms", "nes", "1942 (Japan, USA).zip"),
+        )
         status, payload = self.call("/api/install", "POST", {"rom_id": 180})
         self.assertEqual(status, 200, payload)
         deadline = time.time() + 15
@@ -1286,6 +1350,7 @@ class IntegrationTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(job["status"], "done", job)
         target = os.path.join(self.emu, "roms/nes/1942 (Japan, USA).zip")
+        self.assertTrue(os.path.isdir(os.path.join(self.emu, "roms", "nes")))
         self.assertTrue(os.path.exists(target))
         self.assertEqual(open(target, "rb").read(), b"NES-ROM-DATA")
         _, installs = self.call("/api/installs")
@@ -1894,6 +1959,18 @@ class LibraryIntegrationTests(unittest.TestCase):
         )
 
     def test_04_install_works_without_emudeck(self):
+        # A plain library uses its own layout; a missing system folder is
+        # created by the first install rather than blocking it.
+        os.rmdir(os.path.join(self.tmp, "RomM", "roms", "nes"))
+        invalidate_emudeck()
+        self.app._cache_clear()
+        _, platforms = self.call("/api/platforms")
+        nes = next(p for p in platforms["platforms"] if p["fs_slug"] == "nes")
+        self.assertEqual(nes["local"]["dir"], "nes")
+        self.assertEqual(
+            nes["local"]["path"], os.path.join(self.tmp, "RomM", "roms", "nes")
+        )
+        self.assertFalse(nes["local"]["exists"])
         status, payload = self.call("/api/install", "POST", {"rom_id": 180})
         self.assertEqual(status, 200, payload)
         deadline = time.time() + 15

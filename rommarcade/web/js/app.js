@@ -571,7 +571,7 @@ function emudeckStrip(platforms) {
   const emu = state.status?.emudeck || {};
   const library = emu.library || {};
   const enabled = emu.enabled !== false;
-  const mapped = enabled ? platforms.filter((p) => p.local?.exists && p.local?.launcher).length : 0;
+  const mapped = enabled ? platforms.filter((p) => p.local?.path && p.local?.launcher).length : 0;
   const localCount = platforms.filter((p) => p.local?.exists).length;
   const detected = Boolean(emu.detected);
   if (!enabled) {
@@ -686,7 +686,7 @@ async function renderPlatform(slug, token) {
   const enabled = local.enabled !== false;
   const biosAvailable = needsBios(platform, local);
   const gameCount = Number(platform.game_count ?? platform.rom_count) || 0;
-  const mapped = Boolean(enabled && local.exists && local.launcher);
+  const mapped = Boolean(enabled && local.path && local.launcher);
   const head = h("div", { class: "page-head" },
     h("div", { class: "grow" },
       h("p", { class: "eyebrow" }, "Platform"),
@@ -726,7 +726,7 @@ async function renderPlatform(slug, token) {
       text: "Games are still browsable. Turn the integration on to install and launch them through EmuDeck.",
       action: h("a", { class: "btn small", href: "#/emudeck" }, "Open EmuDeck settings"),
     }));
-  } else if (!local.exists) {
+  } else if (!local.path) {
     const library = state.status?.emudeck?.library || {};
     body.push(banner({
       tone: "warn",
@@ -735,6 +735,13 @@ async function renderPlatform(slug, token) {
         ? `RomMArcade could not find a folder for ${platform.fs_slug} under ${library.roms_root}. Create one or map another folder for this system.`
         : "RomMArcade has nowhere to put games on this machine yet. Choose a folder that mirrors your RomM server, or one of your own.",
       action: h("a", { class: "btn small", href: "#/emudeck" }, library.configured ? "Set the mapping" : "Set up game folders"),
+    }));
+  } else if (!local.exists) {
+    body.push(banner({
+      tone: "warn",
+      title: "The game folder is created on first install",
+      text: `${local.path} is not there yet. RomMArcade creates it when you install a game for ${platform.display_name || platform.fs_slug}.`,
+      action: h("a", { class: "btn small", href: "#/emudeck" }, "Change folder"),
     }));
   } else if (!local.launcher && (state.status?.emudeck?.detected || !state.status?.emudeck?.library?.configured)) {
     body.push(banner({
@@ -864,14 +871,14 @@ async function renderGame(id, token, tab = "", sub = "") {
       onClick: () => playRom(rom.id),
     }, icon("play"), "Play"));
     actions.push(h("button", { class: "btn danger", onClick: () => openUninstall(rom) }, icon("trash"), "Uninstall"));
-  } else if (mapping.exists && mapping.launcher) {
+  } else if (mapping.path && mapping.launcher) {
     if (missingEmulator) {
       actions.push(h("button", { class: "btn primary", onClick: () => installRom(rom.id) }, icon("download"), "Install game"));
     } else {
       actions.push(h("button", { class: "btn primary", onClick: () => installRom(rom.id, { play: true }) }, icon("download"), "Install & play"));
       actions.push(h("button", { class: "btn", onClick: () => installRom(rom.id) }, "Install only"));
     }
-  } else if (mapping.exists) {
+  } else if (mapping.path) {
     actions.push(h("button", { class: "btn primary", onClick: () => installRom(rom.id) }, icon("download"), "Install game"));
   } else {
     actions.push(h("a", { class: "btn", href: "#/emudeck" }, icon("settings"), library.configured ? "Fix this platform's folder" : "Set up game folders"));
@@ -882,7 +889,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   const facts = h("div", { class: "facts" },
     fact("Platform", rom.platform_name || rom.platform_fs_slug),
     fact("Size", rom.size ? fmtBytes(rom.size) : "Unknown"),
-    fact("Game folder", mapping.dir || "Unmapped", mapping.exists ? "" : "bad"),
+    fact("Game folder", mapping.dir ? `${mapping.dir}${mapping.exists ? "" : " · created on install"}` : "Unmapped", mapping.path ? "" : "bad"),
     fact("Launcher", mapping.launcher_name || mapping.launcher || "Not set", mapping.launcher ? "" : "bad"),
     fact("Core", mapping.core || (mapping.launcher === "retroarch" ? "Auto" : "—")),
     fact("File", rom.target_name || rom.file_name || "—", "", true),
@@ -4093,7 +4100,7 @@ async function renderEmudeck(token) {
   const library = emu?.library || {};
   const libraryMode = Boolean(library.configured) && !emu?.detected;
   const canOpen = Boolean(emu?.detected && emu?.installer);
-  const mapped = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0 && p.local?.exists && (p.local?.launcher || libraryMode)).length;
+  const mapped = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0 && p.local?.path && (p.local?.launcher || libraryMode)).length;
   const head = h("div", { class: "page-head" },
     h("div", { class: "grow" },
       h("p", { class: "eyebrow" }, "Integration"),
@@ -4489,9 +4496,10 @@ async function settingsEmulators(body, token) {
     .map((p) => {
       const key = p.fs_slug || p.slug;
       const entry = mapping.get(key) || p.local || {};
+      const rowDirs = entry.dir && !dirs.includes(entry.dir) ? [entry.dir, ...dirs] : dirs;
       const dirSelect = h("select", { class: "select", "aria-label": `Game folder for ${key}` },
         h("option", { value: "" }, "— unmapped —"),
-        dirs.map((dir) => h("option", { value: dir, selected: dir === entry.dir }, dir)),
+        rowDirs.map((dir) => h("option", { value: dir, selected: dir === entry.dir }, dir)),
       );
       const choices = (emu.options || {})[key] || {};
       const launcherIds = Array.isArray(choices.launchers) ? choices.launchers : null;
@@ -4541,7 +4549,12 @@ async function settingsEmulators(body, token) {
         h("td", null, dirSelect),
         h("td", null, launcherSelect),
         h("td", null, coreSelect),
-        h("td", { class: "status" }, entry.exists ? h("span", { class: "yes" }, icon("check")) : h("span", { class: "no" }, icon("alert"))),
+        h("td", { class: "status" },
+          entry.exists
+            ? h("span", { class: "yes", title: "Folder exists" }, icon("check"))
+            : entry.dir
+              ? h("span", { class: "no", title: "Folder is created on first install" }, icon("plus"))
+              : h("span", { class: "no", title: "No game folder mapped" }, icon("alert"))),
       );
     });
 
@@ -4609,6 +4622,8 @@ async function settingsEmulators(body, token) {
         h("tbody", null, rows),
       ),
     ),
+    h("p", { class: "hint", style: { marginTop: "10px" } },
+      "A + means the folder is not on disk yet; the first install creates it."),
   );
   const statesOn = state.config?.save_sync?.states_enabled !== false;
   const statesButton = h("button", { class: "btn small" }, statesOn ? "Turn off" : "Turn on");

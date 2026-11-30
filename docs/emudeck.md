@@ -19,6 +19,11 @@ RomMArcade reads `~/.config/EmuDeck/settings.json` for `storagePath` and expects
 Platform folders are matched on RomM's `fs_slug` first, then by known aliases (`ngc → gc`,
 `3ds → n3ds`, `dc → dreamcast`, `sega32 → sega32x`, `ps1 → psx`, …), then by a normalized name.
 
+EmuDeck creates only the system folders selected during its own setup. When a platform's folder
+is missing, RomMArcade still keeps the folder name EmuDeck would use, shows the install action, and
+creates the folder on the first install. A missing ROM root (an unmounted drive, for example) is
+never created implicitly.
+
 Every mapping is visible and editable in **Settings → EmuDeck**: folder, launcher, and libretro
 core per platform. Overrides live in the RomMArcade config, not in EmuDeck.
 
@@ -59,6 +64,7 @@ game-folder step instead. It offers two layouts and a way to defer:
 
 Only platforms that have games on the server get a folder, and existing folders win: a collection
 that already uses EmuDeck names (`psx` for `ps1`, `gc` for `ngc`) is reused rather than duplicated.
+A system folder that disappears later is recreated by the next install.
 
 Installs, uninstall and BIOS downloads work in this mode. **Launching still needs EmuDeck** — the
 game page says so, Play is disabled rather than failing, and card buttons install without the

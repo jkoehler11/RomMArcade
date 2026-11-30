@@ -30,6 +30,17 @@ def _looks_like_html(header: bytes) -> bool:
     return text.startswith(b"<!doctype") or text.startswith(b"<html") or b"<title>just a moment" in text
 
 
+def _free_bytes(path: str) -> int:
+    """Free space for a target path, even when its folder is created later."""
+    probe = os.path.dirname(path) or "."
+    while probe and not os.path.exists(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            break
+        probe = parent
+    return shutil.disk_usage(probe).free
+
+
 class DownloadManager:
     def __init__(self, state: StateStore, log_file: str, concurrency: int = 2):
         self._state = state
@@ -43,7 +54,7 @@ class DownloadManager:
     # -- public -----------------------------------------------------------
     def enqueue_rom(self, rom: dict[str, Any], mapping: dict[str, Any], client) -> dict[str, Any]:
         target = install_path(rom, mapping)
-        size = int(rom.get("fs_size_bytes") or 0)
+        size = int(rom.get("fs_size_bytes") or rom.get("size") or 0)
         existing = self._state.install_for(int(rom.get("id")))
         if existing and os.path.exists(existing["path"]):
             return {
@@ -62,7 +73,7 @@ class DownloadManager:
                 "finished_at": _now(),
             }
         if size:
-            free = shutil.disk_usage(os.path.dirname(target) or ".").free
+            free = _free_bytes(target)
             if free < size + 64 * 1024 * 1024:
                 raise EmuDeckError(
                     f"Not enough free space for {rom.get('name') or 'this game'} "
@@ -198,7 +209,7 @@ class DownloadManager:
                 self._download_file(job, response, dest, cancel)
         finally:
             response.close()
-        size = int(rom.get("fs_size_bytes") or job.get("received") or 0)
+        size = int(rom.get("fs_size_bytes") or rom.get("size") or job.get("received") or 0)
         self._state.record_install(rom, dest, size, mapping.get("platform") or "")
         self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or size)
         self._log(f"installed rom {rom.get('id')} {rom.get('name')!r} -> {dest}")

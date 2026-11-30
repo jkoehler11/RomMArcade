@@ -1238,6 +1238,21 @@ def _normalize_dir(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
+def canonical_platform_dir(fs_slug: str, use_aliases: bool = True) -> str:
+    """The EmuDeck folder name a platform uses, whether or not it exists yet.
+
+    ``ALIASES`` is the catalogue of names where RomM and EmuDeck disagree.  A
+    system that is not in the catalogue keeps its RomM ``fs_slug``: that is the
+    folder EmuDeck/ES-DE would scan, and the user can still remap it later.
+    ``use_aliases=False`` returns the plain RomM layout name a plain library
+    uses.  Names that could leave the ROM root are rejected.
+    """
+    key = (fs_slug or "").strip().lower()
+    if not key or key.startswith(".") or not re.fullmatch(r"[a-z0-9._-]+", key):
+        return ""
+    return (ALIASES.get(key) or [key])[0] if use_aliases else key
+
+
 def find_platform_dir(fs_slug: str, roms_root: str, existing: list[str] | None = None) -> str | None:
     if not roms_root or not os.path.isdir(roms_root):
         return None
@@ -1351,6 +1366,17 @@ def platform_mapping(
     override = overrides.get(fs_slug) or overrides.get(str(platform.get("slug") or "")) or {}
     roms_root = roots.get("roms_root") or ""
     directory = override.get("dir") or find_platform_dir(fs_slug, roms_root)
+    if not directory and roms_root and os.path.isdir(roms_root):
+        # EmuDeck creates only the system folders selected during its setup.  A
+        # platform it has not created yet still has a known folder name; keep
+        # the target so the first install can create it instead of dead-ending
+        # on "no game folder".  A plain library uses the RomM layout and keeps
+        # its fs_slug, which is the folder create_library() made.
+        directory = (
+            canonical_platform_dir(fs_slug)
+            if roots.get("mode") == "emudeck"
+            else canonical_platform_dir(fs_slug, use_aliases=False)
+        )
     path = os.path.join(roms_root, directory) if directory and roms_root else ""
     launcher = None
     launcher_id = override.get("launcher")

@@ -202,7 +202,13 @@ export function gameCard(rom, { showPlay = true, eager = false, playedAt = "" } 
   if (installing) badges.append(h("span", { class: "badge cloud", "data-install-badge": rom.id }, installLabel(job)));
   if (rom.has_multiple_files) badges.append(h("span", { class: "badge muted" }, "Multi"));
   if (Number(rom.version_count) > 1) badges.append(h("span", { class: "badge muted" }, `${rom.version_count} versions`));
-  if (!installed && !installing && rom.mapping && !rom.mapping.exists) badges.append(h("span", { class: "badge warn" }, "No folder"));
+  if (!installed && !installing && rom.mapping && !rom.mapping.exists) {
+    const pending = Boolean(rom.mapping.path);
+    badges.append(h("span", {
+      class: `badge ${pending ? "muted" : "warn"}`,
+      title: pending ? "This folder is created on the first install" : "No game folder is mapped",
+    }, pending ? "Creates folder" : "No folder"));
+  }
   card.append(cover, badges);
   if (showPlay && installing) {
     cover.append(h("button", {
@@ -244,6 +250,7 @@ export function platformCard(platform, active = false) {
   const roms = Number(platform.game_count ?? platform.rom_count) || 0;
   const enabled = local.enabled !== false;
   const mapped = Boolean(enabled && local.exists);
+  const pending = Boolean(enabled && !local.exists && local.path);
   const launchable = Boolean(mapped && local.launcher);
   const slug = String(platform.fs_slug || platform.slug || "").toLowerCase();
   const iconKey = String(platform.slug || platform.fs_slug || "").toLowerCase();
@@ -270,7 +277,9 @@ export function platformCard(platform, active = false) {
       ? launchable
         ? `${platform.display_name || platform.name}: ${local.launcher_name || local.launcher}${local.core ? " / " + local.core : ""}`
         : `${platform.display_name || platform.name}: game folder ready, no launcher on this machine`
-      : `${platform.display_name || platform.name}: no game folder mapped`,
+      : pending
+        ? `${platform.display_name || platform.name}: folder will be created on first install`
+        : `${platform.display_name || platform.name}: no game folder mapped`,
   },
     art,
     h("div", { class: "plat-info" },
@@ -279,7 +288,7 @@ export function platformCard(platform, active = false) {
         h("div", { class: "plat-sub" },
           h("span", null, `${roms} game${roms === 1 ? "" : "s"}`),
           local.installed_count ? h("span", { class: "local" }, `${local.installed_count} local`) : null,
-          enabled ? h("span", { class: `plat-state ${mapped ? "ok" : "warn"}`, title: mapped ? (launchable ? "Folder and launcher mapped" : "Game folder ready") : "No game folder mapped" }) : null,
+          enabled ? h("span", { class: `plat-state ${mapped ? "ok" : "warn"}`, title: mapped ? (launchable ? "Folder and launcher mapped" : "Game folder ready") : pending ? "Folder will be created on first install" : "No game folder mapped" }) : null,
         ),
       ),
       h("span", { class: "plat-go", "aria-hidden": "true" }, icon("arrow")),
