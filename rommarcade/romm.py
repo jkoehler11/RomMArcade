@@ -410,6 +410,66 @@ class RomMClient:
             data = data.get("items") or data.get("saves") or []
         return data if isinstance(data, list) else []
 
+    def push_snapshot(
+        self,
+        rom_file_id: int,
+        *,
+        save_id: int,
+        label: str = "default",
+        channel_id: str | None = None,
+        device_id: str | None = None,
+        emulator: str | None = None,
+        core: str | None = None,
+        expected_current_id: int | None = None,
+    ) -> dict[str, Any]:
+        """File a save the server already holds as a snapshot in a channel.
+
+        RomM's save channels version saves as snapshots; a save uploaded through
+        the older slot API is only a legacy row until a snapshot names it, which
+        the UI shows as "Older client".  `copy_of` makes the server copy its own
+        bytes, so this costs one request and no second upload.
+
+        `channel_id` is what attaches the snapshot to the channel the upload landed
+        in.  A label alone names a *new* channel — RomM never looks one up by name.
+        """
+        manifest: dict[str, Any] = {
+            "rom_file_id": int(rom_file_id),
+            "save": {"copy_of": int(save_id)},
+        }
+        if channel_id:
+            manifest["channel_id"] = str(channel_id)
+        else:
+            manifest["label"] = label or "default"
+        if expected_current_id is not None:
+            manifest["expected_current_id"] = int(expected_current_id)
+        if emulator:
+            manifest["emulator"] = emulator
+        if core:
+            manifest["core"] = core
+        boundary = "----rommarcade" + uuid.uuid4().hex
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="manifest"\r\n'
+            "Content-Type: application/json\r\n\r\n"
+            f"{json.dumps(manifest)}\r\n"
+            f"--{boundary}--\r\n"
+        ).encode("utf-8")
+        with self._open(
+            "POST",
+            "/api/snapshots",
+            {"device_id": device_id or None},
+            data=body,
+            content_type=f"multipart/form-data; boundary={boundary}",
+            timeout=120,
+        ) as response:
+            raw = response.read()
+        if not raw:
+            return {}
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return {}
+
     # -- save states ------------------------------------------------------
     def states(self, rom_id: int | None = None, **params: Any) -> list[dict[str, Any]]:
         """Every save state RomM holds for a ROM (or the whole account)."""

@@ -926,6 +926,10 @@ class SaveSyncService:
         # What the platform's save folder held when the emulator started, per rom:
         # the diff after it exits is the game's own save (see _learn_saves).
         self._player_before: dict[str, dict[str, tuple[str, int]]] = {}
+        # The ROM file a channel keys to, per rom; and servers too old to have
+        # save channels, which are asked once and never again.
+        self._rom_files: dict[int, int] = {}
+        self._snapshots_unsupported: set[str] = set()
 
     # -- settings ---------------------------------------------------------
     def settings(self) -> dict[str, Any]:
@@ -1115,7 +1119,7 @@ class SaveSyncService:
                 for item in uploads:
                     try:
                         self._upload(client, server_key, int(rom["id"]), item, identity, mapping,
-                                     overwrite=bool(item.get("overwrite")))
+                                     overwrite=bool(item.get("overwrite")), rom=rom)
                         summary["uploaded"] += 1
                         summary["items"].append(_item_public(item))
                     except RomMError as exc:
@@ -1193,7 +1197,7 @@ class SaveSyncService:
                         continue
                     item = {"do": "upload", "slot": save.slot, "local": save, "reason": "played"}
                     try:
-                        self._push(client, server_key, int(rom["id"]), item, identity, mapping)
+                        self._push(client, server_key, int(rom["id"]), item, identity, mapping, rom=rom)
                         summary["uploaded"] += 1
                         summary["items"].append(_item_public(item))
                     except RomMError as exc:
@@ -1366,7 +1370,7 @@ class SaveSyncService:
         if seed and local:
             identity = self.identity(client, server)
             item = {"do": "upload", "slot": cleaned, "local": local[0], "reason": "slot created"}
-            self._push(client, server_key, rom_id, item, identity, mapping)
+            self._push(client, server_key, rom_id, item, identity, mapping, rom=rom)
             result.update({"seeded": True, "file": local[0].name,
                            "save_id": item.get("save_id")})
         self.log(f"save sync: rom {rom_id} created slot {cleaned}"
@@ -1575,7 +1579,7 @@ class SaveSyncService:
         item = {"do": "upload", "slot": slot, "local": local, "reason": "restored"}
         promoted = not self._slot_head_matches(client, rom_id, slot, local.hash)
         if promoted:
-            self._push(client, server_key, rom_id, item, identity, mapping)
+            self._push(client, server_key, rom_id, item, identity, mapping, rom=rom)
         else:
             item["save_id"] = int(save_id)
             self.state.put(
@@ -1660,7 +1664,7 @@ class SaveSyncService:
             return {"slot": local.slot, "file": local.name, "save_id": head.get("id"),
                     "bytes": 0, "no_op": True}
         item = {"do": "upload", "slot": local.slot, "local": local, "reason": "manual upload"}
-        self._push(client, server_key, rom_id, item, identity, mapping)
+        self._push(client, server_key, rom_id, item, identity, mapping, rom=rom)
         self.state.set_slot(f"{server_key}|{rom_id}", local.slot)
         return {"slot": local.slot, "file": local.name, "save_id": item.get("save_id"),
                 "bytes": item.get("bytes") or 0}
@@ -1889,7 +1893,8 @@ class SaveSyncService:
         self.log(f"save sync: downloaded save {save_id} ({slot}) -> {path}")
 
     def _push(self, client, server_key: str, rom_id: int, item: dict[str, Any],
-              identity: dict[str, Any], mapping: dict[str, Any]) -> None:
+              identity: dict[str, Any], mapping: dict[str, Any],
+              rom: dict[str, Any] | None = None) -> None:
         """Upload without duplicating a version the slot already holds.
 
         RomM only promotes an existing version when `overwrite` is false.  A
@@ -1897,14 +1902,17 @@ class SaveSyncService:
         chose, or one an emulator just wrote, then wins explicitly.
         """
         try:
-            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=False)
+            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=False,
+                         rom=rom)
         except RomMError as exc:
             if exc.status != 409:
                 raise
-            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=True)
+            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=True,
+                         rom=rom)
 
     def _upload(self, client, server_key: str, rom_id: int, item: dict[str, Any],
-                identity: dict[str, Any], mapping: dict[str, Any], overwrite: bool) -> None:
+                identity: dict[str, Any], mapping: dict[str, Any], overwrite: bool,
+                rom: dict[str, Any] | None = None) -> None:
         local: LocalSave | None = item.get("local")
         if not local:
             return
@@ -1943,6 +1951,133 @@ class SaveSyncService:
         item["file"] = file_name
         item["bytes"] = len(data)
         self.log(f"save sync: uploaded {file_name} ({item.get('slot')}) for rom {rom_id}")
+        self._file_as_snapshot(client, server_key, rom, item, identity, mapping, result)
+
+    # -- snapshots --------------------------------------------------------
+    #
+    # RomM files saves as channels: one playthrough of one ROM file, which holds a
+    # current save and a history of snapshots.  A save written through the older
+    # slot API is accepted, but unless a channel already exists it sits there as a
+    # legacy row that RomM's UI labels "Older client" and offers to convert.  One
+    # push with `copy_of` names that save, so the server copies the bytes it has
+    # just stored and the upload becomes a real snapshot with history.
+
+    def _rom_file_id(self, client, rom: dict[str, Any]) -> int:
+        """The ROM file a channel keys to: the one an emulator loads."""
+        cached = self._rom_files.get(int(rom["id"]))
+        if cached is not None:
+            return cached
+        files = [item for item in rom.get("files") or [] if isinstance(item, dict)]
+        files = [item for item in files
+                 if not item.get("missing_from_fs")
+                 and (item.get("category") in (None, "", "game"))]
+        if not files:
+            detail = client.rom(int(rom["id"])) or {}
+            rom = {**rom, "files": detail.get("files") or rom.get("files") or []}
+            files = [item for item in rom.get("files") or [] if isinstance(item, dict)]
+            files = [item for item in files
+                     if not item.get("missing_from_fs")
+                     and (item.get("category") in (None, "", "game"))]
+        if not files:
+            return 0
+        loaders = {"cue", "gdi", "m3u", "ccd", "mds", "toc"}
+        ordered = sorted(files, key=lambda item: str(item.get("file_name") or "").lower())
+        preferred = [item for item in ordered
+                     if str(item.get("file_name") or "").rsplit(".", 1)[-1].lower() in loaders]
+        chosen = (preferred or ordered)[0]
+        file_id = int(chosen.get("id") or 0)
+        if file_id:
+            self._rom_files[int(rom["id"])] = file_id
+        return file_id
+
+    def _channel_label(self, slot: str) -> str:
+        """The channel a legacy slot files its save under."""
+        label = str(slot or SLOT)
+        return "default" if label in ("autosave", "default") else label
+
+    def _channel(self, client, server_key: str, channel_id: str) -> dict[str, Any] | None:
+        """One channel as the server reports it, with its current snapshot."""
+        try:
+            rows = client.json("GET", "/api/channels", {"channel_id": channel_id}) or []
+        except RomMError as exc:
+            if exc.status in (404, 405):
+                self._snapshots_unsupported.add(server_key)
+                self.log("save sync: this RomM server has no save channels; saves stay legacy")
+                return None
+            self.log(f"save sync: channel {channel_id} could not be read: {exc}")
+            return None
+        if isinstance(rows, dict):
+            rows = rows.get("items") or []
+        for row in rows:
+            if isinstance(row, dict) and str(row.get("id")) == str(channel_id):
+                return row
+        return None
+
+    def _file_as_snapshot(self, client, server_key: str, rom: dict[str, Any] | None,
+                          item: dict[str, Any], identity: dict[str, Any],
+                          mapping: dict[str, Any], result: dict[str, Any] | None) -> None:
+        """Name an upload as a snapshot when the server left it a legacy row.
+
+        RomM files a slot upload into a channel but only makes it the channel's
+        snapshot when the channel already holds a current save it can take.  The
+        first upload of a game therefore lands as a row with no snapshot, which
+        RomM's UI labels "Older client" and offers to convert by hand; this is the
+        same conversion, made with `copy_of` so no bytes travel twice.
+
+        A failed conversion never fails the upload: the save is on the server and a
+        client on the old API still syncs it.
+        """
+        if server_key in self._snapshots_unsupported:
+            return
+        save_id = int((result or {}).get("id") or item.get("save_id") or 0)
+        if not save_id or rom is None:
+            return
+        label = self._channel_label(str(item.get("slot") or SLOT))
+        channel_id = str((result or {}).get("channel_id") or "")
+        if channel_id:
+            channel = self._channel(client, server_key, channel_id)
+            if channel is None:
+                return
+            current = channel.get("current") or None
+            if current:
+                held = int((current.get("save") or {}).get("id") or 0)
+                if held == save_id:
+                    # The server adopted the upload: it is already the snapshot.
+                    return
+                # The bridge declined it (hardcore, a neutral current, another
+                # emulator's save).  Leaving RomM's own rules to decide beats
+                # forcing a branch.
+                self.log(f"save sync: save {save_id} stays legacy; channel {channel_id} "
+                         f"keeps snapshot {(current.get('id'))}")
+                return
+            label = str(channel.get("label") or label)
+        file_id = self._rom_file_id(client, rom)
+        if not file_id:
+            self.log(f"save sync: rom {rom.get('id')} has no file for a channel; save {save_id} stays legacy")
+            return
+        try:
+            snapshot = client.push_snapshot(
+                file_id,
+                save_id=save_id,
+                label=label,
+                channel_id=channel_id or None,
+                device_id=identity.get("device_id") or "",
+                emulator=str(mapping.get("launcher") or mapping.get("core") or "") or None,
+                core=str(mapping.get("core") or "") or None,
+            )
+        except RomMError as exc:
+            if exc.status in (404, 405):
+                # A server without save channels: keep the upload, stop asking.
+                self._snapshots_unsupported.add(server_key)
+                self.log("save sync: this RomM server has no save channels; saves stay legacy")
+                return
+            self.log(f"save sync: save {save_id} stayed legacy: {exc}")
+            return
+        item["snapshot"] = (snapshot or {}).get("id")
+        self.log(
+            f"save sync: save {save_id} is snapshot {(snapshot or {}).get('id')} "
+            f"in channel {(snapshot or {}).get('channel_id') or channel_id}"
+        )
 
 
 def _slot_is_ours(slot: str, active: str = SLOT) -> bool:
