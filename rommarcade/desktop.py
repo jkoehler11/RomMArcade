@@ -13,8 +13,10 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
+import webbrowser
 
 from . import PRODUCT, PRODUCT_TAGLINE, __version__
 from .config import ConfigStore, config_dir, data_dir
@@ -216,7 +218,8 @@ def _geometry_saver(cfg: ConfigStore, window, screen=None) -> None:  # noqa: ANN
             pass
 
 
-def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = False) -> int:
+def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = False,
+        fallback_to_browser: bool = True) -> int:
 
     try:
         import webview  # type: ignore[import-not-found]
@@ -315,17 +318,37 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         return {"fullscreen": want, "supported": True}
 
     app.window_control = window_fullscreen
+    showed = {"loaded": False}
+    try:
+        window.events.loaded += lambda *_: showed.update(loaded=True)
+    except Exception:  # noqa: BLE001 - an older backend reports nothing either way
+        pass
     try:
         webview.start(after_start, debug=debug)
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.
         print(f"{PRODUCT}: the desktop window could not open: {exc}", file=sys.stderr)
         return 2
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        app.updates.stop()
-        app.downloads.shutdown()
-        app.emulibrary.close()
-        _forget_port(actual)
-        app.log(f"{PRODUCT} desktop closed")
+    if fallback_to_browser and not showed["loaded"]:
+        # WebKitGTK inside a frozen bundle can return from the loop before the page
+        # is ever shown: the process prints its banner and exits 0, which reads as
+        # an app that does nothing. The service is up either way, so open the same
+        # UI in the browser and keep serving until this process is stopped.
+        app.log(f"window: the page never showed; serving {base} for the browser")
+        print(f"{PRODUCT}: the window did not appear — opening {base} in your browser.")
+        try:
+            webbrowser.open(base)
+        except Exception:  # noqa: BLE001 - a headless box has no browser either
+            pass
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+    httpd.shutdown()
+    httpd.server_close()
+    app.updates.stop()
+    app.downloads.shutdown()
+    app.emulibrary.close()
+    _forget_port(actual)
+    app.log(f"{PRODUCT} desktop closed")
     return 0
