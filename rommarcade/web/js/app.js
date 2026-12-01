@@ -1059,6 +1059,227 @@ function claimedNote(rom, claimed) {
   return parts.length ? [h("p", { class: "note" }, parts.join(" "))] : [];
 }
 
+/** The game's notes, as RomM keeps them: read always, written when the token may. */
+function notesSection(rom) {
+  const host = h("div", { class: "notes-pane" });
+  let editing = null;      // the note being changed, or null for a new one
+  let data = null;
+
+  const editor = () => {
+    const title = h("input", {
+      class: "input", type: "text", maxlength: "200",
+      placeholder: "What is this note about?",
+      value: editing ? editing.title : "",
+    });
+    const body = h("textarea", {
+      class: "input note-body", rows: "6",
+      placeholder: "Anything worth remembering about this game.",
+    });
+    body.value = editing ? editing.content : "";
+    const share = h("input", { type: "checkbox" });
+    share.checked = Boolean(editing && editing.is_public);
+    const save = h("button", { class: "btn primary" }, icon("check"), editing ? "Save changes" : "Save note");
+    save.addEventListener("click", async () => {
+      const payload = {
+        title: title.value.trim(),
+        content: body.value,
+        is_public: share.checked,
+      };
+      if (!payload.title) {
+        toast("Give the note a title.", "bad");
+        title.focus();
+        return;
+      }
+      save.disabled = true;
+      save.textContent = "Saving…";
+      try {
+        data = editing
+          ? await api.updateRomNote(rom.id, editing.id, payload)
+          : await api.saveRomNote(rom.id, payload);
+        editing = null;
+        toast("Note saved to RomM", "good");
+        draw();
+      } catch (error) {
+        save.disabled = false;
+        save.replaceChildren(icon("check"), "Save note");
+        toast(error.message, "bad");
+      }
+    });
+    const cancel = editing
+      ? h("button", { class: "btn ghost", onClick: () => { editing = null; draw(); } }, "Cancel")
+      : null;
+    return h("div", { class: "note-editor" },
+      h("div", { class: "section-title small" }, editing ? "Edit note" : "Write a note"),
+      title,
+      body,
+      h("label", { class: "switch" }, share, h("span", null, "Share with everyone on RomM")),
+      h("div", { class: "row end" }, cancel, save),
+    );
+  };
+
+  const noteCard = (note) => {
+    const remove = h("button", {
+      class: "btn ghost danger small", title: "Delete this note",
+      onClick: () => {
+        const confirm = h("button", { class: "btn danger" }, icon("trash"), "Delete note");
+        confirm.addEventListener("click", async () => {
+          confirm.disabled = true;
+          confirm.textContent = "Deleting…";
+          try {
+            data = await api.deleteRomNote(rom.id, note.id);
+            closeModal();
+            toast("Note deleted", "good");
+            draw();
+          } catch (error) {
+            confirm.disabled = false;
+            confirm.replaceChildren(icon("trash"), "Delete note");
+            toast(error.message, "bad");
+          }
+        });
+        openModal(h("div", { class: "sheet" },
+          h("h2", null, `Delete “${note.title}”?`),
+          h("p", null, "The note is removed from RomM for everyone who can see it. This cannot be undone."),
+          h("div", { class: "row end" },
+            h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+            confirm,
+          ),
+        ));
+      },
+    }, icon("trash"));
+    const edit = note.mine
+      ? h("button", {
+        class: "btn ghost small", title: "Edit this note",
+        onClick: () => { editing = note; draw(); },
+      }, icon("pencil"), "Edit")
+      : null;
+    const stamps = [
+      note.username ? `by ${note.username}` : "",
+      note.updated_at ? `updated ${shortDate(note.updated_at)}` : "",
+    ].filter(Boolean).join(" · ");
+    return h("article", { class: `note-card${note.mine ? " mine" : ""}` },
+      h("header", null,
+        h("h3", null, note.title || "Untitled note"),
+        h("div", { class: "note-meta" },
+          note.is_public ? h("span", { class: "chip ok" }, icon("globe"), "Shared") : h("span", { class: "chip" }, "Private"),
+          note.tags.map((tag) => h("span", { class: "chip" }, tag)),
+        ),
+      ),
+      note.content
+        ? h("div", { class: "note-content" }, String(note.content).split(/\n{2,}/).map((para) => h("p", null, para)))
+        : h("p", { class: "note empty" }, "No text in this note."),
+      h("footer", null, h("span", { class: "note-stamp" }, stamps), edit, note.mine ? remove : null),
+    );
+  };
+
+  const draw = () => {
+    if (!data) {
+      host.replaceChildren(h("p", { class: "note" }, "Reading notes from RomM…"));
+      return;
+    }
+    const children = [];
+    if (data.can_write === false) {
+      children.push(h("div", { class: "bios-banner" }, icon("info"),
+        h("div", { class: "txt" }, data.reason || "This pairing cannot write notes to RomM.")));
+    } else {
+      children.push(editor());
+    }
+    if (!data.notes.length) {
+      children.push(emptyState({
+        glyph: "pencil", title: "No notes on this game yet",
+        body: data.can_write === false
+          ? "Notes written in RomM show up here."
+          : "Write one here and RomM keeps it with the game: what to remember, where you left off, which save slot is the good one.",
+      }));
+    } else {
+      children.push(h("div", { class: "note-list" }, data.notes.map(noteCard)));
+    }
+    host.replaceChildren(...children);
+  };
+
+  draw();
+  api.romNotes(rom.id)
+    .then((payload) => { data = payload; draw(); })
+    .catch((error) => {
+      host.replaceChildren(h("p", { class: "note" }, `Notes could not be read from RomM: ${error.message}`));
+    });
+  return host;
+}
+
+/** RetroAchievements for one game, with what this account has earned. */
+function achievementsSection(rom) {
+  const host = h("div", { class: "achievements-pane" });
+  const numeral = (value) => Number(value || 0).toLocaleString();
+
+  const row = (item) => {
+    const earned = Boolean(item.earned);
+    const badge = item.badge
+      ? h("img", { class: `ach-badge${earned ? "" : " locked"}`, src: item.badge, alt: "", loading: "lazy" })
+      : h("div", { class: "ach-badge empty" }, icon("trophy"));
+    const meta = [];
+    if (item.points) meta.push(`${item.points} pt${item.points === 1 ? "" : "s"}`);
+    if (item.rarity) meta.push(`${numeral(item.rarity)} players earned it`);
+    if (earned) {
+      meta.push(item.earned_hardcore
+        ? `hardcore ${shortDate(item.earned_hardcore)}`
+        : `earned ${shortDate(item.earned)}`);
+    }
+    return h("div", { class: `ach-row${earned ? " earned" : ""}` },
+      badge,
+      h("div", { class: "ach-main" },
+        h("div", { class: "ach-title" },
+          h("span", null, item.title || "Untitled achievement"),
+          earned ? h("span", { class: "chip ok" }, icon("check"), item.earned_hardcore ? "Hardcore" : "Earned") : null,
+        ),
+        item.description ? h("p", { class: "ach-desc" }, item.description) : null,
+        meta.length ? h("div", { class: "ach-meta" }, meta.join(" · ")) : null,
+      ),
+    );
+  };
+
+  const draw = (data) => {
+    if (!data) return;
+    if (!data.count) {
+      host.replaceChildren(emptyState({
+        glyph: "trophy", title: "No achievements for this game",
+        body: "RomM lists RetroAchievements for games it has matched. This one has none: either the game is not on RetroAchievements, or RomM has not matched its file yet.",
+      }));
+      return;
+    }
+    const percent = data.points ? Math.round((data.points_earned / data.points) * 100) : 0;
+    host.replaceChildren(
+      h("div", { class: "ach-summary" },
+        h("div", { class: "ach-score" },
+          h("div", { class: "ach-total" }, `${data.earned} / ${data.count}`),
+          h("div", { class: "ach-label" }, "achievements"),
+        ),
+        h("div", { class: "ach-score" },
+          h("div", { class: "ach-total" }, `${numeral(data.points_earned)} / ${numeral(data.points)}`),
+          h("div", { class: "ach-label" }, "points"),
+        ),
+        h("div", { class: "ach-score" },
+          h("div", { class: "ach-total" }, numeral(data.hardcore)),
+          h("div", { class: "ach-label" }, "hardcore"),
+        ),
+        h("div", { class: "ach-bar", title: `${percent}% of the points` },
+          h("i", { style: { width: `${percent}%` } })),
+      ),
+      data.linked ? null : h("div", { class: "bios-banner" }, icon("info"),
+        h("div", { class: "txt" }, data.ra_username
+          ? `Syncing with RetroAchievements as ${data.ra_username}.`
+          : "RetroAchievements is not linked to this RomM account, so nothing is marked earned. Link it in RomM to see your progress here.")),
+      h("div", { class: "ach-list" }, data.achievements.map(row)),
+    );
+  };
+
+  host.append(h("p", { class: "note" }, "Reading achievements from RomM…"));
+  api.romAchievements(rom.id)
+    .then(draw)
+    .catch((error) => {
+      host.replaceChildren(h("p", { class: "note" }, `Achievements could not be read from RomM: ${error.message}`));
+    });
+  return host;
+}
+
 function playSaveNote(saves, installed) {
   if (!installed || !saves) return null;
   if (saves.supported === false) return { text: saves.reason || "Save sync unavailable — this machine's save is used" };
@@ -1223,10 +1444,30 @@ async function renderGame(id, token, tab = "", sub = "") {
     mediaBuilt = true;
     mediaHost.append(mediaSection(rom, rom.media || {}, sub));
   };
+  // Notes and achievements come from RomM on first open, not with the page: a
+  // game with 82 achievements should not slow down the tab nobody asked for.
+  const notesHost = h("div");
+  let notesBuilt = false;
+  const ensureNotes = () => {
+    if (notesBuilt) return;
+    notesBuilt = true;
+    notesHost.append(notesSection(rom));
+  };
+  const achievementsHost = h("div");
+  let achievementsBuilt = false;
+  const ensureAchievements = () => {
+    if (achievementsBuilt) return;
+    achievementsBuilt = true;
+    achievementsHost.append(achievementsSection(rom));
+  };
+  const noteCount = Number(rom.notes_count || 0);
+  const achievementCount = Number(rom.achievement_count || 0);
   const tabDefs = [
     { id: "overview", label: "Overview", node: overviewPanel },
     { id: "saves", label: "Saves", node: savePanel },
     ...(statePanel ? [{ id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel }] : []),
+    { id: "notes", label: noteCount ? `Notes · ${noteCount}` : "Notes", node: notesHost, onShow: ensureNotes },
+    ...(achievementCount ? [{ id: "achievements", label: `Achievements · ${achievementCount}`, node: achievementsHost, onShow: ensureAchievements }] : []),
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
     { id: "media", label: "Media", node: mediaHost, onShow: ensureMedia },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
@@ -1237,6 +1478,8 @@ async function renderGame(id, token, tab = "", sub = "") {
   let activeTab = state.gameTab || "overview";
   if (!tabDefs.some((tab) => tab.id === activeTab)) activeTab = "overview";
   if (activeTab === "media") ensureMedia();
+  if (activeTab === "notes") ensureNotes();
+  if (activeTab === "achievements") ensureAchievements();
   const panelWrap = h("div");
   const tabBar = h("div", { class: "game-tabs" });
   const activate = (id) => {

@@ -558,6 +558,34 @@ class RomMClient:
             "PUT", f"/api/saves/{int(save_id)}/file-name", body={"file_name": str(file_name)}
         ) or {}
 
+    # -- notes ------------------------------------------------------------
+    def notes(self, rom_id: int, **params: Any) -> list[dict[str, Any]]:
+        data = self.json("GET", f"/api/roms/{int(rom_id)}/notes", params=params or None)
+        if not isinstance(data, list):
+            return []
+        return [note for note in data if isinstance(note, dict)]
+
+    def create_note(self, rom_id: int, title: str, content: str,
+                    is_public: bool = False, tags: Iterable[str] = ()) -> dict[str, Any]:
+        return self.json("POST", f"/api/roms/{int(rom_id)}/notes", body={
+            "title": str(title).strip(),
+            "content": str(content),
+            "is_public": bool(is_public),
+            "tags": [str(tag) for tag in tags],
+        }) or {}
+
+    def update_note(self, rom_id: int, note_id: int, title: str, content: str,
+                    is_public: bool = False, tags: Iterable[str] = ()) -> dict[str, Any]:
+        return self.json("PUT", f"/api/roms/{int(rom_id)}/notes/{int(note_id)}", body={
+            "title": str(title).strip(),
+            "content": str(content),
+            "is_public": bool(is_public),
+            "tags": [str(tag) for tag in tags],
+        }) or {}
+
+    def delete_note(self, rom_id: int, note_id: int) -> Any:
+        return self.json("DELETE", f"/api/roms/{int(rom_id)}/notes/{int(note_id)}")
+
     # -- convenience ------------------------------------------------------
     def probe(self) -> dict[str, Any]:
         heartbeat = self.heartbeat()

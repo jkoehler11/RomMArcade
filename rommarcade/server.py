@@ -101,6 +101,7 @@ KIOSK_ALLOWED_WRITES = {
 }
 
 COVER_LIMIT = 12 * 1024 * 1024
+BADGE_LIMIT = 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 64 * 1024 * 1024
 MAX_LIBRARY = 5000
@@ -195,6 +196,8 @@ class App:
         self.log_file = log_path()
         cfg = self.config.get()
         self._lock = threading.RLock()
+        # None until a note write answers whether this token may write them.
+        self._notes_writable: dict[str, bool] = {}
         # One builder at a time: a warm thread and a request both wanting the
         # platform list must not run RomM's 4-second scan twice in parallel.
         self._platforms_lock = threading.Lock()
@@ -1492,6 +1495,10 @@ class App:
                     ],
                     "target_name": rom_target_name(rom),
                     "media": _rom_media(rom),
+                    "has_notes": bool(rom.get("has_notes")),
+                    "notes_count": len(rom.get("all_user_notes") or []),
+                    "ra_id": int(rom.get("ra_id") or 0),
+                    "achievement_count": _achievement_count(rom),
                 }
             )
         return out
@@ -2145,6 +2152,26 @@ class App:
         if method == "POST" and match:
             return 200, JSON, self.bind_rom_saves(int(match.group(1)), body or {})
 
+        match = re.fullmatch(r"/api/roms/(\d+)/notes", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_notes(int(match.group(1)), fresh=fresh)
+        if method == "POST" and match:
+            return 200, JSON, self.save_rom_note(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/notes/(\d+)", path)
+        if method == "PUT" and match:
+            data = dict(body or {})
+            data["note_id"] = int(match.group(2))
+            return 200, JSON, self.save_rom_note(int(match.group(1)), data)
+        if method == "DELETE" and match:
+            return 200, JSON, self.delete_rom_note(int(match.group(1)), int(match.group(2)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/achievements", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_achievements(int(match.group(1)), fresh=fresh)
+
         match = re.fullmatch(r"/api/roms/(\d+)/states", path)
         if method == "GET" and match:
             return 200, JSON, self.rom_states(int(match.group(1)))
@@ -2221,6 +2248,10 @@ class App:
         if method == "GET" and match:
             size = _q(query, "size") or "large"
             return self._cover(int(match.group(1)), size)
+
+        match = re.fullmatch(r"/api/badge/(\d+)/(\d+)", path)
+        if method == "GET" and match:
+            return self._badge(int(match.group(1)), int(match.group(2)))
 
         match = re.fullmatch(r"/api/platform-logo/(\d+)", path)
         if method == "GET" and match:
@@ -3202,6 +3233,239 @@ class App:
             "saves": sync,
         }
 
+    # -- notes and achievements -------------------------------------------
+    def _me(self) -> dict[str, Any]:
+        """The signed-in RomM user, cached: notes are per user, not per token."""
+        server = self.active_server()
+        key = f"me:{server.get('id') if server else ''}"
+        cached = self._cache_get(key, 300)
+        if cached is not None:
+            return cached
+        try:
+            me = self.client().me()
+        except RomMError:
+            me = {}
+        return self._cache_set(key, me if isinstance(me, dict) else {})
+
+    def _note_capability(self, value: bool) -> None:
+        """Remember what a note write just proved about this server's token."""
+        server = self.active_server()
+        self._notes_writable[str(server.get("id") if server else "")] = bool(value)
+        # The panel that just tried to write must see the answer on its next load.
+        self._forget_key("notes:")
+
+    def _forget_key(self, prefix: str, rom_id: int | None = None) -> None:
+        with self._lock:
+            for key in [name for name in self._cache if name.startswith(prefix)]:
+                if rom_id is None or key.endswith(f":{int(rom_id)}"):
+                    self._cache.pop(key, None)
+
+    def rom_notes(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """This game's notes as RomM holds them for the account behind the token."""
+        rom_id = int(rom_id)
+        key = f"notes:{self.config.get().get('active_server')}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 30)
+            if cached is not None:
+                return cached
+        me = self._me()
+        mine = int(me.get("id") or 0)
+        notes = []
+        try:
+            for note in self.client().notes(rom_id):
+                author = int(note.get("user_id") or 0)
+                notes.append({
+                    "id": int(note.get("id") or 0),
+                    "title": str(note.get("title") or ""),
+                    "content": str(note.get("content") or ""),
+                    "is_public": bool(note.get("is_public")),
+                    "tags": [str(tag) for tag in note.get("tags") or [] if str(tag)],
+                    "created_at": str(note.get("created_at") or ""),
+                    "updated_at": str(note.get("updated_at") or ""),
+                    "username": str(note.get("username") or ""),
+                    "user_id": author,
+                    # Writing needs roms.user.write, a scope a read-only pairing
+                    # does not have; the panel offers reading instead of failing.
+                    "mine": bool(mine) and author == mine,
+                })
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        notes.sort(key=lambda item: item["updated_at"] or item["created_at"], reverse=True)
+        server_id = str(self.active_server().get("id") if self.active_server() else "")
+        data = {
+            "rom_id": rom_id,
+            "count": len(notes),
+            "notes": notes,
+            "user": {"id": mine, "username": str(me.get("username") or "")},
+            # None until a write answers: RomM reports the account's scopes, not the
+            # token's, so a token without roms.user.write only shows up on a 403.
+            "can_write": self._notes_writable.get(server_id),
+        }
+        if data["can_write"] is False:
+            data["reason"] = ("RomM only lets a token with roms.user.write change notes. This "
+                              "pairing cannot write them: pair RomMArcade again (Settings → "
+                              "Server → Pair) or add the scope to its token in RomM.")
+        return self._cache_set(key, data)
+
+    def save_rom_note(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        title = str(data.get("title") or "").strip()
+        content = str(data.get("content") or "")
+        note_id = int(data.get("note_id") or 0)
+        tags = [str(tag).strip() for tag in data.get("tags") or [] if str(tag).strip()]
+        if not title:
+            raise HttpError(400, "Give the note a title.")
+        if len(title) > 200:
+            raise HttpError(400, "Keep the note title under 200 characters.")
+        if len(content) > 20000:
+            raise HttpError(400, "That note is too long for RomM (20,000 characters).")
+        client = self.client()
+        try:
+            if note_id:
+                note = client.update_note(rom_id, note_id, title, content,
+                                          bool(data.get("is_public")), tags)
+            else:
+                note = client.create_note(rom_id, title, content,
+                                          bool(data.get("is_public")), tags)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._note_capability(False)
+                raise ConfigError(
+                    "RomM refused the note: this client token needs the roms.user.write "
+                    "scope. Pair RomMArcade again, or add the scope to its token in RomM."
+                ) from None
+            raise HttpError(409 if exc.status in (400, 404, 409, 422) else 502, str(exc)) from None
+        self._note_capability(True)
+        self._note_written(rom_id)
+        self.log(f"note: {'updated' if note_id else 'wrote'} “{title}” on rom {rom_id}")
+        return {"note": note, **self.rom_notes(rom_id, fresh=True)}
+
+    def delete_rom_note(self, rom_id: int, note_id: int) -> dict[str, Any]:
+        rom_id, note_id = int(rom_id), int(note_id)
+        try:
+            self.client().delete_note(rom_id, note_id)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._note_capability(False)
+                raise ConfigError(
+                    "RomM refused to delete the note: this client token needs the "
+                    "roms.user.write scope."
+                ) from None
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        self._note_written(rom_id)
+        self.log(f"note: deleted note {note_id} on rom {rom_id}")
+        return self.rom_notes(rom_id, fresh=True)
+
+    def _note_written(self, rom_id: int) -> None:
+        # `has_notes` rides on the game detail, and the notes list is short-lived.
+        self._forget_rom(rom_id)
+        self._forget_key("notes:", rom_id)
+
+    def rom_achievements(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """RetroAchievements for this game, with what the account has earned."""
+        rom_id = int(rom_id)
+        key = f"ach:{self.config.get().get('active_server')}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 300)
+            if cached is not None:
+                return cached
+        try:
+            rom = self.client().rom(rom_id)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        meta = rom.get("merged_ra_metadata") if isinstance(rom.get("merged_ra_metadata"), dict) else {}
+        ra_id = int(rom.get("ra_id") or 0)
+        me = self._me()
+        earned = _earned_achievements(me.get("ra_progression"), ra_id)
+        rows = []
+        for row in meta.get("achievements") or []:
+            if not isinstance(row, dict):
+                continue
+            ident = int(row.get("ra_id") or 0)
+            got = earned.get(ident) or {}
+            rows.append({
+                "ra_id": ident,
+                "title": str(row.get("title") or ""),
+                "description": str(row.get("description") or ""),
+                "points": int(row.get("points") or 0),
+                "rarity": int(row.get("num_awarded") or 0),
+                "rarity_hardcore": int(row.get("num_awarded_hardcore") or 0),
+                "badge": f"/api/badge/{rom_id}/{ident}" if ident and (row.get("badge_path") or row.get("badge_url")) else "",
+                "badge_path": str(row.get("badge_path") or ""),
+                "badge_url": str(row.get("badge_url") or ""),
+                "earned": str(got.get("date") or ""),
+                "earned_hardcore": str(got.get("date_hardcore") or ""),
+            })
+        earned_rows = [row for row in rows if row["earned"]]
+        data = {
+            "rom_id": rom_id,
+            "ra_id": ra_id,
+            "ra_username": str(me.get("ra_username") or ""),
+            "linked": bool(me.get("ra_username")),
+            "count": len(rows),
+            "earned": len(earned_rows),
+            "hardcore": len([row for row in earned_rows if row["earned_hardcore"]]),
+            "points": sum(row["points"] for row in rows),
+            "points_earned": sum(row["points"] for row in earned_rows),
+            "achievements": rows,
+        }
+        return self._cache_set(key, data)
+
+    def _badge(self, rom_id: int, ra_id: int) -> tuple[int, dict[str, str], bytes]:
+        """One achievement badge, cached: RomM holds the artwork it downloaded."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        directory = os.path.join(cache_dir(), "badges", str(server.get("id")))
+        path = os.path.join(directory, f"{int(rom_id)}-{int(ra_id)}.img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {"Content-Type": meta.get("type") or "image/png",
+                                 "Cache-Control": "max-age=604800"}, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        data = self.rom_achievements(int(rom_id))
+        row = next((item for item in data.get("achievements") or []
+                    if int(item.get("ra_id") or 0) == int(ra_id)), None)
+        if not row:
+            raise HttpError(404, "That game has no such achievement.")
+        relative = str(row.get("badge_path") or "")
+        declared, body = "image/png", b""
+        if relative:
+            response = self.client(server).open(relative, timeout=30)
+            try:
+                declared = response.headers.get("Content-Type") or declared
+                body = response.read(BADGE_LIMIT + 1)
+            finally:
+                response.close()
+        else:
+            absolute = str(row.get("badge_url") or "")
+            if not absolute:
+                raise HttpError(404, "That achievement has no badge.")
+            request = urllib.request.Request(absolute, headers={"User-Agent": USER_AGENT})
+            try:
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    declared = response.headers.get("Content-Type") or declared
+                    body = response.read(BADGE_LIMIT + 1)
+            except (urllib.error.URLError, TimeoutError) as exc:
+                raise HttpError(502, f"That badge could not be fetched: {exc}") from None
+        if len(body) > BADGE_LIMIT:
+            raise HttpError(502, "That badge is larger than RomMArcade will cache.")
+        content_type = _image_type(body, declared)
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(body)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        return 200, {"Content-Type": content_type, "Cache-Control": "max-age=604800"}, body
+
     # -- covers -----------------------------------------------------------
     def _cover(self, rom_id: int, size: str) -> tuple[int, dict[str, str], bytes]:
         size = "small" if str(size).lower().startswith("s") else "large"
@@ -4006,6 +4270,48 @@ def _tail(path: str, lines: int) -> list[str]:
         return data.splitlines()[-lines:]
     except OSError:
         return []
+
+
+def _achievement_count(rom: dict[str, Any]) -> int:
+    """How many achievements RomM listed for this game (0 when it knows none)."""
+    meta = rom.get("merged_ra_metadata")
+    if not isinstance(meta, dict):
+        return 0
+    return len([row for row in meta.get("achievements") or [] if isinstance(row, dict)])
+
+
+def _earned_achievements(progression: Any, ra_id: int) -> dict[int, dict[str, Any]]:
+    """The achievements this account has earned on one game, by achievement id.
+
+    RomM stores the RetroAchievements sync as `{total, results: [{rom_ra_id, …}]}`,
+    and older rows hold that list as a mapping keyed the same way, so both shapes
+    are read here.  Nothing is guessed: a game with no synced progress earns none.
+    """
+    if not ra_id:
+        return {}
+    results = progression.get("results") if isinstance(progression, dict) else progression
+    if isinstance(results, dict):
+        results = list(results.values())
+    if not isinstance(results, list):
+        return {}
+    for entry in results:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            if int(entry.get("rom_ra_id") or 0) != int(ra_id):
+                continue
+        except (TypeError, ValueError):
+            continue
+        earned: dict[int, dict[str, Any]] = {}
+        for got in entry.get("earned_achievements") or []:
+            if not isinstance(got, dict) or got.get("ra_id") is None:
+                continue
+            try:
+                earned[int(got["ra_id"])] = got
+            except (TypeError, ValueError):
+                continue
+        return earned
+    return {}
 
 
 def _release_year(value: Any) -> int | None:

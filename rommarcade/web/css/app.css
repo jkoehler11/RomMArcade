@@ -481,6 +481,44 @@ a { color: inherit; text-decoration: none; }
 .game-panel { display: none; }
 .game-panel.active { display: block; }
 
+/* ---------- notes and achievements ---------- */
+.notes-pane, .achievements-pane { display: grid; gap: 16px; }
+.note-editor { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); }
+.note-editor .input { width: 100%; }
+.note-editor .note-body { resize: vertical; min-height: 120px; font: inherit; line-height: 1.5; }
+.note-editor .row.end { display: flex; justify-content: flex-end; gap: 8px; }
+.note-list { display: grid; gap: 12px; }
+.note-card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); }
+.note-card.mine { border-color: rgba(57, 230, 255, .22); }
+.note-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.note-card h3 { margin: 0; font-size: 16.5px; }
+.note-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.note-meta .chip { height: 23px; font-size: 11px; padding: 0 8px; }
+.note-content { display: grid; gap: 8px; color: #c7cfea; line-height: 1.55; }
+.note-content p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note.empty { color: var(--muted-2); font-style: italic; }
+.note-card footer { display: flex; align-items: center; gap: 8px; }
+.note-stamp { flex: 1; font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); letter-spacing: .04em; }
+.note-card .btn.small { height: 28px; padding: 0 10px; font-size: 12.5px; }
+
+.ach-summary { display: grid; grid-template-columns: repeat(3, minmax(0, auto)) minmax(120px, 1fr); align-items: end; gap: 20px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); }
+.ach-score { display: grid; gap: 2px; }
+.ach-total { font-family: var(--mono); font-size: 22px; color: var(--text); letter-spacing: .02em; }
+.ach-label { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); }
+.ach-bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.ach-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--green)); }
+.ach-list { display: grid; gap: 8px; }
+.ach-row { display: flex; align-items: flex-start; gap: 14px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10, 13, 24, .3); }
+.ach-row.earned { border-color: rgba(85, 242, 164, .22); background: rgba(85, 242, 164, .04); }
+.ach-badge { flex: none; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; background: rgba(0, 0, 0, .35); }
+.ach-badge.locked { opacity: .55; filter: grayscale(1); }
+.ach-badge.empty { display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted-2); }
+.ach-main { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.ach-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; font-size: 14.5px; }
+.ach-title .chip { height: 22px; font-size: 11px; padding: 0 7px; }
+.ach-desc { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.ach-meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); letter-spacing: .03em; }
+
 .file-more { margin-top: 10px; }
 .file-row { display: flex; gap: 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 8px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .file-row .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c7cfea; }
