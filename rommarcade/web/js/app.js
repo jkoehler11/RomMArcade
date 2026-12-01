@@ -5950,7 +5950,7 @@ async function renderKiosk(slug, token) {
     viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
       kioskHead(
         "Choose a platform",
-        playable.length ? `${playable.length} with games ready` : "",
+        playable.length ? `${playable.length} platform${playable.length === 1 ? "" : "s"} with games ready` : "",
       ),
       tiles.length ? h("div", { class: "kiosk-wall" }, tiles) : kioskEmpty("This cabinet has no games installed yet.",
         "An operator can install them from the library, or turn kiosk mode off and do it here."),

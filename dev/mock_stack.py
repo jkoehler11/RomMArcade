@@ -79,6 +79,14 @@ def build_library():
 ROMS = build_library()
 
 
+def platform_logo_svg(slug, label):
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="240" height="90" viewBox="0 0 240 90">
+<rect width="240" height="90" rx="14" fill="#f4f7ff"/>
+<text x="120" y="58" text-anchor="middle" fill="#0b0e1a" font-family="system-ui,sans-serif" font-size="34" font-weight="800">{label}</text>
+<text x="120" y="76" text-anchor="middle" fill="#5a6480" font-family="system-ui,sans-serif" font-size="11" letter-spacing="2">{slug.upper()}</text>
+</svg>'''
+
+
 def cover_svg(rom):
     a, b = rom["_color"]
     title = rom["name"]
@@ -131,6 +139,12 @@ class MockRomM(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         if path == "/api/heartbeat":
             return self._json({"SYSTEM": {"VERSION": "5.4.1-mock"}})
+        if path.startswith("/assets/platforms/"):
+            slug = path.split("/")[-1].removesuffix(".svg")
+            match = next((p for p in PLATFORMS if p[2] == slug), None)
+            if not match:
+                return self._bytes(b"not found", "text/plain", 404)
+            return self._bytes(platform_logo_svg(slug, match[1]).encode(), "image/svg+xml")
         if path.startswith("/assets/"):
             try:
                 rid = int(path.split("/")[3])
@@ -146,7 +160,7 @@ class MockRomM(BaseHTTPRequestHandler):
             return self._json([
                 {"id": pid, "name": name, "slug": slug, "fs_slug": slug, "display_name": display,
                  "rom_count": len(GAMES[slug]), "firmware_count": 4 if slug == "ps2" else 0,
-                 "url_logo": ""}
+                 "url_logo": f"/assets/platforms/{slug}.svg"}
                 for pid, name, slug, display, _ in PLATFORMS
             ])
         if path == "/api/firmware":

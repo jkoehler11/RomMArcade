@@ -990,6 +990,9 @@ body.kiosk .topbar .topnav,
 body.kiosk .topbar .searchbox,
 body.kiosk .topbar .icon-btn,
 body.kiosk .topbar .server-pill { display: none; }
+/* The tray is an install control, and a cabinet cannot install: showing it to a
+   customer is a promise the mode refuses to keep. */
+body.kiosk #downloadTray { display: none; }
 body.kiosk .view { max-width: none; }
 
 /* ---------- PIN dialog ---------- */
