@@ -243,7 +243,7 @@ def _merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
 
 HARDWARE_TIERS = ("auto", "pi4", "pi5", "desktop")
-WINDOW_KEYS = ("x", "y", "width", "height", "maximized", "fullscreen")
+WINDOW_KEYS = ("x", "y", "width", "height", "maximized")
 
 
 def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:

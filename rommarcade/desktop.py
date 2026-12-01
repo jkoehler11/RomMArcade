@@ -8,6 +8,7 @@ RomM and EmuDeck.
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import sys
@@ -137,33 +138,64 @@ def _window_kwargs(data: dict) -> dict:
         value = window.get(key)
         if isinstance(value, int):
             kwargs[key] = value
-    if window.get("fullscreen"):
-        kwargs["fullscreen"] = True
     return kwargs
 
 
-def _geometry_saver(cfg: ConfigStore, window) -> None:  # noqa: ANN001 - pywebview window
-    """Persist size and position, debounced, so the next launch opens here."""
+def _wants_maximized(data: dict) -> bool:
+    window = (data.get("web") or {}).get("window") or {}
+    return bool(window.get("maximized", True))
+
+
+def _supports_maximized(webview) -> bool:  # noqa: ANN001 - the pywebview module
+    """pywebview 6 grew a `maximized=` argument; 5 only has `Window.maximize()`."""
+    try:
+        return "maximized" in inspect.signature(webview.create_window).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _screen_size(webview):  # noqa: ANN001, ANN201 - the pywebview module
+    """The first screen's size, when the backend can tell us."""
+    try:
+        screens = webview.screens
+        if screens:
+            first = screens[0]
+            return int(first.width), int(first.height)
+    except Exception:  # noqa: BLE001 - a backend without screens still runs
+        pass
+    return None
+
+
+def _geometry_saver(cfg: ConfigStore, window, screen=None) -> None:  # noqa: ANN001 - pywebview window
+    """Persist size and position, debounced, so the next launch opens here.
+
+    pywebview exposes no "is this window maximized" property (5 and 6 both only
+    have `maximize()`), so the state is inferred from the size the window
+    reports: filling the screen means maximized, and a maximized window's size is
+    the screen's -- storing that as a restore size would make the next launch
+    open at screen size without being maximized.
+    """
 
     pending: dict[str, threading.Timer] = {}
 
     def save(*_args) -> None:
         try:
-            state: dict = {}
-            maximized = bool(getattr(window, "maximized", False))
-            if maximized:
-                # A maximized window reports the screen size; storing that as the
-                # restore size would make the next launch open at screen size and
-                # never look maximized again.
-                state["maximized"] = True
-            else:
-                state["maximized"] = False
-                for key in ("x", "y", "width", "height"):
-                    value = getattr(window, key, None)
-                    if isinstance(value, int) and value > 0:
-                        state[key] = value
-            if getattr(window, "fullscreen", False):
-                state["fullscreen"] = True
+            width = getattr(window, "width", None)
+            height = getattr(window, "height", None)
+            fills = bool(
+                screen
+                and isinstance(width, int) and isinstance(height, int)
+                and width >= screen[0] * 0.92
+                and height >= screen[1] * 0.90
+            )
+            if fills:
+                cfg.update({"web": {"window": {"maximized": True}}})
+                return
+            state: dict = {"maximized": False}
+            for key in ("x", "y", "width", "height"):
+                value = getattr(window, key, None)
+                if isinstance(value, int) and value > 0:
+                    state[key] = value
             cfg.update({"web": {"window": state}})
         except Exception:  # noqa: BLE001 - never let geometry kill the app
             pass
@@ -200,22 +232,29 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     cfg = ConfigStore()
     data = cfg.get()
     window_kwargs = _window_kwargs(data)
-    fullscreen = bool(kiosk or window_kwargs.pop("fullscreen", False))
+    fullscreen = bool(kiosk)
+    want_maximized = not fullscreen and _wants_maximized(data)
+    screen = _screen_size(webview)
+    # 6.x takes it at creation (no visible un-maximized frame); 5.x needs the
+    # call after the loop starts.
+    begin_maximized = want_maximized and _supports_maximized(webview)
 
     def open_window(url: str):
+        kwargs = dict(window_kwargs)
+        if begin_maximized:
+            kwargs["maximized"] = True
         window = webview.create_window(
             PRODUCT,
             url,
             fullscreen=fullscreen,
-            **window_kwargs,
+            **kwargs,
         )
-        _geometry_saver(cfg, window)
+        _geometry_saver(cfg, window, screen)
 
         def after_start() -> None:
             # A restore size on a bigger screen reads as "it does not fill the
             # window"; maximize unless the operator sized it deliberately.
-            saved = (data.get("web") or {}).get("window") or {}
-            if not fullscreen and saved.get("maximized", True):
+            if want_maximized and not begin_maximized:
                 try:
                     window.maximize()
                 except Exception:  # noqa: BLE001 - a backend without it still runs

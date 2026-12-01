@@ -1,0 +1,253 @@
+"""The desktop shell: window geometry, maximize and the kiosk window.
+
+`pywebview` cannot open a window in CI, so this drives `desktop.run()` against a
+stand-in module and asserts what the shell asks for and what it remembers.  It is
+the half I wrote; GTK's own maximise is verified by running the app on a desktop.
+
+The behaviour that matters: a saved 2560x1440 window on a 1080p screen used to be
+impossible (the size was hard-coded), the window must maximise unless the
+operator sized it on purpose, and a kiosk launch must come up fullscreen.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import time
+import types
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from rommarcade import desktop
+from rommarcade.config import ConfigStore, config_path
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+class FakeEvent:
+    def __init__(self, registry, name):
+        self._registry = registry
+        self._name = name
+
+    def __iadd__(self, handler):
+        self._registry.setdefault(self._name, []).append(handler)
+        return self
+
+    def fire(self, *args):
+        for handler in list(self._registry.get(self._name, [])):
+            handler(*args)
+
+
+class FakeWindow:
+    def __init__(self, title, url, **kwargs):
+        self.title = title
+        self.url = url
+        self.kwargs = kwargs
+        self.events = types.SimpleNamespace()
+        self._handlers: dict[str, list] = {}
+        for name in ("resized", "moved", "maximized", "restored", "closing"):
+            setattr(self.events, name, FakeEvent(self._handlers, name))
+        self.maximized_calls = 0
+        self._maximized = False
+        self.x = kwargs.get("x")
+        self.y = kwargs.get("y")
+        self.width = kwargs.get("width")
+        self.height = kwargs.get("height")
+
+    def maximize(self):
+        self.maximized_calls += 1
+        self._maximized = True
+
+    @property
+    def maximized(self):
+        return self._maximized
+
+    @property
+    def fullscreen(self):
+        return bool(self.kwargs.get("fullscreen"))
+
+
+class FakeScreen:
+    def __init__(self, width, height):
+        self.width = width
+        self.height = height
+
+
+class FakeWebview(types.ModuleType):
+    """pywebview 5 shape: no `maximized=` on create_window."""
+
+    def __init__(self, screen=(1920, 1080)):
+        super().__init__("webview")
+        self.windows: list[FakeWindow] = []
+        self.start_calls: list[dict] = []
+        self.screens = [FakeScreen(*screen)]
+
+    def create_window(self, title, url, **kwargs):
+        return self._remember(title, url, kwargs)
+
+    def _remember(self, title, url, kwargs):
+        window = FakeWindow(title, url, **kwargs)
+        self.windows.append(window)
+        return window
+
+    def start(self, func=None, debug=False):
+        self.start_calls.append({"func": func, "debug": debug})
+        if func is not None:
+            func()
+
+
+class FakeWebview6(FakeWebview):
+    """pywebview 6 shape: `maximized=` is a real argument."""
+
+    def create_window(self, title, url, maximized=False, **kwargs):
+        if maximized:
+            kwargs["maximized"] = True
+        return self._remember(title, url, kwargs)
+
+
+class DesktopShellTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-shell-")
+        self._env = {key: os.environ.get(key) for key in ("ROMARCADE_HOME", "HOME")}
+        os.environ["ROMARCADE_HOME"] = os.path.join(self.tmp, "home")
+        os.environ["HOME"] = os.path.join(self.tmp, "user")
+        os.makedirs(os.environ["HOME"], exist_ok=True)
+        self.fake = FakeWebview()
+        self._saved_module = sys.modules.get("webview")
+        sys.modules["webview"] = self.fake
+
+    def tearDown(self):
+        if self._saved_module is not None:
+            sys.modules["webview"] = self._saved_module
+        else:
+            sys.modules.pop("webview", None)
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _run(self, **kwargs):
+        port = kwargs.pop("port", _free_port())
+        return desktop.run(port=port, reuse=False, **kwargs)
+
+    def test_window_maximizes_on_a_first_run(self):
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        self.assertEqual(window.maximized_calls, 1)
+        self.assertFalse(window.kwargs.get("fullscreen", False))
+        # The old hard-coded 1440x900 is the fallback, not the policy.
+        self.assertEqual(window.kwargs["width"], 1440)
+        self.assertEqual(window.kwargs["height"], 900)
+
+    def test_a_saved_geometry_is_used_and_kept_maximized(self):
+        store = ConfigStore()
+        store.update({"web": {"window": {"width": 2560, "height": 1440, "x": 12, "y": 34, "maximized": True}}})
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (2560, 1440))
+        self.assertEqual((window.kwargs["x"], window.kwargs["y"]), (12, 34))
+        self.assertEqual(window.maximized_calls, 1)
+
+    def test_an_operator_sized_window_is_not_maximized(self):
+        store = ConfigStore()
+        store.update({"web": {"window": {"width": 1200, "height": 800, "maximized": False}}})
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        self.assertEqual(window.maximized_calls, 0)
+        self.assertEqual(window.kwargs["width"], 1200)
+
+    def test_pywebview_6_passes_maximized_at_creation(self):
+        six = FakeWebview6()
+        sys.modules["webview"] = six
+        self.assertEqual(self._run(), 0)
+        window = six.windows[-1]
+        self.assertTrue(window.kwargs.get("maximized"))
+        self.assertEqual(window.maximized_calls, 0, "asking twice fights the window manager")
+
+    def test_a_kiosk_launch_opens_fullscreen(self):
+        self.assertEqual(self._run(kiosk=True), 0)
+        window = self.fake.windows[-1]
+        self.assertTrue(window.kwargs["fullscreen"])
+        self.assertEqual(window.maximized_calls, 0, "fullscreen already fills the screen")
+
+    def test_the_service_is_forced_into_kiosk_for_a_kiosk_launch(self):
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        try:
+            self.assertEqual(self._run(kiosk=True), 0)
+        finally:
+            desktop.App = real_app
+        self.assertTrue(seen["app"].kiosk_forced)
+
+    def test_geometry_is_remembered_on_resize(self):
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window._maximized = False
+        window.width = 1512
+        window.height = 982
+        window.x = 40
+        window.y = 60
+        window.events.resized.fire()
+        deadline = time.time() + 3
+        saved = {}
+        while time.time() < deadline:
+            saved = ConfigStore().get().get("web", {}).get("window", {})
+            if saved.get("width") == 1512:
+                break
+            time.sleep(0.1)
+        self.assertEqual(saved.get("width"), 1512, saved)
+        self.assertEqual(saved.get("height"), 982)
+        self.assertEqual((saved.get("x"), saved.get("y")), (40, 60))
+        self.assertFalse(saved.get("maximized"))
+        # And the geometry is on disk, not only in memory.
+        self.assertTrue(os.path.exists(config_path()))
+
+    def test_a_window_filling_the_screen_is_stored_as_maximized(self):
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window.width, window.height = 1920, 1080   # what a maximized window reports
+        window.events.resized.fire()
+        deadline = time.time() + 3
+        saved = {}
+        while time.time() < deadline:
+            saved = ConfigStore().get().get("web", {}).get("window", {})
+            if saved.get("maximized"):
+                break
+            time.sleep(0.1)
+        self.assertTrue(saved.get("maximized"), saved)
+        self.assertNotIn("width", saved, "storing the screen size would undo the maximise next launch")
+
+
+class MissingWebviewTests(unittest.TestCase):
+    def test_a_missing_dependency_is_a_message_not_a_traceback(self):
+        saved = sys.modules.pop("webview", None)
+        try:
+            sys.modules["webview"] = None  # type: ignore[assignment]  # CPython: a None entry forces ImportError
+            self.assertEqual(desktop.run(port=_free_port(), reuse=False), 2)
+        finally:
+            if saved is None:
+                sys.modules.pop("webview", None)
+            else:
+                sys.modules["webview"] = saved
+
+
+if __name__ == "__main__":
+    unittest.main()
