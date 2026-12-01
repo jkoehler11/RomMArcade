@@ -1188,22 +1188,7 @@ async function renderGame(id, token, tab = "", sub = "") {
     rom.summary ? h("p", { class: "game-summary" }, rom.summary) : null,
     facts,
   );
-  // Not "you have EmuDeck": nothing is misconfigured here. The sync engine finds a
-  // game's save the way EmuDeck lays them out (one folder, one name stem), and
-  // EmuLibrary finds them per emulator instead — a RetroArch .srm, a Flycast VMU
-  // folder, a 3DS title id — so there is nothing for it to match yet.
-  const savePanel = provider === "emulibrary"
-    ? h("div", null,
-      h("p", { class: "note" },
-        "RomM save sync is not wired up for the EmuLibrary provider yet. This machine is fine and "
-        + "EmuDeck is not needed to play; the saves that exist on this computer are listed on the "
-        + "Emulators page."),
-      h("button", {
-        class: "btn small ghost",
-        onClick: () => setRoute("emulators"),
-      }, icon("folder"), "Show local saves"),
-    )
-    : savesSection(rom, saves, updateSaveNote);
+  const savePanel = savesSection(rom, saves, updateSaveNote);
   const statePanel = statesEnabled && provider !== "emulibrary" ? statesSection(rom, states) : null;
   const stateCount = (states?.server?.length || 0) + (states?.local?.length || 0);
   const filePanel = (rom.files || []).length
@@ -1353,13 +1338,20 @@ async function renderGame(id, token, tab = "", sub = "") {
       h("div", { class: "game-actions" }, actions),
       saveNoteEl,
       h("div", { class: "play-via" }, icon("cart"),
+        // Who decides the emulator is a setting, not a guess: say the provider
+        // that is actually on, or the line claims EmuDeck on a machine that has
+        // never had it.
         !emuOn
-          ? "EmuDeck integration is off — browsing only"
-          : mapping.launcher
-            ? `Plays through EmuDeck · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
-            : libraryMode
-              ? `Installs to ${mapping.path || library.roms_root} · EmuDeck is needed to launch`
-              : "No EmuDeck launcher mapped yet"),
+          ? "Emulator management is off — browsing only"
+          : provider === "emulibrary"
+            ? mapping.launcher
+              ? `Launches through EmuLibrary · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
+              : "EmuLibrary picks the emulator when you play"
+            : mapping.launcher
+              ? `Plays through EmuDeck · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
+              : libraryMode
+                ? `Installs to ${mapping.path || library.roms_root} · EmuDeck is needed to launch`
+                : "No EmuDeck launcher mapped yet"),
       ),
     ),
     messages.length ? h("div", { class: "game-messages" }, ...messages) : null,
@@ -1782,6 +1774,41 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
             : null,
         )
       : null;
+    // A RetroArch save is named after the ROM, so it is matched by name. A VMU is
+    // named after a product code and a PSP save after a disc id: those are offered
+    // here, because pairing the wrong one would sync the wrong game's progress.
+    const bindable = data.bindable || [];
+    const bindBlock = bindable.length
+      ? h("div", { class: "bind-block" },
+          h("p", { class: "note" },
+            bindable.length === 1
+              ? "1 save on this computer belongs to this platform but to no game yet. "
+                + "Say it is this game's and it syncs from now on:"
+              : `${bindable.length} saves on this computer belong to this platform but to no game yet. `
+                + "Say which one is this game's and it syncs from now on:"),
+          h("div", { class: "save-list" }, bindable.map((item) => h("div", { class: "save-row bind" },
+            h("div", { class: "save-main" },
+              h("div", { class: "save-title" },
+                h("span", { class: "n mono", title: item.path }, item.name),
+                h("span", { class: "chips" }, h("span", { class: "chip" }, item.emulator || item.format || "save")),
+              ),
+              h("div", { class: "save-meta" },
+                h("span", null, fmtBytes(item.size || 0)),
+                item.title_id ? h("span", { class: "mono" }, item.title_id) : null,
+              ),
+            ),
+            h("span", { class: "acts" },
+              h("button", {
+                class: "btn small",
+                title: `Sync this save as ${rom.name}'s`,
+                onClick: (event) => act(event.currentTarget,
+                  () => api.bindSaves(rom.id, [...(data.binding || []), item.id]),
+                  `Now syncing ${item.name}`),
+              }, icon("check"), "This one"),
+            ),
+          ))),
+        )
+      : null;
     const serverBlock = rows.length
       ? h("div", { class: "save-list" }, shown.map(serverRow))
       : h("p", { class: "note" }, "No saves for this game on RomM yet. Play it, or upload the save from this machine.");
@@ -1796,6 +1823,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       ),
       h("div", { class: "section-title small" }, "On this machine"),
       localBlock,
+      bindBlock,
       h("div", { class: "section-title small" }, "On RomM"),
       bulk,
       serverBlock,

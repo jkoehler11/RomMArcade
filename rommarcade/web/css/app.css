@@ -735,6 +735,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .delete-list { margin: 10px 0 12px; padding: 9px 12px; list-style: none; max-height: 190px; overflow: auto; border: 1px solid var(--line-soft); border-radius: 8px; background: rgba(0, 0, 0, .18); }
 .delete-list li { padding: 3px 0; color: #c7cfea; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
 .save-row.current { border-color: rgba(57, 230, 255, .22); }
+/* A save that is not this game's yet: offered, not claimed. */
+.save-row.bind { border-style: dashed; background: rgba(10, 13, 24, .18); }
+.save-row.bind .n { color: var(--muted-2); }
 .save-row .save-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .save-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .save-title .n { flex: 1; min-width: 0; font-size: 12.5px; color: #c7cfea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

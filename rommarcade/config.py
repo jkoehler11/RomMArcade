@@ -464,6 +464,27 @@ class ConfigStore:
             self.save()
             return self.get()
 
+    def set_save_bindings(self, rom_id: int, ids: list[str]) -> None:
+        """Replace one game's save binding.
+
+        `update()` merges sections, so it cannot remove the last entry of a table:
+        an empty patch leaves the old binding in place.  Removing a binding is the
+        whole point of unbinding, so it is written here instead.
+        """
+        with self._lock:
+            section = self._data.setdefault("save_sync", {})
+            table = section.get("bindings")
+            if not isinstance(table, dict):
+                table = {}
+            key = str(int(rom_id))
+            values = [str(item).strip() for item in (ids or []) if str(item).strip()]
+            if values:
+                table[key] = values
+            else:
+                table.pop(key, None)
+            section["bindings"] = table
+            self.save()
+
     def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
         """Write the PIN hash.  Only the kiosk endpoints call this."""
         with self._lock:

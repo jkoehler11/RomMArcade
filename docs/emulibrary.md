@@ -150,7 +150,23 @@ what a desktop has:
 - The active provider owns the Emulators page's mutating actions and the game Play path.
 - `emudeck.enabled` remains the EmuDeck provider's own switch; `emulation.enabled` is the EmuLibrary
   master switch.
-- RomM save sync is currently an EmuDeck-provider feature. With EmuLibrary active the game page
-  still browses and launches, but save sync returns a typed refusal rather than touching EmuDeck's
-  save folders. Local save inspection remains available on
-  the Emulators page.
+- Save sync works under either provider, but it finds a game's save differently. EmuDeck keeps one
+  folder per platform and names each file after the ROM, so a save is matched by name. EmuLibrary
+  reports saves the way each emulator writes them, so the match is:
+
+  | Save | How it is matched |
+  | --- | --- |
+  | RetroArch family (`.srm`, `.sav`, `.eep`, `.sra`, `.fla`, `.dsv`) | name stem — automatic |
+  | flycast VMU, PSP `SAVEDATA`, PS3/PSP dirs, 3DS and Switch title ids | an explicit binding, one click per game |
+
+  A VMU is named after a product code (`T40301N_00_vmu_save_A1.bin`) and a PSP save after a disc
+  id, so there is no name to match and RomMArcade will not pair one by guesswork: the game page
+  lists this computer's unclaimed saves for that platform and takes *This one*, remembered per
+  game as `save_sync.bindings`.
+
+  ```json
+  "save_sync": { "bindings": { "518": ["sv1_Zmx5Y2FzdA..."] } }
+  ```
+
+  The id is the one EmuLibrary reports for that artifact (`sv1_`, then the emulator, platform,
+  location and file, base64-url encoded), so a binding survives the file being touched.

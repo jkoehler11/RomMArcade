@@ -32,7 +32,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from . import CLIENT_ID, __version__
 from .config import data_dir
@@ -93,6 +93,11 @@ class SaveContext:
     saves: list[LocalSave] = field(default_factory=list)
     reason: str = ""
     title_id: str = ""
+    provider: str = "emudeck"
+    # Saves this machine has for the platform that no game has claimed.  The
+    # operator binds one to a game once; guessing a pairing is how a sync moves
+    # the wrong file.
+    bindable: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def supported(self) -> bool:
@@ -472,6 +477,175 @@ def build_save_context(rom: dict[str, Any], mapping: dict[str, Any], emulation_r
     return SaveContext(root=root, stem=stem, saves=local_saves(root, stem, slot))
 
 
+# Kinds EmuLibrary reports that hold save data for a game. `state` is a save
+# state, `config` is emulator configuration and neither belongs in RomM's saves.
+LIBRARY_SAVE_KINDS = ("save", "memory_card")
+
+
+def _artifact_mtime(artifact: dict[str, Any]) -> float:
+    raw = str(artifact.get("mtime") or "")
+    if not raw:
+        return 0.0
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _artifact_local_save(artifact: dict[str, Any], slot: str) -> LocalSave:
+    path = str(artifact.get("path") or "")
+    name = str(artifact.get("filename") or os.path.basename(path))
+    return LocalSave(
+        path=path,
+        name=name,
+        slot=_slot_for_extension(name, slot),
+        is_dir=bool(artifact.get("is_dir")),
+        size=int(artifact.get("size_bytes") or 0),
+        mtime=_artifact_mtime(artifact),
+        hash=artifact.get("sha256") or None,
+        extra={
+            "artifact_id": artifact.get("id"),
+            "emulator": artifact.get("emulator"),
+            "format": artifact.get("format"),
+            "rom_key": artifact.get("rom_key"),
+        },
+    )
+
+
+def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, Any]],
+                               slot: str = SLOT, binding: list[str] | tuple[str, ...] = ()) -> SaveContext:
+    """This game's saves as the catalogue describes them, not as EmuDeck names them.
+
+    Two ways to decide which artifacts are this game's:
+
+    * an explicit binding, written by an operator once ("this VMU is that game");
+    * the name stem, which is exactly how a RetroArch-family save is named
+      (`Breath of Fire (USA).srm`).
+
+    Anything else is offered back as `bindable` rather than guessed: a Dreamcast
+    VMU is named after a product code, a PSP save after a disc id, and pairing the
+    wrong one silently would move save data between games.
+    """
+    stem = rom_stem(rom)
+    usable = [item for item in artifacts if item.get("kind") in LIBRARY_SAVE_KINDS]
+    wanted = {str(value) for value in (binding or []) if str(value)}
+    if wanted:
+        chosen = [item for item in usable if str(item.get("id")) in wanted]
+        claimed = set(wanted)
+    else:
+        chosen = [item for item in usable if matches_rom_stem(str(item.get("rom_key") or ""), stem)]
+        claimed = {str(item.get("id")) for item in chosen}
+    saves = [_artifact_local_save(item, slot) for item in chosen]
+    # One save is the game's own (the shared slot); the rest are sidecars, exactly
+    # as the EmuDeck path decides it: a known save extension wins, the biggest among
+    # equals, and a folder beats files when it is the only unit.
+    if saves:
+        preferred = [save for save in saves
+                     if os.path.splitext(save.name)[1].lower() in MAIN_SAVE_EXTENSIONS]
+        directories = [save for save in saves if save.is_dir]
+        if directories and not [save for save in saves if not save.is_dir]:
+            main = directories[0]
+        else:
+            main = max(preferred or [save for save in saves if not save.is_dir] or saves,
+                       key=lambda save: (save.size, save.name))
+        for save in saves:
+            if save is main:
+                save.slot = slot
+            elif save.slot == slot:
+                save.slot = _slot_for_extension(os.path.splitext(save.name)[1], slot)
+        saves.remove(main)
+        saves.insert(0, main)
+        for save in saves:
+            save.extra["mtime_iso"] = datetime.fromtimestamp(
+                save.mtime, timezone.utc).isoformat() if save.mtime else ""
+    root = os.path.dirname(saves[0].path) if saves else ""
+    if not root:
+        # Prefer a folder that belongs to this platform over one shared by every
+        # platform: "where this game's saves live" is not RetroArch's global folder.
+        ordered = sorted(usable, key=lambda item: item.get("platform_scope") != "specific")
+        for item in ordered:
+            path = str(item.get("path") or "")
+            if path:
+                root = path if item.get("is_dir") else os.path.dirname(path)
+                break
+    reason = "" if usable else "The catalogue knows no save folder for this platform."
+    bindable = [
+        {
+            "id": item.get("id"),
+            "name": item.get("filename") or os.path.basename(str(item.get("path") or "")),
+            "emulator": item.get("emulator_name") or item.get("emulator") or "",
+            "format": item.get("format") or "",
+            "size": int(item.get("size_bytes") or 0),
+            "path": item.get("path") or "",
+            "title_id": item.get("title_id") or "",
+        }
+        for item in usable
+        if str(item.get("id")) not in claimed
+        # RetroArch keeps every system's save in one directory, so a file there
+        # cannot be offered as "this platform's save" — it would list the NES
+        # saves under Dreamcast. Those still match by name.
+        and item.get("platform_scope") != "shared"
+    ]
+    title_id = ""
+    for item in chosen:
+        if item.get("title_id"):
+            title_id = str(item["title_id"])
+            break
+    return SaveContext(kind="library", root=root, stem=stem, saves=saves, reason=reason,
+                       title_id=title_id, provider="emulibrary", bindable=bindable)
+
+
+def _never_library() -> bool:
+    return False
+
+
+class LibrarySaves:
+    """EmuLibrary's saves for a platform, with this installation's bindings applied."""
+
+    def __init__(self, service, config, log, ttl: float = 5.0):
+        self.service = service
+        self.config = config
+        self.log = log
+        self.ttl = ttl
+        self._cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._lock = threading.RLock()
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._cache.clear()
+
+    def artifacts(self, platform: str) -> list[dict[str, Any]]:
+        platform = str(platform or "").strip().lower()
+        if not platform:
+            return []
+        now = time.time()
+        with self._lock:
+            hit = self._cache.get(platform)
+            if hit and now - hit[0] < self.ttl:
+                return hit[1]
+        try:
+            payload = self.service.saves(platform, checksum=True) or {}
+            items = [item for item in (payload.get("saves") or []) if isinstance(item, dict)]
+        except Exception as exc:  # noqa: BLE001 - a library miss is not a crash
+            self.log(f"save sync: EmuLibrary saves for {platform} failed: {exc}")
+            items = []
+        with self._lock:
+            self._cache[platform] = (now, items)
+        return items
+
+    def bindings(self, rom_id: int) -> list[str]:
+        section = (self.config.get().get("save_sync") or {})
+        table = section.get("bindings") if isinstance(section.get("bindings"), dict) else {}
+        value = table.get(str(int(rom_id))) or []
+        return [str(item) for item in value if str(item)] if isinstance(value, list) else []
+
+    def context(self, rom: dict[str, Any], slot: str = SLOT) -> SaveContext:
+        platform = str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
+        return build_library_save_context(
+            rom, self.artifacts(platform), slot=slot, binding=self.bindings(int(rom["id"])),
+        )
+
+
 class SyncState:
     """What this machine last agreed with the server, per server/ROM/slot."""
 
@@ -552,6 +726,10 @@ class SaveSyncService:
         self.log = log
         self.client_device_identifier = client_device_identifier or ""
         self.state = SyncState()
+        # Set by the server when EmuLibrary is the provider: it knows where each
+        # emulator keeps its saves, which EmuDeck's folders cannot say.
+        self.library: "LibrarySaves | None" = None
+        self.library_active: "Callable[[], bool]" = _never_library
         self._lock = threading.RLock()
         self._last: dict[str, Any] = {}
         self._unsupported: set[str] = set()
@@ -831,11 +1009,33 @@ class SaveSyncService:
         slot = self.state.slot_for(f"{server_key}|{rom_id}")
         return slot or SLOT
 
+    def _bound(self, rom: dict[str, Any]) -> list[dict[str, Any]]:
+        """The artifacts an operator bound to this game, if the library is active."""
+        if self.library is None or not self.library_active():
+            return []
+        ids = set(self.library.bindings(int(rom["id"])))
+        if not ids:
+            return []
+        platform = str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
+        return [item for item in self.library.artifacts(platform) if str(item.get("id")) in ids]
+
+    def unsupported(self, mapping: dict[str, Any]) -> str:
+        """Why this game cannot sync, or "" when it can.
+
+        `save_unsupported_reason` is EmuDeck's rule about EmuDeck's folders; it has
+        nothing to say about a catalogue that knows each emulator's save path.
+        """
+        if self.library is not None and self.library_active():
+            return ""
+        return save_unsupported_reason(mapping)
+
     def save_context(self, server_key: str, rom: dict[str, Any], mapping: dict[str, Any],
                      emulation_root: str, slot: str = SLOT) -> SaveContext:
         """Where this game's saves live, remembering a resolved Cemu title id."""
         rom_id = int(rom["id"])
         key = f"{server_key}|{rom_id}"
+        if self.library is not None and self.library_active():
+            return self.library.context(rom, slot)
         hint = self.state.title_for(key)
         context = build_save_context(rom, mapping, emulation_root, slot, title_hint=hint)
         if context.title_id and context.title_id != hint:
@@ -868,7 +1068,7 @@ class SaveSyncService:
                 "A slot name needs letters, digits, dots, dashes or underscores.",
                 {"status": "error"},
             )
-        unsupported = save_unsupported_reason(mapping)
+        unsupported = self.unsupported(mapping)
         if unsupported:
             raise SaveSyncError(unsupported, {"status": "unsupported"})
         self.state.set_slot(f"{server_key}|{rom_id}", cleaned)
@@ -898,6 +1098,11 @@ class SaveSyncService:
         out: dict[str, Any] = {
             "rom_id": rom_id,
             "slot": slot,
+            "provider": context.provider,
+            "binding": [str(item.get("id")) for item in self._bound(rom)],
+            # Saves on this machine that no game has claimed: the operator binds
+            # one, because pairing a product code to a ROM by name would be a guess.
+            "bindable": list(context.bindable),
             "supported": context.supported,
             "sync": self.snapshot(),
             "server": [],
@@ -1099,7 +1304,7 @@ class SaveSyncService:
     def upload_local(self, rom: dict[str, Any], mapping: dict[str, Any], emulation_root: str,
                      client, server: dict[str, Any] | None, name: str) -> dict[str, Any]:
         """Upload one of this machine's saves as the game's synced save."""
-        unsupported = save_unsupported_reason(mapping)
+        unsupported = self.unsupported(mapping)
         if unsupported:
             raise SaveSyncError(unsupported, {"status": "unsupported"})
         server_key = self._server_key(server)

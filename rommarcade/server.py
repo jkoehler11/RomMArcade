@@ -75,7 +75,7 @@ from .emudeck import (
 )
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
 from .romm import RomMClient, RomMError
-from .saves import SaveSyncError, SaveSyncService
+from .saves import LibrarySaves, SaveSyncError, SaveSyncService
 from .states import (
     StateError,
     clear_local_states,
@@ -213,6 +213,12 @@ class App:
         self._reachability: tuple[float, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         self.emulibrary = EmuLibraryService(self.config, self.log)
+        # EmuLibrary knows where each emulator keeps its saves; when it is the
+        # active provider, sync reads that instead of EmuDeck's folders.
+        self.save_sync.library = LibrarySaves(self.emulibrary, self.config, self.log)
+        self.save_sync.library_active = lambda: (
+            str(self.emulation_status().get("provider") or "") == "emulibrary"
+        )
         # Kiosk: the operator unlock lives in memory, so a restart re-locks.
         self.operator = kiosk_policy.OperatorSession(
             int((cfg.get("kiosk") or {}).get("unlock_minutes") or 10)
@@ -2135,6 +2141,10 @@ class App:
         if method == "GET" and match:
             return 200, JSON, self.rom_saves(int(match.group(1)))
 
+        match = re.fullmatch(r"/api/roms/(\d+)/saves/bind", path)
+        if method == "POST" and match:
+            return 200, JSON, self.bind_rom_saves(int(match.group(1)), body or {})
+
         match = re.fullmatch(r"/api/roms/(\d+)/states", path)
         if method == "GET" and match:
             return 200, JSON, self.rom_states(int(match.group(1)))
@@ -2757,20 +2767,47 @@ class App:
             "scopes": data.get("scopes") or [],
         }
 
+    def bind_rom_saves(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Say which of this machine's saves belong to one game.
+
+        The catalogue can name a RetroArch save after the ROM, but not a Dreamcast
+        VMU (a product code), a PSP save (a disc id) or a 3DS save (a title id).
+        Guessing there would pair the wrong data; a binding is one click and is
+        remembered per game, per installation.
+        """
+        rom_id = int(rom_id)
+        artifacts = body.get("artifacts")
+        if artifacts is None:
+            artifacts = body.get("artifact")
+        if isinstance(artifacts, (str, int)):
+            artifacts = [artifacts]
+        if not isinstance(artifacts, list):
+            raise HttpError(400, "Send the save ids to bind, or [] to unbind.")
+        ids = [str(item) for item in artifacts if str(item).strip()]
+        known = {str(item.get("id")) for item in self.save_sync.library.artifacts(
+            str(self.rom_detail(rom_id).get("platform_fs_slug") or "")
+        )} if self.save_sync.library is not None else set()
+        if known:
+            unknown = [item for item in ids if item not in known]
+            if unknown:
+                raise HttpError(400, f"Not a save this machine has: {', '.join(unknown[:3])}.")
+        self.config.set_save_bindings(rom_id, ids)
+        if self.save_sync.library is not None:
+            self.save_sync.library.invalidate()
+        # The panel caches its answer for 15 s; a bind has to show up now, or the
+        # click looks like it did nothing.
+        self._saves_changed(rom_id)
+        self.log(f"save sync: rom {rom_id} bound to {len(ids)} save(s)")
+        return self.rom_saves(rom_id)
+
     # -- saves ------------------------------------------------------------
     def _saves_context(self, rom_id: int) -> tuple[dict[str, Any], dict[str, Any], str]:
         provider = self.emulation_status().get("provider")
-        if provider != "emudeck":
-            # Not a statement about this machine: nothing is misconfigured, and
-            # EmuDeck does not have to be installed. The sync engine matches a
-            # game's save by EmuDeck's folder-and-stem naming, and EmuLibrary finds
-            # saves per emulator instead (a RetroArch .srm, a Flycast VMU folder, a
-            # 3DS title id), so the engine has nothing to match against yet.
+        if provider not in ("emudeck", "emulibrary"):
             raise HttpError(
                 409,
-                "RomM save sync is not wired up for the EmuLibrary provider yet. Your local saves "
-                "are listed on the Emulators page; nothing is misconfigured and EmuDeck is not "
-                "required to play.",
+                "Save sync needs an emulator provider. Turn emulator management on in "
+                "Settings, Emulators.",
                 code="SAVE_SYNC_PROVIDER_UNAVAILABLE",
                 provider=provider,
             )
@@ -2869,7 +2906,7 @@ class App:
         return data
 
     def restore_rom_save(self, rom_id: int, save_id: int, play: bool) -> dict[str, Any]:
-        self.require_emudeck()
+        self.require_provider()
         rom, mapping, emu_root = self._saves_context(rom_id)
         try:
             result = self.save_sync.restore_save(
@@ -2885,7 +2922,7 @@ class App:
         return result
 
     def upload_rom_save(self, rom_id: int, name: str) -> dict[str, Any]:
-        self.require_emudeck()
+        self.require_provider()
         rom, mapping, emu_root = self._saves_context(rom_id)
         try:
             data = self.save_sync.upload_local(
