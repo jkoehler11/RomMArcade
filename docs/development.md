@@ -34,7 +34,7 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_integration tests.test_kiosk tests.test_desktop_shell -v
+python3 -m unittest tests.test_launching tests.test_integration tests.test_kiosk tests.test_desktop_shell -v
 ```
 
 | Suite | What it holds |
@@ -42,7 +42,10 @@ python3 -m unittest tests.test_integration tests.test_kiosk tests.test_desktop_s
 | `tests.test_integration` | A fake RomM server, a throwaway EmuDeck tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync and the deep-link queue end to end. No network. 110 tests. |
 | `tests.test_kiosk` | Kiosk mode against the real HTTP API: the PIN is stored as a hash and never returns to the browser, every mutating route answers 403 without an unlock, the attempt counter backs off and survives a restart, launch and deep links stay open, and the platform visibility filter holds across platforms, roms, the game page and play. 24 tests. |
 | `tests.test_desktop_shell` | `desktop.run()` against stand-ins for both pywebview shapes: first-run maximise, saved geometry, an operator-sized window left alone, kiosk fullscreen, geometry saved on resize, and a missing dependency answering with a message. 9 tests. |
+| `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 15 tests. |
 | `tests.test_updates` | The self-update service. 19 tests. |
+
+177 in total. The kiosk and launching suites need no network and no display.
 
 The kiosk tests never touch a page: they call the API the way `curl` would, because
 a lock that only exists in the DOM is not a lock.

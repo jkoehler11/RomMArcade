@@ -1683,6 +1683,17 @@ def spawn_process(command: list[str], log_file: str, env: dict[str, str] | None 
                         user_env["WAYLAND_DISPLAY"] = os.path.basename(socket)
                         break
         user_env.setdefault("DISPLAY", ":0")
+        # A service-launched app has no XAUTHORITY, and an X11 client then dies
+        # with "Authorization required" instead of opening: read the session's
+        # cookie from the runtime dir the same way the Wayland socket is found.
+        if not user_env.get("XAUTHORITY") and runtime:
+            try:
+                for candidate in sorted(glob.glob(os.path.join(runtime, "xauth_*"))):
+                    if os.path.isfile(candidate):
+                        user_env["XAUTHORITY"] = candidate
+                        break
+            except OSError:
+                pass
         # PyInstaller points LD_LIBRARY_PATH at the app bundle; an AppImage
         # emulator that inherits it loads the bundle's Qt/libc instead of its
         # own and segfaults before opening a window. Strip the packaging vars.

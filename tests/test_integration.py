@@ -1747,7 +1747,11 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(os.path.exists(self.args_file))
         args = open(self.args_file).read().splitlines()
         self.assertEqual(args[-1], os.path.join(self.emu, "roms/nes/1942 (Japan, USA).zip"))
-        self.assertEqual(args[0], "-L")
+        self.assertIn("-L", args)
+        # Fullscreen is on by default, and its flag goes right after the launcher
+        # rather than in front of the ROM.
+        self.assertEqual(args[0], "--fullscreen")
+        self.assertLess(args.index("--fullscreen"), args.index("-L"))
 
     def test_06b_chosen_display_reaches_the_launch(self):
         status, payload = self.call("/api/config", "PUT", {"launch": {"display": "HDMI-A-2"}})

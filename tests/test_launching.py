@@ -1,0 +1,113 @@
+"""Fullscreen flags per emulator, and where they land in the command.
+
+The flags were read off each emulator's own `--help` on a real machine. This file
+pins the part that is easy to get wrong: position.  `xemu` takes its disc as
+`-dvd_path <file>`, so a flag appended to the end of the command becomes the value
+of `-dvd_path` and the game never loads.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from rommarcade import launching
+
+
+class FlagTableTests(unittest.TestCase):
+    def test_known_emulators_have_flags(self):
+        for name in ("retroarch", "duckstation", "dolphin", "cemu", "azahar", "xemu", "ryujinx"):
+            self.assertTrue(launching.supports(name), name)
+
+    def test_names_are_normalised(self):
+        self.assertEqual(launching.normalise("DuckStation.AppImage"), "duckstation")
+        self.assertEqual(launching.normalise("azahar.AppImage"), "azahar")
+        self.assertEqual(launching.normalise("RetroArch"), "retroarch")
+        self.assertTrue(launching.supports("DuckStation.AppImage"))
+
+    def test_an_unknown_emulator_gets_nothing(self):
+        self.assertEqual(launching.flags_for("some-new-emulator"), [])
+        self.assertEqual(launching.flags_for(""), [])
+        self.assertEqual(launching.flags_for(None), [])
+
+
+class PlacementTests(unittest.TestCase):
+    def test_flag_goes_right_after_the_launcher(self):
+        command = ["retroarch", "-L", "mesen.so", "/roms/game.zip"]
+        self.assertEqual(
+            launching.apply_fullscreen(command, "retroarch", True),
+            ["retroarch", "--fullscreen", "-L", "mesen.so", "/roms/game.zip"],
+        )
+
+    def test_the_rom_stays_last_for_xemu(self):
+        command = ["xemu", "-dvd_path", "/roms/game.iso"]
+        result = launching.apply_fullscreen(command, "xemu", True)
+        self.assertEqual(result, ["xemu", "-full-screen", "-dvd_path", "/roms/game.iso"])
+        self.assertEqual(result[-1], "/roms/game.iso")
+
+    def test_dolphin_gets_a_config_override(self):
+        command = ["dolphin-emu", "-e", "/roms/game.rvz"]
+        self.assertEqual(
+            launching.apply_fullscreen(command, "dolphin", True),
+            ["dolphin-emu", "-C", "Dolphin.Display.Fullscreen=True", "-e", "/roms/game.rvz"],
+        )
+
+    def test_disabled_changes_nothing(self):
+        command = ["retroarch", "-L", "core", "rom"]
+        self.assertEqual(launching.apply_fullscreen(command, "retroarch", False), command)
+
+    def test_unknown_emulator_or_empty_command_is_left_alone(self):
+        command = ["weird-emu", "rom"]
+        self.assertEqual(launching.apply_fullscreen(command, "weird-emu", True), command)
+        self.assertEqual(launching.apply_fullscreen([], "retroarch", True), [])
+
+    def test_a_flag_already_present_is_not_added_twice(self):
+        command = ["retroarch", "--fullscreen", "-L", "core", "rom"]
+        self.assertEqual(launching.apply_fullscreen(command, "retroarch", True), command)
+
+    def test_a_flatpak_command_keeps_its_app_id_first(self):
+        command = ["flatpak", "run", "org.libretro.RetroArch", "-L", "core.so", "/roms/game.zip"]
+        self.assertEqual(
+            launching.apply_fullscreen(command, "retroarch", True),
+            ["flatpak", "run", "org.libretro.RetroArch", "--fullscreen", "-L", "core.so", "/roms/game.zip"],
+        )
+
+    def test_a_flatpak_emulator_with_a_config_flag(self):
+        command = ["flatpak", "run", "org.DolphinEmu.dolphin-emu", "-e", "/roms/game.rvz"]
+        self.assertEqual(
+            launching.apply_fullscreen(command, "dolphin", True),
+            ["flatpak", "run", "org.DolphinEmu.dolphin-emu", "-C",
+             "Dolphin.Display.Fullscreen=True", "-e", "/roms/game.rvz"],
+        )
+
+    def test_the_launcher_name_may_be_unknown_but_argv0_known(self):
+        # EmuDeck hands us a shell wrapper; the emulator is what argv[0] runs.
+        command = ["/home/x/tools/launchers/retroarch.sh", "-L", "core", "rom"]
+        self.assertEqual(
+            launching.apply_fullscreen(command, "", True)[1], "--fullscreen"
+        )
+
+
+class SettingTests(unittest.TestCase):
+    def test_defaults_to_on(self):
+        self.assertTrue(launching.fullscreen_enabled(None, "retroarch"))
+        self.assertTrue(launching.fullscreen_enabled({}, "retroarch"))
+        self.assertTrue(launching.fullscreen_enabled({}, ""))
+
+    def test_a_named_emulator_can_be_turned_off(self):
+        table = {"retroarch": False}
+        self.assertFalse(launching.fullscreen_enabled(table, "retroarch"))
+        self.assertTrue(launching.fullscreen_enabled(table, "dolphin"), "unnamed emulators stay on")
+
+    def test_the_key_is_matched_however_it_is_written(self):
+        table = {"retroarch": False}
+        self.assertFalse(launching.fullscreen_enabled(table, "RetroArch"))
+        self.assertFalse(launching.fullscreen_enabled(table, "retroarch.sh"))
+
+
+if __name__ == "__main__":
+    unittest.main()

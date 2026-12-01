@@ -32,6 +32,7 @@ except ImportError:  # pragma: no cover - the app still runs, just plainer
 
 from . import CLIENT_ID, PRODUCT, PRODUCT_TAGLINE, REQUESTED_SCOPES, USER_AGENT, __version__
 from . import kiosk as kiosk_policy
+from . import launching
 from .config import (
     CONFIG_SECTIONS,
     ConfigError,
@@ -132,6 +133,17 @@ def _operator_token(headers: Any) -> str:
         if name == kiosk_policy.OPERATOR_COOKIE:
             return value.strip()
     return ""
+
+
+def _tail(path: str, lines: int = 6) -> str:
+    """The last few useful lines of a log file, for an error message."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read()[-4000:]
+    except OSError:
+        return ""
+    wanted = [line.strip() for line in text.splitlines() if line.strip()]
+    return " / ".join(wanted[-lines:])[-400:]
 
 
 def platform_keys_visible(keys: Any, hidden: set[str], allow: set[str]) -> bool:
@@ -451,6 +463,67 @@ class App:
             item["too_heavy"] = hardware.too_heavy(platform_need, tier)
             out.append(item)
         return out
+
+    # -- launching ---------------------------------------------------------
+    def fullscreen_for(self, emulator: Any) -> bool:
+        """Per-emulator, defaulting on: a game was asked for, not a desktop."""
+        table = (self.config.get().get("launch") or {}).get("fullscreen")
+        return launching.fullscreen_enabled(table, emulator)
+
+    def emudeck_mapping_for(self, platform_key: str) -> dict[str, Any]:
+        """The EmuDeck view of a platform: its launcher, core and folder."""
+        cfg = self.config.get()
+        emu = detect_emudeck(cfg)
+        if not emu.get("usable"):
+            return {}
+        try:
+            platform = self.resolve_platform(platform_key)
+        except HttpError:
+            return {}
+        return platform_mapping(
+            platform, emu, emu["launchers"], emu["cores"],
+            (cfg.get("emudeck") or {}).get("overrides") or {},
+        )
+
+    def emudeck_fallback(self, platform_key: str, path: str, reason: str) -> dict[str, Any] | None:
+        """Launch through EmuDeck when the active provider cannot build a plan.
+
+        EmuLibrary's catalog covers 21 platforms; a library can hold more, and the
+        EmuDeck tree beside it often already knows the ones it does not.  Falling
+        back per platform beats a Play button that answers with a traceback.
+        """
+        if not bool((self.config.get().get("emulation") or {}).get("fallback_to_emudeck", True)):
+            return None
+        mapping = self.emudeck_mapping_for(platform_key)
+        if not mapping.get("launcher"):
+            return None
+        try:
+            command = build_command(mapping, path)
+        except Exception as exc:  # noqa: BLE001 - a fallback that fails is not a crash
+            self.log(f"EmuDeck fallback could not build a command for {platform_key}: {exc}")
+            return None
+        self.log(f"launching {platform_key} through EmuDeck: {reason}")
+        return {"command": command, "mapping": mapping, "provider": "emudeck"}
+
+    def _launch_failure(self, process: Any, log: str, name: str, seconds: float = 2.5) -> dict[str, Any] | None:
+        """A launch that dies in its first seconds is a failure, not a launch.
+
+        Without this the window simply never appears and the only trace is the
+        tail of launcher.log: "half of them just didn't do anything".
+        """
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if process.poll() is not None:
+                break
+            time.sleep(0.12)
+        if process.poll() is None or process.returncode == 0:
+            return None
+        tail = _tail(log, 6)
+        self.log(f"{name} exited early ({process.returncode}): {tail}")
+        return {
+            "message": f"{name} stopped right after starting (exit {process.returncode}). {tail}".strip(),
+            "tail": tail,
+        }
 
     def hardware_tier(self) -> str:
         configured = (self.config.get().get("hardware") or {}).get("tier")
@@ -809,6 +882,7 @@ class App:
         provider = provider_status.get("provider") or "off"
         enabled = bool(provider_status.get("enabled")) and provider not in ("off", "unavailable")
         emu = detect_emudeck(cfg)
+        cross_ok = bool((cfg.get("emulation") or {}).get("fallback_to_emudeck", True))
         overrides = emu_cfg.get("overrides", {})
         installs = self.state.installs()
         counts: dict[str, int] = {}
@@ -836,6 +910,21 @@ class App:
                     mapping = None
                 if mapping is None:
                     mapping = _empty_mapping(fs_slug, platform, "emulibrary")
+                    # EmuLibrary's catalog is narrower than this library
+                    # (no atari2600, gamegear, xbox360).  An EmuDeck tree that
+                    # does know the platform is a better answer than a dead
+                    # Play button, so the row carries it and says who launches.
+                    if cross_ok and emu.get("usable"):
+                        try:
+                            candidate = platform_mapping(
+                                platform, emu, emu["launchers"], emu["cores"], overrides
+                            )
+                        except Exception as exc:  # noqa: BLE001 - fallback only
+                            self.log(f"EmuDeck fallback mapping failed for {fs_slug}: {exc}")
+                            candidate = None
+                        if candidate and candidate.get("launcher"):
+                            candidate["source"] = "emudeck"
+                            mapping = candidate
             elif enabled:
                 mapping = platform_mapping(platform, emu, emu["launchers"], emu["cores"], overrides)
             else:
@@ -850,6 +939,10 @@ class App:
                 **_public_mapping(mapping, enabled),
                 "installed_count": counts.get(mapping.get("platform") or "", counts.get(fs_slug, 0)),
                 "provider": provider,
+                # Which provider will open it, and whether that emulator has a
+                # fullscreen flag the settings page can promise.
+                "launch_provider": mapping.get("source") or provider,
+                "fullscreen_flag": launching.supports(mapping.get("launcher")),
             }
             out.append(item)
         out.sort(key=lambda p: (str(p.get("display_name") or p.get("name") or "").lower()))
@@ -2871,28 +2964,52 @@ class App:
         platform_key = str(mapping.get("platform") or rom.get("platform_fs_slug") or "")
         extra_env: dict[str, str] = {}
         launch: dict[str, Any] | None = None
+        launch_provider = provider
         if provider == "emulibrary":
-            launch = self.emulibrary.launch_plan(
-                platform_key, installed["path"],
-                emulator=mapping.get("launcher") or None,
-                core=(state or {}).get("core") or mapping.get("core") or None,
-            )
-            if not launch.get("available"):
-                raise HttpError(
-                    409,
-                    str(launch.get("message") or "EmuLibrary could not build a launch plan."),
-                    launch=launch,
-                    rom_id=rom_id,
-                    provider=provider,
+            plan_error = ""
+            try:
+                launch = self.emulibrary.launch_plan(
+                    platform_key, installed["path"],
+                    emulator=mapping.get("launcher") or None,
+                    core=(state or {}).get("core") or mapping.get("core") or None,
                 )
-            command = list(launch["command"])
-            extra_env.update(launch.get("env") or {})
+                if not launch.get("available"):
+                    plan_error = str(launch.get("message") or "EmuLibrary could not build a launch plan.")
+            except Exception as exc:  # noqa: BLE001 - one platform must not 500 the Play button
+                plan_error = str(exc) or type(exc).__name__
+                launch = None
+            if plan_error:
+                # EmuLibrary's catalog is narrower than the library it browses.
+                # An EmuDeck tree beside it may know the platform, and that is a
+                # better answer than a traceback where Play should be.
+                self.log(f"launch plan failed for {platform_key}: {plan_error}")
+                fallback = self.emudeck_fallback(platform_key, installed["path"], plan_error)
+                if fallback is None:
+                    raise HttpError(
+                        409,
+                        f"{mapping.get('name') or platform_key}: {plan_error}",
+                        rom_id=rom_id,
+                        provider=provider,
+                    )
+                command = fallback["command"]
+                mapping = fallback["mapping"]
+                launch_provider = "emudeck"
+                launch = None
+            else:
+                command = list(launch["command"])
+                extra_env.update(launch.get("env") or {})
         else:
             command = build_command(
                 mapping,
                 installed["path"],
                 entry_slot=state.get("entry_slot") if state else None,
             )
+        # Fullscreen is per emulator and on by default: a cabinet asked for a
+        # game, not for a desktop with a game window on it.
+        emulator_id = str(mapping.get("launcher") or "")
+        command = launching.apply_fullscreen(
+            command, emulator_id, self.fullscreen_for(emulator_id)
+        )
         # A chosen display is a request to the emulator, not a guarantee: the
         # desktop compositor can still place the window itself.
         display = str((self.config.get().get("launch") or {}).get("display") or "").strip()
@@ -2943,6 +3060,17 @@ class App:
             command, log, extra_env or None,
             cwd=(launch or {}).get("cwd") or None,
         )
+        failure = self._launch_failure(
+            process, log, str(mapping.get("launcher_name") or mapping.get("launcher") or "The emulator")
+        )
+        if failure:
+            raise HttpError(
+                409,
+                failure["message"],
+                rom_id=rom_id,
+                launch_log=failure["tail"],
+                provider=launch_provider,
+            )
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
@@ -2956,7 +3084,8 @@ class App:
             "path": installed["path"],
             "launcher": mapping.get("launcher"),
             "core": launch.get("core") if launch else mapping.get("core"),
-            "provider": provider,
+            "provider": launch_provider,
+            "fullscreen": self.fullscreen_for(str(mapping.get("launcher") or "")),
             "launch": launch,
             "log": log,
             "saves": sync,

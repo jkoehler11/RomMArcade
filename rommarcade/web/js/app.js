@@ -5497,6 +5497,59 @@ async function startPairFromSettings(url, name) {
   } catch (error) { toast(error.message, "bad"); }
 }
 
+// One switch per emulator, on by default: a cabinet asked for a game, not for a
+// desktop with a game window floating on it.
+function fullscreenCard(platforms) {
+  const table = { ...((state.config?.launch || {}).fullscreen || {}) };
+  const seen = new Map();
+  for (const platform of platforms || []) {
+    const local = platform.local || {};
+    const id = String(local.launcher || "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.set(id, {
+      id,
+      name: local.launcher_name || id,
+      flag: Boolean(local.fullscreen_flag),
+    });
+  }
+  const emulators = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const rows = emulators.map((emulator) => {
+    const box = h("input", { type: "checkbox" });
+    box.checked = table[emulator.id] !== false;
+    box.addEventListener("change", async () => {
+      table[emulator.id] = box.checked;
+      try {
+        const result = await api.saveConfig({ launch: { fullscreen: { ...table } } });
+        state.config = result.config;
+        toast(`${emulator.name} opens ${box.checked ? "fullscreen" : "in a window"}`, "good");
+      } catch (error) {
+        box.checked = !box.checked;
+        toast(error.message, "bad");
+      }
+    });
+    return h("label", { class: "plat-row" },
+      h("div", { class: "grow" },
+        h("div", { class: "nm" }, emulator.name),
+        h("div", { class: "sub" }, emulator.flag
+          ? "Asked for fullscreen on launch"
+          : "No fullscreen option, so it keeps its own window"),
+      ),
+      h("span", { class: "plat-toggle" }, box, "Fullscreen"),
+    );
+  });
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Fullscreen"),
+        h("p", { class: "sub" }, "Every emulator opens fullscreen unless you turn it off here. The flag goes to the emulator itself, so the game never starts in a window."),
+      ),
+    ),
+    emulators.length
+      ? h("div", { class: "plat-list", style: { marginTop: "12px" } }, rows)
+      : h("p", { class: "note" }, "No launcher is mapped yet."),
+  );
+}
+
 async function settingsEmulators(body, token) {
   let emu = null;
   let platforms = [];
@@ -5717,7 +5770,7 @@ async function settingsEmulators(body, token) {
     ),
   );
 
-  body.append(emuCard, playbackCard, statesCard, mapCard);
+  body.append(emuCard, playbackCard, fullscreenCard(platforms), statesCard, mapCard);
 }
 
 async function refreshEmudeck() {

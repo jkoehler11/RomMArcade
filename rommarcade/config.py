@@ -201,7 +201,14 @@ def default_config() -> dict[str, Any]:
             "bios_root": "",
         },
         "ui": {"theme": "arcade", "sort": "name", "view": "grid"},
-        "launch": {"detach": True, "keep_open": False, "display": ""},
+        "launch": {
+            "detach": True,
+            "keep_open": False,
+            "display": "",
+            # Per emulator, by launcher id. An emulator not named here runs
+            # fullscreen: a cabinet asked for a game, not for a desktop.
+            "fullscreen": {},
+        },
         "downloads": {"concurrency": 2},
         "save_sync": {
             "enabled": True,
@@ -273,6 +280,14 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
     elif section == "hardware":
         tier = str(clean.get("tier") or "auto").strip().lower()
         clean["tier"] = tier if tier in HARDWARE_TIERS else "auto"
+    elif section == "launch":
+        table = clean.get("fullscreen")
+        if isinstance(table, dict):
+            clean["fullscreen"] = {
+                str(name).strip().lower(): bool(value)
+                for name, value in table.items()
+                if str(name).strip()
+            }
     elif section == "web":
         window = clean.get("window")
         if isinstance(window, dict):

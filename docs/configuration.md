@@ -99,6 +99,37 @@ active, even when both switches are on.
 If EmuLibrary is unavailable and `fallback_to_emudeck` is true, the API reports the effective
 provider as `emudeck` with `fallback: true` rather than failing the page.
 
+## Launching
+
+```json
+"launch": {
+  "display": "",
+  "fullscreen": { "retroarch": true, "dolphin": false }
+}
+```
+
+`launch.fullscreen` is per emulator, keyed by the launcher id the platform map uses
+(`retroarch`, `duckstation`, `dolphin`, `cemu`, `azahar`, `xemu`, `flycast`, …), and
+**absent means on**: a cabinet asked for a game, not for a desktop with a game window
+floating on it. The flag is each emulator's own (`--fullscreen`, `-fullscreen`,
+`-f`, `-full-screen`, Dolphin's `-C Dolphin.Display.Fullscreen=True`, Flycast's
+`-config video:fullscreen=yes`) and it is placed after `<app-id>` for a
+`flatpak run …` command, never before it. An emulator whose flag is not known is
+left alone and the settings page says so instead of pretending.
+
+Settings, Emulators lists every emulator the platform map uses with its switch.
+
+**One provider per launch, not per app.** When the active provider cannot plan a
+launch, RomMArcade asks the EmuDeck tree on the same machine before giving up:
+EmuLibrary's catalog covers 21 platforms, a library often holds more, and an
+EmuDeck install usually knows the rest. `emulation.fallback_to_emudeck` is the
+switch (on by default); the platform row says which provider will open it.
+
+**A launch that dies immediately says why.** RomMArcade watches the process for its
+first seconds and answers with the emulator's own words (`MAME stopped right after
+starting (exit 2). 633e08.10g NOT FOUND …`) instead of a window that never
+appeared. The full child output is in `<data>/launcher.log`.
+
 ## Kiosk mode and what this device shows
 
 Two settings decide what the app offers on *this* machine:
