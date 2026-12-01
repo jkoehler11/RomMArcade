@@ -129,6 +129,22 @@ base command, argv, environment and working directory. The library resolves Flat
 variants, RetroArch cores, and special cases such as GCM/NSP selection and xemu's XISO requirement.
 RomMArcade executes the returned plan; the library never spawns the emulator itself.
 
+### On a Raspberry Pi
+
+Pi 4 and up is the supported cabinet floor, and the library knows what a cabinet has rather than
+what a desktop has:
+
+- The device is matched by DMI (`Raspberry Pi 4 Model B`, `Pi 400`, `Compute Module 4`, `Raspberry
+  Pi 5`), so the profile is not guessed from a hostname or from "some Linux desktop".
+- RetroArch is the emulator, from Raspberry Pi OS (`apt install retroarch libretro-mesen`), not from
+  a Flatpak. The plan is the plain `retroarch -L /usr/lib/libretro/<core>_libretro.so <rom>`.
+- Cores are found in `/usr/lib/libretro` (and Debian's multiarch path) as well as in a RetroArch
+  config directory. `EMULIBRARY_LIBRETRO_DIR` points the search somewhere else if a cabinet keeps
+  them elsewhere.
+- Pi 3 and Zero are **not** supported: the webview, not the emulator, is the limit there. RomMArcade
+  still browses and installs on such a board, and the hardware tier warns, but a launch is not
+  promised.
+
 ## What changes when switching
 
 - The active provider owns the Emulators page's mutating actions and the game Play path.

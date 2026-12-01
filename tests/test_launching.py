@@ -15,7 +15,39 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import json
+from pathlib import Path
+
 from rommarcade import launching
+
+NATIVE = Path(ROOT) / "rommarcade" / "native"
+
+
+class BundleDataTests(unittest.TestCase):
+    """What the shipped catalogue has to say for a cabinet to launch a game.
+
+    The data is generated upstream and copied here, so this is the check that a
+    re-vendor actually carried the part a Pi needs: the core directory a
+    distribution installs into, and a device that is not "some Linux desktop".
+    """
+
+    def test_retroarch_looks_in_the_distribution_core_directory(self):
+        data = json.loads((NATIVE / "launch.json").read_text(encoding="utf-8"))
+        dirs = data["emulators"]["retroarch"]["linux"]["core"]["dirs"]
+        self.assertIn("{libretro_dir}", dirs)
+        self.assertIn("/usr/lib/aarch64-linux-gnu/libretro", dirs)
+
+    def test_a_raspberry_pi_is_a_device(self):
+        data = json.loads((NATIVE / "devices.json").read_text(encoding="utf-8"))
+        devices = {item["id"]: item for item in data["devices"]}
+        self.assertIn("raspberry-pi-4", devices)
+        self.assertIn("raspberry-pi-5", devices)
+        self.assertIn("Raspberry Pi", devices["raspberry-pi-4"]["match"]["dmi_vendor"])
+
+    def test_raspberry_pi_os_is_documented(self):
+        data = json.loads((NATIVE / "os.json").read_text(encoding="utf-8"))
+        distros = {item["id"] for item in data["families"]["linux"]["distros"]}
+        self.assertIn("raspbian", distros)
 
 
 class FlagTableTests(unittest.TestCase):
