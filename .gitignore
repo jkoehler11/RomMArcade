@@ -8,5 +8,5 @@ dist/
 .DS_Store
 *.part
 
-# Native EmuLibrary build artifacts staged by packaging/build_desktop.py
-rommarcade/native/
+# Native EmuLibrary runtime artifacts are built from the pinned release and
+# committed so every desktop package contains a working provider.
