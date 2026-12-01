@@ -287,10 +287,15 @@ class App:
             "has_pin": self.kiosk_has_pin(),
             "locked_until": self.kiosk_locked_until(),
             "unlock_minutes": self.kiosk_unlock_minutes(),
-            "exit_combo": str(kiosk.get("exit_combo") or "start+select"),
+            "idle_seconds": self.kiosk_idle_seconds(),
             "platforms": [str(slug) for slug in (kiosk.get("platforms") or [])],
-            "starting_surface": str(kiosk.get("starting_surface") or "platform-wall"),
         }
+
+    def kiosk_idle_seconds(self) -> int:
+        try:
+            return max(0, min(3600, int(self.kiosk_config().get("idle_seconds") or 0)))
+        except (TypeError, ValueError):
+            return 0
 
     def kiosk_unlock_minutes(self) -> int:
         try:

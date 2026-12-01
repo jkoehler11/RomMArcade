@@ -310,6 +310,24 @@ class KioskTests(unittest.TestCase):
         by = {p["fs_slug"]: p for p in payload["platforms"]}
         self.assertFalse(by["switch"]["too_heavy"])
 
+    def test_deep_links_still_work_on_a_cabinet(self):
+        """RomM's Play button on a phone is how a game starts from elsewhere."""
+        self.enable_kiosk()
+        status, payload, _ = self.call(
+            "/api/deeplink", "POST", {"url": "rommarcade://play?rom=180&name=1942"}
+        )
+        self.assertEqual(status, 200, payload)
+
+    def test_idle_seconds_is_reported_and_clamped(self):
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/kiosk")
+        self.assertEqual(payload["kiosk"]["idle_seconds"], 120)
+        cookie = self.unlock()
+        self.call("/api/config", "PUT", {"kiosk": {"idle_seconds": 99999}}, cookie=cookie)
+        self.assertEqual(self.app.kiosk_idle_seconds(), 3600)
+        self.call("/api/config", "PUT", {"kiosk": {"idle_seconds": 0}}, cookie=cookie)
+        self.assertEqual(self.app.kiosk_idle_seconds(), 0)
+
     def test_status_reports_kiosk_and_hardware(self):
         self.enable_kiosk()
         status, payload, _ = self.call("/api/status")

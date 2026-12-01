@@ -116,7 +116,12 @@ function kioskOn() {
 function applyKioskChrome() {
   document.body.classList.toggle("kiosk", kioskOn());
   document.title = kioskOn() ? "RomMArcade — Arcade" : "RomMArcade";
-  if (kioskOn()) installKioskInput();
+  if (kioskOn()) {
+    installKioskInput();
+    kioskTouch();
+  } else {
+    clearTimeout(idleTimer);
+  }
 }
 
 function showFatal(message) {
@@ -3903,6 +3908,13 @@ async function cancelJob(id) {
 }
 
 function handleDeepLink(target) {
+  // On a cabinet the link is the whole point: RomM's own Play button on a phone
+  // should start the game, and neither the game page nor a platform page exists
+  // there to land on.
+  if (kioskOn()) {
+    void kioskDeepLink(target);
+    return;
+  }
   // A link names a game or a platform: the platform one lands on its page so a
   // game can be picked there.
   if (!target.rom && target.platform) {
@@ -5977,6 +5989,46 @@ async function renderKiosk(slug, token) {
   kioskFocusFirst();
 }
 
+let idleTimer = null;
+
+function kioskTouch() {
+  clearTimeout(idleTimer);
+  if (!kioskOn() || !document.getElementById("modal").hidden) return;
+  const seconds = Number(state.status?.kiosk?.idle_seconds) || 0;
+  if (seconds <= 0) return;
+  idleTimer = setTimeout(() => {
+    const route = parseRoute();
+    if (route.name === "kiosk" && !route.args.length) return;   // already on the wall
+    if (document.getElementById("modal").hidden === false) return;
+    setRoute("kiosk");
+  }, seconds * 1000);
+}
+
+async function kioskDeepLink(target) {
+  if (!target.rom) {
+    setRoute("kiosk", target.platform ? String(target.platform) : "");
+    return;
+  }
+  const label = target.name ? `“${target.name}”` : `ROM ${target.rom}`;
+  let rom = null;
+  try {
+    rom = await api.rom(target.rom, { quiet: true });
+  } catch {
+    rom = null;   // 404: a platform this cabinet does not show
+  }
+  if (!rom) {
+    toast(`${label} is not on this cabinet`, "bad", 5000);
+    return;
+  }
+  if (!rom.installed) {
+    toast(`${rom.name || label} is not installed — an operator can install it from the library.`, "bad", 6000);
+    return;
+  }
+  toast(`Starting ${rom.name || label}`, "info", 2200);
+  if (target.server) clearClientCaches();
+  await kioskLaunch(rom);
+}
+
 function kioskLaunch(rom) {
   if (!rom.installed) {
     toast(`${rom.name} is not installed — an operator can install it from the library.`, "bad", 6000);
@@ -6033,8 +6085,12 @@ let padState = {};
 function installKioskInput() {
   if (kioskInputReady) return;
   kioskInputReady = true;
+  for (const type of ["pointerdown", "wheel", "touchstart"]) {
+    document.addEventListener(type, () => kioskTouch(), { passive: true });
+  }
   document.addEventListener("keydown", (event) => {
     if (!kioskOn() || !document.getElementById("modal").hidden) return;
+    kioskTouch();
     if (event.altKey && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
       event.preventDefault();
       requestExitKiosk();
@@ -6077,6 +6133,7 @@ function installKioskInput() {
           }
           padState[name] = active;
         };
+        if (Math.abs(axisX) > 0.2 || Math.abs(axisY) > 0.2 || pad.buttons.some((b) => b.pressed)) kioskTouch();
         fire("left", axisX < -0.6 || pressed(14));
         fire("right", axisX > 0.6 || pressed(15));
         fire("up", axisY < -0.6 || pressed(12));

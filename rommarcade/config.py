@@ -220,9 +220,10 @@ def default_config() -> dict[str, Any]:
             "failed_attempts": 0,
             "locked_until": 0,
             "unlock_minutes": 10,
-            "exit_combo": "start+select",
+            # Go back to the platform wall after this long with no input; 0 keeps
+            # the cabinet wherever it was left.
+            "idle_seconds": 120,
             "platforms": [],
-            "starting_surface": "platform-wall",
         },
         # Platforms this installation does not show: the device cannot run them,
         # or the operator does not want them on this screen.
@@ -259,7 +260,11 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
             clean["platforms"] = _slug_list(clean.get("platforms"))
         if "enabled" in clean:
             clean["enabled"] = bool(clean.get("enabled"))
-        for field, low, high in (("unlock_minutes", 1, 240), ("failed_attempts", 0, 1000)):
+        for field, low, high in (
+            ("unlock_minutes", 1, 240),
+            ("failed_attempts", 0, 1000),
+            ("idle_seconds", 0, 3600),
+        ):
             if field in clean:
                 try:
                     clean[field] = max(low, min(high, int(clean[field] or 0)))

@@ -114,8 +114,8 @@ Two settings decide what the app offers on *this* machine:
 "kiosk": {
   "enabled": false,
   "unlock_minutes": 10,
-  "platforms": [],
-  "exit_combo": "start+select"
+  "idle_seconds": 120,
+  "platforms": []
 },
 "platforms": { "hidden": ["gc", "wii", "ps2"] },
 "hardware": { "tier": "auto" }

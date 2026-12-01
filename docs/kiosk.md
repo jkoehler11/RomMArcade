@@ -50,6 +50,20 @@ kiosk off in Settings, so there is one gate rather than three.
 minutes, ten minutes, thirty minutes. Power-cycling the cabinet is not a way
 around it. The counter resets when the right PIN is entered.
 
+## Attract mode
+
+A cabinet nobody is touching should not sit on a game page. `kiosk.idle_seconds`
+(default 120, `0` turns it off) returns the screen to the platform wall after
+that long with no input — keyboard, pointer or gamepad. Any input cancels it.
+
+## Deep links on a cabinet
+
+RomM's Play button on a phone posts to `/api/deeplink`, and that write is allowed
+while kiosk mode is on, because it is how a game starts from another device. On a
+cabinet the link is taken as an instruction: an installed game launches, a game
+that is not installed (or sits on a platform this cabinet does not show) is
+refused with a message instead of opening a page that does not exist here.
+
 ## Driving it without a keyboard
 
 A cabinet has a stick and two buttons, so the cabinet view is built for that:
