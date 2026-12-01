@@ -83,6 +83,10 @@ class KioskTests(unittest.TestCase):
         except urllib.error.HTTPError as exc:
             return exc.code, json.loads(exc.read() or b"{}"), exc.headers
 
+    def get_text(self, path):
+        with urllib.request.urlopen(self.base + path, timeout=20) as response:
+            return response.status, response.read().decode("utf-8", "replace")
+
     def reset(self):
         """Back to a plain install: kiosk off, nothing hidden."""
         cfg = self.store.get()
@@ -336,6 +340,46 @@ class KioskTests(unittest.TestCase):
         self.assertTrue(payload["kiosk"]["has_pin"])
         self.assertIn("tier", payload["hardware"])
         self.assertNotIn("pin_hash", payload["kiosk"])
+
+    # -- the cabinet page --------------------------------------------------
+    # Kiosk mode is a document, not a route in the app: a cabinet should never
+    # parse the library, the settings or the download tray to start a game.
+    def test_the_cabinet_page_is_served_at_its_own_path(self):
+        for path in ("/kiosk", "/kiosk.html"):
+            status, body = self.get_text(path)
+            self.assertEqual(status, 200, path)
+            self.assertIn("/js/kiosk.js", body, path)
+            self.assertIn("/css/kiosk.css", body, path)
+            self.assertNotIn("/js/app.js", body, path)
+
+    def test_the_cabinet_assets_exist(self):
+        status, body = self.get_text("/js/kiosk.js")
+        self.assertEqual(status, 200)
+        self.assertIn("openPinDialog", body)
+        # It talks to the service and the shared primitives, not to the app.
+        self.assertIn("./api.js", body)
+        self.assertIn("./ui.js", body)
+        status, body = self.get_text("/css/kiosk.css")
+        self.assertEqual(status, 200)
+        self.assertIn(".kiosk-tile", body)
+
+    def test_the_library_app_does_not_carry_the_cabinet_surface(self):
+        status, body = self.get_text("/js/app.js")
+        self.assertEqual(status, 200)
+        self.assertNotIn("data-kiosk-item", body)
+        self.assertNotIn("kiosk-wall", body)
+        # It does still know where a locked cabinet belongs.
+        self.assertIn("/kiosk", body)
+
+    def test_status_says_whether_an_operator_is_unlocked(self):
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["kiosk"]["authorized"])
+        cookie = self.unlock()
+        status, payload, _ = self.call("/api/status", cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["kiosk"]["authorized"])
 
 
 class PinPolicyTests(unittest.TestCase):

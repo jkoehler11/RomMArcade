@@ -45,7 +45,8 @@ python3 -m unittest tests.test_launching tests.test_integration tests.test_kiosk
 | `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 15 tests. |
 | `tests.test_updates` | The self-update service. 19 tests. |
 
-177 in total. The kiosk and launching suites need no network and no display.
+181 in total: 110 integration, 28 kiosk, 15 launching, 9 desktop shell, 19 updates.
+The kiosk and launching suites need no network and no display.
 
 The kiosk tests never touch a page: they call the API the way `curl` would, because
 a lock that only exists in the DOM is not a lock.

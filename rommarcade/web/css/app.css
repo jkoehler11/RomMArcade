@@ -941,60 +941,6 @@ html[data-density="ten-foot"] body { font-size: 18px; }
 html[data-density="ten-foot"] .grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px; }
 html[data-density="ten-foot"] .topnav a { font-size: 16px; }
 
-/* ---------- kiosk ---------- */
-.kiosk-shell { display: grid; gap: 26px; padding-top: 8px; }
-.kiosk-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.kiosk-head .grow { flex: 1; min-width: 220px; }
-.kiosk-head .clock { font-family: var(--mono); font-size: 15px; color: var(--muted); }
-.kiosk-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: clamp(16px, 2vw, 26px); }
-.kiosk-tile {
-  position: relative; display: flex; flex-direction: column; gap: 12px;
-  min-height: clamp(190px, 24vh, 260px);
-  padding: 18px; border: 1px solid var(--line); border-radius: 18px; cursor: pointer;
-  background:
-    radial-gradient(600px 200px at 12% 0%, rgba(57, 230, 255, .14), transparent 70%),
-    var(--panel);
-  text-align: left; color: var(--text); font: inherit;
-  transition: transform .14s ease, border-color .14s ease;
-}
-.kiosk-tile:hover { transform: translateY(-3px); border-color: rgba(57, 230, 255, .4); }
-/* The platform's own artwork is the tile: at three metres the logo is what the
-   eye picks out, not the name. */
-.kiosk-tile .plat-art {
-  height: clamp(84px, 13vh, 132px); width: 100%;
-  border-radius: 12px;
-}
-.kiosk-tile .plat-art img { max-height: calc(100% - 18px); }
-.kiosk-tile .plat-initials { font-size: 26px; }
-.kiosk-tile .n {
-  margin-top: auto; font-size: clamp(18px, 1.6vw, 23px); font-weight: 800;
-  letter-spacing: -.02em; line-height: 1.2;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.kiosk-tile .c { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
-.kiosk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: clamp(16px, 1.8vw, 24px); }
-.kiosk-card { position: relative; border-radius: 16px; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; color: var(--text); font: inherit; }
-.kiosk-card .cover { aspect-ratio: 3 / 4; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); position: relative; }
-.kiosk-card .cover img { width: 100%; height: 100%; object-fit: cover; }
-.kiosk-card .n { display: block; margin-top: 10px; font-size: 15px; font-weight: 650; line-height: 1.3; }
-.kiosk-card .s { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
-.kiosk-card .locked { position: absolute; inset: auto 0 0 0; padding: 6px 10px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); background: rgba(5, 7, 14, .88); }
-/* One visible focus ring, sized for a person three metres away. */
-.kiosk-tile:focus-visible, .kiosk-card:focus-visible, .kiosk-card.focused, .kiosk-tile.focused {
-  outline: 3px solid var(--cyan); outline-offset: 4px; border-radius: 18px;
-}
-.kiosk-empty { display: grid; gap: 12px; place-items: start; padding: 40px 0; color: var(--muted); }
-
-/* Kiosk chrome: the library remains browsable, the controls do not exist. */
-body.kiosk .topbar .topnav,
-body.kiosk .topbar .searchbox,
-body.kiosk .topbar .icon-btn,
-body.kiosk .topbar .server-pill { display: none; }
-/* The tray is an install control, and a cabinet cannot install: showing it to a
-   customer is a promise the mode refuses to keep. */
-body.kiosk #downloadTray { display: none; }
-body.kiosk .view { max-width: none; }
-
 /* ---------- PIN dialog ---------- */
 .pin-display { display: flex; gap: 12px; justify-content: center; margin: 4px 0 10px; }
 .pin-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); }

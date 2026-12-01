@@ -21,6 +21,32 @@ It is also not a lock on RomM. RomM's own permissions, collections and age
 limits still decide what the *library* contains; see "Content, not capability"
 below.
 
+## The cabinet page
+
+Kiosk mode is a page, not a state of the library app: `/kiosk` serves
+`web/kiosk.html`, which loads `kiosk.js`, `pin.js`, `api.js` and `ui.js` and
+never loads `app.js`. A Pi should not parse the library, the settings, the
+download tray and the save-sync code in order to start a game, and a cabinet has
+no use for any of them.
+
+What follows from that:
+
+- **A locked cabinet boots onto `/kiosk`.** Loading `/` — from a bookmark, from
+  the desktop window, from RomM's Play button — hands over to the cabinet page.
+  There is no route in the app that a locked cabinet can reach.
+- **An unlocked operator gets the app back.** The PIN sets a short-lived cookie;
+  while it is valid, `/` opens normally so the machine can be repaired, and the
+  cabinet page is still one click away in Settings, Kiosk. A restart re-locks.
+- **Leaving kiosk** asks for the PIN and turns the mode off; the page then
+  returns to the library app.
+- **A launch that fails** says so in one sentence on the wall
+  (`RetroArch stopped right after starting (exit 127).`). The argv and the child
+  output are in `<data>/launcher.log`, where an operator can read them.
+
+The service is still the gate. The page is the surface; `/api/config`,
+`/api/install` and the rest answer 403 to a cabinet with no operator cookie,
+whatever the page looks like.
+
 ## Turning it on and off
 
 **From the app:** Settings, Kiosk.

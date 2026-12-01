@@ -2005,7 +2005,9 @@ class App:
                 "device_identifier": self._device_identifier,
                 "save_sync": _save_sync_status(self.save_sync, self.emulation_status()),
                 "update": self.updates.snapshot(),
-                "kiosk": self.kiosk_status(),
+                # `authorized` is what lets the full app open on a machine whose
+                # kiosk is on: an operator who unlocked it, not a player.
+                "kiosk": {**self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))},
                 "hardware": self.hardware_status(),
                 "started": self.started,
                 "downloads": len([j for j in self.downloads.list() if j["status"] in ("queued", "downloading", "extracting")]),
@@ -3275,6 +3277,10 @@ class App:
         clean = posixpath.normpath(clean).lstrip("/")
         if clean in ("", "."):
             clean = "index.html"
+        # A cabinet boots on its own page, and `/kiosk` is what the app redirects
+        # to; without this it would fall through to the SPA below.
+        elif clean in ("kiosk", "kiosk/"):
+            clean = "kiosk.html"
         candidate = os.path.join(WEB_ROOT, *clean.split("/"))
         if not os.path.abspath(candidate).startswith(os.path.abspath(WEB_ROOT)):
             raise HttpError(404, "Not found.")

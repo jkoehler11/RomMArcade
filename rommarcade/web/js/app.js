@@ -1,5 +1,6 @@
 // RomMArcade web client: hash routing, library views, installs, deep links.
 import { api } from "./api.js";
+import { openPinDialog } from "./pin.js";
 import {
   h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard, gameRow,
   platformCard, platformArt, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
@@ -69,9 +70,11 @@ async function boot() {
   if (!status.configured) {
     if (location.hash !== "#/setup") location.hash = "#/setup";
   }
-  if (status.kiosk?.enabled && !["#/kiosk", "#/setup"].includes(location.hash || "#/kiosk")) {
-    // A cabinet boots onto its own wall, whatever bookmark it was given.
-    history.replaceState(null, "", "#/kiosk");
+  if (kioskCabinet() && status.configured) {
+    // A cabinet boots onto its own page, whatever bookmark it was given. The
+    // operator's unlock (a cookie) is what keeps the app reachable at all.
+    toCabinet();
+    return;
   }
   history.scrollRestoration = "manual";
   window.addEventListener("hashchange", route);
@@ -91,7 +94,6 @@ function finishBoot() {
   topbar.hidden = false;
   viewEl.hidden = false;
   paintServerPill();
-  applyKioskChrome();
 }
 
 // ------------------------------------------------------------ display ----
@@ -114,15 +116,14 @@ function kioskOn() {
   return Boolean(state.status?.kiosk?.enabled);
 }
 
-function applyKioskChrome() {
-  document.body.classList.toggle("kiosk", kioskOn());
-  document.title = kioskOn() ? "RomMArcade — Arcade" : "RomMArcade";
-  if (kioskOn()) {
-    installKioskInput();
-    kioskTouch();
-  } else {
-    clearTimeout(idleTimer);
-  }
+// Kiosk mode is its own page (kiosk.html). The app only has to know when to
+// send a player there, and when an operator has unlocked it.
+function kioskCabinet() {
+  return Boolean(state.status?.kiosk?.enabled) && !state.status?.kiosk?.authorized;
+}
+
+function toCabinet(target = "") {
+  location.replace(`/kiosk${target}`);
 }
 
 function showFatal(message) {
@@ -488,10 +489,6 @@ function rememberScroll() {
   if (lastRouteKey) scrollMemo.set(lastRouteKey, window.scrollY);
 }
 
-// Kiosk mode shows the wall and the games on it, nothing else.  The routes that
-// configure the machine are not hidden by CSS -- they resolve to the wall.
-const KIOSK_ROUTES = new Set(["kiosk", "setup"]);
-
 function setRoute(name, ...args) {
   const suffix = args.length ? "/" + args.map((a) => encodeURIComponent(a)).join("/") : "";
   rememberScroll();
@@ -500,9 +497,10 @@ function setRoute(name, ...args) {
 
 async function route() {
   let current = parseRoute();
-  if (kioskOn() && !KIOSK_ROUTES.has(current.name)) {
-    current = { name: "kiosk", args: [] };
-    history.replaceState(null, "", "#/kiosk");
+  if (kioskCabinet() && current.name !== "setup") {
+    // A locked cabinet has no routes: the page it belongs on is kiosk.html.
+    toCabinet();
+    return;
   }
   const key = routeKey(current);
   const sameRoute = key === lastRouteKey;
@@ -521,7 +519,6 @@ async function route() {
   if (!sameRoute) viewEl.replaceChildren();
   try {
     if (current.name === "setup") await renderSetup();
-    else if (current.name === "kiosk") await renderKiosk(current.args[0] || "", token);
     else if (current.name === "platform") await renderPlatform(current.args[0] || "", token);
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "platforms") await renderAll("platforms", token);
@@ -3913,7 +3910,10 @@ function handleDeepLink(target) {
   // should start the game, and neither the game page nor a platform page exists
   // there to land on.
   if (kioskOn()) {
-    void kioskDeepLink(target);
+    const suffix = target.rom
+      ? `#rom=${Number(target.rom)}`
+      : target.platform ? `#platform=${encodeURIComponent(target.platform)}` : "";
+    toCabinet(suffix);
     return;
   }
   // A link names a game or a platform: the platform one lands on its page so a
@@ -5926,391 +5926,6 @@ function hostOf(url) {
   try { return new URL(url).host; } catch { return url || ""; }
 }
 
-// The kiosk block below declares module state (its focus flag, its pad edge
-// tracking), so boot runs at the very end of the file: starting earlier would
-// read those bindings before they exist.
-
-// ---------------------------------------------------------------- kiosk ---
-// Kiosk mode is a surface, not a theme: a wall of platforms, a wall of covers,
-// and a Play button.  Everything an operator needs is behind the PIN, and the
-// service refuses the writes anyway, so this file only has to stay out of the
-// way of someone holding a joystick.
-
-function clockText() {
-  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
-
-function kioskHead(title, subtitle) {
-  return h("div", { class: "kiosk-head" },
-    h("div", { class: "grow" },
-      h("p", { class: "eyebrow" }, "RomMArcade"),
-      h("h1", { class: "page-title" }, title),
-      subtitle ? h("p", { class: "page-sub" }, subtitle) : null,
-    ),
-    h("span", { class: "clock" }, clockText()),
-    h("button", {
-      class: "btn ghost",
-      title: "Leave kiosk mode (PIN)",
-      onClick: requestExitKiosk,
-    }, icon("close"), "Exit"),
-  );
-}
-
-function kioskEmpty(title = "No platforms are shown on this cabinet.", hint = "An operator can add some in Settings, Platforms.") {
-  return h("div", { class: "kiosk-empty" },
-    h("p", { class: "page-sub" }, title),
-    h("p", { class: "hint" }, hint),
-  );
-}
-
-async function renderKiosk(slug, token) {
-  applyKioskChrome();
-  let platforms = [];
-  try {
-    platforms = await getPlatforms(true);
-  } catch (error) {
-    if (token !== state.renderToken) return;
-    viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
-      kioskHead("RomMArcade"),
-      h("p", { class: "page-sub" }, error.message || "The library could not be read."),
-    ));
-    return;
-  }
-  if (token !== state.renderToken) return;
-  // A cabinet cannot install anything, so the wall is what can actually be
-  // played: a platform with nothing installed is a dead end, not a shelf.  The
-  // game count matters too -- RomM lists alias rows for one console (`dc` and
-  // `dreamcast`) and an empty one would open an empty shelf.
-  const playable = platforms.filter((p) =>
-    p.is_game_platform !== false
-    && Number(p.game_count ?? p.rom_count) > 0
-    && Number(p.local?.installed_count) > 0,
-  );
-  if (!slug) {
-    const tiles = playable.map((platform) => {
-      const key = platform.fs_slug || platform.slug;
-      const ready = Number(platform.local?.installed_count) || 0;
-      return h("button", {
-        class: "kiosk-tile",
-        "data-kiosk-item": "",
-        onClick: () => setRoute("kiosk", key),
-      },
-        platformArt(platform),
-        h("span", { class: "n" }, platform.display_name || platform.name || key),
-        h("span", { class: "c" }, `${ready} ready to play`),
-      );
-    });
-    viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
-      kioskHead(
-        "Choose a platform",
-        playable.length ? `${playable.length} platform${playable.length === 1 ? "" : "s"} with games ready` : "",
-      ),
-      tiles.length ? h("div", { class: "kiosk-wall" }, tiles) : kioskEmpty("This cabinet has no games installed yet.",
-        "An operator can install them from the library, or turn kiosk mode off and do it here."),
-    ));
-    kioskFocusFirst();
-    return;
-  }
-
-  const platform = platforms.find((p) => (p.fs_slug || p.slug) === slug || p.slug === slug);
-  if (!platform) {
-    setRoute("kiosk");
-    return;
-  }
-  let data = null;
-  try {
-    data = await api.roms({ platform: platform.fs_slug || platform.slug, limit: 150, sort: "name" });
-  } catch (error) {
-    if (token !== state.renderToken) return;
-    viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
-      kioskHead(platform.display_name || slug),
-      h("p", { class: "page-sub" }, error.message || "That shelf could not be read."),
-    ));
-    return;
-  }
-  if (token !== state.renderToken) return;
-  // Only what is on this machine: an uninstalled cover is a button that can
-  // only apologise.
-  const ready = (data.items || []).filter((rom) => rom.installed);
-  const items = ready.map((rom) => h("button", {
-    class: "kiosk-card",
-    "data-kiosk-item": "",
-    onClick: () => kioskLaunch(rom),
-    title: `Play ${rom.name}`,
-  },
-    coverImage(rom, { size: "large", loading: "lazy" }),
-    h("span", { class: "n" }, rom.name),
-    h("span", { class: "s" }, rom.size ? fmtBytes(rom.size) : "Ready to play"),
-  ));
-  viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
-    kioskHead(
-      platform.display_name || platform.name || slug,
-      `${items.length} ready to play`,
-    ),
-    h("div", { class: "row", style: { marginBottom: "6px" } },
-      h("button", { class: "btn small ghost", onClick: () => setRoute("kiosk") }, "← All platforms"),
-    ),
-    items.length ? h("div", { class: "kiosk-grid" }, items)
-      : kioskEmpty("Nothing from this platform is installed.",
-        "Pick another platform, or let an operator install a game from the library."),
-  ));
-  kioskFocusFirst();
-}
-
-let idleTimer = null;
-
-function kioskTouch() {
-  clearTimeout(idleTimer);
-  if (!kioskOn() || !document.getElementById("modal").hidden) return;
-  const seconds = Number(state.status?.kiosk?.idle_seconds) || 0;
-  if (seconds <= 0) return;
-  idleTimer = setTimeout(() => {
-    const route = parseRoute();
-    if (route.name === "kiosk" && !route.args.length) return;   // already on the wall
-    if (document.getElementById("modal").hidden === false) return;
-    setRoute("kiosk");
-  }, seconds * 1000);
-}
-
-async function kioskDeepLink(target) {
-  if (!target.rom) {
-    setRoute("kiosk", target.platform ? String(target.platform) : "");
-    return;
-  }
-  const label = target.name ? `“${target.name}”` : `ROM ${target.rom}`;
-  let rom = null;
-  try {
-    rom = await api.rom(target.rom, { quiet: true });
-  } catch {
-    rom = null;   // 404: a platform this cabinet does not show
-  }
-  if (!rom) {
-    toast(`${label} is not on this cabinet`, "bad", 5000);
-    return;
-  }
-  if (!rom.installed) {
-    toast(`${rom.name || label} is not installed — an operator can install it from the library.`, "bad", 6000);
-    return;
-  }
-  toast(`Starting ${rom.name || label}`, "info", 2200);
-  if (target.server) clearClientCaches();
-  await kioskLaunch(rom);
-}
-
-function kioskLaunch(rom) {
-  if (!rom.installed) {
-    toast(`${rom.name} is not installed — an operator can install it from the library.`, "bad", 6000);
-    return;
-  }
-  playRom(rom.id);
-}
-
-// -- spatial navigation ---------------------------------------------------
-// A grid cannot be driven by tab order, and a cabinet has four directions and
-// two buttons.  Nearest-neighbour on measured rects is enough and needs no
-// library.
-function kioskItems() {
-  return Array.from(document.querySelectorAll("[data-kiosk-item]"))
-    .filter((el) => el.offsetParent !== null);
-}
-
-function kioskFocusFirst() {
-  const items = kioskItems();
-  if (items.length) items[0].focus({ preventScroll: true });
-}
-
-function kioskMove(direction) {
-  const items = kioskItems();
-  if (!items.length) return;
-  const active = document.activeElement;
-  let index = items.indexOf(active);
-  if (index < 0) { kioskFocusFirst(); return; }
-  const from = items[index].getBoundingClientRect();
-  const origin = { x: from.left + from.width / 2, y: from.top + from.height / 2 };
-  let best = -1;
-  let bestScore = Infinity;
-  items.forEach((el, i) => {
-    if (i === index) return;
-    const box = el.getBoundingClientRect();
-    const dx = box.left + box.width / 2 - origin.x;
-    const dy = box.top + box.height / 2 - origin.y;
-    const primary = direction === "left" ? -dx : direction === "right" ? dx : direction === "up" ? -dy : dy;
-    if (primary <= 4) return;
-    const cross = direction === "left" || direction === "right" ? Math.abs(dy) : Math.abs(dx);
-    const score = primary + cross * 1.6;
-    if (score < bestScore) { bestScore = score; best = i; }
-  });
-  if (best >= 0) items[best].focus({ preventScroll: false });
-}
-
-const KIOSK_KEYS = {
-  ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
-};
-
-let kioskInputReady = false;
-let padState = {};
-
-function installKioskInput() {
-  if (kioskInputReady) return;
-  kioskInputReady = true;
-  for (const type of ["pointerdown", "wheel", "touchstart"]) {
-    document.addEventListener(type, () => kioskTouch(), { passive: true });
-  }
-  document.addEventListener("keydown", (event) => {
-    if (!kioskOn() || !document.getElementById("modal").hidden) return;
-    kioskTouch();
-    if (event.altKey && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
-      event.preventDefault();
-      requestExitKiosk();
-      return;
-    }
-    const direction = KIOSK_KEYS[event.key];
-    if (direction) {
-      event.preventDefault();
-      kioskMove(direction);
-      return;
-    }
-    if (event.key === "Escape" || event.key === "Backspace") {
-      const route = parseRoute();
-      if (route.name === "kiosk" && route.args.length) {
-        event.preventDefault();
-        setRoute("kiosk");
-      }
-    }
-  }, true);
-
-  const poll = () => {
-    if (kioskOn()) {
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      for (const pad of pads) {
-        if (!pad) continue;
-        const axisX = pad.axes[0] || 0;
-        const axisY = pad.axes[1] || 0;
-        const pressed = (i) => Boolean(pad.buttons[i]?.pressed);
-        const fire = (name, active) => {
-          if (active && !padState[name]) {
-            if (name === "up") kioskMove("up");
-            else if (name === "down") kioskMove("down");
-            else if (name === "left") kioskMove("left");
-            else if (name === "right") kioskMove("right");
-            else if (name === "a") document.activeElement?.click?.();
-            else if (name === "b") {
-              const route = parseRoute();
-              if (route.name === "kiosk" && route.args.length) setRoute("kiosk");
-            } else if (name === "exit") requestExitKiosk();
-          }
-          padState[name] = active;
-        };
-        if (Math.abs(axisX) > 0.2 || Math.abs(axisY) > 0.2 || pad.buttons.some((b) => b.pressed)) kioskTouch();
-        fire("left", axisX < -0.6 || pressed(14));
-        fire("right", axisX > 0.6 || pressed(15));
-        fire("up", axisY < -0.6 || pressed(12));
-        fire("down", axisY > 0.6 || pressed(13));
-        fire("a", pressed(0));
-        fire("b", pressed(1));
-        fire("exit", pressed(8) && pressed(9));
-      }
-    }
-    requestAnimationFrame(poll);
-  };
-  requestAnimationFrame(poll);
-}
-
-function requestExitKiosk() {
-  openPinDialog({
-    title: "Leave kiosk mode",
-    note: "Enter the PIN to turn kiosk mode off on this machine.",
-    onSubmit: async (pin) => {
-      await api.kioskDisable(pin);
-      state.status = await api.status();
-      state.platforms = null;
-      state.cache.library = null;
-      applyKioskChrome();
-      toast("Kiosk mode is off", "good");
-      setRoute("library");
-    },
-  });
-}
-
-// -- the PIN dialog -------------------------------------------------------
-// A cabinet has no keyboard, so this is a numpad built from buttons.  The PIN
-// is verified by the service; this dialog only collects four digits.
-function openPinDialog({ title, note, onSubmit }) {
-  let digits = "";
-  const dots = h("div", { class: "pin-display" });
-  const error = h("p", { class: "pin-error" });
-  const sheet = h("div", { class: "sheet", style: { width: "min(360px, 100%)" } },
-    h("h2", null, title),
-    note ? h("p", null, note) : null,
-    dots,
-    error,
-  );
-
-  const paint = () => {
-    dots.replaceChildren(...Array.from({ length: 4 }, (_, i) => h("span", { class: `pin-dot ${i < digits.length ? "on" : ""}` })));
-  };
-  let closed = false;
-  const submit = async () => {
-    if (closed || digits.length !== 4) return;
-    error.textContent = "";
-    try {
-      await onSubmit(digits);
-      closePin();
-    } catch (failure) {
-      const payload = failure.payload || {};
-      error.textContent = payload.retry_after
-        ? `Too many tries. Wait ${payload.retry_after}s.`
-        : failure.message || "That PIN is not right.";
-      digits = "";
-      paint();
-      sheet.classList.remove("shake");
-      void sheet.offsetWidth;
-      sheet.classList.add("shake");
-      if (payload.attempts_left !== undefined) error.textContent += ` ${payload.attempts_left} left.`;
-    }
-  };
-  const press = (value) => {
-    if (closed) return;
-    if (value === "back") digits = digits.slice(0, -1);
-    else if (value === "clear") digits = "";
-    else if (digits.length < 4) digits += value;
-    paint();
-    if (digits.length === 4) void submit();
-  };
-
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "back"];
-  const pad = h("div", { class: "pin-pad" }, keys.map((key) => h("button", {
-    class: `pin-key ${key === "clear" || key === "back" ? "ghost" : ""}`,
-    onClick: () => press(key),
-    "aria-label": key === "back" ? "Backspace" : key === "clear" ? "Clear" : key,
-  }, key === "back" ? "⌫" : key === "clear" ? "Clear" : key)));
-  sheet.append(pad);
-
-  // One live dialog at a time.  A handler left on the document after the sheet
-  // closes keeps collecting digits, and the next four anywhere in the app would
-  // resubmit an action nobody asked for.
-  const onKey = (event) => {
-    if (closed) return;
-    if (/^[0-9]$/.test(event.key)) { event.preventDefault(); press(event.key); }
-    else if (event.key === "Backspace") { event.preventDefault(); press("back"); }
-  };
-  document.addEventListener("keydown", onKey);
-  const close = openModal(sheet, {
-    onClose: () => {
-      closed = true;
-      document.removeEventListener("keydown", onKey);
-    },
-  });
-  function closePin() {
-    closed = true;
-    document.removeEventListener("keydown", onKey);
-    close();
-  }
-  paint();
-  const firstKey = pad.querySelector("button");
-  setTimeout(() => firstKey?.focus(), 30);
-  return closePin;
-}
 
 // ---------------------------------------------------- settings: kiosk -----
 function kioskCard() {
@@ -6369,7 +5984,7 @@ function kioskCardBody(kiosk) {
               await api.kioskEnable(pin);
               await repaintKioskSettings();
               toast("Kiosk mode is on — the Exit button needs the PIN", "good");
-              setRoute("kiosk");
+              toCabinet();
             },
           }),
         }, icon("play"), "Turn on kiosk mode")
@@ -6380,7 +5995,7 @@ function kioskCardBody(kiosk) {
     }
   } else {
     parts.push(h("div", { class: "row", style: { marginTop: "14px", gap: "10px", flexWrap: "wrap" } },
-      h("button", { class: "btn", onClick: () => setRoute("kiosk") }, icon("play"), "Open the cabinet view"),
+      h("button", { class: "btn", onClick: () => location.assign("/kiosk") }, icon("play"), "Open the cabinet view"),
       h("button", {
         class: "btn ghost",
         onClick: () => openPinDialog({
@@ -6402,7 +6017,6 @@ async function repaintKioskSettings() {
   const card = document.querySelector('[data-paint="kiosk"]');
   if (!card) return;
   state.status = await api.status();
-  applyKioskChrome();
   card.replaceChildren(...kioskCardBody(state.status?.kiosk || {}));
 }
 
