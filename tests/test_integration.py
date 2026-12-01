@@ -677,6 +677,32 @@ class EmulationProviderTests(unittest.TestCase):
                 app.downloads.shutdown()
                 app.updates.stop()
 
+    def test_installing_does_not_require_emudeck(self):
+        """RomM's Play button installs on whatever provider is active.
+
+        The route used to call `require_emudeck()`, so on the default provider
+        (EmuLibrary) a Play press answered "EmuDeck is not the active provider"
+        while the same install done by hand worked.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
+                app = App(ConfigStore(os.path.join(tmp, "config.json")))
+                app.emulibrary.status = lambda: {"available": True, "version": "test", "catalog": {}, "os": {}, "device": {}, "emudeck": {}, "warnings": []}
+                self.assertEqual(app.emulation_status()["provider"], "emulibrary")
+                # It must get past the provider gate; what it does next depends on
+                # whether the platform has a folder, which is a different answer.
+                try:
+                    app.require_provider()
+                except Exception as exc:  # noqa: BLE001 - the old code raised HttpError here
+                    self.fail(f"installing was refused on the active provider: {exc}")
+                app.config.update({"emulation": {"enabled": False}})
+                with self.assertRaises(Exception) as caught:
+                    app.require_provider()
+                self.assertIn("turned off", str(caught.exception))
+                app.emulibrary.close()
+                app.downloads.shutdown()
+                app.updates.stop()
+
     def test_unknown_provider_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):

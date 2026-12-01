@@ -23,6 +23,20 @@ from rommarcade import launching
 NATIVE = Path(ROOT) / "rommarcade" / "native"
 
 
+class FailureHintTests(unittest.TestCase):
+    """A launch that dies should say the useful thing, not just the true one."""
+
+    def test_a_split_mame_set_names_its_parent(self):
+        hint = launching.failure_hint("mame", "633e08.10g NOT FOUND\n633p08.10g NOT FOUND")
+        self.assertIn("parent", hint)
+        self.assertIn("merged", hint)
+
+    def test_other_emulators_get_no_advice(self):
+        self.assertEqual(launching.failure_hint("retroarch", "mesen_libretro.so NOT FOUND"), "")
+        self.assertEqual(launching.failure_hint("mame", "Segmentation fault"), "")
+        self.assertEqual(launching.failure_hint("mame", ""), "")
+
+
 class BundleDataTests(unittest.TestCase):
     """What the shipped catalogue has to say for a cabinet to launch a game.
 

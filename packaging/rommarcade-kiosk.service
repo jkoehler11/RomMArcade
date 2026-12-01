@@ -1,0 +1,19 @@
+[Unit]
+Description=RomMArcade kiosk (the cabinet page, fullscreen, no desktop behind it)
+Documentation=https://github.com/jkoehler11/RomMArcade/blob/main/docs/kiosk.md
+# cage takes the display directly, so there is no desktop session to wait for.
+After=rommarcade.service
+Wants=rommarcade.service
+
+[Service]
+Type=simple
+# `rommarcade kiosk` starts the service if it is not up, then opens kiosk.html in
+# a window. Under cage that window is the whole screen.
+ExecStart=/usr/bin/cage -- %h/.local/bin/rommarcade kiosk
+Restart=always
+RestartSec=2
+# cage needs the display devices, nothing else.
+StandardInput=null
+
+[Install]
+WantedBy=graphical.target

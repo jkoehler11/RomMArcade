@@ -525,7 +525,8 @@ class App:
         self.log(f"launching {platform_key} through EmuDeck: {reason}")
         return {"command": command, "mapping": mapping, "provider": "emudeck"}
 
-    def _launch_failure(self, process: Any, log: str, name: str, seconds: float = 2.5) -> dict[str, Any] | None:
+    def _launch_failure(self, process: Any, log: str, name: str, seconds: float = 2.5,
+                        emulator: str = "") -> dict[str, Any] | None:
         """A launch that dies in its first seconds is a failure, not a launch.
 
         Without this the window simply never appears and the only trace is the
@@ -539,10 +540,12 @@ class App:
         if process.poll() is None or process.returncode == 0:
             return None
         tail = _tail(log, 6)
+        hint = launching.failure_hint(emulator, tail)
         self.log(f"{name} exited early ({process.returncode}): {tail}")
         return {
-            "message": f"{name} stopped right after starting (exit {process.returncode}). {tail}".strip(),
+            "message": f"{name} stopped right after starting (exit {process.returncode}). {tail}".strip() + hint,
             "tail": tail,
+            "hint": hint.strip(),
         }
 
     def hardware_tier(self) -> str:
@@ -641,6 +644,28 @@ class App:
 
     def emudeck_enabled(self) -> bool:
         return bool(self.config.get().get("emudeck", {}).get("enabled", True))
+
+    def require_provider(self) -> None:
+        """A download needs a provider that owns folders, not EmuDeck by name.
+
+        `require_emudeck` in front of `/api/install` is what answered RomM's Play
+        button with "EmuDeck is not the active provider" on a machine running the
+        default provider: the game *can* be installed there, and manually it was.
+        """
+        provider = str(self.emulation_status().get("provider") or "")
+        if provider in ("emudeck", "emulibrary"):
+            return
+        if provider == "off":
+            raise HttpError(
+                409,
+                "Installs and launches are turned off. Turn emulator management back on "
+                "in Settings, Emulators.",
+            )
+        raise HttpError(
+            409,
+            "No emulator provider is available, so there is nowhere to install to. "
+            "Check Settings, Emulators.",
+        )
 
     def require_emudeck(self) -> None:
         if not self.emudeck_enabled():
@@ -2437,7 +2462,7 @@ class App:
             return 200, JSON, {"download": job}
 
         if route == ("POST", "/api/install"):
-            self.require_emudeck()
+            self.require_provider()
             data = body or {}
             rom_id = int(data.get("rom_id") or 0)
             if rom_id <= 0:
@@ -3090,7 +3115,8 @@ class App:
             cwd=(launch or {}).get("cwd") or None,
         )
         failure = self._launch_failure(
-            process, log, str(mapping.get("launcher_name") or mapping.get("launcher") or "The emulator")
+            process, log, str(mapping.get("launcher_name") or mapping.get("launcher") or "The emulator"),
+            emulator=str(mapping.get("launcher") or command[0]),
         )
         if failure:
             raise HttpError(

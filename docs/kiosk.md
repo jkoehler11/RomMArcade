@@ -158,9 +158,23 @@ override it.
 
 ## Starting it at boot
 
-A cabinet should boot into the wall with no desktop in the way. With `cage` and
-Chromium (the recommended pair on a Pi — WebKitGTK is the slowest renderer
-available there):
+A cabinet should boot into the wall with no desktop in the way. Two pieces, and
+both ship in `packaging/`: `rommarcade.service` runs the service, `rommarcade-kiosk.service`
+puts `cage` in front of `rommarcade kiosk` so the window is the whole screen.
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp packaging/rommarcade.service packaging/rommarcade-kiosk.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now rommarcade.service rommarcade-kiosk.service
+```
+
+They are separate on purpose: a renderer crash costs the screen, not the library,
+and the PIN is checked by the service. `cage` needs the display devices, so on a Pi
+that means `video` and `render` groups for the account that runs it.
+
+A browser on top of `cage` also works, and is what the older note below describes.
+With `cage` and Chromium (WebKitGTK is the slowest renderer available on a Pi):
 
 ```ini
 # ~/.config/systemd/user/rommarcade-kiosk.service

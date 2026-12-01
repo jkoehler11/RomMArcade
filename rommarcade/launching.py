@@ -106,3 +106,25 @@ def apply_fullscreen(command: list[str], emulator: Any, enabled: bool) -> list[s
         return list(command)
     at = _insert_at(command)
     return [*command[:at], *flags, *command[at:]]
+
+
+def failure_hint(emulator: object, tail: str) -> str:
+    """One sentence of advice for a launch that died, when the output says why.
+
+    MAME's split sets are the case that matters: the emulator exits with
+    "633e08.10g NOT FOUND", which is true and useless to a person. The files it
+    cannot find are the parent set's, so say that.
+    """
+    name = normalise(emulator)
+    text = str(tail or "")
+    if not text:
+        return ""
+    missing = "NOT FOUND" in text.upper() or "not found" in text
+    if not missing:
+        return ""
+    if name in ("mame", "arcade"):
+        return (
+            " That is a split MAME set without its parent: install the parent archive "
+            "for this game, or a merged set, and it will start."
+        )
+    return ""
