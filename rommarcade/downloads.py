@@ -17,6 +17,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
+from . import media
 from .emudeck import EmuDeckError, bios_target, install_path, is_multi_file, rom_file, sanitize_name
 from .state import StateStore
 
@@ -210,8 +211,16 @@ class DownloadManager:
         try:
             content_type = (response.headers.get("Content-Type") or "").lower()
             is_zip = "zip" in content_type or file_name.lower().endswith(".zip")
+            is_7z = media.is_7z(content_type, file_name)
             if is_multi_file(rom) and is_zip:
                 self._download_zip(job, response, rom, dest, cancel)
+            elif is_zip or is_7z:
+                # A disc game can arrive as one archive (a cue plus its tracks).
+                # The emulator cannot mount a disc from inside an archive, so the
+                # install has to be the extracted folder, not the archive file.
+                dest = self._download_archive(
+                    job, response, rom, dest, cancel, "zip" if is_zip else "7z"
+                )
             else:
                 self._download_file(job, response, dest, cancel)
         finally:
@@ -309,15 +318,13 @@ class DownloadManager:
                 os.unlink(archive)
             except OSError:
                 pass
+        self._install_staging(staging, dest)
+
+    def _install_staging(self, staging: str, dest: str) -> None:
+        """Move an extracted tree into its final folder, flattening one wrapper level."""
+        media.flatten_single_dir(staging)
         os.makedirs(dest, exist_ok=True)
-        entries = os.listdir(staging)
-        if len(entries) == 1 and os.path.isdir(os.path.join(staging, entries[0])):
-            inner = os.path.join(staging, entries[0])
-            for entry in os.listdir(inner):
-                os.replace(os.path.join(inner, entry), os.path.join(staging, entry))
-            os.rmdir(inner)
-            entries = os.listdir(staging)
-        for entry in entries:
+        for entry in os.listdir(staging):
             source = os.path.join(staging, entry)
             target = os.path.join(dest, entry)
             if os.path.isdir(source):
@@ -328,8 +335,64 @@ class DownloadManager:
                 os.replace(source, target)
         shutil.rmtree(staging, ignore_errors=True)
 
+    def _download_archive(
+        self, job: dict[str, Any], response, rom: dict[str, Any], dest: str,
+        cancel: threading.Event, kind: str,
+    ) -> str:
+        """Install an archive; a game of several files is unpacked, a single ROM is not.
+
+        A multi-track disc dump (an upload of cue + track files) cannot be played
+        from inside its archive: RetroArch hands the core a path it cannot open and
+        the console BIOS boots with an empty drive.  So the install is the
+        extracted folder, and the archive is dropped once it is unpacked.  A
+        single-file archive stays a file -- RetroArch opens those directly.
+        """
+        archive = f"{dest}.download.{kind}"
+        self._download_file(job, response, archive, cancel)
+        try:
+            members = media.archive_members(archive)
+        except media.MediaError as exc:
+            os.replace(archive, dest)
+            self._log(f"{os.path.basename(dest)}: {exc}; kept the archive as delivered")
+            return dest
+        if len(members) <= 1 and not is_multi_file(rom):
+            os.replace(archive, dest)
+            return dest
+        target = dest
+        if target.lower().endswith(media.ARCHIVE_EXTENSIONS):
+            target = os.path.splitext(target)[0]
+        needed = sum(size for _name, size in members)
+        free = _free_bytes(target)
+        if needed and free < needed + 64 * 1024 * 1024:
+            os.replace(archive, dest)
+            raise EmuDeckError(
+                f"Not enough free space to unpack {os.path.basename(dest)} "
+                f"({needed / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free)."
+            )
+        self._update(job, status="extracting")
+        staging = target + ".extracting"
+        if os.path.isdir(staging):
+            shutil.rmtree(staging, ignore_errors=True)
+        os.makedirs(staging, exist_ok=True)
+        try:
+            media.extract_archive(archive, staging)
+        except (media.MediaError, OSError) as exc:
+            shutil.rmtree(staging, ignore_errors=True)
+            os.replace(archive, dest)
+            self._log(f"unpacking {os.path.basename(dest)} failed: {exc}")
+            raise EmuDeckError(
+                f"{os.path.basename(dest)} could not be unpacked: {exc}"
+            ) from exc
+        try:
+            os.unlink(archive)
+        except OSError:
+            pass
+        self._install_staging(staging, target)
+        self._log(f"unpacked {len(members)} files of {os.path.basename(dest)} -> {target}")
+        return target
+
     def _cleanup_partials(self, job: dict[str, Any]) -> None:
-        for suffix in (".part", ".download.zip", ".extracting"):
+        for suffix in (".part", ".download.zip", ".download.7z", ".extracting"):
             path = job.get("dest", "") + suffix
             if os.path.isdir(path):
                 shutil.rmtree(path, ignore_errors=True)

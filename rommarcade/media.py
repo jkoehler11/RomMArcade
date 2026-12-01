@@ -1,0 +1,315 @@
+"""Archive-aware game media: extract disc archives and pick the launch entry.
+
+RomM can hold a multi-track disc game as a single archive -- a 7z or zip of a
+cue sheet and its track files.  No emulator can mount a disc from inside an
+archive: RetroArch hands the core a path it cannot open, the core falls back to
+the console BIOS, and the user sees "drive empty" (Saturn), the CD player (PSX)
+or a black screen instead of the game.
+
+So installing or launching such a game means two things:
+
+* a multi-file archive is extracted next to where the game belongs, and
+* the emulator is given the cue/ccd/m3u/chd inside, never the archive.
+
+Single-file archives are left alone -- RetroArch opens a zipped cartridge fine.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import zipfile
+from typing import Any, Callable
+
+ARCHIVE_EXTENSIONS = (".zip", ".7z", ".rar")
+
+# What an emulator can open, most specific first.  A .m3u covers a multi-disc
+# set, a .cue/.ccd/.mds/.gdi describes a single disc's tracks, .chd and .iso
+# are already one file.
+DISC_ENTRY_ORDER = (".m3u", ".cue", ".ccd", ".mds", ".gdi", ".toc", ".chd", ".iso", ".cso")
+
+# A disc dump's payload: never a launch entry on its own.
+DISC_TRACK_EXTENSIONS = (".bin", ".img", ".raw", ".wav", ".flac", ".ape")
+
+EXTRACT_TIMEOUT = 60 * 30
+
+
+class MediaError(Exception):
+    """An archive could not be read or extracted."""
+
+
+def is_archive(path: str) -> bool:
+    return path.lower().endswith(ARCHIVE_EXTENSIONS)
+
+
+def is_7z(content_type: str, file_name: str) -> bool:
+    name = (file_name or "").lower()
+    kind = (content_type or "").lower()
+    return name.endswith(".7z") or "7z" in kind or "x-7z" in kind
+
+
+def _safe_member(name: str) -> list[str]:
+    """Split an archive member name, rejecting anything that escapes the target."""
+    cleaned = name.replace("\\", "/")
+    parts = [part for part in cleaned.split("/") if part not in ("", ".")]
+    if cleaned.startswith("/") or any(part == ".." for part in parts):
+        raise MediaError("The archive contains a path outside the install folder.")
+    return parts
+
+
+def _zip_members(archive: str) -> list[tuple[str, int]]:
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            return [
+                (member.filename, member.file_size)
+                for member in bundle.infolist()
+                if not member.is_dir()
+            ]
+    except zipfile.BadZipFile as exc:
+        raise MediaError(f"{os.path.basename(archive)} is not a readable zip archive.") from exc
+
+
+def _seven_zip_members(archive: str) -> list[tuple[str, int]]:
+    """List 7z/rar members with ``7z l -slt``; returns (name, size) for files."""
+    seven = shutil.which("7z") or shutil.which("7za") or shutil.which("7zr")
+    if not seven:
+        raise MediaError("7z is not installed, so this archive cannot be read.")
+    result = subprocess.run(
+        [seven, "l", "-slt", "-ba", archive],
+        capture_output=True,
+        text=True,
+        timeout=EXTRACT_TIMEOUT,
+    )
+    if result.returncode != 0:
+        raise MediaError(
+            f"7z could not read {os.path.basename(archive)}: "
+            f"{(result.stderr or result.stdout).strip().splitlines()[-1:] or ['no output']}"
+        )
+    members: list[tuple[str, int]] = []
+    entry: dict[str, str] = {}
+    for line in result.stdout.splitlines() + [""]:
+        if not line.strip():
+            name = entry.get("Path") or ""
+            if name and entry.get("Folder", "-") != "+":
+                try:
+                    size = int(entry.get("Size") or 0)
+                except ValueError:
+                    size = 0
+                # A bare directory name with no size is still a folder when the
+                # listing omits ``Folder =``; counting it as a file would only
+                # overstate the member count.
+                if size or "." in os.path.basename(name):
+                    members.append((name, size))
+            entry = {}
+            continue
+        key, _, value = line.partition(" = ")
+        if key:
+            entry[key.strip()] = value.strip()
+    return members
+
+
+def archive_members(archive: str) -> list[tuple[str, int]]:
+    """Files inside an archive as (name, uncompressed size)."""
+    if archive.lower().endswith(".zip"):
+        return _zip_members(archive)
+    return _seven_zip_members(archive)
+
+
+def is_multi_file_archive(archive: str) -> bool:
+    """True when the archive is a tree of files (a disc dump), not one ROM."""
+    return len(archive_members(archive)) > 1
+
+
+def _extract_zip(archive: str, target: str, validate: Callable[[str], None] | None = None) -> None:
+    with zipfile.ZipFile(archive) as bundle:
+        for member in bundle.infolist():
+            if member.is_dir():
+                continue
+            parts = _safe_member(member.filename)
+            if not parts:
+                continue
+            if validate is not None:
+                validate(member.filename)
+            destination = os.path.join(target, *parts)
+            os.makedirs(os.path.dirname(destination) or ".", exist_ok=True)
+            with bundle.open(member) as source, open(destination, "wb") as handle:
+                shutil.copyfileobj(source, handle)
+
+
+def _extract_seven_zip(archive: str, target: str) -> None:
+    seven = shutil.which("7z") or shutil.which("7za") or shutil.which("7zr")
+    if seven:
+        result = subprocess.run(
+            [seven, "x", "-y", f"-o{target}", archive],
+            capture_output=True,
+            text=True,
+            timeout=EXTRACT_TIMEOUT,
+        )
+        if result.returncode != 0:
+            tail = (result.stderr or result.stdout).strip().splitlines()[-3:]
+            raise MediaError(
+                f"7z could not extract {os.path.basename(archive)}: {' / '.join(tail) or 'no output'}"
+            )
+        return
+    bsdtar = shutil.which("bsdtar")
+    if bsdtar:
+        result = subprocess.run(
+            [bsdtar, "-xf", archive, "-C", target],
+            capture_output=True,
+            text=True,
+            timeout=EXTRACT_TIMEOUT,
+        )
+        if result.returncode != 0:
+            raise MediaError(
+                f"bsdtar could not extract {os.path.basename(archive)}: {result.stderr.strip()}"
+            )
+        return
+    raise MediaError("No 7z or bsdtar is installed, so this archive cannot be extracted.")
+
+
+def extract_archive(archive: str, target: str) -> None:
+    """Extract ``archive`` into ``target``, rejecting members that escape it."""
+    os.makedirs(target, exist_ok=True)
+    if archive.lower().endswith(".zip"):
+        _extract_zip(archive, target, validate=lambda name: _safe_member(name))
+    else:
+        _extract_seven_zip(archive, target)
+        # 7z/rar are extracted by a subprocess; make sure nothing landed outside.
+        for entry in os.listdir(target):
+            if entry not in (".", "..") and os.path.isabs(entry):  # pragma: no cover - defensive
+                raise MediaError("The archive contains a path outside the install folder.")
+
+
+def _entries_in(directory: str, depth: int = 3) -> list[tuple[str, int, str]]:
+    """Every non-hidden file under ``directory`` as (path, size, suffix)."""
+    found: list[tuple[str, int, str]] = []
+    base_depth = directory.rstrip(os.sep).count(os.sep)
+    for dirpath, dirnames, filenames in os.walk(directory):
+        if dirpath.rstrip(os.sep).count(os.sep) - base_depth >= depth:
+            dirnames[:] = []
+        dirnames[:] = [name for name in dirnames if not name.startswith(".")]
+        for filename in filenames:
+            if filename.startswith("."):
+                continue
+            path = os.path.join(dirpath, filename)
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                continue
+            found.append((path, size, os.path.splitext(filename)[1].lower()))
+    return found
+
+
+def pick_entry(directory: str) -> str:
+    """The file a disc emulator should be handed from an extracted game folder.
+
+    Preference follows :data:`DISC_ENTRY_ORDER` (a .m3u covers a multi-disc set,
+    a .cue the tracks of one disc).  A folder holding only track files yields
+    nothing: a bare .bin is not a disc description.
+    """
+    if not os.path.isdir(directory):
+        return ""
+    files = _entries_in(directory)
+    for suffix in DISC_ENTRY_ORDER:
+        matches = sorted((item for item in files if item[2] == suffix), key=lambda item: item[0])
+        if not matches:
+            continue
+        if len(matches) == 1:
+            return matches[0][0]
+        # Several cues (a multi-disc folder without an .m3u): prefer the one
+        # named after the folder, else the first in name order.
+        stem = os.path.basename(os.path.normpath(directory)).lower()
+        for path, _size, _suffix in matches:
+            if os.path.splitext(os.path.basename(path))[0].lower() == stem:
+                return path
+        return matches[0][0]
+    return ""
+
+
+def flatten_single_dir(target: str) -> None:
+    """Collapse ``target/Game/Game.cue`` to ``target/Game.cue``.
+
+    Archivers wrap a game in a folder named after it, and the install target is
+    already that folder; without this the tree grows a duplicate level.
+    """
+    try:
+        entries = [name for name in os.listdir(target) if not name.startswith(".")]
+    except OSError:
+        return
+    if len(entries) != 1:
+        return
+    inner = os.path.join(target, entries[0])
+    if not os.path.isdir(inner):
+        return
+    for name in os.listdir(inner):
+        destination = os.path.join(target, name)
+        if os.path.exists(destination):
+            continue
+        os.replace(os.path.join(inner, name), destination)
+    try:
+        os.rmdir(inner)
+    except OSError:
+        pass
+
+
+def playable_path(path: str, log: Callable[[str], None] | None = None) -> str:
+    """Return the path an emulator can actually open.
+
+    * a file that is an archive of several files is extracted beside itself and
+      the disc entry inside is returned;
+    * a directory yields the disc entry inside;
+    * anything else (a plain ROM, a .chd, a single-file archive) is returned
+      unchanged so callers never depend on this module for the common case.
+    """
+    if not path:
+        return ""
+    if os.path.isdir(path):
+        return pick_entry(path) or path
+    if not (os.path.isfile(path) and is_archive(path)):
+        return path
+    target, _ = os.path.splitext(path)
+    if not target:
+        return path
+    # An earlier extraction (or the archiver's own wrapper folder) may still be
+    # nested one level deep; collapse it before looking for the entry.
+    flatten_single_dir(target)
+    existing = pick_entry(target)
+    if existing:
+        return existing
+    try:
+        members = archive_members(path)
+    except MediaError as exc:
+        if log is not None:
+            log(f"archive {os.path.basename(path)}: {exc}")
+        return path
+    if len(members) <= 1:
+        return path
+    staging = target + ".extracting"
+    if os.path.isdir(staging):
+        shutil.rmtree(staging, ignore_errors=True)
+    if log is not None:
+        log(f"extracting {os.path.basename(path)} ({len(members)} files) -> {target}")
+    try:
+        extract_archive(path, staging)
+        os.makedirs(target, exist_ok=True)
+        for entry in os.listdir(staging):
+            source = os.path.join(staging, entry)
+            destination = os.path.join(target, entry)
+            if os.path.isdir(source):
+                if os.path.isdir(destination):
+                    shutil.rmtree(destination, ignore_errors=True)
+                shutil.move(source, destination)
+            else:
+                os.replace(source, destination)
+    except (OSError, MediaError, subprocess.SubprocessError) as exc:
+        if log is not None:
+            log(f"extracting {os.path.basename(path)} failed: {exc}")
+        return path
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    flatten_single_dir(target)
+    entry = pick_entry(target)
+    if not entry and log is not None:
+        log(f"extracted {os.path.basename(path)} but found no cue/chd/m3u to launch")
+    return entry or path

@@ -74,6 +74,7 @@ from .emudeck import (
     sync_cemu_keys,
 )
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
+from . import media
 from .romm import RomMClient, RomMError
 from .saves import LibrarySaves, SaveSyncError, SaveSyncService
 from .states import (
@@ -3058,6 +3059,12 @@ class App:
                 needs_install=True,
                 rom_id=rom_id,
             )
+        # A disc game installed as one archive (a cue plus its tracks) cannot be
+        # played from inside the archive: the core opens no disc and the console
+        # BIOS shows an empty drive.  Unpack it and launch the entry inside.
+        play_path = media.playable_path(installed.get("path") or "", log=self.log)
+        if play_path != installed.get("path"):
+            self.log(f"play rom {rom_id}: launching {play_path} (installed {installed.get('path')})")
         platform_key = str(mapping.get("platform") or rom.get("platform_fs_slug") or "")
         extra_env: dict[str, str] = {}
         launch: dict[str, Any] | None = None
@@ -3066,7 +3073,7 @@ class App:
             plan_error = ""
             try:
                 launch = self.emulibrary.launch_plan(
-                    platform_key, installed["path"],
+                    platform_key, play_path,
                     emulator=mapping.get("launcher") or None,
                     core=(state or {}).get("core") or mapping.get("core") or None,
                 )
@@ -3098,7 +3105,7 @@ class App:
         else:
             command = build_command(
                 mapping,
-                installed["path"],
+                play_path,
                 entry_slot=state.get("entry_slot") if state else None,
             )
         # Fullscreen is per emulator and on by default: a cabinet asked for a
@@ -3128,7 +3135,7 @@ class App:
         if dry_run:
             result = {
                 "dry_run": True, "command": command, "rom": rom_id,
-                "path": installed["path"], "provider": provider,
+                "path": installed["path"], "play_path": play_path, "provider": provider,
             }
             if launch is not None:
                 result["launch"] = launch
@@ -3180,6 +3187,7 @@ class App:
             "pid": process.pid,
             "command": command,
             "path": installed["path"],
+            "play_path": play_path,
             "launcher": mapping.get("launcher"),
             "core": launch.get("core") if launch else mapping.get("core"),
             "provider": launch_provider,
