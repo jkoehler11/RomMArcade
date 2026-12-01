@@ -2,7 +2,8 @@
 import { api } from "./api.js";
 import {
   h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard, gameRow,
-  platformCard, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials, installLabel,
+  platformCard, platformArt, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
+  installLabel,
 } from "./ui.js";
 
 const state = {
@@ -5902,10 +5903,10 @@ function kioskHead(title, subtitle) {
   );
 }
 
-function kioskEmpty() {
+function kioskEmpty(title = "No platforms are shown on this cabinet.", hint = "An operator can add some in Settings, Platforms.") {
   return h("div", { class: "kiosk-empty" },
-    h("p", { class: "page-sub" }, "No platforms are shown on this cabinet."),
-    h("p", { class: "hint" }, "An operator can add some in Settings, Platforms."),
+    h("p", { class: "page-sub" }, title),
+    h("p", { class: "hint" }, hint),
   );
 }
 
@@ -5923,24 +5924,36 @@ async function renderKiosk(slug, token) {
     return;
   }
   if (token !== state.renderToken) return;
-  const playable = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0);
+  // A cabinet cannot install anything, so the wall is what can actually be
+  // played: a platform with nothing installed is a dead end, not a shelf.  The
+  // game count matters too -- RomM lists alias rows for one console (`dc` and
+  // `dreamcast`) and an empty one would open an empty shelf.
+  const playable = platforms.filter((p) =>
+    p.is_game_platform !== false
+    && Number(p.game_count ?? p.rom_count) > 0
+    && Number(p.local?.installed_count) > 0,
+  );
   if (!slug) {
     const tiles = playable.map((platform) => {
       const key = platform.fs_slug || platform.slug;
-      const count = Number(platform.game_count ?? platform.rom_count) || 0;
       const ready = Number(platform.local?.installed_count) || 0;
       return h("button", {
         class: "kiosk-tile",
         "data-kiosk-item": "",
         onClick: () => setRoute("kiosk", key),
       },
+        platformArt(platform),
         h("span", { class: "n" }, platform.display_name || platform.name || key),
-        h("span", { class: "c" }, `${count} game${count === 1 ? "" : "s"}${ready ? ` · ${ready} ready` : ""}`),
+        h("span", { class: "c" }, `${ready} ready to play`),
       );
     });
     viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
-      kioskHead("Choose a platform", playable.length ? `${playable.length} on this cabinet` : ""),
-      tiles.length ? h("div", { class: "kiosk-wall" }, tiles) : kioskEmpty(),
+      kioskHead(
+        "Choose a platform",
+        playable.length ? `${playable.length} with games ready` : "",
+      ),
+      tiles.length ? h("div", { class: "kiosk-wall" }, tiles) : kioskEmpty("This cabinet has no games installed yet.",
+        "An operator can install them from the library, or turn kiosk mode off and do it here."),
     ));
     kioskFocusFirst();
     return;
@@ -5963,28 +5976,30 @@ async function renderKiosk(slug, token) {
     return;
   }
   if (token !== state.renderToken) return;
-  const playableGames = emulationReady();
-  const items = (data.items || []).map((rom) => {
-    const installed = Boolean(rom.installed);
-    const card = h("button", {
-      class: "kiosk-card",
-      "data-kiosk-item": "",
-      onClick: () => kioskLaunch(rom),
-      title: installed ? `Play ${rom.name}` : `${rom.name} is not installed`,
-    },
-      coverImage(rom, { size: "large", loading: "lazy" }),
-      h("span", { class: "n" }, rom.name),
-      h("span", { class: "s" }, installed ? "Ready to play" : "Not installed"),
-      installed || !playableGames ? null : h("span", { class: "locked" }, "Not installed"),
-    );
-    return card;
-  });
+  // Only what is on this machine: an uninstalled cover is a button that can
+  // only apologise.
+  const ready = (data.items || []).filter((rom) => rom.installed);
+  const items = ready.map((rom) => h("button", {
+    class: "kiosk-card",
+    "data-kiosk-item": "",
+    onClick: () => kioskLaunch(rom),
+    title: `Play ${rom.name}`,
+  },
+    coverImage(rom, { size: "large", loading: "lazy" }),
+    h("span", { class: "n" }, rom.name),
+    h("span", { class: "s" }, rom.size ? fmtBytes(rom.size) : "Ready to play"),
+  ));
   viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
-    kioskHead(platform.display_name || platform.name || slug, `${items.length} game${items.length === 1 ? "" : "s"}`),
+    kioskHead(
+      platform.display_name || platform.name || slug,
+      `${items.length} ready to play`,
+    ),
     h("div", { class: "row", style: { marginBottom: "6px" } },
       h("button", { class: "btn small ghost", onClick: () => setRoute("kiosk") }, "← All platforms"),
     ),
-    items.length ? h("div", { class: "kiosk-grid" }, items) : kioskEmpty(),
+    items.length ? h("div", { class: "kiosk-grid" }, items)
+      : kioskEmpty("Nothing from this platform is installed.",
+        "Pick another platform, or let an operator install a game from the library."),
   ));
   kioskFocusFirst();
 }

@@ -294,13 +294,10 @@ export function gameRow(rom, { showPlay = true, playedAt = "" } = {}) {
 
 const NO_LOGO_LABELS = { gba: "GBA", n64: "N64", "3ds": "3DS", n3ds: "3DS", ps4: "PS4", psx: "PS1" };
 
-export function platformCard(platform, active = false) {
-  const local = platform.local || {};
-  const roms = Number(platform.game_count ?? platform.rom_count) || 0;
-  const enabled = local.enabled !== false;
-  const mapped = Boolean(enabled && local.exists);
-  const pending = Boolean(enabled && !local.exists && local.path);
-  const launchable = Boolean(mapped && local.launcher);
+// The platform artwork, with the monogram fallback RomM's missing logos need.
+// One home for it: the library's platform cards and the cabinet's tiles have to
+// look like the same shelf.
+export function platformArt(platform) {
   const slug = String(platform.fs_slug || platform.slug || "").toLowerCase();
   const iconKey = String(platform.slug || platform.fs_slug || "").toLowerCase();
   const altKey = String(platform.fs_slug || "").toLowerCase();
@@ -319,6 +316,17 @@ export function platformCard(platform, active = false) {
     src: iconURL,
   });
   art.append(artImage);
+  return art;
+}
+
+export function platformCard(platform, active = false) {
+  const local = platform.local || {};
+  const roms = Number(platform.game_count ?? platform.rom_count) || 0;
+  const enabled = local.enabled !== false;
+  const mapped = Boolean(enabled && local.exists);
+  const pending = Boolean(enabled && !local.exists && local.path);
+  const launchable = Boolean(mapped && local.launcher);
+  const art = platformArt(platform);
   return h("a", {
     class: `plat-card ${active ? "active" : ""}`,
     href: `#/platform/${encodeURIComponent(platform.fs_slug || platform.slug)}`,

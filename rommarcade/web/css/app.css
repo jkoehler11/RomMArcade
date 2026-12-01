@@ -948,16 +948,29 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
 .kiosk-head .clock { font-family: var(--mono); font-size: 15px; color: var(--muted); }
 .kiosk-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: clamp(16px, 2vw, 26px); }
 .kiosk-tile {
-  position: relative; display: grid; align-content: end; gap: 6px; min-height: clamp(150px, 18vh, 210px);
-  padding: 22px; border: 1px solid var(--line); border-radius: 18px; cursor: pointer;
+  position: relative; display: flex; flex-direction: column; gap: 12px;
+  min-height: clamp(190px, 24vh, 260px);
+  padding: 18px; border: 1px solid var(--line); border-radius: 18px; cursor: pointer;
   background:
     radial-gradient(600px 200px at 12% 0%, rgba(57, 230, 255, .14), transparent 70%),
     var(--panel);
   text-align: left; color: var(--text); font: inherit;
   transition: transform .14s ease, border-color .14s ease;
 }
-.kiosk-tile:hover { transform: translateY(-3px); }
-.kiosk-tile .n { font-size: clamp(19px, 1.8vw, 24px); font-weight: 800; letter-spacing: -.02em; }
+.kiosk-tile:hover { transform: translateY(-3px); border-color: rgba(57, 230, 255, .4); }
+/* The platform's own artwork is the tile: at three metres the logo is what the
+   eye picks out, not the name. */
+.kiosk-tile .plat-art {
+  height: clamp(84px, 13vh, 132px); width: 100%;
+  border-radius: 12px;
+}
+.kiosk-tile .plat-art img { max-height: calc(100% - 18px); }
+.kiosk-tile .plat-initials { font-size: 26px; }
+.kiosk-tile .n {
+  margin-top: auto; font-size: clamp(18px, 1.6vw, 23px); font-weight: 800;
+  letter-spacing: -.02em; line-height: 1.2;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 .kiosk-tile .c { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
 .kiosk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: clamp(16px, 1.8vw, 24px); }
 .kiosk-card { position: relative; border-radius: 16px; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; color: var(--text); font: inherit; }
