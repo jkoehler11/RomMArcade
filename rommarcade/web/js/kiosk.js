@@ -272,6 +272,19 @@ function touch() {
   }, seconds * 1000);
 }
 
+async function toggleWindowFullscreen() {
+  try {
+    const result = await api.windowFullscreen();
+    if (result && result.supported === false) {
+      // A browser tab: the browser owns F11 there.
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    }
+  } catch (error) {
+    if (error.status !== 409) toast(error.message, "bad");
+  }
+}
+
 function installInput() {
   for (const type of ["pointerdown", "wheel", "touchstart"]) {
     document.addEventListener(type, touch, { passive: true });
@@ -279,6 +292,11 @@ function installInput() {
   document.addEventListener("keydown", (event) => {
     if (modalOpen()) return;
     touch();
+    if (event.key === "F11") {
+      event.preventDefault();
+      void toggleWindowFullscreen();
+      return;
+    }
     if (event.altKey && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
       event.preventDefault();
       requestExit();

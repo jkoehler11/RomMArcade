@@ -90,6 +90,18 @@ cabinet the link is taken as an instruction: an installed game launches, a game
 that is not installed (or sits on a platform this cabinet does not show) is
 refused with a message instead of opening a page that does not exist here.
 
+## Fullscreen
+
+**F11** toggles the window, in the app and on the cabinet page. It goes through the
+service (`POST /api/window/fullscreen`) because in the desktop app the webview
+window owns the screen, not the document — a page-level fullscreen would leave the
+title bar behind on some backends. A kiosk launch starts fullscreen, and on a
+cabinet F11 is allowed while kiosk is on: it changes no setting.
+
+In a browser tab the service answers 409 ("the browser owns fullscreen") and the
+key is left alone, which is what Chrome and Firefox do with F11 anyway. Settings,
+Display has the same button, with F11 as its title.
+
 ## Driving it without a keyboard
 
 A cabinet has a stick and two buttons, so the cabinet view is built for that:

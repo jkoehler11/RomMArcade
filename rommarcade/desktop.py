@@ -296,6 +296,25 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
 
     window, after_start = open_window(base)
     app.focus_hook = lambda: _raise_window(window)
+
+    # F11 in the page asks the window, not the document: in the desktop app the
+    # webview window owns the screen. `Window` exposes no fullscreen property, so
+    # the state is tracked here -- starting from what the window was created with.
+    fullscreen_state = {"fullscreen": bool(fullscreen)}
+
+    def window_fullscreen(wanted: bool | None = None) -> dict:
+        want = (not fullscreen_state["fullscreen"]) if wanted is None else bool(wanted)
+        toggle = getattr(window, "toggle_fullscreen", None)
+        if toggle is None:
+            # An older backend: let the page try the DOM API instead.
+            return {"fullscreen": fullscreen_state["fullscreen"], "supported": False}
+        if want != fullscreen_state["fullscreen"]:
+            toggle()
+            fullscreen_state["fullscreen"] = want
+            app.log(f"window: fullscreen {'on' if want else 'off'}")
+        return {"fullscreen": want, "supported": True}
+
+    app.window_control = window_fullscreen
     try:
         webview.start(after_start, debug=debug)
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.

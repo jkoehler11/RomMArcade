@@ -1630,6 +1630,32 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(payload["server"]["user"]["username"], "james")
         self.assertIn("installer", payload["emudeck"])
 
+    def test_01b_window_fullscreen_needs_a_shell(self):
+        """`serve` has no window, and says so instead of pretending."""
+        status, payload = self.call("/api/window/fullscreen", "POST", {})
+        self.assertEqual(status, 409)
+        self.assertIn("browser", payload["error"])
+
+    def test_01c_window_fullscreen_asks_the_shell(self):
+        """The route is a thin wire to whatever the desktop shell registered."""
+        calls = []
+
+        def control(fullscreen=None):
+            calls.append(fullscreen)
+            state = {"fullscreen": True} if fullscreen is None else {"fullscreen": bool(fullscreen)}
+            return {**state, "supported": True}
+
+        self.app.window_control = control
+        self.addCleanup(lambda: setattr(self.app, "window_control", None))
+        status, payload = self.call("/api/window/fullscreen", "POST", {})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["fullscreen"], True)
+        self.assertEqual(calls, [None])                      # no argument = toggle
+        status, payload = self.call("/api/window/fullscreen", "POST", {"fullscreen": False})
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(payload["fullscreen"])
+        self.assertEqual(calls, [None, False])               # an explicit state passes through
+
     def test_02_platforms_mapping(self):
         status, payload = self.call("/api/platforms")
         self.assertEqual(status, 200)

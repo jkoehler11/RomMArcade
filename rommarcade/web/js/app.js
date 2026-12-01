@@ -112,6 +112,28 @@ function applyDisplayMode() {
   else delete document.documentElement.dataset.density;
 }
 
+// F11 is a window action, and in the desktop app the window is the webview, not
+// the document. Ask the shell; fall back to the DOM where the shell has no
+// window (a browser tab), and stay quiet there: F11 is the browser's own key.
+async function toggleFullscreen() {
+  try {
+    const result = await api.windowFullscreen();
+    if (result && result.supported === false) await domFullscreen();
+  } catch (error) {
+    if (error.status === 409) return;
+    toast(error.message, "bad");
+  }
+}
+
+async function domFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (error) {
+    toast(error.message, "bad");
+  }
+}
+
 function kioskOn() {
   return Boolean(state.status?.kiosk?.enabled);
 }
@@ -3564,6 +3586,11 @@ async function showServerStatus() {
 }
 
 function onKey(event) {
+  if (event.key === "F11") {
+    event.preventDefault();
+    void toggleFullscreen();
+    return;
+  }
   if (kioskOn()) return;
   const tag = (event.target?.tagName || "").toLowerCase();
   const typing = tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable;
@@ -6096,12 +6123,8 @@ async function settingsKiosk(body, token) {
       h("div", { class: "row", style: { marginTop: "12px" } },
         h("button", {
           class: "btn small",
-          onClick: async () => {
-            try {
-              if (document.fullscreenElement) await document.exitFullscreen();
-              else await document.documentElement.requestFullscreen();
-            } catch (error) { toast(error.message, "bad"); }
-          },
+          onClick: () => toggleFullscreen(),
+          title: "F11",
         }, "Toggle fullscreen"),
       ),
     ),

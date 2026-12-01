@@ -189,6 +189,18 @@ class KioskTests(unittest.TestCase):
         status, _payload, _ = self.call("/api/play", "POST", {"rom_id": 180})
         self.assertNotEqual(status, 403)
 
+    def test_the_window_can_still_be_resized_on_a_cabinet(self):
+        """F11 is not a settings write: the pin gate must not catch it.
+
+        There is no window in this test (the API is served headless), so the
+        answer is the 409 from the missing shell -- 403 would mean the kiosk
+        refused a key that changes nothing.
+        """
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/window/fullscreen", "POST", {})
+        self.assertEqual(status, 409, payload)
+        self.assertIn("browser", payload["error"])
+
     def test_unlock_then_write(self):
         self.enable_kiosk()
         self.assertEqual(self.call("/api/config", "PUT", {"ui": {"view": "list"}})[0], 403)

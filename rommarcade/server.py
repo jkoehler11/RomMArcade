@@ -95,6 +95,9 @@ MAX_BODY = 2 * 1024 * 1024
 KIOSK_ALLOWED_WRITES = {
     ("POST", "/api/play"),
     ("POST", "/api/deeplink"),
+    # F11 on a cabinet: it resizes the window and changes no setting, and the
+    # person in front of it may well be an operator with a keyboard.
+    ("POST", "/api/window/fullscreen"),
 }
 
 COVER_LIMIT = 12 * 1024 * 1024
@@ -465,6 +468,23 @@ class App:
         return out
 
     # -- launching ---------------------------------------------------------
+    def set_window_fullscreen(self, fullscreen: bool | None = None) -> dict[str, Any]:
+        """Ask the desktop shell for a fullscreen window, or to toggle it.
+
+        The page cannot do this itself: in the desktop app the thing that owns the
+        screen is the webview window, not the document, and a browser hands F11 to
+        its own chrome.  The shell registers the control; `serve` has none, and
+        says so rather than pretending.
+        """
+        control = getattr(self, "window_control", None)
+        if control is None:
+            raise HttpError(
+                409,
+                "There is no window to resize here: this is the browser UI, where the "
+                "browser owns fullscreen.",
+            )
+        return control(fullscreen)
+
     def fullscreen_for(self, emulator: Any) -> bool:
         """Per-emulator, defaulting on: a game was asked for, not a desktop."""
         table = (self.config.get().get("launch") or {}).get("fullscreen")
@@ -1976,6 +1996,13 @@ class App:
             result = list_displays()
             result["current"] = str((config.get("launch") or {}).get("display") or "")
             return 200, JSON, result
+
+        if route == ("POST", "/api/window/fullscreen"):
+            wanted = (body or {}).get("fullscreen")
+            # A player may press this in kiosk mode: it changes no setting.
+            return 200, JSON, self.set_window_fullscreen(
+                None if wanted is None else bool(wanted)
+            )
 
         if route == ("GET", "/api/status"):
             cfg = self.config.get()

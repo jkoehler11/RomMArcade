@@ -117,6 +117,10 @@ export const api = {
   // The settings list: every platform, including the ones hidden on this
   // device.  Behind the operator PIN when kiosk mode is on.
   platformsAll: (options = {}) => request("/api/platforms?all=1", { timeout: 60000, ...options }),
+  // The desktop window, not the document: F11 in an app window is a window
+  // action, and only the shell can do it.
+  windowFullscreen: (fullscreen = null) =>
+    request("/api/window/fullscreen", { method: "POST", body: { fullscreen }, quiet: true }),
   kiosk: () => request("/api/kiosk", { quiet: true }),
   kioskUnlock: (pin) => request("/api/kiosk/unlock", { method: "POST", body: { pin }, quiet: true }),
   kioskLock: () => request("/api/kiosk/lock", { method: "POST", body: {}, quiet: true }),

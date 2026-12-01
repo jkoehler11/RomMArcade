@@ -67,6 +67,9 @@ class FakeWindow:
         self.maximized_calls += 1
         self._maximized = True
 
+    def toggle_fullscreen(self):
+        self.fullscreen_calls = getattr(self, "fullscreen_calls", 0) + 1
+
     @property
     def maximized(self):
         return self._maximized
@@ -180,6 +183,53 @@ class DesktopShellTests(unittest.TestCase):
         window = self.fake.windows[-1]
         self.assertTrue(window.kwargs["fullscreen"])
         self.assertEqual(window.maximized_calls, 0, "fullscreen already fills the screen")
+
+    def test_f11_toggles_the_window_not_the_document(self):
+        """The shell owns the screen, so the page has to ask it.
+
+        pywebview exposes `toggle_fullscreen()` and no property to read back, so
+        the state lives in the shell: a toggle flips it, an explicit request sets
+        it, and asking for the state it is already in does nothing.
+        """
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        try:
+            self.assertEqual(self._run(kiosk=False), 0)
+        finally:
+            desktop.App = real_app
+        window = self.fake.windows[-1]
+        control = seen["app"].window_control
+
+        self.assertEqual(control(None), {"fullscreen": True, "supported": True})
+        self.assertEqual(control(), {"fullscreen": False, "supported": True})
+        self.assertEqual(window.fullscreen_calls, 2)
+        self.assertEqual(control(False), {"fullscreen": False, "supported": True})
+        self.assertEqual(window.fullscreen_calls, 2, "already off: no second call")
+
+    def test_a_kiosk_launch_starts_fullscreen_and_toggles_from_there(self):
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        try:
+            self.assertEqual(self._run(kiosk=True), 0)
+        finally:
+            desktop.App = real_app
+        control = seen["app"].window_control
+        self.assertEqual(control(None), {"fullscreen": False, "supported": True},
+                         "a kiosk launch starts fullscreen, so the first press turns it off")
 
     def test_the_service_is_forced_into_kiosk_for_a_kiosk_launch(self):
         seen = {}
