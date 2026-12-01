@@ -44,6 +44,27 @@ class BundleDataTests(unittest.TestCase):
         self.assertIn("raspberry-pi-5", devices)
         self.assertIn("Raspberry Pi", devices["raspberry-pi-4"]["match"]["dmi_vendor"])
 
+    def test_the_bundled_native_core_is_the_pinned_one(self):
+        """The data and the native core ship together, so they must agree.
+
+        1.0.2's data promised {libretro_dir} and 1.0.1's native core could not
+        expand it, which shipped a release whose Pi support did not work. The
+        core reports its own version; this pins it to the dependency.
+        """
+        pyproject = (Path(ROOT) / "pyproject.toml").read_text(encoding="utf-8")
+        pinned = pyproject.split("emulibrary.git@v", 1)[1].split('"', 1)[0]
+        native = Path(ROOT) / "rommarcade" / "native"
+        found = None
+        for name in ("libemulibrary.so", "libemulibrary.dylib", "emulibrary.dll"):
+            path = native / name
+            if path.is_file():
+                # The version string is written into the binary by CMake.
+                found = pinned.encode() in path.read_bytes()
+                break
+        self.assertTrue(native.is_dir())
+        if found is not None:
+            self.assertTrue(found, f"the bundled native core is not {pinned}")
+
     def test_raspberry_pi_os_is_documented(self):
         data = json.loads((NATIVE / "os.json").read_text(encoding="utf-8"))
         distros = {item["id"] for item in data["families"]["linux"]["distros"]}
