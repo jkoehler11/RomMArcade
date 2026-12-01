@@ -481,6 +481,76 @@ a { color: inherit; text-decoration: none; }
 .game-panel { display: none; }
 .game-panel.active { display: block; }
 
+/* ---------- jukebox ---------- */
+.jukebox { padding-bottom: 120px; }
+.jukebox-toolbar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: space-between; margin: 18px 0 16px; }
+.jukebox-toolbar .jukebox-search { flex: 1; min-width: 220px; max-width: 420px; }
+.chip-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip-btn { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .6); color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.chip-btn:hover { color: var(--text); border-color: rgba(57, 230, 255, .35); }
+.chip-btn.active { color: var(--text); border-color: var(--cyan); background: rgba(57, 230, 255, .1); }
+.jukebox-stats { color: var(--muted); font-size: 14px; margin-top: 4px; }
+
+.jukebox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.jukebox-card { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.jukebox-card:hover { border-color: rgba(57, 230, 255, .3); }
+.jukebox-card-art { flex: none; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; background: rgba(0, 0, 0, .35); }
+.jukebox-card-art img { width: 100%; height: 100%; object-fit: cover; }
+.jukebox-card-art.empty { display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted-2); }
+.jukebox-card-text { min-width: 0; display: grid; gap: 2px; }
+.jukebox-card-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-card-sub { font-family: var(--mono); font-size: 11px; letter-spacing: .04em; color: var(--muted-2); text-transform: uppercase; }
+
+.ctx-list { display: grid; gap: 6px; }
+.ctx-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line-soft); background: rgba(10, 13, 24, .3); color: var(--text); font: inherit; cursor: pointer; }
+.ctx-item:hover { border-color: rgba(57, 230, 255, .3); }
+.ctx-item .name { font-weight: 600; }
+
+.jukebox-selection { margin-top: 22px; }
+.jukebox-selection-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.jukebox-tracks { display: grid; gap: 4px; }
+.jukebox-track { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; }
+.jukebox-track:hover { background: rgba(57, 230, 255, .05); border-color: var(--line-soft); }
+.jukebox-index { flex: none; width: 26px; font-family: var(--mono); font-size: 12px; color: var(--muted-2); text-align: right; }
+.jukebox-row-play { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .7); color: var(--text); cursor: pointer; }
+.jukebox-row-play:hover { border-color: var(--cyan); color: var(--cyan); }
+.jukebox-track-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.jukebox-track-title { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-track-sub { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-duration { flex: none; font-family: var(--mono); font-size: 12px; color: var(--muted-2); }
+.icon-btn { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; color: var(--muted-2); cursor: pointer; border-radius: 8px; }
+.icon-btn:hover { color: var(--text); background: rgba(255, 255, 255, .05); }
+.icon-btn.on { color: var(--amber); }
+.icon-btn.danger:hover { color: var(--red, #ff6b81); }
+
+/* the player bar: fixed, so it outlives every route change */
+.jukebox-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: none; align-items: center; gap: 16px; padding: 10px 22px; border-top: 1px solid var(--line); background: rgba(9, 11, 22, .96); backdrop-filter: blur(12px); }
+.jukebox-bar.on { display: flex; }
+.jukebox-cover { flex: none; width: 54px; height: 54px; border-radius: 8px; overflow: hidden; background: rgba(0, 0, 0, .4); }
+.jukebox-cover img { width: 100%; height: 100%; object-fit: cover; }
+.jukebox-cover-empty { width: 100%; height: 100%; display: grid; place-items: center; color: var(--muted-2); }
+.jukebox-meta { flex: none; width: 200px; min-width: 0; display: grid; gap: 1px; }
+.jukebox-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-artist { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-queue { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; color: var(--muted-2); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jukebox-controls { flex: none; display: flex; align-items: center; gap: 6px; }
+.jukebox-btn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .7); color: var(--text); cursor: pointer; }
+.jukebox-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+.jukebox-btn.primary { width: 42px; height: 42px; border-color: rgba(57, 230, 255, .45); color: var(--cyan); }
+.jukebox-btn.on { border-color: rgba(255, 200, 87, .5); color: var(--amber); }
+.jukebox-line { flex: 1; min-width: 160px; display: flex; align-items: center; gap: 10px; }
+.jukebox-time { font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); min-width: 38px; text-align: center; }
+.jukebox-seek { flex: 1; height: 4px; appearance: none; border-radius: 999px; background: linear-gradient(90deg, var(--cyan) var(--played, 0%), rgba(255, 255, 255, .12) var(--played, 0%)); cursor: pointer; }
+.jukebox-seek::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 999px; background: var(--text); }
+.jukebox-volume { width: 90px; accent-color: var(--cyan); }
+.jukebox-extras { flex: none; display: flex; align-items: center; gap: 6px; }
+
+@media (max-width: 900px) {
+  .jukebox-bar { flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+  .jukebox-meta { width: 140px; }
+  .jukebox-line { order: 5; flex-basis: 100%; }
+  .jukebox-extras .jukebox-volume { width: 60px; }
+}
 /* ---------- notes and achievements ---------- */
 .notes-pane, .achievements-pane { display: grid; gap: 16px; }
 .note-editor { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); }

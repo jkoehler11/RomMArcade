@@ -133,9 +133,14 @@ class RomMClient:
         path: str,
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
+        headers: dict[str, str] | None = None,
     ):
-        """Open a streaming GET; the caller owns the response."""
-        return self._open("GET", path, params, timeout=timeout)
+        """Open a streaming GET; the caller owns the response.
+
+        `headers` carries the browser's `Range` through to RomM, so seeking in an
+        audio track costs a partial read instead of the whole file.
+        """
+        return self._open("GET", path, params, timeout=timeout, headers=headers)
 
     # -- endpoints --------------------------------------------------------
     def heartbeat(self) -> dict[str, Any]:
@@ -585,6 +590,62 @@ class RomMClient:
 
     def delete_note(self, rom_id: int, note_id: int) -> Any:
         return self.json("DELETE", f"/api/roms/{int(rom_id)}/notes/{int(note_id)}")
+
+    # -- jukebox ----------------------------------------------------------
+    def music_stats(self) -> dict[str, Any]:
+        return self.json("GET", "/api/music/stats") or {}
+
+    def music_tracks(self, **params: Any) -> dict[str, Any]:
+        return self.json("GET", "/api/music/tracks", params=params or None) or {}
+
+    def music_favorites(self, **params: Any) -> dict[str, Any]:
+        return self.json("GET", "/api/music/favorites", params=params or None) or {}
+
+    def music_facet(self, kind: str, **params: Any) -> dict[str, Any]:
+        """`games`, `albums`, `artists`, `genres`, `platforms`, `years`, `game-genres`."""
+        return self.json("GET", f"/api/music/{str(kind)}", params=params or None) or {}
+
+    def set_music_favorite(self, rom_file_ids: Iterable[int], favorite: bool = True) -> Any:
+        return self.json(
+            "POST" if favorite else "DELETE",
+            "/api/music/favorites",
+            body={"rom_file_ids": [int(ident) for ident in rom_file_ids]},
+        )
+
+    def music_playlists(self) -> list[dict[str, Any]]:
+        data = self.json("GET", "/api/music/playlists")
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+    def music_playlist_tracks(self, playlist_id: int, **params: Any) -> dict[str, Any]:
+        return self.json(
+            "GET", f"/api/music/playlists/{int(playlist_id)}/tracks", params=params or None
+        ) or {}
+
+    def rom_soundtracks(self, rom_id: int) -> list[dict[str, Any]]:
+        data = self.json("GET", f"/api/roms/{int(rom_id)}/soundtracks/metadata")
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+    def upload_rom_soundtrack(self, rom_id: int, file_name: str, content: bytes) -> Any:
+        """A soundtrack file lands in the game's `soundtrack/` folder on RomM."""
+        return self._multipart_upload(
+            f"/api/roms/{int(rom_id)}/soundtracks", None, file_name, file_name, content,
+            timeout=600,
+        )
+
+    def delete_rom_soundtrack(self, rom_id: int, file_id: int) -> Any:
+        return self.json("DELETE", f"/api/roms/{int(rom_id)}/soundtracks/{int(file_id)}")
+
+    def scan(self, rom_ids: Iterable[int] | None = None, platform_ids: Iterable[int] | None = None,
+             scan_type: str = "quick") -> dict[str, Any]:
+        """Queue a library scan; naming roms keeps it to those games."""
+        body: dict[str, Any] = {"type": str(scan_type)}
+        roms = [int(ident) for ident in rom_ids or []]
+        platforms = [int(ident) for ident in platform_ids or []]
+        if roms:
+            body["roms_ids"] = roms
+        if platforms:
+            body["platforms"] = platforms
+        return self.json("POST", "/api/tasks/scan", body=body, timeout=60) or {}
 
     # -- convenience ------------------------------------------------------
     def probe(self) -> dict[str, Any]:

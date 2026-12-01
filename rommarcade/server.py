@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import glob
 import io
+import hashlib
 import json
 import mimetypes
 import os
@@ -43,6 +44,17 @@ from .config import (
     log_path,
 )
 
+from .music import (
+    AUDIO_EXTENSIONS,
+    audio_name,
+    facet_page,
+    game_page,
+    music_params,
+    platform_facet,
+    playlist as playlist_row,
+    soundtrack_file,
+    track_page,
+)
 from .deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from .downloads import DownloadManager
 from . import hardware
@@ -102,6 +114,7 @@ KIOSK_ALLOWED_WRITES = {
 
 COVER_LIMIT = 12 * 1024 * 1024
 BADGE_LIMIT = 1024 * 1024
+SOUNDTRACK_LIMIT = 200 * 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 64 * 1024 * 1024
 MAX_LIBRARY = 5000
@@ -198,6 +211,10 @@ class App:
         self._lock = threading.RLock()
         # None until a note write answers whether this token may write them.
         self._notes_writable: dict[str, bool] = {}
+        # rom_file_id -> the RomM paths behind a track (stream and album art).
+        self._music_index: dict[int, dict[str, str]] = {}
+        # None until a soundtrack write answers whether this token may write them.
+        self._soundtrack_writable: dict[str, bool] = {}
         # One builder at a time: a warm thread and a request both wanting the
         # platform list must not run RomM's 4-second scan twice in parallel.
         self._platforms_lock = threading.Lock()
@@ -1496,6 +1513,10 @@ class App:
                     "target_name": rom_target_name(rom),
                     "media": _rom_media(rom),
                     "has_notes": bool(rom.get("has_notes")),
+                    "has_soundtrack": bool(rom.get("has_soundtrack")),
+                    "soundtrack_count": len([f for f in rom.get("files") or []
+                                             if isinstance(f, dict)
+                                             and str(f.get("category") or "").lower() == "soundtrack"]),
                     "notes_count": len(rom.get("all_user_notes") or []),
                     "ra_id": int(rom.get("ra_id") or 0),
                     "achievement_count": _achievement_count(rom),
@@ -2151,6 +2172,56 @@ class App:
         match = re.fullmatch(r"/api/roms/(\d+)/saves/bind", path)
         if method == "POST" and match:
             return 200, JSON, self.bind_rom_saves(int(match.group(1)), body or {})
+
+        if route == ("GET", "/api/music"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.music_home(fresh=fresh)
+
+        if route == ("GET", "/api/music/tracks"):
+            return 200, JSON, self.music_tracks(_query_dict(query))
+
+        if route == ("GET", "/api/music/favorites"):
+            return 200, JSON, self.music_favorites(_query_dict(query))
+
+        if route == ("GET", "/api/music/games"):
+            return 200, JSON, self.music_games(_query_dict(query))
+
+        if route == ("GET", "/api/music/playlists"):
+            return 200, JSON, self.music_playlists()
+
+        match = re.fullmatch(r"/api/music/playlists/(\d+)/tracks", path)
+        if method == "GET" and match:
+            return 200, JSON, self.music_playlist_tracks(int(match.group(1)), _query_dict(query))
+
+        match = re.fullmatch(r"/api/music/facets/([a-z-]+)", path)
+        if method == "GET" and match:
+            return 200, JSON, self.music_facets(match.group(1), _query_dict(query))
+
+        if route == ("POST", "/api/music/favorite"):
+            return 200, JSON, self.set_music_favorite(body or {})
+
+        match = re.fullmatch(r"/api/music/stream/(\d+)", path)
+        if method in ("GET", "HEAD") and match:
+            return self.music_stream(int(match.group(1)), str(headers.get("Range") or "") if headers else "")
+
+        match = re.fullmatch(r"/api/music/cover/(\d+)", path)
+        if method == "GET" and match:
+            return self.music_cover(int(match.group(1)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/soundtracks", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_soundtracks(int(match.group(1)), fresh=fresh)
+        if method == "POST" and match:
+            return 200, JSON, self.upload_rom_soundtrack(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/soundtracks/(\d+)", path)
+        if method == "DELETE" and match:
+            return 200, JSON, self.delete_rom_soundtrack(int(match.group(1)), int(match.group(2)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/rescan", path)
+        if method == "POST" and match:
+            return 200, JSON, self.rescan_rom(int(match.group(1)))
 
         match = re.fullmatch(r"/api/roms/(\d+)/notes", path)
         if method == "GET" and match:
@@ -3233,6 +3304,353 @@ class App:
             "saves": sync,
         }
 
+    # -- jukebox -----------------------------------------------------------
+    #
+    # RomM keeps a game's music in a `soundtrack/` subfolder and serves it from
+    # /api/music/*.  The browser cannot send the server token, so every track's
+    # bytes and album art come back through these routes, and the stream route
+    # forwards `Range` so seeking costs a partial read instead of the whole file.
+
+    def _music_index_tracks(self, rows: list[dict[str, Any]]) -> None:
+        """Remember where RomM keeps each track: the stream route is by file id."""
+        with self._lock:
+            for row in rows:
+                ident = int(row.get("id") or 0)
+                if not ident:
+                    continue
+                self._music_index[ident] = {
+                    "stream": str(row.get("_stream_url") or ""),
+                    "cover": str(row.get("_cover_url") or ""),
+                }
+            if len(self._music_index) > 40000:
+                # A long browsing session should not grow without bound; the next
+                # listing fills whatever it needs again.
+                self._music_index.clear()
+
+    def _music_entry(self, rom_file_id: int) -> dict[str, str] | None:
+        with self._lock:
+            entry = self._music_index.get(int(rom_file_id))
+        return dict(entry) if entry else None
+
+    def _music_server(self) -> str:
+        server = self.active_server()
+        return str(server.get("id") if server else "")
+
+    def music_home(self, fresh: bool = False) -> dict[str, Any]:
+        """What the jukebox opens on: totals, the albums (games) and playlists."""
+        key = f"music:home:{self._music_server()}"
+        if not fresh:
+            cached = self._cache_get(key, 45)
+            if cached is not None:
+                return cached
+        stats: dict[str, Any] = {}
+        games: dict[str, Any] = {"items": [], "total": 0}
+        playlists: list[dict[str, Any]] = []
+        errors: list[str] = []
+        client = self.client()
+        try:
+            stats = client.music_stats()
+        except RomMError as exc:
+            errors.append(str(exc))
+        try:
+            games = game_page(client.music_facet("games", limit=60, order_by="value"))
+        except RomMError as exc:
+            errors.append(str(exc))
+        try:
+            playlists = [playlist_row(row) for row in client.music_playlists()]
+        except RomMError as exc:
+            errors.append(str(exc))
+        data = {
+            "tracks": int(stats.get("total_tracks") or 0),
+            "duration": float(stats.get("total_duration_seconds") or 0),
+            "games": games.get("items") or [],
+            "games_total": int(games.get("total") or 0),
+            "playlists": playlists,
+            "error": errors[0] if errors and not stats else "",
+        }
+        return self._cache_set(key, data)
+
+    def music_tracks(self, raw: dict[str, Any], fresh: bool = False) -> dict[str, Any]:
+        params = music_params(raw)
+        key = f"music:tracks:{self._music_server()}:{_fingerprint(params)}"
+        if not fresh:
+            cached = self._cache_get(key, 25)
+            if cached is not None:
+                return cached
+        try:
+            page = track_page(self.client().music_tracks(**params))
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        self._music_index_tracks(page["items"])
+        return self._cache_set(key, page)
+
+    def music_favorites(self, raw: dict[str, Any]) -> dict[str, Any]:
+        params = music_params(raw)
+        try:
+            page = track_page(self.client().music_favorites(**params))
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        self._music_index_tracks(page["items"])
+        return page
+
+    def music_games(self, raw: dict[str, Any]) -> dict[str, Any]:
+        params = music_params(raw)
+        try:
+            return game_page(self.client().music_facet("games", **params))
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+
+    def music_facets(self, kind: str, raw: dict[str, Any]) -> dict[str, Any]:
+        """`albums`, `artists`, `genres`, `years`, `platforms`, `game-genres`."""
+        kind = str(kind or "").strip().lower()
+        if kind not in ("albums", "artists", "genres", "years", "platforms", "game-genres"):
+            raise HttpError(404, "No such jukebox list.")
+        params = music_params(raw)
+        try:
+            data = self.client().music_facet(kind, **params)
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        if kind == "platforms":
+            rows = data.get("items") if isinstance(data, dict) else data
+            items = [platform_facet(row) for row in rows or [] if isinstance(row, dict)]
+            return {"items": items, "total": len(items), "limit": len(items), "offset": 0}
+        return facet_page(data if isinstance(data, dict) else {})
+
+    def music_playlists(self) -> dict[str, Any]:
+        try:
+            rows = self.client().music_playlists()
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        return {"items": [playlist_row(row) for row in rows]}
+
+    def music_playlist_tracks(self, playlist_id: int, raw: dict[str, Any]) -> dict[str, Any]:
+        params = music_params(raw)
+        try:
+            page = track_page(self.client().music_playlist_tracks(int(playlist_id), **params))
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        self._music_index_tracks(page["items"])
+        return page
+
+    def set_music_favorite(self, body: dict[str, Any]) -> dict[str, Any]:
+        data = body if isinstance(body, dict) else {}
+        ids = []
+        for value in data.get("rom_file_ids") or []:
+            try:
+                ident = int(value)
+            except (TypeError, ValueError):
+                continue
+            if ident > 0:
+                ids.append(ident)
+        if not ids:
+            raise HttpError(400, "Send the track ids to star.")
+        favorite = bool(data.get("favorite", True))
+        try:
+            self.client().set_music_favorite(ids, favorite)
+        except RomMError as exc:
+            if exc.status == 403:
+                raise ConfigError(
+                    "RomM refused the star: this client token needs the roms.user.write scope."
+                ) from None
+            raise HttpError(502, str(exc)) from None
+        return {"ok": True, "rom_file_ids": ids, "favorite": favorite}
+
+    def music_stream(self, rom_file_id: int, range_header: str = ""):
+        """One track's bytes, with the browser's Range forwarded to RomM."""
+        entry = self._music_entry(rom_file_id)
+        if not entry or not entry.get("stream"):
+            raise HttpError(404, "That track is not loaded any more: open the album again.")
+        headers = {"Range": range_header} if range_header else None
+        try:
+            response = self.client().open(entry["stream"], timeout=120, headers=headers)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        length = response.headers.get("Content-Length")
+        out: dict[str, str] = {
+            "Content-Type": response.headers.get("Content-Type") or "audio/mpeg",
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=3600",
+        }
+        content_range = response.headers.get("Content-Range")
+        if content_range:
+            out["Content-Range"] = content_range
+        status = int(getattr(response, "status", 200) or 200)
+        if status not in (200, 206):
+            status = 200
+        try:
+            size = int(length) if length is not None else None
+        except (TypeError, ValueError):
+            size = None
+        return status, out, StreamBody(response, size)
+
+    def music_cover(self, rom_file_id: int) -> tuple[int, dict[str, str], bytes]:
+        """Album art for one track, cached: RomM holds the cover it read from it."""
+        entry = self._music_entry(rom_file_id)
+        relative = str((entry or {}).get("cover") or "")
+        if not relative:
+            raise HttpError(404, "That track has no album art.")
+        return self._image_cache("music", str(int(rom_file_id)), relative)
+
+    # -- per-game soundtracks ---------------------------------------------
+    def rom_soundtracks(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """The soundtrack files of one game, with the tags RomM read from them."""
+        rom_id = int(rom_id)
+        key = f"music:rom:{self._music_server()}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 25)
+            if cached is not None:
+                return cached
+        try:
+            rows = self.client().rom_soundtracks(rom_id)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        files = [soundtrack_file(row) for row in rows]
+        with self._lock:
+            for item in files:
+                if item["file_id"]:
+                    # A game's files are addressable without listing the jukebox.
+                    name = urllib.parse.quote(item["file_name"])
+                    self._music_index[item["file_id"]] = {
+                        "stream": f"/api/roms/{item['file_id']}/files/content/{name}",
+                        "cover": "",
+                    }
+        server_id = self._music_server()
+        data = {
+            "rom_id": rom_id,
+            "count": len(files),
+            "files": files,
+            "bytes": sum(item["size"] for item in files),
+            "folder": "soundtrack/",
+            "can_write": self._soundtrack_writable.get(server_id),
+        }
+        if data["can_write"] is False:
+            data["reason"] = ("RomM only lets a token with roms.write add or remove soundtrack "
+                              "files. Pair RomMArcade again (Settings → Server → Pair) to write "
+                              "them here; the jukebox still plays what is already there.")
+        return self._cache_set(key, data)
+
+    def upload_rom_soundtrack(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        file_name = str(data.get("file_name") or "").strip()
+        encoded = str(data.get("content") or "")
+        if not file_name or not encoded:
+            raise ConfigError("Choose an audio file to upload.")
+        if "/" in file_name or "\\" in file_name or file_name in (".", ".."):
+            raise ConfigError("That file name cannot be stored on the server.")
+        if not audio_name(file_name):
+            raise ConfigError("RomM plays mp3, ogg, opus, m4a, aac, wav, flac, spc, vgm and gym.")
+        try:
+            content = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise ConfigError("That file did not arrive intact. Try again.") from None
+        if not content:
+            raise ConfigError("That file is empty.")
+        if len(content) > SOUNDTRACK_LIMIT:
+            raise ConfigError("Soundtrack files are limited to 200 MB each.")
+        try:
+            self.client().upload_rom_soundtrack(rom_id, file_name, content)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._soundtrack_capability(False)
+                raise ConfigError(
+                    "RomM refused the upload: this client token needs the roms.write scope. "
+                    "Pair RomMArcade again, or add the scope to its token in RomM."
+                ) from None
+            raise HttpError(409 if exc.status in (400, 404, 409, 413, 422) else 502, str(exc)) from None
+        self._soundtrack_capability(True)
+        self._soundtrack_changed(rom_id)
+        # RomM stores the file; a scan is what reads its tags and lists it in the
+        # jukebox, and a token without tasks.run simply skips that part.
+        scanned = self._rescan(rom_id, quiet=True)
+        self.log(f"soundtrack: uploaded {file_name} to rom {rom_id}"
+                 + (" and rescanned" if scanned else ""))
+        return {**self.rom_soundtracks(rom_id, fresh=True), "scanned": scanned}
+
+    def delete_rom_soundtrack(self, rom_id: int, file_id: int) -> dict[str, Any]:
+        rom_id, file_id = int(rom_id), int(file_id)
+        try:
+            self.client().delete_rom_soundtrack(rom_id, file_id)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._soundtrack_capability(False)
+                raise ConfigError(
+                    "RomM refused to delete the file: this client token needs the roms.write scope."
+                ) from None
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        self._soundtrack_capability(True)
+        self._soundtrack_changed(rom_id)
+        with self._lock:
+            self._music_index.pop(file_id, None)
+        self.log(f"soundtrack: deleted file {file_id} from rom {rom_id}")
+        return self.rom_soundtracks(rom_id, fresh=True)
+
+    def rescan_rom(self, rom_id: int) -> dict[str, Any]:
+        """Ask RomM to look at one game again: how a file dropped in a folder appears."""
+        queued = self._rescan(int(rom_id), quiet=False)
+        self._soundtrack_changed(int(rom_id))
+        return {"ok": True, "queued": queued, "rom_id": int(rom_id)}
+
+    def _rescan(self, rom_id: int, quiet: bool = True) -> bool:
+        try:
+            self.client().scan(rom_ids=[int(rom_id)])
+        except RomMError as exc:
+            if exc.status == 403:
+                if not quiet:
+                    raise ConfigError(
+                        "RomM refused the scan: this client token needs the tasks.run scope."
+                    ) from None
+                return False
+            if not quiet:
+                raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+            return False
+        return True
+
+    def _soundtrack_capability(self, value: bool) -> None:
+        self._soundtrack_writable[self._music_server()] = bool(value)
+        self._forget_key("music:rom:")
+
+    def _soundtrack_changed(self, rom_id: int) -> None:
+        self._forget_key("music:rom:", int(rom_id))
+        self._forget_key("music:home:")
+        self._forget_key("music:tracks:")
+        self._forget_rom(int(rom_id))
+
+    def _image_cache(self, kind: str, name: str,
+                     relative: str) -> tuple[int, dict[str, str], bytes]:
+        """Fetch and cache one image RomM holds under `relative`."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        directory = os.path.join(cache_dir(), kind, str(server.get("id")))
+        path = os.path.join(directory, f"{name}.img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {"Content-Type": meta.get("type") or "image/jpeg",
+                                 "Cache-Control": "max-age=604800"}, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        response = self.client(server).open(relative, timeout=30)
+        try:
+            declared = response.headers.get("Content-Type") or "image/jpeg"
+            data = response.read(COVER_LIMIT + 1)
+        finally:
+            response.close()
+        if len(data) > COVER_LIMIT:
+            raise HttpError(502, "That image is larger than RomMArcade will cache.")
+        content_type = _image_type(data, declared)
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(data)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        return 200, {"Content-Type": content_type, "Cache-Control": "max-age=604800"}, data
     # -- notes and achievements -------------------------------------------
     def _me(self) -> dict[str, Any]:
         """The signed-in RomM user, cached: notes are per user, not per token."""
@@ -3679,6 +4097,32 @@ LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
 
 
+class StreamBody:
+    """A response body that is copied from an upstream stream in chunks.
+
+    Audio needs `Range`: the browser seeks in a track that is tens of megabytes,
+    and reading it all into memory to answer `bytes=0-` would be wasteful.  The
+    upstream length is passed through as `Content-Length`, so keep-alive stays
+    honest and the client knows when the body ends.
+    """
+
+    def __init__(self, response: Any, length: int | None = None):
+        self.response = response
+        self.length = length
+
+    def close(self) -> None:
+        try:
+            self.response.close()
+        except Exception:  # noqa: BLE001 - closing a dead socket is not an error
+            pass
+
+
+def _fingerprint(params: dict[str, Any]) -> str:
+    """A short, stable key for one query, so cached pages do not collide."""
+    raw = json.dumps(params, sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "RomMArcade/" + __version__
     protocol_version = "HTTP/1.1"
@@ -3721,7 +4165,7 @@ class Handler(BaseHTTPRequestHandler):
             length = 0
         limit = MAX_BODY
         if parsed.path == "/api/firmware/upload" or re.fullmatch(
-            r"/api/roms/\d+/media/(manual|walkthrough|screenshot)/upload", parsed.path
+            r"/api/roms/\d+/(media/(manual|walkthrough|screenshot)/upload|soundtracks)", parsed.path
         ):
             limit = 96 * 1024 * 1024
         if length > limit:
@@ -3742,6 +4186,31 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, headers, payload, head=method == "HEAD")
 
     def _send(self, status: int, headers: dict[str, str], payload: Any, head: bool = False) -> None:
+        if isinstance(payload, StreamBody):
+            self.send_response(status)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            if payload.length is not None:
+                self.send_header("Content-Length", str(payload.length))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if head:
+                payload.close()
+                return
+            try:
+                while True:
+                    chunk = payload.response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                # The player closed the tab or skipped the track: not an error.
+                pass
+            finally:
+                payload.close()
+            return
         if isinstance(payload, (dict, list)):
             data = _json_bytes(payload)
             headers = {**headers, "Content-Type": headers.get("Content-Type", "application/json; charset=utf-8")}
@@ -4201,6 +4670,18 @@ def _find_emudeck_installer() -> str:
             if os.path.isfile(path) and os.access(path, os.X_OK):
                 return path
     return ""
+
+
+def _query_dict(query: dict[str, list[str]]) -> dict[str, Any]:
+    """A parsed query as one value per key, the last one winning.
+
+    `music_params` decides what is worth forwarding, so this stays dumb: repeated
+    `platform_ids` are the only multi-valued key the jukebox sends.
+    """
+    out: dict[str, Any] = {}
+    for key, values in (query or {}).items():
+        out[key] = list(values) if key == "platform_ids" else (values[-1] if values else "")
+    return out
 
 
 def _q(query: dict[str, list[str]], key: str) -> str:

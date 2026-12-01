@@ -98,6 +98,21 @@ async function request(path, { method = "GET", body = null, timeout = 30000, qui
   }
 }
 
+// The jukebox sends lists (`platform_ids`) as repeated parameters, which RomM
+// reads as one group; everything else is a scalar.
+function musicQuery(params = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value === null || value === undefined || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const item of value) query.append(key, String(item));
+    } else {
+      query.set(key, String(value));
+    }
+  }
+  return query.toString();
+}
+
 export const api = {
   status: () => request("/api/status", { quiet: true }),
   update: () => request("/api/update"),
@@ -236,6 +251,25 @@ export const api = {
   updateRomNote: (id, noteId, body) => request(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, { method: "PUT", body, timeout: 30000 }),
   deleteRomNote: (id, noteId) => request(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, { method: "DELETE", timeout: 30000 }),
   romAchievements: (id, options = {}) => request(`/api/roms/${Number(id)}/achievements`, { timeout: 60000, ...options }),
+  // -- jukebox ---------------------------------------------------------
+  musicHome: (fresh = false) => request(`/api/music${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
+  musicTracks: (params = {}) => request(`/api/music/tracks?${musicQuery(params)}`, { timeout: 60000 }),
+  musicFavorites: (params = {}) => request(`/api/music/favorites?${musicQuery(params)}`, { timeout: 60000 }),
+  musicGames: (params = {}) => request(`/api/music/games?${musicQuery(params)}`, { timeout: 60000 }),
+  musicFacet: (kind, params = {}) => request(`/api/music/facets/${encodeURIComponent(kind)}?${musicQuery(params)}`, { timeout: 60000 }),
+  musicPlaylists: () => request("/api/music/playlists", { timeout: 60000 }),
+  musicPlaylistTracks: (id, params = {}) => request(`/api/music/playlists/${Number(id)}/tracks?${musicQuery(params)}`, { timeout: 60000 }),
+  favoriteTracks: (romFileIds, favorite = true) => request("/api/music/favorite", {
+    method: "POST", body: { rom_file_ids: (romFileIds || []).map(Number), favorite: Boolean(favorite) },
+  }),
+  romSoundtracks: (id, fresh = false) => request(`/api/roms/${Number(id)}/soundtracks${fresh ? "?fresh=1" : ""}`, { timeout: 120000 }),
+  uploadSoundtrack: (id, fileName, content) => request(`/api/roms/${Number(id)}/soundtracks`, {
+    method: "POST", body: { file_name: fileName, content }, timeout: 600000,
+  }),
+  deleteSoundtrack: (id, fileId) => request(`/api/roms/${Number(id)}/soundtracks/${Number(fileId)}`, {
+    method: "DELETE", timeout: 60000,
+  }),
+  rescanRom: (id) => request(`/api/roms/${Number(id)}/rescan`, { method: "POST", body: {}, timeout: 60000 }),
   romStates: (id, options = {}) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000, ...options }),
   downloadState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   useState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),

@@ -1,6 +1,7 @@
 // RomMArcade web client: hash routing, library views, installs, deep links.
 import { api } from "./api.js";
 import { openPinDialog } from "./pin.js";
+import { jukeboxPage, soundtrackSection, mountPlayer } from "./jukebox.js";
 import {
   h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard, gameRow,
   platformCard, platformArt, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
@@ -51,6 +52,8 @@ const trayEl = document.getElementById("downloadTray");
 
 // ---------------------------------------------------------------- boot ----
 async function boot() {
+  // The player bar lives on <body> so the music keeps playing across routes.
+  mountPlayer();
   let status = null;
   try {
     status = await api.status();
@@ -545,6 +548,7 @@ async function route() {
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "platforms") await renderAll("platforms", token);
     else if (current.name === "installed") await renderInstalled(token);
+    else if (current.name === "jukebox") renderJukebox();
     else if (current.name === "all") await renderAll(current.args[0] || "recent", token);
     else if (current.name === "emudeck") await renderEmudeck(token);
     else if (current.name === "emulators") await renderEmulators(token);
@@ -571,6 +575,7 @@ function setActiveNav(current) {
     const on = (key === "library" && ["library", "platform", "game", "search", "all"].includes(current.name))
       || (key === "platforms" && current.name === "platforms")
       || (key === "installed" && current.name === "installed")
+      || (key === "jukebox" && current.name === "jukebox")
       || (key === "emulators" && current.name === "emulators")
       || (key === "emudeck" && ["emudeck", "settings"].includes(current.name));
     el.classList.toggle("active", on);
@@ -1460,6 +1465,14 @@ async function renderGame(id, token, tab = "", sub = "") {
     achievementsBuilt = true;
     achievementsHost.append(achievementsSection(rom));
   };
+  const soundtrackHost = h("div");
+  let soundtrackBuilt = false;
+  const ensureSoundtrack = () => {
+    if (soundtrackBuilt) return;
+    soundtrackBuilt = true;
+    soundtrackHost.append(soundtrackSection(rom));
+  };
+  const soundtrackCount = Number(rom.soundtrack_count || 0);
   const noteCount = Number(rom.notes_count || 0);
   const achievementCount = Number(rom.achievement_count || 0);
   const tabDefs = [
@@ -1468,6 +1481,7 @@ async function renderGame(id, token, tab = "", sub = "") {
     ...(statePanel ? [{ id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel }] : []),
     { id: "notes", label: noteCount ? `Notes · ${noteCount}` : "Notes", node: notesHost, onShow: ensureNotes },
     ...(achievementCount ? [{ id: "achievements", label: `Achievements · ${achievementCount}`, node: achievementsHost, onShow: ensureAchievements }] : []),
+    { id: "soundtrack", label: soundtrackCount ? `Soundtrack · ${soundtrackCount}` : "Soundtrack", node: soundtrackHost, onShow: ensureSoundtrack },
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
     { id: "media", label: "Media", node: mediaHost, onShow: ensureMedia },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
@@ -1480,6 +1494,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   if (activeTab === "media") ensureMedia();
   if (activeTab === "notes") ensureNotes();
   if (activeTab === "achievements") ensureAchievements();
+  if (activeTab === "soundtrack") ensureSoundtrack();
   const panelWrap = h("div");
   const tabBar = h("div", { class: "game-tabs" });
   const activate = (id) => {
@@ -3107,6 +3122,10 @@ function fileListSection(files) {
 }
 
 // ------------------------------------------------------------ installed ---
+function renderJukebox() {
+  viewEl.replaceChildren(jukeboxPage());
+}
+
 async function renderInstalled(token) {
   const [installs, history] = await Promise.all([
     getInstalls(true),
