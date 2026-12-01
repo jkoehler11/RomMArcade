@@ -413,9 +413,19 @@ class BindRouteTests(unittest.TestCase):
         class Library:
             def __init__(self):
                 self.invalidated = 0
+                self.refused = {}
 
             def artifacts(self, platform):
                 return [{"id": "a"}, {"id": "b"}]
+
+            def bindings(self, rom_id):
+                return []
+
+            def refuse(self, rom_id, ids):
+                self.refused.setdefault(int(rom_id), set()).update(ids)
+
+            def accept(self, rom_id, ids):
+                self.refused.get(int(rom_id), set()).difference_update(ids)
 
             def invalidate(self):
                 self.invalidated += 1
@@ -456,6 +466,14 @@ class BindRouteTests(unittest.TestCase):
                          "every panel's cached answer goes, not just this one's")
         self.assertEqual(stub.library.invalidated, 1)
         self.assertIn("local", payload)
+
+    def test_unbinding_leaves_the_save_off_for_good(self):
+        stub, calls = self._server()
+        stub.library.bindings = lambda rom_id: ["a"]
+        stub.bind_rom_saves(404, {"artifacts": []})
+        self.assertEqual(stub.library.refused.get(404), {"a"},
+                         "the panel claims a save whose name is certain, so a save the "
+                         "operator took off needs remembering")
 
     def test_an_unknown_save_id_is_refused(self):
         from rommarcade.server import HttpError
@@ -549,6 +567,98 @@ class OfferingTests(unittest.TestCase):
         context = library.context(SONIC, "autosave")
         self.assertEqual([entry["id"] for entry in context.bindable], ["vmu"],
                          "no answer is not a reason to hide a save")
+
+
+class IdentifyTests(unittest.TestCase):
+    """A card that names its own game is claimed — but only when that name is sure."""
+
+    def service(self, games):
+        from rommarcade.saves import LocalSave, SaveContext
+
+        service = SaveSyncService(config=_Config(), log=lambda message: None)
+        service.state = SyncState(os.path.join(tempfile.mkdtemp(), "state.json"))
+
+        class Library:
+            def __init__(inner):
+                inner.bound = {}
+                inner.refusals = {}
+                inner.items = []
+
+            def bindings(inner, rom_id):
+                return list(inner.bound.get(int(rom_id), []))
+
+            def refused(inner, rom_id):
+                return set(inner.refusals.get(int(rom_id), []))
+
+            def claimed_elsewhere(inner, rom_id):
+                return {ident for key, ids in inner.bound.items() if key != int(rom_id)
+                        for ident in ids}
+
+            def bind(inner, rom_id, ids):
+                inner.bound[int(rom_id)] = list(ids)
+
+            def context(inner, rom, slot, server_names=()):
+                return SaveContext(kind="library", root="/saves", stem="x", provider="emulibrary",
+                                   bindable=list(inner.items))
+
+        library = Library()
+        service.library = library
+        service.library_active = lambda: True
+
+        class Client:
+            def roms(inner, platform_ids=None, limit=500, offset=0, **kwargs):
+                return {"items": games, "total": len(games)}
+
+        return service, library, Client()
+
+    def card(self, title, ident="vmu"):
+        return {"id": ident, "name": "T40301N_00_vmu_save_A1.bin", "title": title}
+
+    def test_a_unique_game_name_is_claimed_for_that_game(self):
+        service, library, client = self.service(
+            [{"id": 409, "name": "Jet Grind Radio"}, {"id": 416, "name": "Sonic Adventure"}])
+        library.items = [self.card("JET GRIND RADIO")]
+        claimed = service._claim_identified(client, {**SONIC, "platform_id": 28, "id": 409},
+                                            type("C", (), {"bindable": library.items})())
+        self.assertEqual(library.bound.get(409), ["vmu"])
+        self.assertTrue(claimed and claimed[0]["this_game"])
+
+    def test_a_name_a_sequel_extends_is_not_claimed(self):
+        """Sonic Adventure 2's card says "SONIC ADVENTURE"; claiming it would lose a save."""
+        service, library, client = self.service(
+            [{"id": 416, "name": "Sonic Adventure"}, {"id": 417, "name": "Sonic Adventure 2"}])
+        library.items = [self.card("SONIC ADVENTURE")]
+        service._claim_identified(client, {**SONIC, "platform_id": 28},
+                                  type("C", (), {"bindable": library.items})())
+        self.assertEqual(library.bound, {})
+
+    def test_a_card_naming_another_game_is_claimed_for_it(self):
+        service, library, client = self.service(
+            [{"id": 404, "name": "Crazy Taxi"}, {"id": 416, "name": "Sonic Adventure"}])
+        library.items = [self.card("CRAZY TAXI")]
+        claimed = service._claim_identified(client, {**SONIC, "platform_id": 28},
+                                            type("C", (), {"bindable": library.items})())
+        self.assertEqual(library.bound.get(404), ["vmu"], "claimed for the game it names")
+        self.assertFalse(claimed[0]["this_game"])
+
+    def test_a_save_taken_off_a_game_is_not_claimed_again(self):
+        service, library, client = self.service(
+            [{"id": 409, "name": "Jet Grind Radio"}])
+        library.refusals[409] = ["vmu"]
+        library.items = [self.card("JET GRIND RADIO")]
+        claimed = service._claim_identified(client, {**SONIC, "platform_id": 28, "id": 409},
+                                            type("C", (), {"bindable": library.items})())
+        self.assertEqual(library.bound, {}, "unbinding must stick")
+        self.assertEqual(claimed, [])
+
+    def test_a_save_another_game_already_claimed_is_left_alone(self):
+        service, library, client = self.service(
+            [{"id": 404, "name": "Crazy Taxi"}, {"id": 416, "name": "Sonic Adventure"}])
+        library.bound[404] = ["vmu"]
+        library.items = [self.card("CRAZY TAXI")]
+        service._claim_identified(client, {**SONIC, "platform_id": 28},
+                                  type("C", (), {"bindable": library.items})())
+        self.assertEqual(library.bound.get(404), ["vmu"])
 
 
 class PanelSyncedTests(unittest.TestCase):

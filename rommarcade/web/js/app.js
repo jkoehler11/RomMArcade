@@ -1038,6 +1038,27 @@ function banner({ tone = "warn", title, text, action }) {
 }
 
 // ----------------------------------------------------------------- game ---
+/** What the panel says when a save was claimed by the game name it carries. */
+function claimedNote(rom, claimed) {
+  const entries = Array.isArray(claimed) ? claimed : [];
+  if (!entries.length) return [];
+  const here = entries.filter((entry) => entry.this_game);
+  const other = entries.filter((entry) => !entry.this_game);
+  const parts = [];
+  if (here.length) {
+    const names = here.flatMap((entry) => entry.names || []).filter(Boolean);
+    parts.push(`${names.length === 1 ? "A save" : `${names.length} saves`} on this computer `
+      + `named ${names.map((name) => `“${name}”`).join(", ")} `
+      + `${names.length === 1 ? "is" : "are"} this game's, so ${names.length === 1 ? "it was" : "they were"} claimed.`);
+  }
+  if (other.length) {
+    const names = other.flatMap((entry) => entry.names || []).filter(Boolean);
+    parts.push(`${names.length === 1 ? "1 save" : `${names.length} saves`} belonged to another game `
+      + `(${names.map((name) => `“${name}”`).join(", ")}) and ${names.length === 1 ? "was" : "were"} claimed for it.`);
+  }
+  return parts.length ? [h("p", { class: "note" }, parts.join(" "))] : [];
+}
+
 function playSaveNote(saves, installed) {
   if (!installed || !saves) return null;
   if (saves.supported === false) return { text: saves.reason || "Save sync unavailable — this machine's save is used" };
@@ -1846,6 +1867,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       ),
       h("div", { class: "section-title small" }, "On this machine"),
       localBlock,
+      ...claimedNote(rom, data.claimed),
       bindBlock,
       h("div", { class: "section-title small" }, "On RomM"),
       bulk,

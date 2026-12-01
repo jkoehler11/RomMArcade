@@ -485,6 +485,26 @@ class ConfigStore:
             section["bindings"] = table
             self.save()
 
+    def set_save_refusals(self, rom_id: int, ids: list[str]) -> None:
+        """Remember saves the operator took off a game, so nothing claims them again.
+
+        An automatic claim that finds a card's own game name would otherwise undo
+        the unbinding on the next panel open, which makes the button a lie.
+        """
+        with self._lock:
+            section = self._data.setdefault("save_sync", {})
+            table = section.get("refused")
+            if not isinstance(table, dict):
+                table = {}
+            key = str(int(rom_id))
+            values = [str(item).strip() for item in (ids or []) if str(item).strip()]
+            if values:
+                table[key] = values
+            else:
+                table.pop(key, None)
+            section["refused"] = table
+            self.save()
+
     def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
         """Write the PIN hash.  Only the kiosk endpoints call this."""
         with self._lock:

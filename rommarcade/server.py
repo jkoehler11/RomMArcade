@@ -2791,13 +2791,22 @@ class App:
             unknown = [item for item in ids if item not in known]
             if unknown:
                 raise HttpError(400, f"Not a save this machine has: {', '.join(unknown[:3])}.")
+        library = self.save_sync.library
+        before = set(library.bindings(rom_id)) if library is not None else set()
         self.config.set_save_bindings(rom_id, ids)
-        if self.save_sync.library is not None:
-            self.save_sync.library.invalidate()
+        if library is not None:
+            # Taking a save off a game must survive a reload: the panel claims a
+            # save whose own name is certain, and would put it straight back.
+            removed = before - set(ids)
+            if removed:
+                library.refuse(rom_id, removed)
+            library.accept(rom_id, set(ids) - before)
+            library.invalidate()
         # A binding changes what every other game on this platform is offered, not
         # just this one, so no panel's cached answer survives the click.
         self._saves_changed(None)
-        self.log(f"save sync: rom {rom_id} bound to {len(ids)} save(s)")
+        self.log(f"save sync: rom {rom_id} bound to {len(ids)} save(s)"
+                 + (f", {len(before - set(ids))} left off" if before - set(ids) else ""))
         return self.rom_saves(rom_id)
 
     # -- saves ------------------------------------------------------------
@@ -2826,6 +2835,10 @@ class App:
             return cached
         rom, mapping, emu_root = self._saves_context(rom_id)
         data = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        if data.get("claimed"):
+            # A claim made here changes other games' panels too (their picker no
+            # longer offers that save), so no cached answer survives it.
+            self._saves_changed(None)
         return self._cache_set(key, data)
 
     def _saves_changed(self, rom_id: int | None = None) -> None:

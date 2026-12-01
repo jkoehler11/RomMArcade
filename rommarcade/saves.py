@@ -854,6 +854,26 @@ class LibrarySaves:
         value = table.get(str(int(rom_id))) or []
         return [str(item) for item in value if str(item)] if isinstance(value, list) else []
 
+    def refused(self, rom_id: int) -> set[str]:
+        """Saves the operator took off this game: never claimed automatically."""
+        section = (self.config.get().get("save_sync") or {})
+        raw = section.get("refused")
+        table: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        value = table.get(str(int(rom_id))) or []
+        return {str(item) for item in value if str(item)} if isinstance(value, list) else set()
+
+    def refuse(self, rom_id: int, ids: Iterable[str]) -> None:
+        writer = getattr(self.config, "set_save_refusals", None)
+        if writer is not None:
+            writer(int(rom_id), sorted(self.refused(rom_id) | {str(i) for i in ids if str(i)}))
+
+    def accept(self, rom_id: int, ids: Iterable[str]) -> None:
+        """Saves the operator bound by hand are not refused any more."""
+        keep = self.refused(rom_id) - {str(i) for i in ids if str(i)}
+        writer = getattr(self.config, "set_save_refusals", None)
+        if writer is not None:
+            writer(int(rom_id), sorted(keep))
+
     def claimed_elsewhere(self, rom_id: int) -> set[str]:
         """Save ids another game has already claimed.
 
@@ -990,6 +1010,9 @@ class SaveSyncService:
         self._snapshots_unsupported: set[str] = set()
         # Channels already holding a current snapshot: never pushed into again.
         self._channels_settled: set[str] = set()
+        # Every game on a platform by normalized name, for identifying a save that
+        # names its own game (a Dreamcast card says "SONIC ADVENTURE").
+        self._platform_games: dict[int, dict[str, list[int]]] = {}
 
     # -- settings ---------------------------------------------------------
     def settings(self) -> dict[str, Any]:
@@ -1111,6 +1134,11 @@ class SaveSyncService:
         if not root:
             summary["reason"] = "No save folder is known for this platform."
             return summary
+        # A card that names its own game is claimed before the launch looks for
+        # this game's saves, so the session syncs the right file.
+        if self._claim_identified(client, rom, context):
+            context = self.save_context(server_key, rom, mapping, emulation_root, active_slot,
+                                        server_names=names)
         # A save RomM still files as "Older client" is made the channel's snapshot
         # here too: the launch plan's no-op path never uploads the bytes again.
         if rows:
@@ -1347,6 +1375,106 @@ class SaveSyncService:
     def _saves_platform(self, rom: dict[str, Any]) -> str:
         return str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
 
+    # -- claiming a save by the game it names -----------------------------
+    #
+    # A Dreamcast card writes the game's own name inside it, so the panel can
+    # often say which game a card is before anyone plays.  Claiming it is the same
+    # binding an operator makes with one click, made only when the name is
+    # unambiguous: "SONIC ADVENTURE" on a card could be Sonic Adventure 2's, so a
+    # platform that has a game whose name extends the title makes it a guess.
+
+    def _platform_game_names(self, client, platform_id: int) -> dict[str, list[int]]:
+        """Every game on a platform, by normalized name."""
+        if platform_id in self._platform_games:
+            return self._platform_games[platform_id]
+        index: dict[str, list[int]] = {}
+        offset = 0
+        for _page in range(4):
+            try:
+                data = client.roms(platform_ids=[platform_id], limit=500, offset=offset) or {}
+            except RomMError:
+                break
+            items = data.get("items") or []
+            for row in items:
+                try:
+                    ident = int(row.get("id") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if not ident:
+                    continue
+                for value in (row.get("name"), row.get("fs_name_no_tags")):
+                    key = _normalize_title(value)
+                    if key and ident not in index.setdefault(key, []):
+                        index[key].append(ident)
+            offset += len(items)
+            if not items or offset >= int(data.get("total") or 0):
+                break
+        self._platform_games[platform_id] = index
+        return index
+
+    def _identified_game(self, title: str, index: dict[str, list[int]]) -> int:
+        """The one game a save's own name points at, or 0 when it is not certain."""
+        key = _normalize_title(title)
+        if not key:
+            return 0
+        matches = index.get(key) or []
+        if len(matches) != 1:
+            return 0
+        rom_id = matches[0]
+        for other, ids in index.items():
+            if other == key or not other.startswith(key + " "):
+                continue
+            if any(ident != rom_id for ident in ids):
+                # The platform has a game whose name extends this one, so the save
+                # may belong to it: "SONIC ADVENTURE" is written on Sonic
+                # Adventure 2's card too.
+                return 0
+        return rom_id
+
+    def _claim_identified(self, client, rom: dict[str, Any],
+                          context: SaveContext) -> list[dict[str, Any]]:
+        """Claim the unclaimed saves whose own game name is certain."""
+        if self.library is None or not self.library_active() or not context.bindable:
+            return []
+        titled = [item for item in context.bindable if item.get("title") and item.get("id")]
+        if not titled:
+            return []
+        platform_id = int(rom.get("platform_id") or 0)
+        if not platform_id:
+            return []
+        index = self._platform_game_names(client, platform_id)
+        if not index:
+            return []
+        here = int(rom["id"])
+        elsewhere = self.library.claimed_elsewhere(here)
+        wanted: dict[int, set[str]] = {}
+        names: dict[str, str] = {}
+        for item in titled:
+            ident = str(item.get("id"))
+            if ident in elsewhere:
+                continue
+            owner = self._identified_game(str(item.get("title")), index)
+            if not owner:
+                continue
+            if ident in self.library.refused(owner):
+                # The operator took this save off that game; a claim would undo it.
+                continue
+            wanted.setdefault(owner, set()).add(ident)
+            names[ident] = str(item.get("title"))
+        claimed: list[dict[str, Any]] = []
+        for owner, ids in wanted.items():
+            current = set(self.library.bindings(owner))
+            add = sorted(ids - current)
+            if not add:
+                continue
+            self.library.bind(owner, sorted(current | set(add)))
+            claimed.append({
+                "rom_id": owner,
+                "this_game": owner == here,
+                "names": [names[ident] for ident in add if ident in names],
+            })
+        return claimed
+
     def _remember_saves(self, rom: dict[str, Any]) -> None:
         """Note what the platform's save folder holds before the emulator runs.
 
@@ -1476,10 +1604,16 @@ class SaveSyncService:
                 raise
             self._unsupported.add(server_key)
             unsupported = "This RomM server has no save-sync API."
-        context = self.save_context(
-            server_key, rom, mapping, emulation_root, slot,
-            server_names=[str(row.get("file_name") or "") for row in rows if row.get("file_name")],
-        )
+        names = [str(row.get("file_name") or "") for row in rows if row.get("file_name")]
+        context = self.save_context(server_key, rom, mapping, emulation_root, slot,
+                                    server_names=names)
+        # A card that names its own game is claimed for it before the panel is
+        # drawn, so the operator sees the save under the right game instead of a
+        # list to choose from.
+        claimed = self._claim_identified(client, rom, context)
+        if claimed:
+            context = self.save_context(server_key, rom, mapping, emulation_root, slot,
+                                        server_names=names)
         out: dict[str, Any] = {
             "rom_id": rom_id,
             "slot": slot,
@@ -1498,6 +1632,8 @@ class SaveSyncService:
             "playing": "",
             "root": context.root,
             "title_id": context.title_id,
+            # Saves just bound to the game whose name they carry.
+            "claimed": claimed,
         }
         if identity is not None:
             out["device"] = identity.get("device_id") or "token"
