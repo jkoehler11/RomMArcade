@@ -1188,8 +1188,21 @@ async function renderGame(id, token, tab = "", sub = "") {
     rom.summary ? h("p", { class: "game-summary" }, rom.summary) : null,
     facts,
   );
+  // Not "you have EmuDeck": nothing is misconfigured here. The sync engine finds a
+  // game's save the way EmuDeck lays them out (one folder, one name stem), and
+  // EmuLibrary finds them per emulator instead — a RetroArch .srm, a Flycast VMU
+  // folder, a 3DS title id — so there is nothing for it to match yet.
   const savePanel = provider === "emulibrary"
-    ? h("p", { class: "note" }, "RomM save sync belongs to the EmuDeck provider. EmuLibrary reads local saves on the Emulators page; switch providers to sync saves before and after play.")
+    ? h("div", null,
+      h("p", { class: "note" },
+        "RomM save sync is not wired up for the EmuLibrary provider yet. This machine is fine and "
+        + "EmuDeck is not needed to play; the saves that exist on this computer are listed on the "
+        + "Emulators page."),
+      h("button", {
+        class: "btn small ghost",
+        onClick: () => setRoute("emulators"),
+      }, icon("folder"), "Show local saves"),
+    )
     : savesSection(rom, saves, updateSaveNote);
   const statePanel = statesEnabled && provider !== "emulibrary" ? statesSection(rom, states) : null;
   const stateCount = (states?.server?.length || 0) + (states?.local?.length || 0);

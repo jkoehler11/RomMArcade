@@ -2761,10 +2761,16 @@ class App:
     def _saves_context(self, rom_id: int) -> tuple[dict[str, Any], dict[str, Any], str]:
         provider = self.emulation_status().get("provider")
         if provider != "emudeck":
+            # Not a statement about this machine: nothing is misconfigured, and
+            # EmuDeck does not have to be installed. The sync engine matches a
+            # game's save by EmuDeck's folder-and-stem naming, and EmuLibrary finds
+            # saves per emulator instead (a RetroArch .srm, a Flycast VMU folder, a
+            # 3DS title id), so the engine has nothing to match against yet.
             raise HttpError(
                 409,
-                "RomM save sync is part of the EmuDeck provider. Switch providers to sync saves, "
-                "or use the Emulators page for EmuLibrary's local save inventory.",
+                "RomM save sync is not wired up for the EmuLibrary provider yet. Your local saves "
+                "are listed on the Emulators page; nothing is misconfigured and EmuDeck is not "
+                "required to play.",
                 code="SAVE_SYNC_PROVIDER_UNAVAILABLE",
                 provider=provider,
             )
