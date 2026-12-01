@@ -617,23 +617,41 @@ def _artifact_card(artifact: dict[str, Any]) -> dict[str, Any]:
     return vmu_contents(path) if path else {}
 
 
+def _local_hash(path: str, is_dir: bool) -> str | None:
+    """The hash RomM stores for a file or folder save: an MD5.
+
+    A catalogue reports SHA-256, and every comparison against the server is on
+    RomM's `content_hash`, so a SHA-256 here makes every save look changed: a
+    re-upload of identical bytes is stored again, and the panel never says
+    "Synced".  Folders hash the way RomM hashes the zip it keeps.
+    """
+    if not path:
+        return None
+    return folder_hash(path) if is_dir else _md5_file(path)
+
+
 def _artifact_local_save(artifact: dict[str, Any], slot: str) -> LocalSave:
     path = str(artifact.get("path") or "")
     name = str(artifact.get("filename") or os.path.basename(path))
+    is_dir = bool(artifact.get("is_dir"))
     card = _artifact_card(artifact)
+    digest = _local_hash(path, is_dir)
     return LocalSave(
         path=path,
         name=name,
         slot=_slot_for_extension(name, slot),
-        is_dir=bool(artifact.get("is_dir")),
+        is_dir=is_dir,
         size=int(artifact.get("size_bytes") or 0),
         mtime=_artifact_mtime(artifact),
-        hash=artifact.get("sha256") or None,
+        hash=digest or artifact.get("sha256") or None,
         extra={
             "artifact_id": artifact.get("id"),
             "emulator": artifact.get("emulator"),
             "format": artifact.get("format"),
             "rom_key": artifact.get("rom_key"),
+            # What the catalogue itself computed, kept for debugging: the hash the
+            # sync compares is the MD5 above.
+            "sha256": artifact.get("sha256") or "",
             # A card's own name for what it holds ("SONIC ADVENTURE"), when the
             # format has one to read.
             "title": card.get("title") or "",
@@ -930,6 +948,8 @@ class SaveSyncService:
         # save channels, which are asked once and never again.
         self._rom_files: dict[int, int] = {}
         self._snapshots_unsupported: set[str] = set()
+        # Channels already holding a current snapshot: never pushed into again.
+        self._channels_settled: set[str] = set()
 
     # -- settings ---------------------------------------------------------
     def settings(self) -> dict[str, Any]:
@@ -1036,7 +1056,9 @@ class SaveSyncService:
         # What the emulator will write is not named after the ROM for a VMU, a disc
         # id or a title id, so the local side is attributed with the server's own
         # pairing before anything is compared or restored.
-        names = self._server_save_names(client, int(rom["id"]))
+        rows = self._server_saves(client, int(rom["id"]))
+        names = ([str(row.get("file_name") or "") for row in rows if row.get("file_name")]
+                 if self.library is not None and self.library_active() else [])
         self._remember_saves(rom)
         context = self.save_context(server_key, rom, mapping, emulation_root, active_slot,
                                     server_names=names)
@@ -1049,6 +1071,15 @@ class SaveSyncService:
         if not root:
             summary["reason"] = "No save folder is known for this platform."
             return summary
+        # A save RomM still files as "Older client" is made the channel's snapshot
+        # here too: the launch plan's no-op path never uploads the bytes again.
+        if rows:
+            try:
+                identity_row = self.identity(client, server)
+            except (RomMError, SaveSyncUnsupported):
+                identity_row = None
+            self._ensure_snapshot(client, server_key, rom,
+                                  self._head_for(rows, active_slot), mapping, identity_row)
         with self._lock:
             try:
                 saves = context.saves
@@ -1253,6 +1284,13 @@ class SaveSyncService:
             self.state.set_title(key, context.title_id)
         return context
 
+    def _server_saves(self, client, rom_id: int) -> list[dict[str, Any]]:
+        """Every save row RomM holds for one game, newest last."""
+        try:
+            return list(client.saves(rom_id=int(rom_id)) or [])
+        except (RomMError, SaveSyncUnsupported):
+            return []
+
     def _server_save_names(self, client, rom_id: int) -> list[str]:
         """The file names RomM holds for one game.
 
@@ -1263,11 +1301,8 @@ class SaveSyncService:
         """
         if self.library is None or not self.library_active():
             return []
-        try:
-            rows = client.saves(rom_id=int(rom_id)) or []
-        except (RomMError, SaveSyncUnsupported):
-            return []
-        return [str(row.get("file_name") or "") for row in rows if row.get("file_name")]
+        return [str(row.get("file_name") or "") for row in self._server_saves(client, rom_id)
+                if row.get("file_name")]
 
     def _saves_platform(self, rom: dict[str, Any]) -> str:
         return str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
@@ -1462,7 +1497,11 @@ class SaveSyncService:
             item = _save_public(row)
             item["current"] = bool(row.get("slot")) and newest.get(row.get("slot") or "") == row.get("id")
             item["matches_local"] = bool(main and main.hash and row.get("content_hash") == main.hash)
-            if item["current"] and (row.get("slot") or None) == (slot or None) and item["matches_local"]:
+            # A channel's current save carries no slot of its own, and on a library
+            # provider the head RomM hands a client is exactly that row: the same
+            # bytes in it mean this machine and the server agree.
+            same_slot = (row.get("slot") or None) in (None, "") or (row.get("slot") or None) == (slot or None)
+            if item["matches_local"] and same_slot and (item["current"] or not row.get("slot")):
                 synced = True
             out["server"].append(item)
         out["synced"] = synced
@@ -1644,23 +1683,20 @@ class SaveSyncService:
                               size=_size_of(path), mtime=_newest_mtime(path),
                               hash=folder_hash(path) if os.path.isdir(path) else _md5_file(path))
         identity = self.identity(client, server)
-        head = None
         try:
-            for row in client.saves(rom_id=rom_id):
-                if row.get("slot") != local.slot:
-                    continue
-                if head is None or str(row.get("updated_at") or "") > str(head.get("updated_at") or ""):
-                    head = row
+            head = self._head_like(self._server_saves(client, rom_id), local.slot)
         except RomMError:
             head = None
         if head and local.hash and head.get("content_hash") == local.hash:
             # RomM already holds exactly this save; a forced upload would only
-            # add an identical version.
+            # add an identical version.  It can still be a legacy row, so the
+            # snapshot RomM would make by hand is made here.
             self.state.put(f"{server_key}|{rom_id}|{local.slot}", {
                 "local_hash": local.hash, "server_hash": local.hash,
                 "save_id": head.get("id"), "path": local.path,
                 "synced_at": datetime.now(timezone.utc).isoformat(),
             })
+            self._ensure_snapshot(client, server_key, rom, head, mapping, identity)
             return {"slot": local.slot, "file": local.name, "save_id": head.get("id"),
                     "bytes": 0, "no_op": True}
         item = {"do": "upload", "slot": local.slot, "local": local, "reason": "manual upload"}
@@ -2013,57 +2049,78 @@ class SaveSyncService:
                 return row
         return None
 
-    def _file_as_snapshot(self, client, server_key: str, rom: dict[str, Any] | None,
-                          item: dict[str, Any], identity: dict[str, Any],
-                          mapping: dict[str, Any], result: dict[str, Any] | None) -> None:
-        """Name an upload as a snapshot when the server left it a legacy row.
+    def _head_for(self, rows: list[dict[str, Any]], slot: str) -> dict[str, Any] | None:
+        """The newest server save in one slot."""
+        head = None
+        for row in rows:
+            if (row.get("slot") or None) != (slot or None):
+                continue
+            if head is None or str(row.get("updated_at") or "") > str(head.get("updated_at") or ""):
+                head = row
+        return head
 
-        RomM files a slot upload into a channel but only makes it the channel's
-        snapshot when the channel already holds a current save it can take.  The
-        first upload of a game therefore lands as a row with no snapshot, which
-        RomM's UI labels "Older client" and offers to convert by hand; this is the
-        same conversion, made with `copy_of` so no bytes travel twice.
+    def _head_like(self, rows: list[dict[str, Any]], slot: str) -> dict[str, Any] | None:
+        """The save this slot would compare against, slotted or channel-held.
 
-        A failed conversion never fails the upload: the save is on the server and a
-        client on the old API still syncs it.
+        A channel's current save has no slot of its own, so a machine that already
+        has those bytes finds no row in its slot and uploads a duplicate of a save
+        the server is serving it.  Fall back to the channel-held row, and only then
+        to the newest row there is.
         """
-        if server_key in self._snapshots_unsupported:
+        exact = self._head_for(rows, slot)
+        if exact is not None:
+            return exact
+        loose = [row for row in rows if not row.get("slot")]
+        if loose:
+            return max(loose, key=lambda row: str(row.get("updated_at") or ""))
+        return max(rows, key=lambda row: str(row.get("updated_at") or "")) if rows else None
+
+    def _ensure_snapshot(self, client, server_key: str, rom: dict[str, Any] | None,
+                         row: dict[str, Any] | None, mapping: dict[str, Any],
+                         identity: dict[str, Any] | None = None) -> None:
+        """Make a save RomM filed as a legacy row into its channel's snapshot.
+
+        A channel with no current save holds only rows an older client wrote, and
+        RomM's UI labels those "Older client" and offers to convert them by hand.
+        The push uses `copy_of`, so the server copies the bytes it already stores.
+
+        This also has to run when nothing is uploaded: a re-upload of bytes the
+        server already has is a no-op, and the launch check takes the same path,
+        so a legacy row would otherwise stay one for ever.
+        """
+        if not row or rom is None or server_key in self._snapshots_unsupported:
             return
-        save_id = int((result or {}).get("id") or item.get("save_id") or 0)
-        if not save_id or rom is None:
+        save_id = int(row.get("id") or 0)
+        channel_id = str(row.get("channel_id") or "")
+        if not save_id or not channel_id or channel_id in self._channels_settled:
             return
-        label = self._channel_label(str(item.get("slot") or SLOT))
-        channel_id = str((result or {}).get("channel_id") or "")
-        if channel_id:
-            channel = self._channel(client, server_key, channel_id)
-            if channel is None:
-                return
-            current = channel.get("current") or None
-            if current:
-                held = int((current.get("save") or {}).get("id") or 0)
-                if held == save_id:
-                    # The server adopted the upload: it is already the snapshot.
-                    return
-                # The bridge declined it (hardcore, a neutral current, another
-                # emulator's save).  Leaving RomM's own rules to decide beats
-                # forcing a branch.
+        channel = self._channel(client, server_key, channel_id)
+        if channel is None:
+            return
+        current = channel.get("current") or None
+        if current:
+            self._channels_settled.add(channel_id)
+            if int((current.get("save") or {}).get("id") or 0) != save_id:
+                # The bridge declined this upload on purpose (hardcore, a neutral
+                # current, another emulator's save); forcing a push would branch.
                 self.log(f"save sync: save {save_id} stays legacy; channel {channel_id} "
-                         f"keeps snapshot {(current.get('id'))}")
-                return
-            label = str(channel.get("label") or label)
+                         f"keeps snapshot {current.get('id')}")
+            return
         file_id = self._rom_file_id(client, rom)
         if not file_id:
             self.log(f"save sync: rom {rom.get('id')} has no file for a channel; save {save_id} stays legacy")
             return
+        emulator = str(mapping.get("launcher") or mapping.get("core") or "") or None
+        core = str(mapping.get("core") or "") or None
         try:
             snapshot = client.push_snapshot(
                 file_id,
                 save_id=save_id,
-                label=label,
-                channel_id=channel_id or None,
-                device_id=identity.get("device_id") or "",
-                emulator=str(mapping.get("launcher") or mapping.get("core") or "") or None,
-                core=str(mapping.get("core") or "") or None,
+                channel_id=channel_id,
+                label=str(channel.get("label") or self._channel_label(str(row.get("slot") or SLOT))),
+                device_id=(identity or {}).get("device_id") or "",
+                emulator=emulator,
+                core=core,
             )
         except RomMError as exc:
             if exc.status in (404, 405):
@@ -2073,10 +2130,24 @@ class SaveSyncService:
                 return
             self.log(f"save sync: save {save_id} stayed legacy: {exc}")
             return
-        item["snapshot"] = (snapshot or {}).get("id")
+        self._channels_settled.add(channel_id)
         self.log(
             f"save sync: save {save_id} is snapshot {(snapshot or {}).get('id')} "
             f"in channel {(snapshot or {}).get('channel_id') or channel_id}"
+        )
+
+    def _file_as_snapshot(self, client, server_key: str, rom: dict[str, Any] | None,
+                          item: dict[str, Any], identity: dict[str, Any],
+                          mapping: dict[str, Any], result: dict[str, Any] | None) -> None:
+        """Name an upload as a snapshot when the server left it a legacy row."""
+        save_id = int((result or {}).get("id") or item.get("save_id") or 0)
+        if not save_id:
+            return
+        self._ensure_snapshot(
+            client, server_key, rom,
+            {"id": save_id, "channel_id": (result or {}).get("channel_id"),
+             "slot": item.get("slot")},
+            mapping, identity,
         )
 
 

@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from rommarcade.romm import RomMError
-from rommarcade.saves import LocalSave, SaveSyncService, SyncState
+from rommarcade.saves import LocalSave, SaveContext, SaveSyncService, SyncState
 
 CHANNEL = "01a232ef-9bfd-7787-bf48-d7d72716ad56"
 
@@ -123,11 +123,12 @@ class SnapshotAfterUploadTests(unittest.TestCase):
         self.assertEqual(client.pushes, [],
                          "forcing a branch would be worse than RomM's own rule")
 
-    def test_a_sidecar_files_under_its_own_channel(self):
+    def test_an_upload_the_server_filed_nowhere_is_left_alone(self):
+        """Without a channel there is nothing to attach to, and a label would
+        create a second channel beside the real one."""
         client = FakeClient(upload={"id": 7, "channel_id": ""})
         self.upload(client, self.item(slot="autosave-rtc"))
-        self.assertEqual(client.pushes[0]["label"], "autosave-rtc")
-        self.assertIsNone(client.pushes[0]["channel_id"], "no channel to attach to, so name one")
+        self.assertEqual(client.pushes, [])
 
     def test_a_server_without_channels_is_asked_once(self):
         client = FakeClient(channel_error=RomMError("no route", 404))
@@ -161,6 +162,88 @@ class SnapshotAfterUploadTests(unittest.TestCase):
         self.assertEqual(client.rom_calls, 1)
         self.service._rom_file_id(client, bare)
         self.assertEqual(client.rom_calls, 1, "the rom file is looked up once, then remembered")
+
+
+class NoOpConversionTests(unittest.TestCase):
+    """A re-upload of bytes the server already has must still convert the row.
+
+    RomM's save endpoint de-duplicates by content hash, so uploading again to get
+    rid of "Older client" uploads nothing and would leave the row as it was.
+    """
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.path = os.path.join(self.root, "MK-51117_vmu_save_A1.bin")
+        with open(self.path, "wb") as handle:
+            handle.write(b"VMU" * 200)
+        self.service = SaveSyncService(config=_Config(), log=lambda message: None)
+        self.service.state = SyncState(os.path.join(tempfile.mkdtemp(), "state.json"))
+        save = LocalSave(path=self.path, name=os.path.basename(self.path),
+                         size=os.path.getsize(self.path), slot="autosave",
+                         hash=self.hash())
+
+        class Library:
+            def context(inner, rom, slot, server_names=()):
+                return SaveContext(kind="library", root=self.root, stem="MK-51117",
+                                   saves=[save], provider="emulibrary")
+
+        self.service.library = Library()
+        self.service.library_active = lambda: True
+
+    def hash(self):
+        import hashlib
+
+        return hashlib.md5(open(self.path, "rb").read(), usedforsecurity=False).hexdigest()
+
+    def test_re_uploading_the_same_bytes_converts_the_legacy_row(self):
+        legacy = {"id": 91, "slot": "autosave", "channel_id": CHANNEL,
+                  "content_hash": self.hash(), "updated_at": "2026-12-01T13:28:58+00:00"}
+
+        class Client(FakeClient):
+            def json(self, method, path, params=None, body=None, timeout=None):
+                self.channel_calls += 1
+                return [{"id": CHANNEL, "label": "default", "current": None}]
+
+            def sync_negotiate(self, payload):
+                return {"operations": []}
+
+        client = Client()
+        client.saves = lambda rom_id=None, **kwargs: [legacy]
+        result = self.service.upload_local(ROM, {"launcher": "flycast"}, "", client,
+                                           {"id": "server"}, os.path.basename(self.path))
+        self.assertTrue(result.get("no_op"), "nothing was uploaded a second time")
+        self.assertEqual(len(client.pushes), 1, "but the row became a snapshot")
+        self.assertEqual(client.pushes[0]["save_id"], 91)
+        self.assertEqual(client.pushes[0]["channel_id"], CHANNEL)
+
+    def test_a_channel_held_save_counts_as_the_slot_head(self):
+        """The current row has no slot; uploading anyway duplicates the save."""
+        held = {"id": 92, "slot": None, "channel_id": CHANNEL,
+                "content_hash": self.hash(), "updated_at": "2026-12-01T19:30:55+00:00"}
+
+        class Client(FakeClient):
+            def sync_negotiate(self, payload):
+                return {"operations": []}
+
+            def json(self, method, path, params=None, body=None, timeout=None):
+                self.channel_calls += 1
+                return [{"id": CHANNEL, "label": "default", "current": {"id": 8, "save": {"id": 92}}}]
+
+        client = Client()
+        client.saves = lambda rom_id=None, **kwargs: [held]
+        result = self.service.upload_local(ROM, {"launcher": "flycast"}, "", client,
+                                           {"id": "server"}, os.path.basename(self.path))
+        self.assertTrue(result.get("no_op"), "the server already holds these bytes")
+        self.assertEqual(client.uploads, 0)
+        self.assertEqual(client.pushes, [], "and the channel already has its snapshot")
+
+    def test_a_settled_channel_is_not_asked_about_again(self):
+        client = FakeClient()
+        row = {"id": 7, "channel_id": CHANNEL, "slot": "autosave"}
+        self.service._ensure_snapshot(client, "server", ROM, row, {"launcher": "flycast"})
+        self.service._ensure_snapshot(client, "server", ROM, row, {"launcher": "flycast"})
+        self.assertEqual(len(client.pushes), 1)
+        self.assertEqual(client.channel_calls, 1, "one read per channel, then remembered")
 
 
 class _Config:

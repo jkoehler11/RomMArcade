@@ -193,6 +193,27 @@ class VmuCardTests(unittest.TestCase):
         self.assertEqual(vmu_contents("/nonexistent/card.bin"), {})
 
 
+class LocalHashTests(unittest.TestCase):
+    """Every comparison against RomM is on its MD5 `content_hash`."""
+
+    def test_a_library_save_is_hashed_the_way_the_server_hashes_it(self):
+        import hashlib
+
+        path = os.path.join(tempfile.mkdtemp(), "MK-51117_vmu_save_A1.bin")
+        body = b"VMU" * 500
+        with open(path, "wb") as handle:
+            handle.write(body)
+        item = artifact("vmu", "MK-51117_vmu_save_A1.bin", "MK-51117", emulator="flycast")
+        item["path"] = path
+        # What the catalogue reports is SHA-256; the sync must use the MD5 RomM stores.
+        item["sha256"] = hashlib.sha256(body).hexdigest()
+        from rommarcade.saves import _artifact_local_save
+
+        save = _artifact_local_save(item, "autosave")
+        self.assertEqual(save.hash, hashlib.md5(body, usedforsecurity=False).hexdigest())
+        self.assertEqual(save.extra["sha256"], hashlib.sha256(body).hexdigest())
+
+
 class AttributionTests(unittest.TestCase):
     """Whose VMU is whose: the server says, another game's claim says no."""
 
@@ -473,6 +494,56 @@ class BindingStoreTests(unittest.TestCase):
         self.store.set_save_bindings(404, ["sv1_a"])
         again = ConfigStore(self.store._path)
         self.assertEqual(again.get()["save_sync"]["bindings"], {"404": ["sv1_a"]})
+
+
+class PanelSyncedTests(unittest.TestCase):
+    """A channel's current save carries no slot; the same bytes still mean in step."""
+
+    def service(self, rows):
+        from rommarcade.saves import LocalSave, SaveContext
+
+        service = SaveSyncService(config=_Config(), log=lambda message: None)
+        save = LocalSave(path="/saves/MK-51117_vmu_save_A1.bin",
+                         name="MK-51117_vmu_save_A1.bin", slot="autosave",
+                         size=1024, hash="f1ba845a41aa705b1e97952b7a026db1")
+
+        class Library:
+            def context(inner, rom, slot, server_names=()):
+                return SaveContext(kind="library", root="/saves", stem="MK-51117",
+                                   saves=[save], provider="emulibrary")
+
+            def bindings(inner, rom_id):
+                return []
+
+            def artifacts(inner, platform):
+                return []
+
+        class Client:
+            def saves(inner, rom_id=None, **kwargs):
+                return rows
+
+        service.library = Library()
+        service.library_active = lambda: True
+        service.identity = lambda client, server: {"device_id": ""}
+        return service, Client()
+
+    def test_the_channel_current_holding_these_bytes_is_synced(self):
+        row = {"id": 92, "slot": None, "content_hash": "f1ba845a41aa705b1e97952b7a026db1",
+               "file_name": "MK-51117_vmu_save_A1.bin", "updated_at": "2026-12-01T19:30:55+00:00"}
+        service, client = self.service([row])
+        data = service.saves_for(SONIC_2, {"launcher": "flycast"}, "", client, {"id": "server"})
+        self.assertTrue(data["synced"])
+
+    def test_different_bytes_are_not_synced(self):
+        row = {"id": 92, "slot": None, "content_hash": "another",
+               "file_name": "MK-51117_vmu_save_A1.bin", "updated_at": "2026-12-01T19:30:55+00:00"}
+        service, client = self.service([row])
+        data = service.saves_for(SONIC_2, {"launcher": "flycast"}, "", client, {"id": "server"})
+        self.assertFalse(data["synced"])
+
+
+SONIC_2 = {"id": 417, "name": "Sonic Adventure 2", "platform_fs_slug": "dreamcast",
+           "file_name": "Sonic Adventure 2 (US).chd", "fs_name_no_ext": "Sonic Adventure 2 (US)"}
 
 
 class _Config:
