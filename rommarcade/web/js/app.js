@@ -1728,6 +1728,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
           h("div", { class: "save-main" },
             h("div", { class: "save-title" },
               h("span", { class: "n mono", title: save.path }, save.name),
+              save.title ? h("span", { class: "save-inner" }, `says “${save.title}”`) : null,
               h("span", { class: "chips" },
                 save.main ? h("span", { class: "chip ok" }, "playing") : h("span", { class: "chip" }, save.slot),
                 save.dir ? h("span", { class: "chip" }, "folder") : null,
@@ -1735,7 +1736,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
             ),
             h("div", { class: "save-meta" },
               h("span", null, fmtBytes(save.size)),
-              h("span", null, save.mtime ? timeAgo(save.mtime) : ""),
+              h("span", { title: save.mtime || "" }, save.mtime ? shortDate(save.mtime) : ""),
             ),
           ),
           h("span", { class: "acts" },
@@ -1775,39 +1776,61 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
         )
       : null;
     // A RetroArch save is named after the ROM, so it is matched by name. A VMU is
-    // named after a product code and a PSP save after a disc id: those are offered
-    // here, because pairing the wrong one would sync the wrong game's progress.
+    // named after a product code and a PSP save after a disc id: whose they are is
+    // only known once RomM holds one for this game or the emulator has written one
+    // for it. Unclaimed saves stay behind a picker — listing another game's save in
+    // this one's panel is worse than showing none at all.
     const bindable = data.bindable || [];
+    function openBindPicker() {
+      openModal(h("div", { class: "sheet" },
+        h("h2", null, "Saves on this computer with no game"),
+        h("p", null, "These are this platform's saves that no game has claimed yet. "
+          + `Pick the one that is ${rom.name}'s; the others stay where they are.`),
+        h("div", { class: "save-list" }, bindable.map((item) => h("div", { class: "save-row bind" },
+          h("div", { class: "save-main" },
+            h("div", { class: "save-title" },
+              h("span", { class: "n mono", title: item.path }, item.name),
+              h("span", { class: "chips" }, h("span", { class: "chip" }, item.emulator || item.format || "save")),
+            ),
+            item.title
+              ? h("div", { class: "save-inner" }, `says “${item.title}”`,
+                  item.files && item.files.length ? h("span", { class: "note" }, ` · ${item.files.join(", ")}`) : null)
+              : item.format === "vmu"
+                ? h("div", { class: "save-inner note" },
+                    item.files && item.files.length
+                      ? "the card holds a save but writes no game name"
+                      : "the card is empty — nothing has been saved on it yet")
+                : null,
+            h("div", { class: "save-meta" },
+              h("span", { title: item.mtime || "" }, item.mtime ? `modified ${shortDate(item.mtime)}` : "never written"),
+              h("span", null, fmtBytes(item.size || 0)),
+              item.title_id ? h("span", { class: "mono" }, item.title_id) : null,
+            ),
+          ),
+          h("span", { class: "acts" },
+            h("button", {
+              class: "btn small",
+              title: `Sync this save as ${rom.name}'s`,
+              onClick: (event) => act(event.currentTarget,
+                () => api.bindSaves(rom.id, [...(data.binding || []), item.id]),
+                `Now syncing ${item.name}`),
+            }, icon("check"), "This one"),
+          ),
+        ))),
+        h("div", { class: "row end" },
+          h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        ),
+      ));
+    }
     const bindBlock = bindable.length
-      ? h("div", { class: "bind-block" },
-          h("p", { class: "note" },
-            bindable.length === 1
-              ? "1 save on this computer belongs to this platform but to no game yet. "
-                + "Say it is this game's and it syncs from now on:"
-              : `${bindable.length} saves on this computer belong to this platform but to no game yet. `
-                + "Say which one is this game's and it syncs from now on:"),
-          h("div", { class: "save-list" }, bindable.map((item) => h("div", { class: "save-row bind" },
-            h("div", { class: "save-main" },
-              h("div", { class: "save-title" },
-                h("span", { class: "n mono", title: item.path }, item.name),
-                h("span", { class: "chips" }, h("span", { class: "chip" }, item.emulator || item.format || "save")),
-              ),
-              h("div", { class: "save-meta" },
-                h("span", null, fmtBytes(item.size || 0)),
-                item.title_id ? h("span", { class: "mono" }, item.title_id) : null,
-              ),
-            ),
-            h("span", { class: "acts" },
-              h("button", {
-                class: "btn small",
-                title: `Sync this save as ${rom.name}'s`,
-                onClick: (event) => act(event.currentTarget,
-                  () => api.bindSaves(rom.id, [...(data.binding || []), item.id]),
-                  `Now syncing ${item.name}`),
-              }, icon("check"), "This one"),
-            ),
-          ))),
-        )
+      ? h("p", { class: "note" },
+          h("button", {
+            class: "btn small ghost",
+            title: "Saves of this platform that no game has claimed yet",
+            onClick: openBindPicker,
+          }, icon("search"), bindable.length === 1
+            ? "Use a save already on this computer"
+            : `Use one of ${bindable.length} unclaimed saves on this computer`))
       : null;
     const serverBlock = rows.length
       ? h("div", { class: "save-list" }, shown.map(serverRow))

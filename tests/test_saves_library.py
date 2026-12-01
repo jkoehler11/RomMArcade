@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from rommarcade.saves import SaveSyncService, build_library_save_context
+from rommarcade.saves import SaveSyncService, SyncState, build_library_save_context
 
 
 def artifact(save_id, filename, rom_key, *, emulator="retroarch", kind="save", is_dir=False,
@@ -133,6 +134,224 @@ class BindingTests(unittest.TestCase):
         self.assertIn("no save folder", context.reason.lower())
 
 
+SONIC = {"id": 416, "name": "Sonic Adventure", "platform_fs_slug": "dreamcast",
+         "file_name": "Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A)",
+         "fs_name_no_ext": "Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A)"}
+
+
+def vmus():
+    return [
+        artifact("sonic", "T40301N_00_vmu_save_A1.bin", "T40301N_00_vmu_save_A1", emulator="flycast"),
+        artifact("other", "MK-51035_vmu_save_A1.bin", "MK-51035_vmu_save_A1", emulator="flycast"),
+    ]
+
+
+def vmu_image(name: str, first_line: str, second_line: str) -> bytes:
+    """A 128 KB card holding one save file, described the way a VMU describes it.
+
+    Flycast keeps the directory in block 253 and the file's description in the
+    first 32 bytes of its first block: two 16-character lines, the second of which
+    is the game's own name.
+    """
+    data = bytearray(512 * 256)
+    entry = bytearray(32)
+    entry[0] = 0x33
+    entry[2:4] = (40).to_bytes(2, "little")
+    entry[4:16] = name.encode("ascii")[:12].ljust(12, b"\x00")
+    data[253 * 512:253 * 512 + 32] = entry
+    data[40 * 512:40 * 512 + 32] = (
+        first_line.encode("ascii")[:16].ljust(16) + second_line.encode("ascii")[:16].ljust(16)
+    )
+    return bytes(data)
+
+
+class VmuCardTests(unittest.TestCase):
+    """A per-game VMU names its game inside the card, not in its file name."""
+
+    def card(self, *args):
+        path = os.path.join(tempfile.mkdtemp(), "card.bin")
+        with open(path, "wb") as handle:
+            handle.write(vmu_image(*args) if args else b"\x00" * (512 * 256))
+        return path
+
+    def test_it_reads_the_game_name_and_the_file_name(self):
+        from rommarcade.saves import vmu_contents
+
+        info = vmu_contents(self.card("SONIC2___S01", "MAIN FILE       ", "SONIC ADVENTURE "))
+        self.assertEqual(info["title"], "SONIC ADVENTURE")
+        self.assertEqual(info["files"], ["SONIC2___S01"])
+        self.assertEqual(info["titles"], ["MAIN FILE", "SONIC ADVENTURE"])
+
+    def test_a_card_with_no_save_says_nothing(self):
+        from rommarcade.saves import vmu_contents
+
+        self.assertEqual(vmu_contents(self.card()), {})
+
+    def test_a_card_that_is_not_there_says_nothing(self):
+        from rommarcade.saves import vmu_contents
+
+        self.assertEqual(vmu_contents("/nonexistent/card.bin"), {})
+
+
+class AttributionTests(unittest.TestCase):
+    """Whose VMU is whose: the server says, another game's claim says no."""
+
+    def test_the_vmu_romm_holds_for_this_game_is_this_games(self):
+        context = build_library_save_context(
+            SONIC, vmus(), server_names=["T40301N_00_vmu_save_A1.bin"],
+        )
+        self.assertEqual([save.name for save in context.saves], ["T40301N_00_vmu_save_A1.bin"])
+        self.assertEqual([item["id"] for item in context.bindable], ["other"],
+                         "the rest of the folder is not this game's to show")
+
+    def test_a_save_another_game_claimed_is_not_offered_here(self):
+        context = build_library_save_context(SONIC, vmus(), claimed=["other"])
+        self.assertEqual([item["id"] for item in context.bindable], ["sonic"])
+        self.assertEqual(context.saves, [], "a different game's VMU never becomes this one's")
+
+    def test_the_server_name_wins_over_nothing_else_matching(self):
+        """Crazy Taxi has no server save, so no VMU in the folder is claimed for it."""
+        rom = {"id": 404, "name": "Crazy Taxi", "platform_fs_slug": "dreamcast",
+               "file_name": "Crazy Taxi (USA).chd", "fs_name_no_ext": "Crazy Taxi (USA)"}
+        context = build_library_save_context(rom, vmus(), server_names=[])
+        self.assertEqual(context.saves, [])
+        self.assertEqual(len(context.bindable), 2)
+
+    def test_an_unclaimed_save_carries_what_it_says_and_when_it_changed(self):
+        """The picker needs the card's own game name and its date, not just a code."""
+        card = os.path.join(tempfile.mkdtemp(), "MK-51035_vmu_save_A1.bin")
+        with open(card, "wb") as handle:
+            handle.write(vmu_image("CRAZYTAXI_DC", "Crazy Taxi Data ", "CRAZY TAXI      "))
+        items = vmus()
+        items[1]["path"] = card
+        items[1]["filename"] = os.path.basename(card)
+        items[1]["format"] = "vmu"
+        items[1]["mtime"] = "2026-12-01T09:08:00Z"
+        context = build_library_save_context(SONIC, items)
+        row = next(item for item in context.bindable if item["id"] == "other")
+        self.assertEqual(row["title"], "CRAZY TAXI")
+        self.assertEqual(row["files"], ["CRAZYTAXI_DC"])
+        self.assertEqual(row["mtime"], "2026-12-01T09:08:00Z")
+
+
+class LearnedSaveTests(unittest.TestCase):
+    """The file the emulator wrote while the game ran is that game's save."""
+
+    ROM = SONIC
+
+    def setUp(self):
+        self.service = SaveSyncService(config=_Config(), log=lambda message: None)
+        self.state_dir = tempfile.mkdtemp()
+        self.service.state = SyncState(os.path.join(self.state_dir, "state.json"))
+
+    def library(self, artifacts):
+        class Library:
+            def __init__(self, items):
+                self.items = list(items)
+                self.bound = None
+                self.invalidated = 0
+
+            def invalidate(self):
+                self.invalidated += 1
+
+            def artifacts(self, platform):
+                return list(self.items)
+
+            def bindings(self, rom_id):
+                return []
+
+            def claimed_elsewhere(self, rom_id):
+                return set()
+
+            def bind(self, rom_id, ids):
+                self.bound = (int(rom_id), list(ids))
+
+        library = Library(artifacts)
+        self.service.library = library
+        self.service.library_active = lambda: True
+        return library
+
+    def test_only_the_file_that_changed_while_playing_is_claimed(self):
+        untouched = artifact("other", "MK-51035_vmu_save_A1.bin", "MK-51035_vmu_save_A1",
+                             emulator="flycast")
+        untouched["mtime"] = "2026-11-01T10:00:00Z"
+        wrote = artifact("sonic", "T40301N_00_vmu_save_A1.bin", "T40301N_00_vmu_save_A1",
+                         emulator="flycast")
+        wrote["mtime"] = "2026-11-01T10:00:00Z"
+        library = self.library([untouched])
+
+        self.service._remember_saves(self.ROM)
+        wrote["mtime"] = "2026-12-01T18:30:00Z"
+        library.items = [untouched, wrote]
+        learned = self.service._learn_saves(self.ROM)
+
+        self.assertEqual(learned, ["sonic"])
+        self.assertEqual(library.bound, (416, ["sonic"]),
+                         "the game now owns the VMU it wrote, and only that one")
+
+    def test_without_a_baseline_nothing_is_claimed(self):
+        library = self.library(vmus())
+        self.assertEqual(self.service._learn_saves(self.ROM), [])
+        self.assertIsNone(library.bound,
+                          "an unclaimed VMU that was already there is someone else's")
+
+    def test_a_save_bound_to_another_game_is_never_taken(self):
+        wrote = artifact("other", "MK-51035_vmu_save_A1.bin", "MK-51035_vmu_save_A1", emulator="flycast")
+        library = self.library([])
+        self.service._remember_saves(self.ROM)
+        library.items = [wrote]
+
+        class Claiming(type(library)):
+            def claimed_elsewhere(self, rom_id):
+                return {"other"}
+
+        claiming = Claiming([wrote])
+        self.service.library = claiming
+        self.assertEqual(self.service._learn_saves(self.ROM), [])
+        self.assertIsNone(claiming.bound)
+
+
+class DownloadNamingTests(unittest.TestCase):
+    """A restore has to land on the name the emulator reads, not the ROM's name."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.service = SaveSyncService(config=_Config(), log=lambda message: None)
+        self.service.state = SyncState(os.path.join(tempfile.mkdtemp(), "state.json"))
+
+    def client(self, body):
+        class Response:
+            headers = {"Content-Type": "application/octet-stream"}
+
+            def read(self, _size=None):
+                return body
+
+            def close(self):
+                pass
+
+        class Client:
+            def open_save_content(self, save_id, device_id=None, optimistic=False):
+                return Response()
+
+        return Client()
+
+    def test_a_vmu_is_restored_under_its_own_name(self):
+        item = {"do": "download", "slot": "autosave",
+                "op": {"save_id": 5, "file_name": "T40301N_00_vmu_save_A1.bin",
+                       "server_content_hash": "abc"}}
+        self.service._download(self.client(b"VMU" * 100), "server", 416, item, {},
+                               self.root, "Sonic Adventure (USA)", named=True)
+        self.assertEqual(os.listdir(self.root), ["T40301N_00_vmu_save_A1.bin"])
+
+    def test_emu_deck_still_names_a_save_after_the_rom(self):
+        item = {"do": "download", "slot": "autosave",
+                "op": {"save_id": 6, "file_name": "1942 (Japan, USA).srm",
+                       "server_content_hash": "abc"}}
+        self.service._download(self.client(b"SRM" * 100), "server", 168, item, {},
+                               self.root, "1942 (Japan, USA)", named=False)
+        self.assertEqual(os.listdir(self.root), ["1942 (Japan, USA).srm"])
+
+
 class ServiceTests(unittest.TestCase):
     """The EmuDeck rule must not be applied to a catalogue that knows the paths."""
 
@@ -150,7 +369,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_the_context_comes_from_the_library_when_it_is_active(self):
         class Stub:
-            def context(self, rom, slot):
+            def context(self, rom, slot, server_names=()):
                 from rommarcade.saves import SaveContext
 
                 return SaveContext(kind="library", root="/saves", stem="1942", provider="emulibrary")
@@ -211,8 +430,9 @@ class BindRouteTests(unittest.TestCase):
         stub, calls = self._server()
         payload = stub.bind_rom_saves(404, {"artifacts": ["a"]})
         self.assertEqual(stub.config.bound, (404, ["a"]))
-        self.assertEqual(calls["changed"], [404],
-                         "a bind must not be hidden by the 15 s panel cache")
+        self.assertEqual(calls["changed"], [None],
+                         "a bind changes what every game on this platform is offered, so "
+                         "every panel's cached answer goes, not just this one's")
         self.assertEqual(stub.library.invalidated, 1)
         self.assertIn("local", payload)
 

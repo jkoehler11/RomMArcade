@@ -526,6 +526,11 @@ class EmuLibraryService:
               include_missing: bool = False) -> dict[str, Any]:
         from emulibrary.core.saves import list_saves_for_platform, scan_saves
 
+        # A caller that never asked for status (a launch's save check) still has to
+        # get the typed "unavailable" answer, not an AttributeError on a catalogue
+        # that was never loaded.
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         platform_id = self._platform_id(platform)
         if not platform_id:
             return {"platform": platform, "platform_known": False, "count": 0, "saves": []}

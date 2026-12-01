@@ -2794,9 +2794,9 @@ class App:
         self.config.set_save_bindings(rom_id, ids)
         if self.save_sync.library is not None:
             self.save_sync.library.invalidate()
-        # The panel caches its answer for 15 s; a bind has to show up now, or the
-        # click looks like it did nothing.
-        self._saves_changed(rom_id)
+        # A binding changes what every other game on this platform is offered, not
+        # just this one, so no panel's cached answer survives the click.
+        self._saves_changed(None)
         self.log(f"save sync: rom {rom_id} bound to {len(ids)} save(s)")
         return self.rom_saves(rom_id)
 
@@ -3141,7 +3141,7 @@ class App:
         # in step with RomM first, and a save that cannot be restored or that
         # changed on both sides stops the launch instead of picking a winner.
         sync: dict[str, Any] | None = None
-        if provider == "emudeck":
+        if self.active_server() and not self.save_sync.unsupported(mapping):
             try:
                 sync = self.save_sync.before_play(rom, mapping, emu_root, self.client(), self.active_server())
             except SaveSyncError as exc:
@@ -3172,7 +3172,7 @@ class App:
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
-        if provider == "emudeck" and sync and sync.get("enabled"):
+        if sync and sync.get("enabled"):
             self.save_sync.watch_exit(process, rom, mapping, emu_root, self.client(), self.active_server())
         self._saves_changed(int(rom_id))
         return {
