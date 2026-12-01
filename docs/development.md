@@ -34,19 +34,30 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_integration -v
+python3 -m unittest tests.test_integration tests.test_kiosk tests.test_desktop_shell -v
 ```
 
-The integration suite uses a fake RomM server, a throwaway EmuDeck tree, and a laptop-style
-game-folder setup. It covers pairing, browsing, the games-only filter, cover caching, installs
-(single-file and multi-file zip), the mirrored RomM folder layout, BIOS, launching, save sync and
-the deep-link queue end to end. It needs no network and currently runs 104 tests; `tests.test_updates` adds 19
-more for the update service.
+| Suite | What it holds |
+|---|---|
+| `tests.test_integration` | A fake RomM server, a throwaway EmuDeck tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync and the deep-link queue end to end. No network. 110 tests. |
+| `tests.test_kiosk` | Kiosk mode against the real HTTP API: the PIN is stored as a hash and never returns to the browser, every mutating route answers 403 without an unlock, the attempt counter backs off and survives a restart, launch and deep links stay open, and the platform visibility filter holds across platforms, roms, the game page and play. 24 tests. |
+| `tests.test_desktop_shell` | `desktop.run()` against stand-ins for both pywebview shapes: first-run maximise, saved geometry, an operator-sized window left alone, kiosk fullscreen, geometry saved on resize, and a missing dependency answering with a message. 9 tests. |
+| `tests.test_updates` | The self-update service. 19 tests. |
+
+The kiosk tests never touch a page: they call the API the way `curl` would, because
+a lock that only exists in the DOM is not a lock.
 
 For UI work, run a local service and point a browser at it:
 
 ```bash
 ROMARCADE_HOME=/tmp/rommarcade-dev python3 -m rommarcade serve --port 8791
+```
+
+`dev/mock_stack.py` does that with a fake RomM and EmuDeck tree already in place, which is how
+the cabinet view and the scroll-restore fix were checked:
+
+```bash
+python3 dev/mock_stack.py --port 8791
 ```
 
 ## Layout
@@ -62,6 +73,8 @@ rommarcade/
 ├── deeplink.py     # rommarcade:// parsing and the consume-once queue
 ├── server.py       # local JSON API + static UI
 ├── desktop.py      # native webview window and local service lifecycle
+├── kiosk.py        # PIN hashing, the attempt ladder, the operator session
+├── hardware.py     # device tiers: which platforms a Pi 4/5 should offer
 └── web/            # index.html, app.css, app.js (no framework, no build)
 
 packaging/
