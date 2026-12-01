@@ -496,6 +496,61 @@ class BindingStoreTests(unittest.TestCase):
         self.assertEqual(again.get()["save_sync"]["bindings"], {"404": ["sv1_a"]})
 
 
+class OfferingTests(unittest.TestCase):
+    """One folder, two platforms: only the platform the folder belongs to offers it.
+
+    Flycast writes VMUs for Dreamcast and for Naomi arcade boards, so an arcade
+    game's picker used to list five Dreamcast cards as its own unclaimed saves.
+    """
+
+    def library(self, platforms):
+        from rommarcade.saves import LibrarySaves
+
+        item = artifact("vmu", "MK-51035_vmu_save_A1.bin", "MK-51035", emulator="flycast")
+        item["platform_scope"] = "specific"
+
+        class Service:
+            def saves(inner, platform, checksum=True):
+                return {"saves": [dict(item)], "count": 1}
+
+            def platform_info(inner, platform):
+                return {"platform": platform, "known": True,
+                        "emulators": [{"id": "flycast", "platforms": platforms}]}
+
+        return LibrarySaves(Service(), _Config(), lambda message: None)
+
+    def test_the_platform_the_folder_belongs_to_offers_it(self):
+        library = self.library(["dreamcast", "arcade"])
+        context = library.context(SONIC, "autosave")
+        self.assertEqual([entry["id"] for entry in context.bindable], ["vmu"])
+
+    def test_the_other_platform_of_the_same_folder_offers_nothing(self):
+        library = self.library(["dreamcast", "arcade"])
+        arcade = {"id": 478, "name": "Bubble Bobble", "platform_fs_slug": "arcade",
+                  "file_name": "bublbobl.zip", "fs_name_no_ext": "bublbobl"}
+        context = library.context(arcade, "autosave")
+        self.assertEqual(context.bindable, [],
+                         "an arcade game must not offer a Dreamcast card as its own")
+
+    def test_a_platform_the_catalogue_does_not_describe_offers_what_it_has(self):
+        from rommarcade.saves import LibrarySaves
+
+        item = artifact("vmu", "MK-51035_vmu_save_A1.bin", "MK-51035", emulator="flycast")
+        item["platform_scope"] = "specific"
+
+        class Service:
+            def saves(inner, platform, checksum=True):
+                return {"saves": [dict(item)], "count": 1}
+
+            def platform_info(inner, platform):
+                raise RuntimeError("no catalogue")
+
+        library = LibrarySaves(Service(), _Config(), lambda message: None)
+        context = library.context(SONIC, "autosave")
+        self.assertEqual([entry["id"] for entry in context.bindable], ["vmu"],
+                         "no answer is not a reason to hide a save")
+
+
 class PanelSyncedTests(unittest.TestCase):
     """A channel's current save carries no slot; the same bytes still mean in step."""
 

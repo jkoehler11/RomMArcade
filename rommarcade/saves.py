@@ -663,7 +663,8 @@ def _artifact_local_save(artifact: dict[str, Any], slot: str) -> LocalSave:
 def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, Any]],
                                slot: str = SLOT, binding: list[str] | tuple[str, ...] = (),
                                *, claimed: Iterable[str] = (),
-                               server_names: Iterable[str] = ()) -> SaveContext:
+                               server_names: Iterable[str] = (),
+                               offerable_emulators: Iterable[str] | None = None) -> SaveContext:
     """This game's saves as the catalogue describes them, not as EmuDeck names them.
 
     Three ways to decide which artifacts are this game's, all of them evidence:
@@ -753,9 +754,11 @@ def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, An
             "files": card.get("files") or [],
         }
 
+    offerable = None if offerable_emulators is None else {str(value) for value in offerable_emulators}
     bindable = [
         bindable_row(item)
         for item in usable
+        if offerable is None or str(item.get("emulator")) in offerable
         if str(item.get("id")) not in claimed_ids
         # RetroArch keeps every system's save in one directory, so a file there
         # cannot be offered as "this platform's save" — it would list the NES
@@ -784,11 +787,13 @@ class LibrarySaves:
         self.log = log
         self.ttl = ttl
         self._cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._offering: dict[str, tuple[float, set[str] | None]] = {}
         self._lock = threading.RLock()
 
     def invalidate(self) -> None:
         with self._lock:
             self._cache.clear()
+            self._offering.clear()
 
     def artifacts(self, platform: str) -> list[dict[str, Any]]:
         platform = str(platform or "").strip().lower()
@@ -808,6 +813,40 @@ class LibrarySaves:
         with self._lock:
             self._cache[platform] = (now, items)
         return items
+
+    def offering_emulators(self, platform: str) -> set[str] | None:
+        """The emulators whose save folder belongs to this platform first.
+
+        A folder can serve two platforms — Flycast writes VMUs for Dreamcast and
+        for Naomi arcade boards, Dolphin keeps GameCube cards beside Wii saves — and
+        a file in it cannot say which of the two it is.  Offering the folder under
+        both is how an arcade game came to list five Dreamcast cards as its own
+        unclaimed saves.  The catalogue's first platform for the emulator is the one
+        the folder belongs to; ``None`` means the catalogue would not say.
+        """
+        platform = str(platform or "").strip().lower()
+        if not platform:
+            return None
+        now = time.time()
+        with self._lock:
+            hit = self._offering.get(platform)
+            if hit and now - hit[0] < self.ttl:
+                return hit[1]
+        info = None
+        try:
+            info = self.service.platform_info(platform) or {}
+        except Exception as exc:  # noqa: BLE001 - a library miss is not a crash
+            self.log(f"save sync: EmuLibrary platform {platform} failed: {exc}")
+        rows = [row for row in (info or {}).get("emulators") or [] if isinstance(row, dict)]
+        if not rows:
+            with self._lock:
+                self._offering[platform] = (now, None)
+            return None
+        offered = {str(row.get("id")) for row in rows
+                   if [str(value) for value in row.get("platforms") or []][:1] == [platform]}
+        with self._lock:
+            self._offering[platform] = (now, offered)
+        return offered
 
     def bindings(self, rom_id: int) -> list[str]:
         section = (self.config.get().get("save_sync") or {})
@@ -851,6 +890,7 @@ class LibrarySaves:
             binding=self.bindings(int(rom["id"])),
             claimed=self.claimed_elsewhere(int(rom["id"])),
             server_names=server_names,
+            offerable_emulators=self.offering_emulators(platform),
         )
 
 
