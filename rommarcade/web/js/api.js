@@ -114,6 +114,16 @@ export const api = {
   activateServer: (id) => request(`/api/servers/${encodeURIComponent(id)}/activate`, { method: "POST" }),
   removeServer: (id) => request(`/api/servers/${encodeURIComponent(id)}`, { method: "DELETE" }),
   platforms: (options = {}) => request("/api/platforms", { timeout: 60000, ...options }),
+  // The settings list: every platform, including the ones hidden on this
+  // device.  Behind the operator PIN when kiosk mode is on.
+  platformsAll: (options = {}) => request("/api/platforms?all=1", { timeout: 60000, ...options }),
+  kiosk: () => request("/api/kiosk", { quiet: true }),
+  kioskUnlock: (pin) => request("/api/kiosk/unlock", { method: "POST", body: { pin }, quiet: true }),
+  kioskLock: () => request("/api/kiosk/lock", { method: "POST", body: {}, quiet: true }),
+  kioskEnable: (pin) => request("/api/kiosk/enable", { method: "POST", body: { pin } }),
+  kioskDisable: (pin) => request("/api/kiosk/disable", { method: "POST", body: { pin } }),
+  kioskSetPin: (current, pin) => request("/api/kiosk/pin", { method: "POST", body: { current, pin } }),
+
   roms: (params, options = {}) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params || {})) {

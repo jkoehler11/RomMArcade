@@ -143,12 +143,45 @@ def new_server_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def _slug_list(value: Any) -> list[str]:
+    """A list of platform slugs from whatever the browser sent."""
+    if isinstance(value, str):
+        value = [part for part in re.split(r"[,\s]+", value) if part]
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[str] = []
+    for item in value:
+        slug = str(item or "").strip().lower()
+        if slug and re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", slug) and slug not in out:
+            out.append(slug)
+    return out
+
+
+# Sections a config write may touch.  `servers`/`active_server` go through their
+# own methods, and the kiosk PIN is written by the kiosk endpoints only, never by
+# a plain config PUT (a write route that can set the PIN can also clear it).
+CONFIG_SECTIONS = (
+    "web",
+    "emudeck",
+    "emulation",
+    "library",
+    "ui",
+    "launch",
+    "downloads",
+    "save_sync",
+    "kiosk",
+    "platforms",
+    "hardware",
+)
+KIOSK_SECRET_FIELDS = ("pin_salt", "pin_hash", "pin_set_at")
+
+
 def default_config() -> dict[str, Any]:
     return {
         "version": CONFIG_VERSION,
         "active_server": "",
         "servers": [],
-        "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0"},
+        "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0", "window": {}},
         "emudeck": {
             "enabled": True,
             "root": "",
@@ -177,6 +210,24 @@ def default_config() -> dict[str, Any]:
             "states_enabled": True,
             "devices": {},
         },
+        # Kiosk mode. `pin_salt`/`pin_hash` are written by POST /api/kiosk/* only:
+        # a config PUT that could set them could also clear them.
+        "kiosk": {
+            "enabled": False,
+            "pin_salt": "",
+            "pin_hash": "",
+            "pin_set_at": "",
+            "failed_attempts": 0,
+            "locked_until": 0,
+            "unlock_minutes": 10,
+            "exit_combo": "start+select",
+            "platforms": [],
+            "starting_surface": "platform-wall",
+        },
+        # Platforms this installation does not show: the device cannot run them,
+        # or the operator does not want them on this screen.
+        "platforms": {"hidden": []},
+        "hardware": {"tier": "auto"},
     }
 
 
@@ -188,6 +239,56 @@ def _merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
         else:
             out[key] = copy.deepcopy(value)
     return out
+
+
+HARDWARE_TIERS = ("auto", "pi4", "pi5", "desktop")
+WINDOW_KEYS = ("x", "y", "width", "height", "maximized", "fullscreen")
+
+
+def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
+    """Keep a browser-supplied section to the shape its readers expect."""
+    clean = dict(value)
+    if section == "platforms":
+        clean["hidden"] = _slug_list(clean.get("hidden"))
+    elif section == "kiosk":
+        # A config PUT may not write or clear the PIN: doing so would let any
+        # write route lift the lock it is supposed to respect.
+        for field in KIOSK_SECRET_FIELDS:
+            clean.pop(field, None)
+        if "platforms" in clean:
+            clean["platforms"] = _slug_list(clean.get("platforms"))
+        if "enabled" in clean:
+            clean["enabled"] = bool(clean.get("enabled"))
+        for field, low, high in (("unlock_minutes", 1, 240), ("failed_attempts", 0, 1000)):
+            if field in clean:
+                try:
+                    clean[field] = max(low, min(high, int(clean[field] or 0)))
+                except (TypeError, ValueError):
+                    clean.pop(field, None)
+    elif section == "hardware":
+        tier = str(clean.get("tier") or "auto").strip().lower()
+        clean["tier"] = tier if tier in HARDWARE_TIERS else "auto"
+    elif section == "web":
+        window = clean.get("window")
+        if isinstance(window, dict):
+            kept: dict[str, Any] = {}
+            for key in WINDOW_KEYS:
+                if key not in window:
+                    continue
+                if key in ("maximized", "fullscreen"):
+                    kept[key] = bool(window[key])
+                    continue
+                try:
+                    number = int(window[key])
+                except (TypeError, ValueError):
+                    continue
+                if key in ("width", "height"):
+                    if 480 <= number <= 10000:
+                        kept[key] = number
+                else:
+                    kept[key] = number
+            clean["window"] = kept
+    return clean
 
 
 class ConfigStore:
@@ -259,6 +360,13 @@ class ConfigStore:
                 auth["has_secret"] = bool((self._server_by_id(server.get("id")) or {}).get("auth", {}).get("password"))
             else:
                 auth["has_secret"] = False
+        kiosk = data.get("kiosk")
+        if isinstance(kiosk, dict):
+            # The PIN never leaves the service, not even as a mask.
+            has_pin = bool(kiosk.get("pin_hash"))
+            for field in KIOSK_SECRET_FIELDS:
+                kiosk.pop(field, None)
+            kiosk["has_pin"] = has_pin
         return data
 
     def _server_by_id(self, server_id: str | None) -> dict[str, Any] | None:
@@ -330,10 +438,21 @@ class ConfigStore:
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
-            allowed = {"web", "emudeck", "emulation", "library", "ui", "launch", "downloads", "save_sync"}
             for key, value in (patch or {}).items():
-                if key in allowed and isinstance(value, dict):
-                    self._data[key] = _merge(self._data.get(key, {}), value)
+                if key in CONFIG_SECTIONS and isinstance(value, dict):
+                    self._data[key] = _merge(self._data.get(key, {}), _sanitize(key, value))
+            self.save()
+            return self.get()
+
+    def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
+        """Write the PIN hash.  Only the kiosk endpoints call this."""
+        with self._lock:
+            kiosk = self._data.setdefault("kiosk", {})
+            kiosk["pin_salt"] = salt
+            kiosk["pin_hash"] = digest
+            kiosk["pin_set_at"] = _now()
+            kiosk["failed_attempts"] = 0
+            kiosk["locked_until"] = 0
             self.save()
             return self.get()
 

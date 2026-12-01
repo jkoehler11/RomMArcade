@@ -21,23 +21,34 @@
   --radius-sm: 9px;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+  /* One place the page can be told to use the whole screen. */
+  --content-max: 1480px;
+  /* Blur is the first thing to go on weak hardware: it is a per-frame GPU pass. */
+  --panel-blur: blur(18px);
+  --panel-blur-sm: blur(8px);
 }
 
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
-html { color-scheme: dark; }
+html {
+  color-scheme: dark;
+  /* The page background belongs on the canvas, not on a fixed body background:
+     `background-attachment: fixed` makes a software compositor repaint the
+     whole viewport on every scroll frame, which turns a Pi into a slideshow. */
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(1100px 520px at 8% -8%, rgba(57, 230, 255, .12), transparent 60%),
+    radial-gradient(900px 500px at 96% 4%, rgba(255, 79, 216, .10), transparent 58%),
+    radial-gradient(700px 700px at 55% 110%, rgba(57, 230, 255, .05), transparent 60%);
+  background-repeat: no-repeat;
+}
 body {
   margin: 0;
   font-size: 16px;
   overflow-x: hidden;
   font-family: var(--font);
   color: var(--text);
-  background:
-    radial-gradient(1100px 520px at 8% -8%, rgba(57, 230, 255, .12), transparent 60%),
-    radial-gradient(900px 500px at 96% 4%, rgba(255, 79, 216, .10), transparent 58%),
-    radial-gradient(700px 700px at 55% 110%, rgba(57, 230, 255, .05), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
+  background: transparent;
   -webkit-font-smoothing: antialiased;
 }
 body::before {
@@ -91,7 +102,7 @@ a { color: inherit; text-decoration: none; }
   height: 66px; padding: 0 clamp(16px, 3vw, 34px);
   background: rgba(7, 9, 16, .78);
   border-bottom: 1px solid var(--line-soft);
-  backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: var(--panel-blur) saturate(1.2);
 }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
 .brand-glyph {
@@ -161,7 +172,7 @@ a { color: inherit; text-decoration: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- page frame ---------- */
-.view { position: relative; z-index: 1; max-width: 1480px; margin: 0 auto; padding: clamp(22px, 3.2vw, 44px) clamp(16px, 3vw, 34px) 90px; }
+.view { position: relative; z-index: 1; max-width: var(--content-max); margin: 0 auto; padding: clamp(22px, 3.2vw, 44px) clamp(16px, 3vw, 34px) 90px; }
 .page-head { display: flex; align-items: flex-end; gap: 20px; margin-bottom: 26px; flex-wrap: wrap; }
 .page-head .grow { flex: 1; min-width: 220px; }
 .eyebrow {
@@ -334,7 +345,7 @@ a { color: inherit; text-decoration: none; }
 .badge {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
   border-radius: 999px; font-family: var(--mono); font-size: 11px; font-weight: 700;
-  letter-spacing: .08em; text-transform: uppercase; backdrop-filter: blur(8px);
+  letter-spacing: .08em; text-transform: uppercase; backdrop-filter: var(--panel-blur-sm);
 }
 .badge.local { color: #042016; background: rgba(85, 242, 164, .92); }
 .badge.cloud { color: #081020; background: rgba(57, 230, 255, .85); }
@@ -579,7 +590,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .tray {
   position: fixed; right: clamp(12px, 3vw, 30px); bottom: clamp(12px, 3vw, 30px); z-index: 60;
   width: min(390px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 14px;
-  background: rgba(12, 16, 30, .96); box-shadow: var(--shadow); backdrop-filter: blur(16px);
+  background: rgba(12, 16, 30, .96); box-shadow: var(--shadow); backdrop-filter: var(--panel-blur);
   overflow: hidden;
 }
 .tray-head { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; font-weight: 700; }
@@ -640,7 +651,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .spinner { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--cyan); border-radius: 50%; animation: spin .8s linear infinite; }
 
 /* ---------- modal ---------- */
-.modal-root { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(3, 5, 10, .72); backdrop-filter: blur(7px); }
+.modal-root { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(3, 5, 10, .82); backdrop-filter: var(--panel-blur-sm); }
 .sheet { width: min(640px, 100%); max-height: 88vh; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); padding: 24px; }
 .sheet h2 { margin: 0 0 8px; font-size: 21px; letter-spacing: -.02em; }
 .sheet p { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
@@ -836,7 +847,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   place-items: center;
   padding: 24px;
   background: radial-gradient(circle at 50% 44%, rgba(10, 16, 30, .88), rgba(3, 5, 10, .97));
-  backdrop-filter: blur(3px);
+  backdrop-filter: var(--panel-blur-sm);
 }
 .retro-loading[hidden] { display: none; }
 .retro-loading::before {
@@ -902,3 +913,102 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   .retro-loading-title, .retro-loading-bar i { animation: none; }
 }
+
+/* ---------- display modes ----------
+   `data-perf="low"` is set at boot on weak hardware (or by hand in Settings) and
+   removes the two things that cost a software compositor the most: blur passes
+   and the gradient canvas.  Opaque replacements, not glass, so nothing looks
+   half-applied. */
+html[data-perf="low"] {
+  --panel-blur: none;
+  --panel-blur-sm: none;
+  background-image: none;
+}
+html[data-perf="low"] .topbar { background: #070910; }
+html[data-perf="low"] .tray { background: #0c101e; }
+html[data-perf="low"] .modal-root { background: rgba(3, 5, 10, .9); }
+html[data-perf="low"] .game-card:hover { transform: none; }
+html[data-perf="low"] .game-card:hover .cover img { transform: none; }
+
+/* Cards below the fold cost nothing until they are scrolled to.  The rem
+   height is a remembered size, so the scrollbar does not jump. */
+.game-card, .plat-card { content-visibility: auto; contain-intrinsic-size: auto 300px; }
+.rail { contain: layout style; }
+
+/* Ten-foot mode: no content cap, bigger type, fewer columns. */
+html[data-density="ten-foot"] { --content-max: none; }
+html[data-density="ten-foot"] body { font-size: 18px; }
+html[data-density="ten-foot"] .grid { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px; }
+html[data-density="ten-foot"] .topnav a { font-size: 16px; }
+
+/* ---------- kiosk ---------- */
+.kiosk-shell { display: grid; gap: 26px; padding-top: 8px; }
+.kiosk-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.kiosk-head .grow { flex: 1; min-width: 220px; }
+.kiosk-head .clock { font-family: var(--mono); font-size: 15px; color: var(--muted); }
+.kiosk-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: clamp(16px, 2vw, 26px); }
+.kiosk-tile {
+  position: relative; display: grid; align-content: end; gap: 6px; min-height: clamp(150px, 18vh, 210px);
+  padding: 22px; border: 1px solid var(--line); border-radius: 18px; cursor: pointer;
+  background:
+    radial-gradient(600px 200px at 12% 0%, rgba(57, 230, 255, .14), transparent 70%),
+    var(--panel);
+  text-align: left; color: var(--text); font: inherit;
+  transition: transform .14s ease, border-color .14s ease;
+}
+.kiosk-tile:hover { transform: translateY(-3px); }
+.kiosk-tile .n { font-size: clamp(19px, 1.8vw, 24px); font-weight: 800; letter-spacing: -.02em; }
+.kiosk-tile .c { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.kiosk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: clamp(16px, 1.8vw, 24px); }
+.kiosk-card { position: relative; border-radius: 16px; cursor: pointer; background: none; border: 0; padding: 0; text-align: left; color: var(--text); font: inherit; }
+.kiosk-card .cover { aspect-ratio: 3 / 4; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); position: relative; }
+.kiosk-card .cover img { width: 100%; height: 100%; object-fit: cover; }
+.kiosk-card .n { display: block; margin-top: 10px; font-size: 15px; font-weight: 650; line-height: 1.3; }
+.kiosk-card .s { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.kiosk-card .locked { position: absolute; inset: auto 0 0 0; padding: 6px 10px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); background: rgba(5, 7, 14, .88); }
+/* One visible focus ring, sized for a person three metres away. */
+.kiosk-tile:focus-visible, .kiosk-card:focus-visible, .kiosk-card.focused, .kiosk-tile.focused {
+  outline: 3px solid var(--cyan); outline-offset: 4px; border-radius: 18px;
+}
+.kiosk-empty { display: grid; gap: 12px; place-items: start; padding: 40px 0; color: var(--muted); }
+
+/* Kiosk chrome: the library remains browsable, the controls do not exist. */
+body.kiosk .topbar .topnav,
+body.kiosk .topbar .searchbox,
+body.kiosk .topbar .icon-btn,
+body.kiosk .topbar .server-pill { display: none; }
+body.kiosk .view { max-width: none; }
+
+/* ---------- PIN dialog ---------- */
+.pin-display { display: flex; gap: 12px; justify-content: center; margin: 4px 0 10px; }
+.pin-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); }
+.pin-dot.on { background: var(--cyan); border-color: var(--cyan); }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 6px; }
+.pin-key {
+  height: 62px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--text); font: inherit; font-size: 22px; font-weight: 700;
+  cursor: pointer;
+}
+.pin-key.ghost { background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
+.pin-key:active { background: var(--panel-3); }
+.pin-key:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
+.pin-error { min-height: 20px; margin: 8px 0 0; text-align: center; font-size: 13px; color: var(--red); }
+.shake { animation: pin-shake .3s ease; }
+@keyframes pin-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-7px); }
+  75% { transform: translateX(7px); }
+}
+
+/* ---------- platform visibility list ---------- */
+.plat-list { display: grid; gap: 8px; max-height: 460px; overflow: auto; padding-right: 4px; }
+.plat-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10, 13, 26, .5);
+}
+.plat-row .grow { flex: 1; min-width: 0; }
+.plat-row .nm { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plat-row .sub { color: var(--muted); font-size: 12.5px; }
+.plat-row.hidden-now { opacity: .62; }
+.plat-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.plat-toggle input { width: 18px; height: 18px; accent-color: var(--cyan); }

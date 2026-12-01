@@ -119,7 +119,73 @@ def _raise_window(window) -> None:  # noqa: ANN001 - the pywebview window
         raise_it()
 
 
-def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
+def _window_kwargs(data: dict) -> dict:
+    """The saved window geometry, or something sane for a big display.
+
+    A hard-coded 1440x900 on a 1080p or 4K cabinet leaves dead space on two
+    sides, which is what "it does not show all the way" was.
+    """
+    window = (data.get("web") or {}).get("window") or {}
+    kwargs: dict = {
+        "width": int(window.get("width") or 1440),
+        "height": int(window.get("height") or 900),
+        "min_size": (1000, 640),
+        "confirm_close": False,
+        "text_select": True,
+    }
+    for key in ("x", "y"):
+        value = window.get(key)
+        if isinstance(value, int):
+            kwargs[key] = value
+    if window.get("fullscreen"):
+        kwargs["fullscreen"] = True
+    return kwargs
+
+
+def _geometry_saver(cfg: ConfigStore, window) -> None:  # noqa: ANN001 - pywebview window
+    """Persist size and position, debounced, so the next launch opens here."""
+
+    pending: dict[str, threading.Timer] = {}
+
+    def save(*_args) -> None:
+        try:
+            state: dict = {}
+            maximized = bool(getattr(window, "maximized", False))
+            if maximized:
+                # A maximized window reports the screen size; storing that as the
+                # restore size would make the next launch open at screen size and
+                # never look maximized again.
+                state["maximized"] = True
+            else:
+                state["maximized"] = False
+                for key in ("x", "y", "width", "height"):
+                    value = getattr(window, key, None)
+                    if isinstance(value, int) and value > 0:
+                        state[key] = value
+            if getattr(window, "fullscreen", False):
+                state["fullscreen"] = True
+            cfg.update({"web": {"window": state}})
+        except Exception:  # noqa: BLE001 - never let geometry kill the app
+            pass
+
+    def later(*_args) -> None:
+        timer = pending.get("t")
+        if timer:
+            timer.cancel()
+        timer = threading.Timer(0.6, save)
+        timer.daemon = True
+        pending["t"] = timer
+        timer.start()
+
+    for name in ("resized", "moved", "maximized", "restored", "closing"):
+        try:
+            getattr(window.events, name).__iadd__(later)
+        except Exception:  # noqa: BLE001 - a backend without that event still runs
+            pass
+
+
+def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = False) -> int:
+
     try:
         import webview  # type: ignore[import-not-found]
     except ImportError:
@@ -131,26 +197,47 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
         )
         return 2
 
+    cfg = ConfigStore()
+    data = cfg.get()
+    window_kwargs = _window_kwargs(data)
+    fullscreen = bool(kiosk or window_kwargs.pop("fullscreen", False))
+
+    def open_window(url: str):
+        window = webview.create_window(
+            PRODUCT,
+            url,
+            fullscreen=fullscreen,
+            **window_kwargs,
+        )
+        _geometry_saver(cfg, window)
+
+        def after_start() -> None:
+            # A restore size on a bigger screen reads as "it does not fill the
+            # window"; maximize unless the operator sized it deliberately.
+            saved = (data.get("web") or {}).get("window") or {}
+            if not fullscreen and saved.get("maximized", True):
+                try:
+                    window.maximize()
+                except Exception:  # noqa: BLE001 - a backend without it still runs
+                    pass
+
+        return window, after_start
+
     existing = _existing_base() if reuse else ""
     if existing:
         print(f"{PRODUCT} {__version__} — opening {existing}")
-        webview.create_window(
-            PRODUCT,
-            existing,
-            width=1440,
-            height=900,
-            min_size=(1000, 640),
-            confirm_close=False,
-            text_select=True,
-        )
-        webview.start(debug=debug)
+        window, after_start = open_window(existing)
+        webview.start(after_start, debug=debug)
         return 0
 
-    cfg = ConfigStore()
-    data = cfg.get()
     host = "127.0.0.1"
     wanted = int(port or data.get("web", {}).get("port") or 8790)
     app = App(cfg)
+    if kiosk:
+        # For this process only: the persisted flag is what the PIN unlocks, and
+        # a launch flag must never become a way to clear it.
+        app.kiosk_forced = True
+        app.log("kiosk: forced on for this launch")
     app.exit_hook = lambda: _shut_down(webview)
     app.updates.start()
     httpd: Server | None = None
@@ -168,18 +255,10 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True) -> int:
     print(f"{PRODUCT} {__version__} — {PRODUCT_TAGLINE}")
     print(f"Desktop window: {base}  (config: {config_dir()})")
 
-    window = webview.create_window(
-        PRODUCT,
-        base,
-        width=1440,
-        height=900,
-        min_size=(1000, 640),
-        confirm_close=False,
-        text_select=True,
-    )
+    window, after_start = open_window(base)
     app.focus_hook = lambda: _raise_window(window)
     try:
-        webview.start(debug=debug)
+        webview.start(after_start, debug=debug)
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.
         print(f"{PRODUCT}: the desktop window could not open: {exc}", file=sys.stderr)
         return 2

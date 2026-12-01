@@ -38,6 +38,9 @@ launching, so the setup you have is the setup that plays.
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
   page that tells you exactly what will open the game. Long lists switch between cover art and a
   compact row layout from the grid/list control on any full listing.
+- **A cabinet mode.** Kiosk mode turns the window into a wall of platforms and Play, with every
+  change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
+  See [docs/kiosk.md](docs/kiosk.md).
 - **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
   emulators are asked to use it.
 - **One-click installs.** Games land in the active provider's folder. Multi-file games become one

@@ -61,13 +61,20 @@ async function boot() {
     const cfg = await api.config();
     state.config = cfg.config;
   } catch { state.config = null; }
+  applyDisplayMode();
   finishBoot();
   paintUpdatePill();
   announceUpdate();
   if (!status.configured) {
     if (location.hash !== "#/setup") location.hash = "#/setup";
   }
+  if (status.kiosk?.enabled && !["#/kiosk", "#/setup"].includes(location.hash || "#/kiosk")) {
+    // A cabinet boots onto its own wall, whatever bookmark it was given.
+    history.replaceState(null, "", "#/kiosk");
+  }
+  history.scrollRestoration = "manual";
   window.addEventListener("hashchange", route);
+  window.addEventListener("popstate", rememberScroll);
   window.addEventListener("resize", debounce(renderTray, 150));
   document.addEventListener("keydown", onKey);
   document.addEventListener("click", onDocumentClick);
@@ -83,6 +90,33 @@ function finishBoot() {
   topbar.hidden = false;
   viewEl.hidden = false;
   paintServerPill();
+  applyKioskChrome();
+}
+
+// ------------------------------------------------------------ display ----
+// Two settings that only exist because the same page has to be usable on a
+// 5900X and on a Pi: how much paint to spend, and how big the content is.
+function lowEndHardware() {
+  const cores = Number(navigator.hardwareConcurrency || 8);
+  return cores <= 4 || /arm|aarch64|raspberry/i.test(navigator.userAgent || "");
+}
+
+function applyDisplayMode() {
+  const ui = (state.config || {}).ui || {};
+  const perf = ui.perf === "low" || ui.perf === "high" ? ui.perf : (lowEndHardware() ? "low" : "high");
+  document.documentElement.dataset.perf = perf;
+  if (ui.density === "ten-foot") document.documentElement.dataset.density = "ten-foot";
+  else delete document.documentElement.dataset.density;
+}
+
+function kioskOn() {
+  return Boolean(state.status?.kiosk?.enabled);
+}
+
+function applyKioskChrome() {
+  document.body.classList.toggle("kiosk", kioskOn());
+  document.title = kioskOn() ? "RomMArcade — Arcade" : "RomMArcade";
+  if (kioskOn()) installKioskInput();
 }
 
 function showFatal(message) {
@@ -434,22 +468,54 @@ function parseRoute() {
   return { name: name || "library", args: rest.map((part) => decodeURIComponent(part)) };
 }
 
+// Where each route was last left.  A refresh of the page you are already on
+// must not move you to the top: that was the "it reloads and I lose my place"
+// report, and it fired from every settings save.
+const scrollMemo = new Map();
+let lastRouteKey = "";
+
+function routeKey(route) {
+  return `${route.name}/${route.args.join("/")}`;
+}
+
+function rememberScroll() {
+  if (lastRouteKey) scrollMemo.set(lastRouteKey, window.scrollY);
+}
+
+// Kiosk mode shows the wall and the games on it, nothing else.  The routes that
+// configure the machine are not hidden by CSS -- they resolve to the wall.
+const KIOSK_ROUTES = new Set(["kiosk", "setup"]);
+
 function setRoute(name, ...args) {
   const suffix = args.length ? "/" + args.map((a) => encodeURIComponent(a)).join("/") : "";
+  rememberScroll();
   location.hash = `#/${name}${suffix}`;
 }
 
 async function route() {
-  const current = parseRoute();
+  let current = parseRoute();
+  if (kioskOn() && !KIOSK_ROUTES.has(current.name)) {
+    current = { name: "kiosk", args: [] };
+    history.replaceState(null, "", "#/kiosk");
+  }
+  const key = routeKey(current);
+  const sameRoute = key === lastRouteKey;
   if (current.name !== "setup") state.setupReturn = null;
   setActiveNav(current);
   clearInterval(state.updateTimer);
   state.updateTimer = null;
   const token = ++state.renderToken;
-  viewEl.replaceChildren();
-  window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
+  // Read the position before the DOM changes: swapping in shorter content
+  // (or clearing the view) clamps the page to the top and the browser will not
+  // put it back.  A refresh of this route restores where it was; a new route
+  // restores its own memo, or starts at the top.
+  const restoreY = sameRoute ? window.scrollY : (scrollMemo.get(key) ?? 0);
+  // A refresh keeps the old DOM until the new one is ready: blanking first is
+  // what made a save look like a reload.
+  if (!sameRoute) viewEl.replaceChildren();
   try {
     if (current.name === "setup") await renderSetup();
+    else if (current.name === "kiosk") await renderKiosk(current.args[0] || "", token);
     else if (current.name === "platform") await renderPlatform(current.args[0] || "", token);
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "platforms") await renderAll("platforms", token);
@@ -461,6 +527,8 @@ async function route() {
     else if (current.name === "search") await renderSearch(current.args.join("/"), token);
     else await renderLibrary(token);
     capRailRows();
+    window.scrollTo({ top: restoreY, behavior: "instant" });
+    lastRouteKey = key;
   } catch (error) {
     if (token !== state.renderToken) return;
     viewEl.replaceChildren(emptyState({
@@ -3493,6 +3561,7 @@ async function showServerStatus() {
 }
 
 function onKey(event) {
+  if (kioskOn()) return;
   const tag = (event.target?.tagName || "").toLowerCase();
   const typing = tag === "input" || tag === "textarea" || tag === "select" || event.target?.isContentEditable;
   if (event.key === "/" && !typing) {
@@ -5203,9 +5272,16 @@ function howStep(label, text, target) {
 }
 
 async function renderSettings(tab, token) {
-  const def = ["server", "emulators", "about"].includes(tab) ? tab : "server";
+  const tabsDef = [
+    ["server", "Server", "server"],
+    ["emulators", "EmuDeck", "cart"],
+    ["kiosk", "Kiosk", "settings"],
+    ["platforms", "Platforms", "grid"],
+    ["about", "About", "grid"],
+  ];
+  const def = tabsDef.some(([key]) => key === tab) ? tab : "server";
   const tabs = h("nav", { class: "tabs", "aria-label": "Settings" },
-    [[ "server", "Server", "server"], ["emulators", "EmuDeck", "cart"], ["about", "About", "grid"]].map(([key, label, glyph]) =>
+    tabsDef.map(([key, label, glyph]) =>
       h("a", { class: `tab ${def === key ? "active" : ""}`, href: `#/settings/${key}` }, icon(glyph), label)),
   );
   const body = h("div", { class: "settings-body" });
@@ -5214,7 +5290,7 @@ async function renderSettings(tab, token) {
       h("div", { class: "grow" },
         h("p", { class: "eyebrow" }, "Setup"),
         h("h1", { class: "page-title" }, "Settings"),
-        h("p", { class: "page-sub" }, "Server, EmuDeck and how RomMArcade behaves on this machine."),
+        h("p", { class: "page-sub" }, "Server, emulators, kiosk mode and how RomMArcade behaves on this machine."),
       ),
       h("div", { class: "page-actions" },
         h("button", {
@@ -5228,6 +5304,8 @@ async function renderSettings(tab, token) {
   );
   if (def === "server") await settingsServer(body, token);
   else if (def === "emulators") await settingsEmulators(body, token);
+  else if (def === "kiosk") await settingsKiosk(body, token);
+  else if (def === "platforms") await settingsPlatforms(body, token);
   else settingsAbout(body);
 }
 
@@ -5780,6 +5858,617 @@ function showDeeplinkHelp() {
 // ---------------------------------------------------------------- utils ---
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url || ""; }
+}
+
+// The kiosk block below declares module state (its focus flag, its pad edge
+// tracking), so boot runs at the very end of the file: starting earlier would
+// read those bindings before they exist.
+
+// ---------------------------------------------------------------- kiosk ---
+// Kiosk mode is a surface, not a theme: a wall of platforms, a wall of covers,
+// and a Play button.  Everything an operator needs is behind the PIN, and the
+// service refuses the writes anyway, so this file only has to stay out of the
+// way of someone holding a joystick.
+
+function clockText() {
+  return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function kioskHead(title, subtitle) {
+  return h("div", { class: "kiosk-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, "RomMArcade"),
+      h("h1", { class: "page-title" }, title),
+      subtitle ? h("p", { class: "page-sub" }, subtitle) : null,
+    ),
+    h("span", { class: "clock" }, clockText()),
+    h("button", {
+      class: "btn ghost",
+      title: "Leave kiosk mode (PIN)",
+      onClick: requestExitKiosk,
+    }, icon("close"), "Exit"),
+  );
+}
+
+function kioskEmpty() {
+  return h("div", { class: "kiosk-empty" },
+    h("p", { class: "page-sub" }, "No platforms are shown on this cabinet."),
+    h("p", { class: "hint" }, "An operator can add some in Settings, Platforms."),
+  );
+}
+
+async function renderKiosk(slug, token) {
+  applyKioskChrome();
+  let platforms = [];
+  try {
+    platforms = await getPlatforms(true);
+  } catch (error) {
+    if (token !== state.renderToken) return;
+    viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
+      kioskHead("RomMArcade"),
+      h("p", { class: "page-sub" }, error.message || "The library could not be read."),
+    ));
+    return;
+  }
+  if (token !== state.renderToken) return;
+  const playable = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0);
+  if (!slug) {
+    const tiles = playable.map((platform) => {
+      const key = platform.fs_slug || platform.slug;
+      const count = Number(platform.game_count ?? platform.rom_count) || 0;
+      const ready = Number(platform.local?.installed_count) || 0;
+      return h("button", {
+        class: "kiosk-tile",
+        "data-kiosk-item": "",
+        onClick: () => setRoute("kiosk", key),
+      },
+        h("span", { class: "n" }, platform.display_name || platform.name || key),
+        h("span", { class: "c" }, `${count} game${count === 1 ? "" : "s"}${ready ? ` · ${ready} ready` : ""}`),
+      );
+    });
+    viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
+      kioskHead("Choose a platform", playable.length ? `${playable.length} on this cabinet` : ""),
+      tiles.length ? h("div", { class: "kiosk-wall" }, tiles) : kioskEmpty(),
+    ));
+    kioskFocusFirst();
+    return;
+  }
+
+  const platform = platforms.find((p) => (p.fs_slug || p.slug) === slug || p.slug === slug);
+  if (!platform) {
+    setRoute("kiosk");
+    return;
+  }
+  let data = null;
+  try {
+    data = await api.roms({ platform: platform.fs_slug || platform.slug, limit: 150, sort: "name" });
+  } catch (error) {
+    if (token !== state.renderToken) return;
+    viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
+      kioskHead(platform.display_name || slug),
+      h("p", { class: "page-sub" }, error.message || "That shelf could not be read."),
+    ));
+    return;
+  }
+  if (token !== state.renderToken) return;
+  const playableGames = emulationReady();
+  const items = (data.items || []).map((rom) => {
+    const installed = Boolean(rom.installed);
+    const card = h("button", {
+      class: "kiosk-card",
+      "data-kiosk-item": "",
+      onClick: () => kioskLaunch(rom),
+      title: installed ? `Play ${rom.name}` : `${rom.name} is not installed`,
+    },
+      coverImage(rom, { size: "large", loading: "lazy" }),
+      h("span", { class: "n" }, rom.name),
+      h("span", { class: "s" }, installed ? "Ready to play" : "Not installed"),
+      installed || !playableGames ? null : h("span", { class: "locked" }, "Not installed"),
+    );
+    return card;
+  });
+  viewEl.replaceChildren(h("div", { class: "kiosk-shell" },
+    kioskHead(platform.display_name || platform.name || slug, `${items.length} game${items.length === 1 ? "" : "s"}`),
+    h("div", { class: "row", style: { marginBottom: "6px" } },
+      h("button", { class: "btn small ghost", onClick: () => setRoute("kiosk") }, "← All platforms"),
+    ),
+    items.length ? h("div", { class: "kiosk-grid" }, items) : kioskEmpty(),
+  ));
+  kioskFocusFirst();
+}
+
+function kioskLaunch(rom) {
+  if (!rom.installed) {
+    toast(`${rom.name} is not installed — an operator can install it from the library.`, "bad", 6000);
+    return;
+  }
+  playRom(rom.id);
+}
+
+// -- spatial navigation ---------------------------------------------------
+// A grid cannot be driven by tab order, and a cabinet has four directions and
+// two buttons.  Nearest-neighbour on measured rects is enough and needs no
+// library.
+function kioskItems() {
+  return Array.from(document.querySelectorAll("[data-kiosk-item]"))
+    .filter((el) => el.offsetParent !== null);
+}
+
+function kioskFocusFirst() {
+  const items = kioskItems();
+  if (items.length) items[0].focus({ preventScroll: true });
+}
+
+function kioskMove(direction) {
+  const items = kioskItems();
+  if (!items.length) return;
+  const active = document.activeElement;
+  let index = items.indexOf(active);
+  if (index < 0) { kioskFocusFirst(); return; }
+  const from = items[index].getBoundingClientRect();
+  const origin = { x: from.left + from.width / 2, y: from.top + from.height / 2 };
+  let best = -1;
+  let bestScore = Infinity;
+  items.forEach((el, i) => {
+    if (i === index) return;
+    const box = el.getBoundingClientRect();
+    const dx = box.left + box.width / 2 - origin.x;
+    const dy = box.top + box.height / 2 - origin.y;
+    const primary = direction === "left" ? -dx : direction === "right" ? dx : direction === "up" ? -dy : dy;
+    if (primary <= 4) return;
+    const cross = direction === "left" || direction === "right" ? Math.abs(dy) : Math.abs(dx);
+    const score = primary + cross * 1.6;
+    if (score < bestScore) { bestScore = score; best = i; }
+  });
+  if (best >= 0) items[best].focus({ preventScroll: false });
+}
+
+const KIOSK_KEYS = {
+  ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+};
+
+let kioskInputReady = false;
+let padState = {};
+
+function installKioskInput() {
+  if (kioskInputReady) return;
+  kioskInputReady = true;
+  document.addEventListener("keydown", (event) => {
+    if (!kioskOn() || !document.getElementById("modal").hidden) return;
+    if (event.altKey && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "q") {
+      event.preventDefault();
+      requestExitKiosk();
+      return;
+    }
+    const direction = KIOSK_KEYS[event.key];
+    if (direction) {
+      event.preventDefault();
+      kioskMove(direction);
+      return;
+    }
+    if (event.key === "Escape" || event.key === "Backspace") {
+      const route = parseRoute();
+      if (route.name === "kiosk" && route.args.length) {
+        event.preventDefault();
+        setRoute("kiosk");
+      }
+    }
+  }, true);
+
+  const poll = () => {
+    if (kioskOn()) {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const pad of pads) {
+        if (!pad) continue;
+        const axisX = pad.axes[0] || 0;
+        const axisY = pad.axes[1] || 0;
+        const pressed = (i) => Boolean(pad.buttons[i]?.pressed);
+        const fire = (name, active) => {
+          if (active && !padState[name]) {
+            if (name === "up") kioskMove("up");
+            else if (name === "down") kioskMove("down");
+            else if (name === "left") kioskMove("left");
+            else if (name === "right") kioskMove("right");
+            else if (name === "a") document.activeElement?.click?.();
+            else if (name === "b") {
+              const route = parseRoute();
+              if (route.name === "kiosk" && route.args.length) setRoute("kiosk");
+            } else if (name === "exit") requestExitKiosk();
+          }
+          padState[name] = active;
+        };
+        fire("left", axisX < -0.6 || pressed(14));
+        fire("right", axisX > 0.6 || pressed(15));
+        fire("up", axisY < -0.6 || pressed(12));
+        fire("down", axisY > 0.6 || pressed(13));
+        fire("a", pressed(0));
+        fire("b", pressed(1));
+        fire("exit", pressed(8) && pressed(9));
+      }
+    }
+    requestAnimationFrame(poll);
+  };
+  requestAnimationFrame(poll);
+}
+
+function requestExitKiosk() {
+  openPinDialog({
+    title: "Leave kiosk mode",
+    note: "Enter the PIN to turn kiosk mode off on this machine.",
+    onSubmit: async (pin) => {
+      await api.kioskDisable(pin);
+      state.status = await api.status();
+      state.platforms = null;
+      state.cache.library = null;
+      applyKioskChrome();
+      toast("Kiosk mode is off", "good");
+      setRoute("library");
+    },
+  });
+}
+
+// -- the PIN dialog -------------------------------------------------------
+// A cabinet has no keyboard, so this is a numpad built from buttons.  The PIN
+// is verified by the service; this dialog only collects four digits.
+function openPinDialog({ title, note, onSubmit }) {
+  let digits = "";
+  const dots = h("div", { class: "pin-display" });
+  const error = h("p", { class: "pin-error" });
+  const sheet = h("div", { class: "sheet", style: { width: "min(360px, 100%)" } },
+    h("h2", null, title),
+    note ? h("p", null, note) : null,
+    dots,
+    error,
+  );
+
+  const paint = () => {
+    dots.replaceChildren(...Array.from({ length: 4 }, (_, i) => h("span", { class: `pin-dot ${i < digits.length ? "on" : ""}` })));
+  };
+  let closed = false;
+  const submit = async () => {
+    if (closed || digits.length !== 4) return;
+    error.textContent = "";
+    try {
+      await onSubmit(digits);
+      closePin();
+    } catch (failure) {
+      const payload = failure.payload || {};
+      error.textContent = payload.retry_after
+        ? `Too many tries. Wait ${payload.retry_after}s.`
+        : failure.message || "That PIN is not right.";
+      digits = "";
+      paint();
+      sheet.classList.remove("shake");
+      void sheet.offsetWidth;
+      sheet.classList.add("shake");
+      if (payload.attempts_left !== undefined) error.textContent += ` ${payload.attempts_left} left.`;
+    }
+  };
+  const press = (value) => {
+    if (closed) return;
+    if (value === "back") digits = digits.slice(0, -1);
+    else if (value === "clear") digits = "";
+    else if (digits.length < 4) digits += value;
+    paint();
+    if (digits.length === 4) void submit();
+  };
+
+  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "back"];
+  const pad = h("div", { class: "pin-pad" }, keys.map((key) => h("button", {
+    class: `pin-key ${key === "clear" || key === "back" ? "ghost" : ""}`,
+    onClick: () => press(key),
+    "aria-label": key === "back" ? "Backspace" : key === "clear" ? "Clear" : key,
+  }, key === "back" ? "⌫" : key === "clear" ? "Clear" : key)));
+  sheet.append(pad);
+
+  // One live dialog at a time.  A handler left on the document after the sheet
+  // closes keeps collecting digits, and the next four anywhere in the app would
+  // resubmit an action nobody asked for.
+  const onKey = (event) => {
+    if (closed) return;
+    if (/^[0-9]$/.test(event.key)) { event.preventDefault(); press(event.key); }
+    else if (event.key === "Backspace") { event.preventDefault(); press("back"); }
+  };
+  document.addEventListener("keydown", onKey);
+  const close = openModal(sheet, {
+    onClose: () => {
+      closed = true;
+      document.removeEventListener("keydown", onKey);
+    },
+  });
+  function closePin() {
+    closed = true;
+    document.removeEventListener("keydown", onKey);
+    close();
+  }
+  paint();
+  const firstKey = pad.querySelector("button");
+  setTimeout(() => firstKey?.focus(), 30);
+  return closePin;
+}
+
+// ---------------------------------------------------- settings: kiosk -----
+function kioskCard() {
+  const kiosk = state.status?.kiosk || {};
+  const card = h("div", { class: "card" });
+  const paint = async () => {
+    state.status = await api.status();
+    const now = state.status?.kiosk || {};
+    card.replaceChildren(...kioskCardBody(now));
+  };
+  card.replaceChildren(...kioskCardBody(kiosk));
+  card.dataset.paint = "kiosk";
+  card._paint = paint;
+  return card;
+}
+
+function kioskCardBody(kiosk) {
+  const parts = [
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Kiosk mode"),
+        h("p", { class: "sub" }, kiosk.enabled
+          ? "On: only the platform wall and Play. Changing anything needs the PIN."
+          : "Off: the full app. Turning it on locks this machine to the game shelf."),
+      ),
+      kiosk.enabled ? h("span", { class: "chip ok" }, "On") : h("span", { class: "chip" }, "Off"),
+    ),
+    h("p", { class: "hint" },
+      "Kiosk mode is a front-door lock for a cabinet: the PIN turns it off and exits it. "
+      + "It is not a security boundary — anyone with this computer's files can still edit the config."),
+  ];
+
+  if (!kiosk.enabled) {
+    parts.push(h("div", { class: "row", style: { marginTop: "14px", gap: "10px", flexWrap: "wrap" } },
+      h("button", {
+        class: "btn primary",
+        onClick: () => openPinDialog({
+          title: kiosk.has_pin ? "Set a new kiosk PIN" : "Choose a kiosk PIN",
+          note: "Four digits. Write it down: it is the only way out of kiosk mode.",
+          onSubmit: async (pin) => {
+            if (kiosk.has_pin) await api.kioskUnlock(pin);
+            await api.kioskSetPin(kiosk.has_pin ? pin : "", pin);
+            await repaintKioskSettings();
+            toast("Kiosk PIN saved", "good");
+          },
+        }),
+      }, icon("settings"), kiosk.has_pin ? "Change PIN" : "Set a 4-digit PIN"),
+      kiosk.has_pin
+        ? h("button", {
+          class: "btn",
+          onClick: () => openPinDialog({
+            title: "Turn on kiosk mode",
+            note: "Enter the PIN to confirm. This window becomes fullscreen and locked.",
+            onSubmit: async (pin) => {
+              await api.kioskUnlock(pin);    // prove it is the existing PIN
+              await api.kioskEnable(pin);
+              await repaintKioskSettings();
+              toast("Kiosk mode is on — the Exit button needs the PIN", "good");
+              setRoute("kiosk");
+            },
+          }),
+        }, icon("play"), "Turn on kiosk mode")
+        : null,
+    ));
+    if (!kiosk.has_pin) {
+      parts.push(h("p", { class: "note" }, "Kiosk mode cannot be turned on without a PIN."));
+    }
+  } else {
+    parts.push(h("div", { class: "row", style: { marginTop: "14px", gap: "10px", flexWrap: "wrap" } },
+      h("button", { class: "btn", onClick: () => setRoute("kiosk") }, icon("play"), "Open the cabinet view"),
+      h("button", {
+        class: "btn ghost",
+        onClick: () => openPinDialog({
+          title: "Turn off kiosk mode",
+          note: "Enter the PIN to unlock this machine.",
+          onSubmit: async (pin) => {
+            await api.kioskDisable(pin);
+            await repaintKioskSettings();
+            toast("Kiosk mode is off", "good");
+          },
+        }),
+      }, icon("close"), "Turn off (PIN)"),
+    ));
+  }
+  return parts;
+}
+
+async function repaintKioskSettings() {
+  const card = document.querySelector('[data-paint="kiosk"]');
+  if (!card) return;
+  state.status = await api.status();
+  applyKioskChrome();
+  card.replaceChildren(...kioskCardBody(state.status?.kiosk || {}));
+}
+
+async function settingsKiosk(body, token) {
+  const cfg = state.config || (await api.config()).config;
+  const kiosk = state.status?.kiosk || {};
+  let all = [];
+  try { all = (await api.platformsAll({ quiet: true })).platforms || []; } catch { all = []; }
+  if (token !== state.renderToken) return;
+
+  const allow = new Set(kiosk.platforms || []);
+  const rows = all.filter((p) => p.is_game_platform !== false).map((platform) => {
+    const key = platform.fs_slug || platform.slug;
+    const box = h("input", { type: "checkbox" });
+    box.checked = allow.has(key);
+    box.addEventListener("change", async () => {
+      if (box.checked) allow.add(key);
+      else allow.delete(key);
+      await saveKioskPlatforms([...allow]);
+    });
+    return h("label", { class: "plat-row" },
+      h("div", { class: "grow" },
+        h("div", { class: "nm" }, platform.display_name || platform.name || key),
+        h("div", { class: "sub" }, `${Number(platform.game_count ?? platform.rom_count) || 0} games`),
+      ),
+      h("span", { class: "plat-toggle" }, box, "Show"),
+    );
+  });
+
+  const perf = h("select", { class: "select", id: "perfMode" },
+    [["auto", "Automatic"], ["high", "Full effects"], ["low", "Fast (no blur)"]].map(([value, label]) =>
+      h("option", { value }, label)),
+  );
+  perf.value = (cfg.ui || {}).perf || "auto";
+  perf.addEventListener("change", async () => {
+    const result = await api.saveConfig({ ui: { perf: perf.value } });
+    state.config = result.config;
+    applyDisplayMode();
+  });
+
+  const density = h("select", { class: "select", id: "densityMode" },
+    [["auto", "Fit the window"], ["ten-foot", "Ten-foot (full width, larger)"]].map(([value, label]) =>
+      h("option", { value }, label)),
+  );
+  density.value = (cfg.ui || {}).density === "ten-foot" ? "ten-foot" : "auto";
+  density.addEventListener("change", async () => {
+    const result = await api.saveConfig({ ui: { density: density.value } });
+    state.config = result.config;
+    applyDisplayMode();
+  });
+
+  const hardware = state.status?.hardware || {};
+  body.append(
+    kioskCard(),
+    h("div", { class: "card" },
+      h("div", { class: "card-head" },
+        h("div", { class: "grow" },
+          h("h3", null, "What the cabinet shows"),
+          h("p", { class: "sub" }, kiosk.platforms?.length
+            ? `${kiosk.platforms.length} platform${kiosk.platforms.length === 1 ? "" : "s"} allowed.`
+            : "Every visible platform."),
+        ),
+      ),
+      h("p", { class: "hint" }, "An empty list means every platform this device shows. Checking some makes it an allowlist."),
+      rows.length ? h("div", { class: "plat-list", style: { marginTop: "14px" } }, rows) : h("p", { class: "note" }, "No platforms yet."),
+    ),
+    h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("div", { class: "grow" },
+        h("h3", null, "Display"),
+        h("p", { class: "sub" }, `This machine reads as ${hardware.label || hardware.tier || "desktop"}.`),
+      )),
+      h("div", { class: "form-grid", style: { marginTop: "10px" } },
+        h("div", { class: "field" }, h("label", { for: "perfMode" }, "Effects"), perf,
+          h("div", { class: "hint" }, "Fast mode drops the blurred panels and the gradient backdrop: the first things that stutter on a Pi.")),
+        h("div", { class: "field" }, h("label", { for: "densityMode" }, "Layout"), density),
+      ),
+      h("div", { class: "row", style: { marginTop: "12px" } },
+        h("button", {
+          class: "btn small",
+          onClick: async () => {
+            try {
+              if (document.fullscreenElement) await document.exitFullscreen();
+              else await document.documentElement.requestFullscreen();
+            } catch (error) { toast(error.message, "bad"); }
+          },
+        }, "Toggle fullscreen"),
+      ),
+    ),
+  );
+}
+
+async function saveKioskPlatforms(slugs) {
+  try {
+    const result = await api.saveConfig({ kiosk: { platforms: slugs } });
+    state.config = result.config;
+    state.status = await api.status();
+    state.platforms = null;
+    state.cache.library = null;
+    toast(slugs.length ? `Cabinet shows ${slugs.length} platform${slugs.length === 1 ? "" : "s"}` : "Cabinet shows every platform", "good");
+  } catch (error) {
+    toast(error.message, "bad");
+  }
+}
+
+// ------------------------------------------------- settings: platforms ----
+async function settingsPlatforms(body, token) {
+  const hardware = state.status?.hardware || {};
+  let all = [];
+  try {
+    all = (await api.platformsAll({ quiet: true })).platforms || [];
+  } catch (error) {
+    if (token !== state.renderToken) return;
+    body.append(h("div", { class: "card" },
+      h("h3", null, "Platforms"),
+      h("p", { class: "sub" }, error.status === 403
+        ? "Kiosk mode is on. Enter the PIN from the Kiosk tab to change what this cabinet shows."
+        : (error.message || "The platform list could not be read.")),
+    ));
+    return;
+  }
+  if (token !== state.renderToken) return;
+
+  const hidden = new Set((state.config?.platforms?.hidden) || []);
+  const rows = all.filter((p) => p.is_game_platform !== false).map((platform) => {
+    const key = platform.fs_slug || platform.slug;
+    const box = h("input", { type: "checkbox" });
+    box.checked = !hidden.has(key);
+    const row = h("label", { class: `plat-row ${hidden.has(key) ? "hidden-now" : ""}` },
+      h("div", { class: "grow" },
+        h("div", { class: "nm" }, platform.display_name || platform.name || key),
+        h("div", { class: "sub" },
+          `${Number(platform.game_count ?? platform.rom_count) || 0} games`
+          + (platform.local?.installed_count ? ` · ${platform.local.installed_count} installed` : "")
+          + (platform.too_heavy ? " · likely too heavy for this device" : ""),
+        ),
+      ),
+      h("span", { class: "plat-toggle" }, box, "Show"),
+    );
+    box.addEventListener("change", async () => {
+      if (box.checked) hidden.delete(key);
+      else hidden.add(key);
+      row.classList.toggle("hidden-now", hidden.has(key));
+      await saveHiddenPlatforms([...hidden]);
+    });
+    return row;
+  });
+
+  const heavy = all.filter((p) => p.too_heavy && !hidden.has(p.fs_slug || p.slug));
+  body.append(
+    h("div", { class: "card" },
+      h("div", { class: "card-head" },
+        h("div", { class: "grow" },
+          h("h3", null, "Platforms on this device"),
+          h("p", { class: "sub" }, `${hidden.size} hidden · ${all.length - hidden.size} shown on ${hardware.label || hardware.tier || "this device"}.`),
+        ),
+        heavy.length
+          ? h("button", {
+            class: "btn small",
+            onClick: async () => {
+              for (const platform of heavy) hidden.add(platform.fs_slug || platform.slug);
+              await saveHiddenPlatforms([...hidden]);
+              await route();
+            },
+          }, icon("download"), `Hide ${heavy.length} that look too heavy`)
+          : null,
+      ),
+      h("p", { class: "hint" },
+        "Hiding a platform removes it from every shelf here, including search and Continue playing. "
+        + "Nothing is deleted, and the games are still in RomM."),
+      rows.length ? h("div", { class: "plat-list", style: { marginTop: "14px" } }, rows) : h("p", { class: "note" }, "No platforms yet."),
+    ),
+    h("div", { class: "card" },
+      h("h3", null, "Hardware profile"),
+      h("p", { class: "sub" }, `Detected: ${hardware.detected || "unknown"} · in use: ${hardware.tier || "desktop"}.`),
+      h("p", { class: "hint" },
+        "The suggestion above comes from a table of what RetroArch cores manage on each device. "
+        + "It is a guess with a checkbox: nothing is hidden until you confirm it."),
+    ),
+  );
+}
+
+async function saveHiddenPlatforms(slugs) {
+  try {
+    const result = await api.saveConfig({ platforms: { hidden: slugs } });
+    state.config = result.config;
+    state.platforms = null;
+    state.cache.library = null;
+    toast(slugs.length ? `${slugs.length} platform${slugs.length === 1 ? "" : "s"} hidden` : "Every platform is shown", "good");
+  } catch (error) {
+    toast(error.message, "bad");
+  }
 }
 
 boot();

@@ -1,0 +1,353 @@
+"""Kiosk mode: the PIN, the write gate, and per-device platform visibility.
+
+The point of these tests is that the gate lives on the service.  A browser-side
+check would pass a DOM assertion and fail a `curl`, so every assertion here
+talks to the real HTTP API with no page involved.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from rommarcade import kiosk as kiosk_policy
+from rommarcade.config import ConfigStore, config_path
+from rommarcade.server import App, Handler, Server
+from tests.test_integration import FakeRomM, TOKEN
+
+PIN = "1234"
+
+
+class KioskTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-kiosk-")
+        cls.fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeRomM)
+        cls.fake_port = cls.fake.server_address[1]
+        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
+
+        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
+        os.environ["HOME"] = os.path.join(cls.tmp, "user")
+        os.makedirs(os.path.join(os.environ["HOME"], ".var/app/org.libretro.RetroArch/config/retroarch/cores"), exist_ok=True)
+        open(os.path.join(os.environ["HOME"], ".var/app/org.libretro.RetroArch/config/retroarch/cores/mesen_libretro.so"), "w").close()
+
+        cls.emu = os.path.join(cls.tmp, "Emulation")
+        for sub in ("roms/nes", "roms/switch", "bios", "tools/launchers"):
+            os.makedirs(os.path.join(cls.emu, sub), exist_ok=True)
+        launcher = os.path.join(cls.emu, "tools/launchers/retroarch.sh")
+        with open(launcher, "w") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        os.chmod(launcher, 0o755)
+
+        cls.store = ConfigStore()
+        cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
+        cls.store.update({"emudeck": {"root": cls.emu}, "emulation": {"provider": "emudeck"}})
+        cls.app = App(cls.store)
+        cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.app.downloads.shutdown()
+        cls.fake.shutdown()
+        cls.fake.server_close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        os.environ.pop("ROMARCADE_HOME", None)
+
+    # -- helpers ----------------------------------------------------------
+    def call(self, path, method="GET", body=None, cookie=None):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Content-Type": "application/json"}
+        if cookie:
+            headers["Cookie"] = cookie
+        request = urllib.request.Request(self.base + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read() or b"{}"), response.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}"), exc.headers
+
+    def reset(self):
+        """Back to a plain install: kiosk off, nothing hidden."""
+        cfg = self.store.get()
+        self.store.update(
+            {
+                "kiosk": {
+                    "enabled": False,
+                    "platforms": [],
+                    "failed_attempts": 0,
+                    "locked_until": 0,
+                    "pin_salt": cfg.get("kiosk", {}).get("pin_salt", ""),
+                    "pin_hash": cfg.get("kiosk", {}).get("pin_hash", ""),
+                },
+                "platforms": {"hidden": []},
+                "hardware": {"tier": "desktop"},
+            }
+        )
+        self.app.operator.revoke_all()
+        self.app.kiosk_forced = False
+        self.app._cache_clear()
+
+    def enable_kiosk(self):
+        self.reset()
+        status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["kiosk"]["enabled"])
+        return payload
+
+    def unlock(self):
+        status, payload, headers = self.call("/api/kiosk/unlock", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        cookie = headers.get("Set-Cookie") or ""
+        self.assertIn(kiosk_policy.OPERATOR_COOKIE, cookie)
+        return cookie.split(";", 1)[0]
+
+    # -- the PIN ----------------------------------------------------------
+    def test_pin_is_hashed_and_never_written_plain(self):
+        self.enable_kiosk()
+        with open(config_path(), "r", encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertNotIn(PIN, text)
+        self.assertIn("pin_hash", text)
+        kiosk = self.store.get()["kiosk"]
+        self.assertTrue(kiosk["pin_hash"])
+        self.assertTrue(kiosk["pin_salt"])
+
+    def test_pin_never_reaches_the_browser(self):
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/config")
+        self.assertEqual(status, 200)
+        kiosk = payload["config"]["kiosk"]
+        self.assertNotIn("pin_hash", kiosk)
+        self.assertNotIn("pin_salt", kiosk)
+        self.assertTrue(kiosk["has_pin"])
+
+    def test_enable_requires_a_four_digit_pin(self):
+        self.reset()
+        for bad in ("", "123", "12345", "abcd"):
+            status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": bad})
+            self.assertEqual(status, 400, (bad, payload))
+        self.assertFalse(self.store.get()["kiosk"]["enabled"])
+
+    def test_config_write_cannot_enable_kiosk_without_a_pin(self):
+        self.reset()
+        cfg = self.store.get()
+        # Clearing the hash is a filesystem-level act (a fresh install, or an
+        # operator deleting it); the browser cannot do it, hence set_kiosk_secret.
+        self.store.set_kiosk_secret("", "")
+        status, payload, _ = self.call("/api/config", "PUT", {"kiosk": {"enabled": True}})
+        self.assertEqual(status, 400, payload)
+        self.assertIn("PIN", payload["error"])
+        self.store.set_kiosk_secret(cfg["kiosk"]["pin_salt"], cfg["kiosk"]["pin_hash"])
+
+    def test_config_write_cannot_set_or_clear_the_pin(self):
+        self.enable_kiosk()
+        cookie = self.unlock()
+        status, payload, _ = self.call(
+            "/api/config", "PUT", {"kiosk": {"pin_hash": "", "pin_salt": ""}}, cookie=cookie
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(self.store.get()["kiosk"]["pin_hash"])
+
+    # -- the write gate ---------------------------------------------------
+    def test_every_write_is_refused_without_the_pin(self):
+        self.enable_kiosk()
+        for path, method, body in (
+            ("/api/config", "PUT", {"ui": {"view": "list"}}),
+            ("/api/installs/180/uninstall", "POST", {}),
+            ("/api/emulation/install", "POST", {"platform": "nes", "emulator": "retroarch"}),
+            ("/api/bios/repair", "POST", {}),
+            ("/api/updates", "DELETE", None),
+        ):
+            status, payload, _ = self.call(path, method, body)
+            self.assertEqual(status, 403, (path, payload))
+            self.assertTrue(payload.get("kiosk"))
+
+    def test_launching_is_still_allowed(self):
+        self.enable_kiosk()
+        # 409 (not installed) is the route working; 403 is the kiosk refusing it.
+        status, _payload, _ = self.call("/api/play", "POST", {"rom_id": 180})
+        self.assertNotEqual(status, 403)
+
+    def test_unlock_then_write(self):
+        self.enable_kiosk()
+        self.assertEqual(self.call("/api/config", "PUT", {"ui": {"view": "list"}})[0], 403)
+        cookie = self.unlock()
+        status, payload, _ = self.call("/api/config", "PUT", {"ui": {"view": "list"}}, cookie=cookie)
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(self.store.get()["ui"]["view"], "list")
+
+    def test_wrong_pin_counts_and_then_locks(self):
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/kiosk/unlock", "POST", {"pin": "9999"})
+        self.assertEqual(status, 401)
+        self.assertEqual(payload["attempts"], 1)
+        self.assertEqual(payload["attempts_left"], 2)
+        for expected in (2, 3):
+            status, payload, _ = self.call("/api/kiosk/unlock", "POST", {"pin": "9999"})
+            self.assertEqual(status, 401)
+            self.assertEqual(payload["attempts"], expected)
+        status, payload, _ = self.call("/api/kiosk/unlock", "POST", {"pin": "9999"})
+        self.assertEqual(status, 429)
+        self.assertGreaterEqual(payload["retry_after"], 25)
+        # The lock survives a correct PIN until it expires: that is the point of
+        # persisting the counter.
+        status, _payload, _ = self.call("/api/kiosk/unlock", "POST", {"pin": PIN})
+        self.assertEqual(status, 429)
+
+    def test_lockout_is_persisted_across_restarts(self):
+        self.enable_kiosk()
+        for _ in range(4):
+            self.call("/api/kiosk/unlock", "POST", {"pin": "9999"})
+        reloaded = ConfigStore()
+        self.assertGreater(reloaded.get()["kiosk"]["locked_until"], 0)
+
+    def test_disable_needs_the_pin_and_relocks_nothing(self):
+        self.enable_kiosk()
+        status, _payload, _ = self.call("/api/kiosk/disable", "POST", {"pin": "9999"})
+        self.assertEqual(status, 401)
+        self.assertTrue(self.store.get()["kiosk"]["enabled"])
+        status, payload, _ = self.call("/api/kiosk/disable", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(self.store.get()["kiosk"]["enabled"])
+        self.assertEqual(self.call("/api/config", "PUT", {"ui": {"view": "grid"}})[0], 200)
+
+    def test_forced_kiosk_cannot_be_switched_off(self):
+        self.reset()
+        self.app.kiosk_forced = True
+        try:
+            status, payload, _ = self.call("/api/config", "PUT", {"kiosk": {"enabled": False}})
+            self.assertEqual(status, 403, payload)
+            self.assertTrue(self.app.kiosk_enabled())
+        finally:
+            self.app.kiosk_forced = False
+
+    # -- platform visibility ----------------------------------------------
+    def test_hidden_platform_disappears_everywhere(self):
+        self.reset()
+        self.store.update({"platforms": {"hidden": ["nes"]}})
+        self.app._cache_clear()
+
+        status, payload, _ = self.call("/api/platforms")
+        slugs = {p["fs_slug"] for p in payload["platforms"]}
+        self.assertNotIn("nes", slugs)
+        self.assertIn("switch", slugs)
+
+        status, payload, _ = self.call("/api/roms?limit=50")
+        self.assertTrue(payload["items"])
+        self.assertTrue(all(rom["platform_fs_slug"] != "nes" for rom in payload["items"]))
+
+        self.assertEqual(self.call("/api/roms/180")[0], 404)
+        self.assertEqual(self.call("/api/play", "POST", {"rom_id": 180})[0], 404)
+
+    def test_all_platforms_needs_the_operator_when_kiosk_is_on(self):
+        self.reset()
+        self.store.update({"platforms": {"hidden": ["nes"]}})
+        self.app._cache_clear()
+        # A desktop install has no stranger at the keyboard: the settings list
+        # is ordinary.  A kiosk does, so the full list is behind the PIN.
+        self.assertEqual(self.call("/api/platforms?all=1")[0], 200)
+
+        self.enable_kiosk()
+        self.store.update({"platforms": {"hidden": ["nes"]}})
+        self.app._cache_clear()
+        self.assertEqual(self.call("/api/platforms?all=1")[0], 403)
+        cookie = self.unlock()
+        status, payload, _ = self.call("/api/platforms?all=1", cookie=cookie)
+        self.assertEqual(status, 200)
+        by = {p["fs_slug"]: p for p in payload["platforms"]}
+        self.assertTrue(by["nes"]["hidden"])
+        self.assertFalse(by["switch"]["hidden"])
+
+    def test_kiosk_allowlist_wins(self):
+        self.enable_kiosk()
+        self.store.update({"kiosk": {"platforms": ["switch"]}})
+        self.app._cache_clear()
+        status, payload, _ = self.call("/api/platforms")
+        self.assertEqual([p["fs_slug"] for p in payload["platforms"]], ["switch"])
+        self.assertEqual(self.call("/api/roms/180")[0], 404)
+
+    def test_hidden_beats_allowlist(self):
+        self.enable_kiosk()
+        self.store.update({"kiosk": {"platforms": ["switch"]}, "platforms": {"hidden": ["switch"]}})
+        self.app._cache_clear()
+        status, payload, _ = self.call("/api/platforms")
+        self.assertEqual(payload["platforms"], [])
+
+    def test_hardware_suggestion_flags_heavy_platforms(self):
+        self.reset()
+        cookie = None
+        self.store.update({"hardware": {"tier": "pi4"}})
+        self.app._cache_clear()
+        # `all=1` is the settings list; on a desktop install it needs no unlock.
+        status, payload, _ = self.call("/api/platforms?all=1", cookie=cookie)
+        self.assertEqual(status, 200, payload)
+        by = {p["fs_slug"]: p for p in payload["platforms"]}
+        self.assertEqual(by["nes"]["required_tier"], "pi4")
+        self.assertFalse(by["nes"]["too_heavy"])
+        self.assertEqual(by["switch"]["required_tier"], "desktop")
+        self.assertTrue(by["switch"]["too_heavy"])
+
+        self.store.update({"hardware": {"tier": "desktop"}})
+        self.app._cache_clear()
+        status, payload, _ = self.call("/api/platforms?all=1")
+        by = {p["fs_slug"]: p for p in payload["platforms"]}
+        self.assertFalse(by["switch"]["too_heavy"])
+
+    def test_status_reports_kiosk_and_hardware(self):
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/status")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["kiosk"]["enabled"])
+        self.assertTrue(payload["kiosk"]["has_pin"])
+        self.assertIn("tier", payload["hardware"])
+        self.assertNotIn("pin_hash", payload["kiosk"])
+
+
+class PinPolicyTests(unittest.TestCase):
+    def test_digits_only_and_exact_length(self):
+        self.assertTrue(kiosk_policy.valid_pin("0000"))
+        # A JSON client that sends the number instead of the string is being
+        # read the same way, not silently accepted as something else.
+        self.assertTrue(kiosk_policy.valid_pin(1234))
+        for bad in ("", "123", "12345", "12a4", " 1234", None, 12345, 123):
+            self.assertFalse(kiosk_policy.valid_pin(bad), bad)
+
+    def test_hash_is_salted(self):
+        first = kiosk_policy.hash_pin("1234")
+        second = kiosk_policy.hash_pin("1234")
+        self.assertNotEqual(first["pin_hash"], second["pin_hash"])
+        self.assertTrue(kiosk_policy.pin_matches("1234", first["pin_salt"], first["pin_hash"]))
+
+    def test_backoff_ladder(self):
+        self.assertEqual(kiosk_policy.backoff_seconds(0), 0)
+        self.assertEqual(kiosk_policy.backoff_seconds(3), 30)
+        self.assertEqual(kiosk_policy.backoff_seconds(99), kiosk_policy.MAX_BACKOFF)
+
+    def test_operator_session_expires(self):
+        session = kiosk_policy.OperatorSession(unlock_minutes=1)
+        token = session.grant()
+        self.assertTrue(session.valid(token))
+        session._tokens[token] = 0  # slide it into the past
+        self.assertFalse(session.valid(token))
+        self.assertFalse(session.valid(""))
+
+
+if __name__ == "__main__":
+    unittest.main()

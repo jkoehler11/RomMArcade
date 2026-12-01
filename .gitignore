@@ -10,3 +10,6 @@ dist/
 
 # Native EmuLibrary runtime artifacts are built from the pinned release and
 # committed so every desktop package contains a working provider.
+
+# Local plans and agent scratch (see .hermes/plans).
+.hermes/

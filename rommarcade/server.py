@@ -31,9 +31,20 @@ except ImportError:  # pragma: no cover - the app still runs, just plainer
     PIL_AVAILABLE = False
 
 from . import CLIENT_ID, PRODUCT, PRODUCT_TAGLINE, REQUESTED_SCOPES, USER_AGENT, __version__
-from .config import ConfigError, ConfigStore, cache_dir, config_dir, data_dir, log_path
+from . import kiosk as kiosk_policy
+from .config import (
+    CONFIG_SECTIONS,
+    ConfigError,
+    ConfigStore,
+    cache_dir,
+    config_dir,
+    data_dir,
+    log_path,
+)
+
 from .deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from .downloads import DownloadManager
+from . import hardware
 from .emudeck import (
     EmuDeckError,
     bios_target,
@@ -77,6 +88,14 @@ from .updates import UpdateError, UpdateService
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MAX_BODY = 2 * 1024 * 1024
+
+# The only writes a kiosk performs: playing a game (which also pulls and pushes
+# saves) and taking a deep link from RomM's own Play menu.
+KIOSK_ALLOWED_WRITES = {
+    ("POST", "/api/play"),
+    ("POST", "/api/deeplink"),
+}
+
 COVER_LIMIT = 12 * 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 64 * 1024 * 1024
@@ -100,6 +119,43 @@ def _json_bytes(payload: Any) -> bytes:
 
 def _now() -> float:
     return time.time()
+
+
+def _operator_token(headers: Any) -> str:
+    """The operator cookie, from the request headers a BaseHTTPRequestHandler has."""
+    try:
+        cookie = headers.get("Cookie") or "" if headers is not None else ""
+    except AttributeError:
+        cookie = ""
+    for part in str(cookie or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name == kiosk_policy.OPERATOR_COOKIE:
+            return value.strip()
+    return ""
+
+
+def platform_keys_visible(keys: Any, hidden: set[str], allow: set[str]) -> bool:
+    """Is a platform (by any of its keys) one this installation shows?
+
+    An empty allowlist means "everything", which is what a kiosk with no curated
+    set asks for.  A hidden key always loses, even when the allowlist names it:
+    the two lists answering the same question differently is how a platform
+    sneaks back onto a cabinet.
+    """
+    known = {str(key).lower() for key in keys if key not in (None, "")}
+    if not known:
+        return True
+    if allow and not (allow & known):
+        return False
+    return not (hidden & known)
+
+
+def rom_platform_visible(rom: dict[str, Any], hidden: set[str], allow: set[str]) -> bool:
+    return platform_keys_visible(
+        (rom.get("platform_fs_slug"), rom.get("platform_slug"), rom.get("platform")),
+        hidden,
+        allow,
+    )
 
 
 class HttpError(Exception):
@@ -142,6 +198,13 @@ class App:
         self._reachability: tuple[float, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         self.emulibrary = EmuLibraryService(self.config, self.log)
+        # Kiosk: the operator unlock lives in memory, so a restart re-locks.
+        self.operator = kiosk_policy.OperatorSession(
+            int((cfg.get("kiosk") or {}).get("unlock_minutes") or 10)
+        )
+        # A `rommarcade kiosk` launch pins kiosk on for this process only.
+        self.kiosk_forced = False
+
         # Set by the desktop shell: how to quit after an update swapped the files.
         self.exit_hook: Any = None
         # Set by the desktop shell: how to bring its window forward when a
@@ -197,6 +260,203 @@ class App:
             self._cache.clear()
             self._reachability = None
         self._warm_platforms()
+
+    # -- kiosk -------------------------------------------------------------
+    def kiosk_config(self) -> dict[str, Any]:
+        kiosk = self.config.get().get("kiosk")
+        return kiosk if isinstance(kiosk, dict) else {}
+
+    def kiosk_enabled(self) -> bool:
+        return bool(self.kiosk_forced or self.kiosk_config().get("enabled"))
+
+    def kiosk_has_pin(self) -> bool:
+        kiosk = self.kiosk_config()
+        return bool(kiosk.get("pin_salt") and kiosk.get("pin_hash"))
+
+    def kiosk_locked_until(self) -> float:
+        try:
+            return float(self.kiosk_config().get("locked_until") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def kiosk_status(self) -> dict[str, Any]:
+        kiosk = self.kiosk_config()
+        return {
+            "enabled": self.kiosk_enabled(),
+            "forced": bool(self.kiosk_forced),
+            "has_pin": self.kiosk_has_pin(),
+            "locked_until": self.kiosk_locked_until(),
+            "unlock_minutes": self.kiosk_unlock_minutes(),
+            "exit_combo": str(kiosk.get("exit_combo") or "start+select"),
+            "platforms": [str(slug) for slug in (kiosk.get("platforms") or [])],
+            "starting_surface": str(kiosk.get("starting_surface") or "platform-wall"),
+        }
+
+    def kiosk_unlock_minutes(self) -> int:
+        try:
+            return max(1, min(240, int(self.kiosk_config().get("unlock_minutes") or 10)))
+        except (TypeError, ValueError):
+            return 10
+
+    def sync_operator_window(self) -> None:
+        self.operator.set_window(self.kiosk_unlock_minutes())
+
+    def writes_allowed(self, token: str | None) -> bool:
+        """The one predicate every mutating route consults.
+
+        Two gates drifting apart is how a kiosk ends up half-locked; there is
+        exactly one answer here and both the config PUT and the launch route
+        ask the same question.
+        """
+        if not self.kiosk_enabled():
+            return True
+        if self.operator.valid(token):
+            self.operator.touch(token)
+            return True
+        return False
+
+    def _require_operator(self, headers: Any) -> None:
+        if not self.writes_allowed(_operator_token(headers)):
+            raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True)
+
+    def _record_pin_failure(self) -> int:
+        attempts = int(self.kiosk_config().get("failed_attempts") or 0) + 1
+        wait = kiosk_policy.backoff_seconds(attempts)
+        self.config.update(
+            {
+                "kiosk": {
+                    "failed_attempts": attempts,
+                    "locked_until": (time.time() + wait) if wait else 0,
+                }
+            }
+        )
+        return attempts
+
+    def kiosk_unlock(self, pin: Any) -> dict[str, Any]:
+        if not self.kiosk_has_pin():
+            raise HttpError(409, "No kiosk PIN is set on this machine.")
+        remaining = self.kiosk_locked_until() - time.time()
+        if remaining > 0:
+            raise HttpError(
+                429,
+                f"Too many wrong PINs. Try again in {int(remaining) + 1} seconds.",
+                retry_after=int(remaining) + 1,
+            )
+        kiosk = self.kiosk_config()
+        if not kiosk_policy.pin_matches(pin, kiosk.get("pin_salt"), kiosk.get("pin_hash")):
+            attempts = self._record_pin_failure()
+            self.log(f"kiosk: wrong PIN ({attempts} in a row)")
+            retry_after = kiosk_policy.backoff_seconds(attempts)
+            raise HttpError(
+                401,
+                "That PIN is not right.",
+                attempts=attempts,
+                attempts_left=max(0, 3 - attempts),
+                retry_after=retry_after,
+            )
+        self.config.update({"kiosk": {"failed_attempts": 0, "locked_until": 0}})
+        self.sync_operator_window()
+        token = self.operator.grant()
+        self.log("kiosk: unlocked by PIN")
+        return {"token": token, "expires_in": self.operator.window}
+
+    def kiosk_enable(self, pin: Any) -> dict[str, Any]:
+        if not kiosk_policy.valid_pin(pin):
+            raise ConfigError("A kiosk PIN is four digits.")
+        secret = kiosk_policy.hash_pin(str(pin))
+        self.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.config.update({"kiosk": {"enabled": True}})
+        if not self.kiosk_has_pin():
+            raise ConfigError("The kiosk PIN could not be stored.")
+        self.sync_operator_window()
+        self.log("kiosk: enabled")
+        return {"kiosk": self.kiosk_status(), "config": self.config.masked()}
+
+    def kiosk_disable(self, pin: Any) -> dict[str, Any]:
+        self.kiosk_unlock(pin)
+        self.config.update({"kiosk": {"enabled": False}})
+        self.operator.revoke_all()
+        self.log("kiosk: disabled by PIN")
+        return {"kiosk": self.kiosk_status(), "config": self.config.masked()}
+
+    def kiosk_set_pin(self, current: Any, pin: Any) -> dict[str, Any]:
+        if not kiosk_policy.valid_pin(pin):
+            raise ConfigError("A kiosk PIN is four digits.")
+        if self.kiosk_has_pin():
+            self.kiosk_unlock(current)
+        secret = kiosk_policy.hash_pin(str(pin))
+        self.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.log("kiosk: PIN changed")
+        return {"kiosk": self.kiosk_status()}
+
+
+    # -- platform visibility ----------------------------------------------
+    # Two different reasons a platform is absent, and they are not the same
+    # question: the device cannot run it (`platforms.hidden`) or the cabinet's
+    # allowlist does not include it (`kiosk.platforms`).  Both resolve here so
+    # every read path answers the same way.
+    def visibility_sets(self) -> tuple[set[str], set[str]]:
+        cfg = self.config.get()
+        hidden = {str(slug).lower() for slug in ((cfg.get("platforms") or {}).get("hidden") or [])}
+        allow: set[str] = set()
+        if self.kiosk_enabled():
+            allow = {str(slug).lower() for slug in ((cfg.get("kiosk") or {}).get("platforms") or [])}
+        return hidden, allow
+
+    @staticmethod
+    def _visible(keys: Any, hidden: set[str], allow: set[str]) -> bool:
+        return platform_keys_visible(keys, hidden, allow)
+
+    def platform_visible(self, *keys: Any) -> bool:
+        hidden, allow = self.visibility_sets()
+        return platform_keys_visible(keys, hidden, allow)
+
+    def rom_visible(self, rom: dict[str, Any]) -> bool:
+        hidden, allow = self.visibility_sets()
+        return rom_platform_visible(rom, hidden, allow)
+
+    def visible_platforms(self) -> list[dict[str, Any]]:
+        hidden, allow = self.visibility_sets()
+        out: list[dict[str, Any]] = []
+        for platform in self.platforms():
+            if self._visible(
+                (platform.get("fs_slug"), platform.get("slug"), platform.get("id")),
+                hidden,
+                allow,
+            ):
+                out.append(platform)
+        return out
+
+    def platforms_with_hidden(self) -> list[dict[str, Any]]:
+        """Every platform, flagged, for the settings list only."""
+        hidden, allow = self.visibility_sets()
+        tier = self.hardware_tier()
+        out = []
+        for platform in self.platforms():
+            item = dict(platform)
+            item["hidden"] = not self._visible(
+                (platform.get("fs_slug"), platform.get("slug"), platform.get("id")),
+                hidden,
+                allow,
+            )
+            platform_need = hardware.platform_tier(
+                platform.get("fs_slug"), platform.get("slug"), platform.get("id")
+            )
+            item["required_tier"] = platform_need
+            item["too_heavy"] = hardware.too_heavy(platform_need, tier)
+            out.append(item)
+        return out
+
+    def hardware_tier(self) -> str:
+        configured = (self.config.get().get("hardware") or {}).get("tier")
+        return hardware.effective_tier(configured)
+
+    def hardware_status(self) -> dict[str, Any]:
+        return {
+            "tier": self.hardware_tier(),
+            "detected": hardware.detect_tier(),
+            "label": hardware.TIER_LABEL.get(self.hardware_tier(), ""),
+        }
 
     def _warm_library(self) -> None:
         now = _now()
@@ -992,6 +1252,8 @@ class App:
         if use_cache:
             cached = self._cache_get(key, 120)
             if cached is not None:
+                if not self.rom_visible(cached):
+                    raise HttpError(404, "That game is not on this device.")
                 # Install state changes without touching the RomM metadata, so
                 # refresh it even when the rest of the detail came from cache.
                 cached["installed"] = self.state.install_for(int(rom_id))
@@ -1004,6 +1266,11 @@ class App:
                 rom = items[0]
         if not _is_game_rom(rom):
             raise HttpError(404, "That RomM entry is not a game.")
+        if not self.rom_visible(rom):
+            # A bookmark, a deep link or a stale page must not walk a cabinet
+            # onto a platform the operator turned off.  404, not 403: saying
+            # "hidden" confirms it exists.
+            raise HttpError(404, "That game is not on this device.")
         # A hidden sibling still opens its own page; copy its version group from
         # the library so the picker is there too.
         library = next(
@@ -1277,7 +1544,11 @@ class App:
         platform = None
         if platform_key and platform_key not in ("all", "*"):
             platform = self.resolve_platform(platform_key)
-        items = [rom for rom in self.library_roms() if not rom.get("hidden_sibling")]
+        hidden, allow = self.visibility_sets()
+        items = [
+            rom for rom in self.library_roms()
+            if not rom.get("hidden_sibling") and rom_platform_visible(rom, hidden, allow)
+        ]
         if platform is not None:
             platform_id = int(platform.get("id") or 0)
             slugs = {str(platform.get("slug") or "").lower(), str(platform.get("fs_slug") or "").lower()}
@@ -1527,10 +1798,10 @@ class App:
         return info
 
     # -- dispatch ---------------------------------------------------------
-    def dispatch(self, method: str, path: str, query: dict[str, list[str]], body: Any) -> tuple[int, dict[str, str], Any]:
+    def dispatch(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
         try:
             if path.startswith("/api/"):
-                return self._api(method, path, query, body)
+                return self._api(method, path, query, body, headers)
             return self._static(method, path)
         except HttpError as exc:
             return exc.status, {"Content-Type": "application/json"}, exc.payload()
@@ -1547,8 +1818,60 @@ class App:
             self.log("unhandled: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             return 500, {"Content-Type": "application/json"}, {"error": f"RomMArcade hit an internal error: {exc}"}
 
-    def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any) -> tuple[int, dict[str, str], Any]:
+    def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
         route = (method.upper(), path.rstrip("/") or "/")
+
+        # Kiosk: one gate in front of every mutating route.  The page hides the
+        # controls too, but a hidden control is not a lock, and `curl` is not
+        # JavaScript -- so the refusal lives here.
+        if method.upper() in ("POST", "PUT", "DELETE"):
+            if route in KIOSK_ALLOWED_WRITES or path.startswith("/api/kiosk/"):
+                pass
+            elif not self.writes_allowed(_operator_token(headers)):
+                raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True)
+
+        if route == ("GET", "/api/kiosk"):
+            return 200, JSON, {"kiosk": self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))}
+
+        if route == ("POST", "/api/kiosk/unlock"):
+            data = body if isinstance(body, dict) else {}
+            result = self.kiosk_unlock(data.get("pin"))
+            cookie = (
+                f"{kiosk_policy.OPERATOR_COOKIE}={result['token']}; Path=/; "
+                f"Max-Age={int(result['expires_in'])}; HttpOnly; SameSite=Strict"
+            )
+            return 200, {**JSON, "Set-Cookie": cookie}, {
+                "kiosk": self.kiosk_status(),
+                "authorized": True,
+                "expires_in": int(result["expires_in"]),
+            }
+
+        if route == ("POST", "/api/kiosk/lock"):
+            self.operator.revoke(_operator_token(headers))
+            return 200, {**JSON, "Set-Cookie": f"{kiosk_policy.OPERATOR_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"}, {
+                "kiosk": self.kiosk_status(),
+                "authorized": False,
+            }
+
+        if route == ("POST", "/api/kiosk/enable"):
+            data = body if isinstance(body, dict) else {}
+            self._require_operator(headers)
+            return 200, JSON, self.kiosk_enable(data.get("pin"))
+
+        if route == ("POST", "/api/kiosk/disable"):
+            data = body if isinstance(body, dict) else {}
+            return 200, JSON, self.kiosk_disable(data.get("pin"))
+
+        if route == ("POST", "/api/kiosk/pin"):
+            data = body if isinstance(body, dict) else {}
+            self._require_operator(headers)
+            return 200, JSON, self.kiosk_set_pin(data.get("current"), data.get("pin"))
+
+        if route == ("GET", "/api/platforms"):
+            if _q(query, "all") in ("1", "true", "yes"):
+                self._require_operator(headers)
+                return 200, JSON, {"platforms": self.platforms_with_hidden()}
+            return 200, JSON, {"platforms": self.visible_platforms()}
 
         if route == ("GET", "/api/displays"):
             config = self.config.get()
@@ -1584,6 +1907,8 @@ class App:
                 "device_identifier": self._device_identifier,
                 "save_sync": _save_sync_status(self.save_sync, self.emulation_status()),
                 "update": self.updates.snapshot(),
+                "kiosk": self.kiosk_status(),
+                "hardware": self.hardware_status(),
                 "started": self.started,
                 "downloads": len([j for j in self.downloads.list() if j["status"] in ("queued", "downloading", "extracting")]),
             }
@@ -1645,9 +1970,6 @@ class App:
             self.config.remove_server(match.group(1))
             self._cache_clear()
             return 200, JSON, {"ok": True}
-
-        if route == ("GET", "/api/platforms"):
-            return 200, JSON, {"platforms": self.platforms()}
 
         if route == ("GET", "/api/roms"):
             platform = _q(query, "platform") or _q(query, "platform_id")
@@ -1948,7 +2270,10 @@ class App:
             return 200, JSON, self.save_library(body if isinstance(body, dict) else {})
 
         if route == ("GET", "/api/installs"):
-            return 200, JSON, {"installs": self.game_installs(), "history": self.game_history(20)}
+            hidden, allow = self.visibility_sets()
+            installs = [e for e in self.game_installs() if platform_keys_visible((e.get("platform"),), hidden, allow)]
+            history = [e for e in self.game_history(20) if platform_keys_visible((e.get("platform"),), hidden, allow)]
+            return 200, JSON, {"installs": installs, "history": history}
 
         if route == ("POST", "/api/installs/repair"):
             removed = self.state.repair()
@@ -2159,28 +2484,31 @@ class App:
             else:
                 server = active
             self._cache_clear()
-        for key in (
-            "emudeck",
-            "emulation",
-            "library",
-            "ui",
-            "launch",
-            "downloads",
-            "web",
-            "save_sync",
-        ):
+        for key in CONFIG_SECTIONS:
             if key in body and isinstance(body[key], dict):
                 if key == "emulation":
                     section = body[key]
                     provider = str(section.get("provider") or "").strip().lower()
                     if provider and provider not in {"emulibrary", "emudeck"}:
                         raise ConfigError("Emulation provider must be emulibrary or emudeck.")
+                if key == "kiosk":
+                    incoming = body[key]
+                    if incoming.get("enabled") and not (cfg.get("kiosk") or {}).get("pin_hash"):
+                        # A kiosk with no PIN is a kiosk a child can leave.
+                        raise ConfigError("Set a kiosk PIN before turning kiosk mode on.")
                 self.config.update({key: body[key]})
+                if key == "kiosk":
+                    self.sync_operator_window()
+                    cfg = self.config.get()
         if body.get("active_server"):
             self.config.activate_server(str(body["active_server"]))
             self._cache_clear()
         if "emudeck" in body or "emulation" in body or "library" in body:
             invalidate_emudeck()
+            self._cache_clear()
+        elif "platforms" in body or "kiosk" in body:
+            # The visible set changed: the library and platform caches still
+            # hold answers for the old one.
             self._cache_clear()
         return {
             "config": self.config.masked(),
@@ -2895,7 +3223,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(400, {"Content-Type": "application/json"}, {"error": "The request body is not JSON."}, head=method == "HEAD")
                     return
         try:
-            status, headers, payload = self.server.app.dispatch(method, parsed.path, query, body)  # type: ignore[attr-defined]
+            status, headers, payload = self.server.app.dispatch(method, parsed.path, query, body, self.headers)  # type: ignore[attr-defined]
         except Exception as exc:  # dispatch already catches, this is a last resort
             status, headers, payload = 500, {"Content-Type": "application/json"}, {"error": str(exc)}
         self._send(status, headers, payload, head=method == "HEAD")

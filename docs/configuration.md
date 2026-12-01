@@ -99,6 +99,38 @@ active, even when both switches are on.
 If EmuLibrary is unavailable and `fallback_to_emudeck` is true, the API reports the effective
 provider as `emudeck` with `fallback: true` rather than failing the page.
 
+## Kiosk mode and what this device shows
+
+Two settings decide what the app offers on *this* machine:
+
+- **Kiosk mode** (`kiosk`): a wall of platforms and Play, with every write route
+  refused until the four-digit PIN unlocks it. `rommarcade kiosk` starts it for
+  one launch. Full detail, including its limits, in [kiosk.md](kiosk.md).
+- **Platform visibility** (`platforms.hidden`): platforms this device does not
+  show anywhere — the shelf, search, Continue playing, the game page and Play.
+  A Pi that cannot run a GameCube game should not advertise one.
+
+```json
+"kiosk": {
+  "enabled": false,
+  "unlock_minutes": 10,
+  "platforms": [],
+  "exit_combo": "start+select"
+},
+"platforms": { "hidden": ["gc", "wii", "ps2"] },
+"hardware": { "tier": "auto" }
+```
+
+`kiosk.platforms` is an allowlist: empty means every platform this device shows.
+`hardware.tier` (`auto`, `pi4`, `pi5`, `desktop`) only drives the suggestion
+button in Settings, Platforms; it never hides anything by itself. The PIN is
+stored as a scrypt hash and is written by the kiosk endpoints only — a plain
+`PUT /api/config` cannot set it or clear it.
+
+RomM's own permissions are a different axis: they decide what the *account* may
+see (collections, age limits, hidden platforms per user) and they apply on every
+machine that account signs in from.
+
 ## One app, one machine
 
 Because this is a desktop app, each computer runs its own copy and uses its own provider, ROM

@@ -1,0 +1,143 @@
+# Kiosk mode
+
+Kiosk mode turns a RomMArcade window into a cabinet: a wall of platforms, a wall
+of covers, a Play button, and nothing else. Turning it off needs a four-digit
+PIN.
+
+## What it is, and what it is not
+
+It is a front-door lock: on a cabinet, the person holding the joystick cannot
+reconfigure the machine, install games, change the server, or reach Settings.
+Every write route on the local service refuses the request while kiosk mode is
+on; the page also hides the controls, but the refusal is what makes it a lock
+(`curl` does not run JavaScript).
+
+It is **not** a security boundary. Anyone who can read this computer's files can
+edit `config.json` and remove the `kiosk` block, and the API is localhost-only
+with no login of its own. If you need a real boundary, run the cabinet as a
+separate OS user with a locked display session and a read-only config directory.
+
+It is also not a lock on RomM. RomM's own permissions, collections and age
+limits still decide what the *library* contains; see "Content, not capability"
+below.
+
+## Turning it on and off
+
+**From the app:** Settings, Kiosk.
+
+1. **Set a 4-digit PIN.** Nothing is stored but a scrypt hash and a salt; the PIN
+   never leaves the service and is never logged.
+2. **Turn on kiosk mode.** It asks for the PIN again, then opens the cabinet view
+   fullscreen.
+
+**From a terminal:**
+
+```bash
+rommarcade kiosk                      # fullscreen, kiosk for this launch
+rommarcade kiosk --platform nes,snes,gba
+```
+
+`--platform` writes the allowlist (the terminal is operator action: you own the
+disk) and kiosk stays on for the life of that process. A launch flag can turn
+kiosk *on*; it cannot turn a persisted kiosk *off* — that needs the PIN, exactly
+like the app.
+
+**Leaving:** the Exit button on the cabinet wall, the PIN, and the machine is a
+normal desktop app again. The same unlock covers changing the PIN and turning
+kiosk off in Settings, so there is one gate rather than three.
+
+**Wrong PINs** are counted and persisted. Three free tries, then 30 seconds, two
+minutes, ten minutes, thirty minutes. Power-cycling the cabinet is not a way
+around it. The counter resets when the right PIN is entered.
+
+## Driving it without a keyboard
+
+A cabinet has a stick and two buttons, so the cabinet view is built for that:
+
+| Input | Does |
+|---|---|
+| D-pad / arrow keys | move the focus ring to the nearest tile in that direction |
+| A / Enter / Space | open the platform, or play the game |
+| B / Escape / Backspace | back to the platform wall |
+| Start + Select held | open the PIN dialog |
+| `Ctrl+Alt+Shift+Q` | open the PIN dialog (a keyboard cabinet) |
+
+The PIN dialog is an on-screen numpad for the same reason: there is no keyboard
+to summon.
+
+## What the cabinet shows
+
+Settings, Kiosk has a per-platform allowlist. An empty list means every platform
+this device shows; picking some makes it an allowlist, so a platform added to
+RomM later does not appear on the cabinet by itself.
+
+Settings, Platforms has the per-device hide list, which is a different question:
+
+| Question | Where it lives |
+|---|---|
+| "may this cabinet offer Saturn?" | RomMArcade: kiosk allowlist + hidden platforms |
+| "may this account see adult titles?" | RomM: permission groups, collections, age limits |
+
+RomM hides by *user*, so using it to hide Saturn would hide Saturn on your
+desktop too. Keep the two apart.
+
+A platform that is hidden or not on the allowlist is gone from every read path:
+the platform list, the shelves, search, Continue playing, the game page (`404`)
+and Play (`404`). An old bookmark or a RomM Play link cannot walk the cabinet
+onto a platform the operator turned off.
+
+## Suggested hides for weak hardware
+
+Settings, Platforms shows each platform's tier and offers a button that
+pre-selects the ones that look too heavy for this machine. It is a suggestion
+with a checkbox: nothing is hidden until you confirm, because a silent filter is
+indistinguishable from a missing library.
+
+| Tier | Roughly |
+|---|---|
+| `pi4` | 2D consoles and handhelds, PlayStation 1, arcade |
+| `pi5` | adds N64, Dreamcast, PSP, DS, Saturn |
+| `desktop` | everything the active provider supports |
+
+These are *emulator* limits, not RomMArcade limits, and they move with RetroArch
+cores and overclocks. The table ships in `rommarcade/hardware.py`; the tier is
+detected from `/proc/device-tree/model` and stored as a setting only when you
+override it.
+
+## Starting it at boot
+
+A cabinet should boot into the wall with no desktop in the way. With `cage` and
+Chromium (the recommended pair on a Pi — WebKitGTK is the slowest renderer
+available there):
+
+```ini
+# ~/.config/systemd/user/rommarcade-kiosk.service
+[Unit]
+Description=RomMArcade kiosk
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/cage -- /usr/bin/chromium --kiosk --app=http://127.0.0.1:8790/ \
+  --noerrdialogs --disable-pinch --overscroll-history-navigation=0
+Restart=always
+
+[Install]
+WantedBy=graphical-session.target
+```
+
+Run the service separately (`rommarcade serve --host 127.0.0.1` as its own unit)
+so a Chromium crash does not take the library with it. The browser kiosk keeps
+the PIN working: the dialog is drawn by the page, and the unlock is checked by
+the service.
+
+## Troubleshooting
+
+- **The PIN dialog is not on screen.** It opens from the Exit button, from
+  Start+Select on a gamepad, or `Ctrl+Alt+Shift+Q`.
+- **"Kiosk mode is on. Enter the PIN to change anything."** in the log means a
+  route refused a write; that is the lock working, not a failure.
+- **Locked out.** Quit the app and delete the `kiosk` block from `config.json`
+  (`rommarcade where` prints the directory). This is the documented way out and
+  it is why kiosk mode is not a security boundary.
+- **A platform vanished.** Settings, Platforms lists every platform with a
+  "Show" checkbox; the hidden ones are dimmed.

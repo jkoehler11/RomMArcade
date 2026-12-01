@@ -50,6 +50,27 @@ def cmd_app(args: argparse.Namespace) -> int:
     return run_desktop(port=int(args.port or 0), debug=bool(args.debug), reuse=not args.no_reuse)
 
 
+def cmd_kiosk(args: argparse.Namespace) -> int:
+    """Open the window in kiosk mode: fullscreen, no way out without the PIN."""
+    from .desktop import run as run_desktop
+
+    cfg = ConfigStore()
+    platforms = [part.strip().lower() for part in str(args.platform or "").split(",") if part.strip()]
+    if platforms:
+        # The CLI is operator action (they own the disk), so a curated set named
+        # here is persisted rather than forgotten at the next launch.
+        cfg.update({"kiosk": {"platforms": platforms}})
+        print(f"{PRODUCT}: kiosk shows {', '.join(platforms)}")
+    kiosk = cfg.get().get("kiosk") or {}
+    if not kiosk.get("pin_hash"):
+        print(
+            f"{PRODUCT}: no kiosk PIN is set yet. Set one in Settings, Kiosk, before\n"
+            "leaving this machine unattended; without it the mode is not a lock.",
+            file=sys.stderr,
+        )
+    return run_desktop(port=int(args.port or 0), debug=bool(args.debug), reuse=not args.no_reuse, kiosk=True)
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     cfg = ConfigStore()
     data = cfg.get()
@@ -188,6 +209,13 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=0)
     serve.add_argument("--open-url", default="", help="queue a rommarcade:// URL at startup")
     serve.set_defaults(func=cmd_serve)
+
+    kiosk_cmd = sub.add_parser("kiosk", help="open the window in kiosk mode (fullscreen, PIN to leave)")
+    kiosk_cmd.add_argument("--port", type=int, default=0, help="local port; 0 picks a free one")
+    kiosk_cmd.add_argument("--debug", action="store_true", help="enable the webview debug console")
+    kiosk_cmd.add_argument("--no-reuse", action="store_true", help="always start a new local service")
+    kiosk_cmd.add_argument("--platform", default="", help="comma-separated platform slugs to show")
+    kiosk_cmd.set_defaults(func=cmd_kiosk)
 
     open_cmd = sub.add_parser("open", help="hand a rommarcade:// URL to the running service")
     open_cmd.add_argument("url")
