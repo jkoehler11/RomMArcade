@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>Your RomM library, in an arcade shell.</b><br>
-  Browse the shelf. Install in one click. Play through EmuLibrary or the EmuDeck machine you already set up.
+  Browse the shelf. Install in one click. Play through EmuLibrary or the EmuDeck machine you already set up.<br>
+  Saves, notes, achievements, soundtracks and collections come with it.
 </p>
 
 <p align="center">
@@ -21,6 +22,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#what-it-does">What it does</a> ·
+  <a href="#a-look-around">Screens</a> ·
   <a href="#saves">Saves</a> ·
   <a href="#documentation">Documentation</a>
 </p>
@@ -38,6 +40,15 @@ launching, so the setup you have is the setup that plays.
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
   page that tells you exactly what will open the game. Long lists switch between cover art and a
   compact row layout from the grid/list control on any full listing.
+- **Everything RomM knows, on the game page.** Notes you can write, RetroAchievements with the
+  earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
+  the manual, the walkthrough, the screenshots, every version and every file.
+- **A Jukebox for the whole server.** Every soundtrack as one collection, browsable by game,
+  album, artist, platform, playlist or star, with a player bar, a queue and real OS media keys —
+  MPRIS on Linux, Media Session on Windows and macOS. Rips can be tagged and renumbered before
+  RomM ever reads them, including multi-disc sets. See [docs/jukebox.md](docs/jukebox.md).
+- **Collections, from RomM.** Your lists, its smart collections, cover collages, and a picker on
+  every game to add or remove it. See [docs/collections.md](docs/collections.md).
 - **A cabinet mode.** Kiosk mode turns the window into a wall of platforms and Play, with every
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
   See [docs/kiosk.md](docs/kiosk.md).
@@ -45,9 +56,6 @@ launching, so the setup you have is the setup that plays.
   emulators are asked to use it.
 - **One-click installs.** Games land in the active provider's folder. Multi-file games become one
   folder. Downloads show live progress and can start playing when they finish.
-- **The manual, walkthrough and screenshots on the game page.** RomM's media comes with the game:
-  page through a scanned manual in the app, read a GameFAQs guide, and browse or upload
-  screenshots without opening RomM in a browser.
 - **Pick one emulator provider.** EmuLibrary is on by default and handles inventory, BIOS,
   saves, named configs, explicit install plans, directory layout and launching; EmuDeck remains a
   one-click alternative with its own provider switch.
@@ -55,10 +63,10 @@ launching, so the setup you have is the setup that plays.
 - **Saves before and after play.** With the EmuDeck provider, pull the latest save before the
   emulator starts, push the new one when it closes, and stop rather than choose a winner when both
   sides changed. EmuLibrary exposes local saves on the Emulators page.
-- **A real game page.** Every version on RomM, every save on this machine, the launcher, the core,
-  the file and the install path — all visible before you press Play.
 - **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
   Play menu with the companion plugin.
+- **Its own update button.** It checks on launch and when you click it, says when it is up to
+  date, and installs in place where that is possible. See [docs/updating.md](docs/updating.md).
 - **No EmuDeck? Still a library.** Mirror your server's folder layout or choose your own. Manage
   emulators, install games and launch through EmuLibrary; add EmuDeck later if you want its tree.
 
@@ -73,7 +81,17 @@ launching, so the setup you have is the setup that plays.
 | A game, with everything visible | Saves, without the guesswork |
 | --- | --- |
 | <img src="docs/images/readme-game.png" alt="Game detail page" width="100%"> | <img src="docs/images/readme-saves.png" alt="Saves panel" width="100%"> |
-| Launcher, core, file and save state in one place. | Pick any version; **Use & play** makes it the one this machine plays and syncs. |
+| Launcher, core, file, save state and collections in one place. | Pick any version; **Use & play** makes it the one this machine plays and syncs. |
+
+| Achievements, filtered like RomM | A rip, tagged before upload |
+| --- | --- |
+| <img src="docs/images/readme-achievements.png" alt="Achievements tab with progression and earned filters" width="100%"> | <img src="docs/images/readme-upload.png" alt="Soundtrack upload dialog with disc, track and title per file" width="100%"> |
+| Progression, missable, win condition, earned or locked. | Disc and track per file, written into the tags before RomM sees them. |
+
+| The Jukebox, playing | Collections from RomM |
+| --- | --- |
+| <img src="docs/images/readme-jukebox.png" alt="Jukebox with the player bar open" width="100%"> | <img src="docs/images/readme-collections.png" alt="Collections page with cover collages" width="100%"> |
+| Every soundtrack on the server, with OS media keys. | Your lists and RomM's smart ones. |
 
 ## How it fits
 
@@ -81,8 +99,9 @@ launching, so the setup you have is the setup that plays.
   <img src="docs/images/flow.svg" alt="RomMArcade sits between the RomM server and EmuDeck" width="100%">
 </p>
 
-RomMArcade reads your library and saves from RomM, then writes the game into the active provider's
-folders and starts the matching emulator. Nothing is installed twice and nothing is configured twice.
+RomMArcade reads your library, saves, notes, achievements, soundtracks and collections from RomM,
+then writes the game into the active provider's folders and starts the matching emulator. Nothing
+is installed twice and nothing is configured twice.
 
 ## Quick start
 
@@ -107,7 +126,10 @@ Building from source is a separate, short guide: [Development](docs/development.
 ### 2. Point it at RomM
 
 Enter your RomM address and pair this machine. RomM gives RomMArcade its own revocable token; a
-pasted token or HTTP Basic credentials work too.
+pasted token or HTTP Basic credentials work too. The scopes it asks for are the ones its features
+need — library and saves for reading, plus `roms.user.write` for notes, `roms.write` and
+`tasks.run` for soundtracks, and `collections.read` / `collections.write` for collections. Anything
+missing is reported on the page that needs it, not hidden.
 
 ### 3. Choose where games live
 
@@ -141,6 +163,11 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [EmuLibrary](docs/emulibrary.md) | Default emulation provider, provider switch, install jobs, layout and launching |
 | [EmuDeck](docs/emudeck.md) | Folder layout, platform mappings, launchers, machines without EmuDeck |
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
+| [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
+| [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |
+| [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements, the filter row |
+| [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
+| [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |
 
 ## Development
@@ -155,8 +182,12 @@ python packaging/build_desktop.py
 ```
 
 ```bash
-python3 -m unittest tests.test_integration -v   # 126 tests, no network
+python3 -m unittest discover -s tests   # 314 tests, no network
 ```
+
+The web client is plain ES modules — no bundler, no build step for the front end — served by the
+same Python process that serves the API. Editing `rommarcade/web/` is enough to see a change in a
+source install.
 
 ## License
 

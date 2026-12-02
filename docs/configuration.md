@@ -162,6 +162,27 @@ RomM's own permissions are a different axis: they decide what the *account* may
 see (collections, age limits, hidden platforms per user) and they apply on every
 machine that account signs in from.
 
+## The local API
+
+Everything the window does goes through a small JSON API on the loopback port
+(`8790` by default), so a script or a Stream Deck can do it too. The paths worth
+knowing:
+
+| Area | Routes |
+| --- | --- |
+| Status and config | `GET /api/status`, `GET /api/config`, `PUT /api/config` |
+| Library | `GET /api/roms`, `GET /api/roms/{id}`, `GET /api/platforms`, `GET /api/cover/{id}` |
+| Installs and play | `POST /api/install`, `POST /api/play`, `GET /api/downloads`, `GET /api/installs` |
+| Saves and states | `GET /api/roms/{id}/saves`, `POST /api/roms/{id}/saves/upload`, `/restore`, `/bind`, `GET /api/roms/{id}/states` |
+| Notes and achievements | `GET/POST /api/roms/{id}/notes`, `PUT/DELETE /api/roms/{id}/notes/{note}`, `GET /api/roms/{id}/achievements` |
+| Jukebox | `GET /api/music`, `/api/music/tracks`, `/api/music/stream/{id}`, `GET/POST /api/roms/{id}/soundtracks` |
+| Collections | `GET /api/collections`, `GET /api/collections/{id}/roms`, `POST/PUT/DELETE /api/collections…` |
+| Player | `POST /api/player/state`, `GET /api/player/command` (how the OS media widget talks back) |
+| Updates | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` |
+
+Mutating routes on a kiosk cabinet need the operator's unlock: see
+[kiosk.md](kiosk.md).
+
 ## One app, one machine
 
 Because this is a desktop app, each computer runs its own copy and uses its own provider, ROM
