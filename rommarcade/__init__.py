@@ -1,6 +1,6 @@
 """RomMArcade: an EmuLibrary arcade front-end for RomM libraries."""
 
-__version__ = "0.12.1"
+__version__ = "0.13.0"
 
 PRODUCT = "RomMArcade"
 PRODUCT_TAGLINE = "Your RomM library, in an arcade shell."

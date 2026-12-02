@@ -64,6 +64,7 @@ from . import hardware
 from .cheevos import AccountStore
 from .emulator_updates import EmulatorUpdates
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
+from . import inputs
 from . import media
 from .launching import apply_display, list_displays, spawn_process
 from .naming import InstallError, bios_target, install_path, rom_file, rom_target_name
@@ -224,7 +225,7 @@ class App:
         self._reachability: tuple[float, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         self.emulibrary = EmuLibraryService(self.config, self.log)
-        self.emulator_updates = EmulatorUpdates(self.emulibrary, self.log)
+        self.emulator_updates = EmulatorUpdates(self.emulibrary, self.log, data_dir=data_dir())
         self.cheevos_accounts = AccountStore()
         # EmuLibrary knows where each emulator keeps its saves, so sync reads
         # that inventory instead of scanning a folder shape of its own.
@@ -970,6 +971,47 @@ class App:
         except Exception as exc:  # noqa: BLE001
             self.log("EmuLibrary platform scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             raise HttpError(502, f"EmuLibrary could not inspect this platform: {exc}") from None
+
+    def emulation_input(self, platform: str) -> dict[str, Any]:
+        """The platform's emulator, and whether a connected pad is bound to it."""
+        info = self.emulibrary_platform(platform) if platform else {}
+        chosen = info.get("emulator") or {}
+        emulator_id = str(chosen.get("id") or "")
+        payload: dict[str, Any] = {
+            "platform": info.get("platform") or platform,
+            "emulator": emulator_id,
+            "emulator_name": str(chosen.get("name") or ""),
+            "supported": emulator_id == "azahar",
+            "pads": inputs.pads(),
+        }
+        if emulator_id == "azahar":
+            payload["input"] = inputs.azahar_input_status()
+        else:
+            payload["input"] = {
+                "ready": False,
+                "reason": (f"{payload['emulator_name'] or 'This emulator'} keeps its own controller "
+                           "settings; RomMArcade only binds Azahar's pad for you."),
+                "config": "",
+                "profile": "",
+                "profiles": [],
+            }
+        return payload
+
+    def emulation_prepare_input(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Write the pad profile now: the Emulator tab's button, and a repair."""
+        platform = str(body.get("platform") or "")
+        if platform:
+            info = self.emulibrary_platform(platform)
+            emulator_id = str((info.get("emulator") or {}).get("id") or "")
+            if emulator_id and emulator_id != "azahar":
+                name = (info.get("emulator") or {}).get("name") or emulator_id
+                raise HttpError(
+                    409,
+                    f"{name} does not take a pad profile from RomMArcade.",
+                )
+        result = inputs.ensure_azahar_pad(force=True, data_root=data_dir())
+        result["pads"] = inputs.pads()
+        return {"input": result}
 
     def emulibrary_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
         self.require_emulation()
@@ -2391,6 +2433,15 @@ class App:
         if method == "GET" and match:
             return 200, JSON, self.emulibrary_platform(urllib.parse.unquote(match.group(1)))
 
+        if route == ("GET", "/api/emulation/input"):
+            platform = _q(query, "platform")
+            if not platform:
+                raise HttpError(400, "A platform is required.")
+            return 200, JSON, self.emulation_input(platform)
+
+        if route == ("POST", "/api/emulation/input"):
+            return 200, JSON, self.emulation_prepare_input(body if isinstance(body, dict) else {})
+
         if route == ("GET", "/api/emulation/bios"):
             platform = _q(query, "platform")
             if not platform:
@@ -3231,6 +3282,15 @@ class App:
                 )
         if not os.path.exists(command[0]) and not shutil.which(command[0]):
             raise HttpError(409, f"The {mapping.get('launcher_name') or 'emulator'} launcher is missing.")
+        # A pad bound to another controller is the same as no pad: Azahar binds
+        # by SDL GUID, so a profile written for a different pad matches nothing.
+        # Bind the one that is connected before the window opens, and never fail
+        # a launch over it.
+        pad = inputs.prepare_for_launch(emulator_id, data_root=data_dir())
+        if pad.get("changed"):
+            self.log(f"play rom {rom_id}: bound {pad.get('profile')} in {pad.get('config')}")
+        elif pad.get("reason"):
+            self.log(f"play rom {rom_id}: controller check: {pad.get('reason')}")
         # A launch must not start on a stale save: the game's saves are brought
         # in step with RomM first, and a save that cannot be restored or that
         # changed on both sides stops the launch instead of picking a winner.
@@ -3282,6 +3342,7 @@ class App:
             "launch": launch,
             "log": log,
             "saves": sync,
+            "input": pad or None,
         }
 
     # -- jukebox -----------------------------------------------------------

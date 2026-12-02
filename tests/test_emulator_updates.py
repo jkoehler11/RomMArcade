@@ -1,8 +1,11 @@
 """Emulator update inventory: what is behind its upstream release, and by how much."""
+import hashlib
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from rommarcade.emulator_updates import EmulatorUpdates
+from rommarcade.emulator_updates import EmulatorUpdates, _is_newer, installed_appimage_version
 
 
 def install(kind, **extra):
@@ -23,6 +26,7 @@ class FakeService:
         self.rows = rows
         self.host_os = host_os
         self.jobs = []
+        self.appimage_jobs = []
 
     def emulators(self, platform=None):
         return {"host_os": self.host_os, "count": len(self.rows), "emulators": self.rows}
@@ -31,6 +35,13 @@ class FakeService:
         job = {"id": "job_1", "emulator": emulator, "method_id": "flatpak-update",
                "state": "queued", "dry_run": dry_run, "app_id": app_id}
         self.jobs.append(job)
+        return job
+
+    def update_appimage(self, emulator, *, path, url, sha256, version="", dry_run=False):
+        job = {"id": "job_2", "emulator": emulator, "method_id": "appimage-update",
+               "state": "queued", "dry_run": dry_run}
+        self.appimage_jobs.append({"emulator": emulator, "path": path, "url": url,
+                                   "sha256": sha256, "version": version, "job": job})
         return job
 
 
@@ -72,14 +83,14 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(data["system"]), 1)
         self.assertIn("package manager", data["system"][0]["reason"])
 
-    def test_appimages_and_native_installs_are_named_not_guessed(self):
+    def test_a_missing_appimage_is_named_not_guessed(self):
         rows = [emulator("duckstation", "DuckStation",
                          [install("appimage", path="/home/x/Applications/DuckStation.AppImage")]),
                 emulator("mame", "MAME", [install("native", path="/usr/bin/mame")])]
         _, data = self.check(rows, {})
         self.assertEqual([row["emulator"] for row in data["manual"]], ["duckstation"])
         self.assertEqual([row["emulator"] for row in data["system"]], ["mame"])
-        self.assertIn("download its latest release", data["manual"][0]["reason"])
+        self.assertIn("not on disk", data["manual"][0]["reason"])
 
     def test_a_second_build_of_a_listed_emulator_is_not_a_finding(self):
         rows = [emulator("dolphin", "Dolphin",
@@ -121,6 +132,124 @@ class CheckTests(unittest.TestCase):
             data = updates.check(force=True)
         self.assertEqual(data["updates"], [])
         self.assertIn("network unreachable", data["error"])
+
+
+class AppImageTests(unittest.TestCase):
+    """An AppImage is compared against the release its emulator publishes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.appimage = self.root / "azahar.AppImage"
+        self.appimage.write_bytes(b"an older azahar build")
+        self.data = self.root / "data"
+
+    def row(self):
+        return emulator("azahar", "Azahar", [install("appimage", path=str(self.appimage))])
+
+    def release(self, digest="", tag="2127.1", name="azahar.AppImage"):
+        asset = {"name": name, "browser_download_url": f"https://example.invalid/{name}",
+                 "size": 9, "digest": f"sha256:{digest}" if digest else ""}
+        return {"tag_name": tag, "published_at": "2026-11-29T21:38:39Z", "assets": [asset]}
+
+    def check(self, release, error="", version=("2127.0.1", "log")):
+        service = FakeService([self.row()])
+        updates = EmulatorUpdates(service, lambda message: None, data_dir=str(self.data))
+        patcher = mock.patch("rommarcade.emulator_updates.latest_release",
+                             return_value=(release, error))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        version_patcher = mock.patch("rommarcade.emulator_updates.installed_appimage_version",
+                                     return_value=version)
+        version_patcher.start()
+        self.addCleanup(version_patcher.stop)
+        return service, updates, updates.check(force=True)
+
+    def test_an_appimage_behind_its_release_is_an_update(self):
+        _, _, data = self.check(self.release(digest="a" * 64))
+        self.assertEqual(data["count"], 1)
+        row = data["updates"][0]
+        self.assertEqual(row["kind"], "appimage")
+        self.assertEqual(row["current_version"], "2127.0.1")
+        self.assertEqual(row["latest_version"], "2127.1")
+        self.assertEqual(row["asset_sha256"], "a" * 64)
+        self.assertEqual(row["asset"], "azahar.AppImage")
+        self.assertTrue(row["can_update"])
+        self.assertFalse(row["version_unknown"])
+
+    def test_an_appimage_on_its_latest_release_is_current(self):
+        _, _, data = self.check(self.release(digest="a" * 64), version=("2127.1", "log"))
+        self.assertEqual(data["updates"], [])
+        self.assertEqual(data["manual"], [])
+
+    def test_a_newer_local_build_is_not_offered_a_downgrade(self):
+        _, _, data = self.check(self.release(digest="a" * 64), version=("2127.9", "log"))
+        self.assertEqual(data["updates"], [])
+
+    def test_the_latest_release_bytes_mean_current_whatever_the_build_calls_itself(self):
+        # Azahar's log still names the build it last ran; after an update the
+        # file is the new one, so its digest has to settle the question.
+        digest = hashlib.sha256(self.appimage.read_bytes()).hexdigest()
+        _, _, data = self.check(self.release(digest=digest), version=("2127.0.1", "log"))
+        self.assertEqual(data["updates"], [])
+
+    def test_a_release_without_a_checksum_is_never_downloaded(self):
+        _, _, data = self.check(self.release(digest=""))
+        self.assertEqual(data["updates"], [])
+        self.assertEqual(len(data["manual"]), 1)
+        self.assertIn("SHA-256", data["manual"][0]["reason"])
+
+    def test_an_unreadable_build_is_offered_without_inventing_a_version(self):
+        _, _, data = self.check(self.release(digest="a" * 64), version=("", ""))
+        row = data["updates"][0]
+        self.assertEqual(row["current_version"], "")
+        self.assertTrue(row["version_unknown"])
+        self.assertEqual(row["latest_version"], "2127.1")
+
+    def test_a_feed_that_cannot_be_read_is_named_not_treated_as_current(self):
+        _, _, data = self.check(None, error="GitHub rate-limited the check")
+        self.assertEqual(data["updates"], [])
+        self.assertEqual(len(data["manual"]), 1)
+        self.assertIn("rate-limited", data["manual"][0]["reason"])
+
+    def test_updating_an_appimage_asks_the_library_for_a_verified_download(self):
+        service, updates, _ = self.check(self.release(digest="b" * 64))
+        job = updates.update("azahar")
+        self.assertEqual(job["method_id"], "appimage-update")
+        sent = service.appimage_jobs[0]
+        self.assertEqual(sent["path"], str(self.appimage))
+        self.assertEqual(sent["sha256"], "b" * 64)
+        self.assertEqual(sent["version"], "2127.1")
+        self.assertEqual(sent["url"], "https://example.invalid/azahar.AppImage")
+
+    def test_the_state_file_remembers_the_digest_between_checks(self):
+        _, _, first = self.check(self.release(digest="a" * 64))
+        self.assertEqual(first["count"], 1)
+        self.assertTrue((self.data / "emulator-appimages.json").is_file(), "digest cache written")
+
+
+class VersionTests(unittest.TestCase):
+    def test_version_comparison_ignores_a_leading_v_and_padding(self):
+        self.assertTrue(_is_newer("2127.1", "2127.0.1"))
+        self.assertFalse(_is_newer("2127.0.1", "2127.1"))
+        self.assertFalse(_is_newer("2.6", "2.6"))
+        self.assertTrue(_is_newer("v2.9.207", "2.9.199"))
+        self.assertIsNone(_is_newer("latest", "2.6"))
+        self.assertIsNone(_is_newer("2.6", ""))
+
+    def test_an_installed_version_is_read_from_the_emulator_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "azahar_log.txt"
+            log.write_text(
+                "[   0.3] Config <Info> StartCommunication\n"
+                "[   0.3] Frontend <Info> GMainWindow: Azahar Version: 2127.0.1 | HEAD-fd4c9ab\n"
+            )
+            feed = {"logs": [(str(log), r"Azahar Version:\s*([0-9][0-9.]*)")]}
+            version, source = installed_appimage_version(Path("/nonexistent.AppImage"), feed,
+                                                         {"files": {}})
+        self.assertEqual(version, "2127.0.1")
+        self.assertEqual(source, "log")
 
 
 class CacheTests(unittest.TestCase):

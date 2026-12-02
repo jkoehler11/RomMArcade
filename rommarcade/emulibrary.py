@@ -946,6 +946,65 @@ class EmuLibraryService:
         )
         return job
 
+    def update_appimage(self, emulator: str, *, path: str, url: str, sha256: str,
+                        version: str = "", dry_run: bool = False) -> dict[str, Any]:
+        """Update one user-scoped AppImage install from its own release asset.
+
+        EmuLibrary already knows how to fetch and verify an AppImage: the same
+        executor that installs one also replaces one, writing a `.part` file,
+        checking the published SHA-256 and renaming it into place.  This method
+        only builds that plan against a file the inventory says is installed, so
+        nothing outside the app's own emulator directory can be replaced.
+        """
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
+        if spec is None:
+            raise _domain_error("EMULATOR_NOT_FOUND", f"unknown emulator {emulator}", status=404)
+        target = Path(str(path or "")).expanduser()
+        digest = str(sha256 or "").strip().lower()
+        source = str(url or "").strip()
+        if not source.startswith(("https://", "http://")):
+            raise _domain_error("UPDATE_ASSET_MISSING", "This release has no downloadable AppImage.", status=409)
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise _domain_error(
+                "UPDATE_UNVERIFIABLE",
+                "The release does not publish a SHA-256 for this AppImage, so it will not be downloaded.",
+                status=409,
+            )
+        if not target.is_absolute() or not target.is_file():
+            raise _domain_error("EMULATOR_NOT_INSTALLED", f"{target} is not an installed file.", status=409)
+        installed = [item for item in (self._detect(spec).get("installs") or [])
+                     if item.get("kind") == "appimage" and Path(str(item.get("path") or "")) == target]
+        if not installed:
+            raise _domain_error(
+                "UPDATE_NOT_OWNED",
+                f"{target} is not an AppImage install EmuLibrary manages for {spec.name}.",
+                status=409,
+            )
+        from emulibrary.core.installs import InstallPlan
+
+        plan = InstallPlan(
+            emulator=spec.id,
+            method_id="appimage-update",
+            method_type="appimage",
+            scope="user",
+            applicable=True,
+            reason=None,
+            already_installed=False,   # this job replaces the file; it is not a no-op
+            steps=[],
+            provider_data={
+                "url": source,
+                "sha256": digest,
+                "destination": str(target),
+            },
+            notes=[f"Replaces {target} with {version or 'the latest release'} from the emulator's own channel."],
+        )
+        return self._jobs_manager().create(
+            spec, plan, self._env(), dry_run=dry_run,
+            on_success=lambda _job: self.refresh(),
+        )
+
     def update_flatpak(self, emulator: str, app_id: str, *, dry_run: bool = False) -> dict[str, Any]:
         """Update one user-scoped Flatpak app through the library's job runner.
 

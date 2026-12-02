@@ -24,9 +24,19 @@ Every update in one place. The sheet has two sections:
 - **RomMArcade** — the current version, the latest release, the notes, and the install button.
   This copy's install kind decides what that button does (see below).
 - **Emulators** — every emulator EmuLibrary installed, with the version this machine has and the
-  version upstream publishes. User Flatpaks get an **Update** button that runs `flatpak update` for
-  that app and reports progress in the row. AppImage builds say which files update by hand, native
-  packages are named as the package manager's business, and neither is ever started silently.
+  version upstream publishes. A **user Flatpak** is updated with `flatpak update`; an **AppImage**
+  is compared with the release its own project publishes, and the **Update** button downloads that
+  asset, checks the published SHA-256 and replaces the file only if the bytes match. A native
+  package is named as the package manager's business, and a build with no checksum or no release
+  feed is listed as update-by-hand instead of being downloaded blind. An AppImage the release
+  cannot name (a rolling stable build) is still offered: the file's hash is not the latest asset's,
+  which is the fact the check reports.
+
+Where the version comes from: Azahar and Cemu write it into their log, xemu answers `--version`,
+and a build that records nothing keeps its version from the release the file's SHA-256 matches.
+A build whose bytes differ from the latest asset is offered with its version left blank rather than
+guessed at. The answer is cached with the file's size and mtime, so a check does not hash 600 MB of
+AppImages every time.
 
 The **Check** buttons ask again now; the rest of the time the answer is cached for five minutes so
 opening the sheet is instant.

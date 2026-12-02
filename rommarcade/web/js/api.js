@@ -238,6 +238,8 @@ export const api = {
   emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),
   emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
   emulationSaves: (platform, emulator = "") => request(`/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
+  emulationInput: (platform) => request(`/api/emulation/input?platform=${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),
+  emulationPrepareInput: (platform) => request("/api/emulation/input", { method: "POST", body: { platform }, timeout: 60000, quiet: true }),
   emulationLayout: () => request("/api/emulation/layout", { timeout: 60000, quiet: true }),
   setEmulationLayout: (body) => request("/api/emulation/layout", { method: "PUT", body, timeout: 60000, quiet: true }),
   emulationLaunch: (params) => {

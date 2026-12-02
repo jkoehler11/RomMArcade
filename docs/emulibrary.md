@@ -52,7 +52,9 @@ the same object on its own.
 | `GET /api/emulation/launch-plan` | argv/env/cwd for an installed emulator and ROM |
 | `GET /api/emulation/updates` | installed emulators behind their upstream release (`?force=1` bypasses the cache) |
 | `POST /api/emulation/updates/check` | run the update check now |
-| `POST /api/emulation/update` | start a Flatpak update job for one emulator (`emulator`, `app_id`) |
+| `POST /api/emulation/update` | start an update job for one emulator (`emulator`, plus `app_id` for a Flatpak or `app_id`/path for an AppImage) |
+| `GET /api/emulation/input?platform=n3ds` | the platform's emulator and whether the connected pad is bound to it |
+| `POST /api/emulation/input` | write and select the pad profile for the platform's emulator |
 | `GET /api/emulation/cheevos` | installed emulators that keep a RetroAchievements account, and the account each holds |
 | `POST /api/emulation/cheevos/login` | write an account into one emulator, or every installed one when `emulator` is omitted |
 | `POST /api/emulation/cheevos/logout` | clear one emulator's account; `forget` also drops the app's saved copy |
@@ -72,10 +74,33 @@ The Emulators page offers **Install** for a missing Flatpak or AppImage and **Un
 user-scoped Flatpak or AppImage that RomMArcade can safely remove. Native binaries, distro
 packages and native installs stay under their own owner; the page refuses to remove them.
 
+The same management is one click away where the game is: the **Platform** page has an
+**Emulator** button that opens this platform's emulators, updates, controller, cores, BIOS,
+configs and saves in one sheet, and the game page has an **Emulator** tab with the same content
+inline. Both are scoped to that platform — no host-wide list to filter through — and each has its
+own reload, so an install or update repaints that block rather than the page.
+
 RetroArch is a frontend, not a per-platform emulator. Its useful unit is the **libretro core**, so
 the page lists the preferred cores for the selected platform. Missing cores can be downloaded from
 the Libretro buildbot after an explicit confirmation; installed cores can be removed individually.
-Uninstalling the RetroArch Flatpak itself keeps its user data and core files.
+Uninstalling the RetroArch Flatpak itself keeps its user data and core files. The core card only
+appears where RetroArch is actually a candidate for the platform (a 3DS is Azahar/Lime3DS, so there
+is no core list for it).
+
+### Controller input
+
+A pad is bound by its SDL identity: Azahar's bindings carry the controller's SDL GUID, so a profile
+written for a different pad matches no joystick at all and the game opens with a dead controller.
+That is what a stock EmuDeck profile does after a pad is replaced.
+
+RomMArcade reads the pads SDL itself reports (Azahar's own library, so the answer is the one the
+emulator will use) and, on the first launch of a 3DS game, writes a complete **RomMArcade Pad**
+profile with that pad's GUID and selects it. A config that already binds the connected pad is left
+alone, and if the person picks another profile in Azahar afterwards the app does not undo the
+choice; a new pad is rebound on the next launch. The **Controller** card in the Emulator tab/button
+shows the pads, the active profile and the settings file, and **Set up controller** rebinds on
+demand. Only Azahar is touched this way; every other emulator's own input settings are left alone,
+and a launch never fails because of this step.
 
 ## Installing the native core during development
 

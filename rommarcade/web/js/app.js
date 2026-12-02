@@ -610,11 +610,14 @@ async function loadEmulatorUpdates(force = false) {
 function emulatorUpdateRows(sheet) {
   const data = state.emulatorUpdates || {};
   const rows = data.updates || [];
-  if (data.error) {
+  const manual = data.manual || [];
+  if (data.error && !rows.length) {
     return [h("p", { class: "update-state bad" }, data.error)];
   }
   if (!rows.length) {
-    return [h("p", { class: "sub" }, "Every emulator EmuLibrary installed is on its latest release.")];
+    return [h("p", { class: "sub" }, manual.length
+      ? "Nothing here can be updated from RomMArcade; the builds named below are its own business."
+      : "Every emulator EmuLibrary installed is on its latest release.")];
   }
   return rows.map((row) => {
     const job = sheet.jobs?.[row.emulator];
@@ -622,12 +625,21 @@ function emulatorUpdateRows(sheet) {
     const done = job && job.state === "succeeded";
     const failed = job && job.state === "failed";
     const pct = Math.round(Number(job?.progress || 0));
+    const kind = row.kind === "appimage" ? "AppImage" : row.kind;
+    const versionLine = row.current_version && row.latest_version
+      ? `${row.current_version} → ${row.latest_version}`
+      : row.latest_version
+        ? `installed build → ${row.latest_version}`
+        : "a newer release is published";
     return h("div", { class: "update-row" },
       h("div", { class: "grow" },
         h("div", { class: "t" }, row.name || row.emulator),
         h("div", { class: "s" },
-          `${row.kind}${row.scope ? ` · ${row.scope}` : ""}`
-          + ` · ${row.current_version || "unknown"} → ${row.latest_version || "newer"}`),
+          `${kind}${row.scope && row.kind === "flatpak" ? ` · ${row.scope}` : ""} · ${versionLine}`
+          + (row.asset ? ` · ${row.asset}` : "")),
+        row.published_at
+          ? h("div", { class: "s" }, `Released ${timeAgo(row.published_at)}`)
+          : null,
         working
           ? h("div", { class: "update-progress" }, h("i", { style: { width: `${Math.max(4, pct)}%` } }))
           : null,
@@ -652,7 +664,7 @@ async function startEmulatorUpdate(sheet, row, button) {
   if (button) button.disabled = true;
   sheet.busy = row.emulator;
   try {
-    const result = await api.updateEmulator({ emulator: row.emulator, app_id: row.app_id });
+    const result = await api.updateEmulator({ emulator: row.emulator, app_id: row.app_id || row.path || "" });
     sheet.jobs[row.emulator] = result.job;
     paintUpdatesSheet(sheet);
     const job = await watchEmulationJob(result.job.id, (tick) => {
@@ -742,9 +754,13 @@ function paintUpdatesSheet(sheet) {
     h("div", { class: "update-group-head" },
       h("div", { class: "grow" },
         h("div", { class: "t" }, "Emulators"),
-        h("div", { class: "s" }, "Installed through EmuLibrary; updates come from each emulator's own channel."),
+        h("div", { class: "s" }, "EmuLibrary's inventory; each update comes from the emulator's own channel."),
       ),
-      emuRows.length ? h("span", { class: "chip warn" }, `${emuRows.length} available`) : h("span", { class: "chip ok" }, "Current"),
+      emuRows.length
+        ? h("span", { class: "chip warn" }, `${emuRows.length} available`)
+        : manual.length
+          ? h("span", { class: "chip" }, `${manual.length} unchecked`)
+          : h("span", { class: "chip ok" }, "Current"),
       h("button", {
         class: "btn small ghost",
         onClick: async (event) => { event.currentTarget.disabled = true; await loadEmulatorUpdates(true); paintUpdatesSheet(sheet); },
@@ -752,8 +768,8 @@ function paintUpdatesSheet(sheet) {
     ),
     h("div", { class: "update-list" }, ...emulatorUpdateRows(sheet)),
     manual.length
-      ? h("p", { class: "hint" }, `${manual.length} AppImage build${manual.length === 1 ? "" : "s"} update by hand: `
-          + manual.map((row) => row.name).join(", ") + ".")
+      ? h("p", { class: "hint" }, `${manual.length} build${manual.length === 1 ? "" : "s"} cannot be checked or updated from here: `
+          + manual.map((row) => `${row.name}${row.reason ? ` (${row.reason})` : ""}`).join("; "))
       : null,
     system.length
       ? h("p", { class: "hint" }, `${system.length} install${system.length === 1 ? " is" : "s are"} owned by the system package manager.`)
@@ -1859,6 +1875,11 @@ async function renderPlatform(slug, token) {
       platform.id != null
         ? openInRomm(`/platform/${encodeURIComponent(String(platform.id))}`, "btn", "Open in RomM")
         : null,
+      h("button", {
+        class: "btn",
+        title: "Manage this platform's emulator: install, update, controller, cores, BIOS and configs",
+        onClick: () => openPlatformEmulators(platform),
+      }, icon("cart"), "Emulator"),
       enabled && biosAvailable
         ? h("button", { class: "btn", onClick: () => openBiosManager(platform) }, icon("download"), "BIOS files")
         : null,
@@ -2544,6 +2565,16 @@ async function renderGame(id, token, tab = "", sub = "") {
   const soundtrackCount = Number(rom.soundtrack_count || 0);
   const noteCount = Number(rom.notes_count || 0);
   const achievementCount = Number(rom.achievement_count || 0);
+  // The platform's own emulator, managed from here: one builder serves this tab
+  // and the Platform page's Emulator button.
+  const emuSlug = rom.platform_fs_slug || platform?.fs_slug || platform?.slug || "";
+  const emulatorHost = h("div");
+  let emulatorBuilt = false;
+  const ensureEmulator = () => {
+    if (emulatorBuilt || !emuSlug) return;
+    emulatorBuilt = true;
+    emulatorHost.append(emulatorManager(emuSlug, { token }).node);
+  };
   const tabDefs = [
     { id: "overview", label: "Overview", node: overviewPanel },
     { id: "saves", label: "Saves", node: savePanel },
@@ -2554,6 +2585,7 @@ async function renderGame(id, token, tab = "", sub = "") {
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
     { id: "media", label: "Media", node: mediaHost, onShow: ensureMedia },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
+    ...(emuSlug ? [{ id: "emulator", label: "Emulator", node: emulatorHost, onShow: ensureEmulator }] : []),
   ];
   const wantedTab = tab && tabDefs.some((entry) => entry.id === tab) ? tab : "";
   if (wantedTab) { state.gameTabRom = rom.id; state.gameTab = wantedTab; }
@@ -2564,6 +2596,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   if (activeTab === "notes") ensureNotes();
   if (activeTab === "achievements") ensureAchievements();
   if (activeTab === "soundtrack") ensureSoundtrack();
+  if (activeTab === "emulator") ensureEmulator();
   const panelWrap = h("div");
   const tabBar = h("div", { class: "game-tabs" });
   const activate = (id) => {
@@ -4187,7 +4220,7 @@ async function renderInstalled(token) {
     ),
     h("div", { class: "page-actions" },
       installs.length ? layoutToggle("installed") : null,
-      h("button", { class: "btn", onClick: repairInstalls }, icon("refresh"), "Check files"),
+      h("button", { class: "btn", onClick: (event) => repairInstalls(event.currentTarget) }, icon("refresh"), "Check files"),
     ),
   );
   const body = [head];
@@ -4216,7 +4249,14 @@ async function renderInstalled(token) {
   viewEl.replaceChildren(...body);
 }
 
-async function repairInstalls() {
+async function repairInstalls(button = null) {
+  // Verifying every install touches the disk once per file, so the control that
+  // started it has to say it is working: a spinner on the button, not a toast
+  // that appears seconds later with no sign anything happened.
+  if (button) {
+    button.disabled = true;
+    button.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Checking…"));
+  }
   try {
     const result = await api.repairInstalls();
     // A repaired (removed) install changes every cached view too, not just
@@ -4224,7 +4264,14 @@ async function repairInstalls() {
     forgetInstallState();
     toast(result.removed ? `Removed ${result.removed} missing install${result.removed === 1 ? "" : "s"}` : "Every install still exists on disk", "good");
     renderInstalled(++state.renderToken);
-  } catch (error) { toast(error.message, "bad"); }
+  } catch (error) {
+    toast(error.message, "bad");
+  } finally {
+    if (button?.isConnected) {
+      button.disabled = false;
+      button.replaceChildren(icon("refresh"), "Check files");
+    }
+  }
 }
 
 // ------------------------------------------------------------------ all ---
@@ -5929,7 +5976,8 @@ async function renderEmulators(token) {
   }
 
   if (cheevos) body.append(cheevosCard(cheevos, emulation.enabled !== false));
-  if (cores && selected) body.append(coresCard(cores));
+  // The core list belongs to RetroArch; a platform it does not serve has none.
+  if (cores && selected && emulators.some((row) => row.id === "retroarch")) body.append(coresCard(cores));
   if (bios && selected) body.append(biosCard(bios));
   if (saves && selected) body.append(savesCard(saves));
   if (configs && selected) body.append(configsCard(configs));
@@ -6113,13 +6161,16 @@ function platformName(platforms, slug) {
   return found?.display_name || found?.name || slug;
 }
 
-function emulationRow(emulator, platform) {
+function emulationRow(emulator, platform, { compact = false } = {}) {
   const methods = (emulator.install_methods || []).filter((method) => method.applicable);
   const method = methods.find((entry) => entry.available && entry.type !== "system")
     || methods.find((entry) => entry.available)
     || methods[0] || null;
   const installed = Boolean(emulator.installed);
-  const installPath = (emulator.installs || []).find((entry) => entry.path)?.path || "";
+  // What is on disk is the truth about how this build was installed; the
+  // method list is about how one *could* be installed, which reads as a lie on
+  // an AppImage build that lists only a Flatpak method.
+  const inUse = (emulator.installs || []).find((entry) => entry.path) || null;
   const removable = (emulator.installs || []).find((entry) =>
     ["flatpak", "appimage"].includes(entry.kind) && (entry.app_id || entry.path));
   const uninstall = installed && removable
@@ -6134,17 +6185,22 @@ function emulationRow(emulator, platform) {
   return h("tr", null,
     h("td", { class: "platform" }, emulator.name,
       h("small", null, emulator.homepage ? emulator.homepage.replace(/^https?:\/\//, "") : emulator.id)),
-    h("td", null, h("span", { class: "launcher-chips" }, (emulator.platforms || []).slice(0, 5).map((id) =>
-      h("span", { class: "launcher-chip" }, id)),
-      (emulator.platforms || []).length > 5 ? h("span", { class: "launcher-chip" }, `+${emulator.platforms.length - 5}`) : null)),
+    compact
+      ? null
+      : h("td", null, h("span", { class: "launcher-chips" }, (emulator.platforms || []).slice(0, 5).map((id) =>
+          h("span", { class: "launcher-chip" }, id)),
+          (emulator.platforms || []).length > 5 ? h("span", { class: "launcher-chip" }, `+${emulator.platforms.length - 5}`) : null)),
     h("td", null,
-      h("span", { class: `chip ${installed ? "ok" : "warn"}` }, installed ? "Installed" : (emulator.install_state || "not installed").replace(/_/g, " ")),
-      installPath ? h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)", marginTop: "4px" } }, installPath) : null),
-    h("td", null, method
+      h("span", { class: `chip ${installed ? "ok" : "warn"}` }, installed ? "Installed" : (emulator.install_state || "not installed").replace(/_/g, " "))),
+    h("td", null, installed && inUse
       ? h("div", null,
-          h("div", null, method.type + (method.app_id ? ` · ${method.app_id}` : method.package ? ` · ${method.package}` : "") + (method.scope ? ` · ${method.scope} scope` : "")),
-          h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)" } }, method.reason || method.runtime_support || ""))
-      : h("span", { class: "muted" }, "No applicable method")),
+          `${inUse.kind}${inUse.app_id ? ` · ${inUse.app_id}` : inUse.path ? ` · ${inUse.path}` : ""}`,
+          h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)" } }, "on disk"))
+      : method
+        ? h("div", null,
+            h("div", null, method.type + (method.app_id ? ` · ${method.app_id}` : method.package ? ` · ${method.package}` : "") + (method.scope ? ` · ${method.scope} scope` : "")),
+            h("div", { class: "mono", style: { fontSize: "11px", color: "var(--muted-2)" } }, method.reason || method.runtime_support || ""))
+        : h("span", { class: "muted" }, "No applicable method")),
     h("td", null,
       installed
         ? h("div", { class: "row" },
@@ -6207,6 +6263,265 @@ function openEmulatorUninstall(emulator) {
     h("div", { class: "row end" },
       h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
       confirm,
+    ),
+  ));
+}
+
+// ------------------------------------- one platform's emulator, up close ---
+// The Platform page and the game page both answer one question — "how do I
+// manage the emulator for this system?" — so both are built from here.  The
+// Emulators page keeps the host-wide view; this is the same cards scoped to a
+// single platform: its emulators, updates, pad, cores, BIOS, configs and saves.
+
+async function runEmulatorUpdate(row, button, after) {
+  if (button) {
+    button.disabled = true;
+    button.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Updating…"));
+  }
+  try {
+    const result = await api.updateEmulator({ emulator: row.emulator, app_id: row.app_id || row.path || "" });
+    const job = await watchEmulationJob(result.job.id, (tick) => {
+      if (!button?.isConnected) return;
+      const pct = Math.round(Number(tick.progress || 0));
+      button.replaceChildren(h("span", { class: "spinner" }),
+        h("span", null, tick.phase ? `${tick.phase} · ${pct}%` : `${pct}%`));
+    });
+    if (job?.state === "succeeded") {
+      toast(`${row.name || row.emulator} updated`, "good");
+      state.emulation = null;
+      state.platforms = null;
+      state.status = await api.status();
+      await loadEmulatorUpdates(true);
+      await after?.();
+    } else {
+      toast(`${row.name || row.emulator} update failed${job?.error?.message ? `: ${job.error.message}` : "."}`, "bad", 7000);
+    }
+  } catch (error) {
+    toast(error.message, "bad");
+  } finally {
+    if (button?.isConnected) {
+      button.disabled = false;
+      button.replaceChildren(icon("download"), "Update");
+    }
+  }
+}
+
+function emulatorInputCard(data, reload) {
+  const input = data?.input || {};
+  const pads = input.pads || data?.pads || [];
+  const name = data?.emulator_name || "The emulator";
+  const supported = Boolean(data?.supported);
+  const setUp = h("button", { class: "btn small" }, icon("cart"), "Set up controller");
+  setUp.addEventListener("click", async () => {
+    setUp.disabled = true;
+    setUp.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Binding…"));
+    try {
+      const result = await api.emulationPrepareInput(data?.platform || "");
+      const bound = result.input || {};
+      toast(bound.changed
+        ? `${name} now binds ${(bound.pads || [])[0]?.name || "the connected pad"}`
+        : (bound.reason || "The controller was already set up"), bound.changed ? "good" : "info", 6000);
+      await reload();
+    } catch (error) {
+      toast(error.message, "bad");
+      setUp.disabled = false;
+      setUp.replaceChildren(icon("cart"), "Set up controller");
+    }
+  });
+  const padLine = pads.length
+    ? pads.map((pad) => `${pad.name}${pad.index ? ` #${pad.index + 1}` : ""}`).join(", ")
+    : "No controller is connected.";
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "Controller"),
+        h("p", { class: "sub" }, supported
+          ? "Azahar binds a pad by its SDL identity: a profile written for a different controller matches nothing, so a replaced pad stops working without a word."
+          : `${name} keeps its own controller settings; RomMArcade only binds Azahar's pad for you.`),
+      ),
+      supported
+        ? (input.ready ? h("span", { class: "chip ok" }, icon("check"), "Pad bound") : h("span", { class: "chip warn" }, "No pad bound"))
+        : h("span", { class: "chip" }, pads.length ? `${pads.length} connected` : "None connected"),
+    ),
+    h("div", { class: "facts" },
+      fact("Pads", padLine, pads.length ? "" : "bad"),
+      supported ? fact("Profile", input.profile || "—") : null,
+      supported ? fact("Settings", input.config || "Not written yet", "", true, true) : null,
+    ),
+    supported && input.reason ? h("p", { class: "note" }, input.reason) : null,
+    supported
+      ? h("div", { class: "row", style: { marginTop: "10px" } }, setUp)
+      : null,
+  );
+}
+
+/**
+ * Everything for one platform's emulator, with its own reload: an install, an
+ * update or a pad fix repaints this block instead of the whole page.
+ */
+function emulatorManager(slug, { token = null } = {}) {
+  const host = h("div", { class: "emu-manager" });
+  let busy = false;
+
+  const draw = async () => {
+    if (busy) return;
+    busy = true;
+    const skeleton = h("div", { class: "skel", style: { height: "150px", borderRadius: "16px" } });
+    host.replaceChildren(skeleton);
+    let platformInfo = null, emulatorData = null, saves = null, configs = null, cores = null, inputData = null;
+    try {
+      [platformInfo, emulatorData, saves, configs, cores, inputData] = await Promise.all([
+        api.emulationPlatform(slug).catch((error) => ({ error: error.message })),
+        api.emulationEmulators(slug).catch((error) => ({ error: error.message, emulators: [] })),
+        api.emulationSaves(slug).catch((error) => ({ error: error.message, saves: [] })),
+        api.emulationConfigs({ platform: slug }).catch((error) => ({ error: error.message, items: [] })),
+        api.emulationCores({ platform: slug, emulator: "retroarch" }).catch((error) => ({ error: error.message, supported: false })),
+        api.emulationInput(slug).catch((error) => ({ error: error.message })),
+      ]);
+    } finally {
+      busy = false;
+    }
+    if (token !== null && token !== state.renderToken) return;
+    // The status snapshot already knows whether the machine has pending
+    // emulator updates; when it does, asking the server is a cache read, not a
+    // fresh flatpak scan, and the tab can show this platform's share of them.
+    if (state.emulatorUpdates === null && emulatorUpdateCount() > 0) {
+      await loadEmulatorUpdates(false);
+    }
+    const rows = emulatorData?.emulators || [];
+    const known = new Set(rows.map((row) => row.id));
+    const chosen = platformInfo?.emulator || null;
+    const installed = rows.filter((row) => row.installed);
+    const updates = (state.emulatorUpdates?.updates || []).filter((row) => known.has(row.emulator));
+    const label = platformInfo?.platform || slug;
+
+    const summary = h("div", { class: "card" },
+      h("div", { class: "card-head" },
+        h("div", { class: "grow" },
+          h("h3", null, `Launching ${platformName(state.platforms || [], label)}`),
+          h("p", { class: "sub" }, chosen
+            ? `${chosen.name}${chosen.installed ? "" : " (not installed)"} is the emulator EmuLibrary hands this system's games to${chosen.core ? ` · core ${chosen.core}` : ""}.`
+            : "No emulator is registered for this system, so nothing can launch yet."),
+        ),
+        h("span", { class: `chip ${installed.length ? "ok" : "warn"}` },
+          `${installed.length} of ${rows.length} installed`),
+      ),
+      installed.length
+        ? h("div", { class: "launcher-chips" }, installed.map((row) =>
+            h("span", { class: `launcher-chip ${row.id === chosen?.id ? "ready" : ""}` }, row.name)))
+        : h("p", { class: "sub" }, "Install one below to make this platform playable."),
+    );
+
+    const emulatorCard = h("div", { class: "card" },
+      h("div", { class: "card-head" },
+        h("div", { class: "grow" },
+          h("h3", null, `Emulators for ${platformName(state.platforms || [], label)}`),
+          h("p", { class: "sub" }, emulatorData?.error
+            ? emulatorData.error
+            : `${rows.length} known for this platform on ${emulatorData?.host_os || "this OS"}.`),
+        ),
+        h("button", { class: "btn small ghost", onClick: () => draw() }, icon("refresh"), "Refresh"),
+      ),
+      rows.length
+        ? h("div", { class: "map-wrap" }, h("table", { class: "map-table" },
+            h("thead", null, h("tr", null,
+              h("th", null, "Emulator"), h("th", null, "State"),
+              h("th", null, "Method"), h("th", null, "Action"))),
+            h("tbody", null, rows.map((row) => emulationRow(row, slug, { compact: true }))),
+          ))
+        : h("p", { class: "sub" }, "No emulator is registered for this platform."),
+    );
+
+    const nodes = [summary];
+    if (updates.length) {
+      nodes.push(h("div", { class: "card" },
+        h("div", { class: "card-head" },
+          h("div", { class: "grow" },
+            h("h3", null, "Updates for this platform"),
+            h("p", { class: "sub" }, "Newer releases from the emulators' own channels. The download is checked against the published SHA-256 before the file is replaced."),
+          ),
+          h("span", { class: "chip warn" }, `${updates.length} available`),
+        ),
+        ...updates.map((row) => {
+          const update = h("button", { class: "btn small primary" }, icon("download"), "Update");
+          update.addEventListener("click", () => runEmulatorUpdate(row, update, draw));
+          return h("div", { class: "update-row" },
+            h("div", { class: "grow" },
+              h("div", { class: "t" }, row.name || row.emulator),
+              h("div", { class: "s" },
+                `${row.kind === "appimage" ? "AppImage" : row.kind} · `
+                + (row.current_version && row.latest_version
+                  ? `${row.current_version} → ${row.latest_version}`
+                  : row.latest_version ? `installed build → ${row.latest_version}` : "a newer release is published")),
+              row.asset ? h("div", { class: "s" }, row.asset) : null,
+            ),
+            update,
+          );
+        }),
+      ));
+    } else {
+      const check = h("button", { class: "btn small ghost" }, icon("refresh"), "Check for updates");
+      check.addEventListener("click", async () => {
+        check.disabled = true;
+        check.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Checking…"));
+        try {
+          await loadEmulatorUpdates(true);
+          await draw();
+        } finally {
+          if (check.isConnected) {
+            check.disabled = false;
+            check.replaceChildren(icon("refresh"), "Check for updates");
+          }
+        }
+      });
+      nodes.push(h("div", { class: "card" },
+        h("div", { class: "card-head" },
+          h("div", { class: "grow" },
+            h("h3", null, "Updates for this platform"),
+            h("p", { class: "sub" }, state.emulatorUpdates?.checked_at
+              ? `Nothing pending; checked ${timeAgo(state.emulatorUpdates.checked_at)}.`
+              : "The emulators' release channels have not been asked yet."),
+          ),
+          check,
+        ),
+      ));
+    }
+    nodes.push(emulatorCard);
+    nodes.push(emulatorInputCard(inputData || {}, draw));
+    // RetroArch is a candidate only where the catalogue offers it: the 3DS has
+    // Azahar and Lime3DS, and a core list there is noise, not management.
+    const usesRetroArch = rows.some((row) => row.id === "retroarch");
+    if (cores && (cores.supported || cores.error) && (usesRetroArch || cores.error)) nodes.push(coresCard(cores));
+    if (platformInfo?.bios) nodes.push(biosCard(platformInfo.bios));
+    if (configs) nodes.push(configsCard(configs));
+    if (saves) nodes.push(savesCard(saves));
+    host.replaceChildren(...nodes);
+  };
+
+  void draw();
+  return { node: host, reload: draw };
+}
+
+function openPlatformEmulators(platform) {
+  const slug = platform.fs_slug || platform.slug || "";
+  const title = platform.display_name || platform.name || slug;
+  const manager = emulatorManager(slug);
+  openModal(h("div", { class: "sheet wide" },
+    h("div", { class: "update-sheet-head" },
+      h("div", { class: "grow" },
+        h("h2", null, `Emulator · ${title}`),
+        h("p", { class: "sub" }, "This system's emulator, updates, controller, cores, BIOS and configs. The whole machine lives on the Emulators page."),
+      ),
+      h("button", { class: "icon-btn", onClick: closeModal, "aria-label": "Close" }, icon("close")),
+    ),
+    manager.node,
+    h("div", { class: "row end sheet-actions" },
+      h("a", {
+        class: "btn ghost",
+        href: "#/emulators",
+        onClick: () => { state.emulationPlatform = slug; closeModal(); },
+      }, "Open Emulators page"),
+      h("button", { class: "btn", onClick: closeModal }, "Close"),
     ),
   ));
 }
@@ -6304,7 +6619,8 @@ function coresCard(cores) {
         h("h3", null, "RetroArch cores"),
         h("p", { class: "sub" }, "RetroArch launches a libretro core rather than an emulator binary. Install or remove the core for this platform."),
       ),
-      h("span", { class: `chip ${cores.platform_core ? "ok" : "warn"}` }, cores.platform_core || "No core"),
+      h("span", { class: `chip ${preferred.length && cores.platform_core ? "ok" : "warn"}` },
+        preferred.length ? (cores.platform_core || "No core") : "No core"),
     ),
     h("div", { class: "hint" }, cores.core_dirs?.[0] || "No core directory was found."),
     preferred.length

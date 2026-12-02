@@ -727,6 +727,11 @@ body.has-player .toasts { bottom: 96px; }
 .tab.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
 .tab .icon { width: 16px; height: 16px; }
 .settings-body { display: grid; gap: 18px; min-width: 0; }
+/* One platform's emulator manager: the game page's tab and the Platform sheet. */
+.emu-manager { display: grid; gap: 16px; min-width: 0; }
+/* A grid item will not shrink below a wide table unless told to: without this
+   the emulator table pushes the card (and the sheet) past its own width. */
+.emu-manager > * { min-width: 0; }
 .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 22px; }
 .card-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 18px; }
 .card-head .grow { flex: 1; }
@@ -896,6 +901,15 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 /* ---------- modal ---------- */
 .modal-root { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: rgba(3, 5, 10, .82); backdrop-filter: var(--panel-blur-sm); }
 .sheet { width: min(640px, 100%); max-height: 88vh; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: var(--shadow); padding: 24px; }
+/* The per-platform emulator manager lives in this sheet: tables need the room. */
+.sheet.wide { width: min(920px, 100%); }
+.sheet .emu-manager { display: grid; gap: 16px; margin-top: 16px; min-width: 0; }
+.sheet .emu-manager .card { padding: 18px; }
+.sheet .emu-manager .map-wrap { overflow-x: auto; }
+/* One platform's table is narrower: long flatpak ids wrap instead of pushing
+   the action column off the sheet. */
+.emu-manager .map-table td { overflow-wrap: anywhere; }
+.emu-manager .map-table .platform { white-space: normal; }
 .sheet h2 { margin: 0 0 8px; font-size: 21px; letter-spacing: -.02em; }
 .sheet p { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
 .sheet .sheet-actions {

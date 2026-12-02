@@ -6,11 +6,20 @@ newer one?" for each install:
 
 * a Flatpak app is compared against the remote's own summary
   (`flatpak remote-ls --updates`), which is the same answer `flatpak update`
-  would act on — no guessed versions, and no pretending an AppImage has a
-  release feed that EmuLibrary knows about;
-* an AppImage or a system package is reported as update-by-hand, because
-  EmuLibrary tracks no version for those installs and inventing one from a
-  filename would be a lie the prompt then acts on.
+  would act on;
+* an AppImage is compared against the release the emulator publishes.  The
+  installed version is read from where that emulator records it (Azahar and
+  Cemu write it into their logs, xemu answers `--version`), and when a build
+  cannot name its version the file's SHA-256 is compared with the published
+  asset's — the same bytes are the same build, whatever it calls itself.  A
+  build whose bytes differ from the latest asset is offered as an update with
+  its version left blank rather than guessed;
+* a system package is reported as update-by-hand, because the package manager
+  owns it.
+
+AppImage rows are updates this app can install: the release asset carries a
+published SHA-256, so the download is verified before the file is replaced.
+A release without a checksum is never downloaded.
 
 The check is cached: a launch asks once, the modal asks with `force`, and the
 status snapshot reads the cache without ever shelling out.
@@ -18,18 +27,85 @@ status snapshot reads the cache without ever shelling out.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import re
 import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
+from pathlib import Path
 from typing import Any, Callable
 
 CHECK_TTL = 300.0          # A launch reuses an answer this fresh.
 FLATPAK_TIMEOUT = 90       # `remote-ls` fetches the remote summary.
+FEED_TIMEOUT = 20          # GitHub answers in well under a second.
+PROBE_TIMEOUT = 12         # `--version` on an AppImage that opens no window.
 
 # The columns are positional; asking for them in this order keeps the parse
 # trivial and independent of flatpak's own column headings.
 UPDATE_COLUMNS = "application,branch,version,origin"
+
+# Per-emulator release channels for AppImage installs.  `asset` selects the
+# Linux x86_64 AppImage and, when it has a named group, carries the version.
+# `version` says where the release's version lives; `logs` and `probe` say where
+# the installed build records its own.  Every entry here was read off the real
+# repository and a real download, not inferred from a URL shape.
+APPIMAGE_CHANNELS: dict[str, dict[str, Any]] = {
+    "azahar": {
+        "repo": "azahar-emu/azahar",
+        "asset": r"^azahar\.AppImage$",
+        "version": "tag",
+        # Azahar writes the running build into its log at startup and rotates
+        # the previous file.  Reading both means a build that has not been run
+        # since the last update still has a truthful version.
+        "logs": [(r"~/.local/share/azahar-emu/log/azahar_log.txt",
+                  r"Azahar Version:\s*([0-9][0-9.]*)"),
+                 (r"~/.local/share/azahar-emu/log/azahar_log.old.txt",
+                  r"Azahar Version:\s*([0-9][0-9.]*)")],
+    },
+    "cemu": {
+        "repo": "cemu-project/Cemu",
+        "asset": r"^Cemu-(?P<version>[^-]+)-x86_64\.AppImage$",
+        "version": "asset",
+        # The released line is stable; Cemu's experimental builds are a
+        # separate download the catalogue does not track.
+        "logs": [(r"~/.local/share/Cemu/log.txt", r"Init Cemu ([0-9][0-9.]*)")],
+        "probe": (["--version"], r"^\s*([0-9]+\.[0-9]+(?:\.[0-9]+)?)\s*$"),
+    },
+    "xemu": {
+        "repo": "xemu-project/xemu",
+        "asset": r"^xemu-(?P<version>[0-9.]+)-x86_64\.AppImage$",
+        "version": "asset",
+        "probe": (["--version"], r"xemu_version:\s*([0-9][0-9.]*)"),
+    },
+    "pcsx2": {
+        "repo": "PCSX2/pcsx2",
+        "asset": r"^pcsx2-v(?P<version>[^-]+)-linux-appimage-x64-Qt\.AppImage$",
+        "version": "asset",
+        # PCSX2 publishes nightlies as prereleases in the same repository, and
+        # EmuDeck installs those; the stable tag alone would be a downgrade.
+        "prerelease": True,
+    },
+    "rpcs3": {
+        "repo": "RPCS3/rpcs3-binaries-linux",
+        "asset": r"^rpcs3-(?P<version>v[0-9.]+-[0-9]+-[0-9a-f]+)_linux64\.AppImage$",
+        "version": "asset",
+    },
+    "duckstation": {
+        "repo": "stenzek/duckstation",
+        # Rolling stable release: the tag is literally `latest`, so the release
+        # has no version and the asset's bytes are the only identity it has.
+        "asset": r"^DuckStation-x64\.AppImage$",
+        "version": "none",
+    },
+}
+
+_FEED_CACHE: dict[str, tuple[float, dict[str, Any] | None, str]] = {}
+_FEED_LOCK = threading.Lock()
 
 
 def _run(argv: list[str], timeout: int = FLATPAK_TIMEOUT) -> tuple[int, str, str]:
@@ -68,15 +144,227 @@ def _pending_flatpaks() -> tuple[dict[str, dict[str, str]], str]:
     return pending, ""
 
 
+# -- release feeds -----------------------------------------------------------
+
+def _github(url: str) -> Any:
+    headers = {"User-Agent": "RomMArcade", "Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=FEED_TIMEOUT) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def latest_release(repo: str, *, prerelease: bool = False) -> tuple[dict[str, Any] | None, str]:
+    """The newest release of `repo`, or (None, reason).
+
+    Cached for the module's own check window: several emulators, one answer per
+    repository, and a forced check does not spend the whole anonymous rate
+    limit on repeat asks.
+    """
+    key = f"{repo}:{int(bool(prerelease))}"
+    with _FEED_LOCK:
+        cached = _FEED_CACHE.get(key)
+        if cached and time.time() - cached[0] < CHECK_TTL:
+            return cached[1], cached[2]
+    try:
+        if prerelease:
+            releases = _github(f"https://api.github.com/repos/{repo}/releases?per_page=10")
+            release = next((row for row in releases if row.get("assets")), None)
+        else:
+            release = _github(f"https://api.github.com/repos/{repo}/releases/latest")
+    except urllib.error.HTTPError as exc:
+        reason = ("GitHub rate-limited the check" if exc.code in (403, 429)
+                  else f"GitHub answered {exc.code}")
+        with _FEED_LOCK:
+            _FEED_CACHE[key] = (time.time(), None, reason)
+        return None, reason
+    except Exception as exc:  # noqa: BLE001 - a feed failure is a message
+        reason = f"{type(exc).__name__}: {exc}"
+        with _FEED_LOCK:
+            _FEED_CACHE[key] = (time.time(), None, reason[:300])
+        return None, reason[:300]
+    if not isinstance(release, dict) or not release.get("tag_name"):
+        reason = "the repository has no published release"
+        with _FEED_LOCK:
+            _FEED_CACHE[key] = (time.time(), None, reason)
+        return None, reason
+    with _FEED_LOCK:
+        _FEED_CACHE[key] = (time.time(), release, "")
+    return release, ""
+
+
+def _feed_asset(feed: dict[str, Any], release: dict[str, Any]) -> dict[str, Any] | None:
+    pattern = re.compile(feed.get("asset") or "")
+    for asset in release.get("assets") or []:
+        name = str(asset.get("name") or "")
+        match = pattern.match(name)
+        if match:
+            digest = str(asset.get("digest") or "")
+            return {
+                "name": name,
+                "url": str(asset.get("browser_download_url") or ""),
+                "size": int(asset.get("size") or 0),
+                "version": (match.groupdict().get("version") or "") if "version" in (match.groupdict() or {}) else "",
+                "sha256": digest.split(":", 1)[1].lower() if digest.lower().startswith("sha256:") else "",
+                "digest": digest.lower(),
+            }
+    return None
+
+
+def _release_version(feed: dict[str, Any], release: dict[str, Any],
+                     asset: dict[str, Any] | None) -> str:
+    mode = feed.get("version") or "tag"
+    if mode == "asset" and asset and asset.get("version"):
+        return str(asset["version"])
+    if mode == "none":
+        return ""
+    tag = str(release.get("tag_name") or "")
+    match = re.fullmatch(r"v?([0-9][0-9.]*)", tag)
+    return match.group(1) if match else ""
+
+
+def _version_key(value: str) -> tuple[int, ...] | None:
+    parts = re.findall(r"\d+", str(value or ""))
+    if not parts:
+        return None
+    return tuple(int(part) for part in parts[:4])
+
+
+def _is_newer(latest: str, current: str) -> bool | None:
+    """True when `latest` is a later version; None when either side is unreadable."""
+    left, right = _version_key(latest), _version_key(current)
+    if not left or not right:
+        return None
+    left = left + (0,) * (4 - len(left))
+    right = right + (0,) * (4 - len(right))
+    return left > right
+
+
+def _read_text(path: Path, limit: int = 40000) -> str:
+    """Head and tail of a log file: a version banner sits at the top, the last
+    error at the bottom, and neither is in the other's window on a long log."""
+    half = max(2000, limit // 2)
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            if size <= limit:
+                handle.seek(0)
+                return handle.read().decode("utf-8", "replace")
+            handle.seek(0)
+            head = handle.read(half)
+            handle.seek(size - half)
+            tail = handle.read(half)
+            return head.decode("utf-8", "replace") + "\n…\n" + tail.decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def _probe_version(path: Path, probe: tuple[list[str], str]) -> str:
+    argv, pattern = probe
+    env = dict(os.environ)
+    for name in ("LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH"):
+        env.pop(name, None)
+    env.setdefault("HOME", os.path.expanduser("~"))
+    try:
+        done = subprocess.run(
+            [str(path), *argv], capture_output=True, text=True, timeout=PROBE_TIMEOUT,
+            check=False, env=env, stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    match = re.search(pattern, (done.stdout or "") + "\n" + (done.stderr or ""), re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def installed_appimage_version(path: Path, feed: dict[str, Any],
+                               state: dict[str, Any]) -> tuple[str, str]:
+    """The version this file reports, and where the answer came from."""
+    record = (state.get("files") or {}).get(str(path)) or {}
+    try:
+        stat = path.stat()
+    except OSError:
+        stat = None
+    if (stat is not None and record.get("version")
+            and record.get("size") == stat.st_size and record.get("mtime") == int(stat.st_mtime)):
+        return str(record["version"]), "recorded"
+    for pattern, regex in feed.get("logs") or []:
+        text = _read_text(Path(str(pattern)).expanduser())
+        if not text:
+            continue
+        match = re.search(str(regex), text, re.MULTILINE)
+        if match:
+            return match.group(1), "log"
+    if feed.get("probe"):
+        version = _probe_version(path, tuple(feed["probe"]))
+        if version:
+            return version, "probe"
+    return "", ""
+
+
+def _sha256(path: Path, state: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The file's digest, reused while its size and mtime are unchanged."""
+    record = dict((state.get("files") or {}).get(str(path)) or {})
+    try:
+        stat = path.stat()
+    except OSError:
+        return "", record
+    if record.get("sha256") and record.get("size") == stat.st_size and record.get("mtime") == int(stat.st_mtime):
+        return str(record["sha256"]), record
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(4 * 1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return "", record
+    record.update({"size": stat.st_size, "mtime": int(stat.st_mtime), "sha256": digest.hexdigest()})
+    return digest.hexdigest(), record
+
+
 class EmulatorUpdates:
     """The update state of the EmuLibrary inventory, cached for a few minutes."""
 
-    def __init__(self, service, log: Callable[[str], None]):
+    def __init__(self, service, log: Callable[[str], None], data_dir: str | None = None):
         self.service = service
         self.log = log
         self._lock = threading.RLock()
         self._at = 0.0
         self._data: dict[str, Any] = {}
+        self._data_dir = data_dir
+
+    # -- state ------------------------------------------------------------
+    def _state_path(self) -> Path | None:
+        if not self._data_dir:
+            return None
+        return Path(self._data_dir) / "emulator-appimages.json"
+
+    def _state(self) -> dict[str, Any]:
+        path = self._state_path()
+        if not path:
+            return {"files": {}}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("files", {})
+                return data
+        except (OSError, ValueError):
+            pass
+        return {"files": {}}
+
+    def _save_state(self, state: dict[str, Any]) -> None:
+        path = self._state_path()
+        if not path:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".part")
+            tmp.write_text(json.dumps(state, indent=1, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError:
+            pass
 
     # -- check ------------------------------------------------------------
     def check(self, force: bool = False) -> dict[str, Any]:
@@ -123,6 +411,66 @@ class EmulatorUpdates:
                 return row
         return None
 
+    def _appimage_row(self, emulator: str, name: str, install: dict[str, Any],
+                      state: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+        """One AppImage install: its update row, or why it has none."""
+        feed = APPIMAGE_CHANNELS.get(emulator)
+        path = Path(str(install.get("path") or "")).expanduser()
+        if not feed:
+            return None, "EmuLibrary knows no release channel for this build."
+        if not path.is_file():
+            return None, f"{path} is not on disk any more."
+        release, reason = latest_release(str(feed["repo"]), prerelease=bool(feed.get("prerelease")))
+        if release is None:
+            return None, f"The release feed could not be read: {reason}"
+        asset = _feed_asset(feed, release)
+        if asset is None or not asset.get("url"):
+            return None, f"The latest release ({release.get('tag_name')}) publishes no Linux AppImage."
+        current, source = installed_appimage_version(path, feed, state)
+        latest = _release_version(feed, release, asset)
+        digest, record = _sha256(path, state)
+        if digest:
+            record["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            if source == "probe" and current:
+                # `--version` read the file itself, so the answer belongs to this
+                # exact size and mtime and can be reused until the file changes.
+                record["version"] = current
+            state.setdefault("files", {})[str(path)] = record
+        same_bytes = bool(digest and asset.get("sha256") and digest == asset["sha256"])
+        if same_bytes:
+            # The installed file is the latest asset, so the asset's version is
+            # this build's version even where the emulator never wrote it down.
+            if latest and digest:
+                record["version"] = latest
+                state.setdefault("files", {})[str(path)] = record
+            return None, ""
+        newer = _is_newer(latest, current) if (latest and current) else None
+        if newer is False:
+            return None, ""
+        if not asset.get("sha256"):
+            return None, (f"{release.get('tag_name')} publishes no SHA-256, so RomMArcade will not "
+                          "download it. Update this build by hand.")
+        return {
+            "emulator": emulator,
+            "name": name,
+            "kind": "appimage",
+            "app_id": "",
+            "path": str(path),
+            "current_version": current,
+            "current_source": source,
+            "latest_version": latest,
+            "version_unknown": not (current and latest),
+            "asset": asset["name"],
+            "asset_url": asset["url"],
+            "asset_sha256": asset["sha256"],
+            "asset_size": asset.get("size") or 0,
+            "published_at": str(release.get("published_at") or ""),
+            "branch": "",
+            "scope": "user",
+            "source": str(feed["repo"]),
+            "can_update": True,
+        }, ""
+
     def _collect(self) -> dict[str, Any]:
         data: dict[str, Any] = {
             "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -142,6 +490,7 @@ class EmulatorUpdates:
             return data
         rows = inventory.get("emulators") or []
         data["host_os"] = str(inventory.get("host_os") or "")
+        state = self._state()
         pending, pending_error = {}, ""
         if any(
             str(install.get("kind")) == "flatpak"
@@ -181,12 +530,16 @@ class EmulatorUpdates:
                         continue
                     data["updates"].append({**base, "can_update": True})
                 elif kind == "appimage":
-                    data["manual"].append({
-                        "emulator": emulator, "name": name, "kind": "appimage",
-                        "path": str(install.get("path") or ""),
-                        "can_update": False,
-                        "reason": "This is an AppImage; download its latest release and replace the file.",
-                    })
+                    finding, reason = self._appimage_row(emulator, name, install, state)
+                    if finding:
+                        data["updates"].append(finding)
+                    elif reason:
+                        data["manual"].append({
+                            "emulator": emulator, "name": name, "kind": "appimage",
+                            "path": str(install.get("path") or ""),
+                            "can_update": False,
+                            "reason": reason,
+                        })
                 elif kind == "native":
                     data["system"].append({
                         "emulator": emulator, "name": name, "kind": "native",
@@ -194,6 +547,7 @@ class EmulatorUpdates:
                         "can_update": False,
                         "reason": "Installed by the system package manager or built here; RomMArcade will not replace it.",
                     })
+        self._save_state(state)
         # One row per emulator: the first updatable install is the one an update
         # would touch, and a second variant of the same app is not another update.
         seen: set[str] = set()
@@ -223,7 +577,7 @@ class EmulatorUpdates:
 
     # -- apply ------------------------------------------------------------
     def update(self, emulator: str, app_id: str = "", *, dry_run: bool = False) -> dict[str, Any]:
-        """Start a Flatpak update job for one installed emulator."""
+        """Start the update job for one installed emulator."""
         name = str(emulator or "").strip()
         if not name:
             raise ValueError("An emulator is required.")
@@ -231,11 +585,22 @@ class EmulatorUpdates:
         data = self.check(force=True)
         row = next((item for item in data.get("updates") or []
                     if str(item.get("emulator")) == name
-                    and (not wanted or str(item.get("app_id")) == wanted)), None)
+                    and (not wanted or str(item.get("app_id") or "") == wanted
+                         or str(item.get("path") or "") == wanted)), None)
         if row is None:
             raise LookupError(f"{name} has no pending update.")
         if not row.get("can_update"):
             raise PermissionError(row.get("reason") or f"{name} cannot be updated from here.")
-        job = self.service.update_flatpak(name, str(row.get("app_id") or wanted), dry_run=dry_run)
-        self.log(f"emulator update started for {name} ({row.get('app_id')}) job={job.get('id')}")
+        if str(row.get("kind")) == "appimage":
+            job = self.service.update_appimage(
+                name,
+                path=str(row.get("path") or ""),
+                url=str(row.get("asset_url") or ""),
+                sha256=str(row.get("asset_sha256") or ""),
+                version=str(row.get("latest_version") or ""),
+                dry_run=dry_run,
+            )
+        else:
+            job = self.service.update_flatpak(name, str(row.get("app_id") or wanted), dry_run=dry_run)
+        self.log(f"emulator update started for {name} ({row.get('kind')} {row.get('app_id') or row.get('path')}) job={job.get('id')}")
         return job
