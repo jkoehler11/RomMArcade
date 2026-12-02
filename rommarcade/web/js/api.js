@@ -318,7 +318,10 @@ export const api = {
   rescanRom: (id) => request(`/api/roms/${Number(id)}/rescan`, { method: "POST", body: {}, timeout: 60000, quiet: true }),
   playerState: (state) => request("/api/player", { method: "POST", body: state, timeout: 8000, quiet: true }),
   playerCommand: () => request("/api/player/command", { timeout: 8000, quiet: true }),
-  romStates: (id, options = {}) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000, ...options }),
+  romStates: (id, options = {}) => request(
+    `/api/roms/${Number(id)}/states${options.fresh ? "?fresh=1" : ""}`,
+    { timeout: 60000, ...options },
+  ),
   downloadState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   useState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   playState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/play`, { method: "POST", body: {}, timeout: 180000 }),

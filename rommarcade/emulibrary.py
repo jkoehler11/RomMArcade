@@ -322,13 +322,64 @@ class EmuLibraryService:
     def platform_id(self, value: str | None) -> str | None:
         return self._platform_id(value)
 
+    def state_dir(self, platform: str, emulator: str | None = None) -> str:
+        """The folder this platform's emulator writes save states into.
+
+        Save states are not saves: the catalogue keeps them in their own
+        `state` locations, per emulator, and EmuDeck's `<Emulation>/saves/...`
+        shape does not describe an EmuLibrary install.  A folder that already
+        exists wins over one the catalogue would create, so a state the
+        emulator just wrote is the one that gets listed.
+        """
+        if not self._load():
+            return ""
+        catalog = getattr(self, "_catalog", None)
+        if catalog is None:
+            return ""
+        platform_id = self._platform_id(platform)
+        if not platform_id:
+            return ""
+        spec = None
+        if emulator:
+            spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
+        if spec is None:
+            chosen, _detected = self._choose_emulator(platform_id)
+            spec = catalog.emulators.get(chosen["id"]) if chosen else None
+        if spec is None or not spec.supports_platform(platform_id):
+            return ""
+        try:
+            env = self._env()
+            dirs: list[str] = []
+            for location in catalog.locations_for(spec.id, kind="state"):
+                app_id = next(
+                    (variant.split(":", 1)[1] for variant in location.variants
+                     if variant.startswith("flatpak:")),
+                    spec.flatpak_app_id,
+                )
+                path, _missing = env.path_ctx.expand(location.path_template, app_id=app_id)
+                if path is not None:
+                    dirs.append(str(path))
+        except Exception as exc:  # noqa: BLE001 - a missing folder is not a crash
+            self.log(f"EmuLibrary state folder for {platform_id} failed: {exc}")
+            return ""
+        if not dirs:
+            return ""
+        return sorted(dirs, key=lambda item: not os.path.isdir(item))[0]
+
     def platform_mapping(self, value: str) -> dict[str, Any] | None:
         """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary."""
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         if self._native is not None:
             try:
-                return self._native_call("platform_mapping", {"platform": value})
+                mapping = self._native_call("platform_mapping", {"platform": value})
+                if mapping is not None and not mapping.get("states_root"):
+                    # The native call predates save states; the catalogue here
+                    # still knows where this platform's emulator keeps them.
+                    mapping["states_root"] = self.state_dir(
+                        mapping.get("platform") or value, mapping.get("launcher"),
+                    )
+                return mapping
             except EmuLibraryUnavailable:
                 pass
             except Exception as exc:  # noqa: BLE001 - fall back to the Python core
@@ -364,6 +415,7 @@ class EmuLibraryService:
             "source": "emulibrary",
             **bios,
             "bios_folder": layout["bios_root"],
+            "states_root": self.state_dir(platform_id, chosen["id"] if chosen else None),
             "storage_status": [],
             "storage_missing": [],
             "storage_folder": "",

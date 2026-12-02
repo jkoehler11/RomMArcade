@@ -2374,7 +2374,8 @@ class App:
 
         match = re.fullmatch(r"/api/roms/(\d+)/states", path)
         if method == "GET" and match:
-            return 200, JSON, self.rom_states(int(match.group(1)))
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_states(int(match.group(1)), fresh=fresh)
 
         match = re.fullmatch(r"/api/roms/(\d+)/states/clear", path)
         if method == "POST" and match:
@@ -3079,11 +3080,12 @@ class App:
                 if rom_id is None or key.endswith(f":{int(rom_id)}"):
                     self._cache.pop(key, None)
 
-    def rom_states(self, rom_id: int) -> dict[str, Any]:
+    def rom_states(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
         key = f"states:{self.config.get().get('active_server')}:{int(rom_id)}"
-        cached = self._cache_get(key, 30)
-        if cached is not None:
-            return cached
+        if not fresh:
+            cached = self._cache_get(key, 30)
+            if cached is not None:
+                return cached
         rom, mapping, emu_root = self._saves_context(rom_id)
         data = list_states(rom, mapping, emu_root, self.client(), self.active_server())
         return self._cache_set(key, data)
@@ -5190,6 +5192,9 @@ def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, 
         "storage_missing": list(mapping.get("storage_missing") or []),
         "storage_folder": mapping.get("storage_folder") or "",
         "core": mapping.get("core") or "",
+        # The provider's own answer for where save states live: EmuDeck's folder
+        # shape cannot describe a machine that keeps them beside the emulator.
+        "states_root": mapping.get("states_root") or "",
         "source": mapping.get("source") or "",
         "ready": bool(mapping.get("exists") and mapping.get("launcher")),
     }

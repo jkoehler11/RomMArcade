@@ -218,6 +218,14 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) pollPulse();
 });
 
+// The emulator writes its save and its save states while RomMArcade sits behind
+// it. Coming back to this window is the moment to re-read the panels that show
+// them, or a state made a minute ago is still missing from the page.
+window.addEventListener("focus", () => {
+  if (parseRoute().name !== "game") return;
+  refreshSavesViews();
+});
+
 async function refreshStatus() {
   try {
     state.status = await api.status();
@@ -2219,8 +2227,17 @@ async function renderGame(id, token, tab = "", sub = "") {
     collectionsSection(rom),
   );
   const savePanel = savesSection(rom, saves, updateSaveNote);
-  const statePanel = statesEnabled && provider !== "emulibrary" ? statesSection(rom, states) : null;
+  // Save states belong to the emulator that wrote them, and the active provider
+  // says where its folder is: EmuLibrary answers for its own machines, so the
+  // panel is no longer EmuDeck-only.
+  const stateTabText = (count) => (count ? `States · ${count}` : "States");
   const stateCount = (states?.server?.length || 0) + (states?.local?.length || 0);
+  const statePanel = statesEnabled ? statesSection(rom, states, (count) => {
+    // A refresh can find a state the emulator just wrote; the tab's count is
+    // part of the page, so it moves with the list instead of lying.
+    const button = document.querySelector('.game-tabs [data-tab="states"]');
+    if (button) button.textContent = stateTabText(count);
+  }) : null;
   const filePanel = (rom.files || []).length
     ? fileListSection(rom.files)
     : h("p", { class: "note" }, "RomM did not list individual files for this game.");
@@ -2261,7 +2278,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   const tabDefs = [
     { id: "overview", label: "Overview", node: overviewPanel },
     { id: "saves", label: "Saves", node: savePanel },
-    ...(statePanel ? [{ id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel }] : []),
+    ...(statePanel ? [{ id: "states", label: stateTabText(stateCount), node: statePanel }] : []),
     { id: "notes", label: noteCount ? `Notes · ${noteCount}` : "Notes", node: notesHost, onShow: ensureNotes },
     ...(achievementCount ? [{ id: "achievements", label: `Achievements · ${achievementCount}`, node: achievementsHost, onShow: ensureAchievements }] : []),
     { id: "soundtrack", label: soundtrackCount ? `Soundtrack · ${soundtrackCount}` : "Soundtrack", node: soundtrackHost, onShow: ensureSoundtrack },
@@ -2479,6 +2496,8 @@ const SAVE_PREVIEW = 8;
 
 function refreshSavesViews() {
   document.querySelectorAll("[data-saves]").forEach((node) => node.__refresh?.());
+  // A state written by the emulator counts too: same window, same reason.
+  document.querySelectorAll("[data-states]").forEach((node) => node.__refresh?.());
 }
 
 function savesSection(rom, initial, onSavesChanged = () => {}) {
@@ -2927,7 +2946,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
   return wrap;
 }
 
-function statesSection(rom, initial) {
+function statesSection(rom, initial, onCount = null) {
   const wrap = h("div", { class: "saves-section states-section", "data-states": String(rom.id) });
   let data = initial || { server: [], local: [] };
   let expanded = false;
@@ -2935,8 +2954,9 @@ function statesSection(rom, initial) {
 
   const refresh = async () => {
     try {
-      data = await api.romStates(rom.id);
+      data = await api.romStates(rom.id, { fresh: true });
       draw();
+      if (onCount) onCount((data.local || []).length + (data.server || []).length);
     } catch (error) {
       toast(error.message, "bad");
     }

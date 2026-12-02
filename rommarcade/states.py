@@ -30,7 +30,16 @@ class StateError(Exception):
 
 
 def state_root_for(emulation_root: str, mapping: dict[str, Any]) -> str:
-    """The folder the mapped emulator reads save states from."""
+    """The folder the mapped emulator reads save states from.
+
+    A provider that knows the emulator's own config dir says where its states
+    live (`mapping["states_root"]` from EmuLibrary); EmuDeck's
+    `<Emulation>/saves/<emulator>/states` shape is only the fallback, because it
+    does not describe a machine that keeps states in RetroArch's own folder.
+    """
+    hinted = str(mapping.get("states_root") or "").strip()
+    if hinted:
+        return hinted
     roots = save_roots(
         emulation_root,
         str(mapping.get("dir") or mapping.get("platform") or ""),
