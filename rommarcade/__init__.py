@@ -1,6 +1,6 @@
 """RomMArcade: an EmuLibrary/EmuDeck arcade front-end for RomM libraries."""
 
-__version__ = "0.9.7"
+__version__ = "0.10.0"
 
 PRODUCT = "RomMArcade"
 PRODUCT_TAGLINE = "Your RomM library, in an arcade shell."
@@ -22,4 +22,7 @@ REQUESTED_SCOPES = [
     "devices.write",
     # The jukebox uploads soundtrack files and asks RomM to rescan a game after.
     "tasks.run",
+    # Collections: browse them, and add or remove a game from one.
+    "collections.read",
+    "collections.write",
 ]

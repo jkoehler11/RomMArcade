@@ -655,6 +655,38 @@ body.has-player .toasts { bottom: 96px; }
 .ach-desc { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 .ach-meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); opacity: .9; letter-spacing: .03em; }
 
+/* ---------- collections ---------- */
+.collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+.collection-card { display: grid; gap: 9px; color: inherit; text-decoration: none; }
+.collection-card:hover .collection-name { color: var(--cyan); }
+.collection-art-wrap { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line-soft); background: rgba(10, 13, 24, .5); aspect-ratio: 4 / 3; }
+.collection-art { width: 100%; height: 100%; object-fit: cover; display: block; }
+.collection-art.empty { display: grid; place-items: center; color: var(--muted-2); }
+.collection-art.empty .icon { width: 32px; height: 32px; fill: currentColor; }
+.collection-collage { display: grid; width: 100%; height: 100%; gap: 2px; grid-template-columns: 1fr 1fr; }
+.collection-collage.n1 { grid-template-columns: 1fr; }
+.collection-collage.n3 { grid-template-columns: 2fr 1fr; }
+.collection-collage.n3 img:first-child { grid-row: span 2; }
+.collection-collage img { width: 100%; height: 100%; object-fit: cover; display: block; min-height: 0; }
+.collection-count { position: absolute; right: 8px; bottom: 8px; padding: 3px 9px; border-radius: 999px; background: rgba(6, 9, 18, .82); border: 1px solid var(--line); font-family: var(--mono); font-size: 11px; color: var(--text); }
+.collection-meta { display: grid; gap: 4px; }
+.collection-name { font-weight: 650; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.collection-badges .chip { height: 20px; font-size: 10.5px; padding: 0 7px; }
+.collections-block { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.collection-head { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted-2); margin-bottom: 8px; }
+.collection-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chip.link { text-decoration: none; }
+.chip.add { cursor: pointer; border-style: dashed; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; border: 1px dashed var(--line); }
+.chip.add:hover { color: var(--cyan); border-color: rgba(57, 230, 255, .45); }
+.chip.add .icon, .chip.link .icon { width: 12px; height: 12px; fill: currentColor; }
+.note.inline { margin: 0; font-size: 12.5px; }
+.collection-picker-list { display: grid; gap: 2px; margin-top: 12px; max-height: 320px; overflow: auto; }
+.collection-pick { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; border: 1px solid transparent; cursor: pointer; }
+.collection-pick:hover { background: rgba(255, 255, 255, .04); border-color: var(--line-soft); }
+.collection-pick input { accent-color: var(--cyan); }
+.collection-pick .count { font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); }
+
 .file-more { margin-top: 10px; }
 .file-row { display: flex; gap: 12px; align-items: center; padding: 9px 12px; border: 1px solid var(--line-soft); border-radius: 8px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .file-row .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c7cfea; }
@@ -847,6 +879,11 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .spacer { flex: 1; }
 .hidden { display: none !important; }
 .skel { border-radius: var(--radius); background: linear-gradient(100deg, #111528 30%, #171d36 50%, #111528 70%); background-size: 200% 100%; animation: skel 1.3s ease-in-out infinite; }
+.skel.line { border-radius: 6px; }
+.page-skeleton { display: grid; gap: 18px; }
+.skeleton-rows { display: grid; gap: 8px; }
+.skel.row { height: 64px; border-radius: 10px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 @keyframes skel { to { background-position: -200% 0; } }
 .skel.card { height: 280px; }
 

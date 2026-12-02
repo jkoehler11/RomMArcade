@@ -190,6 +190,86 @@ class RomMClient:
     def rom(self, rom_id: int) -> dict[str, Any]:
         return self.json("GET", f"/api/roms/{int(rom_id)}") or {}
 
+    # -- collections ------------------------------------------------------
+    def collections(self) -> list[dict[str, Any]]:
+        data = self.json("GET", "/api/collections")
+        return data if isinstance(data, list) else []
+
+    def smart_collections(self) -> list[dict[str, Any]]:
+        data = self.json("GET", "/api/collections/smart")
+        return data if isinstance(data, list) else []
+
+    def collection_roms(self, collection_id: int, limit: int = 150, order_by: str = "name",
+                        offset: int = 0, smart: bool = False) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "limit": max(1, min(int(limit), 500)),
+            "offset": max(0, int(offset)),
+            "with_total": "true",
+            ("smart_collection_id" if smart else "collection_id"): int(collection_id),
+        }
+        if order_by:
+            params["order_by"] = order_by
+        data = self.json("GET", "/api/roms", params)
+        return data if isinstance(data, dict) else {"items": [], "total": 0}
+
+    def _form(self, fields: dict[str, Any]):
+        """RomM's collection writes are multipart forms, not JSON bodies."""
+        boundary = "RomMArcade" + uuid.uuid4().hex
+        parts: list[bytes] = []
+        for name, value in fields.items():
+            if value is None:
+                continue
+            text = json.dumps(value) if isinstance(value, list) else str(value)
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{text}\r\n".encode("utf-8"))
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode("utf-8")
+        return body, f"multipart/form-data; boundary={boundary}"
+
+    def create_collection(self, name: str, description: str = "", rom_ids: Iterable[int] | None = None,
+                          is_public: bool = False) -> dict[str, Any]:
+        # `rom_ids` is not part of RomM's create form: the roms are added next.
+        body, content_type = self._form({"name": name, "description": description})
+        with self._open("POST", "/api/collections", {"is_public": "true" if is_public else "false"},
+                        data=body, content_type=content_type, timeout=60) as response:
+            raw = response.read()
+        created = json.loads(raw.decode("utf-8")) if raw else {}
+        ids = [int(value) for value in (rom_ids or [])]
+        if created.get("id") and ids:
+            return self.add_collection_roms(int(created["id"]), ids)
+        return created
+
+    def update_collection(self, collection_id: int, *, name: str | None = None,
+                          description: str | None = None, rom_ids: Iterable[int] | None = None,
+                          is_public: bool | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if is_public is not None:
+            params["is_public"] = "true" if is_public else "false"
+        fields: dict[str, Any] = {}
+        if name is not None:
+            fields["name"] = name
+        if description is not None:
+            fields["description"] = description
+        # Form is required by RomM: this replaces membership, so callers must pass
+        # the whole list (the app reads it back before a rename).
+        fields["rom_ids"] = json.dumps([int(value) for value in (rom_ids or [])])
+        body, content_type = self._form(fields)
+        with self._open("PUT", f"/api/collections/{int(collection_id)}", params,
+                        data=body, content_type=content_type, timeout=60) as response:
+            raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def delete_collection(self, collection_id: int) -> Any:
+        return self.json("DELETE", f"/api/collections/{int(collection_id)}")
+
+    def add_collection_roms(self, collection_id: int, rom_ids: Iterable[int]) -> dict[str, Any]:
+        return self.json("POST", f"/api/collections/{int(collection_id)}/roms",
+                         body={"rom_ids": [int(value) for value in rom_ids]}, timeout=60) or {}
+
+    def remove_collection_roms(self, collection_id: int, rom_ids: Iterable[int]) -> dict[str, Any]:
+        return self.json("DELETE", f"/api/collections/{int(collection_id)}/roms",
+                         body={"rom_ids": [int(value) for value in rom_ids]}, timeout=60) or {}
+
     def firmware(self, platform_id: int) -> list[dict[str, Any]]:
         data = self.json("GET", "/api/firmware", {"platform_id": int(platform_id)})
         if isinstance(data, dict):

@@ -302,6 +302,10 @@ class App:
             self._cache[key] = (_now(), value)
         return value
 
+    def _cache_forget(self, key: str) -> None:
+        with self._lock:
+            self._cache.pop(key, None)
+
     def _cache_clear(self) -> None:
         with self._lock:
             self._cache.clear()
@@ -2227,6 +2231,41 @@ class App:
         if route == ("POST", "/api/music/favorite"):
             return 200, JSON, self.set_music_favorite(body or {})
 
+        # -- collections ---------------------------------------------------
+        if route == ("GET", "/api/collections"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.collections_snapshot(fresh=fresh)
+        if route == ("POST", "/api/collections"):
+            return 200, JSON, {"collection": self.create_collection(body or {})}
+
+        match = re.fullmatch(r"/api/collections/(\d+)/cover(?:/(\d+))?", path)
+        if method == "GET" and match:
+            smart = (_q(query, "smart") or "").lower() in ("1", "true", "yes")
+            index = int(match.group(2)) if match.group(2) is not None else None
+            return self.collection_cover(int(match.group(1)), index, smart)
+
+        match = re.fullmatch(r"/api/collections/(\d+)/roms", path)
+        if match:
+            if method == "GET":
+                return 200, JSON, self.collection_roms(int(match.group(1)), query)
+            if method == "POST":
+                return 200, JSON, {"collection": self.collection_membership(int(match.group(1)), body or {}, True)}
+            if method == "DELETE":
+                return 200, JSON, {"collection": self.collection_membership(int(match.group(1)), body or {}, False)}
+
+        match = re.fullmatch(r"/api/collections/(\d+)", path)
+        if match:
+            if method == "PUT":
+                return 200, JSON, {"collection": self.update_collection(int(match.group(1)), body or {})}
+            if method == "DELETE":
+                return 200, JSON, self.delete_collection(int(match.group(1)))
+            if method == "GET":
+                snapshot = self.collections_snapshot()
+                wanted = next((item for item in snapshot["collections"] if item["id"] == int(match.group(1))), None)
+                if not wanted:
+                    raise HttpError(404, "No such collection.")
+                return 200, JSON, {"collection": wanted}
+
         match = re.fullmatch(r"/api/music/stream/(\d+)", path)
         if method in ("GET", "HEAD") and match:
             return self.music_stream(int(match.group(1)), str(headers.get("Range") or "") if headers else "")
@@ -3563,6 +3602,222 @@ class App:
                               "files. Pair RomMArcade again (Settings → Server → Pair) to write "
                               "them here; the jukebox still plays what is already there.")
         return self._cache_set(key, data)
+
+    # -- collections ------------------------------------------------------
+    def collections_snapshot(self, fresh: bool = False) -> dict[str, Any]:
+        """Every collection this account may see, with the covers RomM holds."""
+        key = f"collections:{self._music_server()}"
+        if not fresh:
+            cached = self._cache_get(key, 40)
+            if cached is not None:
+                return cached
+        client = self.client()
+        try:
+            rows = client.collections()
+            writable = True
+        except RomMError as exc:
+            if exc.status == 403:
+                # A token paired before collections existed cannot read them.
+                rows, writable = [], False
+            else:
+                raise HttpError(502, str(exc)) from None
+        try:
+            smart = client.smart_collections() if writable else []
+        except RomMError:
+            smart = []
+        items = [self._collection_row(row, smart=False) for row in rows]
+        items += [self._collection_row(row, smart=True) for row in smart]
+        data = {
+            "collections": items,
+            "count": len(items),
+            "can_write": writable,
+            "reason": ("" if writable else
+                       "This RomM token was paired before collections were allowed. Pair "
+                       "RomMArcade again (Settings → Server → Pair) to browse and edit them."),
+        }
+        return self._cache_set(key, data)
+
+    def _collection_row(self, row: dict[str, Any], smart: bool = False) -> dict[str, Any]:
+        ident = int(row.get("id") or 0)
+        covers = []
+        for index, path in enumerate(row.get("path_covers_small") or []):
+            if path and index < 6:
+                covers.append(f"/api/collections/{ident}/cover/{index}?smart={1 if smart else 0}")
+        return {
+            "id": ident,
+            "name": str(row.get("name") or ""),
+            "description": str(row.get("description") or ""),
+            "count": int(row.get("rom_count") or len(row.get("rom_ids") or [])),
+            "is_favorite": bool(row.get("is_favorite")),
+            "is_public": bool(row.get("is_public")),
+            "is_smart": bool(smart or row.get("is_smart")),
+            "is_virtual": bool(row.get("is_virtual")),
+            "owner": str(row.get("owner_username") or ""),
+            "created_at": str(row.get("created_at") or ""),
+            "updated_at": str(row.get("updated_at") or ""),
+            "cover": f"/api/collections/{ident}/cover?smart={1 if smart else 0}"
+                     if (row.get("path_cover_small") or row.get("url_cover")) else "",
+            "covers": covers,
+            "rom_ids": [int(value) for value in (row.get("rom_ids") or [])][:500],
+        }
+
+    def collection_roms(self, collection_id: int, query: dict[str, Any]) -> dict[str, Any]:
+        """The games in one collection, as the library grid expects them.
+
+        RomM already told us which roms belong to the collection, so this filters
+        the library index instead of asking for them again: the cards then carry
+        the same install state, size and platform the rest of the app shows.
+        """
+        collection_id = int(collection_id)
+        sort = str(_q(query, "sort") or "name")
+        smart = str(_q(query, "smart") or "").lower() in ("1", "true", "yes")
+        snapshot = self.collections_snapshot()
+        wanted = next((item for item in snapshot["collections"]
+                       if item["id"] == collection_id and bool(item["is_smart"]) == smart), None)
+        if not wanted:
+            raise HttpError(404, "No such collection.")
+        members = set(wanted["rom_ids"])
+        hidden, allow = self.visibility_sets()
+        items = [
+            rom for rom in self.library_roms()
+            if int(rom.get("id") or 0) in members
+            and not rom.get("hidden_sibling")
+            and rom_platform_visible(rom, hidden, allow)
+        ]
+        order_by, order_dir = _sort_params(sort)
+        if order_by == "name":
+            items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=order_dir == "desc")
+        elif order_by == "size":
+            items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=order_dir == "desc")
+        else:
+            items.sort(key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or ""),
+                       reverse=order_dir == "desc")
+        return {
+            "items": [self.enrich_rom(rom) for rom in items],
+            "total": len(items),
+            "name": wanted["name"],
+            "collection": wanted,
+        }
+
+    def collection_cover(self, collection_id: int, index: int | None, smart: bool) -> tuple[int, dict[str, str], bytes]:
+        """One cover of a collection: its own, or the nth rom cover for a collage."""
+        snapshot = self.collections_snapshot()
+        wanted = next((item for item in snapshot["collections"]
+                       if item["id"] == int(collection_id) and bool(item["is_smart"]) == bool(smart)), None)
+        if not wanted:
+            raise HttpError(404, "No such collection.")
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        key = f"{collection_id}-{index if index is not None else 'own'}-{'smart' if smart else 'plain'}"
+        directory = os.path.join(cache_dir(), "collection-covers", str(server.get("id")))
+        path = os.path.join(directory, key + ".img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {"Content-Type": meta.get("type") or "image/png",
+                                 "Cache-Control": "max-age=86400"}, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        rows = self.client().smart_collections() if smart else self.client().collections()
+        row = next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
+        if not row:
+            raise HttpError(404, "No such collection.")
+        relative = ""
+        if index is None:
+            relative = str(row.get("path_cover_small") or row.get("path_cover_large") or "")
+            if not relative and (row.get("url_cover") or ""):
+                relative = urllib.parse.urlsplit(str(row.get("url_cover"))).path
+        else:
+            covers = row.get("path_covers_small") or []
+            relative = str(covers[index]) if 0 <= index < len(covers) else ""
+        if not relative:
+            raise HttpError(404, "That collection has no cover art.")
+        if relative.startswith("http://") or relative.startswith("https://"):
+            relative = urllib.parse.urlsplit(relative).path
+        response = self.client(server).open(relative, timeout=30)
+        try:
+            declared = response.headers.get("Content-Type") or "image/png"
+            data = response.read(COVER_LIMIT + 1)
+        finally:
+            response.close()
+        content_type = _image_type(data, declared)
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(data)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        self._cache_forget(f"collections:{self._music_server()}")
+        return 200, {"Content-Type": content_type, "Cache-Control": "max-age=86400"}, data
+
+    def create_collection(self, body: dict[str, Any]) -> dict[str, Any]:
+        payload = body if isinstance(body, dict) else {}
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise HttpError(400, "A collection needs a name.")
+        rom_ids = [int(value) for value in (payload.get("rom_ids") or []) if int(value) > 0]
+        try:
+            created = self.client().create_collection(
+                name, str(payload.get("description") or ""), rom_ids,
+                bool(payload.get("is_public")))
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        return self._collection_row(created)
+
+    def update_collection(self, collection_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        payload = body if isinstance(body, dict) else {}
+        rom_ids = payload.get("rom_ids")
+        if rom_ids is None:
+            # RomM's update replaces the membership, so a rename must say which
+            # games to keep — an empty list here would empty the collection.
+            snapshot = self.collections_snapshot()
+            current = next((item for item in snapshot["collections"]
+                            if item["id"] == int(collection_id)), None)
+            rom_ids = list(current["rom_ids"]) if current else []
+        try:
+            updated = self.client().update_collection(
+                int(collection_id),
+                name=None if payload.get("name") is None else str(payload.get("name")),
+                description=None if payload.get("description") is None else str(payload.get("description")),
+                rom_ids=None if rom_ids is None else [int(value) for value in rom_ids],
+                is_public=None if payload.get("is_public") is None else bool(payload.get("is_public")),
+            )
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        return self._collection_row(updated)
+
+    def collection_membership(self, collection_id: int, body: dict[str, Any], add: bool) -> dict[str, Any]:
+        payload = body if isinstance(body, dict) else {}
+        rom_ids = [int(value) for value in (payload.get("rom_ids") or []) if int(value) > 0]
+        if not rom_ids:
+            raise HttpError(400, "No games were named.")
+        try:
+            client = self.client()
+            if add:
+                client.add_collection_roms(int(collection_id), rom_ids)
+            else:
+                client.remove_collection_roms(int(collection_id), rom_ids)
+            rows = client.collections()
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        row = next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
+        return self._collection_row(row) if row else {}
+
+    def delete_collection(self, collection_id: int) -> dict[str, Any]:
+        try:
+            self.client().delete_collection(int(collection_id))
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        return {"deleted": int(collection_id)}
 
     @staticmethod
     def _soundtrack_body(body: dict[str, Any]) -> tuple[str, bytes]:

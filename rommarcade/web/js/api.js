@@ -68,10 +68,17 @@ function endLoading() {
   hideTimer = setTimeout(hideLoading, wait);
 }
 
-async function request(path, { method = "GET", body = null, timeout = 30000, quiet = false } = {}) {
+/**
+ * The full-screen "reading the library" bar is opt-in and rare: a view that can
+ * show a skeleton uses that instead, and a save, a note or a starred track shows
+ * nothing at all. `loading: true` is for the few moments with nothing to show —
+ * a whole-library reload, or a server switch. `quiet` is kept on the call sites
+ * below because it reads as intent, but it no longer decides anything.
+ */
+async function request(path, { method = "GET", body = null, timeout = 30000, loading = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
-  if (!quiet) beginLoading();
+  if (loading) beginLoading();
   try {
     const response = await fetch(path, {
       method,
@@ -94,7 +101,17 @@ async function request(path, { method = "GET", body = null, timeout = 30000, qui
     throw error;
   } finally {
     clearTimeout(timer);
-    if (!quiet) endLoading();
+    if (loading) endLoading();
+  }
+}
+
+/** Run a whole-screen load with the retro bar over it (reload, server switch). */
+async function withLoadingBar(task) {
+  beginLoading();
+  try {
+    return await task();
+  } finally {
+    endLoading();
   }
 }
 
@@ -151,6 +168,16 @@ export const api = {
     return request(`/api/roms?${query}`, { timeout: 60000, ...options });
   },
   rom: (id, options = {}) => request(`/api/roms/${Number(id)}`, { timeout: 60000, ...options }),
+  collections: (fresh = false) => request(`/api/collections${fresh ? "?fresh=1" : ""}`),
+  collectionRoms: (id, { sort = "name", smart = false } = {}) =>
+    request(`/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(sort)}${smart ? "&smart=1" : ""}`),
+  createCollection: (body) => request("/api/collections", { method: "POST", body }),
+  updateCollection: (id, body) => request(`/api/collections/${Number(id)}`, { method: "PUT", body }),
+  deleteCollection: (id) => request(`/api/collections/${Number(id)}`, { method: "DELETE" }),
+  addToCollection: (id, romIds) =>
+    request(`/api/collections/${Number(id)}/roms`, { method: "POST", body: { rom_ids: romIds.map(Number) } }),
+  removeFromCollection: (id, romIds) =>
+    request(`/api/collections/${Number(id)}/roms`, { method: "DELETE", body: { rom_ids: romIds.map(Number) } }),
   romMedia: (id, fresh = false) => request(`/api/roms/${Number(id)}/media${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
   uploadRomDoc: (id, category, fileName, content) => request(`/api/roms/${Number(id)}/media/${category}/upload`, {
     method: "POST", body: { file_name: fileName, content }, timeout: 240000,
@@ -304,3 +331,5 @@ export const api = {
 };
 
 export { ApiError };
+
+export { withLoadingBar };

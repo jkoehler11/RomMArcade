@@ -1,10 +1,10 @@
 // RomMArcade web client: hash routing, library views, installs, deep links.
-import { api } from "./api.js";
+import { api, withLoadingBar } from "./api.js";
 import { openPinDialog } from "./pin.js";
 import { jukeboxPage, soundtrackSection, mountPlayer } from "./jukebox.js";
 import {
   h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard, gameRow,
-  platformCard, platformArt, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
+  platformCard, platformArt, skeletonGrid, pageSkeleton, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
   installLabel,
 } from "./ui.js";
 
@@ -16,6 +16,8 @@ const state = {
   emudeck: null,
   emulation: null,
   emulationPlatform: "",
+  collections: null,
+  routeName: "",
   emulationJob: null,
   emulationJobPoll: null,
   downloads: [],
@@ -621,6 +623,7 @@ async function route() {
     return;
   }
   const key = routeKey(current);
+  state.routeName = current.name;
   const sameRoute = key === lastRouteKey;
   if (current.name !== "setup") state.setupReturn = null;
   setActiveNav(current);
@@ -641,6 +644,8 @@ async function route() {
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "platforms") await renderAll("platforms", token);
     else if (current.name === "installed") await renderInstalled(token);
+    else if (current.name === "collections") await renderCollections(token);
+    else if (current.name === "collection") await renderCollection(current.args[0] || "", token);
     else if (current.name === "jukebox") renderJukebox();
     else if (current.name === "all") await renderAll(current.args[0] || "recent", token);
     else if (current.name === "emudeck") await renderEmudeck(token);
@@ -668,6 +673,7 @@ function setActiveNav(current) {
     const on = (key === "library" && ["library", "platform", "game", "search", "all"].includes(current.name))
       || (key === "platforms" && current.name === "platforms")
       || (key === "installed" && current.name === "installed")
+      || (key === "collections" && ["collections", "collection"].includes(current.name))
       || (key === "jukebox" && current.name === "jukebox")
       || (key === "emulators" && current.name === "emulators")
       || (key === "emudeck" && ["emudeck", "settings"].includes(current.name));
@@ -995,12 +1001,14 @@ function romCollection(items, { mode = "grid", showPlay = true, eager = false } 
     gameCard(rom, { showPlay, eager, playedAt: playedAt || "" })));
 }
 
+// Asking for the whole library again is the one in-app moment the retro bar is
+// right for: every view above is a skeleton, but this throws even the shape away.
 async function reloadLibrary() {
   state.platforms = null;
   state.installs = null;
   state.cache.library = null;
   state.cache.romLists.clear();
-  await route();
+  await withLoadingBar(() => route());
 }
 
 // A different server, or a different library, invalidates everything the page
@@ -1014,8 +1022,283 @@ function clearClientCaches() {
   state.cache.romLists.clear();
 }
 
+// ---------------------------------------------------------- collections ---
+// RomM keeps three kinds of list: the user's own collections, smart collections
+// whose members RomM derives from filters, and virtual ones built from metadata.
+// They read the same here, with the kind shown as a badge.
+function collectionCard(item) {
+  const collage = (item.covers || []).slice(0, 4);
+  const art = item.cover
+    ? h("img", { class: "collection-art", src: item.cover, alt: "", loading: "lazy" })
+    : collage.length
+      ? h("div", { class: `collection-collage n${collage.length}` },
+          collage.map((src) => h("img", { src, alt: "", loading: "lazy" })))
+      : h("div", { class: "collection-art empty" }, icon("grid"));
+  const badges = [];
+  if (item.is_favorite) badges.push(h("span", { class: "chip ok" }, icon("star"), "Favourite"));
+  if (item.is_smart) badges.push(h("span", { class: "chip type" }, "Smart"));
+  if (item.is_virtual) badges.push(h("span", { class: "chip type" }, "Virtual"));
+  if (!item.is_public) badges.push(h("span", { class: "chip" }, "Private"));
+  return h("a", {
+    class: "collection-card", href: `#/collection/${item.id}${item.is_smart ? "?smart=1" : ""}`,
+    title: item.description || item.name,
+  },
+    h("div", { class: "collection-art-wrap" }, art,
+      h("span", { class: "collection-count" }, `${item.count} ${item.count === 1 ? "game" : "games"}`)),
+    h("div", { class: "collection-meta" },
+      h("div", { class: "collection-name" },
+        item.name || (item.is_favorite ? "Favourites" : "Untitled collection")),
+      badges.length ? h("div", { class: "collection-badges" }, badges) : null,
+    ),
+  );
+}
+
+async function renderCollections(token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 8 }));
+  const data = await api.collections();
+  if (token !== state.renderToken) return;
+  const items = (data.collections || []).slice().sort((a, b) => {
+    if (a.is_favorite !== b.is_favorite) return a.is_favorite ? -1 : 1;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  const head = h("div", { class: "page-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, "Browse"),
+      h("h1", { class: "page-title" }, "Collections"),
+      h("p", { class: "page-sub" }, items.length
+        ? `${items.length} collection${items.length === 1 ? "" : "s"} on this RomM account`
+        : "Collections group games however you like them"),
+    ),
+    h("div", { class: "page-actions" },
+      data.can_write ? h("button", { class: "btn ghost", onClick: () => newCollectionDialog(null) },
+        icon("plus"), "New collection") : null,
+    ),
+  );
+  if (!data.can_write) {
+    mount(viewEl, head, h("div", { class: "bios-banner" }, icon("info"),
+      h("div", { class: "txt" }, data.reason)));
+    return;
+  }
+  mount(viewEl, head, items.length
+    ? h("div", { class: "collection-grid" }, items.map(collectionCard))
+    : emptyState({
+        glyph: "grid", title: "No collections yet",
+        body: "Make one from a game page — open a game and use “Add to collection” — or create an empty one here.",
+        action: h("button", { class: "btn primary", onClick: () => newCollectionDialog(null) },
+          icon("plus"), "New collection"),
+      }));
+}
+
+async function renderCollection(id, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 10 }));
+  const smart = /[?&]smart=1/.test(location.hash);
+  const [snapshot, roms] = await Promise.all([
+    api.collections(),
+    api.collectionRoms(id, { smart }),
+  ]);
+  if (token !== state.renderToken) return;
+  const item = (snapshot.collections || []).find((entry) => entry.id === Number(id)) || roms.collection || {};
+  const head = h("div", { class: "page-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, item.is_smart ? "Smart collection" : "Collection"),
+      h("h1", { class: "page-title" },
+        item.name || roms.name || (item.is_favorite ? "Favourites" : "Collection")),
+      h("p", { class: "page-sub" }, [
+        `${roms.total} game${roms.total === 1 ? "" : "s"}`,
+        item.description || "",
+        item.owner && item.owner !== "james" ? `by ${item.owner}` : "",
+        item.is_public ? "public" : "private",
+      ].filter(Boolean).join(" · ")),
+    ),
+    h("div", { class: "page-actions" },
+      item.is_smart || !snapshot.can_write ? null : h("button", {
+        class: "btn ghost",
+        onClick: () => editCollectionDialog(item, () => route()),
+      }, icon("pencil"), "Rename"),
+      layoutToggle("collection"),
+      h("a", { class: "btn ghost", href: "#/collections" }, "All collections"),
+    ),
+  );
+  const body = roms.items?.length
+    ? romCollection(roms.items.map((rom) => ({ rom: withInstallJob(rom) })),
+        { mode: layoutFor("collection"), showPlay: state.status?.emudeck?.enabled !== false })
+    : emptyState({
+        glyph: "grid", title: "Nothing in here yet",
+        body: "Open a game and use “Add to collection” to put it in this collection.",
+      });
+  mount(viewEl, head, body);
+}
+
+/** A game's collections, with the picker that changes them. */
+function collectionsSection(rom) {
+  const host = h("div", { class: "collections-block" });
+  const draw = () => {
+    const snapshot = state.collections;
+    if (!snapshot) {
+      mount(host, h("div", { class: "collection-chips" },
+        h("span", { class: "skel line", style: { width: "180px", height: "24px" } })));
+      return;
+    }
+    const mine = (snapshot.collections || []).filter((item) => !item.is_smart && !item.is_virtual);
+    const holding = mine.filter((item) => (item.rom_ids || []).includes(Number(rom.id)));
+    mount(host,
+      h("div", { class: "collection-head" }, "Collections"),
+      h("div", { class: "collection-chips" },
+        holding.map((item) => h("a", {
+          class: "chip link", href: `#/collection/${item.id}`, title: item.description || "",
+        }, icon(item.is_favorite ? "star" : "grid"),
+          item.name || (item.is_favorite ? "Favourites" : "Untitled"))),
+        snapshot.can_write
+          ? h("button", { class: "chip add", onClick: () => collectionPicker(rom) },
+              icon("plus"), holding.length ? "Edit collections" : "Add to collection")
+          : null,
+        !snapshot.can_write && !holding.length
+          ? h("span", { class: "note inline" }, "Pair RomMArcade again to use collections.")
+          : null,
+      ),
+    );
+  };
+  draw();
+  loadCollections().then(() => { if (host.isConnected) draw(); }).catch(() => {
+    mount(host, h("p", { class: "note" }, "Collections could not be read from RomM."));
+  });
+  return host;
+}
+
+async function loadCollections(force = false) {
+  if (state.collections && !force) return state.collections;
+  const data = await api.collections(force);
+  state.collections = data;
+  return data;
+}
+
+function collectionPicker(rom) {
+  const list = h("div", { class: "collection-picker-list" });
+  const chosen = new Set();
+  const snapshot = state.collections || { collections: [] };
+  const mine = (snapshot.collections || []).filter((item) => !item.is_smart && !item.is_virtual);
+  for (const item of mine) {
+    if ((item.rom_ids || []).includes(Number(rom.id))) chosen.add(item.id);
+  }
+  const rows = mine.map((item) => {
+    const box = h("input", { type: "checkbox", checked: chosen.has(item.id) });
+    box.addEventListener("change", () => {
+      if (box.checked) chosen.add(item.id); else chosen.delete(item.id);
+    });
+    return h("label", { class: "collection-pick" },
+      box,
+      h("span", { class: "grow" }, item.name),
+      h("span", { class: "count" }, String(item.count)),
+    );
+  });
+  list.append(...rows);
+  if (!rows.length) list.append(h("p", { class: "note" }, "You have no collections yet — name one below."));
+
+  const nameField = h("input", { class: "input", placeholder: "New collection name", maxlength: "80" });
+  const save = h("button", { class: "btn primary", onClick: async () => {
+    save.disabled = true;
+    try {
+      const before = new Set(mine.filter((item) => (item.rom_ids || []).includes(Number(rom.id))).map((i) => i.id));
+      for (const item of mine) {
+        const member = before.has(item.id);
+        const wanted = chosen.has(item.id);
+        if (member === wanted) continue;
+        if (wanted) await api.addToCollection(item.id, [rom.id]);
+        else await api.removeFromCollection(item.id, [rom.id]);
+      }
+      const fresh = nameField.value.trim();
+      if (fresh) await api.createCollection({ name: fresh, rom_ids: [rom.id] });
+      await loadCollections(true);
+      if (state.routeName === "game") {
+        const block = document.querySelector(".collections-block");
+        if (block) block.replaceWith(collectionsSection({ id: rom.id }));
+      }
+      closeModal();
+      toast("Collections updated", "good", 3500);
+    } catch (error) {
+      toast(`Collections could not be saved: ${error.message}`, "bad", 6000);
+    } finally {
+      save.disabled = false;
+    }
+  } }, icon("check"), "Save");
+
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, "Collections"),
+    h("p", { class: "note" }, `Which collections should hold ${rom.name}?`),
+    list,
+    h("div", { class: "row", style: { marginTop: "14px" } }, nameField),
+    h("div", { class: "row end", style: { marginTop: "16px" } },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+      save,
+    ),
+  ));
+}
+
+function newCollectionDialog(then) {
+  const nameField = h("input", { class: "input", placeholder: "Collection name", maxlength: "80" });
+  const descField = h("input", { class: "input", placeholder: "Description (optional)", maxlength: "200" });
+  const make = h("button", { class: "btn primary", onClick: async () => {
+    const name = nameField.value.trim();
+    if (!name) { nameField.focus(); return; }
+    make.disabled = true;
+    try {
+      await api.createCollection({ name, description: descField.value.trim() });
+      await loadCollections(true);
+      closeModal();
+      toast(`“${name}” created`, "good", 3500);
+      if (then) then();
+    } catch (error) {
+      toast(`That collection could not be created: ${error.message}`, "bad", 6000);
+    } finally { make.disabled = false; }
+  } }, icon("plus"), "Create");
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, "New collection"),
+    h("div", { class: "field" }, h("label", null, "Name"), nameField),
+    h("div", { class: "field" }, h("label", null, "Description"), descField),
+    h("div", { class: "row end", style: { marginTop: "16px" } },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"), make),
+  ));
+}
+
+function editCollectionDialog(item, done) {
+  const nameField = h("input", { class: "input", value: item.name || "", maxlength: "80" });
+  const descField = h("input", { class: "input", value: item.description || "", maxlength: "200" });
+  const save = h("button", { class: "btn primary", onClick: async () => {
+    save.disabled = true;
+    try {
+      await api.updateCollection(item.id, { name: nameField.value.trim(), description: descField.value.trim() });
+      await loadCollections(true);
+      closeModal();
+      toast("Collection saved", "good", 3500);
+      if (done) done();
+    } catch (error) {
+      toast(`That collection could not be saved: ${error.message}`, "bad", 6000);
+    } finally { save.disabled = false; }
+  } }, icon("check"), "Save");
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, "Rename collection"),
+    h("div", { class: "field" }, h("label", null, "Name"), nameField),
+    h("div", { class: "field" }, h("label", null, "Description"), descField),
+    h("div", { class: "row between", style: { marginTop: "16px" } },
+      h("button", { class: "btn danger", onClick: async () => {
+        if (!confirm(`Delete “${item.name}”? The games stay in your library.`)) return;
+        try {
+          await api.deleteCollection(item.id);
+          await loadCollections(true);
+          closeModal();
+          toast("Collection deleted", "good", 3500);
+          setRoute("collections");
+        } catch (error) { toast(`That collection could not be deleted: ${error.message}`, "bad", 6000); }
+      } }, icon("trash"), "Delete"),
+      h("div", { class: "row" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"), save),
+    ),
+  ));
+}
+
 // ------------------------------------------------------------- platform ---
 async function renderPlatform(slug, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
   const platforms = await getPlatforms();
   const platform = platforms.find((p) => (p.fs_slug || p.slug) === slug || p.slug === slug);
   if (!platform) {
@@ -1599,6 +1882,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   const overviewPanel = h("div", null,
     rom.summary ? h("p", { class: "game-summary" }, rom.summary) : null,
     facts,
+    collectionsSection(rom),
   );
   const savePanel = savesSection(rom, saves, updateSaveNote);
   const statePanel = statesEnabled && provider !== "emulibrary" ? statesSection(rom, states) : null;
@@ -3292,6 +3576,7 @@ function renderJukebox() {
 }
 
 async function renderInstalled(token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 10 }));
   const [installs, history] = await Promise.all([
     getInstalls(true),
     api.history().then((data) => data.history || []).catch(() => []),
@@ -3351,6 +3636,7 @@ async function repairInstalls() {
 // ------------------------------------------------------------------ all ---
 // Full listing behind each homepage rail's "See all" control.
 async function renderAll(kind, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
   const playable = emulationReady();
   const back = h("a", { class: "btn ghost", href: "#/library" }, "Back to library");
   const head = (title, sub, actions = null) => h("div", { class: "page-head" },
@@ -3409,6 +3695,7 @@ async function renderAll(kind, token) {
 async function renderSearch(query, token) {
   const q = (query || "").trim();
   if (!q) { location.hash = "#/library"; return; }
+  viewEl.replaceChildren(pageSkeleton({ cards: 8 }));
   const data = await api.roms({ search: q, limit: 150, sort: "name" });
   if (token !== state.renderToken) return;
   const head = h("div", { class: "page-head" },
@@ -4980,6 +5267,7 @@ async function finishSetup(setup, save) {
 
 // ----------------------------------------------------------- emulators ---
 async function renderEmulators(token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 0, rows: 8 }));
   let emulation = state.emulation;
   if (!emulation) {
     try { emulation = await api.emulation(); state.emulation = emulation; } catch (error) {
@@ -5829,6 +6117,7 @@ function howStep(label, text, target) {
 }
 
 async function renderSettings(tab, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 0, rows: 6 }));
   const tabsDef = [
     ["server", "Server", "server"],
     ["emulators", "EmuDeck", "cart"],
