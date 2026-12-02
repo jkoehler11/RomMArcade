@@ -526,6 +526,26 @@ a { color: inherit; text-decoration: none; }
 .icon-btn.on { color: var(--amber); }
 .icon-btn.danger:hover { color: var(--red, #ff6b81); }
 
+/* ---------- soundtrack upload / tag repair ---------- */
+.tag-sheet { max-width: 900px; }
+.tag-sheet h2 { margin-bottom: 8px; }
+.tag-bulk { display: grid; grid-template-columns: 2fr 1fr 90px; gap: 12px; margin: 14px 0 10px; }
+.tag-bulk label { display: grid; gap: 5px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
+.tag-bulk .input { width: 100%; }
+.tag-head, .tag-row { display: grid; grid-template-columns: minmax(0, 2fr) 62px 62px minmax(0, 2fr) 92px; gap: 10px; align-items: center; }
+.tag-head span:nth-child(2), .tag-head span:nth-child(3) { text-align: center; }
+.tag-head { padding: 6px 4px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); border-bottom: 1px solid var(--line-soft); }
+.tag-rows { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; margin: 8px 0 16px; }
+.tag-row { padding: 5px 4px; border-bottom: 1px solid rgba(255, 255, 255, .04); }
+.tag-row .tag-name { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-row .tag-num { width: 70px; text-align: center; }
+.tag-row .tag-state { font-family: var(--mono); font-size: 11px; color: var(--muted-2); text-transform: uppercase; letter-spacing: .05em; }
+.tag-row.uploading { background: rgba(57, 230, 255, .05); }
+.tag-row.uploaded .tag-state { color: var(--green); }
+.tag-row.failed .tag-state { color: #ff6b81; }
+.tag-sheet .switch { margin: 8px 0; }
+.soundtrack-status:empty { display: none; }
+
 /* the player bar: fixed, so it outlives every route change */
 .jukebox-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: none; align-items: center; gap: 16px; padding: 10px 22px; border-top: 1px solid var(--line); background: rgba(9, 11, 22, .96); backdrop-filter: blur(12px); }
 .jukebox-bar.on { display: flex; }

@@ -44,6 +44,9 @@ from .config import (
     log_path,
 )
 
+from . import audiotags
+from . import mpris as mpris_bridge
+from .mpris import PlayerState
 from .music import (
     AUDIO_EXTENSIONS,
     audio_name,
@@ -213,6 +216,9 @@ class App:
         self._notes_writable: dict[str, bool] = {}
         # rom_file_id -> the RomM paths behind a track (stream and album art).
         self._music_index: dict[int, dict[str, str]] = {}
+        # What the UI is playing, so the OS media widget can show and drive it.
+        self.player = PlayerState()
+        self.mpris = None
         # None until a soundtrack write answers whether this token may write them.
         self._soundtrack_writable: dict[str, bool] = {}
         # One builder at a time: a warm thread and a request both wanting the
@@ -1995,6 +2001,15 @@ class App:
             self.log("unhandled: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             return 500, {"Content-Type": "application/json"}, {"error": f"RomMArcade hit an internal error: {exc}"}
 
+    def start_media_bridge(self) -> None:
+        """Expose playback to the desktop's media widget, once per process."""
+        if self.mpris is not None:
+            return
+        service = mpris_bridge.start(self.player)
+        self.mpris = service
+        if service is not None:
+            self.log("player: MPRIS bridge is on the session bus")
+
     def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
         route = (method.upper(), path.rstrip("/") or "/")
 
@@ -2173,6 +2188,15 @@ class App:
         if method == "POST" and match:
             return 200, JSON, self.bind_rom_saves(int(match.group(1)), body or {})
 
+        if route == ("POST", "/api/player"):
+            return 200, JSON, {"player": self.player.update(body or {})}
+
+        if route == ("GET", "/api/player"):
+            return 200, JSON, {"player": self.player.snapshot()}
+
+        if route == ("GET", "/api/player/command"):
+            return 200, JSON, {"command": self.player.take_command()}
+
         if route == ("GET", "/api/music"):
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, self.music_home(fresh=fresh)
@@ -2214,6 +2238,13 @@ class App:
             return 200, JSON, self.rom_soundtracks(int(match.group(1)), fresh=fresh)
         if method == "POST" and match:
             return 200, JSON, self.upload_rom_soundtrack(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/soundtracks/retag", path)
+        if method == "POST" and match:
+            return 200, JSON, self.retag_rom_soundtracks(int(match.group(1)), body or {})
+
+        if route == ("POST", "/api/soundtracks/inspect"):
+            return 200, JSON, self.inspect_soundtrack(body or {})
 
         match = re.fullmatch(r"/api/roms/(\d+)/soundtracks/(\d+)", path)
         if method == "DELETE" and match:
@@ -3529,8 +3560,9 @@ class App:
                               "them here; the jukebox still plays what is already there.")
         return self._cache_set(key, data)
 
-    def upload_rom_soundtrack(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
-        rom_id = int(rom_id)
+    @staticmethod
+    def _soundtrack_body(body: dict[str, Any]) -> tuple[str, bytes]:
+        """The file name and bytes of an upload request, validated."""
         data = body if isinstance(body, dict) else {}
         file_name = str(data.get("file_name") or "").strip()
         encoded = str(data.get("content") or "")
@@ -3548,6 +3580,51 @@ class App:
             raise ConfigError("That file is empty.")
         if len(content) > SOUNDTRACK_LIMIT:
             raise ConfigError("Soundtrack files are limited to 200 MB each.")
+        return file_name, content
+
+    def inspect_soundtrack(self, body: dict[str, Any]) -> dict[str, Any]:
+        """What a file says about itself, before it is uploaded.
+
+        RomM reads tags at scan time, so a file with the wrong album stays wrong.
+        The dialog shows these values and can send corrected ones back with the
+        upload, which is where the tags get rewritten.
+        """
+        file_name, content = self._soundtrack_body(body)
+        tags = audiotags.read_tags(file_name, content)
+        return {
+            "file_name": file_name,
+            "format": audiotags.format_of(file_name) or "",
+            "size": len(content),
+            "tags": tags,
+            # Only the formats this can rewrite; others are uploaded untouched.
+            "rewritable": audiotags.looks_like(file_name, content),
+        }
+
+    def upload_rom_soundtrack(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        file_name, content = self._soundtrack_body(data)
+        tags = data.get("tags") if isinstance(data.get("tags"), dict) else {}
+        rename = bool(data.get("rename", bool(tags)))
+        if tags:
+            # Fill in what the caller left out from what the file already says, so
+            # setting the album does not blank the artist.
+            merged = {**audiotags.read_tags(file_name, content), **{
+                key: str(value).strip() for key, value in tags.items()
+                if key in audiotags.TEXT_FIELDS and str(value).strip()
+            }}
+            content = audiotags.write_tags(file_name, content, merged)
+            if rename and (merged.get("title") or merged.get("track")):
+                file_name = audiotags.cleaned_name(file_name, merged.get("track"),
+                                                   merged.get("title"), merged.get("disc"))
+        elif rename:
+            tags_read = audiotags.read_tags(file_name, content)
+            if tags_read.get("title") or tags_read.get("track"):
+                file_name = audiotags.cleaned_name(file_name, tags_read.get("track"),
+                                                   tags_read.get("title"),
+                                                   tags_read.get("disc"))
+        if not audio_name(file_name):
+            raise ConfigError("That rename would lose the audio extension.")
         try:
             self.client().upload_rom_soundtrack(rom_id, file_name, content)
         except RomMError as exc:
@@ -3566,6 +3643,101 @@ class App:
         self.log(f"soundtrack: uploaded {file_name} to rom {rom_id}"
                  + (" and rescanned" if scanned else ""))
         return {**self.rom_soundtracks(rom_id, fresh=True), "scanned": scanned}
+
+    def retag_rom_soundtracks(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Rewrite the tags of files already on RomM, in place.
+
+        A rip often carries the game's internal stream name as its title ("Bgm_01",
+        "FILE1") with no artist, album or track number, and RomM shows exactly what
+        the file says. The file name is usually the only good source, so that is
+        what the tags are rebuilt from, with the game's own name as the album.
+        RomM replaces a soundtrack of the same name on upload, so the file is
+        rewritten where it already is rather than duplicated.
+        """
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        wanted = [int(value) for value in data.get("file_ids") or [] if str(value).isdigit()]
+        rom = self.rom_detail(rom_id) if not data.get("album") else {}
+        listing = self.rom_soundtracks(rom_id)
+        targets = [item for item in listing["files"]
+                   if not wanted or int(item["file_id"]) in wanted]
+        if not targets:
+            raise HttpError(404, "This game has no soundtrack file to retag.")
+        artist = str(data.get("artist") or "").strip()
+        album = str(data.get("album") or rom.get("name") or "").strip()
+        year = str(data.get("year") or rom.get("release_year") or "").strip()
+        rename = bool(data.get("rename"))
+        client = self.client()
+        done, failed = [], []
+        # A set can be two discs: group by what the file already says, then number
+        # each group in file-name order, because that is the order the rip lists.
+        discs: dict[int, list[dict[str, Any]]] = {}
+        for item in targets:
+            try:
+                disc_no = int(str(item.get("disc") or 1).split("/")[0])
+            except (TypeError, ValueError):
+                disc_no = 1
+            discs.setdefault(disc_no, []).append(item)
+        multiple = len(discs) > 1
+        for disc_no, group in sorted(discs.items()):
+            group.sort(key=lambda entry: (
+                int(soundtrack_tags_from_name(str(entry["file_name"])).get("track") or 999),
+                str(entry["file_name"]).lower()))
+        for item in targets:
+            name = str(item["file_name"])
+            try:
+                disc_no = int(str(item.get("disc") or 1).split("/")[0])
+            except (TypeError, ValueError):
+                disc_no = 1
+            position = [str(entry["file_id"]) for entry in discs.get(disc_no, [])].index(
+                str(item["file_id"])) + 1
+            fields = soundtrack_tags_from_name(
+                name, album=album, artist=artist, year=year,
+                disc=disc_no if multiple or disc_no > 1 else None)
+            if not fields.get("track") and multiple:
+                # Only a name with no number of its own falls back to the order.
+                fields["track"] = str(position)
+            if not audiotags.format_of(name):
+                failed.append({"file_name": name, "reason": "RomMArcade cannot rewrite this format."})
+                continue
+            try:
+                response = client.open(
+                    f"/api/roms/{int(item['file_id'])}/files/content/{urllib.parse.quote(name)}",
+                    timeout=120,
+                )
+                try:
+                    content = response.read(SOUNDTRACK_LIMIT + 1)
+                finally:
+                    response.close()
+            except RomMError as exc:
+                failed.append({"file_name": name, "reason": str(exc)})
+                continue
+            if len(content) > SOUNDTRACK_LIMIT:
+                failed.append({"file_name": name, "reason": "That file is too large to rewrite."})
+                continue
+            if not audiotags.looks_like(name, content):
+                failed.append({"file_name": name, "reason": "These bytes are not the format the name says."})
+                continue
+            updated = audiotags.write_tags(name, content, fields)
+            target_name = (audiotags.cleaned_name(name, fields.get("track"), fields.get("title"),
+                                                  fields.get("disc"))
+                           if rename else name)
+            try:
+                if updated != content or target_name != name:
+                    client.upload_rom_soundtrack(rom_id, target_name, updated)
+                if target_name != name:
+                    # A rename is a new file in RomM; the old name must go.
+                    client.delete_rom_soundtrack(rom_id, int(item["file_id"]))
+            except RomMError as exc:
+                failed.append({"file_name": name, "reason": str(exc)})
+                continue
+            done.append({"file_name": name, "tags": fields})
+        if done:
+            self._soundtrack_changed(rom_id)
+            self._rescan(rom_id, quiet=True)
+        self.log(f"soundtrack: rewrote tags on {len(done)} file(s) of rom {rom_id}"
+                 + (f", {len(failed)} failed" if failed else ""))
+        return {**self.rom_soundtracks(rom_id, fresh=True), "retagged": done, "failed": failed}
 
     def delete_rom_soundtrack(self, rom_id: int, file_id: int) -> dict[str, Any]:
         rom_id, file_id = int(rom_id), int(file_id)
@@ -4245,6 +4417,7 @@ class Server(ThreadingHTTPServer):
 def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = None) -> None:
     app = App(config)
     httpd = Server((host, int(port)), Handler, app)
+    app.start_media_bridge()
     app.log(f"RomMArcade {__version__} listening on http://{host}:{port}")
     app.updates.start()
     try:
@@ -4759,6 +4932,64 @@ def _achievement_count(rom: dict[str, Any]) -> int:
     if not isinstance(meta, dict):
         return 0
     return len([row for row in meta.get("achievements") or [] if isinstance(row, dict)])
+
+
+def soundtrack_tags_from_name(file_name: str, *, album: str = "", artist: str = "",
+                               year: str = "", disc: Any = None,
+                               track: Any = None) -> dict[str, str]:
+    """Track, disc and title from a file name, the way a soundtrack folder reads.
+
+    Names come as "01 - Title.flac", "1-01 - Title.flac" (disc-track), "CD2/03 -
+    Title.flac" or "02. Title.flac". A title that has already been numbered — "1 -
+    Let Mom Sleep" — loses that number: otherwise a rename writes "01 - 1 - Let Mom
+    Sleep", which is what a two-disc rip looked like once.
+    """
+    raw = str(file_name or "").replace("\\", "/")
+    folder, _, leaf = raw.rpartition("/")
+    stem = os.path.splitext(leaf)[0]
+    found_disc, found_track, title = "", "", stem
+    # "CD2/03 - Slow.flac": the disc is in the folder, the track in the name.
+    folder_disc = re.search(r"(?:disc|cd|d)\s*([0-9]{1,2})\b", folder, re.I) if folder else None
+    if folder_disc:
+        found_disc = folder_disc.group(1)
+
+    disc_track = re.match(r"^\s*(?:disc|cd|d)\s*([0-9]{1,2})\s*[-._)\]]+\s*"
+                          r"(?:track\s*)?([0-9]{1,3})\s*[-._)\]]+\s*(.+)$", stem, re.I)
+    name_disc = re.match(r"^\s*([0-9]{1,2})\s*-\s*([0-9]{1,3})\s*[-._)]+\s*(.+)$", stem)
+    plain = re.match(r"^\s*([0-9]{1,3})\s*[-._)\]]*\s*(.+)$", stem)
+    if disc_track:
+        found_disc, found_track, title = (disc_track.group(1), disc_track.group(2),
+                                          disc_track.group(3))
+    elif name_disc:
+        found_disc, found_track, title = (name_disc.group(1), name_disc.group(2),
+                                          name_disc.group(3))
+    elif plain and (plain.group(2) or "").strip():
+        found_track, title = plain.group(1), plain.group(2)
+
+    # The same title read from a tag may still start with its own number, which is
+    # then the real track: "01 - 10 - Sweet Soul Brother" is track 10 of disc 1.
+    embedded = re.match(r"^\s*(?:track\s*)?([0-9]{1,3})\s*[-._)]+\s+", title)
+    if embedded:
+        found_track = embedded.group(1)
+        title = title[embedded.end():]
+    fields = {"title": " ".join(title.replace("_", " ").split())}
+    track_value = str(track).split("/")[0].strip() if track not in (None, "") else ""
+    disc_value = str(disc).split("/")[0].strip() if disc not in (None, "") else ""
+    if track_value.isdigit():
+        fields["track"] = str(int(track_value))
+    elif found_track:
+        fields["track"] = str(int(found_track))
+    if disc_value.isdigit():
+        fields["disc"] = str(int(disc_value))
+    elif found_disc:
+        fields["disc"] = str(int(found_disc))
+    if album:
+        fields["album"] = album
+    if artist:
+        fields["artist"] = artist
+    if year:
+        fields["year"] = str(year)
+    return fields
 
 
 def _earned_achievements(progression: Any, ra_id: int) -> dict[int, dict[str, Any]]:

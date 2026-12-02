@@ -1,4 +1,6 @@
 """The Jukebox: RomM's music rows, the proxies that serve them, and the uploads."""
+import base64
+import struct
 import threading
 import unittest
 
@@ -95,6 +97,7 @@ class _Client:
         self.write_error = write_error
         self.scan_error = scan_error
         self.calls = []
+        self.uploaded = {}
 
     def music_stats(self):
         return dict(self.stats)
@@ -128,6 +131,7 @@ class _Client:
         if self.write_error:
             raise RomMError("Forbidden", self.write_error)
         self.calls.append(("upload", rom_id, file_name, len(content)))
+        self.uploaded[file_name] = content
         return {}
 
     def delete_rom_soundtrack(self, rom_id, file_id):
@@ -203,6 +207,9 @@ class _App:
     _rescan = App._rescan
     _soundtrack_capability = App._soundtrack_capability
     _soundtrack_changed = App._soundtrack_changed
+    _soundtrack_body = staticmethod(App._soundtrack_body)
+    inspect_soundtrack = App.inspect_soundtrack
+    retag_rom_soundtracks = App.retag_rom_soundtracks
 
     def __init__(self, client):
         self._cache = {}
@@ -224,6 +231,72 @@ class _App:
 
 
 ROW = TrackShapeTests.ROW
+
+
+class SoundtrackTagTests(unittest.TestCase):
+    """What RomM shows is the file's own tag: nothing fixes a bad rip on the way in."""
+
+    def test_the_file_name_becomes_the_title_and_track(self):
+        from rommarcade.server import soundtrack_tags_from_name
+
+        self.assertEqual(soundtrack_tags_from_name("01. Change The World (Main Menu).flac"),
+                         {"title": "Change The World (Main Menu)", "track": "1"})
+        self.assertEqual(soundtrack_tags_from_name("07 - Ride Out.mp3")["track"], "7")
+        self.assertEqual(soundtrack_tags_from_name("Ten in 2010.flac"),
+                         {"title": "Ten in 2010"})
+        tags = soundtrack_tags_from_name("03 Song.flac", album="Crazy Taxi", year="1999",
+                                        artist="Sega")
+        self.assertEqual(tags["album"], "Crazy Taxi")
+        self.assertEqual(tags["year"], "1999")
+        self.assertEqual(tags["artist"], "Sega")
+
+    def test_a_two_disc_set_is_read_as_disc_and_track(self):
+        from rommarcade.server import soundtrack_tags_from_name
+
+        tags = soundtrack_tags_from_name("1-02 - Funky Radio.flac", album="Jet Grind Radio")
+        self.assertEqual((tags["disc"], tags["track"], tags["title"]), ("1", "2", "Funky Radio"))
+        tags = soundtrack_tags_from_name("CD2/03 - Slow.flac")
+        self.assertEqual((tags["disc"], tags["track"], tags["title"]), ("2", "3", "Slow"))
+        tags = soundtrack_tags_from_name("Disc 1 - 07 - Sneakman.flac")
+        self.assertEqual((tags["disc"], tags["track"], tags["title"]), ("1", "7", "Sneakman"))
+
+    def test_a_title_that_starts_with_its_number_is_not_numbered_twice(self):
+        from rommarcade.server import soundtrack_tags_from_name
+
+        # "01 - 1 - Let Mom Sleep" is what the old rename produced.
+        tags = soundtrack_tags_from_name("01 - 1 - Let Mom Sleep.flac")
+        self.assertEqual(tags["title"], "Let Mom Sleep")
+
+    def test_two_discs_never_share_a_file_name(self):
+        from rommarcade.audiotags import cleaned_name
+
+        first = cleaned_name("x.flac", 1, "Let Mom Sleep", disc=1)
+        second = cleaned_name("x.flac", 1, "Funky Radio", disc=2)
+        self.assertEqual(first, "1-01 - Let Mom Sleep.flac")
+        self.assertEqual(second, "2-01 - Funky Radio.flac")
+        self.assertEqual(cleaned_name("x.flac", 3, "Solo", disc=None), "03 - Solo.flac")
+
+    def test_an_upload_writes_the_tags_and_renames_into_track_order(self):
+        from rommarcade import audiotags
+
+        client = _Client(rom_files=[])
+        app = _App(client)
+        # A minimal but valid FLAC stream: one Vorbis-comment block, then audio.
+        block = struct.pack("<I", 3) + b"ref" + struct.pack("<I", 0)
+        source = b"fLaC" + bytes([0x80 | 4]) + len(block).to_bytes(3, "big") + block + b"audio-bytes"
+        app.upload_rom_soundtrack(404, {
+            "file_name": "01. Track.flac",
+            "content": base64.b64encode(source).decode(),
+            "tags": {"title": "Track", "track": "1", "album": "Crazy Taxi"},
+            "rename": True,
+        })
+        upload = next(call for call in client.calls if call[0] == "upload")
+        self.assertEqual(upload[2], "01 - Track.flac", "renamed into track order")
+        sent = client.uploaded["01 - Track.flac"]
+        tags = audiotags.read_tags("01 - Track.flac", sent)
+        self.assertEqual(tags["title"], "Track")
+        self.assertEqual(tags["album"], "Crazy Taxi")
+        self.assertTrue(sent.endswith(b"audio-bytes"), "the audio is kept")
 
 
 class JukeboxApiTests(unittest.TestCase):

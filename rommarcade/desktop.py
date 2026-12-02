@@ -281,6 +281,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         app.kiosk_forced = True
         app.log("kiosk: forced on for this launch")
     app.exit_hook = lambda: _shut_down(webview)
+    app.start_media_bridge()
     app.updates.start()
     httpd: Server | None = None
     try:

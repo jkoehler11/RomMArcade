@@ -262,14 +262,26 @@ export const api = {
   favoriteTracks: (romFileIds, favorite = true) => request("/api/music/favorite", {
     method: "POST", body: { rom_file_ids: (romFileIds || []).map(Number), favorite: Boolean(favorite) },
   }),
-  romSoundtracks: (id, fresh = false) => request(`/api/roms/${Number(id)}/soundtracks${fresh ? "?fresh=1" : ""}`, { timeout: 120000 }),
-  uploadSoundtrack: (id, fileName, content) => request(`/api/roms/${Number(id)}/soundtracks`, {
-    method: "POST", body: { file_name: fileName, content }, timeout: 600000,
+  romSoundtracks: (id, fresh = false) => request(`/api/roms/${Number(id)}/soundtracks${fresh ? "?fresh=1" : ""}`, { timeout: 120000, quiet: true }),
+  // Uploading and retagging show their own progress in the tab: the full-screen
+  // "loading from RomM" curtain belongs to page loads, not to each file.
+  inspectSoundtrack: (fileName, content) => request("/api/soundtracks/inspect", {
+    method: "POST", body: { file_name: fileName, content }, timeout: 120000, quiet: true,
+  }),
+  uploadSoundtrack: (id, fileName, content, tags = null, rename = true) => request(`/api/roms/${Number(id)}/soundtracks`, {
+    method: "POST",
+    body: { file_name: fileName, content, tags: tags || undefined, rename: Boolean(rename) },
+    timeout: 600000, quiet: true,
   }),
   deleteSoundtrack: (id, fileId) => request(`/api/roms/${Number(id)}/soundtracks/${Number(fileId)}`, {
-    method: "DELETE", timeout: 60000,
+    method: "DELETE", timeout: 60000, quiet: true,
   }),
-  rescanRom: (id) => request(`/api/roms/${Number(id)}/rescan`, { method: "POST", body: {}, timeout: 60000 }),
+  retagSoundtracks: (id, body) => request(`/api/roms/${Number(id)}/soundtracks/retag`, {
+    method: "POST", body, timeout: 600000, quiet: true,
+  }),
+  rescanRom: (id) => request(`/api/roms/${Number(id)}/rescan`, { method: "POST", body: {}, timeout: 60000, quiet: true }),
+  playerState: (state) => request("/api/player", { method: "POST", body: state, timeout: 8000, quiet: true }),
+  playerCommand: () => request("/api/player/command", { timeout: 8000, quiet: true }),
   romStates: (id, options = {}) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000, ...options }),
   downloadState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   useState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
