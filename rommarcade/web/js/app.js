@@ -1214,11 +1214,32 @@ function notesSection(rom) {
 function achievementsSection(rom) {
   const host = h("div", { class: "achievements-pane" });
   const numeral = (value) => Number(value || 0).toLocaleString();
+  const TYPES = [
+    { id: "all", label: "All" },
+    { id: "progression", label: "Progression" },
+    { id: "missable", label: "Missable" },
+    { id: "win_condition", label: "Win Condition" },
+  ];
+  const TYPE_LABEL = { progression: "Progression", missable: "Missable", win_condition: "Win Condition" };
+  const filters = { type: "all", status: "all" };
+  let loaded = null;
+
+  const visible = () => {
+    const rows = loaded ? loaded.achievements : [];
+    return rows.filter((item) => {
+      if (filters.type !== "all" && item.type !== filters.type) return false;
+      if (filters.status === "earned" && !item.earned) return false;
+      if (filters.status === "locked" && item.earned) return false;
+      return true;
+    });
+  };
 
   const row = (item) => {
     const earned = Boolean(item.earned);
-    const badge = item.badge
-      ? h("img", { class: `ach-badge${earned ? "" : " locked"}`, src: item.badge, alt: "", loading: "lazy" })
+    // RomM's own list shows the locked artwork while an achievement is unearned.
+    const source = earned ? item.badge : (item.badge_lock || item.badge);
+    const badge = source
+      ? h("img", { class: "ach-badge", src: source, alt: "", loading: "lazy" })
       : h("div", { class: "ach-badge empty" }, icon("trophy"));
     const meta = [];
     if (item.points) meta.push(`${item.points} pt${item.points === 1 ? "" : "s"}`);
@@ -1228,12 +1249,13 @@ function achievementsSection(rom) {
         ? `hardcore ${shortDate(item.earned_hardcore)}`
         : `earned ${shortDate(item.earned)}`);
     }
-    return h("div", { class: `ach-row${earned ? " earned" : ""}` },
+    return h("div", { class: `ach-row${earned ? " earned" : " locked"}` },
       badge,
       h("div", { class: "ach-main" },
         h("div", { class: "ach-title" },
           h("span", null, item.title || "Untitled achievement"),
           earned ? h("span", { class: "chip ok" }, icon("check"), item.earned_hardcore ? "Hardcore" : "Earned") : null,
+          item.type ? h("span", { class: `chip type ${item.type}` }, TYPE_LABEL[item.type] || item.type) : null,
         ),
         item.description ? h("p", { class: "ach-desc" }, item.description) : null,
         meta.length ? h("div", { class: "ach-meta" }, meta.join(" · ")) : null,
@@ -1241,44 +1263,77 @@ function achievementsSection(rom) {
     );
   };
 
-  const draw = (data) => {
-    if (!data) return;
-    if (!data.count) {
-      host.replaceChildren(emptyState({
-        glyph: "trophy", title: "No achievements for this game",
-        body: "RomM lists RetroAchievements for games it has matched. This one has none: either the game is not on RetroAchievements, or RomM has not matched its file yet.",
-      }));
-      return;
-    }
+  const filterBar = () => {
+    const typeChip = (entry) => h("button", {
+      class: `ach-filter${filters.type === entry.id ? " active" : ""}`,
+      title: entry.id === "all" ? "Every achievement"
+        : `${loaded.types?.[entry.id] || 0} of ${loaded.count}`,
+      onClick: () => { filters.type = entry.id; redraw(); },
+    }, entry.label);
+    // RomM's status chips toggle: clicking the active one clears the filter.
+    const statusChip = (id, label, glyph) => h("button", {
+      class: `ach-filter status ${id}${filters.status === id ? " active" : ""}`,
+      onClick: () => {
+        filters.status = filters.status === id ? "all" : id;
+        redraw();
+      },
+    }, h("span", { class: "glyph" }, glyph), label);
+    return h("div", { class: "ach-filters", role: "tablist" },
+      TYPES.map(typeChip),
+      h("span", { class: "ach-filter-sep" }),
+      statusChip("earned", "Earned", "\u2713"),
+      statusChip("locked", "Locked", "\u2298"),
+    );
+  };
+
+  const summary = (data) => {
     const percent = data.points ? Math.round((data.points_earned / data.points) * 100) : 0;
-    host.replaceChildren(
-      h("div", { class: "ach-summary" },
-        h("div", { class: "ach-score" },
-          h("div", { class: "ach-total" }, `${data.earned} / ${data.count}`),
-          h("div", { class: "ach-label" }, "achievements"),
-        ),
-        h("div", { class: "ach-score" },
-          h("div", { class: "ach-total" }, `${numeral(data.points_earned)} / ${numeral(data.points)}`),
-          h("div", { class: "ach-label" }, "points"),
-        ),
-        h("div", { class: "ach-score" },
-          h("div", { class: "ach-total" }, numeral(data.hardcore)),
-          h("div", { class: "ach-label" }, "hardcore"),
-        ),
-        h("div", { class: "ach-bar", title: `${percent}% of the points` },
-          h("i", { style: { width: `${percent}%` } })),
-      ),
-      data.linked ? null : h("div", { class: "bios-banner" }, icon("info"),
-        h("div", { class: "txt" }, data.ra_username
-          ? `Syncing with RetroAchievements as ${data.ra_username}.`
+    const stats = [
+      { value: `${data.earned} / ${data.count}`, label: "achievements" },
+      { value: `${numeral(data.points_earned)} / ${numeral(data.points)}`, label: "points" },
+      { value: numeral(data.hardcore), label: "hardcore" },
+    ];
+    if (data.types?.progression) stats.push({ value: numeral(data.types.progression), label: "progression" });
+    if (data.types?.missable) stats.push({ value: numeral(data.types.missable), label: "missable", warn: true });
+    return h("div", { class: "ach-summary" },
+      stats.map((entry) => h("div", { class: "ach-score" },
+        h("div", { class: `ach-total${entry.warn ? " warn" : ""}` }, entry.value),
+        h("div", { class: "ach-label" }, entry.label),
+      )),
+      h("div", { class: "ach-bar", title: `${percent}% of the points` },
+        h("i", { style: { width: `${percent}%` } })),
+    );
+  };
+
+  const redraw = () => {
+    if (!loaded) return;
+    const rows = visible();
+    mount(host,
+      summary(loaded),
+      loaded.linked ? null : h("div", { class: "bios-banner" }, icon("info"),
+        h("div", { class: "txt" }, loaded.ra_username
+          ? `Syncing with RetroAchievements as ${loaded.ra_username}.`
           : "RetroAchievements is not linked to this RomM account, so nothing is marked earned. Link it in RomM to see your progress here.")),
-      h("div", { class: "ach-list" }, data.achievements.map(row)),
+      filterBar(),
+      rows.length
+        ? h("div", { class: "ach-list" }, rows.map(row))
+        : h("p", { class: "note" }, "No achievement matches these filters."),
     );
   };
 
   host.append(h("p", { class: "note" }, "Reading achievements from RomM…"));
   api.romAchievements(rom.id)
-    .then(draw)
+    .then((data) => {
+      if (!data.count) {
+        mount(host, emptyState({
+          glyph: "trophy", title: "No achievements for this game",
+          body: "RomM lists RetroAchievements for games it has matched. This one has none: either the game is not on RetroAchievements, or RomM has not matched its file yet.",
+        }));
+        return;
+      }
+      loaded = data;
+      redraw();
+    })
     .catch((error) => {
       host.replaceChildren(h("p", { class: "note" }, `Achievements could not be read from RomM: ${error.message}`));
     });

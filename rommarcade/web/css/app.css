@@ -602,6 +602,22 @@ body.has-player .toasts { bottom: 96px; }
 .ach-label { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); }
 .ach-bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
 .ach-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--green)); }
+/* chips row above the list: one type at a time, and earned/locked toggles */
+.ach-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ach-filter { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .6); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ach-filter:hover { color: var(--text); border-color: rgba(57, 230, 255, .35); }
+.ach-filter.active { color: #0b0e18; background: var(--text); border-color: var(--text); }
+.ach-filter.status .glyph { font-size: 13px; line-height: 1; }
+.ach-filter.status.earned.active { color: #06110a; background: var(--green); border-color: var(--green); }
+.ach-filter.status.locked.active { color: var(--text); background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .3); }
+.ach-filter-sep { width: 1px; height: 22px; margin: 0 6px; background: var(--line); }
+.ach-total.warn { color: var(--amber); }
+.ach-title .chip.type { text-transform: none; letter-spacing: .02em; }
+.ach-title .chip.type.missable { color: var(--amber); border-color: rgba(255, 200, 87, .3); }
+.ach-title .chip.type.win_condition { color: var(--cyan); border-color: rgba(57, 230, 255, .3); }
+.ach-row.locked { opacity: .82; }
+.ach-row.locked .ach-title > span:first-child { color: var(--muted); }
+
 .ach-list { display: grid; gap: 8px; }
 .ach-row { display: flex; align-items: flex-start; gap: 14px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10, 13, 24, .3); }
 .ach-row.earned { border-color: rgba(85, 242, 164, .22); background: rgba(85, 242, 164, .04); }

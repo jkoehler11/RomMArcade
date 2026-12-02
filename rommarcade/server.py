@@ -2353,7 +2353,8 @@ class App:
 
         match = re.fullmatch(r"/api/badge/(\d+)/(\d+)", path)
         if method == "GET" and match:
-            return self._badge(int(match.group(1)), int(match.group(2)))
+            lock = (_q(query, "lock") or "").lower() in ("1", "true", "yes")
+            return self._badge(int(match.group(1)), int(match.group(2)), lock)
 
         match = re.fullmatch(r"/api/platform-logo/(\d+)", path)
         if method == "GET" and match:
@@ -3982,8 +3983,17 @@ class App:
                 "rarity": int(row.get("num_awarded") or 0),
                 "rarity_hardcore": int(row.get("num_awarded_hardcore") or 0),
                 "badge": f"/api/badge/{rom_id}/{ident}" if ident and (row.get("badge_path") or row.get("badge_url")) else "",
+                # RetroAchievements ships a separate greyscale badge for an achievement
+                # nobody has earned here yet; RomM's own list uses it, so do we.
+                "badge_lock": (f"/api/badge/{rom_id}/{ident}?lock=1"
+                               if ident and (row.get("badge_path_lock") or row.get("badge_url_lock"))
+                               else ""),
                 "badge_path": str(row.get("badge_path") or ""),
                 "badge_url": str(row.get("badge_url") or ""),
+                "badge_path_lock": str(row.get("badge_path_lock") or ""),
+                "badge_url_lock": str(row.get("badge_url_lock") or ""),
+                # "progression", "missable", "win_condition" — whatever RA says.
+                "type": str(row.get("type") or ""),
                 "earned": str(got.get("date") or ""),
                 "earned_hardcore": str(got.get("date_hardcore") or ""),
             })
@@ -3998,17 +4008,22 @@ class App:
             "hardcore": len([row for row in earned_rows if row["earned_hardcore"]]),
             "points": sum(row["points"] for row in rows),
             "points_earned": sum(row["points"] for row in earned_rows),
+            "locked": len(rows) - len(earned_rows),
+            # The list filters RomM offers: a type, and whether it was earned.
+            "types": {name: len([row for row in rows if row["type"] == name])
+                      for name in ("progression", "missable", "win_condition")},
             "achievements": rows,
         }
         return self._cache_set(key, data)
 
-    def _badge(self, rom_id: int, ra_id: int) -> tuple[int, dict[str, str], bytes]:
+    def _badge(self, rom_id: int, ra_id: int, lock: bool = False) -> tuple[int, dict[str, str], bytes]:
         """One achievement badge, cached: RomM holds the artwork it downloaded."""
         server = self.active_server()
         if not server:
             raise HttpError(404, "No server configured.")
         directory = os.path.join(cache_dir(), "badges", str(server.get("id")))
-        path = os.path.join(directory, f"{int(rom_id)}-{int(ra_id)}.img")
+        suffix = "-lock" if lock else ""
+        path = os.path.join(directory, f"{int(rom_id)}-{int(ra_id)}{suffix}.img")
         meta_path = path + ".json"
         if os.path.exists(path) and os.path.exists(meta_path):
             try:
@@ -4024,7 +4039,7 @@ class App:
                     if int(item.get("ra_id") or 0) == int(ra_id)), None)
         if not row:
             raise HttpError(404, "That game has no such achievement.")
-        relative = str(row.get("badge_path") or "")
+        relative = str(row.get("badge_path_lock" if lock else "badge_path") or "")
         declared, body = "image/png", b""
         if relative:
             response = self.client(server).open(relative, timeout=30)
@@ -4034,7 +4049,7 @@ class App:
             finally:
                 response.close()
         else:
-            absolute = str(row.get("badge_url") or "")
+            absolute = str(row.get("badge_url_lock" if lock else "badge_url") or "")
             if not absolute:
                 raise HttpError(404, "That achievement has no badge.")
             request = urllib.request.Request(absolute, headers={"User-Agent": USER_AGENT})

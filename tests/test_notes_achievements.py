@@ -194,6 +194,32 @@ class AchievementPanelTests(unittest.TestCase):
         self.assertEqual(by_id[194607]["earned_hardcore"], "")
         self.assertEqual(by_id[194608]["earned"], "", "an unearned achievement says nothing")
 
+    def test_the_type_and_locked_artwork_come_through(self):
+        client = _Client()
+        client.rom_row = dict(ROM)
+        client.rom_row["merged_ra_metadata"] = {"achievements": [
+            {**ROM["merged_ra_metadata"]["achievements"][0], "type": "progression"},
+            {**ROM["merged_ra_metadata"]["achievements"][1], "type": "missable",
+             "badge_path_lock": "/assets/romm/x/216694_lock.png",
+             "badge_url_lock": "https://ra/216694_lock.png"},
+            dict(ROM["merged_ra_metadata"]["achievements"][2]),
+        ]}
+
+        class Typed(_Client):
+            def rom(self, rom_id):
+                return dict(client.rom_row)
+
+        data = _App(Typed()).rom_achievements(404)
+        rows = {row["ra_id"]: row for row in data["achievements"]}
+        self.assertEqual(rows[194606]["type"], "progression")
+        self.assertEqual(rows[194607]["type"], "missable")
+        self.assertEqual(rows[194608]["type"], "")
+        self.assertEqual(rows[194607]["badge_lock"], "/api/badge/404/194607?lock=1")
+        self.assertEqual(rows[194606]["badge_lock"], "",
+                         "an achievement RomM has no locked artwork for has none")
+        self.assertEqual(data["types"], {"progression": 1, "missable": 1, "win_condition": 0})
+        self.assertEqual(data["locked"], 1, "one of the three was earned")
+
     def test_the_summary_counts_what_was_earned(self):
         data = _App(_Client()).rom_achievements(404)
         self.assertEqual(data["count"], 3)
