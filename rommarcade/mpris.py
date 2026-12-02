@@ -15,6 +15,7 @@ bus (a headless `serve`, a container, Windows, macOS).
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any, Callable
 
 BUS_NAME = "org.mpris.MediaPlayer2.rommarcade"
@@ -221,7 +222,16 @@ class MprisService:
 
         self.thread = threading.Thread(target=run, name="rommarcade-mpris", daemon=True)
         self.thread.start()
-        return True
+        # The name is claimed on the bridge thread, so "started" is not the same
+        # as "on the bus": a bad DBUS_SESSION_BUS_ADDRESS kills the loop at once
+        # and the caller would otherwise log a media widget that is not there.
+        for _ in range(20):
+            if self.connection is not None:
+                return True
+            if not self.thread.is_alive():
+                return False
+            time.sleep(0.1)
+        return self.connection is not None
 
     def stop(self) -> None:
         if self.loop is not None:
@@ -359,7 +369,8 @@ def start(state: PlayerState) -> MprisService | None:
         return None
     service = MprisService(state)
     try:
-        service.start()
+        if not service.start():
+            return None
     except Exception:  # noqa: BLE001 - never block playback on the bridge
         return None
     state.on_change(service._emit_change)

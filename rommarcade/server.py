@@ -2051,6 +2051,11 @@ class App:
         self.mpris = service
         if service is not None:
             self.log("player: MPRIS bridge is on the session bus")
+        elif mpris_bridge.available():
+            # The bus is there but the name is not: say so, rather than leave a
+            # silent "no widget" that reads as a machine without D-Bus.
+            self.log("player: the media widget could not claim its D-Bus name "
+                     "(check DBUS_SESSION_BUS_ADDRESS); playback still works")
 
     def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
         route = (method.upper(), path.rstrip("/") or "/")
