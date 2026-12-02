@@ -2111,8 +2111,103 @@ function notesSection(rom) {
 }
 
 /** RetroAchievements for one game, with what this account has earned. */
+// ------------------------------------------------- achievements: the account ---
+// RomM knows the achievement list; the emulator is what reports progress, and it
+// only reports when this machine's emulator is signed in and achievements are
+// enabled inside it.  Both facts are checked next to the list they affect, so a
+// session that would earn nothing says so before it starts instead of after.
+
+function launcherForRom(rom) {
+  const mapping = rom.mapping || {};
+  if (mapping.launcher) {
+    return { id: String(mapping.launcher), name: mapping.launcher_name || mapping.launcher };
+  }
+  const platforms = state.platforms || [];
+  const platform = platforms.find((p) => p.fs_slug === rom.platform_fs_slug || p.slug === rom.platform_slug)
+    || platforms.find((p) => p.id === rom.platform_id);
+  const local = platform?.local || {};
+  return local.launcher
+    ? { id: String(local.launcher), name: local.launcher_name || local.launcher }
+    : null;
+}
+
+async function buildCheevosGate(rom, repaint) {
+  if (!emulationReady()) return null;
+  const launcher = launcherForRom(rom);
+  if (!launcher) return null;
+  let data;
+  try { data = await api.cheevos(); } catch { return null; }
+  const row = (data.accounts || []).find((item) => item.emulator === launcher.id);
+  const name = row?.name || launcher.name;
+  const stored = Boolean(data.account?.token_set);
+
+  if (!row) {
+    const unsupported = (data.unsupported || []).some((item) => item.emulator === launcher.id);
+    if (!unsupported) return null;
+    return h("div", { class: "ach-gate" }, icon("trophy"),
+      h("div", { class: "txt" },
+        h("b", null, `${name} keeps no RetroAchievements account here.`),
+        h("div", null, "EmuLibrary signs in only the emulators whose settings it can verify, so this game's progress will not be tracked.")));
+  }
+  if (row.signed_in) {
+    return h("div", { class: "ach-gate ok" }, icon("check"),
+      h("div", { class: "txt" },
+        h("b", null, `Signed in as ${row.username}`),
+        h("div", null, `RetroAchievements is on in ${name}${row.hardcore ? ", in hardcore mode" : ""}. Progress from this machine counts.`)));
+  }
+  // A username and key in the file with the enable flag off is one click away;
+  // nothing at all needs the key, which only the Emulators page can take.
+  if (row.username && row.token_set && stored) {
+    const turnOn = h("button", { class: "btn small primary" }, icon("check"), "Turn it on");
+    turnOn.addEventListener("click", async () => {
+      turnOn.disabled = true;
+      turnOn.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Turning on…"));
+      try {
+        await api.cheevosLogin({ emulator: launcher.id });
+        toast(`RetroAchievements turned on in ${name}`, "good");
+        await repaint();
+      } catch (error) {
+        turnOn.disabled = false;
+        turnOn.replaceChildren(icon("check"), "Turn it on");
+        toast(error.message, "bad", 7000);
+      }
+    });
+    return h("div", { class: "ach-gate" }, icon("alert"),
+      h("div", { class: "txt" },
+        h("b", null, `Achievements are off in ${name}`),
+        h("div", null, `The account is saved as ${row.username}, but ${name} is not reporting progress.`)),
+      turnOn);
+  }
+  if (row.username && row.token_set) {
+    // The emulator holds an account the app did not save (signed in by hand or
+    // by another tool): turning it on needs the key again, so point there.
+    return h("div", { class: "ach-gate" }, icon("alert"),
+      h("div", { class: "txt" },
+        h("b", null, `Achievements are off in ${name}`),
+        h("div", null, `${name} has an account saved as ${row.username}, but it is not reporting progress. Sign in again to turn it on.`)),
+      h("a", { class: "btn small", href: "#/emulators" }, "Open Emulators"));
+  }
+  return h("div", { class: "ach-gate" }, icon("alert"),
+    h("div", { class: "txt" },
+      h("b", null, "RetroAchievements is not signed in on this machine"),
+      h("div", null, `${name} reports no achievements until it is signed in. The list below comes from RomM; a session played now earns nothing.`)),
+    h("a", { class: "btn small", href: "#/emulators" }, "Sign in"));
+}
+
+function cheevosGateCard(rom) {
+  const slot = h("div", { class: "ach-gate-slot" });
+  const paint = async () => {
+    const node = await buildCheevosGate(rom, paint);
+    slot.replaceChildren(...(node ? [node] : []));
+  };
+  void paint();
+  return slot;
+}
+
 function achievementsSection(rom) {
   const host = h("div", { class: "achievements-pane" });
+  const body = h("div");
+  host.append(cheevosGateCard(rom), body);
   const numeral = (value) => Number(value || 0).toLocaleString();
   const TYPES = [
     { id: "all", label: "All" },
@@ -2225,7 +2320,7 @@ function achievementsSection(rom) {
   const redraw = () => {
     if (!loaded) return;
     const rows = visible();
-    mount(host,
+    mount(body,
       summary(loaded),
       loaded.linked ? null : h("div", { class: "bios-banner" }, icon("info"),
         h("div", { class: "txt" }, loaded.ra_username
@@ -2238,11 +2333,11 @@ function achievementsSection(rom) {
     );
   };
 
-  host.append(h("p", { class: "note" }, "Reading achievements from RomM…"));
+  body.append(h("p", { class: "note" }, "Reading achievements from RomM…"));
   api.romAchievements(rom.id)
     .then((data) => {
       if (!data.count) {
-        mount(host, emptyState({
+        mount(body, emptyState({
           glyph: "trophy", title: "No achievements for this game",
           body: "RomM lists RetroAchievements for games it has matched. This one has none: either the game is not on RetroAchievements, or RomM has not matched its file yet.",
         }));
@@ -2252,7 +2347,7 @@ function achievementsSection(rom) {
       redraw();
     })
     .catch((error) => {
-      host.replaceChildren(h("p", { class: "note" }, `Achievements could not be read from RomM: ${error.message}`));
+      body.replaceChildren(h("p", { class: "note" }, `Achievements could not be read from RomM: ${error.message}`));
     });
   return host;
 }

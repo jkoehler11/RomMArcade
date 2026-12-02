@@ -69,6 +69,12 @@ Config and data are per installation:
 - **macOS:** `~/Library/Application Support/RomMArcade`
 - **Windows:** `%APPDATA%\RomMArcade` and `%LOCALAPPDATA%\RomMArcade`
 
+The data directory holds the install list, play history, cached covers and — when a
+RetroAchievements account has been signed in — `cheevos.json`, a 0600 file with the
+username and web API key the app offers to emulators installed later. Deleting it
+forgets the saved account; the credentials already written into an emulator's own
+settings stay until that emulator is signed out.
+
 ## Emulator provider
 
 RomMArcade has one emulator-management provider: **EmuLibrary**. It supplies emulator inventory,

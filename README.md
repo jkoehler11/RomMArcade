@@ -42,6 +42,11 @@ you have is the setup that plays.
 - **Everything RomM knows, on the game page.** Notes you can write, RetroAchievements with the
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
   the manual, the walkthrough, the screenshots, every version and every file.
+- **RetroAchievements signed in where it counts.** One account and web API key, written into each
+  emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP — from the Emulators page. The
+  Achievements tab says whether this machine is reporting progress: an amber banner with a one-click
+  **Turn it on** when the emulator has the account but the enable flag is off, and a green
+  **Signed in as …** line when it is in play. See [docs/notes-and-achievements.md](docs/notes-and-achievements.md).
 - **A Jukebox for the whole server.** Every soundtrack as one collection, browsable by game,
   album, artist, platform, playlist or star, with a player bar, a queue and real OS media keys —
   MPRIS on Linux, Media Session on Windows and macOS. Rips can be tagged and renumbered before
@@ -167,7 +172,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
 | [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
 | [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |
-| [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements, the filter row |
+| [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements sign-in and the filter row |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |

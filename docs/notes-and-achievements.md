@@ -23,6 +23,24 @@ out of the total, hardcore count, and how many are marked progression — plus h
 are missable, in amber, when the game has any. The thin bar under the achievements
 count is the share of achievements earned.
 
+### Signing the emulator in
+
+RomM shows the list; the emulator is what reports progress, and an emulator that is
+not signed in to RetroAchievements plays the game and earns nothing. The tab says
+which case it is before the session starts:
+
+| What the tab shows | What it means | What to do |
+| --- | --- | --- |
+| green **Signed in as …** | this machine's emulator has the account and achievements are on | nothing — progress counts |
+| amber **Achievements are off in …** with **Turn it on** | the account is saved (in the emulator and in RomMArcade), but the emulator's enable flag is off | press **Turn it on**; the account is re-applied without retyping the key |
+| amber **Achievements are off in …** with **Open Emulators** | the emulator holds an account RomMArcade did not save, so turning it on needs the key again | sign in on the Emulators page |
+| amber **RetroAchievements is not signed in on this machine** | no account in that emulator at all | **Sign in** on the Emulators page |
+| amber **… keeps no RetroAchievements account here** | EmuLibrary has no verified settings for that emulator | the list below still works; progress is tracked by the emulator's own tools, if any |
+
+The account itself lives on the **Emulators** page: one username and web API key,
+verified against retroachievements.org, written into every installed emulator whose
+settings EmuLibrary can name. See [emulibrary.md](emulibrary.md#retroachievements).
+
 Every achievement shows its badge, title, description, its type when RomM knows one,
 how many players have earned it, its points, and either a green **Earned** pill with
 the date or a grey **Locked** pill. Locked achievements use the greyscale artwork

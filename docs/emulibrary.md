@@ -150,6 +150,10 @@ the **web API key** from retroachievements.org/settings and press **Sign in to
 all**; the same account is written into the settings file of every installed
 emulator that keeps one, and each row can be signed in or out on its own.
 
+The game page's **Achievements** tab reads the same state: it names the emulator this
+platform launches, and shows a green "signed in as" line, an amber banner with a
+one-click **Turn it on**, or a banner that the account is missing altogether.
+
 EmuLibrary owns the knowledge: the catalogue names each emulator's settings file
 and the exact keys inside it, so RomMArcade never guesses a key name. Today that
 covers RetroArch (`cheevos_*` in `retroarch.cfg`), Dolphin (`Username`/`ApiToken`

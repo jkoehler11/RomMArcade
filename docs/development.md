@@ -81,6 +81,7 @@ rommarcade/
 ├── naming.py       # installer path helpers: ROM names, BIOS targets, install paths
 ├── emulibrary.py   # the EmuLibrary provider: inventory, BIOS, saves, configs, install jobs
 ├── emulator_updates.py  # which installed emulators are behind their upstream release
+├── cheevos.py      # the RetroAchievements account remembered between sign-ins
 ├── downloads.py    # threaded queue, atomic writes, safe zip extraction
 ├── state.py        # installs and play history
 ├── deeplink.py     # rommarcade:// parsing and the consume-once queue

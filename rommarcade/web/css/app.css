@@ -602,6 +602,15 @@ body.has-player .toasts { bottom: 96px; }
 .ach-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--green)); }
 .ach-score.with-bar { min-width: 150px; }
 /* chips row above the list: one type at a time, and earned/locked toggles */
+.ach-gate { display: flex; align-items: center; gap: 14px; padding: 13px 15px; border: 1px solid rgba(255, 200, 87, .28); background: rgba(255, 200, 87, .06); border-radius: 12px; margin-bottom: 16px; }
+.ach-gate .icon { width: 20px; height: 20px; fill: var(--amber); flex: none; }
+.ach-gate .txt { flex: 1; min-width: 0; font-size: 14px; color: #e8d9b4; line-height: 1.45; }
+.ach-gate .txt b { display: block; color: var(--amber); font-size: 14.5px; margin-bottom: 2px; }
+.ach-gate.ok { border-color: rgba(85, 242, 164, .3); background: rgba(85, 242, 164, .06); }
+.ach-gate.ok .icon { fill: var(--green); }
+.ach-gate.ok .txt { color: #c9f5de; }
+.ach-gate.ok .txt b { color: var(--green); }
+
 .ach-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ach-filter { display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .6); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ach-filter:hover { color: var(--text); border-color: rgba(57, 230, 255, .35); }
