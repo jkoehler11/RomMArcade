@@ -31,6 +31,9 @@ const state = {
   pendingPlay: new Map(),
   pendingSave: null,
   autoPlay: null,
+  // The last launch that failed, kept so the game page can show why until the
+  // game is played again (or the window is reloaded).
+  playError: null,
   trayHidden: 0,
   biosTimer: null,
   biosBatch: null,
@@ -2275,6 +2278,9 @@ async function renderGame(id, token, tab = "", sub = "") {
     }, def.node));
   }
   const messages = [
+      state.playError && Number(state.playError.romId) === Number(rom.id)
+        ? playErrorBanner(state.playError)
+        : null,
       missingEmulator
         ? h("div", { class: "bios-banner" },
             icon("alert"),
@@ -4161,6 +4167,39 @@ function openSyncProblem(romId, error) {
   ));
 }
 
+// A launch failure is the one error the person has to read and act on, and a
+// toast is gone in seconds. The reason stays on the game page until the game is
+// played again or the window is reloaded.
+function playErrorBanner(entry) {
+  return h("div", { class: "bios-banner bad play-error", "data-play-error": String(entry.romId) },
+    icon("alert"),
+    h("div", { class: "txt" },
+      h("b", null, "The game did not start"),
+      h("div", null, entry.message)),
+  );
+}
+
+function showPlayError() {
+  const entry = state.playError;
+  if (!entry) return;
+  const current = parseRoute();
+  if (current.name !== "game" || Number(current.args[0]) !== Number(entry.romId)) return;
+  const hero = document.querySelector(".game-hero");
+  if (!hero) return;
+  let host = document.querySelector(".game-messages");
+  if (!host) {
+    host = h("div", { class: "game-messages" });
+    hero.after(host);
+  }
+  host.querySelector(".play-error")?.remove();
+  host.prepend(playErrorBanner(entry));
+}
+
+function clearPlayError() {
+  state.playError = null;
+  document.querySelector(".play-error")?.remove();
+}
+
 async function playRom(romId) {
   setPlayBusy(romId, true);
   try {
@@ -4172,6 +4211,7 @@ async function playRom(romId) {
       ? ` · ${pulled} save${pulled === 1 ? "" : "s"} synced`
       : pushed ? ` · ${pushed} save${pushed === 1 ? "" : "s"} uploaded` : "";
     toast(`Launching ${result.launcher || "the emulator"}${result.core ? " (" + result.core + ")" : ""}${note}`, "good");
+    clearPlayError();
     rememberPlayed(romId);
     refreshSavesViews();
   } catch (error) {
@@ -4187,7 +4227,13 @@ async function playRom(romId) {
         ),
       ));
     } else {
+      state.playError = {
+        romId: Number(romId),
+        message: error.message || String(error),
+        at: Date.now(),
+      };
       toast(error.message, "bad");
+      showPlayError();
     }
   } finally {
     setPlayBusy(romId, false);

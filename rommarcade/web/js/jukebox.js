@@ -120,6 +120,9 @@ export const player = {
       this.shuffle = Boolean(saved.shuffle);
       this.repeat = ["off", "all", "one"].includes(saved.repeat) ? saved.repeat : "off";
       this.label = String(saved.label || "");
+      // A bar closed by hand stays closed across a reload: the queue is kept
+      // for the Jukebox page, the bar only returns when something is played.
+      this.dismissed = Boolean(saved.dismissed);
       audio.volume = Math.min(1, Math.max(0, Number(saved.volume ?? 0.8)));
       if (this.queue.length) {
         // Browsers block audio that starts on its own, so the position is only
@@ -147,6 +150,9 @@ export const player = {
       document.removeEventListener("pointerdown", wake, true);
       document.removeEventListener("keydown", wake, true);
       if (!pending || !this.queue.length) return;
+      // A bar closed by hand also means silent: resuming audio nobody asked for
+      // would play with no bar to pause it.
+      if (this.dismissed) return;
       this.select(pending.index, { autoplay: pending.wasPlaying, position: pending.position });
     };
     document.addEventListener("pointerdown", wake, true);
@@ -168,6 +174,7 @@ export const player = {
       volume: audio ? audio.volume : 0.8,
       position: audio ? audio.currentTime || 0 : 0,
       playing: Boolean(audio && !audio.paused),
+      dismissed: Boolean(this.dismissed),
     };
   },
 

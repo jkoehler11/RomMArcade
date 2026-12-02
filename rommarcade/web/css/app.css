@@ -722,6 +722,10 @@ body.has-player .toasts { bottom: 96px; }
 .bios-banner { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid rgba(255, 200, 87, .28); background: rgba(255, 200, 87, .06); border-radius: 12px; margin-bottom: 20px; }
 .bios-banner .txt { flex: 1; font-size: 14.5px; color: #e8d9b4; line-height: 1.45; }
 .bios-banner .txt b { color: var(--amber); }
+/* The same banner when the news is a failure rather than a to-do. */
+.bios-banner.bad { border-color: rgba(255, 95, 120, .34); background: rgba(255, 95, 120, .07); }
+.bios-banner.bad .txt { color: #ffd9df; }
+.bios-banner.bad .txt b { color: var(--red); }
 
 /* ---------- settings ---------- */
 .settings-grid { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
