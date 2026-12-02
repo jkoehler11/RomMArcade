@@ -35,6 +35,9 @@ const state = {
   timer: null,
   updateTimer: null,
   updateAnnounced: "",
+  updateChecking: false,
+  updateStartupCheck: false,
+  updateError: "",
   restarting: false,
   setup: null,
   setupReturn: null,
@@ -70,6 +73,12 @@ async function boot() {
   finishBoot();
   paintUpdatePill();
   announceUpdate();
+  // Look for a new release once per launch. The server keeps its own cache, so
+  // this is a cheap no-op when something checked ten minutes ago.
+  if (!state.updateStartupCheck) {
+    state.updateStartupCheck = true;
+    setTimeout(() => checkForUpdates({ force: false, quiet: true }), 1200);
+  }
   if (!status.configured) {
     if (location.hash !== "#/setup") location.hash = "#/setup";
   }
@@ -245,21 +254,105 @@ function updateJobActive(job) {
   return Boolean(job && UPDATE_ACTIVE.includes(job.status));
 }
 
+/**
+ * The top-right update button. It is always on screen: "Up to date" when this
+ * copy is the newest release, the release number when there is one to install,
+ * a spinner while it is asking GitHub, and the job's progress while it installs.
+ */
 function paintUpdatePill() {
   const info = updateInfo();
-  const existing = document.getElementById("updatePill");
-  if (!info?.available || info.dismissed) {
-    existing?.remove();
-    return;
-  }
-  let pill = existing;
+  const job = info?.job || null;
+  const working = updateJobActive(job);
+  const checking = Boolean(state.updateChecking);
+  let pill = document.getElementById("updatePill");
   if (!pill) {
-    pill = h("button", { class: "update-pill", id: "updatePill", type: "button", "data-action": "update" },
-      icon("download"), h("span", null, "Update"));
-    topbar.insertBefore(pill, document.getElementById("serverPill"));
+    pill = h("button", {
+      class: "update-pill quiet", id: "updatePill", type: "button", "data-action": "update",
+    });
+    if (topbar) topbar.insertBefore(pill, document.getElementById("serverPill"));
   }
-  pill.querySelector("span").textContent = `Update ${info.latest}`;
-  pill.title = `RomMArcade ${info.latest} is available — Settings, About installs it`;
+  const classes = ["update-pill"];
+  let label = "Check for updates";
+  let title = "Ask GitHub for the newest release";
+  let glyph = "refresh";
+  let disabled = false;
+
+  if (working) {
+    classes.push("busy");
+    glyph = "";
+    label = job.status === "downloading"
+      ? `Updating ${Math.max(1, Math.round(Number(job.progress) || 0))}%`
+      : job.status === "installing" ? "Installing…" : "Restarting…";
+    title = job.message || "An update is being installed.";
+  } else if (checking) {
+    classes.push("busy");
+    glyph = "";
+    label = "Checking…";
+    title = "Asking GitHub for the newest release…";
+    disabled = true;
+  } else if (info?.available && !info.dismissed) {
+    classes.push("hot");
+    glyph = "download";
+    label = `Update ${info.latest}`;
+    title = `RomMArcade ${info.latest} is available — click for the release notes`;
+  } else if (info?.error || state.updateError) {
+    classes.push("warn");
+    glyph = "alert";
+    label = "Check failed";
+    title = `${info?.error || state.updateError} — click to try again`;
+  } else if (info?.checked_at) {
+    classes.push("current");
+    glyph = "check";
+    label = "Up to date";
+    title = `RomMArcade ${info.current || ""} is the newest release — checked ${sinceLabel(info.checked_at)}. Click to check again.`;
+  }
+  pill.className = classes.join(" ");
+  pill.disabled = disabled;
+  mount(pill,
+    glyph ? icon(glyph) : h("span", { class: "spinner" }),
+    h("span", null, label));
+  pill.title = title.trim();
+}
+
+/** "2 minutes ago" for the pill's tooltip. */
+function sinceLabel(iso) {
+  const when = Date.parse(iso || "");
+  if (!Number.isFinite(when)) return "recently";
+  const seconds = Math.max(0, Math.round((Date.now() - when) / 1000));
+  if (seconds < 90) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+/** Ask GitHub now; `force` skips the server's cache, as a click should. */
+async function checkForUpdates({ force = true, quiet = false } = {}) {
+  if (state.updateChecking) return;
+  state.updateChecking = true;
+  paintUpdatePill();
+  try {
+    const result = await api.checkUpdate(force);
+    if (state.status && result?.update) state.status.update = result.update;
+    state.updateError = "";
+    const info = updateInfo();
+    if (info?.available && !info.dismissed) {
+      announceUpdate();
+    } else if (!quiet) {
+      toast(info?.error ? `Update check failed: ${info.error}` : "RomMArcade is up to date",
+        info?.error ? "bad" : "good", 5000);
+    }
+  } catch (error) {
+    // Keep the failure on the button until something answers: a silent revert to
+    // "Up to date" would read as if the check had succeeded.
+    state.updateError = error.message;
+    if (!quiet) toast(`Update check failed: ${error.message}`, "bad", 6000);
+  } finally {
+    state.updateChecking = false;
+    paintUpdatePill();
+  }
 }
 
 function announceUpdate() {
@@ -1241,24 +1334,25 @@ function achievementsSection(rom) {
     const badge = source
       ? h("img", { class: "ach-badge", src: source, alt: "", loading: "lazy" })
       : h("div", { class: "ach-badge empty" }, icon("trophy"));
-    const meta = [];
-    if (item.points) meta.push(`${item.points} pt${item.points === 1 ? "" : "s"}`);
-    if (item.rarity) meta.push(`${numeral(item.rarity)} players earned it`);
-    if (earned) {
-      meta.push(item.earned_hardcore
-        ? `hardcore ${shortDate(item.earned_hardcore)}`
-        : `earned ${shortDate(item.earned)}`);
-    }
+    const points = Number(item.points) || 0;
+    const when = earned
+      ? (item.earned_hardcore ? `Hardcore ${shortDate(item.earned_hardcore)}` : `Earned ${shortDate(item.earned)}`)
+      : "Locked";
     return h("div", { class: `ach-row${earned ? " earned" : " locked"}` },
       badge,
       h("div", { class: "ach-main" },
         h("div", { class: "ach-title" },
           h("span", null, item.title || "Untitled achievement"),
-          earned ? h("span", { class: "chip ok" }, icon("check"), item.earned_hardcore ? "Hardcore" : "Earned") : null,
           item.type ? h("span", { class: `chip type ${item.type}` }, TYPE_LABEL[item.type] || item.type) : null,
         ),
         item.description ? h("p", { class: "ach-desc" }, item.description) : null,
-        meta.length ? h("div", { class: "ach-meta" }, meta.join(" · ")) : null,
+        item.rarity ? h("div", { class: "ach-meta" }, `${numeral(item.rarity)} players earned it`) : null,
+      ),
+      h("div", { class: "ach-points" },
+        h("span", { class: "n" }, numeral(points)),
+        h("span", { class: "u" }, points === 1 ? "point" : "points"),
+        h("span", { class: `ach-state ${earned ? "earned" : "locked"}` },
+          earned ? icon("check") : null, when),
       ),
     );
   };
@@ -1287,21 +1381,37 @@ function achievementsSection(rom) {
   };
 
   const summary = (data) => {
-    const percent = data.points ? Math.round((data.points_earned / data.points) * 100) : 0;
+    // Two different numbers: the bar sits under the achievements count, so it has
+    // to measure achievements, not points (2 of 82 is 2%, not the 1% of 6 of 1,045).
+    const percent = data.count ? Math.round((data.earned / data.count) * 100) : 0;
+    const pointsPercent = data.points ? Math.round((data.points_earned / data.points) * 100) : 0;
     const stats = [
-      { value: `${data.earned} / ${data.count}`, label: "achievements" },
-      { value: `${numeral(data.points_earned)} / ${numeral(data.points)}`, label: "points" },
-      { value: numeral(data.hardcore), label: "hardcore" },
+      { value: `${data.earned} / ${data.count}`, label: `achievements · ${percent}%`, bar: true,
+        hint: `${percent}% of the points, ${data.earned} of ${data.count} achievements` },
+      { value: `${numeral(data.points_earned)} / ${numeral(data.points)}`, label: `points · ${pointsPercent}%`,
+        hint: `${pointsPercent}% of the points; ${data.locked || 0} achievements still locked` },
+      { value: numeral(data.hardcore), label: "hardcore",
+        hint: "Achievements earned in RetroAchievements hardcore mode" },
     ];
-    if (data.types?.progression) stats.push({ value: numeral(data.types.progression), label: "progression" });
-    if (data.types?.missable) stats.push({ value: numeral(data.types.missable), label: "missable", warn: true });
+    if (data.types?.progression) {
+      stats.push({ value: numeral(data.types.progression), label: "progression",
+        hint: "Achievements RetroAchievements marks as progression — worth doing first" });
+    }
+    if (data.types?.missable) {
+      stats.push({ value: numeral(data.types.missable), label: "missable", warn: true,
+        hint: "Achievements that can be missed for good — do not save these for later" });
+    }
     return h("div", { class: "ach-summary" },
-      stats.map((entry) => h("div", { class: "ach-score" },
-        h("div", { class: `ach-total${entry.warn ? " warn" : ""}` }, entry.value),
-        h("div", { class: "ach-label" }, entry.label),
-      )),
-      h("div", { class: "ach-bar", title: `${percent}% of the points` },
-        h("i", { style: { width: `${percent}%` } })),
+      h("div", { class: "ach-stats" },
+        stats.map((entry) => h("div", { class: `ach-score${entry.bar ? " with-bar" : ""}`, title: entry.hint || "" },
+          h("div", { class: `ach-total${entry.warn ? " warn" : ""}` }, entry.value),
+          h("div", { class: "ach-label" }, entry.label),
+          entry.bar
+            ? h("div", { class: "ach-bar", title: `${data.earned} of ${data.count} achievements earned` },
+                h("i", { style: { width: `${Math.max(percent, 2)}%` } }))
+            : null,
+        )),
+      ),
     );
   };
 
@@ -3960,7 +4070,11 @@ function onDocumentClick(event) {
     const name = action.dataset.action;
     if (name === "install" && action.dataset.rom) installRom(Number(action.dataset.rom), { play: action.dataset.play === "1" });
     if (name === "play" && action.dataset.rom) playRom(Number(action.dataset.rom));
-    if (name === "update") setRoute("settings", "about");
+    if (name === "update") {
+      const info = updateInfo();
+      if (info?.available && !info.dismissed) setRoute("settings", "about");
+      else checkForUpdates();
+    }
     if (name === "refresh") { action.classList.add("spin"); reloadLibrary().finally(() => action.classList.remove("spin")); }
   }
 }

@@ -2118,7 +2118,10 @@ class App:
             return 200, JSON, {"update": self.updates.snapshot()}
 
         if route == ("POST", "/api/update/check"):
-            return 200, JSON, {"update": self.updates.check(force=True)}
+            # A click asks GitHub now; the startup check may reuse the cache.
+            payload = body if isinstance(body, dict) else {}
+            force = bool(payload["force"]) if "force" in payload else True
+            return 200, JSON, {"update": self.updates.check(force=force)}
 
         if route == ("POST", "/api/update/install"):
             try:

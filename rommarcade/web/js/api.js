@@ -116,7 +116,7 @@ function musicQuery(params = {}) {
 export const api = {
   status: () => request("/api/status", { quiet: true }),
   update: () => request("/api/update"),
-  checkUpdate: () => request("/api/update/check", { method: "POST", body: {}, timeout: 45000 }),
+  checkUpdate: (force = true) => request("/api/update/check", { method: "POST", body: { force: Boolean(force) }, timeout: 45000 }),
   installUpdate: () => request("/api/update/install", { method: "POST", body: {}, timeout: 30000 }),
   dismissUpdate: (version) => request("/api/update/dismiss", { method: "POST", body: { version } }),
   config: () => request("/api/config"),
