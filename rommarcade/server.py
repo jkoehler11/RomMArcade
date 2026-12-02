@@ -3284,6 +3284,13 @@ class App:
             "saves": sync,
         }
 
+    # -- jukebox -----------------------------------------------------------
+    #
+    # RomM keeps a game's music in a `soundtrack/` subfolder and serves it from
+    # /api/music/*.  The browser cannot send the server token, so every track's
+    # bytes and album art come back through these routes, and the stream route
+    # forwards `Range` so seeking costs a partial read instead of the whole file.
+
     def _music_index_tracks(self, rows: list[dict[str, Any]]) -> None:
         """Remember where RomM keeps each track: the stream route is by file id."""
         with self._lock:

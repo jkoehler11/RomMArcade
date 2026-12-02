@@ -6524,6 +6524,7 @@ function configsCard(configs) {
 // ------------------------------------------------------------- settings ---
 
 async function renderSettings(tab, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 0, rows: 6 }));
   const tabsDef = [
     ["server", "Server", "server"],
     ["emulators", "Emulators", "cart"],

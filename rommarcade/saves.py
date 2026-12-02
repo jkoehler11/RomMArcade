@@ -1302,6 +1302,189 @@ class SaveSyncService:
             self.log(f"save sync: rom {rom['id']} now owns {len(found)} save(s) the emulator wrote")
         return found
 
+    def _server_saves(self, client, rom_id: int) -> list[dict[str, Any]]:
+        """Every save row RomM holds for one game, newest last."""
+        try:
+            return list(client.saves(rom_id=int(rom_id)) or [])
+        except (RomMError, SaveSyncUnsupported):
+            return []
+
+    def _server_save_names(self, client, rom_id: int) -> list[str]:
+        """The file names RomM holds for one game.
+
+        A VMU is named after a product code, so its own name says nothing about
+        which ROM it belongs to; the server does, because RomM stores the save
+        under the rom id it was uploaded for.  That pairing is evidence, not a
+        guess, and it is what tells a Dreamcast game its own save from the rest.
+        """
+        if self.library is None or not self.library_active():
+            return []
+        return [str(row.get("file_name") or "") for row in self._server_saves(client, rom_id)
+                if row.get("file_name")]
+
+    def _saves_platform(self, rom: dict[str, Any]) -> str:
+        return str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
+
+    # -- claiming a save by the game it names -----------------------------
+    #
+    # A Dreamcast card writes the game's own name inside it, so the panel can
+    # often say which game a card is before anyone plays.  Claiming it is the same
+    # binding an operator makes with one click, made only when the name is
+    # unambiguous: "SONIC ADVENTURE" on a card could be Sonic Adventure 2's, so a
+    # platform that has a game whose name extends the title makes it a guess.
+
+    def _platform_game_names(self, client, platform_id: int) -> dict[str, list[int]]:
+        """Every game on a platform, by normalized name."""
+        if platform_id in self._platform_games:
+            return self._platform_games[platform_id]
+        index: dict[str, list[int]] = {}
+        offset = 0
+        for _page in range(4):
+            try:
+                data = client.roms(platform_ids=[platform_id], limit=500, offset=offset) or {}
+            except RomMError:
+                break
+            items = data.get("items") or []
+            for row in items:
+                try:
+                    ident = int(row.get("id") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if not ident:
+                    continue
+                for value in (row.get("name"), row.get("fs_name_no_tags")):
+                    key = _normalize_title(value)
+                    if key and ident not in index.setdefault(key, []):
+                        index[key].append(ident)
+            offset += len(items)
+            if not items or offset >= int(data.get("total") or 0):
+                break
+        self._platform_games[platform_id] = index
+        return index
+
+    def _identified_game(self, title: str, index: dict[str, list[int]]) -> int:
+        """The one game a save's own name points at, or 0 when it is not certain."""
+        key = _normalize_title(title)
+        if not key:
+            return 0
+        matches = index.get(key) or []
+        if len(matches) != 1:
+            return 0
+        rom_id = matches[0]
+        for other, ids in index.items():
+            if other == key or not other.startswith(key + " "):
+                continue
+            if any(ident != rom_id for ident in ids):
+                # The platform has a game whose name extends this one, so the save
+                # may belong to it: "SONIC ADVENTURE" is written on Sonic
+                # Adventure 2's card too.
+                return 0
+        return rom_id
+
+    def _claim_identified(self, client, rom: dict[str, Any],
+                          context: SaveContext) -> list[dict[str, Any]]:
+        """Claim the unclaimed saves whose own game name is certain."""
+        if self.library is None or not self.library_active() or not context.bindable:
+            return []
+        titled = [item for item in context.bindable if item.get("title") and item.get("id")]
+        if not titled:
+            return []
+        platform_id = int(rom.get("platform_id") or 0)
+        if not platform_id:
+            return []
+        index = self._platform_game_names(client, platform_id)
+        if not index:
+            return []
+        here = int(rom["id"])
+        elsewhere = self.library.claimed_elsewhere(here)
+        wanted: dict[int, set[str]] = {}
+        names: dict[str, str] = {}
+        for item in titled:
+            ident = str(item.get("id"))
+            if ident in elsewhere:
+                continue
+            owner = self._identified_game(str(item.get("title")), index)
+            if not owner:
+                continue
+            if ident in self.library.refused(owner):
+                # The operator took this save off that game; a claim would undo it.
+                continue
+            wanted.setdefault(owner, set()).add(ident)
+            names[ident] = str(item.get("title"))
+        claimed: list[dict[str, Any]] = []
+        for owner, ids in wanted.items():
+            current = set(self.library.bindings(owner))
+            add = sorted(ids - current)
+            if not add:
+                continue
+            self.library.bind(owner, sorted(current | set(add)))
+            claimed.append({
+                "rom_id": owner,
+                "this_game": owner == here,
+                "names": [names[ident] for ident in add if ident in names],
+            })
+        return claimed
+
+    def _remember_saves(self, rom: dict[str, Any]) -> None:
+        """Note what the platform's save folder holds before the emulator runs.
+
+        Flycast, PPSSPP and Citra name a save after a product, disc or title id,
+        so the honest way to learn which file is this game's is to watch which one
+        the emulator writes.  The panel has the answer from the next launch on, and
+        the post-play upload has it immediately.
+        """
+        if self.library is None or not self.library_active():
+            return
+        try:
+            self.library.invalidate()
+            artifacts = self.library.artifacts(self._saves_platform(rom))
+        except Exception:  # noqa: BLE001 - a library miss must not block a launch
+            return
+        with self._lock:
+            self._player_before[str(int(rom["id"]))] = {
+                str(item.get("id")): _fingerprint(item) for item in artifacts
+            }
+
+    def _learn_saves(self, rom: dict[str, Any]) -> list[str]:
+        """Claim the saves the emulator wrote for the game that just closed.
+
+        Only files that changed while this game was running are taken, and only
+        ones no other game has claimed.  Without a baseline nothing is claimed: an
+        unclaimed VMU that was already there is someone else's, and binding a whole
+        folder to whichever game was played last is how saves get mixed up.
+        """
+        if self.library is None or not self.library_active():
+            return []
+        with self._lock:
+            before = self._player_before.pop(str(int(rom["id"])), None)
+        if before is None:
+            return []
+        self.library.invalidate()
+        try:
+            artifacts = self.library.artifacts(self._saves_platform(rom))
+        except Exception:  # noqa: BLE001 - a library miss must not break the sync
+            return []
+        mine = set(self.library.bindings(int(rom["id"])))
+        claimed = self.library.claimed_elsewhere(int(rom["id"]))
+        found: list[str] = []
+        for item in artifacts:
+            ident = str(item.get("id"))
+            if ident in mine or ident in claimed:
+                continue
+            if item.get("kind") not in LIBRARY_SAVE_KINDS:
+                continue
+            if item.get("platform_scope") == "shared":
+                # RetroArch's one folder holds every system's saves, so a change
+                # there says nothing about this platform; the name match covers the
+                # case where the file really is this game's.
+                continue
+            if before.get(ident) != _fingerprint(item):
+                found.append(ident)
+        if found:
+            self.library.bind(int(rom["id"]), sorted(mine | set(found)))
+            self.log(f"save sync: rom {rom['id']} now owns {len(found)} save(s) the emulator wrote")
+        return found
+
     def set_active_slot(self, server: dict[str, Any] | None, rom_id: int, slot: str) -> str:
         cleaned = _clean_slot(slot)
         if not cleaned:
