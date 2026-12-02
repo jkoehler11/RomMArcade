@@ -15,6 +15,8 @@ from typing import Any
 
 from .config import data_dir
 
+TOKEN_KIND = "connect-login-token"
+
 
 class AccountStore:
     def __init__(self, path: Path | None = None):
@@ -27,20 +29,33 @@ class AccountStore:
             return {}
         return data if isinstance(data, dict) else {}
 
+    def _is_legacy(self, data: dict[str, Any]) -> bool:
+        """0.13.0 stored the Web API key; that cannot sign an emulator in."""
+        return bool(data.get("token")) and data.get("kind") != TOKEN_KIND
+
     def account(self) -> dict[str, str]:
         data = self._read()
         return {
             "username": str(data.get("username") or ""),
-            "token": str(data.get("token") or ""),
+            "token": "" if self._is_legacy(data) else str(data.get("token") or ""),
         }
 
     def summary(self) -> dict[str, Any]:
-        account = self.account()
-        return {"username": account["username"], "token_set": bool(account["token"])}
+        data = self._read()
+        legacy = self._is_legacy(data)
+        return {
+            "username": str(data.get("username") or ""),
+            "token_set": bool(data.get("token")) and not legacy,
+            "legacy": legacy,
+        }
 
     def save(self, username: str, token: str) -> dict[str, Any]:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps({"username": str(username), "token": str(token)}).encode("utf-8")
+        payload = json.dumps({
+            "kind": TOKEN_KIND,
+            "username": str(username),
+            "token": str(token),
+        }).encode("utf-8")
         handle, temp = tempfile.mkstemp(prefix=".cheevos-", dir=str(self.path.parent))
         try:
             with os.fdopen(handle, "wb") as stream:

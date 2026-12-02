@@ -2327,14 +2327,30 @@ class CheevosStoreTests(unittest.TestCase):
         self.store = AccountStore(Path(self.tmp.name) / "cheevos.json")
 
     def test_nothing_saved_says_so_without_error(self):
-        self.assertEqual(self.store.summary(), {"username": "", "token_set": False})
+        self.assertEqual(self.store.summary(),
+                         {"username": "", "token_set": False, "legacy": False})
         self.assertEqual(self.store.account(), {"username": "", "token": ""})
 
     def test_the_file_is_private_and_round_trips(self):
         summary = self.store.save("james", "abcd1234")
-        self.assertEqual(summary, {"username": "james", "token_set": True})
+        self.assertEqual(summary, {"username": "james", "token_set": True, "legacy": False})
         self.assertEqual(self.store.account()["token"], "abcd1234")
         self.assertEqual(stat.S_IMODE(os.stat(self.store.path).st_mode), 0o600)
+
+    def test_a_pre_0131_web_api_key_is_ignored_and_flagged(self):
+        self.store.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store.path.write_text(json.dumps({"username": "james", "token": "web-api-key"}), encoding="utf-8")
+        self.assertEqual(self.store.summary(),
+                         {"username": "james", "token_set": False, "legacy": True})
+        self.assertEqual(self.store.account(), {"username": "james", "token": ""})
+
+    def test_a_new_save_upgrades_a_legacy_file(self):
+        self.store.path.parent.mkdir(parents=True, exist_ok=True)
+        self.store.path.write_text(json.dumps({"username": "james", "token": "web-api-key"}), encoding="utf-8")
+        self.store.save("james", "login-token")
+        self.assertEqual(self.store.summary(),
+                         {"username": "james", "token_set": True, "legacy": False})
+        self.assertEqual(self.store.account()["token"], "login-token")
 
     def test_forgetting_removes_the_file(self):
         self.store.save("james", "abcd1234")
@@ -2427,8 +2443,9 @@ class CheevosRouteTests(unittest.TestCase):
         status, payload = self.call("/api/emulation/cheevos")
         self.assertEqual(status, 200, payload)
         self.assertEqual([row["emulator"] for row in payload["accounts"]], ["retroarch"])
-        self.assertEqual(payload["account"], {"username": "", "token_set": False})
-        self.assertEqual(set(payload["account"]), {"username", "token_set"},
+        self.assertEqual(payload["account"],
+                         {"username": "", "token_set": False, "legacy": False})
+        self.assertEqual(set(payload["account"]), {"username", "token_set", "legacy"},
                          "the secret itself must never leave the service")
 
     def test_signing_in_with_a_password_stores_the_login_token(self):
@@ -2440,7 +2457,8 @@ class CheevosRouteTests(unittest.TestCase):
         self.assertEqual(self.calls[1][2], "runtime-token")
         self.assertFalse(self.calls[1][5], "a freshly exchanged token needs no second check")
         self.assertEqual(self.app.cheevos_accounts.account()["token"], "runtime-token")
-        self.assertEqual(payload["account"], {"username": "james", "token_set": True})
+        self.assertEqual(payload["account"],
+                         {"username": "james", "token_set": True, "legacy": False})
         self.assertNotIn("hunter2", json.dumps(payload))
         self.assertNotIn("runtime-token", json.dumps(payload))
 
@@ -2473,7 +2491,8 @@ class CheevosRouteTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertTrue(self.calls[1][4])
         self.assertFalse(self.app.cheevos_accounts.summary()["token_set"])
-        self.assertEqual(payload["account"], {"username": "james", "token_set": True})
+        self.assertEqual(payload["account"],
+                         {"username": "james", "token_set": True, "legacy": False})
 
     def test_a_rejected_password_keeps_its_status(self):
         from rommarcade.emulibrary import _domain_error

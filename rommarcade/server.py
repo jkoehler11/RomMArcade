@@ -2581,7 +2581,7 @@ class App:
             if not bool(data.get("dry_run")):
                 result["account"] = self.cheevos_accounts.save(username, token)
             else:
-                result["account"] = {"username": username, "token_set": bool(token)}
+                result["account"] = {"username": username, "token_set": bool(token), "legacy": False}
             result.pop("login_token", None)
             return 200, JSON, result
 

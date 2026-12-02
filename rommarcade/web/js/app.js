@@ -2170,6 +2170,7 @@ async function buildCheevosGate(rom, repaint) {
   const row = (data.accounts || []).find((item) => item.emulator === launcher.id);
   const name = row?.name || launcher.name;
   const stored = Boolean(data.account?.token_set);
+  const legacy = Boolean(data.account?.legacy);
 
   if (!row) {
     const unsupported = (data.unsupported || []).some((item) => item.emulator === launcher.id);
@@ -2179,14 +2180,14 @@ async function buildCheevosGate(rom, repaint) {
         h("b", null, `${name} keeps no RetroAchievements account here.`),
         h("div", null, "EmuLibrary signs in only the emulators whose settings it can verify, so this game's progress will not be tracked.")));
   }
-  if (row.signed_in) {
+  if (row.signed_in && !legacy) {
     return h("div", { class: "ach-gate ok" }, icon("check"),
       h("div", { class: "txt" },
         h("b", null, `Signed in as ${row.username}`),
         h("div", null, `RetroAchievements is on in ${name}${row.hardcore ? ", in hardcore mode" : ""}. Progress from this machine counts.`)));
   }
-  // A username and key in the file with the enable flag off is one click away;
-  // nothing at all needs the key, which only the Emulators page can take.
+  // A username and token in the file with the enable flag off is one click away;
+  // nothing at all needs the password, which only the Emulators page can take.
   if (row.username && row.token_set && stored) {
     const turnOn = h("button", { class: "btn small primary" }, icon("check"), "Turn it on");
     turnOn.addEventListener("click", async () => {
@@ -2210,7 +2211,7 @@ async function buildCheevosGate(rom, repaint) {
   }
   if (row.username && row.token_set) {
     // The emulator holds an account the app did not save (signed in by hand or
-    // by another tool): turning it on needs the key again, so point there.
+    // by another tool): turning it on needs the password again, so point there.
     return h("div", { class: "ach-gate" }, icon("alert"),
       h("div", { class: "txt" },
         h("b", null, `Achievements are off in ${name}`),
@@ -6001,6 +6002,7 @@ function cheevosCard(data, canEdit) {
   const accounts = data.accounts || [];
   const unsupported = data.unsupported || [];
   const stored = data.account || {};
+  const legacy = Boolean(stored.legacy);
   const signedIn = accounts.filter((row) => row.signed_in);
 
   const userInput = h("input", {
@@ -6050,16 +6052,21 @@ function cheevosCard(data, canEdit) {
     }
   };
 
-  const rows = accounts.map((row) => h("tr", null,
-    h("td", null, h("b", null, row.name), h("div", { class: "sub" }, row.path || "no config file yet")),
-    h("td", null, row.exists ? h("span", { class: "badge local" }, row.format.toUpperCase()) : h("span", { class: "badge" }, "No file")),
-    h("td", null, row.signed_in
-      ? h("span", { class: "chip ok" }, icon("check"), row.username)
-      : h("span", { class: "chip" }, "Not signed in")),
-    h("td", null, row.signed_in
-      ? h("button", { class: "btn small ghost", disabled: !canEdit, onClick: () => signOut(row.emulator) }, "Sign out")
-      : h("button", { class: "btn small", disabled: !canEdit || !row.exists, title: row.exists ? "Write this account into the emulator" : "Launch the emulator once so it writes its config", onClick: () => runLogin(row.emulator) }, "Sign in")),
-  ));
+  const rows = accounts.map((row) => {
+    // An account written by 0.13.0 holds a Web API key, not a login token.
+    // Offer a fresh sign-in even though the keys are populated.
+    const reauth = legacy && row.username === stored.username;
+    return h("tr", null,
+      h("td", null, h("b", null, row.name), h("div", { class: "sub" }, row.path || "no config file yet")),
+      h("td", null, row.exists ? h("span", { class: "badge local" }, row.format.toUpperCase()) : h("span", { class: "badge" }, "No file")),
+      h("td", null, row.signed_in && !reauth
+        ? h("span", { class: "chip ok" }, icon("check"), row.username)
+        : h("span", { class: "chip" }, reauth ? "Needs re-login" : "Not signed in")),
+      h("td", null, row.signed_in && !reauth
+        ? h("button", { class: "btn small ghost", disabled: !canEdit, onClick: () => signOut(row.emulator) }, "Sign out")
+        : h("button", { class: "btn small", disabled: !canEdit || !row.exists, title: row.exists ? "Write this account into the emulator" : "Launch the emulator once so it writes its config", onClick: () => runLogin(row.emulator) }, "Sign in")),
+    );
+  });
 
   return h("div", { class: "card" },
     h("div", { class: "card-head" },
@@ -6069,8 +6076,16 @@ function cheevosCard(data, canEdit) {
       ),
       stored.token_set
         ? h("span", { class: "chip ok" }, icon("check"), `Saved: ${stored.username}`)
-        : h("span", { class: "chip" }, "No saved account"),
+        : legacy
+          ? h("span", { class: "chip" }, "Re-sign-in needed")
+          : h("span", { class: "chip" }, "No saved account"),
     ),
+    legacy
+      ? h("p", { class: "bios-banner" }, icon("alert"),
+          h("div", { class: "txt" },
+            h("b", null, "The saved credential is a Web API key, not a login token"),
+            h("div", null, "Emulators cannot use it. Enter your RetroAchievements password once to replace it everywhere; the old key is ignored.")))
+      : null,
     canEdit
       ? h("div", { class: "form-grid" },
           h("div", { class: "field" }, h("label", { for: "cheevosUser" }, "Username"), userInput),
