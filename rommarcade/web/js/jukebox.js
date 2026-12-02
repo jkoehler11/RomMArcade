@@ -38,6 +38,7 @@ const bar = {
   shuffle: null,
   repeat: null,
   queueLabel: null,
+  close: null,
 };
 
 export const player = {
@@ -50,6 +51,9 @@ export const player = {
   seeking: false,
   resumable: null,
   listeners: [],
+  // Set when the bar is closed by hand: the queue survives, the bar stays away
+  // until something is played again.
+  dismissed: false,
 
   subscribe(callback) {
     this.listeners.push(callback);
@@ -177,6 +181,7 @@ export const player = {
 
   play(tracks, options = {}) {
     this.init();
+    this.dismissed = false;
     const list = (tracks || []).filter((track) => track && track.stream);
     if (!list.length) {
       toast("Nothing to play: this album has no tracks RomM can stream.", "bad");
@@ -235,7 +240,10 @@ export const player = {
       this.select(this.index, { autoplay: true });
       return;
     }
-    if (audio.paused) audio.play().catch(() => toast("This machine refused playback.", "bad"));
+    if (audio.paused) {
+      this.dismissed = false;
+      audio.play().catch(() => toast("This machine refused playback.", "bad"));
+    }
     else audio.pause();
   },
 
@@ -310,7 +318,7 @@ export const player = {
   paintBar() {
     const node = ensureBar();
     const track = this.current();
-    if (!track) {
+    if (!track || this.dismissed) {
       node.classList.remove("on");
       document.body.classList.remove("has-player");
       return;
@@ -468,6 +476,23 @@ export const player = {
     }
   },
 
+  // The bar is the only app-wide surface with no way out: closing it pauses,
+  // keeps the queue so the Jukebox page can resume, and hides it until the
+  // next play.
+  closeBar() {
+    this.dismissed = true;
+    try {
+      if (this.audio && !this.audio.paused) this.audio.pause();
+    } catch {
+      // A refused pause must not keep the bar on screen.
+    }
+    active?.pause();
+    ensureBar().classList.remove("on");
+    document.body.classList.remove("has-player");
+    this.paintState();
+    this.persist();
+  },
+
   stop() {
     if (!this.audio) return;
     this.audio.pause();
@@ -565,16 +590,20 @@ function ensureBar() {
   const star = h("button", { class: "jukebox-btn", title: "Star this track", onClick: () => player.toggleFavorite() }, icon("star"));
   const shuffle = h("button", { class: "jukebox-btn", title: "Shuffle", onClick: () => player.toggleShuffle() }, icon("shuffle"));
   const repeat = h("button", { class: "jukebox-btn", title: "Repeat off", onClick: () => player.cycleRepeat() }, icon("repeat"));
+  const close = h("button", {
+    class: "jukebox-btn jukebox-close", title: "Close the player", "aria-label": "Close the player",
+    onClick: () => player.closeBar(),
+  }, icon("close"));
 
   const node = h("div", { class: "jukebox-bar", id: BAR_ID },
     cover,
     h("div", { class: "jukebox-meta" }, title, artist, queueLabel),
     h("div", { class: "jukebox-controls" }, prev, play, next),
     h("div", { class: "jukebox-line" }, time, seek, length),
-    h("div", { class: "jukebox-extras" }, shuffle, repeat, star, volume),
+    h("div", { class: "jukebox-extras" }, shuffle, repeat, star, volume, close),
   );
   document.body.append(node);
-  Object.assign(bar, { node, cover, title, artist, queueLabel, prev, play, next, seek, time, length, volume, star, shuffle, repeat });
+  Object.assign(bar, { node, cover, title, artist, queueLabel, prev, play, next, seek, time, length, volume, star, shuffle, repeat, close });
   return node;
 }
 
@@ -597,6 +626,11 @@ export function mountPlayer() {
     if (event.code === "Space" && event.altKey) {
       event.preventDefault();
       player.toggle();
+    }
+    // Escape closes the bar, unless a dialog owns the key.
+    if (event.key === "Escape" && !player.dismissed
+        && !document.querySelector("#modal:not([hidden])")) {
+      player.closeBar();
     }
   });
 }

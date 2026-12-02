@@ -173,6 +173,10 @@ export const api = {
   scanTask: (id) => request(`/api/tasks/${encodeURIComponent(id)}`),
   collectionRoms: (id, { sort = "name", smart = false } = {}) =>
     request(`/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(sort)}${smart ? "&smart=1" : ""}`),
+  // A virtual collection is named by RomM with an opaque id, so it travels in
+  // the query string rather than a path segment.
+  virtualCollectionRoms: (id, { sort = "name" } = {}) =>
+    request(`/api/collections/virtual/roms?sort=${encodeURIComponent(sort)}&id=${encodeURIComponent(id)}`),
   createCollection: (body) => request("/api/collections", { method: "POST", body }),
   updateCollection: (id, body) => request(`/api/collections/${Number(id)}`, { method: "PUT", body }),
   deleteCollection: (id) => request(`/api/collections/${Number(id)}`, { method: "DELETE" }),

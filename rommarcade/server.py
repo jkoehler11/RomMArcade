@@ -2252,6 +2252,13 @@ class App:
             return 200, JSON, self.collections_snapshot(fresh=fresh)
         if route == ("POST", "/api/collections"):
             return 200, JSON, {"collection": self.create_collection(body or {})}
+        if route == ("GET", "/api/collections/virtual/roms"):
+            return 200, JSON, self.virtual_collection_roms(
+                str(_q(query, "id") or ""), query)
+        if route == ("GET", "/api/collections/virtual/cover"):
+            raw_index = str(_q(query, "index") or "")
+            return self.virtual_collection_cover(
+                str(_q(query, "id") or ""), int(raw_index) if raw_index.isdigit() else None)
 
         match = re.fullmatch(r"/api/collections/(\d+)/cover(?:/(\d+))?", path)
         if method == "GET" and match:
@@ -3707,8 +3714,16 @@ class App:
             smart = client.smart_collections() if writable else []
         except RomMError:
             smart = []
+        try:
+            # The groupings RomM builds from metadata. A server that predates
+            # them answers 404, and that is not an error: the page just has
+            # fewer sections.
+            virtual = client.virtual_collections()
+        except (RomMError, AttributeError):
+            virtual = []
         items = [self._collection_row(row, smart=False) for row in rows]
         items += [self._collection_row(row, smart=True) for row in smart]
+        items += [self._collection_row(row, virtual=True) for row in virtual]
         data = {
             "collections": items,
             "count": len(items),
@@ -3719,12 +3734,21 @@ class App:
         }
         return self._cache_set(key, data)
 
-    def _collection_row(self, row: dict[str, Any], smart: bool = False) -> dict[str, Any]:
-        ident = int(row.get("id") or 0)
+    def _collection_row(self, row: dict[str, Any], smart: bool = False,
+                        virtual: bool = False) -> dict[str, Any]:
+        # Virtual collections are named by RomM with an opaque string, not a
+        # row id, so they keep it as-is and are addressed through the query
+        # string rather than a path segment.
+        ident: Any = str(row.get("id") or "") if virtual else int(row.get("id") or 0)
+        quoted = urllib.parse.quote(ident, safe="") if virtual else ""
         covers = []
         for index, path in enumerate(row.get("path_covers_small") or []):
             if path and index < 6:
-                covers.append(f"/api/collections/{ident}/cover/{index}?smart={1 if smart else 0}")
+                covers.append(
+                    f"/api/collections/virtual/cover?id={quoted}&index={index}" if virtual
+                    else f"/api/collections/{ident}/cover/{index}?smart={1 if smart else 0}")
+        own_cover = f"/api/collections/virtual/cover?id={quoted}" if virtual \
+            else f"/api/collections/{ident}/cover?smart={1 if smart else 0}"
         return {
             "id": ident,
             "name": str(row.get("name") or ""),
@@ -3733,12 +3757,12 @@ class App:
             "is_favorite": bool(row.get("is_favorite")),
             "is_public": bool(row.get("is_public")),
             "is_smart": bool(smart or row.get("is_smart")),
-            "is_virtual": bool(row.get("is_virtual")),
+            "is_virtual": bool(virtual or row.get("is_virtual")),
             "owner": str(row.get("owner_username") or ""),
             "created_at": str(row.get("created_at") or ""),
             "updated_at": str(row.get("updated_at") or ""),
-            "cover": f"/api/collections/{ident}/cover?smart={1 if smart else 0}"
-                     if (row.get("path_cover_small") or row.get("url_cover")) else "",
+            "cover": own_cover if (row.get("path_cover_small") or row.get("url_cover")
+                                   or row.get("path_cover_large")) else "",
             "covers": covers,
             "rom_ids": [int(value) for value in (row.get("rom_ids") or [])][:500],
         }
@@ -3758,6 +3782,20 @@ class App:
                        if item["id"] == collection_id and bool(item["is_smart"]) == smart), None)
         if not wanted:
             raise HttpError(404, "No such collection.")
+        return self._collection_grid(wanted, sort)
+
+    def virtual_collection_roms(self, ident: str, query: dict[str, Any]) -> dict[str, Any]:
+        """The games in a virtual collection, found by RomM's own string id."""
+        ident = str(ident or "")
+        snapshot = self.collections_snapshot()
+        wanted = next((item for item in snapshot["collections"]
+                       if item["is_virtual"] and str(item["id"]) == ident), None)
+        if not wanted:
+            raise HttpError(404, "No such collection.")
+        return self._collection_grid(wanted, str(_q(query, "sort") or "name"))
+
+    def _collection_grid(self, wanted: dict[str, Any], sort: str) -> dict[str, Any]:
+        """One collection's members, filtered against the library index."""
         members = set(wanted["rom_ids"])
         hidden, allow = self.visibility_sets()
         items = [
@@ -3783,17 +3821,35 @@ class App:
 
     def collection_cover(self, collection_id: int, index: int | None, smart: bool) -> tuple[int, dict[str, str], bytes]:
         """One cover of a collection: its own, or the nth rom cover for a collage."""
-        snapshot = self.collections_snapshot()
-        wanted = next((item for item in snapshot["collections"]
-                       if item["id"] == int(collection_id) and bool(item["is_smart"]) == bool(smart)), None)
-        if not wanted:
-            raise HttpError(404, "No such collection.")
+        key = f"{collection_id}-{index if index is not None else 'own'}-{'smart' if smart else 'plain'}"
+
+        def row_of() -> dict[str, Any] | None:
+            rows = self.client().smart_collections() if smart else self.client().collections()
+            return next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
+
+        return self._collection_cover(key, row_of, index)
+
+    def virtual_collection_cover(self, ident: str, index: int | None) -> tuple[int, dict[str, str], bytes]:
+        """One cover of a metadata-built collection, addressed by RomM's string id."""
+        ident = str(ident or "")
+        key = f"virtual-{ident}-{index if index is not None else 'own'}"
+
+        def row_of() -> dict[str, Any] | None:
+            return next((item for item in self.client().virtual_collections()
+                         if str(item.get("id") or "") == ident), None)
+
+        return self._collection_cover(key, row_of, index)
+
+    def _collection_cover(self, key: str, row_of: Any, index: int | None) -> tuple[int, dict[str, str], bytes]:
+        """Serve a collection cover from the cache, or fetch it from RomM once."""
         server = self.active_server()
         if not server:
             raise HttpError(404, "No server configured.")
-        key = f"{collection_id}-{index if index is not None else 'own'}-{'smart' if smart else 'plain'}"
+        # The key carries a virtual collection's opaque id, which is base64 and
+        # long: hash it so the cache file name is always a plain file name.
+        name = hashlib.sha1(key.encode("utf-8")).hexdigest()
         directory = os.path.join(cache_dir(), "collection-covers", str(server.get("id")))
-        path = os.path.join(directory, key + ".img")
+        path = os.path.join(directory, name + ".img")
         meta_path = path + ".json"
         if os.path.exists(path) and os.path.exists(meta_path):
             try:
@@ -3804,8 +3860,7 @@ class App:
                                  "Cache-Control": "max-age=86400"}, handle.read()
             except (OSError, json.JSONDecodeError):
                 pass
-        rows = self.client().smart_collections() if smart else self.client().collections()
-        row = next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
+        row = row_of()
         if not row:
             raise HttpError(404, "No such collection.")
         relative = ""

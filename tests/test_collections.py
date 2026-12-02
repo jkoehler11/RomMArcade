@@ -9,9 +9,10 @@ from rommarcade.server import App
 class _Client:
     """A stand-in for RomMClient that records what it was asked to do."""
 
-    def __init__(self, collections=None, smart=None, forbidden=False, roms=None):
+    def __init__(self, collections=None, smart=None, forbidden=False, roms=None, virtual=None):
         self._collections = collections or []
         self._smart = smart or []
+        self._virtual = virtual or []
         self.forbidden = forbidden
         self.roms_page = roms
         self.calls = []
@@ -25,6 +26,10 @@ class _Client:
     def smart_collections(self):
         self.calls.append(("smart",))
         return [dict(row) for row in self._smart]
+
+    def virtual_collections(self):
+        self.calls.append(("virtual",))
+        return [dict(row) for row in self._virtual]
 
     def collection_roms(self, collection_id, **kwargs):
         self.calls.append(("collection_roms", collection_id, kwargs))
@@ -73,6 +78,8 @@ class _App:
     collections_snapshot = App.collections_snapshot
     _collection_row = App._collection_row
     collection_roms = App.collection_roms
+    virtual_collection_roms = App.virtual_collection_roms
+    _collection_grid = App._collection_grid
     create_collection = App.create_collection
     update_collection = App.update_collection
     collection_membership = App.collection_membership
@@ -112,6 +119,16 @@ COLLECTION = {
     "is_public": False, "is_favorite": False, "is_virtual": False, "is_smart": False,
     "owner_username": "james", "created_at": "2026-11-01T10:00:00Z",
     "updated_at": "2026-11-20T10:00:00Z",
+}
+
+VIRTUAL = {
+    "id": "eyJuYW1lIjogIkRvbmtleSBLb25nIENvdW50cnkiLCAidHlwZSI6ICJjb2xsZWN0aW9uIn0=",
+    "name": "Donkey Kong Country", "description": "Games in this franchise",
+    "rom_ids": [404, 500], "type": "collection",
+    "path_covers_small": ["/assets/a.png", "/assets/b.png"],
+    "path_cover_large": "/assets/romm/resources/virtual/cover/big.png",
+    "is_public": True, "is_favorite": False, "is_virtual": True, "is_smart": False,
+    "created_at": "2026-11-01T10:00:00Z", "updated_at": "2026-11-20T10:00:00Z",
 }
 
 ROM = {
@@ -156,6 +173,47 @@ class SnapshotTests(unittest.TestCase):
         app.collections_snapshot()
         app.collections_snapshot()
         self.assertEqual(len([call for call in client.calls if call[0] == "collections"]), 1)
+
+
+class VirtualCollectionTests(unittest.TestCase):
+    def test_virtual_collections_are_listed_under_their_own_kind(self):
+        app = _App(_Client(collections=[COLLECTION], virtual=[VIRTUAL]))
+        data = app.collections_snapshot()
+        entry = next(item for item in data["collections"] if item["is_virtual"])
+        self.assertEqual(entry["name"], "Donkey Kong Country")
+        self.assertEqual(entry["id"], VIRTUAL["id"], "RomM's string id is kept as-is")
+        self.assertEqual(entry["count"], 2)
+        self.assertFalse(entry["is_smart"])
+        self.assertTrue(entry["cover"].startswith("/api/collections/virtual/cover?id="))
+        self.assertTrue(entry["covers"][0].startswith("/api/collections/virtual/cover?id="))
+        self.assertIn("index=1", entry["covers"][1])
+
+    def test_a_server_without_the_virtual_endpoint_still_reads_collections(self):
+        class OlderClient:
+            """A RomM build from before virtual collections existed."""
+
+            def collections(self):
+                return [dict(COLLECTION)]
+
+            def smart_collections(self):
+                return []
+
+        data = _App(OlderClient()).collections_snapshot()
+        self.assertEqual(len(data["collections"]), 1)
+        self.assertFalse(any(item["is_virtual"] for item in data["collections"]))
+
+    def test_a_virtual_collection_reads_its_games_by_string_id(self):
+        app = _App(_Client(collections=[COLLECTION], virtual=[VIRTUAL]))
+        app.library = [ROM, {**ROM, "id": 500, "name": "Donkey Kong"}, {**ROM, "id": 409, "name": "Other"}]
+        page = app.virtual_collection_roms(VIRTUAL["id"], {})
+        self.assertEqual([row["id"] for row in page["items"]], [404, 500], "sorted by name")
+        self.assertEqual(page["name"], "Donkey Kong Country")
+
+    def test_an_unknown_virtual_id_is_a_404(self):
+        app = _App(_Client(collections=[COLLECTION], virtual=[VIRTUAL]))
+        with self.assertRaises(Exception) as caught:
+            app.virtual_collection_roms("nope", {})
+        self.assertEqual(getattr(caught.exception, "status", None), 404)
 
 
 class CollectionRomsTests(unittest.TestCase):

@@ -199,6 +199,11 @@ class RomMClient:
         data = self.json("GET", "/api/collections/smart")
         return data if isinstance(data, list) else []
 
+    def virtual_collections(self) -> list[dict[str, Any]]:
+        """The read-only groupings RomM builds from metadata: genre, developer, year, tag."""
+        data = self.json("GET", "/api/collections/virtual")
+        return data if isinstance(data, list) else []
+
     def collection_roms(self, collection_id: int, limit: int = 150, order_by: str = "name",
                         offset: int = 0, smart: bool = False) -> dict[str, Any]:
         params: dict[str, Any] = {
