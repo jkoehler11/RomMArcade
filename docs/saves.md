@@ -33,7 +33,11 @@ The game page's **Saves** tab lists every version on RomM and every file on this
 Save states are emulator snapshots, not the battery save a game writes for itself. The game page's
 **States** tab lists:
 
-- state files in the mapped emulator's EmuDeck state folder that belong to this game;
+- state files in the emulator's own state folder that belong to this game. The folder is the one
+  the emulation provider names, and RetroArch's `savestate_directory` outranks every default: the
+  Flatpak config (`~/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg`) is read
+  first, then `~/.config/retroarch`, the legacy `~/.retroarch`, then EmuDeck's `tools/retroarch`.
+  A value of `default` means the layout answer stands;
 - states RomM holds for the game, with the emulator and core that wrote them.
 
 Both the **Saves** list and the **States** list support batch cleanup: tick one or more RomM rows,
@@ -49,10 +53,12 @@ of launching a state that cannot load. **Don't use a state** moves the game's lo
 the hidden `.rommarcade/backups` folder, so the emulator starts without one; the files are not
 deleted. **Upload** sends a local state to RomM.
 
-For RetroArch the folder is `saves/retroarch/states`; melonDS uses `saves/melonds/states`. Other
-launchers fall back to `saves/<platform>/states`, and the States tab shows the exact path it used.
-Playing directly from a RomM state is currently supported for RetroArch; other emulators still list
-and copy states but their launch syntax has not been wired up.
+For RetroArch the folder follows `savestate_directory`, so a machine that moved it in RetroArch's
+own settings is listed where the emulator actually writes; melonDS uses `saves/melonds/states` and
+other launchers fall back to `saves/<platform>/states`. The States tab shows the exact path it used,
+and it is available under either emulation provider — EmuLibrary answers from its catalogue, with
+`retroarch.cfg` on top. Playing directly from a RomM state is currently supported for RetroArch;
+other emulators still list and copy states but their launch syntax has not been wired up.
 
 ## Emulator coverage
 
