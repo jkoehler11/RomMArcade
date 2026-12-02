@@ -2,7 +2,9 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
+from rommarcade.retroarch import parse_cfg, savestate_dir_here
 from rommarcade.states import list_states, local_states, state_root_for
 
 
@@ -64,6 +66,64 @@ class ListingTests(unittest.TestCase):
         })(), None)
         self.assertEqual([item["name"] for item in data["local"]],
                          ["Legend of Zelda, The (USA).state"])
+
+
+class RetroArchConfigTests(unittest.TestCase):
+    """The emulator's own config outranks any layout a client would guess."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = self.tmp.name
+        self.cfg_dir = os.path.join(self.home, ".config", "retroarch")
+        os.makedirs(self.cfg_dir)
+        self.cfg = os.path.join(self.cfg_dir, "retroarch.cfg")
+        patcher = mock.patch.dict(os.environ, {"HOME": self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write_cfg(self, text: str, path: str | None = None) -> str:
+        path = path or self.cfg
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def test_a_moved_state_folder_is_read_from_the_config(self):
+        states = os.path.join(self.home, "my-states")
+        self.write_cfg(f'# moved by hand\nsavestate_directory = "{states}"\n')
+        self.assertEqual(savestate_dir_here(emulation_root="/Emulation"), states)
+
+    def test_default_means_the_layout_is_still_the_answer(self):
+        self.write_cfg('savestate_directory = "default"\n')
+        self.assertEqual(savestate_dir_here(emulation_root="/Emulation"), "")
+        root = state_root_for("/Emulation", {"dir": "nes", "launcher": "retroarch"})
+        self.assertTrue(root.endswith(os.path.join("retroarch", "states")), root)
+
+    def test_a_relative_folder_is_relative_to_the_config_file(self):
+        self.write_cfg('savestate_directory = "states-custom"\n')
+        self.assertEqual(savestate_dir_here(), os.path.join(self.cfg_dir, "states-custom"))
+
+    def test_the_config_beats_the_emudeck_shape(self):
+        states = os.path.join(self.home, "elsewhere")
+        self.write_cfg(f'savestate_directory = "{states}"\n')
+        root = state_root_for("/Emulation", {"dir": "nes", "launcher": "retroarch"})
+        self.assertEqual(root, states)
+
+    def test_a_comment_or_another_emulator_is_not_mistaken_for_the_setting(self):
+        self.write_cfg('savefile_directory = "/saves"\n#savestate_directory = "/old"\n')
+        self.assertEqual(savestate_dir_here(), "")
+
+    def test_only_quoted_and_bare_values_are_parsed(self):
+        parsed = parse_cfg('a = "one"\nb = two\n\n# c = "three"\nd="four"\n')
+        self.assertEqual(parsed, {"a": "one", "b": "two", "d": "four"})
+
+    def test_the_flatpak_config_is_read_before_the_native_one(self):
+        flatpak_dir = os.path.join(self.home, ".var/app/org.libretro.RetroArch/config/retroarch")
+        os.makedirs(flatpak_dir)
+        self.write_cfg('savestate_directory = "/flatpak/states"\n',
+                       os.path.join(flatpak_dir, "retroarch.cfg"))
+        self.write_cfg('savestate_directory = "/native/states"\n')
+        self.assertEqual(savestate_dir_here(), "/flatpak/states")
 
 
 if __name__ == "__main__":

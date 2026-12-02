@@ -322,14 +322,32 @@ class EmuLibraryService:
     def platform_id(self, value: str | None) -> str | None:
         return self._platform_id(value)
 
+    def _retroarch_configs(self, spec: Any) -> list[str]:
+        """Where this machine's RetroArch keeps retroarch.cfg, best guess first."""
+        from .retroarch import config_candidates
+
+        paths: list[str] = []
+        try:
+            from emulibrary.core.configrender import resolve_target
+
+            target = spec.config_targets.get("retroarch-cfg")
+            if target is not None:
+                resolved = resolve_target(target, spec, self._env()) or {}
+                if resolved.get("path"):
+                    paths.append(str(resolved["path"]))
+        except Exception as exc:  # noqa: BLE001 - a missing config target is not a crash
+            self.log(f"EmuLibrary config target for {spec.id} failed: {exc}")
+        paths.extend(config_candidates(emulation_root=self._emulation_root() or ""))
+        return list(dict.fromkeys(paths))
+
     def state_dir(self, platform: str, emulator: str | None = None) -> str:
         """The folder this platform's emulator writes save states into.
 
         Save states are not saves: the catalogue keeps them in their own
         `state` locations, per emulator, and EmuDeck's `<Emulation>/saves/...`
-        shape does not describe an EmuLibrary install.  A folder that already
-        exists wins over one the catalogue would create, so a state the
-        emulator just wrote is the one that gets listed.
+        shape does not describe an EmuLibrary install.  RetroArch's own
+        retroarch.cfg outranks both - a machine that moved its state folder says
+        so there, and the catalogue only knows the default.
         """
         if not self._load():
             return ""
@@ -347,6 +365,12 @@ class EmuLibraryService:
             spec = catalog.emulators.get(chosen["id"]) if chosen else None
         if spec is None or not spec.supports_platform(platform_id):
             return ""
+        if spec.id == "retroarch":
+            from .retroarch import savestate_directory
+
+            configured, _cfg = savestate_directory(self._retroarch_configs(spec))
+            if configured:
+                return configured
         try:
             env = self._env()
             dirs: list[str] = []

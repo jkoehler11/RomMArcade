@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .emudeck import matches_rom_stem, retroarch_core_path, save_roots
+from .retroarch import savestate_dir_here
 from .romm import RomMError
 from .saves import MAX_UPLOAD, rom_stem
 
@@ -40,6 +41,13 @@ def state_root_for(emulation_root: str, mapping: dict[str, Any]) -> str:
     hinted = str(mapping.get("states_root") or "").strip()
     if hinted:
         return hinted
+    if (mapping.get("launcher") or "").casefold() == "retroarch":
+        # RetroArch's own retroarch.cfg outranks the folder layout: a machine
+        # that moved its state directory says so there, and EmuDeck's shape only
+        # describes the default.
+        configured = savestate_dir_here(emulation_root=emulation_root)
+        if configured:
+            return configured
     roots = save_roots(
         emulation_root,
         str(mapping.get("dir") or mapping.get("platform") or ""),
