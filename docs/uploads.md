@@ -20,8 +20,27 @@ to appear — so the shelf updates without a browser tab or a trip to the RomM U
    When the scan finishes, the page re-reads the library (bypassing its cache) and
    shows the new game. If the scan cannot be queued, it says so rather than pretending.
 
-A `.zip` stays zipped: RomM unpacks it during the scan, and the game appears
-under the name inside the archive.
+## A `.zip` stays one file
+
+RomM does **not** unpack an uploaded archive. It keeps the `.zip` as the game's single
+file and reads inside it when scanning — listing and hashing the members, which is how
+the game still gets matched, named and given box art. The library shows one entry,
+named after the archive or its matched game, with the zip as its file.
+
+Check it yourself: a 2-member zip uploaded to a platform produced one entry whose only
+file was `ZZ Zip Probe.zip`, `has_multiple_files: false`, size equal to the zip.
+
+What that means in practice:
+
+- **One game per zip.** Two different games inside one archive become one entry with
+  both inside it, so keep the "one game, one zip" shape RomM expects.
+- **Playing works.** A single-file game installs as the zip, and RetroArch opens zips
+  itself. When the game is a folder or a multi-file set, RomMArcade extracts the
+  archive at install time instead of writing it out whole — safely, rejecting members
+  with `..` or absolute paths, and flattening a single top folder so a CHD+CUE+BIN set
+  lands as files.
+- **Encrypted zips cannot be read.** RomM would show the entry with no metadata; a
+  failed scan leaves the file on the server for you to replace.
 
 ## Limits and permissions
 

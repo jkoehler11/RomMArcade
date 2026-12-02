@@ -702,6 +702,15 @@ async function getInstalls(force = false) {
   return state.installs;
 }
 
+function forgetInstallState(romId = null) {
+  state.installs = null;
+  state.platforms = null;
+  state.cache.library = null;
+  state.cache.romLists.clear();
+  if (romId === null) state.cache.games.clear();
+  else state.cache.games.delete(String(romId));
+}
+
 function platformFor(slug) {
   return (state.platforms || []).find((p) => (p.fs_slug || p.slug) === slug || p.slug === slug);
 }
@@ -1539,7 +1548,7 @@ function uploadGamesDialog(platform, done) {
     h("h2", null, `Upload to ${label}`),
     h("p", { class: "note" },
       "The file lands in RomM's folder for this platform and RomM scans it straight away. " +
-      "A zipped game stays zipped; RomM unpacks it during the scan."),
+      "A .zip stays a single game: RomM reads inside it, and it is unpacked when you install."),
     zone,
     list,
     progressText,
@@ -3927,7 +3936,9 @@ async function renderInstalled(token) {
 async function repairInstalls() {
   try {
     const result = await api.repairInstalls();
-    state.installs = result.installs;
+    // A repaired (removed) install changes every cached view too, not just
+    // this page's list.
+    forgetInstallState();
     toast(result.removed ? `Removed ${result.removed} missing install${result.removed === 1 ? "" : "s"}` : "Every install still exists on disk", "good");
     renderInstalled(++state.renderToken);
   } catch (error) { toast(error.message, "bad"); }
@@ -4032,8 +4043,10 @@ function openUninstall(rom) {
     try {
       const result = await api.uninstall(rom.id, removeSaves.checked);
       closeModal();
-      state.installs = null;
-      state.platforms = null;
+      // The game page kept its own snapshot of the rom, installed flag and
+      // all: dropping only the install list re-paints the cached page and it
+      // still reads "installed" until the window is reloaded.
+      forgetInstallState(rom.id);
       const saveNote = result.saves_removed
         ? ` and removed ${result.saves_removed} save${result.saves_removed === 1 ? "" : "s"}`
         : "";
@@ -4902,11 +4915,8 @@ function applyDownloads(jobs) {
       state.seenDone.add(job.id);
       if (job.kind === "rom") {
         toast(`${job.name} installed`, "good");
-        state.installs = null;
-        state.platforms = null;
         state.emudeck = null;
-        state.cache.library = null;
-        state.cache.games.delete(String(job.rom_id));
+        forgetInstallState(job.rom_id);
         const current = parseRoute();
         const wantsPlay = state.pendingPlay.get(Number(job.rom_id));
         state.pendingPlay.delete(Number(job.rom_id));
