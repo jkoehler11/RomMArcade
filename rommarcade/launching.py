@@ -44,6 +44,19 @@ FULLSCREEN_FLAGS: dict[str, list[str]] = {
     "flycast": ["-config", "video:fullscreen=yes"],
 }
 
+# Emulators whose window origin lives in their own settings file.  Ryujinx has
+# no monitor flag at all; the screen is whatever contains these coordinates.
+WINDOW_POSITION_TARGETS: dict[str, dict[str, Any]] = {
+    "ryujinx": {
+        "relative": ("Ryujinx", "Config.json"),
+        "section": "window_startup",
+        "x": "window_position_x",
+        "y": "window_position_y",
+        "width": "window_size_width",
+        "height": "window_size_height",
+    },
+}
+
 
 def normalise(emulator: Any) -> str:
     """`/path/to/DuckStation.AppImage`, `duck_station` and `duckstation` agree."""
@@ -239,7 +252,21 @@ def _finish_displays(displays: list[dict[str, Any]]) -> list[dict[str, Any]]:
         display.setdefault("width", 0)
         display.setdefault("height", 0)
         display.setdefault("primary", False)
+        # Not every backend can say where an output sits (macOS reports names
+        # only).  Keep those unknown rather than inventing 0,0, which is a
+        # real monitor's position on a multi-head desktop.
+        display.setdefault("x", None)
+        display.setdefault("y", None)
     return displays
+
+
+def _int_or_none(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _parse_kscreen(text: str) -> list[dict[str, Any]]:
@@ -264,6 +291,8 @@ def _parse_kscreen(text: str) -> list[dict[str, Any]]:
             "label": name,
             "width": int(size.get("width") or geometry.get("width") or 0),
             "height": int(size.get("height") or geometry.get("height") or 0),
+            "x": _int_or_none(geometry.get("x")),
+            "y": _int_or_none(geometry.get("y")),
             "primary": output.get("priority") == 1,
         })
     return _finish_displays(displays)
@@ -273,7 +302,10 @@ def _parse_xrandr(text: str) -> list[dict[str, Any]]:
     """X11: `xrandr --listmonitors` lines such as `0: +*DP-3 2560/597x1440/336+1920+0  DP-3`."""
     displays: list[dict[str, Any]] = []
     for line in (text or "").splitlines():
-        match = re.match(r"\s*\d+:\s+\+?(\*?)(\S+)\s+(\d+)/\d+x(\d+)/\d+\S*", line)
+        match = re.match(
+            r"\s*\d+:\s+\+?(\*?)(\S+)\s+(\d+)/\d+x(\d+)/\d+([+-]\d+)([+-]\d+)",
+            line,
+        )
         if not match:
             continue
         displays.append({
@@ -282,6 +314,8 @@ def _parse_xrandr(text: str) -> list[dict[str, Any]]:
             "primary": match.group(1) == "*",
             "width": int(match.group(3)),
             "height": int(match.group(4)),
+            "x": int(match.group(5)),
+            "y": int(match.group(6)),
         })
     return _finish_displays(displays)
 
@@ -300,6 +334,8 @@ def _parse_windows(text: str) -> list[dict[str, Any]]:
             "primary": parts[1].casefold() == "true",
             "width": int(parts[4] or 0),
             "height": int(parts[5] or 0),
+            "x": _int_or_none(parts[2]),
+            "y": _int_or_none(parts[3]),
         })
     return _finish_displays(displays)
 
@@ -315,6 +351,7 @@ def _parse_wlr(text: str) -> list[dict[str, Any]]:
         if not row.get("enabled", True):
             continue
         current = next((m for m in row.get("modes") or [] if m.get("current")), {}) or {}
+        position = row.get("position") or {}
         name = str(row.get("name") or f"output-{len(displays)}")
         displays.append({
             "name": name,
@@ -322,6 +359,8 @@ def _parse_wlr(text: str) -> list[dict[str, Any]]:
             "primary": False,
             "width": int(current.get("width") or 0),
             "height": int(current.get("height") or 0),
+            "x": _int_or_none(position.get("x")) if isinstance(position, dict) else None,
+            "y": _int_or_none(position.get("y")) if isinstance(position, dict) else None,
         })
     return _finish_displays(displays)
 
@@ -341,6 +380,17 @@ def _parse_macos(text: str) -> list[dict[str, Any]]:
     return _finish_displays(displays)
 
 
+def _merge_positions(rows: list[dict[str, Any]], source: list[dict[str, Any]]) -> None:
+    """Fill missing output origins from another backend's answer, by name."""
+    by_name = {str(row.get("name")): row for row in source}
+    for row in rows:
+        if row.get("x") is not None and row.get("y") is not None:
+            continue
+        other = by_name.get(str(row.get("name")))
+        if other is not None:
+            row["x"], row["y"] = other.get("x"), other.get("y")
+
+
 def list_displays() -> dict[str, Any]:
     """Enabled displays on this machine, in the order emulators index them."""
     if sys.platform == "win32":
@@ -358,17 +408,97 @@ def list_displays() -> dict[str, Any]:
         if not displays:
             displays = _parse_wlr(_display_probe(["wlr-randr", "--json"]))
             source = "wlr-randr"
+        # Plasma's JSON has no geometry on some layouts (the outputs are placed
+        # by KWin rather than by kscreen).  XWayland still knows the origins,
+        # and they are the coordinates an X11 emulator sees.
+        if displays and any(row.get("x") is None for row in displays):
+            _merge_positions(displays, _parse_xrandr(_display_probe(["xrandr", "--listmonitors"])))
     return {"source": source if displays else "none", "displays": displays}
 
 
+def _window_position_target(emulator: Any) -> dict[str, Any] | None:
+    """Emulators that place their own window from a settings file."""
+    name = normalise(emulator)
+    for key, spec in WINDOW_POSITION_TARGETS.items():
+        if name == key or name.startswith(key + "-") or name.endswith("-" + key):
+            return spec
+    return None
+
+
+def _position_window(emulator: Any, display: dict[str, Any], *,
+                     config_root: str | None = None) -> str:
+    """Write a window origin into an emulator's own settings file.
+
+    Ryujinx (Avalonia) has no monitor switch: it opens its window at the
+    coordinates in ``window_startup`` and goes fullscreen on the screen that
+    contains them.  Without this, a chosen display is only an SDL hint it never
+    reads and the game opens on whichever screen the saved coordinates point
+    at.  Returns the path written, or an empty string when nothing was done.
+    """
+    spec = _window_position_target(emulator)
+    if spec is None:
+        return ""
+    x, y = display.get("x"), display.get("y")
+    if x is None or y is None:
+        return ""
+    root = config_root or os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    path = os.path.join(root, *spec["relative"])
+    if not os.path.isfile(path):
+        return ""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    section = data.get(spec["section"])
+    if not isinstance(section, dict):
+        section = {}
+        data[spec["section"]] = section
+    screen_width = int(display.get("width") or 0)
+    screen_height = int(display.get("height") or 0)
+    width = _int_or_none(section.get(spec["width"])) or 1280
+    height = _int_or_none(section.get(spec["height"])) or 720
+    width = max(320, width)
+    height = max(200, height)
+    if screen_width > 0:
+        width = min(width, screen_width)
+    if screen_height > 0:
+        height = min(height, screen_height)
+    # Centred inside the chosen output, so the whole window fits on that screen
+    # before fullscreen takes over and the startup-coordinate check is happy.
+    left = int(x) + max(0, (screen_width - width) // 2)
+    top = int(y) + max(0, (screen_height - height) // 2)
+    section[spec["x"]] = left
+    section[spec["y"]] = top
+    section[spec["width"]] = width
+    section[spec["height"]] = height
+    try:
+        mode = os.stat(path).st_mode & 0o777
+        tmp = path + ".part"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except OSError:
+        return ""
+    return path
+
+
 def apply_display(command: list[str], display: str, config_file: str,
-                  displays: list[dict[str, Any]] | None = None) -> tuple[list[str], dict[str, str]]:
+                  displays: list[dict[str, Any]] | None = None, *,
+                  emulator: str | None = None, write: bool = True,
+                  ) -> tuple[list[str], dict[str, str]]:
     """Ask one launch to use a display, returning the argv and extra environment.
 
     ``display`` is an output name (``HDMI-A-2``, ``\\\\.\\DISPLAY1``).  RetroArch
     takes ``video_monitor_index`` through an appended config; SDL-based
-    emulators read ``SDL_VIDEO_FULLSCREEN_DISPLAY``.  Standing alone means the
-    emulator keeps its own choice, so every other launcher is left untouched.
+    emulators read ``SDL_VIDEO_FULLSCREEN_DISPLAY``.  Ryujinx has neither: its
+    window is placed on the output before launch and fullscreen follows the
+    window.  Standing alone means the emulator keeps its own choice, so every
+    other launcher is left untouched.
     """
     if not command or not display:
         return command, {}
@@ -378,6 +508,10 @@ def apply_display(command: list[str], display: str, config_file: str,
         return command, {}
     index = int(found.get("index") or 0)
     env = {"SDL_VIDEO_FULLSCREEN_DISPLAY": str(index)}
+    if found.get("x") is not None and found.get("y") is not None:
+        env["SDL_VIDEO_WINDOW_POS"] = f"{found['x']},{found['y']}"
+        if write:
+            _position_window(emulator or command[0], found)
     launcher = os.path.basename(command[0]).casefold()
     if "retroarch" in launcher:
         try:

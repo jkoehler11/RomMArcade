@@ -3277,7 +3277,8 @@ class App:
         display = str((self.config.get().get("launch") or {}).get("display") or "").strip()
         if display:
             command, display_env = apply_display(
-                command, display, os.path.join(data_dir(), "launch-display.cfg")
+                command, display, os.path.join(data_dir(), "launch-display.cfg"),
+                emulator=emulator_id, write=not dry_run,
             )
             extra_env.update(display_env)
         if dry_run:

@@ -7279,7 +7279,7 @@ async function settingsEmulators(body, token) {
         displaySelect,
         h("div", { class: "hint" },
           (displays.displays || []).length
-            ? "RetroArch is asked for this monitor and SDL-based emulators get the display hint. The desktop compositor still owns window placement, so on Wayland an emulator can open where it likes."
+            ? "RetroArch is asked for this monitor, SDL-based emulators get the display hint, and Ryujinx's window is placed on it before launch. The desktop compositor still owns the final placement, so on Wayland an emulator can open where it likes."
             : "No displays were reported. A headless service (`rommarcade serve` on another machine) cannot see this screen's monitors."),
       ),
     ),

@@ -410,6 +410,25 @@ class EmuLibraryService:
                             mapping["core"] = str(info.get("platform_core") or "")
                         except Exception as exc:  # noqa: BLE001 - core detail is optional
                             self.log(f"RetroArch core lookup failed for {value}: {exc}")
+                    # The native BIOS summary is narrower than the scanner the
+                    # BIOS page uses: it searches the shared layout root, not the
+                    # emulator's own system directory, and treats every file in
+                    # an all_of group as required.  That made a game page say
+                    # "title.keys missing" while the Emulators page was green.
+                    # Older cores need the one scanner's answer; a core that
+                    # reports nothing missing is left alone, so the compatibility
+                    # scan is not paid for on every platform row.
+                    if mapping.get("bios_missing"):
+                        try:
+                            layout = self.layout()
+                            bios = self._bios_fields(
+                                str(mapping.get("platform") or value),
+                                str(mapping.get("launcher") or "") or None,
+                                str(layout.get("bios_root") or ""),
+                            )
+                            mapping.update(bios)
+                        except Exception as exc:  # noqa: BLE001 - a summary is optional
+                            self.log(f"EmuLibrary BIOS summary overlay failed for {value}: {exc}")
                 return mapping
             except EmuLibraryUnavailable:
                 pass

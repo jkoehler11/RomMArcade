@@ -1044,25 +1044,31 @@ class UnitTests(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows], ["DP-3", "HDMI-A-1"])
         self.assertTrue(rows[0]["primary"])
         self.assertEqual(rows[1]["width"], 1920)
+        self.assertEqual((rows[0]["x"], rows[0]["y"]), (1920, 0))
+        self.assertEqual((rows[1]["x"], rows[1]["y"]), (0, 0))
 
         windows = "\\\\.\\DISPLAY1|True|0|0|2560|1440\n\\\\.\\DISPLAY2|False|2560|0|1920|1080\n"
         rows = _parse_windows(windows)
         self.assertEqual([row["label"] for row in rows], ["DISPLAY1", "DISPLAY2"])
         self.assertTrue(rows[0]["primary"])
         self.assertEqual(rows[1]["index"], 1)
+        self.assertEqual((rows[1]["x"], rows[1]["y"]), (2560, 0))
 
-        wlr = json.dumps([{"name": "eDP-1", "enabled": True, "modes": [
-            {"width": 1280, "height": 800, "current": True}]}])
+        wlr = json.dumps([{"name": "eDP-1", "enabled": True, "position": {"x": 40, "y": 12},
+                           "modes": [{"width": 1280, "height": 800, "current": True}]}])
         rows = _parse_wlr(wlr)
         self.assertEqual((rows[0]["name"], rows[0]["width"], rows[0]["height"]), ("eDP-1", 1280, 800))
+        self.assertEqual((rows[0]["x"], rows[0]["y"]), (40, 12))
 
     def test_apply_display_asks_the_emulator(self):
-        displays = [{"name": "HDMI-A-1", "index": 0}, {"name": "HDMI-A-2", "index": 1}]
+        displays = [{"name": "HDMI-A-1", "index": 0, "x": 0, "y": 0, "width": 1920, "height": 1080},
+                    {"name": "HDMI-A-2", "index": 1, "x": 1920, "y": 0, "width": 1920, "height": 1080}]
         with tempfile.TemporaryDirectory() as tmp:
             cfg = os.path.join(tmp, "launch-display.cfg")
             command, env = apply_display(["/x/retroarch.sh", "-L", "core.so", "game.srm"],
                                          "HDMI-A-2", cfg, displays)
-            self.assertEqual(env, {"SDL_VIDEO_FULLSCREEN_DISPLAY": "1"})
+            self.assertEqual(env, {"SDL_VIDEO_FULLSCREEN_DISPLAY": "1",
+                                   "SDL_VIDEO_WINDOW_POS": "1920,0"})
             self.assertEqual(command[-1], f"--appendconfig={cfg}")
             with open(cfg, encoding="utf-8") as handle:
                 self.assertEqual(handle.read().strip(), 'video_monitor_index = "1"')
@@ -1077,6 +1083,63 @@ class UnitTests(unittest.TestCase):
             command, env = apply_display(["/x/retroarch.sh"], "GONE-1", cfg, displays)
             self.assertEqual((command, env), (["/x/retroarch.sh"], {}),
                              "an unplugged display changes nothing")
+
+    def test_apply_display_places_ryujinx_window(self):
+        displays = [{"name": "HDMI-A-1", "index": 0, "x": 0, "y": 0, "width": 1920, "height": 1080},
+                    {"name": "DP-3", "index": 1, "x": 1920, "y": 0, "width": 2560, "height": 1440}]
+        with tempfile.TemporaryDirectory() as tmp:
+            config_dir = os.path.join(tmp, "config")
+            path = os.path.join(config_dir, "Ryujinx", "Config.json")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "version": 73,
+                    "start_fullscreen": True,
+                    "window_startup": {
+                        "window_position_x": 0,
+                        "window_position_y": 0,
+                        "window_size_width": 1920,
+                        "window_size_height": 1080,
+                        "window_maximized": False,
+                    },
+                }, handle)
+            previous = os.environ.get("XDG_CONFIG_HOME")
+            os.environ["XDG_CONFIG_HOME"] = config_dir
+            try:
+                cfg = os.path.join(tmp, "launch-display.cfg")
+                command, env = apply_display(["/x/Ryujinx.AppImage", "game.nsp"],
+                                             "DP-3", cfg, displays, emulator="ryujinx")
+            finally:
+                if previous is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = previous
+            self.assertEqual(command, ["/x/Ryujinx.AppImage", "game.nsp"],
+                             "Ryujinx has no monitor argument to receive")
+            self.assertEqual(env["SDL_VIDEO_WINDOW_POS"], "1920,0")
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            startup = data["window_startup"]
+            self.assertTrue(data["start_fullscreen"], "a setting the launch does not own is kept")
+            self.assertEqual((startup["window_position_x"], startup["window_position_y"]), (2240, 180),
+                             "a 1920x1080 window is centred inside DP-3")
+            self.assertEqual((startup["window_size_width"], startup["window_size_height"]), (1920, 1080))
+
+            # A plan (dry run) must not touch the emulator's settings.
+            startup["window_position_x"] = 111
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            os.environ["XDG_CONFIG_HOME"] = config_dir
+            try:
+                apply_display(["/x/Ryujinx.AppImage", "game.nsp"], "DP-3", cfg, displays,
+                              emulator="ryujinx", write=False)
+            finally:
+                if previous is None:
+                    os.environ.pop("XDG_CONFIG_HOME", None)
+                else:
+                    os.environ["XDG_CONFIG_HOME"] = previous
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle)["window_startup"]["window_position_x"], 111)
 
     def test_secret_masking(self):
         with tempfile.TemporaryDirectory() as tmp:
