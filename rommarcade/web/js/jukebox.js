@@ -49,6 +49,26 @@ export const player = {
   label: "",
   seeking: false,
   resumable: null,
+  listeners: [],
+
+  subscribe(callback) {
+    this.listeners.push(callback);
+    callback(this.current());
+    return () => {
+      this.listeners = this.listeners.filter((entry) => entry !== callback);
+    };
+  },
+
+  notify() {
+    const track = this.current();
+    for (const callback of this.listeners) {
+      try {
+        callback(track);
+      } catch {
+        // One view failing to redraw must not stop the music.
+      }
+    }
+  },
 
   init() {
     if (this.audio) return this;
@@ -274,9 +294,11 @@ export const player = {
     const track = this.current();
     if (!track) {
       node.classList.remove("on");
+      document.body.classList.remove("has-player");
       return;
     }
     node.classList.add("on");
+    document.body.classList.add("has-player");
     if (bar.cover) {
       bar.cover.replaceChildren(track.has_cover
         ? h("img", { src: track.cover, alt: "", loading: "lazy" })
@@ -299,6 +321,7 @@ export const player = {
     this.paintProgress();
     this.paintVolume();
     this.paintSession();
+    this.notify();
   },
 
   paintState() {
@@ -307,6 +330,7 @@ export const player = {
     bar.play.replaceChildren(icon(playing ? "pause" : "play"));
     bar.play.title = playing ? "Pause" : "Play";
     bar.play.setAttribute("aria-label", playing ? "Pause" : "Play");
+    this.notify();
     if (bar.shuffle) bar.shuffle.classList.toggle("on", this.shuffle);
     if (bar.repeat) {
       bar.repeat.classList.toggle("on", this.repeat !== "off");
@@ -471,7 +495,13 @@ function trackRow(track, { onPlay, index = 0, onDelete = null } = {}) {
     class: "jukebox-row-play", title: `Play ${track.title}`,
     onClick: () => onPlay?.(),
   }, icon("play"));
-  return h("div", { class: "jukebox-track", onClick: () => onPlay?.() },
+  const current = player.current();
+  const playing = current && String(current.id) === String(track.id);
+  return h("div", {
+    class: `jukebox-track${playing ? " current" : ""}`,
+    dataset: { track: String(track.id) },
+    onClick: () => onPlay?.(),
+  },
     h("span", { class: "jukebox-index" }, track.track ? String(track.track) : String(index + 1).padStart(2, "0")),
     play,
     h("div", { class: "jukebox-track-main" },
@@ -487,6 +517,15 @@ function trackRow(track, { onPlay, index = 0, onDelete = null } = {}) {
       onClick: (event) => { event.stopPropagation(); onDelete(); },
     }, icon("trash")) : null,
   );
+}
+
+function inTrackOrder(tracks) {
+  const numbered = tracks.some((track) => Number(track.track) > 0);
+  if (!numbered) return tracks;
+  return [...tracks].sort((a, b) =>
+    (Number(a.disc) || 0) - (Number(b.disc) || 0)
+    || (Number(a.track) || 0) - (Number(b.track) || 0)
+    || String(a.title || "").localeCompare(String(b.title || "")));
 }
 
 function trackList(tracks, options = {}) {
@@ -516,7 +555,7 @@ export function jukeboxPage() {
   const playAll = (tracks, label) => player.play(tracks, { label });
 
   const renderTracks = (data, label) => {
-    const items = data.items || [];
+    const items = inTrackOrder(data.items || []);
     tracksHost.replaceChildren(
       h("div", { class: "jukebox-selection-head" },
         h("div", { class: "section-title small" }, `${label} · ${data.total || items.length}`),
@@ -685,6 +724,19 @@ export function jukeboxPage() {
     }
   }, 350));
 
+  // Keep the list in step with the player without redrawing it: the row of the
+  // track that is playing is marked, and its button shows pause.
+  player.subscribe((track) => {
+    const id = track ? String(track.id) : "";
+    const paused = !player.audio || player.audio.paused;
+    host.querySelectorAll(".jukebox-track").forEach((row) => {
+      const on = Boolean(id) && row.dataset.track === id;
+      row.classList.toggle("current", on);
+      const button = row.querySelector(".jukebox-row-play");
+      if (button) button.replaceChildren(icon(on && !paused ? "pause" : "play"));
+    });
+  });
+
   draw();
   loadHome();
   return host;
@@ -759,7 +811,7 @@ export function soundtrackSection(rom) {
       return;
     }
     const files = data.files || [];
-    const tracks = files.filter((file) => file.playable).map((file) => ({
+    const tracks = inTrackOrder(files.filter((file) => file.playable).map((file) => ({
       id: file.file_id,
       rom_id: rom.id,
       title: file.title || file.file_name,
@@ -775,7 +827,7 @@ export function soundtrackSection(rom) {
       cover: file.cover,
       has_cover: file.has_cover,
       file_name: file.file_name,
-    }));
+    })));
     const children = [
       h("div", { class: "jukebox-selection-head" },
         h("div", null,
@@ -806,7 +858,7 @@ export function soundtrackSection(rom) {
         body: `Put audio files (mp3, flac, ogg, spc…) in a ${data.folder} folder beside the game on the RomM server, then press Rescan game.`,
       }));
     } else {
-      children.push(trackList(files.map((file) => ({ ...file, id: file.file_id })), {
+      children.push(trackList(inTrackOrder(files.map((file) => ({ ...file, id: file.file_id }))), {
         label: rom.name,
         onDelete: data.can_write === false ? null : remove,
       }));
@@ -835,6 +887,17 @@ export function soundtrackSection(rom) {
       host.replaceChildren(h("p", { class: "note" }, `The soundtrack could not be read from RomM: ${error.message}`));
     }
   };
+
+  player.subscribe((track) => {
+    const id = track ? String(track.id) : "";
+    const paused = !player.audio || player.audio.paused;
+    host.querySelectorAll(".jukebox-track").forEach((row) => {
+      const on = Boolean(id) && row.dataset.track === id;
+      row.classList.toggle("current", on);
+      const button = row.querySelector(".jukebox-row-play");
+      if (button) button.replaceChildren(icon(on && !paused ? "pause" : "play"));
+    });
+  });
 
   draw();
   load();
