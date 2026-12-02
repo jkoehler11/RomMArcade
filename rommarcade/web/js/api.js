@@ -165,10 +165,12 @@ export const api = {
     for (const [key, value] of Object.entries(params || {})) {
       if (value !== null && value !== undefined && value !== "") query.set(key, value);
     }
+    if (options.fresh) query.set("fresh", "1");
     return request(`/api/roms?${query}`, { timeout: 60000, ...options });
   },
   rom: (id, options = {}) => request(`/api/roms/${Number(id)}`, { timeout: 60000, ...options }),
   collections: (fresh = false) => request(`/api/collections${fresh ? "?fresh=1" : ""}`),
+  scanTask: (id) => request(`/api/tasks/${encodeURIComponent(id)}`),
   collectionRoms: (id, { sort = "name", smart = false } = {}) =>
     request(`/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(sort)}${smart ? "&smart=1" : ""}`),
   createCollection: (body) => request("/api/collections", { method: "POST", body }),

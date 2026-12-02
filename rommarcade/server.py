@@ -104,6 +104,8 @@ from .updates import UpdateError, UpdateService
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 MAX_BODY = 2 * 1024 * 1024
+# A single uploaded game: large enough for a DVD image, small enough to be a mistake.
+ROM_UPLOAD_LIMIT = 32 * 1024 * 1024 * 1024
 
 # The only writes a kiosk performs: playing a game (which also pulls and pushes
 # saves) and taking a deep link from RomM's own Play menu.
@@ -1727,7 +1729,12 @@ class App:
             os.path.basename(path),
         )
 
-    def roms(self, platform_key: str | None, search: str, limit: int, offset: int, sort: str) -> dict[str, Any]:
+    def roms(self, platform_key: str | None, search: str, limit: int, offset: int, sort: str,
+             fresh: bool = False) -> dict[str, Any]:
+        if fresh:
+            # A scan just registered a game: this list must not come from the cache
+            # that was built before it ran.
+            self._cache_forget("library")
         platform = None
         if platform_key and platform_key not in ("all", "*"):
             platform = self.resolve_platform(platform_key)
@@ -2016,6 +2023,13 @@ class App:
 
     def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
         route = (method.upper(), path.rstrip("/") or "/")
+        if route == ("GET", "/api/tasks/scan") or re.fullmatch(r"/api/tasks/[\w-]+", path or ""):
+            match = re.fullmatch(r"/api/tasks/([\w-]+)", path or "")
+            if method == "GET" and match:
+                try:
+                    return 200, JSON, {"task": self.client().task(match.group(1))}
+                except RomMError as exc:
+                    raise HttpError(exc.status or 502, str(exc)) from None
 
         # Kiosk: one gate in front of every mutating route.  The page hides the
         # controls too, but a hidden control is not a lock, and `curl` is not
@@ -2185,7 +2199,8 @@ class App:
             limit = _int(_q(query, "limit"), 60, 1, 500)
             offset = _int(_q(query, "offset"), 0, 0, 10_000_000)
             sort = _q(query, "sort") or "name"
-            return 200, JSON, self.roms(platform, search, limit, offset, sort)
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.roms(platform, search, limit, offset, sort, fresh=fresh)
 
         match = re.fullmatch(r"/api/roms/(\d+)/saves", path)
         if method == "GET" and match:
@@ -3603,6 +3618,73 @@ class App:
                               "them here; the jukebox still plays what is already there.")
         return self._cache_set(key, data)
 
+    # -- uploading a game --------------------------------------------------
+    def upload_rom(self, platform_key: str, file_name: str, total_size: int, reader: Any,
+                   folder: str = "") -> dict[str, Any]:
+        """Stream one file into RomM's platform folder, then register it.
+
+        The bytes go straight through: RomM's chunked upload lets the app put the
+        chunk it just read on the wire, so a 4 GB disc never sits in memory or in a
+        temp file. RomM writes the file but does not create the game row, so a quick
+        scan of the platform is what makes it appear.
+        """
+        platform = self.resolve_platform(platform_key)
+        platform_id = int(platform.get("id") or 0)
+        if not platform_id:
+            raise HttpError(400, "That platform has no RomM id.")
+        name = os.path.basename(str(file_name or "").replace("\\", "/")).strip()
+        if not name or name in (".", ".."):
+            raise HttpError(400, "A file name is required.")
+        size = max(0, int(total_size or 0))
+        chunk = min(getattr(self.client(), "UPLOAD_CHUNK", 16 * 1024 * 1024), 32 * 1024 * 1024)
+        chunks = (size + chunk - 1) // chunk if size else 0
+        client = self.client()
+        try:
+            session = client.upload_start(platform_id, name, size, chunks)
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        upload_id = str(session.get("upload_id") or "")
+        if not upload_id:
+            raise HttpError(502, "RomM did not return an upload id.")
+        sent = 0
+        try:
+            for index in range(chunks):
+                wanted = min(chunk, size - sent)
+                data = _read_exactly(reader, wanted)
+                if len(data) != wanted:
+                    client.upload_cancel(upload_id)
+                    raise HttpError(400, "The upload ended before the whole file arrived.")
+                client.upload_chunk(upload_id, index, data)
+                sent += len(data)
+            client.upload_complete(upload_id)
+        except RomMError as exc:
+            client.upload_cancel(upload_id)
+            raise HttpError(exc.status or 502, str(exc)) from None
+        except HttpError:
+            raise
+        except OSError as exc:
+            client.upload_cancel(upload_id)
+            raise HttpError(400, f"The upload was interrupted: {exc}") from None
+        scan_error = ""
+        scan_task = ""
+        try:
+            answer = client.scan(platform_ids=[platform_id], scan_type="quick")
+            scan_task = str(answer.get("task_id") or "")
+        except RomMError as exc:  # the file is in place; scanning is best effort
+            scan_error = str(exc)
+        self._cache_clear()
+        return {
+            "file": name,
+            "bytes": sent,
+            "platform": platform_key,
+            "platform_id": platform_id,
+            "folder": folder,
+            "scanned": not scan_error,
+            "scan_error": scan_error,
+            "scan_task": scan_task,
+            "version": __version__,
+        }
+
     # -- collections ------------------------------------------------------
     def collections_snapshot(self, fresh: bool = False) -> dict[str, Any]:
         """Every collection this account may see, with the covers RomM holds."""
@@ -4542,6 +4624,19 @@ LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
 
 
+def _read_exactly(reader: Any, size: int) -> bytes:
+    """Read `size` bytes from a socket, unless the body ends first."""
+    chunks: list[bytes] = []
+    left = int(size)
+    while left > 0:
+        piece = reader.read(left)
+        if not piece:
+            break
+        chunks.append(piece)
+        left -= len(piece)
+    return b"".join(chunks)
+
+
 class StreamBody:
     """A response body that is copied from an upstream stream in chunks.
 
@@ -4608,6 +4703,10 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
+        # A game upload is not JSON and can be a whole disc: stream it.
+        if method == "POST" and re.fullmatch(r"/api/platforms/[^/]+/upload", parsed.path):
+            self._receive_rom_upload(parsed, query, length)
+            return
         limit = MAX_BODY
         if parsed.path == "/api/firmware/upload" or re.fullmatch(
             r"/api/roms/\d+/(media/(manual|walkthrough|screenshot)/upload|soundtracks)", parsed.path
@@ -4629,6 +4728,37 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # dispatch already catches, this is a last resort
             status, headers, payload = 500, {"Content-Type": "application/json"}, {"error": str(exc)}
         self._send(status, headers, payload, head=method == "HEAD")
+
+    def _receive_rom_upload(self, parsed: Any, query: dict[str, Any], length: int) -> None:
+        """Relay a game file from the browser straight into RomM."""
+        name = (_q(query, "name") or "").strip()
+        if not name:
+            self._send(400, {"Content-Type": "application/json"},
+                       {"error": "A file name (?name=) is required."})
+            return
+        if length <= 0:
+            self._send(411, {"Content-Type": "application/json"},
+                       {"error": "The upload must be sent with a Content-Length."})
+            return
+        if length > ROM_UPLOAD_LIMIT:
+            self._send(413, {"Content-Type": "application/json"},
+                       {"error": "That file is larger than RomMArcade will upload."})
+            return
+        slug = urllib.parse.unquote(parsed.path.rsplit("/", 2)[-2])
+        app = self.server.app  # type: ignore[attr-defined]
+        try:
+            result = app.upload_rom(slug, name, length, self.rfile, (_q(query, "folder") or ""))
+        except HttpError as exc:
+            # The body is still on the wire: close the connection with the answer.
+            self.close_connection = True
+            self._send(exc.status or 500, {"Content-Type": "application/json"}, {"error": exc.message})
+            return
+        except Exception as exc:  # noqa: BLE001 - never leave the browser hanging
+            self.close_connection = True
+            self._send(500, {"Content-Type": "application/json"}, {"error": str(exc)})
+            return
+        self.close_connection = True
+        self._send(200, {"Content-Type": "application/json"}, result)
 
     def _send(self, status: int, headers: dict[str, str], payload: Any, head: bool = False) -> None:
         if isinstance(payload, StreamBody):

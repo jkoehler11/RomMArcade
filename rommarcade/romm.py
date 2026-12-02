@@ -715,6 +715,44 @@ class RomMClient:
     def delete_rom_soundtrack(self, rom_id: int, file_id: int) -> Any:
         return self.json("DELETE", f"/api/roms/{int(rom_id)}/soundtracks/{int(file_id)}")
 
+    # -- uploads ----------------------------------------------------------
+    UPLOAD_CHUNK = 16 * 1024 * 1024
+
+    def upload_start(self, platform_id: int, file_name: str, total_size: int,
+                     total_chunks: int) -> dict[str, Any]:
+        """Open a chunked upload session; RomM caps a chunk at 64 MB."""
+        headers = {
+            "x-upload-platform": str(int(platform_id)),
+            "x-upload-filename": str(file_name),
+            "x-upload-total-size": str(int(total_size)),
+            "x-upload-total-chunks": str(int(total_chunks)),
+        }
+        with self._open("POST", "/api/roms/upload/start", headers=headers, timeout=60) as response:
+            raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def upload_chunk(self, upload_id: str, index: int, data: bytes) -> None:
+        headers = {
+            "x-chunk-index": str(int(index)),
+            "Content-Type": "application/octet-stream",
+        }
+        with self._open("PUT", f"/api/roms/upload/{upload_id}", data=data,
+                        content_type="application/octet-stream", headers=headers,
+                        timeout=300) as response:
+            response.read()
+
+    def upload_complete(self, upload_id: str) -> dict[str, Any]:
+        with self._open("POST", f"/api/roms/upload/{upload_id}/complete", timeout=300) as response:
+            raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def upload_cancel(self, upload_id: str) -> None:
+        try:
+            with self._open("POST", f"/api/roms/upload/{upload_id}/cancel", timeout=30) as response:
+                response.read()
+        except RomMError:
+            pass
+
     def scan(self, rom_ids: Iterable[int] | None = None, platform_ids: Iterable[int] | None = None,
              scan_type: str = "quick") -> dict[str, Any]:
         """Queue a library scan; naming roms keeps it to those games."""
@@ -726,6 +764,9 @@ class RomMClient:
         if platforms:
             body["platforms"] = platforms
         return self.json("POST", "/api/tasks/scan", body=body, timeout=60) or {}
+
+    def task(self, task_id: str) -> dict[str, Any]:
+        return self.json("GET", f"/api/tasks/{task_id}", timeout=30) or {}
 
     # -- convenience ------------------------------------------------------
     def probe(self) -> dict[str, Any]:

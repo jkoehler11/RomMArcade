@@ -1297,6 +1297,211 @@ function editCollectionDialog(item, done) {
 }
 
 // ------------------------------------------------------------- platform ---
+/**
+ * Upload game files into a platform's folder on RomM.
+ *
+ * Files go one at a time, straight through this service into RomM's chunked upload,
+ * so nothing is buffered whole and a multi-gigabyte disc is fine. RomM writes the
+ * file but does not create the game row, so the scan after each file is what makes
+ * it appear — and the page keeps watching for that rather than pretending it is done.
+ */
+function uploadGamesDialog(platform, done) {
+  const label = platform.display_name || platform.name || platform.fs_slug || "this platform";
+  const queue = [];
+  const list = h("div", { class: "upload-queue" });
+  const picker = h("input", {
+    type: "file", multiple: true, class: "upload-input",
+    accept: ".zip,.7z,.iso,.chd,.cue,.bin,.img,.gdi,.cdi,.rvz,.wbfs,.wia,.nsp,.xci,.3ds,.cia,.gba,.gbc,.gb,.nes,.sfc,.smc,.z64,.n64,.v64,.md,.gen,.sms,.gg,.pce,.ngp,.ws,.lnx,.a26,.a52,.a78,.j64,.jag,.32x,.vb,.vb,.rom,.dsk,.tap,.tzx,.adf,.st,.stx,.ipf,.hdv,.dol,.elf,.gcm,.wad,.xiso,.pbp,.cso,.mds,.mdf,.toc,.ccd,.sub,.dat",
+  });
+
+  const rowsFor = () => {
+    list.replaceChildren(...queue.map((item) => h("div", { class: "upload-row", "data-state": item.state },
+      h("div", { class: "upload-name", title: item.name }, item.name),
+      h("div", { class: "upload-size" }, fmtBytes(item.size)),
+      h("div", { class: "upload-bar" }, h("i", { style: { width: `${item.percent || 0}%` } })),
+      h("div", { class: "upload-status" },
+        item.state === "done" ? "Uploaded"
+          : item.state === "error" ? (item.message ? "Failed" : "Failed")
+          : item.state === "uploading" ? `${Math.round(item.percent || 0)}%`
+          : item.state === "scanning" ? "Scanning"
+          : "Queued"),
+      // A queued file can be taken back out; a started one cannot.
+      item.state === "queued"
+        ? h("button", {
+            class: "upload-remove", type: "button", title: "Remove from the queue",
+            onClick: () => {
+              const at = queue.indexOf(item);
+              if (at >= 0) queue.splice(at, 1);
+              rowsFor();
+              start.disabled = !queue.length;
+            },
+          }, icon("close"))
+        : h("span", { class: "upload-remove" }),
+    )));
+  };
+
+  const add = (files) => {
+    for (const file of files) {
+      if (queue.some((item) => item.name === file.name && item.size === file.size)) continue;
+      queue.push({ file, name: file.name, size: file.size, state: "queued", percent: 0 });
+    }
+    rowsFor();
+    start.disabled = !queue.length;
+  };
+
+  picker.addEventListener("change", () => {
+    add([...(picker.files || [])]);
+    picker.value = "";
+  });
+
+  const zone = h("label", { class: "upload-drop" },
+    icon("upload"),
+    h("span", null, `Choose files, or drop them here — they go into RomM's ${label} folder.`),
+    picker,
+  );
+  zone.addEventListener("dragover", (event) => { event.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    zone.classList.remove("over");
+    if (event.dataTransfer?.files?.length) add([...event.dataTransfer.files]);
+  });
+
+  function send(item, signal) {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open("POST", `/api/platforms/${encodeURIComponent(platform.fs_slug || platform.slug)}/upload?name=${encodeURIComponent(item.name)}`);
+      request.setRequestHeader("Content-Type", "application/octet-stream");
+      request.upload.addEventListener("progress", (event) => {
+        if (!event.lengthComputable) return;
+        item.percent = Math.min(99, (event.loaded / event.total) * 100);
+        rowsFor();
+      });
+      request.addEventListener("load", () => {
+        if (request.status >= 200 && request.status < 300) {
+          let payload = {};
+          try { payload = JSON.parse(request.responseText || "{}"); } catch { payload = {}; }
+          resolve(payload);
+        } else {
+          let message = `Upload failed (${request.status})`;
+          try { message = JSON.parse(request.responseText).error || message; } catch { /* keep the status */ }
+          reject(new Error(message));
+        }
+      });
+      request.addEventListener("error", () => reject(new Error("The upload connection dropped.")));
+      request.addEventListener("abort", () => reject(new Error("Cancelled.")));
+      if (signal) signal.addEventListener("abort", () => request.abort());
+      request.send(item.file);
+    });
+  }
+
+  const progressText = h("p", { class: "note" }, "");
+  const start = h("button", {
+    class: "btn primary", disabled: true, onClick: async () => {
+      start.disabled = true;
+      cancel.disabled = false;
+      const controller = new AbortController();
+      let uploaded = 0;
+      let failed = 0;
+      const scanTasks = [];
+      let scanError = "";
+      try {
+        for (const item of queue) {
+          if (item.state === "done") { uploaded += 1; continue; }
+          item.state = "uploading";
+          item.percent = 0;
+          rowsFor();
+          try {
+            const answer = await send(item, controller.signal);
+            item.state = "scanning";
+            item.percent = 100;
+            if (answer?.scan_task) scanTasks.push(answer.scan_task);
+            if (answer?.scan_error) scanError = answer.scan_error;
+            uploaded += 1;
+          } catch (error) {
+            item.state = "error";
+            item.message = error.message;
+            failed += 1;
+          }
+          rowsFor();
+          progressText.textContent = `${uploaded} of ${queue.length} uploaded${failed ? `, ${failed} failed` : ""}`;
+        }
+      } finally {
+        cancel.disabled = true;
+      }
+      if (uploaded) {
+        progressText.textContent = `${uploaded} uploaded — RomM is scanning ${label}.`;
+        toast(`${uploaded} file${uploaded === 1 ? "" : "s"} uploaded. RomM is scanning ${label}.`, "good", 6000);
+        closeModal();
+        if (done) done();
+        await waitForScan(platform, scanTasks, scanError);
+      } else {
+        start.disabled = false;
+        const first = queue.find((item) => item.state === "error");
+        progressText.textContent = first?.message || "Nothing was uploaded.";
+      }
+    },
+  }, icon("upload"), "Upload");
+
+  const cancel = h("button", { class: "btn ghost", disabled: true, onClick: () => closeModal() }, "Close");
+
+  openModal(h("div", { class: "sheet upload-sheet" },
+    h("h2", null, `Upload to ${label}`),
+    h("p", { class: "note" },
+      "The file lands in RomM's folder for this platform and RomM scans it straight away. " +
+      "A zipped game stays zipped; RomM unpacks it during the scan."),
+    zone,
+    list,
+    progressText,
+    h("div", { class: "row end", style: { marginTop: "16px" } }, cancel, start),
+  ));
+  rowsFor();
+}
+
+/**
+ * Wait for the scan RomM queued for the upload, then read the library fresh.
+ *
+ * Polling the app's own game list would be lying: it caches the library, and the
+ * cache that was built before the scan ran does not contain the new game.
+ */
+async function waitForScan(platform, tasks = [], scanError = "") {
+  const slug = platform.fs_slug || platform.slug;
+  const finish = async (message, tone = "good") => {
+    state.platforms = null;
+    state.cache.romLists.clear();
+    await route();
+    toast(message, tone, 6000);
+  };
+  if (!tasks.length) {
+    await finish(scanError
+      ? `Uploaded, but RomM was not asked to scan (${scanError}). Run a scan in RomM to see the game.`
+      : "Uploaded. RomM will list the game once its scan finishes.", scanError ? "info" : "good");
+    return;
+  }
+  const deadline = Date.now() + 120000;
+  let moved = false;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      const answers = await Promise.all(tasks.map((id) => api.scanTask(id).catch(() => null)));
+      const states = answers.map((answer) => String(answer?.task?.status || "").toLowerCase());
+      const running = states.some((state) => ["queued", "started", "in_progress", "running", "deferred"].includes(state));
+      const failed = states.some((state) => ["failed", "error", "stopped"].includes(state));
+      if (running) continue;
+      moved = true;
+      if (failed) {
+        await finish("Uploaded, but RomM's scan reported an error. The game may still appear after the next scan.", "info");
+      } else {
+        await finish("Uploaded — RomM has scanned the platform.");
+      }
+      return;
+    } catch { /* keep waiting until the deadline */ }
+  }
+  if (!moved) {
+    await finish("Uploaded. RomM is still scanning — the game appears once it finishes.", "info");
+  }
+}
+
 async function renderPlatform(slug, token) {
   viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
   const platforms = await getPlatforms();
@@ -1326,6 +1531,11 @@ async function renderPlatform(slug, token) {
       ),
     ),
     h("div", { class: "page-actions" },
+      h("button", { class: "btn", onClick: () => uploadGamesDialog(platform, () => {
+        state.platforms = null;
+        state.cache.romLists.clear();
+        renderPlatform(slug, ++state.renderToken);
+      }) }, icon("upload"), "Upload game"),
       platform.id != null
         ? openInRomm(`/platform/${encodeURIComponent(String(platform.id))}`, "btn", "Open in RomM")
         : null,

@@ -56,6 +56,9 @@ launching, so the setup you have is the setup that plays.
   emulators are asked to use it.
 - **One-click installs.** Games land in the active provider's folder. Multi-file games become one
   folder. Downloads show live progress and can start playing when they finish.
+- **Games in, without a browser.** Every platform page can **Upload game**: the file streams
+  straight into RomM, RomM scans it, and the page waits for the game to appear. Nothing is
+  buffered whole, so a full disc is fine. See [docs/uploads.md](docs/uploads.md).
 - **Pick one emulator provider.** EmuLibrary is on by default and handles inventory, BIOS,
   saves, named configs, explicit install plans, directory layout and launching; EmuDeck remains a
   one-click alternative with its own provider switch.
@@ -162,6 +165,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Configuration](docs/configuration.md) | Server addresses, pairing, deep links, config paths, headless mode |
 | [EmuLibrary](docs/emulibrary.md) | Default emulation provider, provider switch, install jobs, layout and launching |
 | [EmuDeck](docs/emudeck.md) | Folder layout, platform mappings, launchers, machines without EmuDeck |
+| [Adding games](docs/uploads.md) | Uploading from a platform page, what RomM does with the file, scan and limits |
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
 | [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
 | [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |

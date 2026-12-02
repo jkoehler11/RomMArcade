@@ -655,6 +655,28 @@ body.has-player .toasts { bottom: 96px; }
 .ach-desc { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 .ach-meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); opacity: .9; letter-spacing: .03em; }
 
+/* ---------- uploading a game ---------- */
+.upload-sheet { max-width: 640px; }
+.upload-drop { display: flex; align-items: center; gap: 12px; margin: 14px 0; padding: 18px; border: 1px dashed var(--line); border-radius: 12px; background: rgba(10, 13, 24, .4); color: var(--muted); cursor: pointer; }
+.upload-drop:hover, .upload-drop.over { color: var(--text); border-color: rgba(57, 230, 255, .45); background: rgba(57, 230, 255, .05); }
+.upload-drop .icon { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.upload-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.upload-queue { display: grid; gap: 6px; max-height: 300px; overflow: auto; }
+.upload-row { display: grid; grid-template-columns: minmax(0, 1fr) 78px 92px 74px 22px; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(10, 13, 24, .35); font-size: 13px; }
+.upload-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upload-size { font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); text-align: right; }
+.upload-bar { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.upload-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--cyan), var(--green)); transition: width .2s linear; }
+.upload-status { font-family: var(--mono); font-size: 11px; color: var(--muted); text-align: right; }
+.upload-row[data-state="done"] { border-color: rgba(85, 242, 164, .3); }
+.upload-row[data-state="done"] .upload-status { color: var(--green); }
+.upload-row[data-state="error"] { border-color: rgba(255, 95, 120, .35); }
+.upload-row[data-state="error"] .upload-status { color: var(--red); }
+.upload-row[data-state="uploading"] .upload-status { color: var(--cyan); }
+.upload-remove { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-2); cursor: pointer; }
+.upload-remove:hover { color: var(--red); background: rgba(255, 95, 120, .1); }
+.upload-remove svg, .upload-remove .icon { width: 12px; height: 12px; fill: currentColor; }
+
 /* ---------- collections ---------- */
 .collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
 .collection-card { display: grid; gap: 9px; color: inherit; text-decoration: none; }
