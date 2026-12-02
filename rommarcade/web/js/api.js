@@ -228,6 +228,11 @@ export const api = {
   emulatorUpdates: (force = false) => request(`/api/emulation/updates${force ? "?force=1" : ""}`, { timeout: 120000, quiet: true }),
   checkEmulatorUpdates: () => request("/api/emulation/updates/check", { method: "POST", body: {}, timeout: 180000, quiet: true }),
   updateEmulator: (body) => request("/api/emulation/update", { method: "POST", body, timeout: 60000, quiet: true }),
+  cheevos: () => request("/api/emulation/cheevos", { timeout: 60000 }),
+  cheevosLogin: (body) => request("/api/emulation/cheevos/login", { method: "POST", body, timeout: 60000 }),
+  cheevosLogout: (emulator, forget = false) => request("/api/emulation/cheevos/logout", {
+    method: "POST", body: { emulator, forget }, timeout: 30000,
+  }),
   emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000, quiet: true }),
   emulationEmulators: (platform = "") => request(`/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`, { timeout: 60000, quiet: true }),
   emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),

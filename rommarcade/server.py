@@ -61,6 +61,7 @@ from .music import (
 from .deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from .downloads import DownloadManager
 from . import hardware
+from .cheevos import AccountStore
 from .emulator_updates import EmulatorUpdates
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
 from . import media
@@ -224,6 +225,7 @@ class App:
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         self.emulibrary = EmuLibraryService(self.config, self.log)
         self.emulator_updates = EmulatorUpdates(self.emulibrary, self.log)
+        self.cheevos_accounts = AccountStore()
         # EmuLibrary knows where each emulator keeps its saves, so sync reads
         # that inventory instead of scanning a folder shape of its own.
         self.save_sync.library = LibrarySaves(self.emulibrary, self.config, self.log)
@@ -701,6 +703,16 @@ class App:
         if status["provider"] == "unavailable":
             raise HttpError(409, status.get("reason") or "EmuLibrary is unavailable.")
         return status
+
+    def _cheevos_call(self, fn, *args, **kwargs):
+        """Run one EmuLibrary call and keep its domain status on the way out."""
+        try:
+            return fn(*args, **kwargs)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001 - a domain error keeps its status
+            status = int(getattr(exc, "http_status", 0) or 400)
+            raise HttpError(status, str(exc)) from None
 
     def require_emulibrary(self) -> dict[str, Any]:
         return self.require_emulation()
@@ -1267,10 +1279,6 @@ class App:
         mode = str(body.get("mode") or body.get("preset") or "").strip().lower()
         if mode in ("", "none", "later", "skip"):
             return {"library": self.library_snapshot(), "created": []}
-        if mode == "emudeck":
-            # A client from before the provider change may still ask for the
-            # folder shape it used to name; the portable preset is the same tree.
-            mode = "portable"
         root = str(body.get("root") or "").strip()
         payload: dict[str, Any] = {"preset": mode}
         if root:
@@ -2475,6 +2483,55 @@ class App:
                 "job": job,
                 "emulation": self.emulation_status(),
             }
+
+        if route == ("GET", "/api/emulation/cheevos"):
+            payload = self._cheevos_call(self.emulibrary.cheevos_accounts)
+            payload["account"] = self.cheevos_accounts.summary()
+            return 200, JSON, payload
+
+        if route == ("POST", "/api/emulation/cheevos/login"):
+            data = body if isinstance(body, dict) else {}
+            stored = self.cheevos_accounts.account()
+            username = str(data.get("username") or stored["username"]).strip()
+            token = str(data.get("token") or "").strip() or stored["token"]
+            if not username or not token:
+                raise HttpError(400, "A RetroAchievements username and web API key are required.")
+            hardcore = data.get("hardcore")
+            emulator = str(data.get("emulator") or "").strip()
+            if emulator:
+                result = self._cheevos_call(
+                    self.emulibrary.cheevos_login, emulator, username, token,
+                    hardcore=hardcore, dry_run=bool(data.get("dry_run")),
+                    verify=bool(data.get("verify", True)),
+                )
+            else:
+                result = self._cheevos_call(
+                    self.emulibrary.cheevos_login_all, username, token,
+                    hardcore=hardcore, dry_run=bool(data.get("dry_run")),
+                    verify=bool(data.get("verify", True)),
+                )
+            if not bool(data.get("dry_run")):
+                result["account"] = self.cheevos_accounts.save(username, token)
+            return 200, JSON, result
+
+        if route == ("POST", "/api/emulation/cheevos/logout"):
+            data = body if isinstance(body, dict) else {}
+            emulator = str(data.get("emulator") or "").strip()
+            forget = bool(data.get("forget"))
+            if not emulator:
+                # Forgetting the app's saved account is not the same as signing
+                # an emulator out: the credentials copied into it stay there.
+                if not forget:
+                    raise HttpError(400, "An emulator is required.")
+                if not bool(data.get("dry_run")):
+                    self.cheevos_accounts.clear()
+                return 200, JSON, {"emulators": [], "account": self.cheevos_accounts.summary()}
+            result = self._cheevos_call(self.emulibrary.cheevos_logout, emulator,
+                                        dry_run=bool(data.get("dry_run")))
+            if forget and not bool(data.get("dry_run")):
+                self.cheevos_accounts.clear()
+            result["account"] = self.cheevos_accounts.summary()
+            return 200, JSON, result
 
         if route == ("GET", "/api/library"):
             return 200, JSON, self.library_snapshot()

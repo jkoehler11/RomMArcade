@@ -53,6 +53,9 @@ the same object on its own.
 | `GET /api/emulation/updates` | installed emulators behind their upstream release (`?force=1` bypasses the cache) |
 | `POST /api/emulation/updates/check` | run the update check now |
 | `POST /api/emulation/update` | start a Flatpak update job for one emulator (`emulator`, `app_id`) |
+| `GET /api/emulation/cheevos` | installed emulators that keep a RetroAchievements account, and the account each holds |
+| `POST /api/emulation/cheevos/login` | write an account into one emulator, or every installed one when `emulator` is omitted |
+| `POST /api/emulation/cheevos/logout` | clear one emulator's account; `forget` also drops the app's saved copy |
 | `POST /api/emulation/install` | create a visible install job; `dry_run` defaults to true |
 | `POST /api/emulation/uninstall` | remove a user Flatpak or AppImage install; system installs are refused |
 | `GET /api/emulation/cores?platform=snes` | RetroArch core directory, installed/preferred/missing cores |
@@ -139,6 +142,29 @@ what a desktop has:
 - Pi 3 and Zero are **not** supported: the webview, not the emulator, is the limit there. RomMArcade
   still browses and installs on such a board, and the hardware tier warns, but a launch is not
   promised.
+
+## RetroAchievements
+
+The **Emulators** page carries one RetroAchievements card. Enter the username and
+the **web API key** from retroachievements.org/settings and press **Sign in to
+all**; the same account is written into the settings file of every installed
+emulator that keeps one, and each row can be signed in or out on its own.
+
+EmuLibrary owns the knowledge: the catalogue names each emulator's settings file
+and the exact keys inside it, so RomMArcade never guesses a key name. Today that
+covers RetroArch (`cheevos_*` in `retroarch.cfg`), Dolphin (`Username`/`ApiToken`
+under `[Achievements]`), PCSX2 (`Username`/`Token`) and PPSSPP
+(`AchievementsUserName`/`AchievementsToken`). An installed emulator with no
+verified block is listed as such instead of being written to blind.
+
+The username and key are verified against retroachievements.org before anything
+is written; a wrong key is a 401, not four broken configs. Every write is backed
+up first and merges only those keys — the rest of the file, including comments and
+other settings, is untouched. RomMArcade also remembers the account in
+`<data>/cheevos.json` (mode 0600) so an emulator installed later can inherit it
+with one click; the API returns only `username` and `token_set`, never the key
+itself. Forgetting the saved account does not sign out an emulator: the
+credentials already copied into it stay there until you sign that emulator out.
 
 ## Saves and updates
 

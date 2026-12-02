@@ -53,7 +53,7 @@ python3 -m unittest tests.test_jukebox -v       # one suite
 | `tests.test_saves_snapshots` | Slot and snapshot conversion, and adoption rules around RomM's channels. 12 tests. |
 | `tests.test_audiotags` | Reading and writing tags without losing the embedded cover, and building file names that keep discs apart. 7 tests. |
 
-348 in total. None of them need a network or a display; the ones that touch the
+360 in total. None of them need a network or a display; the ones that touch the
 "server" run a fake RomM on a loopback port.
 
 The kiosk tests never touch a page: they call the API the way `curl` would, because

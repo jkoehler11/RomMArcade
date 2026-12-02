@@ -9,6 +9,7 @@ import json
 import os
 import shutil
 import socketserver
+import stat
 import tempfile
 import threading
 import time
@@ -19,6 +20,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +29,7 @@ import sys
 sys.path.insert(0, ROOT)
 
 from rommarcade import config as config_mod
+from rommarcade.cheevos import AccountStore
 from rommarcade.config import ConfigStore, normalize_url
 from rommarcade.deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from rommarcade.downloads import _free_bytes
@@ -2315,3 +2318,162 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn(52, [shot["id"] for shot in payload["media"]["screenshots"]["user"]])
 
 
+class CheevosStoreTests(unittest.TestCase):
+    """The remembered account is a secret with a narrow public face."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = AccountStore(Path(self.tmp.name) / "cheevos.json")
+
+    def test_nothing_saved_says_so_without_error(self):
+        self.assertEqual(self.store.summary(), {"username": "", "token_set": False})
+        self.assertEqual(self.store.account(), {"username": "", "token": ""})
+
+    def test_the_file_is_private_and_round_trips(self):
+        summary = self.store.save("james", "abcd1234")
+        self.assertEqual(summary, {"username": "james", "token_set": True})
+        self.assertEqual(self.store.account()["token"], "abcd1234")
+        self.assertEqual(stat.S_IMODE(os.stat(self.store.path).st_mode), 0o600)
+
+    def test_forgetting_removes_the_file(self):
+        self.store.save("james", "abcd1234")
+        self.store.clear()
+        self.assertFalse(self.store.path.exists())
+        self.assertFalse(self.store.summary()["token_set"])
+
+
+class CheevosRouteTests(unittest.TestCase):
+    """The RetroAchievements routes: one emulator, all of them, and the secret."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        tmp = self.tmp.name
+        env = {
+            "ROMARCADE_HOME": os.path.join(tmp, "app"),
+            "HOME": os.path.join(tmp, "user"),
+            "EMULIBRARY_PATH": "/home/james/Projects/emulibrary",
+        }
+        os.makedirs(env["HOME"], exist_ok=True)
+        patcher = patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.app = App(ConfigStore(os.path.join(tmp, "config.json")))
+        self.addCleanup(self.app.downloads.shutdown)
+        self.addCleanup(self.app.updates.stop)
+        self.addCleanup(self.app.emulibrary.close)
+        self.app.cheevos_accounts = AccountStore(Path(tmp) / "cheevos.json")
+        self.calls = []
+
+        self.rows = {
+            "accounts": [
+                {"emulator": "retroarch", "name": "RetroArch", "supported": True,
+                 "target": "retroarch-cfg", "format": "cfg", "path": "/tmp/retroarch.cfg",
+                 "exists": True, "signed_in": False, "username": "", "token_set": False,
+                 "hardcore": None, "supports_hardcore": True, "source": "", "error": ""},
+            ],
+            "unsupported": [{"emulator": "mame", "name": "MAME", "reason": "no verified settings"}],
+            "count": 1, "signed_in": 0, "generated_at": "2026-12-02T00:00:00Z",
+        }
+        self.app.emulibrary.cheevos_accounts = lambda: json.loads(json.dumps(self.rows))
+
+        def login_all(username, token, hardcore=None, dry_run=False, verify=True):
+            self.calls.append(("all", username, token, hardcore, dry_run, verify))
+            return {"account": {"username": username, "verified": bool(verify)},
+                    "results": [], "written": 1, "would_write": 0, "unchanged": 0,
+                    "errors": 0, "dry_run": dry_run}
+
+        def login(emulator, username, token, hardcore=None, dry_run=False, verify=True):
+            self.calls.append((emulator, username, token, hardcore, dry_run, verify))
+            return {"emulator": emulator, "action": "written", "changed": True,
+                    "account": {"username": username, "verified": bool(verify)}}
+
+        self.app.emulibrary.cheevos_login = login
+        self.app.emulibrary.cheevos_login_all = login_all
+        self.app.emulibrary.cheevos_logout = lambda emulator, dry_run=False: {
+            "emulator": emulator, "action": "written", "changed": True,
+        }
+
+        self.httpd = Server(("127.0.0.1", 0), Handler, self.app)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+
+    def call(self, path, method="GET", body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(self.base + path, data=data, method=method,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}")
+
+    def test_the_page_lists_emulators_and_the_saved_account(self):
+        status, payload = self.call("/api/emulation/cheevos")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual([row["emulator"] for row in payload["accounts"]], ["retroarch"])
+        self.assertEqual(payload["account"], {"username": "", "token_set": False})
+        self.assertEqual(set(payload["account"]), {"username", "token_set"},
+                         "the secret itself must never leave the service")
+
+    def test_signing_in_to_all_stores_the_account(self):
+        status, payload = self.call("/api/emulation/cheevos/login", "POST",
+                                    {"username": "james", "token": "abcd1234"})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(self.calls[0][0], "all")
+        self.assertTrue(self.calls[0][5], "verification is on unless the caller turns it off")
+        self.assertEqual(self.app.cheevos_accounts.account()["token"], "abcd1234")
+        self.assertEqual(payload["account"], {"username": "james", "token_set": True})
+
+    def test_signing_in_to_one_emulator_passes_its_name(self):
+        status, payload = self.call("/api/emulation/cheevos/login", "POST",
+                                    {"emulator": "retroarch", "username": "james",
+                                     "token": "abcd1234", "verify": False})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(self.calls[0][0], "retroarch")
+        self.assertFalse(self.calls[0][5])
+
+    def test_a_blank_key_reuses_the_saved_one(self):
+        self.app.cheevos_accounts.save("james", "stored-token")
+        status, payload = self.call("/api/emulation/cheevos/login", "POST",
+                                    {"emulator": "retroarch", "username": "james"})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(self.calls[0][2], "stored-token")
+
+    def test_without_any_key_it_is_a_400(self):
+        status, payload = self.call("/api/emulation/cheevos/login", "POST",
+                                    {"username": "james"})
+        self.assertEqual(status, 400, payload)
+
+    def test_a_dry_run_does_not_store_the_account(self):
+        status, payload = self.call("/api/emulation/cheevos/login", "POST",
+                                    {"username": "james", "token": "abcd1234", "dry_run": True})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(self.calls[0][4])
+        self.assertFalse(self.app.cheevos_accounts.summary()["token_set"])
+
+    def test_domain_errors_keep_their_status(self):
+        from rommarcade.emulibrary import _domain_error
+
+        def refuse(*_args, **_kwargs):
+            raise _domain_error("CHEEVOS_LOGIN_REJECTED", "retroachievements.org said no", status=401)
+
+        self.app.emulibrary.cheevos_login_all = refuse
+        status, payload = self.call("/api/emulation/cheevos/login", "POST",
+                                    {"username": "james", "token": "bad"})
+        self.assertEqual(status, 401, payload)
+        self.assertIn("said no", payload["error"])
+
+    def test_logging_out_needs_an_emulator(self):
+        status, payload = self.call("/api/emulation/cheevos/logout", "POST", {})
+        self.assertEqual(status, 400, payload)
+
+    def test_forgetting_the_saved_account_keeps_the_emulator_login(self):
+        self.app.cheevos_accounts.save("james", "abcd1234")
+        status, payload = self.call("/api/emulation/cheevos/logout", "POST", {"forget": True})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(self.calls, [], "forget must not sign an emulator out")
+        self.assertFalse(self.app.cheevos_accounts.summary()["token_set"])

@@ -4087,7 +4087,7 @@ async function renderInstalled(token) {
       h("p", { class: "eyebrow" }, "On this machine"),
       h("h1", { class: "page-title" }, "Installed"),
       h("p", { class: "page-sub" }, installs.length
-        ? `${installs.length} game${installs.length === 1 ? "" : "s"} ready ${libraryMode ? "in your game folders" : "in the active provider's folders"}${!playable ? " (emulation off)" : ""}`
+        ? `${installs.length} game${installs.length === 1 ? "" : "s"} ready to play${!playable ? " (emulation off)" : ""}`
         : "Nothing installed by RomMArcade yet"),
     ),
     h("div", { class: "page-actions" },
@@ -5739,13 +5739,14 @@ async function renderEmulators(token) {
     || gamePlatforms[0]?.fs_slug
     || "";
   state.emulationPlatform = selected;
-  const [emulatorData, bios, saves, configs, layout, cores] = await Promise.all([
+  const [emulatorData, bios, saves, configs, layout, cores, cheevos] = await Promise.all([
     api.emulationEmulators(selected).catch((error) => ({ error: error.message, emulators: [] })),
     selected ? api.emulationBios(selected).catch((error) => ({ error: error.message, groups: [] })) : Promise.resolve(null),
     selected ? api.emulationSaves(selected).catch((error) => ({ error: error.message, saves: [] })) : Promise.resolve(null),
     selected ? api.emulationConfigs({ platform: selected }).catch((error) => ({ error: error.message, items: [] })) : Promise.resolve({ items: [] }),
     api.emulationLayout().catch((error) => ({ error: error.message })),
     selected ? api.emulationCores({ platform: selected, emulator: "retroarch" }).catch((error) => ({ error: error.message, supported: false })) : Promise.resolve(null),
+    emulation.emulibrary?.available ? api.cheevos().catch((error) => ({ error: error.message, accounts: [] })) : Promise.resolve(null),
   ]);
   if (token !== state.renderToken) return;
 
@@ -5798,7 +5799,7 @@ async function renderEmulators(token) {
       : h("div", { class: "emu-status" },
           h("div", { class: "glyph" }, icon("cart")),
           h("div", { class: "txt" },
-            h("div", { class: "t" }, `${lib.os?.label || lib.os?.canonical || "This host"}`),
+            h("div", { class: "t" }, `${lib.os?.label || lib.os?.canonical || "This host"}${lib.native_version && lib.native_version !== lib.version ? ` · native core ${lib.native_version}` : ""}`),
             h("div", { class: "s" }, `${lib.catalog?.platforms || 0} platforms · ${lib.catalog?.emulators || 0} emulators · ${lib.catalog?.bios_groups || 0} BIOS groups · ${lib.catalog?.builtin_configs || 0} configs`),
           ),
           h("span", { class: "badge local" }, "Ready"),
@@ -5832,6 +5833,7 @@ async function renderEmulators(token) {
     ));
   }
 
+  if (cheevos) body.append(cheevosCard(cheevos, emulation.enabled !== false));
   if (cores && selected) body.append(coresCard(cores));
   if (bios && selected) body.append(biosCard(bios));
   if (saves && selected) body.append(savesCard(saves));
@@ -5841,6 +5843,109 @@ async function renderEmulators(token) {
   if (state.emulationJob && !isEmulationJobTerminal(state.emulationJob)) {
     void pollEmulationJob(state.emulationJob.id);
   }
+}
+
+function cheevosCard(data, canEdit) {
+  const accounts = data.accounts || [];
+  const unsupported = data.unsupported || [];
+  const stored = data.account || {};
+  const signedIn = accounts.filter((row) => row.signed_in);
+
+  const userInput = h("input", {
+    class: "input", id: "cheevosUser", placeholder: "RetroAchievements username",
+    value: stored.username || (signedIn[0]?.username || ""), autocomplete: "username", spellcheck: "false",
+  });
+  const keyInput = h("input", {
+    class: "input", id: "cheevosKey", type: "password",
+    placeholder: stored.token_set ? "•••••••• stored — leave blank to keep" : "Web API key",
+    autocomplete: "off",
+  });
+  const hardcore = h("input", { type: "checkbox" });
+  const signIn = h("button", { class: "btn primary", disabled: !canEdit },
+    icon("check"), "Sign in to all");
+
+  const runLogin = async (emulator) => {
+    const body = { username: userInput.value.trim(), token: keyInput.value, hardcore: hardcore.checked };
+    if (emulator) body.emulator = emulator;
+    if (!body.username) { toast("Enter your RetroAchievements username", "bad"); return null; }
+    if (!body.token && !stored.token_set) { toast("Enter the web API key from retroachievements.org/settings", "bad"); return null; }
+    try {
+      const result = await api.cheevosLogin(body);
+      const written = Number(result.written ?? (result.action === "written" ? 1 : 0));
+      const errors = Number(result.errors || 0);
+      const who = result.account?.username || body.username;
+      if (errors) toast(`${who} signed in to ${written} emulator${written === 1 ? "" : "s"}; ${errors} could not be written`, "bad", 7000);
+      else toast(`${who} signed in${emulator ? "" : ` to ${written} emulator${written === 1 ? "" : "s"}`}`, "good");
+      keyInput.value = "";
+      state.emulation = null;
+      await route();
+      return result;
+    } catch (error) {
+      toast(error.message, "bad", 7000);
+      return null;
+    }
+  };
+  signIn.addEventListener("click", () => runLogin(null));
+
+  const signOut = async (emulator, forget = false) => {
+    try {
+      await api.cheevosLogout(emulator, forget);
+      toast(forget ? "RetroAchievements account forgotten" : `Signed out of ${emulator}`, "good");
+      state.emulation = null;
+      await route();
+    } catch (error) {
+      toast(error.message, "bad");
+    }
+  };
+
+  const rows = accounts.map((row) => h("tr", null,
+    h("td", null, h("b", null, row.name), h("div", { class: "sub" }, row.path || "no config file yet")),
+    h("td", null, row.exists ? h("span", { class: "badge local" }, row.format.toUpperCase()) : h("span", { class: "badge" }, "No file")),
+    h("td", null, row.signed_in
+      ? h("span", { class: "chip ok" }, icon("check"), row.username)
+      : h("span", { class: "chip" }, "Not signed in")),
+    h("td", null, row.signed_in
+      ? h("button", { class: "btn small ghost", disabled: !canEdit, onClick: () => signOut(row.emulator) }, "Sign out")
+      : h("button", { class: "btn small", disabled: !canEdit || !row.exists, title: row.exists ? "Write this account into the emulator" : "Launch the emulator once so it writes its config", onClick: () => runLogin(row.emulator) }, "Sign in")),
+  ));
+
+  return h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" },
+        h("h3", null, "RetroAchievements"),
+        h("p", { class: "sub" }, "One account, written into each emulator's own settings. EmuLibrary knows which key every emulator reads, and changes only those keys."),
+      ),
+      stored.token_set
+        ? h("span", { class: "chip ok" }, icon("check"), `Saved: ${stored.username}`)
+        : h("span", { class: "chip" }, "No saved account"),
+    ),
+    canEdit
+      ? h("div", { class: "form-grid" },
+          h("div", { class: "field" }, h("label", { for: "cheevosUser" }, "Username"), userInput),
+          h("div", { class: "field" }, h("label", { for: "cheevosKey" }, "Web API key"), keyInput),
+          h("div", { class: "field" },
+            h("label", null, "Hardcore"),
+            h("label", { class: "switch" }, hardcore, h("span", null, "Turn hardcore mode on")),
+            h("div", { class: "hint" }, "Find the key at retroachievements.org/settings → Keys."),
+          ),
+          h("div", { class: "field" }, h("label", null, " "), signIn),
+        )
+      : h("p", { class: "hint" }, "Turn the emulator manager on to sign in."),
+    accounts.length
+      ? h("div", { class: "map-wrap" }, h("table", { class: "map-table" },
+          h("thead", null, h("tr", null,
+            h("th", null, "Emulator"), h("th", null, "Settings"), h("th", null, "Account"), h("th", null, "Action"))),
+          h("tbody", null, rows),
+        ))
+      : h("p", { class: "sub" }, "No installed emulator on this machine keeps a RetroAchievements account EmuLibrary knows how to write."),
+    unsupported.length
+      ? h("p", { class: "hint" }, `${unsupported.length} installed emulator${unsupported.length === 1 ? "" : "s"} (${unsupported.map((row) => row.name).join(", ")}) keep no verified account settings here.`)
+      : null,
+    stored.token_set
+      ? h("div", { class: "row", style: { marginTop: "12px" } },
+          h("button", { class: "btn small ghost", disabled: !canEdit, onClick: () => signOut("", true) }, "Forget the saved account"))
+      : null,
+  );
 }
 
 function layoutCard(layout, canEdit) {
@@ -6322,6 +6427,220 @@ function configsCard(configs) {
 }
 
 // ------------------------------------------------------------- settings ---
+
+async function renderSettings(tab, token) {
+  const tabsDef = [
+    ["server", "Server", "server"],
+    ["emulators", "Emulators", "cart"],
+    ["kiosk", "Kiosk", "settings"],
+    ["platforms", "Platforms", "grid"],
+    ["about", "About", "grid"],
+  ];
+  const def = tabsDef.some(([key]) => key === tab) ? tab : "server";
+  const tabs = h("nav", { class: "tabs", "aria-label": "Settings" },
+    tabsDef.map(([key, label, glyph]) =>
+      h("a", { class: `tab ${def === key ? "active" : ""}`, href: `#/settings/${key}` }, icon(glyph), label)),
+  );
+  const body = h("div", { class: "settings-body" });
+  viewEl.replaceChildren(
+    h("div", { class: "page-head" },
+      h("div", { class: "grow" },
+        h("p", { class: "eyebrow" }, "Setup"),
+        h("h1", { class: "page-title" }, "Settings"),
+        h("p", { class: "page-sub" }, "Server, emulator display, kiosk mode and how RomMArcade behaves on this machine."),
+      ),
+      h("div", { class: "page-actions" },
+        h("button", {
+          class: "btn",
+          onClick: startSetup,
+          title: "Reopen the first-run wizard for the server, sign-in and game folders",
+        }, icon("refresh"), "Run setup again"),
+      ),
+    ),
+    h("div", { class: "settings-grid" }, tabs, body),
+  );
+  if (def === "server") await settingsServer(body, token);
+  else if (def === "emulators") await settingsEmulators(body, token);
+  else if (def === "kiosk") await settingsKiosk(body, token);
+  else if (def === "platforms") await settingsPlatforms(body, token);
+  else settingsAbout(body);
+}
+
+async function settingsServer(body, token) {
+  const cfg = state.config || (await api.config()).config;
+  const server = state.status?.server || {};
+  const activeId = cfg.active_server;
+  const list = (cfg.servers || []).map((s) => h("div", { class: "server-row" },
+    h("div", { class: "info" },
+      h("div", { class: "name" }, s.name || hostOf(s.url)),
+      h("div", { class: "url" }, s.url),
+    ),
+    s.id === activeId ? h("span", { class: "pillty" }, "Active") : h("button", { class: "btn small ghost", onClick: () => activateServer(s.id) }, "Use"),
+    h("button", { class: "icon-btn small", title: "Remove server", "aria-label": `Remove ${s.url}`, onClick: () => removeServer(s.id) }, icon("trash")),
+  ));
+
+  const authMode = h("select", { class: "select", id: "srvAuthMode" },
+    [["pair", "Pair a new token"], ["token", "Client token"], ["password", "Username & password"]].map(([v, l]) => h("option", { value: v }, l)),
+  );
+  const activeEntry = (cfg.servers || []).find((item) => item.id === activeId) || {};
+  const existingAuth = activeEntry.auth || {};
+  authMode.value = existingAuth.mode === "token" ? "token" : existingAuth.mode === "password" ? "password" : "pair";
+  const urlInput = h("input", { class: "input", id: "srvUrl", placeholder: "http://192.168.86.30:7676", value: server.url || "", spellcheck: "false" });
+  const nameInput = h("input", { class: "input", id: "srvName", placeholder: "Living-room RomM", value: server.name || "" });
+  const tokenInput = h("input", { class: "input", id: "srvToken", type: "password", placeholder: existingAuth.has_secret ? "•••••••• stored — leave blank to keep" : "rmm_…", autocomplete: "off" });
+  const userInput = h("input", { class: "input", id: "srvUser", placeholder: "james", autocomplete: "username", value: existingAuth.mode === "password" ? existingAuth.username || "" : "" });
+  const passInput = h("input", { class: "input", id: "srvPass", type: "password", autocomplete: "current-password", placeholder: existingAuth.has_secret ? "•••••••• stored — leave blank to keep" : "" });
+  const authFields = h("div", { class: "form-grid", id: "srvAuthFields" });
+  const statusLine = h("p", { class: "hint" }, server.reachable ? `Reachable · RomM ${server.version || ""}` : (server.error || ""));
+  if (server.reachable) statusLine.classList.add("good");
+
+  function paintAuthFields() {
+    const mode = authMode.value;
+    authFields.replaceChildren();
+    if (mode === "pair") {
+      authFields.append(h("div", { class: "field span" },
+        h("div", { class: "hint" }, "Save the address, then start a pairing to approve in RomM. This creates a token dedicated to RomMArcade."),
+        h("button", { class: "btn", style: { marginTop: "10px" }, onClick: () => startPairFromSettings(urlInput.value, nameInput.value) }, icon("server"), "Start pairing"),
+      ));
+    } else if (mode === "token") {
+      authFields.append(h("div", { class: "field span" }, h("label", { for: "srvToken" }, "Client token"), tokenInput,
+        h("div", { class: "hint" }, "A token from RomM, Client tokens. Leave the masked value untouched to keep the stored one.")));
+    } else {
+      authFields.append(
+        h("div", { class: "field" }, h("label", { for: "srvUser" }, "Username"), userInput),
+        h("div", { class: "field" }, h("label", { for: "srvPass" }, "Password"), passInput),
+      );
+    }
+  }
+  authMode.addEventListener("change", paintAuthFields);
+  paintAuthFields();
+
+  const card = h("div", { class: "card" },
+    h("div", { class: "card-head" },
+      h("div", { class: "grow" }, h("h3", null, "Servers"), h("p", { class: "sub" }, "RomMArcade can keep several RomM addresses and switch between them. The active one feeds the library.")),
+    ),
+    list.length ? h("div", { class: "server-list" }, list) : h("p", { class: "hint", style: { marginBottom: "14px" } }, "No server yet."),
+    h("div", { class: "divider" }),
+    h("div", { class: "form-grid" },
+      h("div", { class: "field span" }, h("label", { for: "srvUrl" }, "Server URL"), urlInput),
+      h("div", { class: "field" }, h("label", { for: "srvName" }, "Display name"), nameInput),
+      h("div", { class: "field" }, h("label", { for: "srvAuthMode" }, "Authentication"), authMode),
+      h("div", { class: "field span" }, authFields),
+    ),
+    statusLine,
+    h("div", { class: "row end", style: { marginTop: "16px" } },
+      h("button", { class: "btn", onClick: () => testFromSettings(urlInput.value, statusLine) }, icon("refresh"), "Test"),
+      h("button", { class: "btn primary", onClick: () => saveServerFromSettings(urlInput.value, nameInput.value, authMode.value, { token: tokenInput.value, username: userInput.value, password: passInput.value }) }, icon("check"), "Save server"),
+    ),
+  );
+  body.append(card);
+}
+
+async function activateServer(id) {
+  try {
+    const result = await api.activateServer(id);
+    state.status = await api.status();
+    clearClientCaches();
+    state.config = (await api.config()).config;
+    paintServerPill();
+    toast(`Now using ${result.server.name || hostOf(result.server.url)}`, "good");
+    route();
+  } catch (error) { toast(error.message, "bad"); }
+}
+
+async function removeServer(id) {
+  if (!confirm("Remove this server from RomMArcade? Installed games stay on disk.")) return;
+  try {
+    await api.removeServer(id);
+    state.config = (await api.config()).config;
+    state.status = await api.status();
+    clearClientCaches();
+    paintServerPill();
+    route();
+  } catch (error) { toast(error.message, "bad"); }
+}
+
+async function saveServerFromSettings(url, name, mode, secrets) {
+  try {
+    let auth;
+    if (mode === "token" && secrets.token) auth = { mode: "token", token: secrets.token };
+    else if (mode === "password" && secrets.username && secrets.password) auth = { mode: "password", username: secrets.username, password: secrets.password };
+    else if (mode === "pair") auth = undefined;
+    else auth = undefined; // blank secret: keep the stored auth untouched
+    if (mode === "pair") {
+      const cfg = await api.saveConfig({ server: { url, name } });
+      state.config = cfg.config;
+      await startPairFromSettings(url, name);
+      return;
+    }
+    const result = await api.saveConfig(auth ? { server: { url, name, auth } } : { server: { url, name } });
+    state.config = result.config;
+    state.status = await api.status();
+    state.platforms = null;
+    state.installs = null;
+    paintServerPill();
+    toast("Server saved", "good");
+    route();
+  } catch (error) { toast(error.message, "bad"); }
+}
+
+async function startPairFromSettings(url, name) {
+  if (!url) { toast("Enter a server URL first", "bad"); return; }
+  try {
+    const pair = await api.pairStart({ url, name });
+    const sheet = h("div", { class: "sheet" },
+      h("h2", null, "Pair with RomM"),
+      h("p", null, "Open this address in RomM and approve the device. RomMArcade receives its own token."),
+      h("div", { class: "pair-box" },
+        h("div", { class: "pair-code" }, pair.user_code),
+        h("a", { class: "pair-url", href: pair.verification_url, target: "_blank", rel: "noreferrer" }, pair.verification_url),
+        h("div", { class: "pair-wait" }, h("span", { class: "spinner" }), "Waiting for approval…"),
+      ),
+      h("div", { class: "row end" }, h("button", { class: "btn ghost", onClick: closeModal }, "Later")),
+    );
+    const close = openModal(sheet);
+    const started = Date.now();
+    const poll = async () => {
+      try {
+        const result = await api.pairPoll({ device_code: pair.device_code });
+        if (result.status === "approved") {
+          state.config = (await api.config()).config;
+          state.status = await api.status();
+          state.platforms = null;
+          state.installs = null;
+          paintServerPill();
+          close();
+          toast(`Paired as ${result.user?.username || "a RomM user"}`, "good");
+          route();
+          return;
+        }
+        if (["denied", "expired"].includes(result.status)) {
+          close();
+          toast(result.status === "denied" ? "Pairing was denied in RomM" : "The pairing code expired", "bad");
+          return;
+        }
+      } catch (error) { /* keep waiting */ }
+      if (Date.now() - started < (Number(pair.expires_in) || 600) * 1000 && !document.getElementById("modal").hidden) {
+        setTimeout(poll, Math.max(3, Number(pair.interval) || 5) * 1000);
+      }
+    };
+    setTimeout(poll, Math.max(3, Number(pair.interval) || 5) * 1000);
+  } catch (error) { toast(error.message, "bad"); }
+}
+
+async function testFromSettings(url, statusLine) {
+  statusLine.className = "hint";
+  statusLine.textContent = "Testing…";
+  try {
+    const result = await api.testServer({ url });
+    statusLine.textContent = `Reachable · RomM ${result.server.version || ""}${result.server.user ? " · " + result.server.user.username : ""}`;
+    statusLine.classList.add("good");
+  } catch (error) {
+    statusLine.textContent = error.message;
+    statusLine.classList.add("bad");
+  }
+}
+
 async function rescanEmulator(button) {
   if (button) button.disabled = true;
   try {

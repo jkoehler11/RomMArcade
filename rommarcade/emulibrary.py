@@ -517,7 +517,16 @@ class EmuLibraryService:
     def status(self) -> dict[str, Any]:
         if self._native is not None:
             try:
-                return self._native_call("status")
+                result = self._native_call("status")
+                # The native core has its own version string, baked in at build
+                # time.  What the app ships and what the Python core reports is
+                # the package version: it owns the catalogue, cheevos and every
+                # feature added since the last native build.  Say both rather
+                # than letting the older number answer for the newer package.
+                native_version = result.get("version")
+                result["version"] = self._version or native_version
+                result["native_version"] = native_version
+                return result
             except Exception as exc:  # noqa: BLE001
                 self.log(f"native status failed: {exc}")
         try:
@@ -993,6 +1002,41 @@ class EmuLibraryService:
             spec, plan, self._env(), dry_run=dry_run,
             on_success=lambda _job: self.refresh(),
         )
+
+    # -- RetroAchievements ---------------------------------------------------
+    # Each emulator keeps the account in its own settings file; EmuLibrary owns
+    # the key names, the path and the merge.  The app only decides which emulator
+    # to sign in and remembers the account so a new emulator can inherit it.
+    def _cheevos(self):
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        from emulibrary.core.cheevos import Cheevos
+
+        return Cheevos(
+            self._catalog, self._env(),
+            backups_root=self._state_dir / "backups",
+        )
+
+    def cheevos_accounts(self) -> dict[str, Any]:
+        return self._cheevos().accounts()
+
+    def cheevos_login(self, emulator: str, username: str, token: str, *,
+                      hardcore: bool | None = None, dry_run: bool = False,
+                      verify: bool = True) -> dict[str, Any]:
+        return self._cheevos().login(
+            emulator, username, token, hardcore=hardcore,
+            dry_run=dry_run, verify=verify,
+        )
+
+    def cheevos_login_all(self, username: str, token: str, *,
+                          hardcore: bool | None = None, dry_run: bool = False,
+                          verify: bool = True) -> dict[str, Any]:
+        return self._cheevos().login_all(
+            username, token, hardcore=hardcore, dry_run=dry_run, verify=verify,
+        )
+
+    def cheevos_logout(self, emulator: str, *, dry_run: bool = False) -> dict[str, Any]:
+        return self._cheevos().logout(emulator, dry_run=dry_run)
 
     def job(self, job_id: str) -> dict[str, Any]:
         return self._jobs_manager().get(job_id).to_dict()
