@@ -1866,7 +1866,7 @@ async function renderPlatform(slug, token) {
   const local = platform.local || {};
   const enabled = local.enabled !== false;
   const biosAvailable = needsBios(platform, local);
-  const gameCount = Number(platform.game_count ?? platform.rom_count) || 0;
+  const gameCount = Number(data.total ?? platform.game_count ?? platform.rom_count) || 0;
   const mapped = Boolean(enabled && local.path && local.launcher);
   const head = h("div", { class: "page-head" },
     h("div", { class: "grow" },
@@ -4296,8 +4296,18 @@ async function repairInstalls(button = null) {
 function drawPlatforms(platforms) {
   const gameCount = (platform) => Number(platform.game_count ?? platform.rom_count) || 0;
   const systems = platforms.filter((p) => p.is_game_platform !== false);
+  // RomM can carry more than one row for the same platform: a `dc` folder
+  // beside `dreamcast`, `3ds` beside `n3ds`, `ngc` beside `gc`.  Emptiness is
+  // a property of the platform, not one of its folders, so a zero-game row is
+  // only offered when no row with the same slug has games.  Otherwise Dreamcast
+  // shows up in both lists — and the second one opens a page with 23 games.
+  const family = (platform) => String(platform.slug || platform.fs_slug || "").toLowerCase();
+  const familyGames = new Map();
+  for (const platform of systems) {
+    familyGames.set(family(platform), (familyGames.get(family(platform)) || 0) + gameCount(platform));
+  }
   const withGames = systems.filter((p) => gameCount(p) > 0);
-  const withoutGames = systems.filter((p) => gameCount(p) === 0);
+  const withoutGames = systems.filter((p) => gameCount(p) === 0 && !familyGames.get(family(p)));
   const view = state.platformFilter === "empty" ? "empty" : "games";
   const shown = view === "empty" ? withoutGames : withGames;
   const total = shown.length;
