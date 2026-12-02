@@ -779,6 +779,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 /* The Update button's dropdown: one sheet, two groups (the app, then emulators). */
 .update-sheet { width: min(640px, 94vw); }
 .update-sheet-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.update-sheet-head .grow { flex: 1; min-width: 0; }
 .update-sheet-head h2 { margin: 0 0 4px; }
 .update-sheet-head .sub { margin: 0; }
 .update-group { padding: 14px 0; border-top: 1px solid var(--line); }
