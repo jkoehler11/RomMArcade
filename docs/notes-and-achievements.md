@@ -32,8 +32,8 @@ which case it is before the session starts:
 | What the tab shows | What it means | What to do |
 | --- | --- | --- |
 | green **Signed in as …** | this machine's emulator has the account and achievements are on | nothing — progress counts |
-| amber **Achievements are off in …** with **Turn it on** | the account is saved (in the emulator and in RomMArcade), but the emulator's enable flag is off | press **Turn it on**; the account is re-applied without retyping the key |
-| amber **Achievements are off in …** with **Open Emulators** | the emulator holds an account RomMArcade did not save, so turning it on needs the key again | sign in on the Emulators page |
+| amber **Achievements are off in …** with **Turn it on** | the account is saved (in the emulator and in RomMArcade), but the emulator's enable flag is off | press **Turn it on**; the account is re-applied without retyping the password |
+| amber **Achievements are off in …** with **Open Emulators** | the emulator holds an account RomMArcade did not save, so turning it on needs the password again | sign in on the Emulators page |
 | amber **RetroAchievements is not signed in on this machine** | no account in that emulator at all | **Sign in** on the Emulators page |
 | amber **… keeps no RetroAchievements account here** | EmuLibrary has no verified settings for that emulator | the list below still works; progress is tracked by the emulator's own tools, if any |
 
