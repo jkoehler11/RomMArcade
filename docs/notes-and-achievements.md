@@ -37,9 +37,10 @@ which case it is before the session starts:
 | amber **RetroAchievements is not signed in on this machine** | no account in that emulator at all | **Sign in** on the Emulators page |
 | amber **… keeps no RetroAchievements account here** | EmuLibrary has no verified settings for that emulator | the list below still works; progress is tracked by the emulator's own tools, if any |
 
-The account itself lives on the **Emulators** page: one username and web API key,
-verified against retroachievements.org, written into every installed emulator whose
-settings EmuLibrary can name. See [emulibrary.md](emulibrary.md#retroachievements).
+The account itself lives on the **Emulators** page: one username and password. The
+password is traded once for a login token at retroachievements.org, and only that
+token is written into every installed emulator whose settings EmuLibrary can name.
+See [emulibrary.md](emulibrary.md#retroachievements).
 
 Every achievement shows its badge, title, description, its type when RomM knows one,
 how many players have earned it, its points, and either a green **Earned** pill with

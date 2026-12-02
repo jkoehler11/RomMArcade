@@ -113,24 +113,33 @@ export function toast(message, kind = "info", timeout = 4200) {
   setTimeout(() => el.remove(), timeout);
 }
 
+let activeClose = null;
+
 export function openModal(node, { onClose } = {}) {
+  if (activeClose) activeClose();
   const root = document.getElementById("modal");
   root.hidden = false;
   root.replaceChildren(node);
   const close = (event) => {
     if (event && event.target !== root) return;
-    root.hidden = true;
-    root.replaceChildren();
+    if (!root.hidden) {
+      root.hidden = true;
+      root.replaceChildren();
+    }
     document.removeEventListener("keydown", onKey);
+    root.removeEventListener("click", close);
+    if (activeClose === close) activeClose = null;
     onClose?.();
   };
   const onKey = (event) => { if (event.key === "Escape") close(); };
   root.addEventListener("click", close);
   document.addEventListener("keydown", onKey);
+  activeClose = close;
   return close;
 }
 
 export function closeModal() {
+  if (activeClose) { activeClose(); return; }
   const root = document.getElementById("modal");
   if (!root || root.hidden) return;
   root.hidden = true;

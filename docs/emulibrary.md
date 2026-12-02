@@ -171,9 +171,14 @@ what a desktop has:
 ## RetroAchievements
 
 The **Emulators** page carries one RetroAchievements card. Enter the username and
-the **web API key** from retroachievements.org/settings and press **Sign in to
-all**; the same account is written into the settings file of every installed
-emulator that keeps one, and each row can be signed in or out on its own.
+**password** and press **Sign in to all**; the password is sent once to
+`dorequest.php?r=login2`, and the login token that comes back is written into the
+settings file of every installed emulator that keeps one. Each row can be signed
+in or out on its own. The password itself is never written to an emulator or to
+the app's own files — only the token is kept, so pressing Sign in later can reuse
+it without asking again. A token that RetroAchievements has revoked produces a
+401 asking for the password; the Web API key is a different credential and does
+not work here.
 
 The game page's **Achievements** tab reads the same state: it names the emulator this
 platform launches, and shows a green "signed in as" line, an amber banner with a
@@ -182,16 +187,18 @@ one-click **Turn it on**, or a banner that the account is missing altogether.
 EmuLibrary owns the knowledge: the catalogue names each emulator's settings file
 and the exact keys inside it, so RomMArcade never guesses a key name. Today that
 covers RetroArch (`cheevos_*` in `retroarch.cfg`), Dolphin (`Username`/`ApiToken`
-under `[Achievements]`), PCSX2 (`Username`/`Token`) and PPSSPP
-(`AchievementsUserName`/`AchievementsToken`). An installed emulator with no
-verified block is listed as such instead of being written to blind.
+under `[Achievements]` in `RetroAchievements.ini`), PCSX2 (`Username`/`Token` in
+`PCSX2.ini`, with the token in `secrets.ini` on current builds) and PPSSPP
+(`AchievementsUserName` in `ppsspp.ini`, with the token in
+`ppsspp_retroachievements.dat`). An installed emulator with no verified block is
+listed as such instead of being written to blind.
 
-The username and key are verified against retroachievements.org before anything
-is written; a wrong key is a 401, not four broken configs. Every write is backed
+The credentials are verified by the same `login2` exchange before anything is
+written; a wrong password is a 401, not four broken configs. Every write is backed
 up first and merges only those keys — the rest of the file, including comments and
 other settings, is untouched. RomMArcade also remembers the account in
 `<data>/cheevos.json` (mode 0600) so an emulator installed later can inherit it
-with one click; the API returns only `username` and `token_set`, never the key
+with one click; the API returns only `username` and `token_set`, never the token
 itself. Forgetting the saved account does not sign out an emulator: the
 credentials already copied into it stay there until you sign that emulator out.
 

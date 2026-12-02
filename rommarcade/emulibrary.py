@@ -58,6 +58,14 @@ def _import_package():
         ) from first_error
 
 
+class _DomainFailure(RuntimeError):
+    """The core is not importable yet, but the caller still needs the status."""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.http_status = status
+
+
 def _domain_error(code: str, message: str, *, status: int = 400) -> Exception:
     """Return the core's typed error when available, otherwise a plain error."""
     try:
@@ -65,7 +73,7 @@ def _domain_error(code: str, message: str, *, status: int = 400) -> Exception:
 
         return EmuError(code, message, http_status=status)
     except Exception:  # noqa: BLE001 - compatibility core may not be importable yet
-        return RuntimeError(message)
+        return _DomainFailure(message, status)
 
 
 class EmuLibraryService:
@@ -1079,9 +1087,17 @@ class EmuLibraryService:
     def cheevos_accounts(self) -> dict[str, Any]:
         return self._cheevos().accounts()
 
+    def cheevos_connect(self, username: str, password: str) -> dict[str, Any]:
+        """Exchange a password for a Connect API login token; writes nothing."""
+        return self._cheevos().connect(username, password)
+
+    def cheevos_verify(self, username: str, token: str) -> dict[str, Any]:
+        """Validate a saved login token and return a fresh one; writes nothing."""
+        return self._cheevos().verify(username, token)
+
     def cheevos_login(self, emulator: str, username: str, token: str, *,
                       hardcore: bool | None = None, dry_run: bool = False,
-                      verify: bool = True) -> dict[str, Any]:
+                      verify: bool = False) -> dict[str, Any]:
         return self._cheevos().login(
             emulator, username, token, hardcore=hardcore,
             dry_run=dry_run, verify=verify,
@@ -1089,7 +1105,7 @@ class EmuLibraryService:
 
     def cheevos_login_all(self, username: str, token: str, *,
                           hardcore: bool | None = None, dry_run: bool = False,
-                          verify: bool = True) -> dict[str, Any]:
+                          verify: bool = False) -> dict[str, Any]:
         return self._cheevos().login_all(
             username, token, hardcore=hardcore, dry_run=dry_run, verify=verify,
         )

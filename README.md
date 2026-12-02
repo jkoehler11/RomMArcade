@@ -42,8 +42,9 @@ you have is the setup that plays.
 - **Everything RomM knows, on the game page.** Notes you can write, RetroAchievements with the
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
   the manual, the walkthrough, the screenshots, every version and every file.
-- **RetroAchievements signed in where it counts.** One account and web API key, written into each
-  emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP — from the Emulators page. The
+- **RetroAchievements signed in where it counts.** One account and password, exchanged once for a
+  login token and written into each emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP —
+  from the Emulators page. The
   Achievements tab says whether this machine is reporting progress: an amber banner with a one-click
   **Turn it on** when the emulator has the account but the enable flag is off, and a green
   **Signed in as …** line when it is in play. See [docs/notes-and-achievements.md](docs/notes-and-achievements.md).

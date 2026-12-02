@@ -1710,39 +1710,40 @@ function uploadGamesDialog(platform, done) {
   }
 
   const progressText = h("p", { class: "note" }, "");
+  let controller = null;
+  let cancelled = false;
   const start = h("button", {
     class: "btn primary", disabled: true, onClick: async () => {
       start.disabled = true;
-      cancel.disabled = false;
-      const controller = new AbortController();
+      cancelled = false;
+      controller = new AbortController();
       let uploaded = 0;
       let failed = 0;
       const scanTasks = [];
       let scanError = "";
-      try {
-        for (const item of queue) {
-          if (item.state === "done") { uploaded += 1; continue; }
-          item.state = "uploading";
-          item.percent = 0;
-          rowsFor();
-          try {
-            const answer = await send(item, controller.signal);
-            item.state = "scanning";
-            item.percent = 100;
-            if (answer?.scan_task) scanTasks.push(answer.scan_task);
-            if (answer?.scan_error) scanError = answer.scan_error;
-            uploaded += 1;
-          } catch (error) {
-            item.state = "error";
-            item.message = error.message;
-            failed += 1;
-          }
-          rowsFor();
-          progressText.textContent = `${uploaded} of ${queue.length} uploaded${failed ? `, ${failed} failed` : ""}`;
+      for (const item of queue) {
+        if (cancelled) break;
+        if (item.state === "done") { uploaded += 1; continue; }
+        item.state = "uploading";
+        item.percent = 0;
+        rowsFor();
+        try {
+          const answer = await send(item, controller.signal);
+          item.state = "scanning";
+          item.percent = 100;
+          if (answer?.scan_task) scanTasks.push(answer.scan_task);
+          if (answer?.scan_error) scanError = answer.scan_error;
+          uploaded += 1;
+        } catch (error) {
+          item.state = "error";
+          item.message = error.message;
+          failed += 1;
         }
-      } finally {
-        cancel.disabled = true;
+        rowsFor();
+        progressText.textContent = `${uploaded} of ${queue.length} uploaded${failed ? `, ${failed} failed` : ""}`;
       }
+      if (cancelled) return;
+      controller = null;
       if (uploaded) {
         progressText.textContent = `${uploaded} uploaded — RomM is scanning ${label}.`;
         toast(`${uploaded} file${uploaded === 1 ? "" : "s"} uploaded. RomM is scanning ${label}.`, "good", 6000);
@@ -1757,7 +1758,15 @@ function uploadGamesDialog(platform, done) {
     },
   }, icon("upload"), "Upload");
 
-  const cancel = h("button", { class: "btn ghost", disabled: true, onClick: () => closeModal() }, "Close");
+  const cancel = h("button", {
+    class: "btn ghost",
+    title: "Close; stops the rest of the queue if an upload is running",
+    onClick: () => {
+      cancelled = true;
+      controller?.abort();
+      closeModal();
+    },
+  }, "Close");
 
   openModal(h("div", { class: "sheet upload-sheet" },
     h("h2", null, `Upload to ${label}`),
@@ -1768,7 +1777,7 @@ function uploadGamesDialog(platform, done) {
     list,
     progressText,
     h("div", { class: "row end", style: { marginTop: "16px" } }, cancel, start),
-  ));
+  ), { onClose: () => { cancelled = true; controller?.abort(); } });
   rowsFor();
 }
 
@@ -5998,28 +6007,28 @@ function cheevosCard(data, canEdit) {
     class: "input", id: "cheevosUser", placeholder: "RetroAchievements username",
     value: stored.username || (signedIn[0]?.username || ""), autocomplete: "username", spellcheck: "false",
   });
-  const keyInput = h("input", {
-    class: "input", id: "cheevosKey", type: "password",
-    placeholder: stored.token_set ? "•••••••• stored — leave blank to keep" : "Web API key",
-    autocomplete: "off",
+  const passwordInput = h("input", {
+    class: "input", id: "cheevosPassword", type: "password",
+    placeholder: stored.token_set ? "•••••••• token saved — leave blank to reuse" : "RetroAchievements password",
+    autocomplete: "current-password",
   });
   const hardcore = h("input", { type: "checkbox" });
   const signIn = h("button", { class: "btn primary", disabled: !canEdit },
     icon("check"), "Sign in to all");
 
   const runLogin = async (emulator) => {
-    const body = { username: userInput.value.trim(), token: keyInput.value, hardcore: hardcore.checked };
+    const body = { username: userInput.value.trim(), password: passwordInput.value, hardcore: hardcore.checked };
     if (emulator) body.emulator = emulator;
     if (!body.username) { toast("Enter your RetroAchievements username", "bad"); return null; }
-    if (!body.token && !stored.token_set) { toast("Enter the web API key from retroachievements.org/settings", "bad"); return null; }
+    if (!body.password && !stored.token_set) { toast("Enter your RetroAchievements password", "bad"); return null; }
     try {
       const result = await api.cheevosLogin(body);
       const written = Number(result.written ?? (result.action === "written" ? 1 : 0));
       const errors = Number(result.errors || 0);
       const who = result.account?.username || body.username;
       if (errors) toast(`${who} signed in to ${written} emulator${written === 1 ? "" : "s"}; ${errors} could not be written`, "bad", 7000);
-      else toast(`${who} signed in${emulator ? "" : ` to ${written} emulator${written === 1 ? "" : "s"}`}`, "good");
-      keyInput.value = "";
+      else toast(`${who} signed in${emulator ? "" : ` to ${written} emulator${written === 1 ? "" : "s"}`} — restart an open emulator to pick it up`, "good", 6500);
+      passwordInput.value = "";
       state.emulation = null;
       await route();
       return result;
@@ -6065,11 +6074,11 @@ function cheevosCard(data, canEdit) {
     canEdit
       ? h("div", { class: "form-grid" },
           h("div", { class: "field" }, h("label", { for: "cheevosUser" }, "Username"), userInput),
-          h("div", { class: "field" }, h("label", { for: "cheevosKey" }, "Web API key"), keyInput),
+          h("div", { class: "field" }, h("label", { for: "cheevosPassword" }, "Password"), passwordInput),
           h("div", { class: "field" },
             h("label", null, "Hardcore"),
             h("label", { class: "switch" }, hardcore, h("span", null, "Turn hardcore mode on")),
-            h("div", { class: "hint" }, "Find the key at retroachievements.org/settings → Keys."),
+            h("div", { class: "hint" }, "Used once to get a login token; the password itself is not saved."),
           ),
           h("div", { class: "field" }, h("label", null, " "), signIn),
         )

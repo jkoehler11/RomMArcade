@@ -2544,25 +2544,45 @@ class App:
             data = body if isinstance(body, dict) else {}
             stored = self.cheevos_accounts.account()
             username = str(data.get("username") or stored["username"]).strip()
+            password = str(data.get("password") or "")
             token = str(data.get("token") or "").strip() or stored["token"]
-            if not username or not token:
-                raise HttpError(400, "A RetroAchievements username and web API key are required.")
+            if not username or not (password or token):
+                raise HttpError(400, "A RetroAchievements username and password are required.")
             hardcore = data.get("hardcore")
+            check = bool(data.get("verify", True))
+            if password:
+                # The emulators keep a login token, not the password: exchange it
+                # once here and save only the token that comes back.
+                account = self._cheevos_call(self.emulibrary.cheevos_connect, username, password)
+                username, token = account["username"], account["token"]
+            elif check and token:
+                try:
+                    account = self._cheevos_call(self.emulibrary.cheevos_verify, username, token)
+                except HttpError as exc:
+                    if exc.status in (401, 403):
+                        raise HttpError(
+                            401,
+                            "The saved RetroAchievements login token is no longer valid "
+                            f"({exc.message}). Enter your password to sign in again.",
+                        ) from None
+                    raise
+                username, token = account["username"], account["token"]
             emulator = str(data.get("emulator") or "").strip()
             if emulator:
                 result = self._cheevos_call(
                     self.emulibrary.cheevos_login, emulator, username, token,
                     hardcore=hardcore, dry_run=bool(data.get("dry_run")),
-                    verify=bool(data.get("verify", True)),
                 )
             else:
                 result = self._cheevos_call(
                     self.emulibrary.cheevos_login_all, username, token,
                     hardcore=hardcore, dry_run=bool(data.get("dry_run")),
-                    verify=bool(data.get("verify", True)),
                 )
             if not bool(data.get("dry_run")):
                 result["account"] = self.cheevos_accounts.save(username, token)
+            else:
+                result["account"] = {"username": username, "token_set": bool(token)}
+            result.pop("login_token", None)
             return 200, JSON, result
 
         if route == ("POST", "/api/emulation/cheevos/logout"):
