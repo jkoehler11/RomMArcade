@@ -199,15 +199,25 @@ class MprisService:
             connection.register_object(OBJECT_PATH, iface_root, on_call, on_get, on_set)
             connection.register_object(OBJECT_PATH, iface_player, on_call, on_get, on_set)
 
-        self.loop = GLib.MainLoop()
-        Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameOwnerFlags.NONE,
-                         on_bus, None, None)
-
         def run():
+            # A main context of this thread's own.  `GLib.MainLoop()` with no
+            # argument runs on the process-wide default context and holds it for
+            # as long as the bridge lives, which is exactly what keeps GTK's
+            # application from starting on the main thread: the window dies with
+            # "cannot acquire the default main context because it is already
+            # acquired by another thread" and the app falls back to the browser.
+            # With its own context the media widget and the window both work.
+            context = GLib.MainContext.new()
+            context.push_thread_default()
             try:
+                self.loop = GLib.MainLoop(context)
+                Gio.bus_own_name(Gio.BusType.SESSION, BUS_NAME, Gio.BusNameOwnerFlags.NONE,
+                                 on_bus, None, None)
                 self.loop.run()
             except Exception:  # noqa: BLE001 - a stopped loop is the shutdown path
                 pass
+            finally:
+                context.pop_thread_default()
 
         self.thread = threading.Thread(target=run, name="rommarcade-mpris", daemon=True)
         self.thread.start()
