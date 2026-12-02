@@ -162,7 +162,6 @@ def _slug_list(value: Any) -> list[str]:
 # a plain config PUT (a write route that can set the PIN can also clear it).
 CONFIG_SECTIONS = (
     "web",
-    "emudeck",
     "emulation",
     "library",
     "ui",
@@ -182,19 +181,7 @@ def default_config() -> dict[str, Any]:
         "active_server": "",
         "servers": [],
         "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0", "window": {}},
-        "emudeck": {
-            "enabled": True,
-            "root": "",
-            "roms_root": "",
-            "bios_root": "",
-            "launchers_root": "",
-            "overrides": {},
-        },
-        "emulation": {
-            "enabled": True,
-            "provider": "emulibrary",
-            "fallback_to_emudeck": True,
-        },
+        "emulation": {"enabled": True},
         "library": {
             "mode": "",
             "root": "",
@@ -239,6 +226,21 @@ def default_config() -> dict[str, Any]:
     }
 
 
+def _migrate(data: dict[str, Any]) -> dict[str, Any]:
+    """Drop sections a previous version owned and this one does not.
+
+    A config written before EmuDeck was removed still carries its section and
+    the provider choice.  Leaving them in place means the next save writes dead
+    keys back to disk and a later reader mistakes them for settings that matter.
+    """
+    data.pop("emudeck", None)
+    emulation = data.get("emulation")
+    if isinstance(emulation, dict):
+        emulation.pop("provider", None)
+        emulation.pop("fallback_to_emudeck", None)
+    return data
+
+
 def _merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(base)
     for key, value in (patch or {}).items():
@@ -256,7 +258,11 @@ WINDOW_KEYS = ("x", "y", "width", "height", "maximized")
 def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
     """Keep a browser-supplied section to the shape its readers expect."""
     clean = dict(value)
-    if section == "platforms":
+    if section == "emulation":
+        # One provider: a browser that still sends a provider choice writes a
+        # dead key, and a later reader would mistake it for a setting.
+        clean = {"enabled": bool(clean.get("enabled", True))}
+    elif section == "platforms":
         clean["hidden"] = _slug_list(clean.get("hidden"))
     elif section == "kiosk":
         # A config PUT may not write or clear the PIN: doing so would let any
@@ -329,7 +335,7 @@ class ConfigStore:
                     with open(self._path, "r", encoding="utf-8") as handle:
                         stored = json.load(handle)
                     if isinstance(stored, dict):
-                        data = _merge(data, stored)
+                        data = _migrate(_merge(data, stored))
                 except (OSError, json.JSONDecodeError):
                     # A corrupt file must not brick the app; keep a copy.
                     try:
@@ -485,6 +491,26 @@ class ConfigStore:
             section["bindings"] = table
             self.save()
 
+    def set_save_refusals(self, rom_id: int, ids: list[str]) -> None:
+        """Remember saves the operator took off a game, so nothing claims them again.
+
+        An automatic claim that finds a card's own game name would otherwise undo
+        the unbinding on the next panel open, which makes the button a lie.
+        """
+        with self._lock:
+            section = self._data.setdefault("save_sync", {})
+            table = section.get("refused")
+            if not isinstance(table, dict):
+                table = {}
+            key = str(int(rom_id))
+            values = [str(item).strip() for item in (ids or []) if str(item).strip()]
+            if values:
+                table[key] = values
+            else:
+                table.pop(key, None)
+            section["refused"] = table
+            self.save()
+
     def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
         """Write the PIN hash.  Only the kiosk endpoints call this."""
         with self._lock:
@@ -496,19 +522,6 @@ class ConfigStore:
             kiosk["locked_until"] = 0
             self.save()
             return self.get()
-
-    def set_override(self, platform_key: str, override: dict[str, Any] | None) -> None:
-        with self._lock:
-            overrides = self._data.setdefault("emudeck", {}).setdefault("overrides", {})
-            if override is None:
-                overrides.pop(platform_key, None)
-            else:
-                clean = {k: v for k, v in override.items() if v not in (None, "")}
-                if clean:
-                    overrides[platform_key] = clean
-                else:
-                    overrides.pop(platform_key, None)
-            self.save()
 
 
 def _mask(secret: str) -> str:

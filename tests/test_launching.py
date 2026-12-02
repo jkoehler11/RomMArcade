@@ -152,7 +152,7 @@ class PlacementTests(unittest.TestCase):
         )
 
     def test_the_launcher_name_may_be_unknown_but_argv0_known(self):
-        # EmuDeck hands us a shell wrapper; the emulator is what argv[0] runs.
+        # A launcher wrapper hands us a shell script; the emulator is what argv[0] runs.
         command = ["/home/x/tools/launchers/retroarch.sh", "-L", "core", "rom"]
         self.assertEqual(
             launching.apply_fullscreen(command, "", True)[1], "--fullscreen"

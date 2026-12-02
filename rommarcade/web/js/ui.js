@@ -356,3 +356,27 @@ export function platformCard(platform, active = false) {
 export function skeletonGrid(count = 12) {
   return h("div", { class: "grid" }, Array.from({ length: count }, () => h("div", { class: "skel card" })));
 }
+
+/**
+ * What a page shows while its data is on the way: the shape of the page, greyed.
+ * It replaces the full-screen "loading from RomM" bar for anything that already
+ * knows what it is going to look like.
+ */
+export function pageSkeleton({ cards = 12, rows = 0, lines = 2 } = {}) {
+  return h("div", { class: "page-skeleton", "aria-busy": "true" },
+    h("div", { class: "page-head" },
+      h("div", { class: "grow" },
+        h("div", { class: "skel line", style: { width: "90px", height: "11px" } }),
+        h("div", { class: "skel line", style: { width: "260px", height: "30px", marginTop: "10px" } }),
+        h("div", { class: "skel line", style: { width: "340px", height: "12px", marginTop: "10px" } }),
+      ),
+      h("div", { class: "page-actions" }, h("div", { class: "skel line", style: { width: "120px", height: "36px" } })),
+    ),
+    rows
+      ? h("div", { class: "skeleton-rows" }, Array.from({ length: rows }, () =>
+          h("div", { class: "skel row" })))
+      : null,
+    cards ? skeletonGrid(cards) : null,
+    lines ? h("span", { class: "visually-hidden" }, "Loading from RomM") : null,
+  );
+}

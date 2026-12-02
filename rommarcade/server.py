@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import glob
 import io
+import hashlib
 import json
 import mimetypes
 import os
@@ -43,38 +44,28 @@ from .config import (
     log_path,
 )
 
+from . import audiotags
+from . import mpris as mpris_bridge
+from .mpris import PlayerState
+from .music import (
+    AUDIO_EXTENSIONS,
+    audio_name,
+    facet_page,
+    game_page,
+    music_params,
+    platform_facet,
+    playlist as playlist_row,
+    soundtrack_file,
+    track_page,
+)
 from .deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from .downloads import DownloadManager
 from . import hardware
-from .emudeck import (
-    EmuDeckError,
-    bios_target,
-    build_command,
-    cemu_keys_status,
-    download_emulator_storage,
-    migration_move,
-    migration_snapshot,
-    repair_emulator_bios,
-    create_library,
-    detect as detect_emudeck,
-    apply_display,
-    install_path,
-    invalidate_cache as invalidate_emudeck,
-    library_roots,
-    list_displays,
-    plan_library,
-    platform_choices,
-    platform_mapping,
-    remove_game_saves,
-    rom_file,
-    rom_target_name,
-    spawn,
-    spawn_process,
-    suggest_library_root,
-    sync_cemu_keys,
-)
+from .emulator_updates import EmulatorUpdates
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
 from . import media
+from .launching import apply_display, list_displays, spawn_process
+from .naming import InstallError, bios_target, install_path, rom_file, rom_target_name
 from .romm import RomMClient, RomMError
 from .saves import LibrarySaves, SaveSyncError, SaveSyncService
 from .states import (
@@ -89,7 +80,14 @@ from .state import StateStore, ensure_dirs
 from .updates import UpdateError, UpdateService
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+# The kinds of metadata-derived collection RomM can build, in the order its own
+# settings offer them.
+VIRTUAL_KINDS = ("collection", "franchise", "genre", "mode", "company",
+                 "publisher", "developer", "all")
 MAX_BODY = 2 * 1024 * 1024
+# A single uploaded game: large enough for a DVD image, small enough to be a mistake.
+ROM_UPLOAD_LIMIT = 32 * 1024 * 1024 * 1024
 
 # The only writes a kiosk performs: playing a game (which also pulls and pushes
 # saves) and taking a deep link from RomM's own Play menu.
@@ -102,6 +100,8 @@ KIOSK_ALLOWED_WRITES = {
 }
 
 COVER_LIMIT = 12 * 1024 * 1024
+BADGE_LIMIT = 1024 * 1024
+SOUNDTRACK_LIMIT = 200 * 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 64 * 1024 * 1024
 MAX_LIBRARY = 5000
@@ -196,6 +196,15 @@ class App:
         self.log_file = log_path()
         cfg = self.config.get()
         self._lock = threading.RLock()
+        # None until a note write answers whether this token may write them.
+        self._notes_writable: dict[str, bool] = {}
+        # rom_file_id -> the RomM paths behind a track (stream and album art).
+        self._music_index: dict[int, dict[str, str]] = {}
+        # What the UI is playing, so the OS media widget can show and drive it.
+        self.player = PlayerState()
+        self.mpris = None
+        # None until a soundtrack write answers whether this token may write them.
+        self._soundtrack_writable: dict[str, bool] = {}
         # One builder at a time: a warm thread and a request both wanting the
         # platform list must not run RomM's 4-second scan twice in parallel.
         self._platforms_lock = threading.Lock()
@@ -214,8 +223,9 @@ class App:
         self._reachability: tuple[float, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         self.emulibrary = EmuLibraryService(self.config, self.log)
-        # EmuLibrary knows where each emulator keeps its saves; when it is the
-        # active provider, sync reads that instead of EmuDeck's folders.
+        self.emulator_updates = EmulatorUpdates(self.emulibrary, self.log)
+        # EmuLibrary knows where each emulator keeps its saves, so sync reads
+        # that inventory instead of scanning a folder shape of its own.
         self.save_sync.library = LibrarySaves(self.emulibrary, self.config, self.log)
         self.save_sync.library_active = lambda: (
             str(self.emulation_status().get("provider") or "") == "emulibrary"
@@ -276,6 +286,10 @@ class App:
         with self._lock:
             self._cache[key] = (_now(), value)
         return value
+
+    def _cache_forget(self, key: str) -> None:
+        with self._lock:
+            self._cache.pop(key, None)
 
     def _cache_clear(self) -> None:
         with self._lock:
@@ -497,40 +511,7 @@ class App:
         table = (self.config.get().get("launch") or {}).get("fullscreen")
         return launching.fullscreen_enabled(table, emulator)
 
-    def emudeck_mapping_for(self, platform_key: str) -> dict[str, Any]:
-        """The EmuDeck view of a platform: its launcher, core and folder."""
-        cfg = self.config.get()
-        emu = detect_emudeck(cfg)
-        if not emu.get("usable"):
-            return {}
-        try:
-            platform = self.resolve_platform(platform_key)
-        except HttpError:
-            return {}
-        return platform_mapping(
-            platform, emu, emu["launchers"], emu["cores"],
-            (cfg.get("emudeck") or {}).get("overrides") or {},
-        )
 
-    def emudeck_fallback(self, platform_key: str, path: str, reason: str) -> dict[str, Any] | None:
-        """Launch through EmuDeck when the active provider cannot build a plan.
-
-        EmuLibrary's catalog covers 21 platforms; a library can hold more, and the
-        EmuDeck tree beside it often already knows the ones it does not.  Falling
-        back per platform beats a Play button that answers with a traceback.
-        """
-        if not bool((self.config.get().get("emulation") or {}).get("fallback_to_emudeck", True)):
-            return None
-        mapping = self.emudeck_mapping_for(platform_key)
-        if not mapping.get("launcher"):
-            return None
-        try:
-            command = build_command(mapping, path)
-        except Exception as exc:  # noqa: BLE001 - a fallback that fails is not a crash
-            self.log(f"EmuDeck fallback could not build a command for {platform_key}: {exc}")
-            return None
-        self.log(f"launching {platform_key} through EmuDeck: {reason}")
-        return {"command": command, "mapping": mapping, "provider": "emudeck"}
 
     def _launch_failure(self, process: Any, log: str, name: str, seconds: float = 2.5,
                         emulator: str = "") -> dict[str, Any] | None:
@@ -607,6 +588,31 @@ class App:
 
         threading.Thread(target=run, daemon=True).start()
 
+    def _watch_scan(self, task_id: str, timeout: float = 900.0) -> None:
+        """Drop the library cache once the scan this app queued has finished.
+
+        An upload writes the file, and RomM registers it while its scan runs —
+        after the caches were rebuilt from a library that did not contain it
+        yet.  Without this the new game is invisible on every client (and every
+        open window) until the ten-minute TTL runs out, which reads as "the
+        upload never showed up".  Poll the task the upload was given, then throw
+        the lists away so the next reader builds them from the scanned library.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            time.sleep(SCAN_WATCH_INTERVAL)
+            try:
+                task = self.client().task(task_id)
+            except (RomMError, HttpError, OSError, AttributeError):
+                continue
+            status = str((task or {}).get("status") or "").strip().lower()
+            if status in ("finished", "failed", "stopped", "canceled", "cancelled", "error"):
+                with self._lock:
+                    self._cache.pop("library", None)
+                    self._cache.pop("platforms", None)
+                self.log(f"scan {task_id} {status}: library cache dropped")
+                return
+
     def _rom_installed(self, rom_id: int, platform: str) -> None:
         """A finished install changes a platform's folder and installed count.
 
@@ -649,93 +655,40 @@ class App:
     def active_server(self) -> dict[str, Any] | None:
         return self.config.active_server()
 
-    def emudeck_enabled(self) -> bool:
-        return bool(self.config.get().get("emudeck", {}).get("enabled", True))
 
     def require_provider(self) -> None:
-        """A download needs a provider that owns folders, not EmuDeck by name.
+        """Installs and launches need EmuLibrary, the one provider there is."""
+        self.require_emulibrary()
 
-        `require_emudeck` in front of `/api/install` is what answered RomM's Play
-        button with "EmuDeck is not the active provider" on a machine running the
-        default provider: the game *can* be installed there, and manually it was.
-        """
-        provider = str(self.emulation_status().get("provider") or "")
-        if provider in ("emudeck", "emulibrary"):
-            return
-        if provider == "off":
-            raise HttpError(
-                409,
-                "Installs and launches are turned off. Turn emulator management back on "
-                "in Settings, Emulators.",
-            )
-        raise HttpError(
-            409,
-            "No emulator provider is available, so there is nowhere to install to. "
-            "Check Settings, Emulators.",
-        )
-
-    def require_emudeck(self) -> None:
-        if not self.emudeck_enabled():
-            raise HttpError(
-                409,
-                "Installs and launches are turned off. Turn the EmuDeck integration back on in Settings, EmuDeck.",
-            )
-        status = self.emulation_status()
-        if status.get("provider") != "emudeck":
-            raise HttpError(
-                409,
-                "EmuDeck is not the active provider. Choose EmuDeck in Settings, Emulators.",
-            )
-
-    # -- emulation provider ----------------------------------------------
+    # -- emulation -------------------------------------------------------
     def emulation_section(self) -> dict[str, Any]:
         cfg = self.config.get()
         section = cfg.get("emulation") or {}
         return section if isinstance(section, dict) else {}
 
     def emulation_status(self) -> dict[str, Any]:
-        """Which emulator-management backend is effective right now.
+        """EmuLibrary's state, and whether the app is allowed to use it.
 
-        EmuLibrary is requested by default.  It is an optional package during
-        the integration period, so a missing checkout falls back to EmuDeck
-        instead of turning the whole app into a browser.  The fallback is
-        explicit in the payload; the UI never claims EmuLibrary is active when
-        it is not.
+        There is one provider.  A missing package is not a reason to fake a
+        second one: the status says `unavailable` and the reason, and every
+        route that needs a provider refuses with that sentence.
         """
         section = self.emulation_section()
-        requested = str(section.get("provider") or "emulibrary").strip().lower()
-        if requested not in {"emulibrary", "emudeck"}:
-            requested = "emulibrary"
         enabled = bool(section.get("enabled", True))
         library = self.emulibrary.status()
-        fallback = False
         reason = ""
-        provider = requested
+        provider = "emulibrary"
         if not enabled:
             provider = "off"
             reason = "Emulator management is off."
-        elif requested == "emudeck" and not self.emudeck_enabled():
-            provider = "off"
-            reason = "EmuDeck integration is off."
-        elif requested == "emulibrary" and not library.get("available"):
-            if bool(section.get("fallback_to_emudeck", True)) and self.emudeck_enabled():
-                provider = "emudeck"
-                fallback = True
-                reason = "EmuLibrary is unavailable; EmuDeck is handling emulators."
-            elif bool(section.get("fallback_to_emudeck", True)):
-                provider = "unavailable"
-                reason = "EmuLibrary is unavailable and EmuDeck integration is off."
-            else:
-                provider = "unavailable"
-                reason = library.get("error") or "EmuLibrary is unavailable."
+        elif not library.get("available"):
+            provider = "unavailable"
+            reason = library.get("error") or "EmuLibrary is unavailable."
         return {
             "enabled": enabled,
-            "requested": requested,
             "provider": provider,
-            "fallback": fallback,
             "reason": reason,
             "emulibrary": library,
-            "emudeck": {"enabled": self.emudeck_enabled(), "detected": bool(detect_emudeck(self.config.get())["detected"])},
         }
 
     def require_emulation(self) -> dict[str, Any]:
@@ -746,27 +699,17 @@ class App:
                 "Emulator management is turned off. Turn it back on in Settings, Emulators.",
             )
         if status["provider"] == "unavailable":
-            raise HttpError(409, status.get("reason") or "No emulation provider is available.")
+            raise HttpError(409, status.get("reason") or "EmuLibrary is unavailable.")
         return status
 
     def require_emulibrary(self) -> dict[str, Any]:
-        status = self.require_emulation()
-        if status["provider"] != "emulibrary":
-            raise HttpError(
-                409,
-                status.get("reason")
-                or "EmuLibrary is not the active provider. Choose EmuLibrary in Settings, Emulators.",
-            )
-        return status
+        return self.require_emulation()
 
     def emulation_bios_root(self) -> str:
-        status = self.emulation_status()
-        if status.get("provider") == "emulibrary":
-            try:
-                return str(self.emulibrary.layout().get("bios_root") or "")
-            except Exception:  # noqa: BLE001 - fall back rather than hiding the panel
-                return ""
-        return str(detect_emudeck(self.config.get()).get("bios_root") or "")
+        try:
+            return str(self.emulibrary.layout().get("bios_root") or "")
+        except Exception:  # noqa: BLE001 - fall back rather than hiding the panel
+            return ""
 
     # -- updates ----------------------------------------------------------
     def downloads_busy(self) -> bool:
@@ -808,7 +751,7 @@ class App:
         RomM happily scans whatever sits in a platform folder, so an emulator
         install (xenia.sh, cache/, LICENSE) can appear as a "rom".  The library
         only takes entries with a real game file; emulator management belongs
-        to EmuDeck, not to the game shelf.
+        to the emulator provider, not to the game shelf.
         """
         cached = self._cache_get("library", LIBRARY_TTL)
         if cached is not None:
@@ -850,7 +793,9 @@ class App:
         return history[:limit]
 
     def uninstall(self, rom_id: int, remove_saves: bool = True) -> dict[str, Any]:
-        """Remove an installed ROM, and optionally its EmuDeck saves."""
+        """Remove an installed ROM.  Saves live in RomM and on the emulator's own
+        tree, so nothing here deletes them; `remove_saves` is kept for the API
+        shape and always reports zero."""
         entry = self.state.install_for(int(rom_id))
         if not entry:
             raise HttpError(404, "That game is not installed on this machine.")
@@ -868,8 +813,7 @@ class App:
             mapping = platform.get("local") or {}
         except HttpError:
             mapping = {}
-        emu = detect_emudeck(self.config.get())
-        allowed = [mapping.get("path") or "", emu.get("roms_root") or ""]
+        allowed = [mapping.get("path") or ""]
         safe = False
         for base in allowed:
             if not base:
@@ -893,12 +837,6 @@ class App:
         elif os.path.exists(target):
             raise HttpError(409, "That install is not a file or folder RomMArcade can remove.")
         removed_saves: list[str] = []
-        if remove_saves and emu.get("detected") and self.emulation_status().get("provider") == "emudeck":
-            platform_dir = str(mapping.get("dir") or entry.get("platform_slug") or entry.get("platform") or "")
-            removed_saves = remove_game_saves(
-                emu.get("root") or "", platform_dir, stem,
-                str(mapping.get("launcher") or ""),
-            )
         self.state.forget(int(rom_id))
         self._cache_clear()
         self.log(
@@ -928,14 +866,9 @@ class App:
         if not server:
             return []
         raw = self.client(server).platforms()
-        cfg = self.config.get()
-        emu_cfg = cfg.get("emudeck", {})
         provider_status = self.emulation_status()
         provider = provider_status.get("provider") or "off"
         enabled = bool(provider_status.get("enabled")) and provider not in ("off", "unavailable")
-        emu = detect_emudeck(cfg)
-        cross_ok = bool((cfg.get("emulation") or {}).get("fallback_to_emudeck", True))
-        overrides = emu_cfg.get("overrides", {})
         installs = self.state.installs()
         counts: dict[str, int] = {}
         for entry in installs:
@@ -954,31 +887,17 @@ class App:
         out = []
         for platform in raw:
             fs_slug = str(platform.get("fs_slug") or platform.get("slug") or "")
-            if enabled and provider == "emulibrary":
+            if enabled:
                 try:
                     mapping = self.emulibrary.platform_mapping(fs_slug)
-                except Exception as exc:  # noqa: BLE001 - optional backend boundary
+                except Exception as exc:  # noqa: BLE001 - provider boundary
                     self.log(f"EmuLibrary mapping failed for {fs_slug}: {exc}")
                     mapping = None
                 if mapping is None:
+                    # EmuLibrary's catalogue is narrower than this library
+                    # (no atari2600, gamegear, xbox360): the platform row says
+                    # so plainly instead of offering a Play button that cannot work.
                     mapping = _empty_mapping(fs_slug, platform, "emulibrary")
-                    # EmuLibrary's catalog is narrower than this library
-                    # (no atari2600, gamegear, xbox360).  An EmuDeck tree that
-                    # does know the platform is a better answer than a dead
-                    # Play button, so the row carries it and says who launches.
-                    if cross_ok and emu.get("usable"):
-                        try:
-                            candidate = platform_mapping(
-                                platform, emu, emu["launchers"], emu["cores"], overrides
-                            )
-                        except Exception as exc:  # noqa: BLE001 - fallback only
-                            self.log(f"EmuDeck fallback mapping failed for {fs_slug}: {exc}")
-                            candidate = None
-                        if candidate and candidate.get("launcher"):
-                            candidate["source"] = "emudeck"
-                            mapping = candidate
-            elif enabled:
-                mapping = platform_mapping(platform, emu, emu["launchers"], emu["cores"], overrides)
             else:
                 mapping = _empty_mapping(fs_slug, platform, "disabled")
             mapping["enabled"] = enabled
@@ -991,9 +910,7 @@ class App:
                 **_public_mapping(mapping, enabled),
                 "installed_count": counts.get(mapping.get("platform") or "", counts.get(fs_slug, 0)),
                 "provider": provider,
-                # Which provider will open it, and whether that emulator has a
-                # fullscreen flag the settings page can promise.
-                "launch_provider": mapping.get("source") or provider,
+                "launch_provider": provider,
                 "fullscreen_flag": launching.supports(mapping.get("launcher")),
             }
             out.append(item)
@@ -1021,33 +938,6 @@ class App:
             raise HttpError(404, "No such platform in this RomM library.")
         return found
 
-    def emudeck_snapshot(self) -> dict[str, Any]:
-        cfg = self.config.get()
-        emu_cfg = cfg.get("emudeck", {})
-        emu = detect_emudeck(cfg)
-        platforms = []
-        options: dict[str, Any] = {}
-        if self.active_server():
-            try:
-                for platform in self.platforms():
-                    platforms.append(platform["local"])
-                    if platform.get("is_game_platform") is False:
-                        continue
-                    key = str(platform.get("fs_slug") or platform.get("slug") or "")
-                    if key:
-                        options[key] = platform_choices(key, emu["launchers"], emu["cores"])
-            except (RomMError, HttpError):
-                pass
-        emu = dict(emu)
-        emu["enabled"] = self.emudeck_enabled()
-        emulation = self.emulation_status()
-        emu["active"] = emulation.get("provider") == "emudeck"
-        emu["provider"] = emulation.get("provider")
-        emu["installer"] = _find_emudeck_installer()
-        emu["platforms"] = platforms
-        emu["options"] = options
-        emu["overrides"] = emu_cfg.get("overrides", {})
-        return emu
 
     def emulibrary_emulators(self, platform: str | None = None) -> dict[str, Any]:
         self.require_emulation()
@@ -1303,9 +1193,20 @@ class App:
         return self.emulation_status()
 
     def library_snapshot(self) -> dict[str, Any]:
-        """The plain game-folder setup, with one row per platform worth creating."""
-        cfg = self.config.get()
-        library = library_roots(cfg)
+        """EmuLibrary's directory layout, with one row per platform worth creating.
+
+        The library owns the layout (its config file, its presets, its folder
+        naming); this is a read of that decision plus the live game counts, so
+        the setup page and Settings show the same roots the installer uses.
+        """
+        try:
+            layout = self.emulibrary.layout()
+        except Exception as exc:  # noqa: BLE001 - the setup page must still draw
+            return {
+                "configured": False, "error": f"{type(exc).__name__}: {exc}",
+                "root": "", "roms_root": "", "bios_root": "", "exists": False,
+                "preset": "", "presets": [], "platforms": [], "mapped": 0,
+            }
         rows: list[dict[str, Any]] = []
         if self.active_server():
             try:
@@ -1329,70 +1230,79 @@ class App:
                     continue
                 slug = str(platform.get("fs_slug") or platform.get("slug") or "")
                 games = int(exact.get(slug) or platform.get("game_count") or platform.get("rom_count") or 0)
-                if games <= 0:
-                    continue
-                if not slug:
+                if games <= 0 or not slug:
                     continue
                 local = platform.get("local") or {}
-                rows.append(
-                    {
-                        "platform": slug,
-                        "name": platform.get("display_name") or platform.get("name") or slug,
-                        "games": games,
-                        "folder": local.get("dir") or slug,
-                        "dir": local.get("dir") or "",
-                        "path": local.get("path") or "",
-                        "exists": bool(local.get("exists")),
-                    }
-                )
+                rows.append({
+                    "platform": slug,
+                    "name": platform.get("display_name") or platform.get("name") or slug,
+                    "games": games,
+                    "folder": local.get("dir") or slug,
+                    "dir": local.get("dir") or "",
+                    "path": local.get("path") or "",
+                    "exists": bool(local.get("exists")),
+                })
+        # The layout presets that describe a RomM library or a self-contained
+        # folder; a provider-shaped tree is EmuLibrary's own business.
+        presets = [
+            preset for preset in layout.get("presets") or []
+            if str(preset.get("id")) not in ("emudeck",)
+        ]
         return {
-            "mode": library["mode"],
-            "configured": bool(library["root"]),
-            "root": library["root"],
-            "roms_root": library["roms_root"],
-            "bios_root": library["bios_root"],
-            "exists": bool(library["exists"]),
-            "emudeck_detected": bool(detect_emudeck(cfg)["detected"]),
-            "suggestions": {
-                "romm": suggest_library_root("romm"),
-                "custom": suggest_library_root("custom"),
-            },
+            "preset": layout.get("preset") or "",
+            "requested_preset": layout.get("requested_preset") or "",
+            "naming": layout.get("naming") or "",
+            "configured": bool(layout.get("configured")),
+            "root": layout.get("root") or "",
+            "roms_root": layout.get("roms_root") or "",
+            "bios_root": layout.get("bios_root") or "",
+            "exists": bool(layout.get("exists")),
+            "presets": presets,
             "platforms": rows,
             "mapped": len([row for row in rows if row["exists"]]),
         }
 
     def save_library(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Create or clear the game folder layout and remember the choice."""
-        mode = str(body.get("mode") or "").strip().lower()
+        """Create or change the game folder layout through EmuLibrary."""
+        mode = str(body.get("mode") or body.get("preset") or "").strip().lower()
         if mode in ("", "none", "later", "skip"):
-            self.config.update({"library": {"mode": "", "root": "", "bios_root": ""}})
-            invalidate_emudeck()
-            self._cache_clear()
-            self.log("cleared the game folder setup")
             return {"library": self.library_snapshot(), "created": []}
-        plan = plan_library(mode, str(body.get("root") or ""))
-        platforms: list[dict[str, Any]] = []
-        if self.active_server():
+        if mode == "emudeck":
+            # A client from before the provider change may still ask for the
+            # folder shape it used to name; the portable preset is the same tree.
+            mode = "portable"
+        root = str(body.get("root") or "").strip()
+        payload: dict[str, Any] = {"preset": mode}
+        if root:
+            payload["root"] = root
+        try:
+            layout = self.emulibrary.set_layout(payload, create=bool(body.get("create", True)))
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        except Exception as exc:  # noqa: BLE001 - domain errors keep their status
+            status = int(getattr(exc, "http_status", 0) or 400)
+            raise HttpError(status, str(exc)) from None
+        created = [str(item) for item in layout.get("created") or []]
+        # The setup preview promises one folder per platform in the RomM library;
+        # EmuLibrary creates its roots, so the platform folders are made here.
+        if bool(body.get("create", True)) and self.active_server():
+            self._cache_clear()
             try:
-                platforms = self.platforms()
-            except (RomMError, HttpError):
-                platforms = []
-        created: list[str] = []
-        if body.get("create", True):
-            created = create_library(plan, platforms)["created"]
-        self.config.update(
-            {
-                "library": {
-                    "mode": plan["mode"],
-                    "root": plan["root"],
-                    "bios_root": plan["bios_root"],
-                }
-            }
-        )
-        invalidate_emudeck()
+                for platform in self.platforms():
+                    if platform.get("is_game_platform") is False:
+                        continue
+                    directory = str((platform.get("local") or {}).get("path") or "")
+                    if not directory:
+                        continue
+                    if os.path.isdir(directory):
+                        continue
+                    os.makedirs(directory, exist_ok=True)
+                    created.append(os.path.basename(directory))
+            except (RomMError, HttpError, OSError) as exc:
+                self.log(f"could not create the platform folders: {exc}")
         self._cache_clear()
         self.log(
-            f"game library {plan['mode']} -> {plan['roms_root']} "
+            f"game library {layout.get('preset')} -> {layout.get('roms_root')} "
             f"({len(created)} folders created)"
         )
         return {"library": self.library_snapshot(), "created": created}
@@ -1447,7 +1357,7 @@ class App:
         try:
             if mapping:
                 target = install_path(rom, mapping)
-        except (EmuDeckError, Exception):
+        except (InstallError, Exception):
             target = ""
         cover = rom.get("path_cover_large") or rom.get("url_cover") or ""
         out = {
@@ -1493,6 +1403,14 @@ class App:
                     ],
                     "target_name": rom_target_name(rom),
                     "media": _rom_media(rom),
+                    "has_notes": bool(rom.get("has_notes")),
+                    "has_soundtrack": bool(rom.get("has_soundtrack")),
+                    "soundtrack_count": len([f for f in rom.get("files") or []
+                                             if isinstance(f, dict)
+                                             and str(f.get("category") or "").lower() == "soundtrack"]),
+                    "notes_count": len(rom.get("all_user_notes") or []),
+                    "ra_id": int(rom.get("ra_id") or 0),
+                    "achievement_count": _achievement_count(rom),
                 }
             )
         return out
@@ -1690,7 +1608,13 @@ class App:
             os.path.basename(path),
         )
 
-    def roms(self, platform_key: str | None, search: str, limit: int, offset: int, sort: str) -> dict[str, Any]:
+    def roms(self, platform_key: str | None, search: str, limit: int, offset: int, sort: str,
+             fresh: bool = False) -> dict[str, Any]:
+        if fresh:
+            # A scan just registered a game: this list must not come from the cache
+            # that was built before it ran, and the platform counts moved with it.
+            self._cache_forget("library")
+            self._cache_forget("platforms")
         platform = None
         if platform_key and platform_key not in ("all", "*"):
             platform = self.resolve_platform(platform_key)
@@ -1737,8 +1661,6 @@ class App:
         }
 
     def _bios_context(self, platform_id: int) -> dict[str, Any]:
-        cfg = self.config.get()
-        emu = detect_emudeck(cfg)
         root = self.emulation_bios_root()
         platform = self.resolve_platform(platform_id)
         slug = str(platform.get("fs_slug") or platform.get("slug") or "")
@@ -1774,17 +1696,15 @@ class App:
             except Exception as exc:  # noqa: BLE001 - the panel still lists the folder
                 self.log(f"EmuLibrary BIOS detail failed for {slug}: {exc}")
         else:
-            mapping = platform_mapping(
-                platform, emu, emu.get("launchers") or [], emu.get("cores") or [],
-                (cfg.get("emudeck") or {}).get("overrides") or {},
-            )
-        if provider == "emulibrary":
-            folder = root if root and os.path.isdir(root) else ""
-        else:
-            folder = os.path.join(root, slug) if root and slug and os.path.isdir(os.path.join(root, slug)) else ""
-        storage_root = os.path.join(emu.get("root") or "", "storage") if provider != "emulibrary" and emu.get("root") else ""
+            mapping = _empty_mapping(slug, platform, "disabled")
+        # A per-platform subfolder is where a BIOS tree puts this system's files;
+        # the shared root is the fallback for emulators that read from the top.
+        platform_folder = os.path.join(root, slug) if root and slug else ""
+        folder = platform_folder if platform_folder and os.path.isdir(platform_folder) else (
+            root if root and os.path.isdir(root) else ""
+        )
         return {
-            "root": root, "storage_root": storage_root, "platform": platform,
+            "root": root, "storage_root": "", "platform": platform,
             "slug": slug, "mapping": mapping, "folder": folder,
         }
 
@@ -1826,7 +1746,7 @@ class App:
         context = self._bios_context(platform_id)
         root = context["root"]
         if not root:
-            raise EmuDeckError("No EmuDeck BIOS folder is set.")
+            raise InstallError("No BIOS folder is set.")
         mapping = context["mapping"]
         folder = context["folder"] or root
         if folder == root and name not in (mapping.get("bios_required") or []):
@@ -1957,7 +1877,7 @@ class App:
             return exc.status, {"Content-Type": "application/json"}, exc.payload()
         except ConfigError as exc:
             return 400, {"Content-Type": "application/json"}, {"error": str(exc)}
-        except EmuDeckError as exc:
+        except InstallError as exc:
             return 409, {"Content-Type": "application/json"}, {"error": str(exc)}
         except RomMError as exc:
             status = 401 if exc.auth_failed else 502
@@ -1968,8 +1888,29 @@ class App:
             self.log("unhandled: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             return 500, {"Content-Type": "application/json"}, {"error": f"RomMArcade hit an internal error: {exc}"}
 
+    def start_media_bridge(self) -> None:
+        """Expose playback to the desktop's media widget, once per process."""
+        if self.mpris is not None:
+            return
+        service = mpris_bridge.start(self.player)
+        self.mpris = service
+        if service is not None:
+            self.log("player: MPRIS bridge is on the session bus")
+        elif mpris_bridge.available():
+            # The bus is there but the name is not: say so, rather than leave a
+            # silent "no widget" that reads as a machine without D-Bus.
+            self.log("player: the media widget could not claim its D-Bus name "
+                     "(check DBUS_SESSION_BUS_ADDRESS); playback still works")
+
     def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
         route = (method.upper(), path.rstrip("/") or "/")
+        if route == ("GET", "/api/tasks/scan") or re.fullmatch(r"/api/tasks/[\w-]+", path or ""):
+            match = re.fullmatch(r"/api/tasks/([\w-]+)", path or "")
+            if method == "GET" and match:
+                try:
+                    return 200, JSON, {"task": self.client().task(match.group(1))}
+                except RomMError as exc:
+                    raise HttpError(exc.status or 502, str(exc)) from None
 
         # Kiosk: one gate in front of every mutating route.  The page hides the
         # controls too, but a hidden control is not a lock, and `curl` is not
@@ -2038,7 +1979,6 @@ class App:
 
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
-            emu = detect_emudeck(cfg)
             return 200, JSON, {
                 "product": PRODUCT,
                 "version": __version__,
@@ -2046,20 +1986,7 @@ class App:
                 "configured": bool(self.active_server()),
                 "server": self.server_status(),
                 "emulation": self.emulation_status(),
-                "emudeck": {
-                    "enabled": self.emudeck_enabled(),
-                    "mode": emu["mode"],
-                    "detected": bool(emu["detected"]),
-                    "usable": bool(emu["usable"]),
-                    "root": emu["root"],
-                    "installer": _find_emudeck_installer(),
-                    "launchers": len([l for l in emu["launchers"] if l.get("ready")]),
-                    "platforms": len(emu["platforms"]) if "platforms" in emu else 0,
-                    "library": {
-                        key: emu["library"].get(key)
-                        for key in ("mode", "root", "roms_root", "bios_root", "configured", "exists")
-                    },
-                },
+                "emulator_updates": self.emulator_updates.summary(),
                 "web_port": int(cfg.get("web", {}).get("port") or 8790),
                 "device_identifier": self._device_identifier,
                 "save_sync": _save_sync_status(self.save_sync, self.emulation_status()),
@@ -2076,7 +2003,10 @@ class App:
             return 200, JSON, {"update": self.updates.snapshot()}
 
         if route == ("POST", "/api/update/check"):
-            return 200, JSON, {"update": self.updates.check(force=True)}
+            # A click asks GitHub now; the startup check may reuse the cache.
+            payload = body if isinstance(body, dict) else {}
+            force = bool(payload["force"]) if "force" in payload else True
+            return 200, JSON, {"update": self.updates.check(force=force)}
 
         if route == ("POST", "/api/update/install"):
             try:
@@ -2136,7 +2066,8 @@ class App:
             limit = _int(_q(query, "limit"), 60, 1, 500)
             offset = _int(_q(query, "offset"), 0, 0, 10_000_000)
             sort = _q(query, "sort") or "name"
-            return 200, JSON, self.roms(platform, search, limit, offset, sort)
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.roms(platform, search, limit, offset, sort, fresh=fresh)
 
         match = re.fullmatch(r"/api/roms/(\d+)/saves", path)
         if method == "GET" and match:
@@ -2146,9 +2077,141 @@ class App:
         if method == "POST" and match:
             return 200, JSON, self.bind_rom_saves(int(match.group(1)), body or {})
 
+        if route == ("POST", "/api/player"):
+            return 200, JSON, {"player": self.player.update(body or {})}
+
+        if route == ("GET", "/api/player"):
+            return 200, JSON, {"player": self.player.snapshot()}
+
+        if route == ("GET", "/api/player/command"):
+            return 200, JSON, {"command": self.player.take_command()}
+
+        if route == ("GET", "/api/music"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.music_home(fresh=fresh)
+
+        if route == ("GET", "/api/music/tracks"):
+            return 200, JSON, self.music_tracks(_query_dict(query))
+
+        if route == ("GET", "/api/music/favorites"):
+            return 200, JSON, self.music_favorites(_query_dict(query))
+
+        if route == ("GET", "/api/music/games"):
+            return 200, JSON, self.music_games(_query_dict(query))
+
+        if route == ("GET", "/api/music/playlists"):
+            return 200, JSON, self.music_playlists()
+
+        match = re.fullmatch(r"/api/music/playlists/(\d+)/tracks", path)
+        if method == "GET" and match:
+            return 200, JSON, self.music_playlist_tracks(int(match.group(1)), _query_dict(query))
+
+        match = re.fullmatch(r"/api/music/facets/([a-z-]+)", path)
+        if method == "GET" and match:
+            return 200, JSON, self.music_facets(match.group(1), _query_dict(query))
+
+        if route == ("POST", "/api/music/favorite"):
+            return 200, JSON, self.set_music_favorite(body or {})
+
+        # -- collections ---------------------------------------------------
+        if route == ("GET", "/api/collections"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.collections_snapshot(fresh=fresh)
+        if route == ("POST", "/api/collections"):
+            return 200, JSON, {"collection": self.create_collection(body or {})}
+        if route == ("GET", "/api/collections/virtual"):
+            return 200, JSON, self.virtual_collections(str(_q(query, "type") or VIRTUAL_KINDS[0]))
+        if route == ("GET", "/api/collections/virtual/roms"):
+            return 200, JSON, self.virtual_collection_roms(
+                str(_q(query, "id") or ""), query)
+        if route == ("GET", "/api/collections/virtual/cover"):
+            raw_index = str(_q(query, "index") or "")
+            return self.virtual_collection_cover(
+                str(_q(query, "id") or ""), int(raw_index) if raw_index.isdigit() else None,
+                str(_q(query, "type") or VIRTUAL_KINDS[0]))
+
+        match = re.fullmatch(r"/api/collections/(\d+)/cover(?:/(\d+))?", path)
+        if method == "GET" and match:
+            smart = (_q(query, "smart") or "").lower() in ("1", "true", "yes")
+            index = int(match.group(2)) if match.group(2) is not None else None
+            return self.collection_cover(int(match.group(1)), index, smart)
+
+        match = re.fullmatch(r"/api/collections/(\d+)/roms", path)
+        if match:
+            if method == "GET":
+                return 200, JSON, self.collection_roms(int(match.group(1)), query)
+            if method == "POST":
+                return 200, JSON, {"collection": self.collection_membership(int(match.group(1)), body or {}, True)}
+            if method == "DELETE":
+                return 200, JSON, {"collection": self.collection_membership(int(match.group(1)), body or {}, False)}
+
+        match = re.fullmatch(r"/api/collections/(\d+)", path)
+        if match:
+            if method == "PUT":
+                return 200, JSON, {"collection": self.update_collection(int(match.group(1)), body or {})}
+            if method == "DELETE":
+                return 200, JSON, self.delete_collection(int(match.group(1)))
+            if method == "GET":
+                snapshot = self.collections_snapshot()
+                wanted = next((item for item in snapshot["collections"] if item["id"] == int(match.group(1))), None)
+                if not wanted:
+                    raise HttpError(404, "No such collection.")
+                return 200, JSON, {"collection": wanted}
+
+        match = re.fullmatch(r"/api/music/stream/(\d+)", path)
+        if method in ("GET", "HEAD") and match:
+            return self.music_stream(int(match.group(1)), str(headers.get("Range") or "") if headers else "")
+
+        match = re.fullmatch(r"/api/music/cover/(\d+)", path)
+        if method == "GET" and match:
+            return self.music_cover(int(match.group(1)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/soundtracks", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_soundtracks(int(match.group(1)), fresh=fresh)
+        if method == "POST" and match:
+            return 200, JSON, self.upload_rom_soundtrack(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/soundtracks/retag", path)
+        if method == "POST" and match:
+            return 200, JSON, self.retag_rom_soundtracks(int(match.group(1)), body or {})
+
+        if route == ("POST", "/api/soundtracks/inspect"):
+            return 200, JSON, self.inspect_soundtrack(body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/soundtracks/(\d+)", path)
+        if method == "DELETE" and match:
+            return 200, JSON, self.delete_rom_soundtrack(int(match.group(1)), int(match.group(2)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/rescan", path)
+        if method == "POST" and match:
+            return 200, JSON, self.rescan_rom(int(match.group(1)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/notes", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_notes(int(match.group(1)), fresh=fresh)
+        if method == "POST" and match:
+            return 200, JSON, self.save_rom_note(int(match.group(1)), body or {})
+
+        match = re.fullmatch(r"/api/roms/(\d+)/notes/(\d+)", path)
+        if method == "PUT" and match:
+            data = dict(body or {})
+            data["note_id"] = int(match.group(2))
+            return 200, JSON, self.save_rom_note(int(match.group(1)), data)
+        if method == "DELETE" and match:
+            return 200, JSON, self.delete_rom_note(int(match.group(1)), int(match.group(2)))
+
+        match = re.fullmatch(r"/api/roms/(\d+)/achievements", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_achievements(int(match.group(1)), fresh=fresh)
+
         match = re.fullmatch(r"/api/roms/(\d+)/states", path)
         if method == "GET" and match:
-            return 200, JSON, self.rom_states(int(match.group(1)))
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_states(int(match.group(1)), fresh=fresh)
 
         match = re.fullmatch(r"/api/roms/(\d+)/states/clear", path)
         if method == "POST" and match:
@@ -2222,6 +2285,11 @@ class App:
         if method == "GET" and match:
             size = _q(query, "size") or "large"
             return self._cover(int(match.group(1)), size)
+
+        match = re.fullmatch(r"/api/badge/(\d+)/(\d+)", path)
+        if method == "GET" and match:
+            lock = (_q(query, "lock") or "").lower() in ("1", "true", "yes")
+            return self._badge(int(match.group(1)), int(match.group(2)), lock)
 
         match = re.fullmatch(r"/api/platform-logo/(\d+)", path)
         if method == "GET" and match:
@@ -2378,53 +2446,35 @@ class App:
         if method == "GET" and match:
             return 200, JSON, {"job": self.emulibrary_job(match.group(1))}
 
-        if route == ("GET", "/api/emudeck"):
-            return 200, JSON, self.emudeck_snapshot()
+        if route == ("GET", "/api/emulation/updates"):
+            force = _q(query, "force") in ("1", "true", "yes")
+            return 200, JSON, {"updates": self.emulator_updates.check(force=force)}
 
-        if route == ("POST", "/api/emudeck/rescan"):
-            self.require_emudeck()
-            invalidate_emudeck()
-            self._cache_clear()
-            self.log("rescanned EmuDeck launchers and platforms")
-            return 200, JSON, self.emudeck_snapshot()
+        if route == ("POST", "/api/emulation/updates/check"):
+            return 200, JSON, {"updates": self.emulator_updates.check(force=True)}
 
-        if route == ("GET", "/api/emudeck/migrate/scan"):
-            return 200, JSON, migration_snapshot(self.config.get())
-
-        if route == ("POST", "/api/emudeck/migrate/move"):
-            result = migration_move(self.config.get())
-            self._cache_clear()
-            invalidate_emudeck()
-            return 200, JSON, result
-
-        if route == ("POST", "/api/emudeck/open-installer"):
-            self.require_emudeck()
-            installer = _find_emudeck_installer()
-            if not installer:
-                raise HttpError(404, "EmuDeck's installer was not found on this machine.")
-            if not os.access(installer, os.X_OK):
-                raise HttpError(409, f"EmuDeck's installer is not executable: {installer}")
-            log = os.path.join(data_dir(), "launcher.log")
-            pid = spawn([installer], log)
-            self.log(f"opened EmuDeck installer {installer} pid={pid}")
-            return 200, JSON, {"launched": True, "pid": pid, "path": installer}
-
-        if route == ("POST", "/api/emudeck/mapping"):
-            data = body or {}
-            platform_key = str(data.get("platform") or "")
-            if not platform_key:
-                raise HttpError(400, "A platform is required.")
-            self.config.set_override(
-                platform_key,
-                {
-                    "dir": data.get("dir"),
-                    "launcher": data.get("launcher"),
-                    "core": data.get("core"),
-                },
-            )
-            invalidate_emudeck()
-            self._cache_clear()
-            return 200, JSON, self.emudeck_snapshot()
+        if route == ("POST", "/api/emulation/update"):
+            self.require_emulibrary()
+            data = body if isinstance(body, dict) else {}
+            try:
+                job = self.emulator_updates.update(
+                    str(data.get("emulator") or ""),
+                    str(data.get("app_id") or ""),
+                    dry_run=bool(data.get("dry_run")),
+                )
+            except LookupError as exc:
+                raise HttpError(404, str(exc)) from None
+            except PermissionError as exc:
+                raise HttpError(409, str(exc)) from None
+            except ValueError as exc:
+                raise HttpError(400, str(exc)) from None
+            state = str(job.get("state") or job.get("status") or "")
+            headers = dict(JSON)
+            headers["Location"] = f"/api/emulation/jobs/{job.get('id')}"
+            return (202 if state in ("queued", "running", "cancelling") else 200), headers, {
+                "job": job,
+                "emulation": self.emulation_status(),
+            }
 
         if route == ("GET", "/api/library"):
             return 200, JSON, self.library_snapshot()
@@ -2490,7 +2540,7 @@ class App:
             return 200, JSON, {"download": job}
 
         if route == ("POST", "/api/bios"):
-            self.require_emudeck()
+            self.require_provider()
             data = body or {}
             platform_id = int(data.get("platform_id") or 0)
             if platform_id <= 0:
@@ -2544,7 +2594,7 @@ class App:
                     context["storage_root"],
                     kind,
                 )
-            except EmuDeckError as exc:
+            except InstallError as exc:
                 raise HttpError(502, str(exc)) from exc
             self._cache_clear()
             return 200, JSON, result
@@ -2569,7 +2619,10 @@ class App:
             rom_id = int(data.get("rom_id") or 0)
             if rom_id <= 0:
                 raise HttpError(400, "A rom_id is required.")
-            return 200, JSON, self._play(rom_id, bool(data.get("dry_run")))
+            return 200, JSON, self._play(
+                rom_id, bool(data.get("dry_run")),
+                allow_outdated=bool(data.get("allow_outdated")),
+            )
 
         if route == ("GET", "/api/history"):
             return 200, JSON, {"history": self.game_history(30)}
@@ -2649,11 +2702,6 @@ class App:
             self._cache_clear()
         for key in CONFIG_SECTIONS:
             if key in body and isinstance(body[key], dict):
-                if key == "emulation":
-                    section = body[key]
-                    provider = str(section.get("provider") or "").strip().lower()
-                    if provider and provider not in {"emulibrary", "emudeck"}:
-                        raise ConfigError("Emulation provider must be emulibrary or emudeck.")
                 if key == "kiosk":
                     incoming = body[key]
                     if incoming.get("enabled") and not (cfg.get("kiosk") or {}).get("pin_hash"):
@@ -2666,8 +2714,8 @@ class App:
         if body.get("active_server"):
             self.config.activate_server(str(body["active_server"]))
             self._cache_clear()
-        if "emudeck" in body or "emulation" in body or "library" in body:
-            invalidate_emudeck()
+        if "emulation" in body or "library" in body:
+            self.emulibrary.refresh()
             self._cache_clear()
         elif "platforms" in body or "kiosk" in body:
             # The visible set changed: the library and platform caches still
@@ -2792,30 +2840,38 @@ class App:
             unknown = [item for item in ids if item not in known]
             if unknown:
                 raise HttpError(400, f"Not a save this machine has: {', '.join(unknown[:3])}.")
+        library = self.save_sync.library
+        before = set(library.bindings(rom_id)) if library is not None else set()
         self.config.set_save_bindings(rom_id, ids)
-        if self.save_sync.library is not None:
-            self.save_sync.library.invalidate()
-        # The panel caches its answer for 15 s; a bind has to show up now, or the
-        # click looks like it did nothing.
-        self._saves_changed(rom_id)
-        self.log(f"save sync: rom {rom_id} bound to {len(ids)} save(s)")
+        if library is not None:
+            # Taking a save off a game must survive a reload: the panel claims a
+            # save whose own name is certain, and would put it straight back.
+            removed = before - set(ids)
+            if removed:
+                library.refuse(rom_id, removed)
+            library.accept(rom_id, set(ids) - before)
+            library.invalidate()
+        # A binding changes what every other game on this platform is offered, not
+        # just this one, so no panel's cached answer survives the click.
+        self._saves_changed(None)
+        self.log(f"save sync: rom {rom_id} bound to {len(ids)} save(s)"
+                 + (f", {len(before - set(ids))} left off" if before - set(ids) else ""))
         return self.rom_saves(rom_id)
 
     # -- saves ------------------------------------------------------------
-    def _saves_context(self, rom_id: int) -> tuple[dict[str, Any], dict[str, Any], str]:
+    def _saves_context(self, rom_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
         provider = self.emulation_status().get("provider")
-        if provider not in ("emudeck", "emulibrary"):
+        if provider != "emulibrary":
             raise HttpError(
                 409,
-                "Save sync needs an emulator provider. Turn emulator management on in "
+                "Save sync needs EmuLibrary. Turn emulator management on in "
                 "Settings, Emulators.",
                 code="SAVE_SYNC_PROVIDER_UNAVAILABLE",
                 provider=provider,
             )
         rom = self.rom_detail(int(rom_id))
         mapping = rom.get("mapping") or {}
-        emu_root = detect_emudeck(self.config.get()).get("root") or ""
-        return rom, mapping, emu_root
+        return rom, mapping
 
     def rom_saves(self, rom_id: int) -> dict[str, Any]:
         # The panel is opened, left and reopened constantly; a short cache keeps
@@ -2825,8 +2881,12 @@ class App:
         cached = self._cache_get(key, 15)
         if cached is not None:
             return cached
-        rom, mapping, emu_root = self._saves_context(rom_id)
-        data = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        rom, mapping = self._saves_context(rom_id)
+        data = self.save_sync.saves_for(rom, mapping, self.client(), self.active_server())
+        if data.get("claimed"):
+            # A claim made here changes other games' panels too (their picker no
+            # longer offers that save), so no cached answer survives it.
+            self._saves_changed(None)
         return self._cache_set(key, data)
 
     def _saves_changed(self, rom_id: int | None = None) -> None:
@@ -2834,32 +2894,38 @@ class App:
             for key in [name for name in self._cache if name.startswith(("saves:", "states:"))]:
                 if rom_id is None or key.endswith(f":{int(rom_id)}"):
                     self._cache.pop(key, None)
+        # The library's artifact scan is cached too: a save just written or
+        # restored must show in the panel, not five seconds later.
+        library = getattr(self.save_sync, "library", None)
+        if library is not None:
+            library.invalidate()
 
-    def rom_states(self, rom_id: int) -> dict[str, Any]:
+    def rom_states(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
         key = f"states:{self.config.get().get('active_server')}:{int(rom_id)}"
-        cached = self._cache_get(key, 30)
-        if cached is not None:
-            return cached
-        rom, mapping, emu_root = self._saves_context(rom_id)
-        data = list_states(rom, mapping, emu_root, self.client(), self.active_server())
+        if not fresh:
+            cached = self._cache_get(key, 30)
+            if cached is not None:
+                return cached
+        rom, mapping = self._saves_context(rom_id)
+        data = list_states(rom, mapping, self.client(), self.active_server())
         return self._cache_set(key, data)
 
     def clear_rom_states(self, rom_id: int) -> dict[str, Any]:
-        self.require_emudeck()
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        self.require_provider()
+        rom, mapping = self._saves_context(rom_id)
         try:
-            data = clear_local_states(rom, mapping, emu_root)
+            data = clear_local_states(rom, mapping)
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
         self._saves_changed(int(rom_id))
         return data
 
     def download_rom_state(self, rom_id: int, state_id: int) -> dict[str, Any]:
-        self.require_emudeck()
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        self.require_provider()
+        rom, mapping = self._saves_context(rom_id)
         try:
             data = download_state(
-                rom, mapping, emu_root, self.client(), self.active_server(), state_id
+                rom, mapping, self.client(), self.active_server(), state_id
             )
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
@@ -2869,10 +2935,10 @@ class App:
         return data
 
     def play_rom_state(self, rom_id: int, state_id: int) -> dict[str, Any]:
-        self.require_emudeck()
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        self.require_provider()
+        rom, mapping = self._saves_context(rom_id)
         try:
-            staged = stage_state(rom, mapping, emu_root, self.client(), state_id)
+            staged = stage_state(rom, mapping, self.client(), state_id)
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
         except RomMError as exc:
@@ -2893,11 +2959,11 @@ class App:
         return result
 
     def upload_rom_state(self, rom_id: int, name: str) -> dict[str, Any]:
-        self.require_emudeck()
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        self.require_provider()
+        rom, mapping = self._saves_context(rom_id)
         try:
             data = upload_state(
-                rom, mapping, emu_root, self.client(), self.active_server(), name
+                rom, mapping, self.client(), self.active_server(), name
             )
         except StateError as exc:
             raise HttpError(409, str(exc)) from None
@@ -2908,10 +2974,10 @@ class App:
 
     def restore_rom_save(self, rom_id: int, save_id: int, play: bool) -> dict[str, Any]:
         self.require_provider()
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        rom, mapping = self._saves_context(rom_id)
         try:
             result = self.save_sync.restore_save(
-                rom, mapping, emu_root, self.client(), self.active_server(), save_id
+                rom, mapping, self.client(), self.active_server(), save_id
             )
         except SaveSyncError as exc:
             raise HttpError(409, str(exc), save_sync=exc.summary) from None
@@ -2924,10 +2990,10 @@ class App:
 
     def upload_rom_save(self, rom_id: int, name: str) -> dict[str, Any]:
         self.require_provider()
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        rom, mapping = self._saves_context(rom_id)
         try:
             data = self.save_sync.upload_local(
-                rom, mapping, emu_root, self.client(), self.active_server(), name
+                rom, mapping, self.client(), self.active_server(), name
             )
         except SaveSyncError as exc:
             raise HttpError(409, str(exc), save_sync=exc.summary) from None
@@ -2937,26 +3003,26 @@ class App:
         return data
 
     def set_rom_save_slot(self, rom_id: int, slot: str) -> dict[str, Any]:
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        rom, mapping = self._saves_context(rom_id)
         try:
             self.save_sync.set_active_slot(self.active_server(), int(rom_id), slot)
         except SaveSyncError as exc:
             raise HttpError(400, str(exc)) from None
-        data = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        data = self.save_sync.saves_for(rom, mapping, self.client(), self.active_server())
         self._saves_changed(int(rom_id))
         return data
 
     def create_rom_save_slot(self, rom_id: int, slot: str, seed: bool = True) -> dict[str, Any]:
-        rom, mapping, emu_root = self._saves_context(rom_id)
+        rom, mapping = self._saves_context(rom_id)
         try:
             created = self.save_sync.create_slot(
-                rom, mapping, emu_root, self.client(), self.active_server(), slot, seed
+                rom, mapping, self.client(), self.active_server(), slot, seed
             )
         except SaveSyncError as exc:
             raise HttpError(400, str(exc)) from None
         except RomMError as exc:
             raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
-        snapshot = self.save_sync.saves_for(rom, mapping, emu_root, self.client(), self.active_server())
+        snapshot = self.save_sync.saves_for(rom, mapping, self.client(), self.active_server())
         snapshot["created"] = created
         self._saves_changed(int(rom_id))
         return snapshot
@@ -3023,31 +3089,11 @@ class App:
         self._saves_changed()
         return {"save": save}
 
-    def _play(self, rom_id: int, dry_run: bool, state: dict[str, Any] | None = None) -> dict[str, Any]:
-        provider_status = self.emulation_status()
-        provider = provider_status.get("provider") or "off"
-        if not provider_status.get("enabled") or provider in ("off", "unavailable"):
-            raise HttpError(
-                409,
-                provider_status.get("reason")
-                or "Emulation is turned off. Choose a provider in Settings, Emulators.",
-            )
-        if provider == "emulibrary":
-            self.require_emulibrary()
-        elif provider == "emudeck":
-            self.require_emudeck()
+    def _play(self, rom_id: int, dry_run: bool, state: dict[str, Any] | None = None,
+              allow_outdated: bool = False) -> dict[str, Any]:
+        self.require_emulibrary()
         rom = self.rom_detail(rom_id)
         mapping = rom.get("mapping") or {}
-        if not mapping.get("launcher") and provider == "emudeck" and not dry_run:
-            # A platform list cached before EmuDeck wrote its launchers (an
-            # emulator was just installed, or the game folder appeared with
-            # it) must not keep Play dead until the app restarts.  Re-detect
-            # once and answer from the fresh map.
-            invalidate_emudeck()
-            self._cache_clear()
-            rom = self.rom_detail(rom_id, use_cache=False)
-            mapping = rom.get("mapping") or {}
-            self.log(f"play rom {rom_id}: no launcher was mapped, re-detected EmuDeck")
         if state and state.get("core"):
             mapping = dict(mapping)
             mapping["core"] = state["core"]
@@ -3066,48 +3112,32 @@ class App:
         if play_path != installed.get("path"):
             self.log(f"play rom {rom_id}: launching {play_path} (installed {installed.get('path')})")
         platform_key = str(mapping.get("platform") or rom.get("platform_fs_slug") or "")
-        extra_env: dict[str, str] = {}
         launch: dict[str, Any] | None = None
-        launch_provider = provider
-        if provider == "emulibrary":
-            plan_error = ""
-            try:
-                launch = self.emulibrary.launch_plan(
-                    platform_key, play_path,
-                    emulator=mapping.get("launcher") or None,
-                    core=(state or {}).get("core") or mapping.get("core") or None,
-                )
-                if not launch.get("available"):
-                    plan_error = str(launch.get("message") or "EmuLibrary could not build a launch plan.")
-            except Exception as exc:  # noqa: BLE001 - one platform must not 500 the Play button
-                plan_error = str(exc) or type(exc).__name__
-                launch = None
-            if plan_error:
-                # EmuLibrary's catalog is narrower than the library it browses.
-                # An EmuDeck tree beside it may know the platform, and that is a
-                # better answer than a traceback where Play should be.
-                self.log(f"launch plan failed for {platform_key}: {plan_error}")
-                fallback = self.emudeck_fallback(platform_key, installed["path"], plan_error)
-                if fallback is None:
-                    raise HttpError(
-                        409,
-                        f"{mapping.get('name') or platform_key}: {plan_error}",
-                        rom_id=rom_id,
-                        provider=provider,
-                    )
-                command = fallback["command"]
-                mapping = fallback["mapping"]
-                launch_provider = "emudeck"
-                launch = None
-            else:
-                command = list(launch["command"])
-                extra_env.update(launch.get("env") or {})
-        else:
-            command = build_command(
-                mapping,
-                play_path,
-                entry_slot=state.get("entry_slot") if state else None,
+        plan_error = ""
+        try:
+            launch = self.emulibrary.launch_plan(
+                platform_key, play_path,
+                emulator=mapping.get("launcher") or None,
+                core=(state or {}).get("core") or mapping.get("core") or None,
             )
+            if not launch.get("available"):
+                plan_error = str(launch.get("message") or "EmuLibrary could not build a launch plan.")
+        except Exception as exc:  # noqa: BLE001 - one platform must not 500 the Play button
+            plan_error = str(exc) or type(exc).__name__
+            launch = None
+        if plan_error or launch is None:
+            raise HttpError(
+                409,
+                f"{mapping.get('name') or platform_key}: {plan_error}",
+                rom_id=rom_id,
+                provider="emulibrary",
+            )
+        command = list(launch["command"])
+        extra_env: dict[str, str] = dict(launch.get("env") or {})
+        # A state played from RomM is handed to RetroArch's entry slot, which is
+        # an argument the plan does not know about.  It goes before the ROM.
+        if state and state.get("entry_slot") is not None and str(mapping.get("launcher") or "") == "retroarch":
+            command[-1:-1] = ["-e", str(int(state["entry_slot"]))]
         # Fullscreen is per emulator and on by default: a cabinet asked for a
         # game, not for a desktop with a game window on it.
         emulator_id = str(mapping.get("launcher") or "")
@@ -3122,35 +3152,35 @@ class App:
                 command, display, os.path.join(data_dir(), "launch-display.cfg")
             )
             extra_env.update(display_env)
-        emu_root = (detect_emudeck(self.config.get()).get("root") or "") if provider == "emudeck" else ""
-        cemu_keys: dict[str, Any] | None = None
-        if provider == "emudeck" and mapping.get("launcher") == "cemu":
-            cemu_keys = cemu_keys_status(emu_root)
-            if not dry_run:
-                cemu_keys = sync_cemu_keys(emu_root)
-                self.log(
-                    f"cemu keys {cemu_keys.get('status')} "
-                    f"({cemu_keys.get('target_keys', 0)} keys)"
-                )
         if dry_run:
-            result = {
+            return {
                 "dry_run": True, "command": command, "rom": rom_id,
-                "path": installed["path"], "play_path": play_path, "provider": provider,
+                "path": installed["path"], "play_path": play_path,
+                "provider": "emulibrary", "launch": launch,
             }
-            if launch is not None:
-                result["launch"] = launch
-            if cemu_keys is not None:
-                result["cemu_keys"] = cemu_keys
-            return result
+        # An emulator with a pending upstream update is worth one question before
+        # a save is synced and a process is spawned: the answer can change the
+        # binary that reads the save.  "Play anyway" passes allow_outdated.
+        if not allow_outdated and not os.environ.get("ROMMARCADE_SKIP_UPDATE_GATE"):
+            pending = self.emulator_updates.for_emulator(emulator_id, allow_check=False)
+            if pending and pending.get("can_update"):
+                raise HttpError(
+                    409,
+                    f"{pending.get('name') or emulator_id} "
+                    f"{pending.get('current_version') or ''} can be updated to "
+                    f"{pending.get('latest_version') or 'a newer version'}.",
+                    rom_id=rom_id,
+                    needs_emulator_update=pending,
+                )
         if not os.path.exists(command[0]) and not shutil.which(command[0]):
             raise HttpError(409, f"The {mapping.get('launcher_name') or 'emulator'} launcher is missing.")
         # A launch must not start on a stale save: the game's saves are brought
         # in step with RomM first, and a save that cannot be restored or that
         # changed on both sides stops the launch instead of picking a winner.
         sync: dict[str, Any] | None = None
-        if provider == "emudeck":
+        if self.active_server() and not self.save_sync.unsupported(mapping):
             try:
-                sync = self.save_sync.before_play(rom, mapping, emu_root, self.client(), self.active_server())
+                sync = self.save_sync.before_play(rom, mapping, self.client(), self.active_server())
             except SaveSyncError as exc:
                 raise HttpError(
                     409,
@@ -3162,7 +3192,7 @@ class App:
         log = os.path.join(data_dir(), "launcher.log")
         process = spawn_process(
             command, log, extra_env or None,
-            cwd=(launch or {}).get("cwd") or None,
+            cwd=launch.get("cwd") or None,
         )
         failure = self._launch_failure(
             process, log, str(mapping.get("launcher_name") or mapping.get("launcher") or "The emulator"),
@@ -3174,13 +3204,13 @@ class App:
                 failure["message"],
                 rom_id=rom_id,
                 launch_log=failure["tail"],
-                provider=launch_provider,
+                provider="emulibrary",
             )
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
-        if provider == "emudeck" and sync and sync.get("enabled"):
-            self.save_sync.watch_exit(process, rom, mapping, emu_root, self.client(), self.active_server())
+        if sync and sync.get("enabled"):
+            self.save_sync.watch_exit(process, rom, mapping, self.client(), self.active_server())
         self._saves_changed(int(rom_id))
         return {
             "launched": True,
@@ -3189,13 +3219,1117 @@ class App:
             "path": installed["path"],
             "play_path": play_path,
             "launcher": mapping.get("launcher"),
-            "core": launch.get("core") if launch else mapping.get("core"),
-            "provider": launch_provider,
+            "core": launch.get("core") or mapping.get("core"),
+            "provider": "emulibrary",
             "fullscreen": self.fullscreen_for(str(mapping.get("launcher") or "")),
             "launch": launch,
             "log": log,
             "saves": sync,
         }
+
+    def _music_index_tracks(self, rows: list[dict[str, Any]]) -> None:
+        """Remember where RomM keeps each track: the stream route is by file id."""
+        with self._lock:
+            for row in rows:
+                ident = int(row.get("id") or 0)
+                if not ident:
+                    continue
+                self._music_index[ident] = {
+                    "stream": str(row.get("_stream_url") or ""),
+                    "cover": str(row.get("_cover_url") or ""),
+                }
+            if len(self._music_index) > 40000:
+                # A long browsing session should not grow without bound; the next
+                # listing fills whatever it needs again.
+                self._music_index.clear()
+
+    def _music_entry(self, rom_file_id: int) -> dict[str, str] | None:
+        with self._lock:
+            entry = self._music_index.get(int(rom_file_id))
+        return dict(entry) if entry else None
+
+    def _music_server(self) -> str:
+        server = self.active_server()
+        return str(server.get("id") if server else "")
+
+    def music_home(self, fresh: bool = False) -> dict[str, Any]:
+        """What the jukebox opens on: totals, the albums (games) and playlists."""
+        key = f"music:home:{self._music_server()}"
+        if not fresh:
+            cached = self._cache_get(key, 45)
+            if cached is not None:
+                return cached
+        stats: dict[str, Any] = {}
+        games: dict[str, Any] = {"items": [], "total": 0}
+        playlists: list[dict[str, Any]] = []
+        errors: list[str] = []
+        client = self.client()
+        try:
+            stats = client.music_stats()
+        except RomMError as exc:
+            errors.append(str(exc))
+        try:
+            games = game_page(client.music_facet("games", limit=60, order_by="value"))
+        except RomMError as exc:
+            errors.append(str(exc))
+        try:
+            playlists = [playlist_row(row) for row in client.music_playlists()]
+        except RomMError as exc:
+            errors.append(str(exc))
+        data = {
+            "tracks": int(stats.get("total_tracks") or 0),
+            "duration": float(stats.get("total_duration_seconds") or 0),
+            "games": games.get("items") or [],
+            "games_total": int(games.get("total") or 0),
+            "playlists": playlists,
+            "error": errors[0] if errors and not stats else "",
+        }
+        return self._cache_set(key, data)
+
+    def music_tracks(self, raw: dict[str, Any], fresh: bool = False) -> dict[str, Any]:
+        params = music_params(raw)
+        key = f"music:tracks:{self._music_server()}:{_fingerprint(params)}"
+        if not fresh:
+            cached = self._cache_get(key, 25)
+            if cached is not None:
+                return cached
+        try:
+            page = track_page(self.client().music_tracks(**params))
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        self._music_index_tracks(page["items"])
+        return self._cache_set(key, page)
+
+    def music_favorites(self, raw: dict[str, Any]) -> dict[str, Any]:
+        params = music_params(raw)
+        try:
+            page = track_page(self.client().music_favorites(**params))
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        self._music_index_tracks(page["items"])
+        return page
+
+    def music_games(self, raw: dict[str, Any]) -> dict[str, Any]:
+        params = music_params(raw)
+        try:
+            return game_page(self.client().music_facet("games", **params))
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+
+    def music_facets(self, kind: str, raw: dict[str, Any]) -> dict[str, Any]:
+        """`albums`, `artists`, `genres`, `years`, `platforms`, `game-genres`."""
+        kind = str(kind or "").strip().lower()
+        if kind not in ("albums", "artists", "genres", "years", "platforms", "game-genres"):
+            raise HttpError(404, "No such jukebox list.")
+        params = music_params(raw)
+        try:
+            data = self.client().music_facet(kind, **params)
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        if kind == "platforms":
+            rows = data.get("items") if isinstance(data, dict) else data
+            items = [platform_facet(row) for row in rows or [] if isinstance(row, dict)]
+            return {"items": items, "total": len(items), "limit": len(items), "offset": 0}
+        return facet_page(data if isinstance(data, dict) else {})
+
+    def music_playlists(self) -> dict[str, Any]:
+        try:
+            rows = self.client().music_playlists()
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        return {"items": [playlist_row(row) for row in rows]}
+
+    def music_playlist_tracks(self, playlist_id: int, raw: dict[str, Any]) -> dict[str, Any]:
+        params = music_params(raw)
+        try:
+            page = track_page(self.client().music_playlist_tracks(int(playlist_id), **params))
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        self._music_index_tracks(page["items"])
+        return page
+
+    def set_music_favorite(self, body: dict[str, Any]) -> dict[str, Any]:
+        data = body if isinstance(body, dict) else {}
+        ids = []
+        for value in data.get("rom_file_ids") or []:
+            try:
+                ident = int(value)
+            except (TypeError, ValueError):
+                continue
+            if ident > 0:
+                ids.append(ident)
+        if not ids:
+            raise HttpError(400, "Send the track ids to star.")
+        favorite = bool(data.get("favorite", True))
+        try:
+            self.client().set_music_favorite(ids, favorite)
+        except RomMError as exc:
+            if exc.status == 403:
+                raise ConfigError(
+                    "RomM refused the star: this client token needs the roms.user.write scope."
+                ) from None
+            raise HttpError(502, str(exc)) from None
+        return {"ok": True, "rom_file_ids": ids, "favorite": favorite}
+
+    def music_stream(self, rom_file_id: int, range_header: str = ""):
+        """One track's bytes, with the browser's Range forwarded to RomM."""
+        entry = self._music_entry(rom_file_id)
+        if not entry or not entry.get("stream"):
+            raise HttpError(404, "That track is not loaded any more: open the album again.")
+        headers = {"Range": range_header} if range_header else None
+        try:
+            response = self.client().open(entry["stream"], timeout=120, headers=headers)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        length = response.headers.get("Content-Length")
+        out: dict[str, str] = {
+            "Content-Type": response.headers.get("Content-Type") or "audio/mpeg",
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=3600",
+        }
+        content_range = response.headers.get("Content-Range")
+        if content_range:
+            out["Content-Range"] = content_range
+        status = int(getattr(response, "status", 200) or 200)
+        if status not in (200, 206):
+            status = 200
+        try:
+            size = int(length) if length is not None else None
+        except (TypeError, ValueError):
+            size = None
+        return status, out, StreamBody(response, size)
+
+    def music_cover(self, rom_file_id: int) -> tuple[int, dict[str, str], bytes]:
+        """Album art for one track, cached: RomM holds the cover it read from it."""
+        entry = self._music_entry(rom_file_id)
+        relative = str((entry or {}).get("cover") or "")
+        if not relative:
+            raise HttpError(404, "That track has no album art.")
+        return self._image_cache("music", str(int(rom_file_id)), relative)
+
+    # -- per-game soundtracks ---------------------------------------------
+    def rom_soundtracks(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """The soundtrack files of one game, with the tags RomM read from them."""
+        rom_id = int(rom_id)
+        key = f"music:rom:{self._music_server()}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 25)
+            if cached is not None:
+                return cached
+        try:
+            rows = self.client().rom_soundtracks(rom_id)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        files = [soundtrack_file(row) for row in rows]
+        with self._lock:
+            for item in files:
+                if item["file_id"]:
+                    # A game's files are addressable without listing the jukebox.
+                    name = urllib.parse.quote(item["file_name"])
+                    self._music_index[item["file_id"]] = {
+                        "stream": f"/api/roms/{item['file_id']}/files/content/{name}",
+                        "cover": "",
+                    }
+        server_id = self._music_server()
+        data = {
+            "rom_id": rom_id,
+            "count": len(files),
+            "files": files,
+            "bytes": sum(item["size"] for item in files),
+            "folder": "soundtrack/",
+            "can_write": self._soundtrack_writable.get(server_id),
+        }
+        if data["can_write"] is False:
+            data["reason"] = ("RomM only lets a token with roms.write add or remove soundtrack "
+                              "files. Pair RomMArcade again (Settings → Server → Pair) to write "
+                              "them here; the jukebox still plays what is already there.")
+        return self._cache_set(key, data)
+
+    # -- uploading a game --------------------------------------------------
+    def upload_rom(self, platform_key: str, file_name: str, total_size: int, reader: Any,
+                   folder: str = "") -> dict[str, Any]:
+        """Stream one file into RomM's platform folder, then register it.
+
+        The bytes go straight through: RomM's chunked upload lets the app put the
+        chunk it just read on the wire, so a 4 GB disc never sits in memory or in a
+        temp file. RomM writes the file but does not create the game row, so a quick
+        scan of the platform is what makes it appear.
+        """
+        platform = self.resolve_platform(platform_key)
+        platform_id = int(platform.get("id") or 0)
+        if not platform_id:
+            raise HttpError(400, "That platform has no RomM id.")
+        name = os.path.basename(str(file_name or "").replace("\\", "/")).strip()
+        if not name or name in (".", ".."):
+            raise HttpError(400, "A file name is required.")
+        size = max(0, int(total_size or 0))
+        chunk = min(getattr(self.client(), "UPLOAD_CHUNK", 16 * 1024 * 1024), 32 * 1024 * 1024)
+        chunks = (size + chunk - 1) // chunk if size else 0
+        client = self.client()
+        try:
+            session = client.upload_start(platform_id, name, size, chunks)
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        upload_id = str(session.get("upload_id") or "")
+        if not upload_id:
+            raise HttpError(502, "RomM did not return an upload id.")
+        sent = 0
+        try:
+            for index in range(chunks):
+                wanted = min(chunk, size - sent)
+                data = _read_exactly(reader, wanted)
+                if len(data) != wanted:
+                    client.upload_cancel(upload_id)
+                    raise HttpError(400, "The upload ended before the whole file arrived.")
+                client.upload_chunk(upload_id, index, data)
+                sent += len(data)
+            client.upload_complete(upload_id)
+        except RomMError as exc:
+            client.upload_cancel(upload_id)
+            raise HttpError(exc.status or 502, str(exc)) from None
+        except HttpError:
+            raise
+        except OSError as exc:
+            client.upload_cancel(upload_id)
+            raise HttpError(400, f"The upload was interrupted: {exc}") from None
+        scan_error = ""
+        scan_task = ""
+        try:
+            answer = client.scan(platform_ids=[platform_id], scan_type="quick")
+            scan_task = str(answer.get("task_id") or "")
+        except RomMError as exc:  # the file is in place; scanning is best effort
+            scan_error = str(exc)
+        self._cache_clear()
+        if scan_task:
+            threading.Thread(target=self._watch_scan, args=(scan_task,), daemon=True).start()
+        return {
+            "file": name,
+            "bytes": sent,
+            "platform": platform_key,
+            "platform_id": platform_id,
+            "folder": folder,
+            "scanned": not scan_error,
+            "scan_error": scan_error,
+            "scan_task": scan_task,
+            "version": __version__,
+        }
+
+    # -- collections ------------------------------------------------------
+    def collections_snapshot(self, fresh: bool = False) -> dict[str, Any]:
+        """Every collection this account may see, with the covers RomM holds."""
+        key = f"collections:{self._music_server()}"
+        if not fresh:
+            cached = self._cache_get(key, 40)
+            if cached is not None:
+                return cached
+        client = self.client()
+        try:
+            rows = client.collections()
+            writable = True
+        except RomMError as exc:
+            if exc.status == 403:
+                # A token paired before collections existed cannot read them.
+                rows, writable = [], False
+            else:
+                raise HttpError(502, str(exc)) from None
+        try:
+            smart = client.smart_collections() if writable else []
+        except RomMError:
+            smart = []
+        items = [self._collection_row(row, smart=False) for row in rows]
+        items += [self._collection_row(row, smart=True) for row in smart]
+        data = {
+            "collections": items,
+            "count": len(items),
+            "can_write": writable,
+            "reason": ("" if writable else
+                       "This RomM token was paired before collections were allowed. Pair "
+                       "RomMArcade again (Settings → Server → Pair) to browse and edit them."),
+        }
+        return self._cache_set(key, data)
+
+    def _collection_row(self, row: dict[str, Any], smart: bool = False,
+                        virtual: bool = False) -> dict[str, Any]:
+        # Virtual collections are named by RomM with an opaque string, not a
+        # row id, so they keep it as-is and are addressed through the query
+        # string rather than a path segment.
+        ident: Any = str(row.get("id") or "") if virtual else int(row.get("id") or 0)
+        quoted = urllib.parse.quote(ident, safe="") if virtual else ""
+        kind = str(row.get("type") or VIRTUAL_KINDS[0]) if virtual else ""
+        covers = []
+        for index, path in enumerate(row.get("path_covers_small") or []):
+            if path and index < 6:
+                covers.append(
+                    f"/api/collections/virtual/cover?id={quoted}&index={index}&type={kind}"
+                    if virtual
+                    else f"/api/collections/{ident}/cover/{index}?smart={1 if smart else 0}")
+        own_cover = f"/api/collections/virtual/cover?id={quoted}&type={kind}" if virtual \
+            else f"/api/collections/{ident}/cover?smart={1 if smart else 0}"
+        return {
+            "id": ident,
+            "name": str(row.get("name") or ""),
+            "description": str(row.get("description") or ""),
+            "count": int(row.get("rom_count") or len(row.get("rom_ids") or [])),
+            "is_favorite": bool(row.get("is_favorite")),
+            "is_public": bool(row.get("is_public")),
+            "is_smart": bool(smart or row.get("is_smart")),
+            "is_virtual": bool(virtual or row.get("is_virtual")),
+            "owner": str(row.get("owner_username") or ""),
+            "created_at": str(row.get("created_at") or ""),
+            "updated_at": str(row.get("updated_at") or ""),
+            "cover": own_cover if (row.get("path_cover_small") or row.get("url_cover")
+                                   or row.get("path_cover_large")) else "",
+            "covers": covers,
+            "rom_ids": [int(value) for value in (row.get("rom_ids") or [])][:500],
+        }
+
+    def collection_roms(self, collection_id: int, query: dict[str, Any]) -> dict[str, Any]:
+        """The games in one collection, as the library grid expects them.
+
+        RomM already told us which roms belong to the collection, so this filters
+        the library index instead of asking for them again: the cards then carry
+        the same install state, size and platform the rest of the app shows.
+        """
+        collection_id = int(collection_id)
+        sort = str(_q(query, "sort") or "name")
+        smart = str(_q(query, "smart") or "").lower() in ("1", "true", "yes")
+        snapshot = self.collections_snapshot()
+        wanted = next((item for item in snapshot["collections"]
+                       if item["id"] == collection_id and bool(item["is_smart"]) == smart), None)
+        if not wanted:
+            raise HttpError(404, "No such collection.")
+        return self._collection_grid(wanted, sort)
+
+    def virtual_collections(self, kind: str) -> dict[str, Any]:
+        """RomM's metadata-derived groupings, one kind at a time.
+
+        RomM derives one collection per distinct value (genre, developer, year),
+        so a library has hundreds of them: the page asks for one kind, the same
+        way RomM's own screen does.
+        """
+        kind = kind if kind in VIRTUAL_KINDS else VIRTUAL_KINDS[0]
+        key = f"virtual:{kind}:{self._music_server()}"
+        cached = self._cache_get(key, 40)
+        if cached is not None:
+            return cached
+        try:
+            rows = self.client().virtual_collections(kind)
+        except RomMError as exc:
+            if exc.status in (404, 422):
+                # A RomM build that predates virtual collections: the section
+                # simply has nothing to show.
+                rows = []
+            else:
+                raise HttpError(502, str(exc)) from None
+        data = {
+            "type": kind,
+            "types": list(VIRTUAL_KINDS),
+            "collections": [self._collection_row(row, virtual=True) for row in rows],
+        }
+        data["count"] = len(data["collections"])
+        return self._cache_set(key, data)
+
+    def _virtual_row(self, ident: str, kind: str) -> dict[str, Any] | None:
+        """The row for one virtual collection, searching the kinds it may be in."""
+        kinds = [kind] if kind in VIRTUAL_KINDS else []
+        if "all" not in kinds:
+            kinds.append("all")
+        for candidate in kinds:
+            for item in self.virtual_collections(candidate)["collections"]:
+                if str(item["id"]) == str(ident):
+                    return item
+        return None
+
+    def virtual_collection_roms(self, ident: str, query: dict[str, Any]) -> dict[str, Any]:
+        """The games in a virtual collection, found by RomM's own string id."""
+        ident = str(ident or "")
+        kind = str(_q(query, "type") or VIRTUAL_KINDS[0])
+        wanted = self._virtual_row(ident, kind)
+        if not wanted:
+            raise HttpError(404, "No such collection.")
+        return self._collection_grid(wanted, str(_q(query, "sort") or "name"))
+
+    def _collection_grid(self, wanted: dict[str, Any], sort: str) -> dict[str, Any]:
+        """One collection's members, filtered against the library index."""
+        members = set(wanted["rom_ids"])
+        hidden, allow = self.visibility_sets()
+        items = [
+            rom for rom in self.library_roms()
+            if int(rom.get("id") or 0) in members
+            and not rom.get("hidden_sibling")
+            and rom_platform_visible(rom, hidden, allow)
+        ]
+        order_by, order_dir = _sort_params(sort)
+        if order_by == "name":
+            items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=order_dir == "desc")
+        elif order_by == "size":
+            items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=order_dir == "desc")
+        else:
+            items.sort(key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or ""),
+                       reverse=order_dir == "desc")
+        return {
+            "items": [self.enrich_rom(rom) for rom in items],
+            "total": len(items),
+            "name": wanted["name"],
+            "collection": wanted,
+        }
+
+    def collection_cover(self, collection_id: int, index: int | None, smart: bool) -> tuple[int, dict[str, str], bytes]:
+        """One cover of a collection: its own, or the nth rom cover for a collage."""
+        key = f"{collection_id}-{index if index is not None else 'own'}-{'smart' if smart else 'plain'}"
+
+        def row_of() -> dict[str, Any] | None:
+            rows = self.client().smart_collections() if smart else self.client().collections()
+            return next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
+
+        return self._collection_cover(key, row_of, index)
+
+    def virtual_collection_cover(self, ident: str, index: int | None,
+                                 kind: str) -> tuple[int, dict[str, str], bytes]:
+        """One cover of a metadata-built collection, addressed by RomM's string id."""
+        ident = str(ident or "")
+        key = f"virtual-{ident}-{index if index is not None else 'own'}"
+
+        def row_of() -> dict[str, Any] | None:
+            # The cover is proxied from RomM's own path, which the snapshot row
+            # does not keep, so this asks the client for the raw row.
+            for candidate in [kind, "all"]:
+                try:
+                    rows = self.client().virtual_collections(candidate)
+                except RomMError:
+                    continue
+                row = next((item for item in rows if str(item.get("id") or "") == ident), None)
+                if row:
+                    return row
+            return None
+
+        return self._collection_cover(key, row_of, index)
+
+    def _collection_cover(self, key: str, row_of: Any, index: int | None) -> tuple[int, dict[str, str], bytes]:
+        """Serve a collection cover from the cache, or fetch it from RomM once."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        # The key carries a virtual collection's opaque id, which is base64 and
+        # long: hash it so the cache file name is always a plain file name.
+        name = hashlib.sha1(key.encode("utf-8")).hexdigest()
+        directory = os.path.join(cache_dir(), "collection-covers", str(server.get("id")))
+        path = os.path.join(directory, name + ".img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {"Content-Type": meta.get("type") or "image/png",
+                                 "Cache-Control": "max-age=86400"}, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        row = row_of()
+        if not row:
+            raise HttpError(404, "No such collection.")
+        relative = ""
+        if index is None:
+            relative = str(row.get("path_cover_small") or row.get("path_cover_large") or "")
+            if not relative and (row.get("url_cover") or ""):
+                relative = urllib.parse.urlsplit(str(row.get("url_cover"))).path
+        else:
+            covers = row.get("path_covers_small") or []
+            relative = str(covers[index]) if 0 <= index < len(covers) else ""
+        if not relative:
+            raise HttpError(404, "That collection has no cover art.")
+        if relative.startswith("http://") or relative.startswith("https://"):
+            relative = urllib.parse.urlsplit(relative).path
+        response = self.client(server).open(relative, timeout=30)
+        try:
+            declared = response.headers.get("Content-Type") or "image/png"
+            data = response.read(COVER_LIMIT + 1)
+        finally:
+            response.close()
+        content_type = _image_type(data, declared)
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(data)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        self._cache_forget(f"collections:{self._music_server()}")
+        return 200, {"Content-Type": content_type, "Cache-Control": "max-age=86400"}, data
+
+    def create_collection(self, body: dict[str, Any]) -> dict[str, Any]:
+        payload = body if isinstance(body, dict) else {}
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise HttpError(400, "A collection needs a name.")
+        rom_ids = [int(value) for value in (payload.get("rom_ids") or []) if int(value) > 0]
+        try:
+            created = self.client().create_collection(
+                name, str(payload.get("description") or ""), rom_ids,
+                bool(payload.get("is_public")))
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        return self._collection_row(created)
+
+    def update_collection(self, collection_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        payload = body if isinstance(body, dict) else {}
+        rom_ids = payload.get("rom_ids")
+        if rom_ids is None:
+            # RomM's update replaces the membership, so a rename must say which
+            # games to keep — an empty list here would empty the collection.
+            snapshot = self.collections_snapshot()
+            current = next((item for item in snapshot["collections"]
+                            if item["id"] == int(collection_id)), None)
+            rom_ids = list(current["rom_ids"]) if current else []
+        try:
+            updated = self.client().update_collection(
+                int(collection_id),
+                name=None if payload.get("name") is None else str(payload.get("name")),
+                description=None if payload.get("description") is None else str(payload.get("description")),
+                rom_ids=None if rom_ids is None else [int(value) for value in rom_ids],
+                is_public=None if payload.get("is_public") is None else bool(payload.get("is_public")),
+            )
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        return self._collection_row(updated)
+
+    def collection_membership(self, collection_id: int, body: dict[str, Any], add: bool) -> dict[str, Any]:
+        payload = body if isinstance(body, dict) else {}
+        rom_ids = [int(value) for value in (payload.get("rom_ids") or []) if int(value) > 0]
+        if not rom_ids:
+            raise HttpError(400, "No games were named.")
+        try:
+            client = self.client()
+            if add:
+                client.add_collection_roms(int(collection_id), rom_ids)
+            else:
+                client.remove_collection_roms(int(collection_id), rom_ids)
+            rows = client.collections()
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        row = next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
+        return self._collection_row(row) if row else {}
+
+    def delete_collection(self, collection_id: int) -> dict[str, Any]:
+        try:
+            self.client().delete_collection(int(collection_id))
+        except RomMError as exc:
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"collections:{self._music_server()}")
+        return {"deleted": int(collection_id)}
+
+    @staticmethod
+    def _soundtrack_body(body: dict[str, Any]) -> tuple[str, bytes]:
+        """The file name and bytes of an upload request, validated."""
+        data = body if isinstance(body, dict) else {}
+        file_name = str(data.get("file_name") or "").strip()
+        encoded = str(data.get("content") or "")
+        if not file_name or not encoded:
+            raise ConfigError("Choose an audio file to upload.")
+        if "/" in file_name or "\\" in file_name or file_name in (".", ".."):
+            raise ConfigError("That file name cannot be stored on the server.")
+        if not audio_name(file_name):
+            raise ConfigError("RomM plays mp3, ogg, opus, m4a, aac, wav, flac, spc, vgm and gym.")
+        try:
+            content = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise ConfigError("That file did not arrive intact. Try again.") from None
+        if not content:
+            raise ConfigError("That file is empty.")
+        if len(content) > SOUNDTRACK_LIMIT:
+            raise ConfigError("Soundtrack files are limited to 200 MB each.")
+        return file_name, content
+
+    def inspect_soundtrack(self, body: dict[str, Any]) -> dict[str, Any]:
+        """What a file says about itself, before it is uploaded.
+
+        RomM reads tags at scan time, so a file with the wrong album stays wrong.
+        The dialog shows these values and can send corrected ones back with the
+        upload, which is where the tags get rewritten.
+        """
+        file_name, content = self._soundtrack_body(body)
+        tags = audiotags.read_tags(file_name, content)
+        return {
+            "file_name": file_name,
+            "format": audiotags.format_of(file_name) or "",
+            "size": len(content),
+            "tags": tags,
+            # Only the formats this can rewrite; others are uploaded untouched.
+            "rewritable": audiotags.looks_like(file_name, content),
+        }
+
+    def upload_rom_soundtrack(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        file_name, content = self._soundtrack_body(data)
+        tags = data.get("tags") if isinstance(data.get("tags"), dict) else {}
+        rename = bool(data.get("rename", bool(tags)))
+        if tags:
+            # Fill in what the caller left out from what the file already says, so
+            # setting the album does not blank the artist.
+            merged = {**audiotags.read_tags(file_name, content), **{
+                key: str(value).strip() for key, value in tags.items()
+                if key in audiotags.TEXT_FIELDS and str(value).strip()
+            }}
+            content = audiotags.write_tags(file_name, content, merged)
+            if rename and (merged.get("title") or merged.get("track")):
+                file_name = audiotags.cleaned_name(file_name, merged.get("track"),
+                                                   merged.get("title"), merged.get("disc"))
+        elif rename:
+            tags_read = audiotags.read_tags(file_name, content)
+            if tags_read.get("title") or tags_read.get("track"):
+                file_name = audiotags.cleaned_name(file_name, tags_read.get("track"),
+                                                   tags_read.get("title"),
+                                                   tags_read.get("disc"))
+        if not audio_name(file_name):
+            raise ConfigError("That rename would lose the audio extension.")
+        try:
+            self.client().upload_rom_soundtrack(rom_id, file_name, content)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._soundtrack_capability(False)
+                raise ConfigError(
+                    "RomM refused the upload: this client token needs the roms.write scope. "
+                    "Pair RomMArcade again, or add the scope to its token in RomM."
+                ) from None
+            raise HttpError(409 if exc.status in (400, 404, 409, 413, 422) else 502, str(exc)) from None
+        self._soundtrack_capability(True)
+        self._soundtrack_changed(rom_id)
+        # RomM stores the file; a scan is what reads its tags and lists it in the
+        # jukebox, and a token without tasks.run simply skips that part.
+        scanned = self._rescan(rom_id, quiet=True)
+        self.log(f"soundtrack: uploaded {file_name} to rom {rom_id}"
+                 + (" and rescanned" if scanned else ""))
+        return {**self.rom_soundtracks(rom_id, fresh=True), "scanned": scanned}
+
+    def retag_rom_soundtracks(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Rewrite the tags of files already on RomM, in place.
+
+        A rip often carries the game's internal stream name as its title ("Bgm_01",
+        "FILE1") with no artist, album or track number, and RomM shows exactly what
+        the file says. The file name is usually the only good source, so that is
+        what the tags are rebuilt from, with the game's own name as the album.
+        RomM replaces a soundtrack of the same name on upload, so the file is
+        rewritten where it already is rather than duplicated.
+        """
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        wanted = [int(value) for value in data.get("file_ids") or [] if str(value).isdigit()]
+        rom = self.rom_detail(rom_id) if not data.get("album") else {}
+        listing = self.rom_soundtracks(rom_id)
+        targets = [item for item in listing["files"]
+                   if not wanted or int(item["file_id"]) in wanted]
+        if not targets:
+            raise HttpError(404, "This game has no soundtrack file to retag.")
+        artist = str(data.get("artist") or "").strip()
+        album = str(data.get("album") or rom.get("name") or "").strip()
+        year = str(data.get("year") or rom.get("release_year") or "").strip()
+        rename = bool(data.get("rename"))
+        client = self.client()
+        done, failed = [], []
+        # A set can be two discs: group by what the file already says, then number
+        # each group in file-name order, because that is the order the rip lists.
+        discs: dict[int, list[dict[str, Any]]] = {}
+        for item in targets:
+            try:
+                disc_no = int(str(item.get("disc") or 1).split("/")[0])
+            except (TypeError, ValueError):
+                disc_no = 1
+            discs.setdefault(disc_no, []).append(item)
+        multiple = len(discs) > 1
+        for disc_no, group in sorted(discs.items()):
+            group.sort(key=lambda entry: (
+                int(soundtrack_tags_from_name(str(entry["file_name"])).get("track") or 999),
+                str(entry["file_name"]).lower()))
+        for item in targets:
+            name = str(item["file_name"])
+            try:
+                disc_no = int(str(item.get("disc") or 1).split("/")[0])
+            except (TypeError, ValueError):
+                disc_no = 1
+            position = [str(entry["file_id"]) for entry in discs.get(disc_no, [])].index(
+                str(item["file_id"])) + 1
+            fields = soundtrack_tags_from_name(
+                name, album=album, artist=artist, year=year,
+                disc=disc_no if multiple or disc_no > 1 else None)
+            if not fields.get("track") and multiple:
+                # Only a name with no number of its own falls back to the order.
+                fields["track"] = str(position)
+            if not audiotags.format_of(name):
+                failed.append({"file_name": name, "reason": "RomMArcade cannot rewrite this format."})
+                continue
+            try:
+                response = client.open(
+                    f"/api/roms/{int(item['file_id'])}/files/content/{urllib.parse.quote(name)}",
+                    timeout=120,
+                )
+                try:
+                    content = response.read(SOUNDTRACK_LIMIT + 1)
+                finally:
+                    response.close()
+            except RomMError as exc:
+                failed.append({"file_name": name, "reason": str(exc)})
+                continue
+            if len(content) > SOUNDTRACK_LIMIT:
+                failed.append({"file_name": name, "reason": "That file is too large to rewrite."})
+                continue
+            if not audiotags.looks_like(name, content):
+                failed.append({"file_name": name, "reason": "These bytes are not the format the name says."})
+                continue
+            updated = audiotags.write_tags(name, content, fields)
+            target_name = (audiotags.cleaned_name(name, fields.get("track"), fields.get("title"),
+                                                  fields.get("disc"))
+                           if rename else name)
+            try:
+                if updated != content or target_name != name:
+                    client.upload_rom_soundtrack(rom_id, target_name, updated)
+                if target_name != name:
+                    # A rename is a new file in RomM; the old name must go.
+                    client.delete_rom_soundtrack(rom_id, int(item["file_id"]))
+            except RomMError as exc:
+                failed.append({"file_name": name, "reason": str(exc)})
+                continue
+            done.append({"file_name": name, "tags": fields})
+        if done:
+            self._soundtrack_changed(rom_id)
+            self._rescan(rom_id, quiet=True)
+        self.log(f"soundtrack: rewrote tags on {len(done)} file(s) of rom {rom_id}"
+                 + (f", {len(failed)} failed" if failed else ""))
+        return {**self.rom_soundtracks(rom_id, fresh=True), "retagged": done, "failed": failed}
+
+    def delete_rom_soundtrack(self, rom_id: int, file_id: int) -> dict[str, Any]:
+        rom_id, file_id = int(rom_id), int(file_id)
+        try:
+            self.client().delete_rom_soundtrack(rom_id, file_id)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._soundtrack_capability(False)
+                raise ConfigError(
+                    "RomM refused to delete the file: this client token needs the roms.write scope."
+                ) from None
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        self._soundtrack_capability(True)
+        self._soundtrack_changed(rom_id)
+        with self._lock:
+            self._music_index.pop(file_id, None)
+        self.log(f"soundtrack: deleted file {file_id} from rom {rom_id}")
+        return self.rom_soundtracks(rom_id, fresh=True)
+
+    def rescan_rom(self, rom_id: int) -> dict[str, Any]:
+        """Ask RomM to look at one game again: how a file dropped in a folder appears."""
+        queued = self._rescan(int(rom_id), quiet=False)
+        self._soundtrack_changed(int(rom_id))
+        return {"ok": True, "queued": queued, "rom_id": int(rom_id)}
+
+    def _rescan(self, rom_id: int, quiet: bool = True) -> bool:
+        try:
+            self.client().scan(rom_ids=[int(rom_id)])
+        except RomMError as exc:
+            if exc.status == 403:
+                if not quiet:
+                    raise ConfigError(
+                        "RomM refused the scan: this client token needs the tasks.run scope."
+                    ) from None
+                return False
+            if not quiet:
+                raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+            return False
+        return True
+
+    def _soundtrack_capability(self, value: bool) -> None:
+        self._soundtrack_writable[self._music_server()] = bool(value)
+        self._forget_key("music:rom:")
+
+    def _soundtrack_changed(self, rom_id: int) -> None:
+        self._forget_key("music:rom:", int(rom_id))
+        self._forget_key("music:home:")
+        self._forget_key("music:tracks:")
+        self._forget_rom(int(rom_id))
+
+    def _image_cache(self, kind: str, name: str,
+                     relative: str) -> tuple[int, dict[str, str], bytes]:
+        """Fetch and cache one image RomM holds under `relative`."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        directory = os.path.join(cache_dir(), kind, str(server.get("id")))
+        path = os.path.join(directory, f"{name}.img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {"Content-Type": meta.get("type") or "image/jpeg",
+                                 "Cache-Control": "max-age=604800"}, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        response = self.client(server).open(relative, timeout=30)
+        try:
+            declared = response.headers.get("Content-Type") or "image/jpeg"
+            data = response.read(COVER_LIMIT + 1)
+        finally:
+            response.close()
+        if len(data) > COVER_LIMIT:
+            raise HttpError(502, "That image is larger than RomMArcade will cache.")
+        content_type = _image_type(data, declared)
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(data)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        return 200, {"Content-Type": content_type, "Cache-Control": "max-age=604800"}, data
+    # -- notes and achievements -------------------------------------------
+    def _me(self) -> dict[str, Any]:
+        """The signed-in RomM user, cached: notes are per user, not per token."""
+        server = self.active_server()
+        key = f"me:{server.get('id') if server else ''}"
+        cached = self._cache_get(key, 300)
+        if cached is not None:
+            return cached
+        try:
+            me = self.client().me()
+        except RomMError:
+            me = {}
+        return self._cache_set(key, me if isinstance(me, dict) else {})
+
+    def _note_capability(self, value: bool) -> None:
+        """Remember what a note write just proved about this server's token."""
+        server = self.active_server()
+        self._notes_writable[str(server.get("id") if server else "")] = bool(value)
+        # The panel that just tried to write must see the answer on its next load.
+        self._forget_key("notes:")
+
+    def _forget_key(self, prefix: str, rom_id: int | None = None) -> None:
+        with self._lock:
+            for key in [name for name in self._cache if name.startswith(prefix)]:
+                if rom_id is None or key.endswith(f":{int(rom_id)}"):
+                    self._cache.pop(key, None)
+
+    def rom_notes(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """This game's notes as RomM holds them for the account behind the token."""
+        rom_id = int(rom_id)
+        key = f"notes:{self.config.get().get('active_server')}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 30)
+            if cached is not None:
+                return cached
+        me = self._me()
+        mine = int(me.get("id") or 0)
+        notes = []
+        try:
+            for note in self.client().notes(rom_id):
+                author = int(note.get("user_id") or 0)
+                notes.append({
+                    "id": int(note.get("id") or 0),
+                    "title": str(note.get("title") or ""),
+                    "content": str(note.get("content") or ""),
+                    "is_public": bool(note.get("is_public")),
+                    "tags": [str(tag) for tag in note.get("tags") or [] if str(tag)],
+                    "created_at": str(note.get("created_at") or ""),
+                    "updated_at": str(note.get("updated_at") or ""),
+                    "username": str(note.get("username") or ""),
+                    "user_id": author,
+                    # Writing needs roms.user.write, a scope a read-only pairing
+                    # does not have; the panel offers reading instead of failing.
+                    "mine": bool(mine) and author == mine,
+                })
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        notes.sort(key=lambda item: item["updated_at"] or item["created_at"], reverse=True)
+        server_id = str(self.active_server().get("id") if self.active_server() else "")
+        data = {
+            "rom_id": rom_id,
+            "count": len(notes),
+            "notes": notes,
+            "user": {"id": mine, "username": str(me.get("username") or "")},
+            # None until a write answers: RomM reports the account's scopes, not the
+            # token's, so a token without roms.user.write only shows up on a 403.
+            "can_write": self._notes_writable.get(server_id),
+        }
+        if data["can_write"] is False:
+            data["reason"] = ("RomM only lets a token with roms.user.write change notes. This "
+                              "pairing cannot write them: pair RomMArcade again (Settings → "
+                              "Server → Pair) or add the scope to its token in RomM.")
+        return self._cache_set(key, data)
+
+    def save_rom_note(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        rom_id = int(rom_id)
+        data = body if isinstance(body, dict) else {}
+        title = str(data.get("title") or "").strip()
+        content = str(data.get("content") or "")
+        note_id = int(data.get("note_id") or 0)
+        tags = [str(tag).strip() for tag in data.get("tags") or [] if str(tag).strip()]
+        if not title:
+            raise HttpError(400, "Give the note a title.")
+        if len(title) > 200:
+            raise HttpError(400, "Keep the note title under 200 characters.")
+        if len(content) > 20000:
+            raise HttpError(400, "That note is too long for RomM (20,000 characters).")
+        client = self.client()
+        try:
+            if note_id:
+                note = client.update_note(rom_id, note_id, title, content,
+                                          bool(data.get("is_public")), tags)
+            else:
+                note = client.create_note(rom_id, title, content,
+                                          bool(data.get("is_public")), tags)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._note_capability(False)
+                raise ConfigError(
+                    "RomM refused the note: this client token needs the roms.user.write "
+                    "scope. Pair RomMArcade again, or add the scope to its token in RomM."
+                ) from None
+            raise HttpError(409 if exc.status in (400, 404, 409, 422) else 502, str(exc)) from None
+        self._note_capability(True)
+        self._note_written(rom_id)
+        self.log(f"note: {'updated' if note_id else 'wrote'} “{title}” on rom {rom_id}")
+        return {"note": note, **self.rom_notes(rom_id, fresh=True)}
+
+    def delete_rom_note(self, rom_id: int, note_id: int) -> dict[str, Any]:
+        rom_id, note_id = int(rom_id), int(note_id)
+        try:
+            self.client().delete_note(rom_id, note_id)
+        except RomMError as exc:
+            if exc.status == 403:
+                self._note_capability(False)
+                raise ConfigError(
+                    "RomM refused to delete the note: this client token needs the "
+                    "roms.user.write scope."
+                ) from None
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        self._note_written(rom_id)
+        self.log(f"note: deleted note {note_id} on rom {rom_id}")
+        return self.rom_notes(rom_id, fresh=True)
+
+    def _note_written(self, rom_id: int) -> None:
+        # `has_notes` rides on the game detail, and the notes list is short-lived.
+        self._forget_rom(rom_id)
+        self._forget_key("notes:", rom_id)
+
+    def rom_achievements(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """RetroAchievements for this game, with what the account has earned."""
+        rom_id = int(rom_id)
+        key = f"ach:{self.config.get().get('active_server')}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 300)
+            if cached is not None:
+                return cached
+        try:
+            rom = self.client().rom(rom_id)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        meta = rom.get("merged_ra_metadata") if isinstance(rom.get("merged_ra_metadata"), dict) else {}
+        ra_id = int(rom.get("ra_id") or 0)
+        me = self._me()
+        earned = _earned_achievements(me.get("ra_progression"), ra_id)
+        rows = []
+        for row in meta.get("achievements") or []:
+            if not isinstance(row, dict):
+                continue
+            ident = int(row.get("ra_id") or 0)
+            got = earned.get(ident) or {}
+            rows.append({
+                "ra_id": ident,
+                "title": str(row.get("title") or ""),
+                "description": str(row.get("description") or ""),
+                "points": int(row.get("points") or 0),
+                "rarity": int(row.get("num_awarded") or 0),
+                "rarity_hardcore": int(row.get("num_awarded_hardcore") or 0),
+                "badge": f"/api/badge/{rom_id}/{ident}" if ident and (row.get("badge_path") or row.get("badge_url")) else "",
+                # RetroAchievements ships a separate greyscale badge for an achievement
+                # nobody has earned here yet; RomM's own list uses it, so do we.
+                "badge_lock": (f"/api/badge/{rom_id}/{ident}?lock=1"
+                               if ident and (row.get("badge_path_lock") or row.get("badge_url_lock"))
+                               else ""),
+                "badge_path": str(row.get("badge_path") or ""),
+                "badge_url": str(row.get("badge_url") or ""),
+                "badge_path_lock": str(row.get("badge_path_lock") or ""),
+                "badge_url_lock": str(row.get("badge_url_lock") or ""),
+                # "progression", "missable", "win_condition" — whatever RA says.
+                "type": str(row.get("type") or ""),
+                "earned": str(got.get("date") or ""),
+                "earned_hardcore": str(got.get("date_hardcore") or ""),
+            })
+        earned_rows = [row for row in rows if row["earned"]]
+        data = {
+            "rom_id": rom_id,
+            "ra_id": ra_id,
+            "ra_username": str(me.get("ra_username") or ""),
+            "linked": bool(me.get("ra_username")),
+            "count": len(rows),
+            "earned": len(earned_rows),
+            "hardcore": len([row for row in earned_rows if row["earned_hardcore"]]),
+            "points": sum(row["points"] for row in rows),
+            "points_earned": sum(row["points"] for row in earned_rows),
+            "locked": len(rows) - len(earned_rows),
+            # The list filters RomM offers: a type, and whether it was earned.
+            "types": {name: len([row for row in rows if row["type"] == name])
+                      for name in ("progression", "missable", "win_condition")},
+            "achievements": rows,
+        }
+        return self._cache_set(key, data)
+
+    def _badge(self, rom_id: int, ra_id: int, lock: bool = False) -> tuple[int, dict[str, str], bytes]:
+        """One achievement badge, cached: RomM holds the artwork it downloaded."""
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        directory = os.path.join(cache_dir(), "badges", str(server.get("id")))
+        suffix = "-lock" if lock else ""
+        path = os.path.join(directory, f"{int(rom_id)}-{int(ra_id)}{suffix}.img")
+        meta_path = path + ".json"
+        if os.path.exists(path) and os.path.exists(meta_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                with open(path, "rb") as handle:
+                    return 200, {"Content-Type": meta.get("type") or "image/png",
+                                 "Cache-Control": "max-age=604800"}, handle.read()
+            except (OSError, json.JSONDecodeError):
+                pass
+        data = self.rom_achievements(int(rom_id))
+        row = next((item for item in data.get("achievements") or []
+                    if int(item.get("ra_id") or 0) == int(ra_id)), None)
+        if not row:
+            raise HttpError(404, "That game has no such achievement.")
+        relative = str(row.get("badge_path_lock" if lock else "badge_path") or "")
+        declared, body = "image/png", b""
+        if relative:
+            response = self.client(server).open(relative, timeout=30)
+            try:
+                declared = response.headers.get("Content-Type") or declared
+                body = response.read(BADGE_LIMIT + 1)
+            finally:
+                response.close()
+        else:
+            absolute = str(row.get("badge_url_lock" if lock else "badge_url") or "")
+            if not absolute:
+                raise HttpError(404, "That achievement has no badge.")
+            request = urllib.request.Request(absolute, headers={"User-Agent": USER_AGENT})
+            try:
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    declared = response.headers.get("Content-Type") or declared
+                    body = response.read(BADGE_LIMIT + 1)
+            except (urllib.error.URLError, TimeoutError) as exc:
+                raise HttpError(502, f"That badge could not be fetched: {exc}") from None
+        if len(body) > BADGE_LIMIT:
+            raise HttpError(502, "That badge is larger than RomMArcade will cache.")
+        content_type = _image_type(body, declared)
+        os.makedirs(directory, exist_ok=True)
+        temp = path + ".tmp"
+        with open(temp, "wb") as handle:
+            handle.write(body)
+        os.replace(temp, path)
+        with open(meta_path, "w", encoding="utf-8") as handle:
+            json.dump({"type": content_type}, handle)
+        return 200, {"Content-Type": content_type, "Cache-Control": "max-age=604800"}, body
 
     # -- covers -----------------------------------------------------------
     def _cover(self, rom_id: int, size: str) -> tuple[int, dict[str, str], bytes]:
@@ -3408,6 +4542,48 @@ JSON = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-
 # TTL only means "ask RomM again when something happened", not "serve stale".
 LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
+# How often the upload path checks the scan task it queued, before dropping the
+# library cache.  RomM registers the uploaded file during that scan.
+SCAN_WATCH_INTERVAL = 3.0
+
+
+def _read_exactly(reader: Any, size: int) -> bytes:
+    """Read `size` bytes from a socket, unless the body ends first."""
+    chunks: list[bytes] = []
+    left = int(size)
+    while left > 0:
+        piece = reader.read(left)
+        if not piece:
+            break
+        chunks.append(piece)
+        left -= len(piece)
+    return b"".join(chunks)
+
+
+class StreamBody:
+    """A response body that is copied from an upstream stream in chunks.
+
+    Audio needs `Range`: the browser seeks in a track that is tens of megabytes,
+    and reading it all into memory to answer `bytes=0-` would be wasteful.  The
+    upstream length is passed through as `Content-Length`, so keep-alive stays
+    honest and the client knows when the body ends.
+    """
+
+    def __init__(self, response: Any, length: int | None = None):
+        self.response = response
+        self.length = length
+
+    def close(self) -> None:
+        try:
+            self.response.close()
+        except Exception:  # noqa: BLE001 - closing a dead socket is not an error
+            pass
+
+
+def _fingerprint(params: dict[str, Any]) -> str:
+    """A short, stable key for one query, so cached pages do not collide."""
+    raw = json.dumps(params, sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3450,9 +4626,13 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
+        # A game upload is not JSON and can be a whole disc: stream it.
+        if method == "POST" and re.fullmatch(r"/api/platforms/[^/]+/upload", parsed.path):
+            self._receive_rom_upload(parsed, query, length)
+            return
         limit = MAX_BODY
         if parsed.path == "/api/firmware/upload" or re.fullmatch(
-            r"/api/roms/\d+/media/(manual|walkthrough|screenshot)/upload", parsed.path
+            r"/api/roms/\d+/(media/(manual|walkthrough|screenshot)/upload|soundtracks)", parsed.path
         ):
             limit = 96 * 1024 * 1024
         if length > limit:
@@ -3472,7 +4652,63 @@ class Handler(BaseHTTPRequestHandler):
             status, headers, payload = 500, {"Content-Type": "application/json"}, {"error": str(exc)}
         self._send(status, headers, payload, head=method == "HEAD")
 
+    def _receive_rom_upload(self, parsed: Any, query: dict[str, Any], length: int) -> None:
+        """Relay a game file from the browser straight into RomM."""
+        name = (_q(query, "name") or "").strip()
+        if not name:
+            self._send(400, {"Content-Type": "application/json"},
+                       {"error": "A file name (?name=) is required."})
+            return
+        if length <= 0:
+            self._send(411, {"Content-Type": "application/json"},
+                       {"error": "The upload must be sent with a Content-Length."})
+            return
+        if length > ROM_UPLOAD_LIMIT:
+            self._send(413, {"Content-Type": "application/json"},
+                       {"error": "That file is larger than RomMArcade will upload."})
+            return
+        slug = urllib.parse.unquote(parsed.path.rsplit("/", 2)[-2])
+        app = self.server.app  # type: ignore[attr-defined]
+        try:
+            result = app.upload_rom(slug, name, length, self.rfile, (_q(query, "folder") or ""))
+        except HttpError as exc:
+            # The body is still on the wire: close the connection with the answer.
+            self.close_connection = True
+            self._send(exc.status or 500, {"Content-Type": "application/json"}, {"error": exc.message})
+            return
+        except Exception as exc:  # noqa: BLE001 - never leave the browser hanging
+            self.close_connection = True
+            self._send(500, {"Content-Type": "application/json"}, {"error": str(exc)})
+            return
+        self.close_connection = True
+        self._send(200, {"Content-Type": "application/json"}, result)
+
     def _send(self, status: int, headers: dict[str, str], payload: Any, head: bool = False) -> None:
+        if isinstance(payload, StreamBody):
+            self.send_response(status)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            if payload.length is not None:
+                self.send_header("Content-Length", str(payload.length))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            if head:
+                payload.close()
+                return
+            try:
+                while True:
+                    chunk = payload.response.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                # The player closed the tab or skipped the track: not an error.
+                pass
+            finally:
+                payload.close()
+            return
         if isinstance(payload, (dict, list)):
             data = _json_bytes(payload)
             headers = {**headers, "Content-Type": headers.get("Content-Type", "application/json; charset=utf-8")}
@@ -3507,6 +4743,7 @@ class Server(ThreadingHTTPServer):
 def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = None) -> None:
     app = App(config)
     httpd = Server((host, int(port)), Handler, app)
+    app.start_media_bridge()
     app.log(f"RomMArcade {__version__} listening on http://{host}:{port}")
     app.updates.start()
     try:
@@ -3676,20 +4913,18 @@ def _rom_media(rom: dict[str, Any]) -> dict[str, Any]:
 
 
 def _save_sync_status(service: Any, emulation: dict[str, Any]) -> dict[str, Any]:
-    snapshot = service.snapshot()
+    snapshot = dict(service.snapshot())
     provider = emulation.get("provider") or "off"
-    if provider != "emudeck":
-        snapshot = dict(snapshot)
-        snapshot.update({
-            "enabled": False,
-            "supported": False,
-            "provider": provider,
-            "reason": "RomM save sync is provided by the EmuDeck integration.",
-        })
-    else:
-        snapshot = dict(snapshot)
-        snapshot["provider"] = "emudeck"
+    snapshot["provider"] = provider
+    if provider == "emulibrary":
         snapshot["supported"] = True
+        return snapshot
+    snapshot["supported"] = False
+    snapshot["enabled"] = False
+    snapshot["reason"] = (
+        emulation.get("reason")
+        or "Save sync reads EmuLibrary's inventory, so it needs EmuLibrary."
+    )
     return snapshot
 
 
@@ -3739,6 +4974,9 @@ def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, 
         "storage_missing": list(mapping.get("storage_missing") or []),
         "storage_folder": mapping.get("storage_folder") or "",
         "core": mapping.get("core") or "",
+        # The provider's own answer for where save states live: EmuLibrary's folder
+        # shape cannot describe a machine that keeps them beside the emulator.
+        "states_root": mapping.get("states_root") or "",
         "source": mapping.get("source") or "",
         "ready": bool(mapping.get("exists") and mapping.get("launcher")),
     }
@@ -3919,19 +5157,16 @@ def _is_game_rom(rom: dict[str, Any]) -> bool:
     return False
 
 
-def _find_emudeck_installer() -> str:
-    """Find the EmuDeck AppImage, the place emulators are installed from."""
-    home = os.path.expanduser("~")
-    patterns = [
-        os.path.join(home, "Applications", "EmuDeck*.AppImage"),
-        os.path.join(home, "Emulation", "tools", "EmuDeck*.AppImage"),
-        os.path.join(home, ".local", "bin", "EmuDeck*.AppImage"),
-    ]
-    for pattern in patterns:
-        for path in sorted(glob.glob(pattern), reverse=True):
-            if os.path.isfile(path) and os.access(path, os.X_OK):
-                return path
-    return ""
+def _query_dict(query: dict[str, list[str]]) -> dict[str, Any]:
+    """A parsed query as one value per key, the last one winning.
+
+    `music_params` decides what is worth forwarding, so this stays dumb: repeated
+    `platform_ids` are the only multi-valued key the jukebox sends.
+    """
+    out: dict[str, Any] = {}
+    for key, values in (query or {}).items():
+        out[key] = list(values) if key == "platform_ids" else (values[-1] if values else "")
+    return out
 
 
 def _q(query: dict[str, list[str]], key: str) -> str:
@@ -4001,6 +5236,106 @@ def _tail(path: str, lines: int) -> list[str]:
         return data.splitlines()[-lines:]
     except OSError:
         return []
+
+
+def _achievement_count(rom: dict[str, Any]) -> int:
+    """How many achievements RomM listed for this game (0 when it knows none)."""
+    meta = rom.get("merged_ra_metadata")
+    if not isinstance(meta, dict):
+        return 0
+    return len([row for row in meta.get("achievements") or [] if isinstance(row, dict)])
+
+
+def soundtrack_tags_from_name(file_name: str, *, album: str = "", artist: str = "",
+                               year: str = "", disc: Any = None,
+                               track: Any = None) -> dict[str, str]:
+    """Track, disc and title from a file name, the way a soundtrack folder reads.
+
+    Names come as "01 - Title.flac", "1-01 - Title.flac" (disc-track), "CD2/03 -
+    Title.flac" or "02. Title.flac". A title that has already been numbered — "1 -
+    Let Mom Sleep" — loses that number: otherwise a rename writes "01 - 1 - Let Mom
+    Sleep", which is what a two-disc rip looked like once.
+    """
+    raw = str(file_name or "").replace("\\", "/")
+    folder, _, leaf = raw.rpartition("/")
+    stem = os.path.splitext(leaf)[0]
+    found_disc, found_track, title = "", "", stem
+    # "CD2/03 - Slow.flac": the disc is in the folder, the track in the name.
+    folder_disc = re.search(r"(?:disc|cd|d)\s*([0-9]{1,2})\b", folder, re.I) if folder else None
+    if folder_disc:
+        found_disc = folder_disc.group(1)
+
+    disc_track = re.match(r"^\s*(?:disc|cd|d)\s*([0-9]{1,2})\s*[-._)\]]+\s*"
+                          r"(?:track\s*)?([0-9]{1,3})\s*[-._)\]]+\s*(.+)$", stem, re.I)
+    name_disc = re.match(r"^\s*([0-9]{1,2})\s*-\s*([0-9]{1,3})\s*[-._)]+\s*(.+)$", stem)
+    plain = re.match(r"^\s*([0-9]{1,3})\s*[-._)\]]*\s*(.+)$", stem)
+    if disc_track:
+        found_disc, found_track, title = (disc_track.group(1), disc_track.group(2),
+                                          disc_track.group(3))
+    elif name_disc:
+        found_disc, found_track, title = (name_disc.group(1), name_disc.group(2),
+                                          name_disc.group(3))
+    elif plain and (plain.group(2) or "").strip():
+        found_track, title = plain.group(1), plain.group(2)
+
+    # The same title read from a tag may still start with its own number, which is
+    # then the real track: "01 - 10 - Sweet Soul Brother" is track 10 of disc 1.
+    embedded = re.match(r"^\s*(?:track\s*)?([0-9]{1,3})\s*[-._)]+\s+", title)
+    if embedded:
+        found_track = embedded.group(1)
+        title = title[embedded.end():]
+    fields = {"title": " ".join(title.replace("_", " ").split())}
+    track_value = str(track).split("/")[0].strip() if track not in (None, "") else ""
+    disc_value = str(disc).split("/")[0].strip() if disc not in (None, "") else ""
+    if track_value.isdigit():
+        fields["track"] = str(int(track_value))
+    elif found_track:
+        fields["track"] = str(int(found_track))
+    if disc_value.isdigit():
+        fields["disc"] = str(int(disc_value))
+    elif found_disc:
+        fields["disc"] = str(int(found_disc))
+    if album:
+        fields["album"] = album
+    if artist:
+        fields["artist"] = artist
+    if year:
+        fields["year"] = str(year)
+    return fields
+
+
+def _earned_achievements(progression: Any, ra_id: int) -> dict[int, dict[str, Any]]:
+    """The achievements this account has earned on one game, by achievement id.
+
+    RomM stores the RetroAchievements sync as `{total, results: [{rom_ra_id, …}]}`,
+    and older rows hold that list as a mapping keyed the same way, so both shapes
+    are read here.  Nothing is guessed: a game with no synced progress earns none.
+    """
+    if not ra_id:
+        return {}
+    results = progression.get("results") if isinstance(progression, dict) else progression
+    if isinstance(results, dict):
+        results = list(results.values())
+    if not isinstance(results, list):
+        return {}
+    for entry in results:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            if int(entry.get("rom_ra_id") or 0) != int(ra_id):
+                continue
+        except (TypeError, ValueError):
+            continue
+        earned: dict[int, dict[str, Any]] = {}
+        for got in entry.get("earned_achievements") or []:
+            if not isinstance(got, dict) or got.get("ra_id") is None:
+                continue
+            try:
+                earned[int(got["ra_id"])] = got
+            except (TypeError, ValueError):
+                continue
+        return earned
+    return {}
 
 
 def _release_year(value: Any) -> int | None:
@@ -4111,3 +5446,8 @@ def _image_type(data: bytes, declared: str = "") -> str:
     if data.lstrip()[:5] in (b"<?xml", b"<svg "):
         return "image/svg+xml"
     return declared if declared.startswith("image/") else "application/octet-stream"
+
+
+
+
+

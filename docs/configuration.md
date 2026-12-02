@@ -71,33 +71,25 @@ Config and data are per installation:
 
 ## Emulator provider
 
-RomMArcade ships with two emulator-management providers:
+RomMArcade has one emulator-management provider: **EmuLibrary**. It supplies emulator inventory,
+BIOS/system-file checks, local save discovery, named configs, explicit install plans, directory
+layout, update checks and launch argv. Set `EMULIBRARY_PATH` to a checkout during development, or
+install the package.
 
-- **EmuLibrary** — default when the `emulibrary` package is available. It supplies emulator
-  inventory, BIOS/system-file checks, local save discovery, named configs, explicit install plans,
-  directory layout and launch argv. Set `EMULIBRARY_PATH` to a checkout during development, or
-  install the package.
-- **EmuDeck** — the existing integration, with its own tree and launcher scripts. It remains
-  available in the provider picker.
-
-The per-installation config carries:
+The per-installation config carries one switch:
 
 ```json
 {
-  "emulation": {
-    "enabled": true,
-    "provider": "emulibrary",
-    "fallback_to_emudeck": true
-  }
+  "emulation": { "enabled": true }
 }
 ```
 
-`emulation.enabled` is the EmuLibrary master switch and `emulation.provider` picks the active
-provider; the EmuDeck integration has its own `emudeck.enabled` switch. They are intentionally
-separate so turning one off does not silently disable the other. Only the selected provider is
-active, even when both switches are on.
-If EmuLibrary is unavailable and `fallback_to_emudeck` is true, the API reports the effective
-provider as `emudeck` with `fallback: true` rather than failing the page.
+`emulation.enabled` turns installs, launches and save sync off while leaving the library
+browsable. A config written by an older version may still hold an `emudeck` section or a
+`provider` key; they are dropped on load, and a write cannot put them back.
+
+`GET /api/status` reports `emulation.provider` as `emulibrary`, `off` (the switch is off) or
+`unavailable` (the package is missing), with the reason next to it.
 
 ## Launching
 
@@ -118,12 +110,6 @@ floating on it. The flag is each emulator's own (`--fullscreen`, `-fullscreen`,
 left alone and the settings page says so instead of pretending.
 
 Settings, Emulators lists every emulator the platform map uses with its switch.
-
-**One provider per launch, not per app.** When the active provider cannot plan a
-launch, RomMArcade asks the EmuDeck tree on the same machine before giving up:
-EmuLibrary's catalog covers 21 platforms, a library often holds more, and an
-EmuDeck install usually knows the rest. `emulation.fallback_to_emudeck` is the
-switch (on by default); the platform row says which provider will open it.
 
 **A launch that dies immediately says why.** RomMArcade watches the process for its
 first seconds and answers with the emulator's own words (`MAME stopped right after
@@ -161,6 +147,27 @@ stored as a scrypt hash and is written by the kiosk endpoints only — a plain
 RomM's own permissions are a different axis: they decide what the *account* may
 see (collections, age limits, hidden platforms per user) and they apply on every
 machine that account signs in from.
+
+## The local API
+
+Everything the window does goes through a small JSON API on the loopback port
+(`8790` by default), so a script or a Stream Deck can do it too. The paths worth
+knowing:
+
+| Area | Routes |
+| --- | --- |
+| Status and config | `GET /api/status`, `GET /api/config`, `PUT /api/config` |
+| Library | `GET /api/roms`, `GET /api/roms/{id}`, `GET /api/platforms`, `GET /api/cover/{id}` |
+| Installs and play | `POST /api/install`, `POST /api/play`, `GET /api/downloads`, `GET /api/installs` |
+| Saves and states | `GET /api/roms/{id}/saves`, `POST /api/roms/{id}/saves/upload`, `/restore`, `/bind`, `GET /api/roms/{id}/states` |
+| Notes and achievements | `GET/POST /api/roms/{id}/notes`, `PUT/DELETE /api/roms/{id}/notes/{note}`, `GET /api/roms/{id}/achievements` |
+| Jukebox | `GET /api/music`, `/api/music/tracks`, `/api/music/stream/{id}`, `GET/POST /api/roms/{id}/soundtracks` |
+| Collections | `GET /api/collections`, `GET /api/collections/{id}/roms`, `POST/PUT/DELETE /api/collections…` |
+| Player | `POST /api/player/state`, `GET /api/player/command` (how the OS media widget talks back) |
+| Updates | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` |
+
+Mutating routes on a kiosk cabinet need the operator's unlock: see
+[kiosk.md](kiosk.md).
 
 ## One app, one machine
 

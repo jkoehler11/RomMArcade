@@ -40,7 +40,7 @@ Exec=$BIN_DIR/rommarcade-desktop
 Icon=applications-games
 Terminal=false
 Categories=Game;Emulator;
-Keywords=romm;emudeck;emulator;games;arcade;
+Keywords=romm;emulibrary;emulator;games;arcade;
 StartupNotify=true
 StartupWMClass=RomMArcade
 EOF

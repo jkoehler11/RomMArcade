@@ -1,10 +1,10 @@
 """Optional EmuLibrary adapter for RomMArcade.
 
-EmuLibrary is the API-first emulator/BIOS/save/config manager.  This module
-keeps it optional: RomMArcade must still start on a machine that has never
-heard of it, and the EmuDeck integration remains the fallback.  The adapter
-uses the library's core API in-process so a desktop install has one service
-and one shutdown path.
+EmuLibrary is the API-first emulator/BIOS/save/config manager and the only
+provider RomMArcade has.  The adapter uses the library's core API in-process so
+a desktop install has one service and one shutdown path, and it stays optional
+at import time only so a machine without the package reports why emulation is
+unavailable instead of failing to start.
 
 Nothing here writes to an emulator's tree.  The adapter detects and reads by
 default; installation is an explicit job created by the API route.
@@ -95,11 +95,6 @@ class EmuLibraryService:
         self._native_error = ""
 
     # -- lifecycle --------------------------------------------------------
-    def _emulation_root(self) -> str | None:
-        cfg = self.config.get() if self.config else {}
-        raw = str(((cfg.get("emudeck") or {}).get("root")) or "").strip()
-        return raw or None
-
     def _load(self) -> bool:
         with self._lock:
             if self._loaded:
@@ -124,10 +119,9 @@ class EmuLibraryService:
                 self._settings.data_dir = data_root
                 self._settings.state_dir = self._state_dir
                 self._path_ctx = PathContext.create(
-                    home=Path.home(), emulation_root=self._emulation_root(),
+                    home=Path.home(), emulation_root=None,
                     layout_config=self._settings.layout,
                 )
-                self._settings._emudeck_layout = self._path_ctx.emudeck
                 self._env_cache = EnvironmentCache(
                     self._path_ctx, self._os, self._catalog,
                     ttl=5.0, os_data=self._os_data,
@@ -154,7 +148,6 @@ class EmuLibraryService:
             config = {
                 "home": str(Path.home()),
                 "data_dir": str(data_root),
-                "emulation_root": self._emulation_root() or "",
                 "config_file": str(Path.home() / ".config" / "emulibrary" / "config.json"),
                 "state_dir": str(self._state_dir),
             }
@@ -232,7 +225,7 @@ class EmuLibraryService:
         if not key:
             return None
         for platform in self._catalog.platforms.values():
-            names = {platform.id.lower(), (platform.emudeck_dir or "").lower(),
+            names = {platform.id.lower(),
                      *(alias.lower() for alias in platform.aliases)}
             if key in names:
                 return platform.id
@@ -253,7 +246,6 @@ class EmuLibraryService:
             "install_state": status.install_state,
             "preferred_variant": status.preferred_variant,
             "installs": status.installs,
-            "emudeck": status.emudeck,
             "install_methods": status.methods,
         }
 
@@ -322,13 +314,95 @@ class EmuLibraryService:
     def platform_id(self, value: str | None) -> str | None:
         return self._platform_id(value)
 
+    def _retroarch_configs(self, spec: Any) -> list[str]:
+        """Where this machine's RetroArch keeps retroarch.cfg, best guess first."""
+        from .retroarch import config_candidates
+
+        paths: list[str] = []
+        try:
+            from emulibrary.core.configrender import resolve_target
+
+            target = spec.config_targets.get("retroarch-cfg")
+            if target is not None:
+                resolved = resolve_target(target, spec, self._env()) or {}
+                if resolved.get("path"):
+                    paths.append(str(resolved["path"]))
+        except Exception as exc:  # noqa: BLE001 - a missing config target is not a crash
+            self.log(f"EmuLibrary config target for {spec.id} failed: {exc}")
+        paths.extend(config_candidates())
+        return list(dict.fromkeys(paths))
+
+    def state_dir(self, platform: str, emulator: str | None = None) -> str:
+        """The folder this platform's emulator writes save states into.
+
+        Save states are not saves: the catalogue keeps them in their own
+        `state` locations, per emulator, and the flat `<root>/saves/...`
+        shape does not describe an EmuLibrary install.  RetroArch's own
+        retroarch.cfg outranks both - a machine that moved its state folder says
+        so there, and the catalogue only knows the default.
+        """
+        if not self._load():
+            return ""
+        catalog = getattr(self, "_catalog", None)
+        if catalog is None:
+            return ""
+        platform_id = self._platform_id(platform)
+        if not platform_id:
+            return ""
+        spec = None
+        if emulator:
+            spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
+        if spec is None:
+            chosen, _detected = self._choose_emulator(platform_id)
+            spec = catalog.emulators.get(chosen["id"]) if chosen else None
+        if spec is None or not spec.supports_platform(platform_id):
+            return ""
+        if spec.id == "retroarch":
+            from .retroarch import savestate_directory
+
+            configured, _cfg = savestate_directory(self._retroarch_configs(spec))
+            if configured:
+                return configured
+        try:
+            env = self._env()
+            dirs: list[str] = []
+            for location in catalog.locations_for(spec.id, kind="state"):
+                app_id = next(
+                    (variant.split(":", 1)[1] for variant in location.variants
+                     if variant.startswith("flatpak:")),
+                    spec.flatpak_app_id,
+                )
+                path, _missing = env.path_ctx.expand(location.path_template, app_id=app_id)
+                if path is not None:
+                    dirs.append(str(path))
+        except Exception as exc:  # noqa: BLE001 - a missing folder is not a crash
+            self.log(f"EmuLibrary state folder for {platform_id} failed: {exc}")
+            return ""
+        if not dirs:
+            return ""
+        return sorted(dirs, key=lambda item: not os.path.isdir(item))[0]
+
     def platform_mapping(self, value: str) -> dict[str, Any] | None:
         """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary."""
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         if self._native is not None:
             try:
-                return self._native_call("platform_mapping", {"platform": value})
+                mapping = self._native_call("platform_mapping", {"platform": value})
+                if mapping is not None:
+                    # The native call predates save states and preferred cores;
+                    # the compatibility core here still knows both.
+                    if not mapping.get("states_root"):
+                        mapping["states_root"] = self.state_dir(
+                            mapping.get("platform") or value, mapping.get("launcher"),
+                        )
+                    if not mapping.get("core") and mapping.get("launcher") == "retroarch":
+                        try:
+                            info = self.cores(mapping.get("platform") or value, "retroarch")
+                            mapping["core"] = str(info.get("platform_core") or "")
+                        except Exception as exc:  # noqa: BLE001 - core detail is optional
+                            self.log(f"RetroArch core lookup failed for {value}: {exc}")
+                return mapping
             except EmuLibraryUnavailable:
                 pass
             except Exception as exc:  # noqa: BLE001 - fall back to the Python core
@@ -343,6 +417,15 @@ class EmuLibraryService:
         platform = self._catalog.platforms[platform_id]
         layout = self.layout()
         chosen, detected = self._choose_emulator(platform_id)
+        core = ""
+        if chosen and chosen.get("id") == "retroarch":
+            # The catalogue's preferred core for this platform, when the machine
+            # has it: the UI and the state panel both name the core a launch uses.
+            try:
+                info = self.cores(platform_id, "retroarch")
+                core = str(info.get("platform_core") or "")
+            except Exception as exc:  # noqa: BLE001 - a missing core is not a mapping failure
+                self.log(f"RetroArch core lookup failed for {platform_id}: {exc}")
         folder = platform_folder(platform, layout["naming"])
         path = Path(layout["roms_root"]) / folder
         bios = self._bios_fields(
@@ -360,10 +443,11 @@ class EmuLibraryService:
             "launcher_path": "",
             "launcher_ready": bool(chosen and chosen["installed"]),
             "launcher_url": chosen.get("homepage") if chosen else "",
-            "core": "",
+            "core": core,
             "source": "emulibrary",
             **bios,
             "bios_folder": layout["bios_root"],
+            "states_root": self.state_dir(platform_id, chosen["id"] if chosen else None),
             "storage_status": [],
             "storage_missing": [],
             "storage_folder": "",
@@ -401,10 +485,9 @@ class EmuLibraryService:
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         layout = write_config(settings, payload, create=create)
         self._path_ctx = self._path_ctx.__class__.create(
-            home=Path(settings.home), emulation_root=self._emulation_root(),
+            home=Path(settings.home), emulation_root=None,
             layout_config=settings.layout,
         )
-        settings._emudeck_layout = self._path_ctx.emudeck
         self._env_cache.path_ctx = self._path_ctx
         self._env_cache._value = None
         self._env_cache._at = 0.0
@@ -445,7 +528,6 @@ class EmuLibraryService:
                 "os": env.os.to_dict(),
                 "device": env.device.to_dict(),
                 "catalog": self._catalog.summary(),
-                "emudeck": env.path_ctx.emudeck.to_dict(),
                 "layout": self.layout(),
                 "warnings": list(env.warnings),
                 "generated_at": env.generated_at,
@@ -476,7 +558,6 @@ class EmuLibraryService:
                     row["installed"] = bool(detected.get("installed"))
                     row["install_state"] = detected.get("install_state", row.get("install_state", ""))
                     row["preferred_variant"] = detected.get("preferred_variant")
-                    row["emudeck"] = detected.get("emudeck")
                 return result
             except Exception as exc:  # noqa: BLE001
                 self.log(f"native emulator inventory failed: {exc}")
@@ -523,9 +604,14 @@ class EmuLibraryService:
         return result
 
     def saves(self, platform: str, emulator: str | None = None, *, checksum: bool = False,
-              include_missing: bool = False) -> dict[str, Any]:
+              include_missing: bool = False, include_locations: bool = False) -> dict[str, Any]:
         from emulibrary.core.saves import list_saves_for_platform, scan_saves
 
+        # A caller that never asked for status (a launch's save check) still has to
+        # get the typed "unavailable" answer, not an AttributeError on a catalogue
+        # that was never loaded.
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         platform_id = self._platform_id(platform)
         if not platform_id:
             return {"platform": platform, "platform_known": False, "count": 0, "saves": []}
@@ -538,11 +624,13 @@ class EmuLibraryService:
             result = scan_saves(
                 self._catalog, platform_id, spec.id, env,
                 checksum=checksum, include_missing=include_missing,
+                include_locations=include_locations,
             )
         else:
             result = list_saves_for_platform(
                 self._catalog, platform_id, env,
                 checksum=checksum, include_missing=include_missing,
+                include_locations=include_locations,
             )
         result["platform_known"] = True
         return result
@@ -598,7 +686,7 @@ class EmuLibraryService:
 
         Flatpak uninstalls use the user installation and keep app data. AppImage
         removal is restricted to RomMArcade's conventional user directories.
-        Native binaries and distro packages remain package-manager/EmuDeck owned.
+        Native binaries and distro packages remain package-manager owned.
         """
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
@@ -616,7 +704,7 @@ class EmuLibraryService:
             if installs:
                 raise _domain_error(
                     "UNINSTALL_SYSTEM_MANAGED",
-                    f"{row.get('name') or emulator} is managed by the system package manager or EmuDeck. "
+                    f"{row.get('name') or emulator} is managed by the system package manager or another installer. "
                     "RomMArcade will not remove it.",
                     status=409,
                 )
@@ -848,6 +936,63 @@ class EmuLibraryService:
             spec, plan, env, dry_run=dry_run, on_success=lambda _job: self.refresh()
         )
         return job
+
+    def update_flatpak(self, emulator: str, app_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """Update one user-scoped Flatpak app through the library's job runner.
+
+        The job streams `flatpak update` exactly as an install streams
+        `flatpak install`, so the UI's progress and cancel paths work unchanged.
+        EmuLibrary's lifecycle rule still holds: only a user-scoped app the user
+        installed may be changed from here.
+        """
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
+        if spec is None:
+            raise _domain_error("EMULATOR_NOT_FOUND", f"unknown emulator {emulator}", status=404)
+        app = str(app_id or "").strip()
+        if not app:
+            raise _domain_error("FLATPAK_APP_ID_MISSING", "This install has no Flatpak app id.", status=409)
+        installs = [item for item in (self._detect(spec).get("installs") or [])
+                    if item.get("kind") == "flatpak" and item.get("app_id") == app]
+        if not installs:
+            raise _domain_error("EMULATOR_NOT_INSTALLED", f"{spec.name} is not installed as {app}.", status=409)
+        if str(installs[0].get("scope") or "").lower() == "system":
+            raise _domain_error(
+                "UPDATE_SYSTEM_MANAGED",
+                "This Flatpak is installed system-wide. Update it from your package manager.",
+                status=409,
+            )
+        flatpak = shutil.which("flatpak")
+        if not flatpak:
+            raise _domain_error("FLATPAK_NOT_AVAILABLE", "flatpak is not installed.", status=409)
+        from emulibrary.core.installs import InstallPlan, InstallStep
+
+        plan = InstallPlan(
+            emulator=spec.id,
+            method_id="flatpak-update",
+            method_type="flatpak",
+            scope="user",
+            applicable=True,
+            reason=None,
+            already_installed=False,
+            steps=[
+                InstallStep(
+                    "update", "installing", f"Update {spec.name} from Flathub",
+                    [flatpak, "update", "--user", "--noninteractive", app],
+                    timeout=3600,
+                ),
+                InstallStep(
+                    "verify", "verifying", f"Verify {spec.name}",
+                    [flatpak, "info", app], timeout=120,
+                ),
+            ],
+            provider_data={"app_id": app},
+        )
+        return self._jobs_manager().create(
+            spec, plan, self._env(), dry_run=dry_run,
+            on_success=lambda _job: self.refresh(),
+        )
 
     def job(self, job_id: str) -> dict[str, Any]:
         return self._jobs_manager().get(job_id).to_dict()

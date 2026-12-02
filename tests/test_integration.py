@@ -30,44 +30,16 @@ from rommarcade import config as config_mod
 from rommarcade.config import ConfigStore, normalize_url
 from rommarcade.deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from rommarcade.downloads import _free_bytes
-from rommarcade.saves import save_root, save_unsupported_reason
-from rommarcade.emudeck import (
-    ALIASES,
-    EmuDeckError,
-    build_command,
-    ryujinx_game_path,
-    choose_core,
-    choose_launcher,
-    create_library,
-    discover_launchers,
-    find_platform_dir,
-    install_path,
-    invalidate_cache as invalidate_emudeck,
-    library_roots,
+from rommarcade.launching import (
     apply_display,
     _parse_kscreen,
     _parse_wlr,
     _parse_windows,
     _parse_xrandr,
-    mark_superseded,
-    matches_rom_stem,
-    plan_library,
-    platform_choices,
-    is_multi_file,
-    missing_emulator_bios,
-    bios_status,
-    repair_emulator_bios,
-    storage_status,
-    sync_cemu_keys,
-    migration_move,
-    migration_snapshot,
-    rom_target_name,
-    platform_mapping,
-    resolve_roots,
-    sanitize_name,
 )
+from rommarcade.naming import install_path, is_multi_file, matches_rom_stem, rom_target_name, sanitize_name
 from rommarcade.romm import RomMClient
-from rommarcade.saves import SyncState, local_saves, build_save_context, folder_hash, SaveSyncService
+from rommarcade.saves import SyncState, folder_hash, SaveSyncService
 from rommarcade.server import App, Server, Handler, _is_game_rom, collapse_sibling_roms
 
 TOKEN = "rmm_testtoken"
@@ -640,78 +612,81 @@ ROM_SWITCH = {
 
 
 class EmulationProviderTests(unittest.TestCase):
-    def test_default_provider_is_emulibrary(self):
+    def _app(self, tmp):
+        with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
+            return App(ConfigStore(os.path.join(tmp, "config.json")))
+
+    def _close(self, app):
+        app.emulibrary.close()
+        app.downloads.shutdown()
+        app.updates.stop()
+
+    def test_config_has_one_provider_and_no_provider_choice(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = ConfigStore(os.path.join(tmp, "config.json"))
+            self.assertEqual(store.get()["emulation"], {"enabled": True})
+            self.assertNotIn("emudeck", store.get())
+
+    def test_legacy_config_is_migrated(self):
+        """A config written by the EmuDeck-era app must not keep dead settings."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "config.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({
+                    "emudeck": {"enabled": False, "root": "/old"},
+                    "emulation": {"enabled": True, "provider": "emudeck",
+                                  "fallback_to_emudeck": False},
+                }, handle)
+            store = ConfigStore(path)
             cfg = store.get()
-            self.assertEqual(cfg["emulation"]["provider"], "emulibrary")
-            self.assertTrue(cfg["emulation"]["fallback_to_emudeck"])
+            self.assertNotIn("emudeck", cfg)
+            self.assertEqual(cfg["emulation"], {"enabled": True})
 
-    def test_manager_switch_is_independent_of_emudeck(self):
+    def test_manager_switch_turns_emulation_off(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
-                app = App(ConfigStore(os.path.join(tmp, "config.json")))
-                app.emulibrary.status = lambda: {"available": True, "version": "test", "catalog": {}, "os": {}, "device": {}, "emudeck": {}, "warnings": []}
-                app.config.update({"emudeck": {"enabled": False}, "emulation": {"enabled": True}})
-                status = app.emulation_status()
-                self.assertTrue(status["enabled"])
-                self.assertEqual(status["provider"], "emulibrary")
-                app.config.update({"emulation": {"enabled": False}})
-                status = app.emulation_status()
-                self.assertFalse(status["enabled"])
-                self.assertEqual(status["provider"], "off")
-                app.emulibrary.close()
-                app.downloads.shutdown()
-                app.updates.stop()
+            app = self._app(tmp)
+            app.emulibrary.status = lambda: {"available": True, "version": "test"}
+            status = app.emulation_status()
+            self.assertTrue(status["enabled"])
+            self.assertEqual(status["provider"], "emulibrary")
+            app.config.update({"emulation": {"enabled": False}})
+            status = app.emulation_status()
+            self.assertFalse(status["enabled"])
+            self.assertEqual(status["provider"], "off")
+            self._close(app)
 
-    def test_missing_emulibrary_falls_back_to_emudeck(self):
+    def test_missing_emulibrary_reports_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
-                app = App(ConfigStore(os.path.join(tmp, "config.json")))
-                app.emulibrary.status = lambda: {"available": False, "error": "test"}
-                status = app.emulation_status()
-                self.assertEqual(status["requested"], "emulibrary")
-                self.assertEqual(status["provider"], "emudeck")
-                self.assertTrue(status["fallback"])
-                app.emulibrary.close()
-                app.downloads.shutdown()
-                app.updates.stop()
+            app = self._app(tmp)
+            app.emulibrary.status = lambda: {"available": False, "error": "package missing"}
+            status = app.emulation_status()
+            self.assertEqual(status["provider"], "unavailable")
+            self.assertEqual(status["reason"], "package missing")
+            with self.assertRaises(Exception) as caught:
+                app.require_provider()
+            self.assertIn("package missing", str(caught.exception))
+            self._close(app)
 
-    def test_installing_does_not_require_emudeck(self):
-        """RomM's Play button installs on whatever provider is active.
-
-        The route used to call `require_emudeck()`, so on the default provider
-        (EmuLibrary) a Play press answered "EmuDeck is not the active provider"
-        while the same install done by hand worked.
-        """
+    def test_installing_requires_the_library(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
-                app = App(ConfigStore(os.path.join(tmp, "config.json")))
-                app.emulibrary.status = lambda: {"available": True, "version": "test", "catalog": {}, "os": {}, "device": {}, "emudeck": {}, "warnings": []}
-                self.assertEqual(app.emulation_status()["provider"], "emulibrary")
-                # It must get past the provider gate; what it does next depends on
-                # whether the platform has a folder, which is a different answer.
-                try:
-                    app.require_provider()
-                except Exception as exc:  # noqa: BLE001 - the old code raised HttpError here
-                    self.fail(f"installing was refused on the active provider: {exc}")
-                app.config.update({"emulation": {"enabled": False}})
-                with self.assertRaises(Exception) as caught:
-                    app.require_provider()
-                self.assertIn("turned off", str(caught.exception))
-                app.emulibrary.close()
-                app.downloads.shutdown()
-                app.updates.stop()
+            app = self._app(tmp)
+            app.emulibrary.status = lambda: {"available": True, "version": "test"}
+            try:
+                app.require_provider()
+            except Exception as exc:  # noqa: BLE001 - the gate must let it through
+                self.fail(f"installing was refused while EmuLibrary is available: {exc}")
+            app.config.update({"emulation": {"enabled": False}})
+            with self.assertRaises(Exception) as caught:
+                app.require_provider()
+            self.assertIn("turned off", str(caught.exception))
+            self._close(app)
 
-    def test_unknown_provider_is_rejected(self):
+    def test_provider_key_is_not_stored(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"ROMARCADE_HOME": tmp, "HOME": tmp}):
-                app = App(ConfigStore(os.path.join(tmp, "config.json")))
-                with self.assertRaises(config_mod.ConfigError):
-                    app._apply_config({"emulation": {"provider": "not-a-provider"}})
-                app.emulibrary.close()
-                app.downloads.shutdown()
-                app.updates.stop()
+            app = self._app(tmp)
+            app._apply_config({"emulation": {"provider": "not-a-provider"}})
+            self.assertNotIn("provider", app.config.get()["emulation"])
+            self._close(app)
 
 
 class EmuLibraryPlayTests(unittest.TestCase):
@@ -736,7 +711,7 @@ class EmuLibraryPlayTests(unittest.TestCase):
             }
             with patch.dict(os.environ, env):
                 store = ConfigStore(os.path.join(tmp, "config.json"))
-                store.update({"emulation": {"provider": "emulibrary"}})
+                store.update({"emulation": {"enabled": True}})
                 app = App(store)
                 app.rom_detail = lambda rom_id, use_cache=True: {
                     "id": rom_id,
@@ -748,6 +723,7 @@ class EmuLibraryPlayTests(unittest.TestCase):
                     },
                     "installed": {"path": rom},
                 }
+                app.emulator_updates.for_emulator = lambda *_args, **_kwargs: None
                 result = app._play(1, True)
                 self.assertEqual(result["provider"], "emulibrary")
                 self.assertEqual(result["command"][0], emulator)
@@ -758,6 +734,77 @@ class EmuLibraryPlayTests(unittest.TestCase):
                 app.emulibrary.close()
                 app.downloads.shutdown()
                 app.updates.stop()
+
+class EmuLibraryPlayGateTests(unittest.TestCase):
+    """A launch stops at an emulator update once, and only once."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        tmp = self.tmp.name
+        home = os.path.join(tmp, "home")
+        bin_dir = os.path.join(tmp, "bin")
+        os.makedirs(home)
+        os.makedirs(bin_dir)
+        self.emulator = os.path.join(bin_dir, "dolphin-emu")
+        with open(self.emulator, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        os.chmod(self.emulator, 0o755)
+        self.rom = os.path.join(tmp, "game.gcm")
+        with open(self.rom, "wb") as handle:
+            handle.write(b"game")
+        env = {
+            "ROMARCADE_HOME": os.path.join(tmp, "app"),
+            "HOME": home,
+            "EMULIBRARY_PATH": "/home/james/Projects/emulibrary",
+            "PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""),
+        }
+        patcher = patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.app = App(ConfigStore(os.path.join(tmp, "config.json")))
+        self.addCleanup(self.app.downloads.shutdown)
+        self.addCleanup(self.app.updates.stop)
+        self.addCleanup(self.app.emulibrary.close)
+        self.app.rom_detail = lambda rom_id, use_cache=True: {
+            "id": rom_id,
+            "name": "Game",
+            "platform_fs_slug": "gc",
+            "mapping": {
+                "platform": "gc", "launcher": "dolphin",
+                "launcher_name": "Dolphin", "launcher_ready": True, "core": "",
+            },
+            "installed": {"path": self.rom},
+        }
+        self.pending = {
+            "emulator": "dolphin", "name": "Dolphin", "kind": "flatpak",
+            "app_id": "org.DolphinEmu.dolphin-emu", "current_version": "2609b",
+            "latest_version": "2610", "can_update": True, "scope": "user",
+        }
+
+    def test_a_pending_update_stops_the_launch_with_the_offer(self):
+        self.app.emulator_updates.for_emulator = lambda *_args, **_kwargs: dict(self.pending)
+        with self.assertRaises(Exception) as caught:
+            self.app._play(1, False)
+        payload = caught.exception.payload()
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(payload["needs_emulator_update"]["emulator"], "dolphin")
+        self.assertIn("2610", payload["error"])
+
+    def test_play_anyway_launches_the_installed_build(self):
+        self.app.emulator_updates.for_emulator = lambda *_args, **_kwargs: dict(self.pending)
+        result = self.app._play(1, False, allow_outdated=True)
+        self.assertTrue(result["launched"])
+        self.assertEqual(result["launcher"], "dolphin")
+
+    def test_a_dry_run_does_not_ask_about_updates(self):
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("a dry run must not run the update check")
+
+        self.app.emulator_updates.for_emulator = refuse
+        result = self.app._play(1, True)
+        self.assertTrue(result["dry_run"])
+
 
 class EmuLibraryIntegrationTests(unittest.TestCase):
     @classmethod
@@ -786,7 +833,7 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         os.environ["PATH"] = cls.bindir + os.pathsep + cls._old_path_env
         os.environ["EMULIBRARY_PATH"] = chosen
         cls.store = ConfigStore()
-        cls.store.update({"emulation": {"provider": "emulibrary", "fallback_to_emudeck": True}})
+        cls.store.update({"emulation": {"enabled": True}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
@@ -822,7 +869,6 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         status, payload = self.call("/api/status")
         self.assertEqual(status, 200)
         emulation = payload["emulation"]
-        self.assertEqual(emulation["requested"], "emulibrary")
         self.assertEqual(emulation["provider"], "emulibrary")
         self.assertTrue(emulation["emulibrary"]["available"])
 
@@ -857,24 +903,20 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         if job["state"] == "planned":
             self.assertEqual(job["plan"]["method"], "flatpak")
 
-    def test_05_switch_provider(self):
+    def test_05_emudeck_routes_are_gone(self):
+        status, _ = self.call("/api/emudeck", "GET")
+        self.assertEqual(status, 404)
         status, _ = self.call("/api/emudeck/rescan", "POST", {})
-        self.assertEqual(status, 409, "EmuDeck must not control a machine while EmuLibrary is active")
-        status, payload = self.call("/api/config", "PUT", {"emulation": {"provider": "emudeck"}})
+        self.assertEqual(status, 404)
+        status, _ = self.call("/api/config", "PUT", {"emudeck": {"enabled": True}})
         self.assertEqual(status, 200)
-        self.assertEqual(payload["config"]["emulation"]["provider"], "emudeck")
-        _, status_payload = self.call("/api/status")
-        self.assertEqual(status_payload["emulation"]["provider"], "emudeck")
-        status, _ = self.call("/api/emulation/install", "POST", {
-            "platform": "gc", "emulator": "dolphin", "dry_run": True,
-        })
-        self.assertEqual(status, 409, "EmuLibrary mutations must stop while EmuDeck is active")
-        self.call("/api/config", "PUT", {"emulation": {"provider": "emulibrary"}})
+        _, payload = self.call("/api/config")
+        self.assertNotIn("emudeck", payload["config"])
 
     def test_06_layout(self):
         status, payload = self.call("/api/emulation/layout")
         self.assertEqual(status, 200)
-        self.assertIn(payload["preset"], ("portable", "romm", "emudeck"))
+        self.assertIn(payload["preset"], ("portable", "romm", "auto", "custom"))
         self.assertIn("roms_root", payload)
         status, updated = self.call("/api/emulation/layout", "PUT", {
             "preset": "romm",
@@ -933,6 +975,32 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         self.assertEqual(result["uninstall"]["kind"], "appimage")
         self.assertFalse(os.path.exists(image))
 
+
+    def test_11_emulator_update_routes(self):
+        payload = {
+            "checked_at": "2026-12-02T00:00:00Z",
+            "updates": [{"emulator": "retroarch", "name": "RetroArch",
+                         "kind": "flatpak", "app_id": "org.libretro.RetroArch",
+                         "current_version": "1.22.2", "latest_version": "1.23.0",
+                         "can_update": True}],
+            "manual": [], "system": [], "count": 1, "supported": True, "error": "",
+        }
+        self.app.emulator_updates.check = lambda force=False: dict(payload)
+        status, data = self.call("/api/emulation/updates?force=1")
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["updates"]["count"], 1)
+        status, data = self.call("/api/emulation/updates/check", "POST", {})
+        self.assertEqual(status, 200, data)
+        self.assertIn("updates", data)
+        status, data = self.call("/api/emulation/update", "POST", {})
+        self.assertEqual(status, 400, data)
+        self.app.emulator_updates.update = lambda emulator, app_id="", dry_run=False: {
+            "id": "job_1", "state": "queued", "emulator": emulator,
+        }
+        status, data = self.call("/api/emulation/update", "POST",
+                                 {"emulator": "retroarch", "app_id": "org.libretro.RetroArch"})
+        self.assertEqual(status, 202, data)
+        self.assertEqual(data["job"]["state"], "queued")
 
 class UnitTests(unittest.TestCase):
     def test_normalize_url(self):
@@ -1063,60 +1131,6 @@ class UnitTests(unittest.TestCase):
             self.assertEqual(queue.take(), {"rom": 1})
             self.assertIsNone(queue.take())
 
-    def test_platform_aliases(self):
-        self.assertEqual(ALIASES["ngc"], ["gc"])
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "gc"))
-            self.assertEqual(find_platform_dir("ngc", tmp), "gc")
-            self.assertEqual(find_platform_dir("n3ds", tmp), None)
-        self.assertEqual(sanitize_name("A/B"), "A-B")
-        self.assertEqual(choose_core("nes", {"mesen", "snes9x"}), "mesen")
-
-    def test_missing_platform_folder_keeps_its_target(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            roms = os.path.join(tmp, "roms")
-            os.makedirs(roms)
-            self.assertGreater(_free_bytes(os.path.join(roms, "new-system", "game.zip")), 0)
-            launchers = [{"id": "retroarch", "name": "RetroArch", "ready": True}]
-            empty = platform_mapping(
-                {"fs_slug": "nes", "slug": "nes"},
-                {"mode": "emudeck", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
-                launchers, ["mesen"], {},
-            )
-            self.assertEqual(empty["dir"], "nes")
-            self.assertEqual(empty["path"], os.path.join(roms, "nes"))
-            self.assertFalse(empty["exists"], "the folder is created by the install")
-            rom = {"id": 1, "files": [{"file_name": "game.nes", "is_top_level": True}]}
-            self.assertEqual(install_path(rom, empty), os.path.join(roms, "nes", "game.nes"))
-            alias = platform_mapping(
-                {"fs_slug": "ps1", "slug": "ps1"},
-                {"mode": "emudeck", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
-                [{"id": "duckstation", "name": "DuckStation", "ready": True}], [], {},
-            )
-            self.assertEqual(alias["dir"], "psx", "the EmuDeck folder name, not RomM's fs_slug")
-            self.assertEqual(alias["path"], os.path.join(roms, "psx"))
-            library = platform_mapping(
-                {"fs_slug": "ps1", "slug": "ps1"},
-                {"mode": "library", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
-                [], [], {},
-            )
-            self.assertEqual(library["dir"], "ps1", "a plain library keeps the layout it created")
-            hostile = platform_mapping(
-                {"fs_slug": "../escape", "slug": "escape"},
-                {"mode": "emudeck", "roms_root": roms, "bios_root": os.path.join(tmp, "bios")},
-                [], [], {},
-            )
-            self.assertEqual(hostile["path"], "", "a slug cannot escape the ROM root")
-            # A root that is not mounted must not turn an install into folders
-            # on the system drive.
-            absent = platform_mapping(
-                {"fs_slug": "nes", "slug": "nes"},
-                {"mode": "emudeck", "roms_root": os.path.join(tmp, "missing", "roms"), "bios_root": ""},
-                launchers, ["mesen"], {},
-            )
-            self.assertEqual(absent["dir"], "")
-            self.assertEqual(absent["path"], "")
-
     def test_game_filter(self):
         self.assertTrue(_is_game_rom({"platform_fs_slug": "nes", "files": [{"file_name": "1942.zip", "is_top_level": True}]}))
         self.assertFalse(_is_game_rom({"platform_fs_slug": "emulators", "files": [{"file_name": "azahar.sh", "is_top_level": True}]}))
@@ -1137,81 +1151,6 @@ class UnitTests(unittest.TestCase):
                 self.assertTrue(config_mod.config_dir().endswith("AppData/Roaming/RomMArcade"))
                 self.assertTrue(config_mod.data_dir().endswith("AppData/Local/RomMArcade"))
 
-    def test_library_plan_and_creation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            plan = plan_library("romm", tmp)
-            self.assertEqual(plan["roms_root"], os.path.join(tmp, "roms"))
-            self.assertEqual(plan["bios_root"], os.path.join(tmp, "bios"))
-            result = create_library(
-                plan,
-                [
-                    {"fs_slug": "nes", "game_count": 2},
-                    {"fs_slug": "switch", "game_count": 1},
-                    {"fs_slug": "empty", "game_count": 0},
-                ],
-            )
-            self.assertEqual(sorted(result["created"]), ["nes", "switch"])
-            self.assertTrue(os.path.isdir(os.path.join(tmp, "roms", "nes")))
-            self.assertTrue(os.path.isdir(os.path.join(tmp, "bios")))
-            self.assertFalse(os.path.exists(os.path.join(tmp, "roms", "empty")))
-            # An existing alias-named folder is reused, never duplicated.
-            os.makedirs(os.path.join(tmp, "roms", "psx"))
-            result = create_library(plan, [{"fs_slug": "ps1", "game_count": 5}])
-            self.assertEqual(result["created"], [])
-            row = [item for item in result["platforms"] if item["platform"] == "ps1"][0]
-            self.assertEqual(row["dir"], "psx")
-
-    def test_library_roots_and_validation(self):
-        state = library_roots({"library": {"mode": "custom", "root": "/games/roms"}})
-        self.assertEqual(state["roms_root"], "/games/roms")
-        self.assertEqual(state["bios_root"], "/games/bios")
-        state = library_roots({"library": {"mode": "romm", "root": "/games"}})
-        self.assertEqual(state["roms_root"], "/games/roms")
-        self.assertEqual(state["bios_root"], "/games/bios")
-        with self.assertRaises(Exception):
-            plan_library("romm", "relative/folder")
-        with self.assertRaises(Exception):
-            plan_library("romm", "/")
-        with self.assertRaises(Exception):
-            plan_library("emudeck", "/games")
-
-    def test_library_overrides_emudeck_detection(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            emu = os.path.join(tmp, "Emulation")
-            os.makedirs(os.path.join(emu, "roms"))
-            library = os.path.join(tmp, "RomM")
-            os.makedirs(os.path.join(library, "roms"))
-            roots = resolve_roots(
-                {"emudeck": {"root": emu}, "library": {"mode": "romm", "root": library}}
-            )
-            self.assertEqual(roots["mode"], "library")
-            self.assertEqual(roots["roms_root"], os.path.join(library, "roms"))
-            self.assertFalse(roots["detected"])
-
-    def test_platform_choices_only_valid_emulators(self):
-        launchers = [
-            {"id": "retroarch", "name": "RetroArch", "ready": True},
-            {"id": "duckstation", "name": "DuckStation", "ready": True},
-            {"id": "xenia", "name": "Xenia", "ready": True},
-            {"id": "xenia-emu", "name": "Xenia", "ready": False, "superseded": True},
-            {"id": "melonds", "name": "melonDS", "ready": False},
-        ]
-        cores = ["mesen", "snes9x"]
-        nes = platform_choices("nes", launchers, cores)
-        self.assertEqual(nes["launchers"], ["retroarch"])
-        self.assertEqual(nes["cores"], ["mesen"])
-        xbox = platform_choices("xbox360", launchers, cores)
-        self.assertEqual(xbox["launchers"], ["xenia"])
-        self.assertEqual(xbox["cores"], [])
-        psx = platform_choices("psx", launchers, cores)
-        self.assertEqual(psx["launchers"], ["duckstation"])
-        self.assertEqual(psx["cores"], [])
-        switch = platform_choices("switch", launchers, cores)
-        self.assertEqual(switch["launchers"], [], "no Switch emulator is installed, so none is offered")
-        unknown = platform_choices("mystery", launchers, cores)
-        self.assertIn("retroarch", unknown["launchers"])
-        self.assertEqual(unknown["cores"], ["mesen", "snes9x"])
-
     def test_single_archive_game_is_a_folder(self):
         jsrf = {
             "id": 260,
@@ -1231,23 +1170,6 @@ class UnitTests(unittest.TestCase):
         }
         self.assertFalse(is_multi_file(single))
         self.assertEqual(rom_target_name(single), "1942 (Japan, USA).zip")
-
-    def test_xbox_uses_xemu_not_retroarch(self):
-        launchers = [
-            {"id": "retroarch", "name": "RetroArch", "ready": True},
-            {"id": "xemu-emu", "name": "xemu", "ready": True},
-        ]
-        choices = platform_choices("xbox", launchers, ["mesen"])
-        self.assertEqual(choices["launchers"], ["xemu-emu"])
-        self.assertEqual(choices["cores"], [])
-        chosen = choose_launcher("xbox", launchers, {"mesen"})
-        self.assertEqual(chosen["id"], "xemu-emu")
-        only_retroarch = [{"id": "retroarch", "name": "RetroArch", "ready": True}]
-        stub = choose_launcher("xbox", only_retroarch, {"mesen"}) or {}
-        self.assertEqual(stub.get("id"), "xemu-emu")
-        self.assertTrue(stub.get("stub"))
-        self.assertFalse(stub.get("ready"))
-        self.assertEqual(platform_choices("xbox", only_retroarch, ["mesen"])["launchers"], [])
 
     def test_save_files_are_not_games(self):
         srm = {
@@ -1313,290 +1235,6 @@ class UnitTests(unittest.TestCase):
             [210, 212],
             "a bad IGDB match must not hide a different game",
         )
-
-    def test_xemu_reports_missing_bios(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            bios = os.path.join(tmp, "bios")
-            os.makedirs(bios)
-            self.assertEqual(
-                missing_emulator_bios("xemu-emu", bios),
-                ["mcpx_1.0.bin", "Complex_4627v1.03.bin"],
-            )
-            mapping = platform_mapping(
-                {"fs_slug": "xbox", "slug": "xbox"},
-                {"roms_root": os.path.join(tmp, "roms"), "bios_root": bios},
-                [{"id": "xemu-emu", "name": "xemu", "ready": True, "path": "/xemu"}],
-                [],
-                {},
-            )
-            self.assertEqual(mapping["launcher"], "xemu-emu")
-            self.assertEqual(mapping["bios_required"], ["mcpx_1.0.bin", "Complex_4627v1.03.bin"])
-            self.assertEqual(mapping["bios_missing"], ["mcpx_1.0.bin", "Complex_4627v1.03.bin"])
-            with open(os.path.join(bios, "MCPX_1.0.BIN"), "wb") as handle:
-                handle.write(b"\0" * 512)
-            with open(os.path.join(bios, "Complex_4627v1.03.bin"), "wb") as handle:
-                handle.write(b"\0" * (1024 * 1024))
-            self.assertEqual(missing_emulator_bios("xemu-emu", bios), [], "names match case-insensitively")
-            self.assertEqual(missing_emulator_bios("retroarch", bios), [])
-
-    def test_migration_moves_missing_files_into_the_active_tree(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            outer = os.path.join(tmp, "Emulation")
-            active = os.path.join(outer, "Emulation")
-            os.makedirs(os.path.join(outer, "bios"))
-            os.makedirs(os.path.join(outer, "roms", "nes"))
-            os.makedirs(os.path.join(active, "bios"))
-            os.makedirs(os.path.join(active, "roms"))
-            with open(os.path.join(outer, "bios", "bios.bin"), "wb") as handle:
-                handle.write(b"bios")
-            with open(os.path.join(outer, "roms", "nes", "game.nes"), "wb") as handle:
-                handle.write(b"game")
-            roots = {
-                "root": active, "bios_root": os.path.join(active, "bios"),
-                "roms_root": os.path.join(active, "roms"),
-            }
-            with patch("rommarcade.emudeck.resolve_roots", return_value=roots):
-                plan = migration_snapshot({"emudeck": {"root": tmp}})
-                self.assertEqual(plan["totals"]["move_files"], 2)
-                result = migration_move({"emudeck": {"root": tmp}})
-            self.assertEqual(result["moved_files"], 2)
-            self.assertTrue(os.path.isfile(os.path.join(active, "bios", "bios.bin")))
-            self.assertTrue(os.path.isfile(os.path.join(active, "roms", "nes", "game.nes")))
-            self.assertFalse(os.path.exists(os.path.join(outer, "bios", "bios.bin")))
-
-    def test_dreamcast_bios_requirements_are_platform_level(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = os.path.join(tmp, "dreamcast")
-            os.makedirs(folder)
-            with open(os.path.join(folder, "dc_boot.bin"), "wb") as handle:
-                handle.write(b"\0" * (2 * 1024 * 1024))
-            with open(os.path.join(folder, "dc_flash.bin"), "wb") as handle:
-                handle.write(b"\0" * (128 * 1024))
-            status = {entry["name"]: entry["status"] for entry in bios_status("flycast", tmp, "dreamcast")}
-            self.assertEqual(status, {"dc_boot.bin": "present", "dc_flash.bin": "present"})
-            self.assertEqual(missing_emulator_bios("flycast", tmp, "dreamcast"), [])
-            root_only = os.path.join(tmp, "root-only")
-            os.makedirs(root_only)
-            with open(os.path.join(root_only, "dc_boot.bin"), "wb") as handle:
-                handle.write(b"\0" * (2 * 1024 * 1024))
-            misplaced = {entry["name"]: entry for entry in bios_status("flycast", root_only, "dreamcast")}
-            self.assertEqual(misplaced["dc_boot.bin"]["status"], "misplaced")
-            self.assertTrue(misplaced["dc_boot.bin"]["can_repair"])
-
-    def test_storage_status_reads_the_xemu_disk_and_eeprom(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            storage = os.path.join(tmp, "storage", "xemu")
-            os.makedirs(storage)
-            missing = storage_status("xemu-emu", os.path.join(tmp, "storage"))
-            self.assertEqual({entry["kind"]: entry["status"] for entry in missing},
-                             {"hdd": "missing", "eeprom": "missing"})
-            header = bytearray(64)
-            header[:4] = b"QFI\xfb"
-            header[4:8] = (3).to_bytes(4, "big")
-            header[24:32] = (8 * 1024 ** 3).to_bytes(8, "big")
-            with open(os.path.join(storage, "xbox_hdd.qcow2"), "wb") as handle:
-                handle.write(bytes(header))
-            with open(os.path.join(storage, "eeprom.bin"), "wb") as handle:
-                handle.write(b"\0" * 256)
-            status = {entry["kind"]: entry for entry in storage_status("xemu-emu", os.path.join(tmp, "storage"))}
-            self.assertEqual(status["hdd"]["status"], "present")
-            self.assertEqual(status["hdd"]["virtual_size"], 8 * 1024 ** 3)
-            self.assertEqual(status["eeprom"]["status"], "present")
-
-    def test_a_corrupt_zip_is_rejected_before_launch(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher = os.path.join(tmp, "retroarch.sh")
-            with open(launcher, "w") as handle:
-                handle.write("")
-            os.chmod(launcher, 0o755)
-            game = os.path.join(tmp, "Sonic Labyrinth (U) [!].zip")
-            with open(game, "w") as handle:
-                handle.write("<!DOCTYPE html><html>Just a moment...</html>")
-            with self.assertRaises(EmuDeckError):
-                build_command(
-                    {"launcher": "retroarch", "launcher_path": launcher, "name": "Game Gear", "core": "genesis_plus_gx"},
-                    game,
-                )
-
-    def test_ryujinx_picks_a_game_file_from_an_install_folder(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher = os.path.join(tmp, "ryujinx.sh")
-            with open(launcher, "w") as handle:
-                handle.write("")
-            os.chmod(launcher, 0o755)
-            game = os.path.join(tmp, "Pikmin 3 Deluxe")
-            os.makedirs(game)
-            base = os.path.join(game, "Pikmin 3 Deluxe [0100f4c009322000] [v0].nsp")
-            update = os.path.join(game, "Pikmin 3 Deluxe [0100F4C009322800] [v65536].nsp")
-            with open(base, "wb") as handle:
-                handle.write(b"base-content")
-            with open(update, "wb") as handle:
-                handle.write(b"update")
-            self.assertEqual(ryujinx_game_path(game), base)
-            command = build_command(
-                {"launcher": "ryujinx", "launcher_path": launcher, "name": "Switch"}, game
-            )
-            self.assertEqual(command[-1], base)
-            bare = os.path.join(tmp, "loose")
-            os.makedirs(bare)
-            with self.assertRaises(EmuDeckError):
-                build_command(
-                    {"launcher": "ryujinx", "launcher_path": launcher, "name": "Switch"}, bare
-                )
-
-    def test_cemu_uses_g_and_merges_the_disc_keys(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher = os.path.join(tmp, "cemu.sh")
-            with open(launcher, "w") as handle:
-                handle.write("")
-            os.chmod(launcher, 0o755)
-            game = os.path.join(tmp, "Wind Waker HD.wux")
-            with open(game, "wb") as handle:
-                handle.write(b"wux")
-            command = build_command(
-                {"launcher": "cemu", "launcher_path": launcher, "name": "Wii U"}, game
-            )
-            self.assertEqual(command[-2:], ["-g", game])
-
-            bios = os.path.join(tmp, "bios")
-            os.makedirs(bios)
-            source = os.path.join(bios, "keys.txt")
-            target = os.path.join(tmp, "Cemu", "keys.txt")
-            os.makedirs(os.path.dirname(target))
-            common = "A" * 32
-            disc = "B" * 32
-            with open(source, "w") as handle:
-                handle.write(f"{common}\n{disc}\n")
-            with open(target, "w") as handle:
-                handle.write(f"{common}\n")
-            result = sync_cemu_keys(tmp, target)
-            self.assertEqual(result["status"], "updated")
-            self.assertEqual(result["added"], 1)
-            self.assertTrue(result["backup"])
-            with open(target) as handle:
-                keys = handle.read()
-            self.assertIn(common, keys)
-            self.assertIn(disc, keys)
-
-    def test_xemu_launches_an_iso_with_dvd_path(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            launcher = os.path.join(tmp, "xemu-emu.sh")
-            with open(launcher, "w") as handle:
-                handle.write("")
-            os.chmod(launcher, 0o755)
-            game = os.path.join(tmp, "Jet Set Radio Future")
-            os.makedirs(game)
-            iso = os.path.join(game, "rommarcade.iso")
-            with open(iso, "w") as handle:
-                handle.write("")
-            command = build_command(
-                {"launcher": "xemu-emu", "launcher_path": launcher, "name": "Xbox"}, game
-            )
-            self.assertEqual(command[-2:], ["-dvd_path", iso])
-            bare = os.path.join(tmp, "loose")
-            os.makedirs(bare)
-            with self.assertRaises(EmuDeckError):
-                build_command(
-                    {"launcher": "xemu-emu", "launcher_path": launcher, "name": "Xbox"}, bare
-                )
-
-    def test_bios_status_finds_misplaced_and_repairs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            bios = os.path.join(tmp, "bios")
-            platform = os.path.join(bios, "xbox")
-            os.makedirs(platform)
-            with open(os.path.join(platform, "Complex_4627.bin"), "wb") as handle:
-                handle.write(b"\0" * (1024 * 1024))
-            with open(os.path.join(platform, "mcpx_1.0.bin"), "wb") as handle:
-                handle.write(b"\0" * 100)
-            status = {entry["name"]: entry for entry in bios_status("xemu-emu", bios, "xbox")}
-            self.assertEqual(status["Complex_4627v1.03.bin"]["status"], "misplaced")
-            self.assertTrue(status["Complex_4627v1.03.bin"]["can_repair"])
-            self.assertEqual(status["mcpx_1.0.bin"]["status"], "invalid")
-            self.assertEqual(status["mcpx_1.0.bin"]["actual_size"], 100)
-            result = repair_emulator_bios("xemu-emu", bios, "xbox")
-            self.assertEqual([item["name"] for item in result["copied"]], ["Complex_4627v1.03.bin"])
-            self.assertTrue(os.path.isfile(os.path.join(bios, "Complex_4627v1.03.bin")))
-            self.assertEqual(result["failed"][0]["name"], "mcpx_1.0.bin")
-            self.assertIn("expected", result["failed"][0]["reason"])
-
-    def test_storage_base_follows_emudeck_settings(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            outer = os.path.join(tmp, "Emulation")
-            nested = os.path.join(outer, "Emulation")
-            for root in (outer, nested):
-                os.makedirs(os.path.join(root, "roms", "nes"))
-            with mock.patch("rommarcade.emudeck._read_settings", return_value={"storagePath": outer}):
-                roots = resolve_roots({"emudeck": {"root": tmp}})
-                self.assertEqual(
-                    roots["root"], nested,
-                    "a storage base must resolve to the tree EmuDeck's launchers use",
-                )
-                explicit = resolve_roots({"emudeck": {"root": outer}})
-                self.assertEqual(explicit["root"], outer, "an explicit Emulation folder wins")
-
-    def test_superseded_duplicate_launcher(self):
-        launchers = [
-            {"id": "xenia", "name": "Xenia", "ready": True},
-            {"id": "xenia-emu", "name": "Xenia", "ready": False},
-            {"id": "melonds", "name": "melonDS", "ready": False},
-        ]
-        flags = {l["id"]: l["superseded"] for l in mark_superseded(launchers)}
-        self.assertFalse(flags["xenia"])
-        self.assertTrue(flags["xenia-emu"], "a dead variant beside a working launcher is not missing")
-        self.assertFalse(flags["melonds"], "a lone dead launcher is still a missing emulator")
-
-    def test_proton_launcher_readiness(self):
-        """EmuDeck's Xenia is a Proton .exe; it is installed without an AppImage."""
-        with tempfile.TemporaryDirectory() as tmp:
-            emu = os.path.join(tmp, "Emulation")
-            launchers = os.path.join(emu, "tools", "launchers")
-            xbox = os.path.join(emu, "roms", "xbox360")
-            os.makedirs(launchers)
-            os.makedirs(xbox)
-            exe = os.path.join(xbox, "xenia_canary.exe")
-            with open(exe, "wb") as handle:
-                handle.write(b"MZ")
-            script = os.path.join(launchers, "xenia.sh")
-            with open(script, "w", encoding="utf-8") as handle:
-                handle.write(
-                    "#!/usr/bin/env bash\n"
-                    '. "$HOME/.config/EmuDeck/backend/functions/all.sh"\n'
-                    'PROTONLAUNCH="${toolsPath}/proton-launch.sh"\n'
-                    'XENIA="$romsPath/xbox360/xenia_canary.exe"\n'
-                    '"${PROTONLAUNCH}" -p "Experimental" -- "${XENIA}" "${@}"\n'
-                )
-            os.chmod(script, 0o755)
-            emu_script = os.path.join(launchers, "xenia-emu.sh")
-            with open(emu_script, "w", encoding="utf-8") as handle:
-                handle.write(
-                    "#!/usr/bin/env bash\n"
-                    'XENIA="$HOME/Applications/NoSuchXeniaVariant.AppImage"\n'
-                    '"$XENIA" "${@}"\n'
-                )
-            os.chmod(emu_script, 0o755)
-            found = discover_launchers(launchers, set(), emu)
-            entry = [item for item in found if item["id"] == "xenia"][0]
-            self.assertTrue(entry["ready"], entry)
-            self.assertTrue(entry["backend"].startswith("proton:"))
-            self.assertFalse([item for item in found if item["id"] == "xenia-emu"][0]["ready"])
-            chosen = choose_launcher("xbox360", found) or {}
-            self.assertEqual(chosen.get("id"), "xenia")
-            mapping = platform_mapping(
-                {"fs_slug": "xbox360", "slug": "xbox360"},
-                {"roms_root": os.path.join(emu, "roms")},
-                found,
-                [],
-                {"xbox360": {"dir": "xbox360", "launcher": "xenia-emu"}},
-            )
-            self.assertEqual(mapping["launcher"], "xenia")
-            self.assertTrue(mapping["launcher_ready"])
-            os.unlink(exe)
-            found = discover_launchers(launchers, set(), emu)
-            entry = [item for item in found if item["id"] == "xenia"][0]
-            self.assertFalse(entry["ready"], entry)
-
-
 class IntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1607,13 +1245,22 @@ class IntegrationTests(unittest.TestCase):
 
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
-        os.makedirs(os.path.join(os.environ["HOME"], ".var/app/org.libretro.RetroArch/config/retroarch/cores"), exist_ok=True)
-        open(os.path.join(os.environ["HOME"], ".var/app/org.libretro.RetroArch/config/retroarch/cores/mesen_libretro.so"), "w").close()
+        for cores in (".var/app/org.libretro.RetroArch/config/retroarch/cores",
+                      ".config/retroarch/cores"):
+            folder = os.path.join(os.environ["HOME"], *cores.split("/"))
+            os.makedirs(folder, exist_ok=True)
+            open(os.path.join(folder, "mesen_libretro.so"), "w").close()
 
         cls.emu = os.path.join(cls.tmp, "Emulation")
-        for sub in ("roms/nes", "roms/switch", "bios", "tools/launchers"):
+        for sub in ("roms/nes", "roms/switch", "bios", "saves"):
             os.makedirs(os.path.join(cls.emu, sub), exist_ok=True)
-        launcher = os.path.join(cls.emu, "tools/launchers/retroarch.sh")
+        # EmuLibrary detects an emulator as installed when its binary is on
+        # PATH; the fake records the argv a launch handed it.
+        cls.bindir = os.path.join(cls.tmp, "bin")
+        os.makedirs(cls.bindir, exist_ok=True)
+        cls._old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = cls.bindir + os.pathsep + cls._old_path
+        launcher = os.path.join(cls.bindir, "retroarch")
         cls.args_file = os.path.join(cls.tmp, "launcher-args.txt")
         with open(launcher, "w") as handle:
             handle.write(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {cls.args_file}\n")
@@ -1621,8 +1268,20 @@ class IntegrationTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emudeck": {"root": cls.emu}, "emulation": {"provider": "emudeck"}})
+        cls.store.update({"emulation": {"enabled": True}})
         cls.app = App(cls.store)
+        cls.app.emulibrary.set_layout({
+            "preset": "custom",
+            "root": cls.emu,
+            "roms_root": os.path.join(cls.emu, "roms"),
+            "bios_root": os.path.join(cls.emu, "bios"),
+            "saves_root": os.path.join(cls.emu, "saves"),
+            "states_root": os.path.join(cls.emu, "saves", "states"),
+            "tools_root": os.path.join(cls.emu, "tools"),
+        }, create=True)
+        cls.app.emulibrary.refresh()
+        # The update gate must not depend on the host's flatpak inventory.
+        cls.app.emulator_updates.for_emulator = lambda *_args, **_kwargs: None
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -1633,6 +1292,9 @@ class IntegrationTests(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.app.downloads.shutdown()
+        cls.app.emulibrary.close()
+        cls.app.updates.stop()
+        os.environ["PATH"] = cls._old_path
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
@@ -1654,7 +1316,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(payload["configured"])
         self.assertTrue(payload["server"]["reachable"])
         self.assertEqual(payload["server"]["user"]["username"], "james")
-        self.assertIn("installer", payload["emudeck"])
+        self.assertNotIn("emudeck", payload)
+        self.assertEqual(payload["emulation"]["provider"], "emulibrary")
 
     def test_01b_window_fullscreen_needs_a_shell(self):
         """`serve` has no window, and says so instead of pretending."""
@@ -1706,15 +1369,6 @@ class IntegrationTests(unittest.TestCase):
         cached = [name for _, _, files in os.walk(cache) for name in files]
         self.assertTrue(any(name.endswith("nes--none.img") for name in cached), cached)
 
-    def test_02b_emudeck_rescan(self):
-        status, payload = self.call("/api/emudeck/rescan", "POST", {})
-        self.assertEqual(status, 200, payload)
-        self.assertTrue(payload["detected"])
-        self.assertTrue(payload["launchers"])
-        self.assertEqual(payload["options"]["nes"]["launchers"], ["retroarch"])
-        self.assertIn("mesen", payload["options"]["nes"]["cores"])
-        self.assertEqual(payload["options"]["switch"]["launchers"], [])
-
     def test_02c_save_state_preference_persists(self):
         status, payload = self.call("/api/config", "PUT", {"save_sync": {"states_enabled": False}})
         self.assertEqual(status, 200, payload)
@@ -1741,17 +1395,15 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(rom["mapping"]["bios_missing"], [])
 
     def test_05_install_and_download(self):
-        # EmuDeck only creates the system folders selected during its own
-        # setup. A missing folder must not hide the install: the catalogue
-        # target is used and the install creates it.
+        # A folder the layout predicts but the disk does not have yet must not
+        # hide the install: the catalogue target is used and the install creates it.
         os.rmdir(os.path.join(self.emu, "roms", "nes"))
-        invalidate_emudeck()
+        self.app.emulibrary.refresh()
         self.app._cache_clear()
         _, platforms = self.call("/api/platforms")
         nes = next(p for p in platforms["platforms"] if p["fs_slug"] == "nes")
         self.assertEqual(nes["local"]["dir"], "nes")
         self.assertEqual(nes["local"]["path"], os.path.join(self.emu, "roms", "nes"))
-        self.assertFalse(nes["local"]["exists"])
         _, detail = self.call("/api/roms/180")
         self.assertEqual(
             detail["rom"]["target"],
@@ -1813,7 +1465,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("displays", displays)
         self.assertEqual(displays["current"], "HDMI-A-2")
         fake = [{"name": "HDMI-A-1", "index": 0}, {"name": "HDMI-A-2", "index": 1}]
-        with patch("rommarcade.emudeck.list_displays", return_value={"source": "test", "displays": fake}):
+        with patch("rommarcade.launching.list_displays", return_value={"source": "test", "displays": fake}):
             status, payload = self.call("/api/play", "POST", {"rom_id": 180, "dry_run": True})
         self.assertEqual(status, 200, payload)
         self.assertTrue(any(part.startswith("--appendconfig=") for part in payload["command"]),
@@ -1946,22 +1598,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIsInstance(payload["lines"], list)
 
-    def test_13_emudeck_toggle(self):
-        try:
-            status, payload = self.call("/api/config", "PUT", {"emudeck": {"enabled": False}})
-            self.assertEqual(status, 200)
-            self.assertFalse(payload["config"]["emudeck"]["enabled"])
-            _, status_payload = self.call("/api/status")
-            self.assertFalse(status_payload["emudeck"]["enabled"])
-            _, platforms = self.call("/api/platforms")
-            self.assertFalse(next(p for p in platforms["platforms"] if p["fs_slug"] == "nes")["local"]["enabled"])
-            code, payload = self.call("/api/install", "POST", {"rom_id": 180})
-            self.assertEqual(code, 409)
-            self.assertIn("off", payload["error"].lower())
-        finally:
-            self.call("/api/config", "PUT", {"emudeck": {"enabled": True}})
-
-    def test_14_uninstall_with_saves(self):
+    def test_14_uninstall_keeps_the_saves(self):
+        """Removing a game never deletes saves: they belong to RomM and the emulator."""
         saves = os.path.join(self.emu, "saves/retroarch/saves")
         states = os.path.join(self.emu, "saves/retroarch/states")
         os.makedirs(saves, exist_ok=True)
@@ -1975,10 +1613,10 @@ class IntegrationTests(unittest.TestCase):
         status, payload = self.call("/api/installs/180/uninstall", "POST", {"remove_saves": True})
         self.assertEqual(status, 200, payload)
         self.assertTrue(payload["removed"])
-        self.assertEqual(payload["saves_removed"], 2)
+        self.assertEqual(payload["saves_removed"], 0)
         self.assertFalse(os.path.exists(os.path.join(self.emu, "roms/nes/1942 (Japan, USA).zip")))
-        self.assertFalse(os.path.exists(save_file))
-        self.assertFalse(os.path.exists(state_file))
+        self.assertTrue(os.path.exists(save_file))
+        self.assertTrue(os.path.exists(state_file))
         _, installs = self.call("/api/installs")
         self.assertFalse(any(i["rom_id"] == 180 for i in installs["installs"]))
         _, detail = self.call("/api/roms/180")
@@ -2009,17 +1647,28 @@ class SaveManagementTests(unittest.TestCase):
 
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
-        os.makedirs(os.path.join(os.environ["HOME"], ".var/app/org.libretro.RetroArch/config/retroarch/cores"), exist_ok=True)
-        open(os.path.join(os.environ["HOME"], ".var/app/org.libretro.RetroArch/config/retroarch/cores/mesen_libretro.so"), "w").close()
+        for cores in (".var/app/org.libretro.RetroArch/config/retroarch/cores",
+                      ".config/retroarch/cores"):
+            folder = os.path.join(os.environ["HOME"], *cores.split("/"))
+            os.makedirs(folder, exist_ok=True)
+            open(os.path.join(folder, "mesen_libretro.so"), "w").close()
 
         cls.emu = os.path.join(cls.tmp, "Emulation")
-        for sub in ("roms/nes", "saves/retroarch/saves", "saves/retroarch/states", "bios", "tools/launchers"):
+        for sub in ("roms/nes", "saves", "bios"):
             os.makedirs(os.path.join(cls.emu, sub), exist_ok=True)
-        cls.save_dir = os.path.join(cls.emu, "saves/retroarch/saves")
-        cls.state_dir = os.path.join(cls.emu, "saves/retroarch/states")
+        # EmuLibrary reads RetroArch's own save and state directories, not a
+        # folder shape invented by the client.
+        cls.save_dir = os.path.join(os.environ["HOME"], ".config/retroarch/saves")
+        cls.state_dir = os.path.join(os.environ["HOME"], ".config/retroarch/states")
+        os.makedirs(cls.save_dir, exist_ok=True)
+        os.makedirs(cls.state_dir, exist_ok=True)
         cls.marker = os.path.join(cls.tmp, "launch-save.txt")
         cls.args_file = os.path.join(cls.tmp, "launcher-args.txt")
-        launcher = os.path.join(cls.emu, "tools/launchers/retroarch.sh")
+        cls.bindir = os.path.join(cls.tmp, "bin")
+        os.makedirs(cls.bindir, exist_ok=True)
+        cls._old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = cls.bindir + os.pathsep + cls._old_path
+        launcher = os.path.join(cls.bindir, "retroarch")
         with open(launcher, "w") as handle:
             handle.write(
                 "#!/bin/sh\n"
@@ -2030,11 +1679,21 @@ class SaveManagementTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emudeck": {"root": cls.emu}, "emulation": {"provider": "emudeck"}})
+        cls.store.update({"emulation": {"enabled": True}})
         server_id = cls.store.active_server()["id"]
         cls.store.update({"save_sync": {"enabled": True, "play_gate": True,
                                         "devices": {server_id: {"mode": "explicit", "device_id": "dev-test"}}}})
         cls.app = App(cls.store)
+        cls.app.emulibrary.set_layout({
+            "preset": "custom",
+            "root": cls.emu,
+            "roms_root": os.path.join(cls.emu, "roms"),
+            "bios_root": os.path.join(cls.emu, "bios"),
+            "saves_root": os.path.join(cls.emu, "saves"),
+            "states_root": os.path.join(cls.emu, "saves", "states"),
+        }, create=True)
+        cls.app.emulibrary.refresh()
+        cls.app.emulator_updates.for_emulator = lambda *_args, **_kwargs: None
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -2050,6 +1709,9 @@ class SaveManagementTests(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.app.downloads.shutdown()
+        cls.app.emulibrary.close()
+        cls.app.updates.stop()
+        os.environ["PATH"] = cls._old_path
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
@@ -2067,6 +1729,8 @@ class SaveManagementTests(unittest.TestCase):
         if os.path.exists(state_file):
             os.unlink(state_file)
         self.app.save_sync.state = SyncState()
+        # The save scan is cached for a few seconds; the files just changed under it.
+        self.app.save_sync.library.invalidate()
         for path in (self.marker, self.args_file):
             if os.path.exists(path):
                 os.unlink(path)
@@ -2172,6 +1836,7 @@ class SaveManagementTests(unittest.TestCase):
         self.assertEqual(payload["slot"], "before-boss")
         with open(os.path.join(self.save_dir, "1942 (Japan, USA).srm"), "wb") as handle:
             handle.write(b"LOCAL-SAVE")
+        self.app.save_sync.library.invalidate()   # the file appeared after the last scan
         _, panel = self.call("/api/roms/180/saves")
         main = next(item for item in panel["local"] if item["main"])
         self.assertEqual(main["slot"], "before-boss")
@@ -2197,7 +1862,7 @@ class SaveManagementTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         rom = self.app.rom_detail(180)
         summary = self.app.save_sync.after_play(
-            rom, rom["mapping"], self.emu, self.app.client(), self.app.active_server()
+            rom, rom["mapping"], self.app.client(), self.app.active_server()
         )
         self.assertEqual(summary["uploaded"], 0)
         self.assertEqual(summary.get("skipped"), 1)
@@ -2220,21 +1885,6 @@ class SaveManagementTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertEqual(FakeRomM.uploaded, [],
                          "the sibling's save must not be pushed to this game's slot")
-
-    def test_12_retroarch_uses_its_emulator_save_folder(self):
-        self.assertEqual(
-            save_root("/tmp/Emulation", "nes", "retroarch"),
-            "/tmp/Emulation/saves/retroarch/saves",
-        )
-        self.assertEqual(
-            save_root("/tmp/Emulation", "nes"),
-            "/tmp/Emulation/saves/nes",
-        )
-
-    def test_13_structured_emulators_report_save_sync_unavailable(self):
-        self.assertIn("not implemented", save_unsupported_reason({"launcher": "dolphin-emu"}))
-        self.assertIn("not implemented", save_unsupported_reason({"launcher": "ryujinx"}))
-        self.assertEqual(save_unsupported_reason({"launcher": "retroarch"}), "")
 
     def test_16_save_states_list_download_and_upload(self):
         FakeRomM.reset_saves("download")
@@ -2341,15 +1991,6 @@ class SaveManagementTests(unittest.TestCase):
         status, payload = self.call("/api/roms/180/saves/slots", "POST", {"slot": "   "})
         self.assertEqual(status, 400, payload)
 
-    def test_09_local_scan_ignores_our_artifacts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            for name in ("Game.srm", "Game.srm.pre-restore-20261126-110357",
-                         "Game.srm.part", ".Game.srm.tmp"):
-                with open(os.path.join(tmp, name), "wb") as handle:
-                    handle.write(b"x")
-            os.makedirs(os.path.join(tmp, ".rommarcade", "backups"))
-            self.assertEqual([save.name for save in local_saves(tmp, "Game")], ["Game.srm"])
-
     def test_06_manage_flags_and_download(self):
         status, payload = self.call("/api/saves/900/favorite", "POST", {"is_favorite": True})
         self.assertEqual(status, 200, payload)
@@ -2384,7 +2025,7 @@ class LibraryIntegrationTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emulation": {"provider": "emudeck"}})
+        cls.store.update({"emulation": {"enabled": True}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.port = cls.httpd.server_address[1]
@@ -2396,6 +2037,8 @@ class LibraryIntegrationTests(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.app.downloads.shutdown()
+        cls.app.emulibrary.close()
+        cls.app.updates.stop()
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
@@ -2418,17 +2061,16 @@ class LibraryIntegrationTests(unittest.TestCase):
     def test_01_preview_before_setup(self):
         status, payload = self.call("/api/library")
         self.assertEqual(status, 200, payload)
-        self.assertFalse(payload["configured"])
-        self.assertTrue(payload["suggestions"]["romm"].endswith("RomM"))
+        self.assertIn("presets", payload)
+        self.assertNotIn("emudeck", [preset["id"] for preset in payload["presets"]])
         rows = {row["platform"]: row for row in payload["platforms"]}
         self.assertIn("nes", rows)
         self.assertEqual(rows["nes"]["games"], 1)
         self.assertEqual(rows["nes"]["folder"], "nes")
         self.assertFalse(rows["nes"]["exists"])
         _, status_payload = self.call("/api/status")
-        self.assertEqual(status_payload["emudeck"]["mode"], "")
-        self.assertFalse(status_payload["emudeck"]["detected"])
-        self.assertFalse(status_payload["emudeck"]["usable"])
+        self.assertNotIn("emudeck", status_payload)
+        self.assertEqual(status_payload["emulation"]["provider"], "emulibrary")
 
     def test_02_create_mirror_layout(self):
         root = os.path.join(self.tmp, "RomM")
@@ -2437,7 +2079,8 @@ class LibraryIntegrationTests(unittest.TestCase):
         self.assertTrue(payload["library"]["configured"])
         self.assertEqual(payload["library"]["roms_root"], os.path.join(root, "roms"))
         self.assertEqual(payload["library"]["bios_root"], os.path.join(root, "bios"))
-        self.assertEqual(sorted(payload["created"]), ["nes", "switch"])
+        self.assertIn("nes", payload["created"])
+        self.assertIn("switch", payload["created"])
         for sub in ("roms/nes", "roms/switch", "bios"):
             self.assertTrue(os.path.isdir(os.path.join(root, sub)), sub)
 
@@ -2446,22 +2089,18 @@ class LibraryIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         by = {p["fs_slug"]: p for p in payload["platforms"]}
         self.assertEqual(by["nes"]["local"]["dir"], "nes")
-        self.assertTrue(by["nes"]["local"]["exists"])
-        self.assertEqual(by["nes"]["local"]["launcher"], "")
+        self.assertEqual(by["nes"]["local"]["launcher"], "retroarch")
+        self.assertFalse(by["nes"]["local"]["launcher_ready"])
         _, status_payload = self.call("/api/status")
-        self.assertEqual(status_payload["emudeck"]["mode"], "library")
-        self.assertTrue(status_payload["emudeck"]["usable"])
-        self.assertFalse(status_payload["emudeck"]["detected"])
-        self.assertEqual(
-            status_payload["emudeck"]["library"]["roms_root"],
-            os.path.join(self.tmp, "RomM", "roms"),
-        )
+        layout = status_payload["emulation"]["emulibrary"]["layout"]
+        self.assertEqual(layout["preset"], "romm")
+        self.assertEqual(layout["roms_root"], os.path.join(self.tmp, "RomM", "roms"))
 
-    def test_04_install_works_without_emudeck(self):
-        # A plain library uses its own layout; a missing system folder is
-        # created by the first install rather than blocking it.
+    def test_04_install_works_without_an_emulator(self):
+        # The layout predicts the folder; a missing system folder is created by
+        # the first install rather than blocking it.
         os.rmdir(os.path.join(self.tmp, "RomM", "roms", "nes"))
-        invalidate_emudeck()
+        self.app.emulibrary.refresh()
         self.app._cache_clear()
         _, platforms = self.call("/api/platforms")
         nes = next(p for p in platforms["platforms"] if p["fs_slug"] == "nes")
@@ -2485,17 +2124,15 @@ class LibraryIntegrationTests(unittest.TestCase):
         self.assertTrue(os.path.exists(target))
         status, payload = self.call("/api/play", "POST", {"rom_id": 180})
         self.assertEqual(status, 409)
-        self.assertIn("launcher", payload["error"].lower())
+        self.assertIn("not installed", payload["error"].lower())
 
-    def test_05_clear_setup(self):
+    def test_05_setup_later_keeps_the_layout(self):
         status, payload = self.call("/api/library", "POST", {"mode": "later"})
         self.assertEqual(status, 200, payload)
-        self.assertFalse(payload["library"]["configured"])
-        # Clearing the choice must not delete folders or installed games.
+        # "Later" is not a way to un-configure a layout EmuLibrary already has;
+        # it must leave the folders and installed games exactly where they are.
+        self.assertTrue(payload["library"]["configured"])
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "RomM", "roms", "nes")))
-        _, status_payload = self.call("/api/status")
-        self.assertEqual(status_payload["emudeck"]["mode"], "")
-        self.assertFalse(status_payload["emudeck"]["usable"])
 
 
 class MediaTests(unittest.TestCase):
@@ -2513,7 +2150,7 @@ class MediaTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake.server_address[1]}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emulation": {"provider": "emudeck"}})
+        cls.store.update({"emulation": {"enabled": True}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
@@ -2524,6 +2161,8 @@ class MediaTests(unittest.TestCase):
         cls.httpd.shutdown()
         cls.httpd.server_close()
         cls.app.downloads.shutdown()
+        cls.app.emulibrary.close()
+        cls.app.updates.stop()
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
@@ -2676,243 +2315,3 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn(52, [shot["id"] for shot in payload["media"]["screenshots"]["user"]])
 
 
-class CemuSaveTests(unittest.TestCase):
-    """Cemu saves are title-id folders under the MLC, synced as folder zips."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = tempfile.mkdtemp(prefix="rommarcade-cemu-")
-        cls.old_home = os.environ.get("HOME")
-        cls.old_arcade = os.environ.get("ROMARCADE_HOME")
-        os.environ["HOME"] = os.path.join(cls.tmp, "home")
-        os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "rommarcade")
-        os.makedirs(os.environ["HOME"], exist_ok=True)
-        cls.mlc = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "mlc01")
-        cls.title_dir = os.path.join(cls.mlc, "usr", "save", "00050000", "10184d00")
-        os.makedirs(os.path.join(cls.title_dir, "meta"), exist_ok=True)
-        with open(os.path.join(cls.title_dir, "meta", "meta.xml"), "w", encoding="utf-8") as handle:
-            handle.write(
-                '<?xml version="1.0" encoding="utf-8"?>\n<menu>\n'
-                "  <title_id type=\"hexBinary\" length=\"8\">0005000010184D00</title_id>\n"
-                "  <longname_en>Yoshi&apos;s Woolly World</longname_en>\n"
-                "  <shortname_en>Yoshi&apos;s Woolly World</shortname_en>\n"
-                "</menu>\n"
-            )
-        cls.rom = {
-            "id": 400,
-            "name": "Yoshi's Woolly World",
-            "platform_fs_slug": "wiiu",
-            "title_id": "",
-            "fs_name": "Yoshi's Woolly World (USA) (En,Fr,Es).wux",
-            "fs_name_no_ext": "Yoshi's Woolly World (USA) (En,Fr,Es)",
-            "fs_size_bytes": 100,
-            "files": [{
-                "file_name": "Yoshi's Woolly World (USA) (En,Fr,Es).wux",
-                "is_top_level": True,
-                "category": "game",
-            }],
-        }
-        cls.mapping = {"launcher": "cemu", "launcher_name": "Cemu", "dir": "wiiu"}
-        cls.server = {"id": "s1", "url": "http://example.test"}
-
-    @classmethod
-    def tearDownClass(cls):
-        if cls.old_home is None:
-            os.environ.pop("HOME", None)
-        else:
-            os.environ["HOME"] = cls.old_home
-        if cls.old_arcade is None:
-            os.environ.pop("ROMARCADE_HOME", None)
-        else:
-            os.environ["ROMARCADE_HOME"] = cls.old_arcade
-        shutil.rmtree(cls.tmp, ignore_errors=True)
-
-    def setUp(self):
-        shutil.rmtree(os.path.join(self.title_dir, "user"), ignore_errors=True)
-        state_file = os.path.join(os.environ["ROMARCADE_HOME"], "save-sync.json")
-        if os.path.exists(state_file):
-            os.unlink(state_file)
-        self.store = ConfigStore()
-        self.store.update({"save_sync": {"devices": {"s1": {"mode": "explicit", "device_id": "device-test"}}}})
-        self.service = SaveSyncService(self.store, lambda message: None, "device-test")
-        self.service.state = SyncState(state_file)
-
-    def write_save(self, text="SERVER"):
-        folder = os.path.join(self.title_dir, "user", "80000001")
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "save.dat"), "w", encoding="utf-8") as handle:
-            handle.write(text)
-        return folder
-
-    def test_01_context_finds_the_title_by_meta_name(self):
-        self.assertEqual(save_unsupported_reason({"launcher": "cemu"}), "")
-        context = build_save_context(self.rom, self.mapping, "")
-        self.assertEqual(context.kind, "cemu")
-        self.assertEqual(context.title_id, "0005000010184d00")
-        self.assertEqual(context.stem, "user")
-        self.assertEqual(context.root, self.title_dir)
-        self.assertEqual(context.saves, [])
-
-        self.write_save("PROGRESS")
-        context = build_save_context(self.rom, self.mapping, "")
-        self.assertEqual(len(context.saves), 1)
-        save = context.saves[0]
-        self.assertTrue(save.is_dir)
-        self.assertEqual(save.name, "00050000-10184d00")
-        self.assertEqual(save.path, os.path.join(self.title_dir, "user"))
-        self.assertTrue(save.hash)
-
-    def test_02_meta_folder_name_is_not_required(self):
-        # Cemu's log is the fallback when the save folder has no meta yet.
-        log = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "log.txt")
-        with open(log, "w", encoding="utf-8") as handle:
-            handle.write(
-                "[11:10:08.207] Base: /games/Yoshi's Woolly World (USA) (En,Fr,Es).wux [WUD]\n"
-                "[11:10:10.940] TitleId: 00050000-10184d00\n"
-            )
-        shutil.rmtree(os.path.join(self.title_dir, "meta"), ignore_errors=True)
-        try:
-            context = build_save_context(self.rom, self.mapping, "")
-            self.assertEqual(context.title_id, "0005000010184d00")
-        finally:
-            os.makedirs(os.path.join(self.title_dir, "meta"), exist_ok=True)
-            with open(os.path.join(self.title_dir, "meta", "meta.xml"), "w", encoding="utf-8") as handle:
-                handle.write(
-                    '<?xml version="1.0" encoding="utf-8"?>\n<menu>\n'
-                    "  <title_id type=\"hexBinary\" length=\"8\">0005000010184D00</title_id>\n"
-                    "  <longname_en>Yoshi&apos;s Woolly World</longname_en>\n"
-                    "</menu>\n"
-                )
-
-    def test_03_download_then_upload_a_folder_save(self):
-        self.write_save("SERVER")
-        expected = os.path.join(self.tmp, "expected")
-        shutil.rmtree(expected, ignore_errors=True)
-        os.makedirs(os.path.join(expected, "80000001"))
-        with open(os.path.join(expected, "80000001", "save.dat"), "w", encoding="utf-8") as handle:
-            handle.write("SERVER")
-        server_hash = folder_hash(expected)
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as bundle:
-            bundle.writestr("80000001/save.dat", "SERVER")
-        client = _CemuClient(buffer.getvalue(), server_hash)
-        shutil.rmtree(os.path.join(self.title_dir, "user"), ignore_errors=True)
-        os.makedirs(os.path.join(self.title_dir, "user"), exist_ok=True)
-
-        summary = self.service.before_play(self.rom, self.mapping, "", client, self.server)
-        self.assertEqual(summary["status"], "synced", summary)
-        self.assertEqual(summary["downloaded"], 1, summary)
-        restored = os.path.join(self.title_dir, "user", "80000001", "save.dat")
-        with open(restored, "r", encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "SERVER")
-        self.assertEqual(client.confirmed, [(900, "device-test", server_hash)])
-
-        with open(restored, "w", encoding="utf-8") as handle:
-            handle.write("LOCAL")
-        after = self.service.after_play(self.rom, self.mapping, "", client, self.server)
-        self.assertEqual(after["status"], "synced", after)
-        self.assertEqual(after["uploaded"], 1, after)
-        upload = client.uploaded[-1]
-        self.assertEqual(upload["slot"], "autosave")
-        self.assertEqual(upload["file_name"], "00050000-10184d00.zip")
-        with zipfile.ZipFile(io.BytesIO(upload["data"])) as bundle:
-            self.assertEqual(bundle.read("80000001/save.dat"), b"LOCAL")
-
-    def test_04_restore_writes_the_user_subtree_and_promotes(self):
-        os.makedirs(os.path.join(self.title_dir, "user", "80000001"), exist_ok=True)
-        with open(os.path.join(self.title_dir, "user", "80000001", "stale.txt"), "w", encoding="utf-8") as handle:
-            handle.write("STALE")
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as bundle:
-            bundle.writestr("80000001/save.dat", "RESTORED")
-        client = _CemuClient(buffer.getvalue(), "hash")
-        client.row = {
-            "id": 900, "rom_id": 400, "file_name": "00050000-10184d00.zip",
-            "slot": "autosave", "emulator": "cemu", "file_size_bytes": 10,
-            "content_hash": "hash", "updated_at": "2026-11-29T10:00:00+00:00",
-        }
-        result = self.service.restore_save(self.rom, self.mapping, "", client, self.server, 900)
-        self.assertEqual(result["file"], "00050000-10184d00")
-        with open(os.path.join(self.title_dir, "user", "80000001", "save.dat"), "r", encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "RESTORED")
-        self.assertFalse(os.path.exists(os.path.join(self.title_dir, "user", "80000001", "stale.txt")))
-        self.assertTrue(client.uploaded)
-
-    def test_05_upload_local_from_the_saves_panel(self):
-        self.write_save("PANEL")
-        client = _CemuClient(b"", "hash")
-        result = self.service.upload_local(
-            self.rom, self.mapping, "", client, self.server, "00050000-10184d00"
-        )
-        self.assertEqual(result["file"], "00050000-10184d00")
-        upload = client.uploaded[-1]
-        self.assertEqual(upload["slot"], "autosave")
-        with zipfile.ZipFile(io.BytesIO(upload["data"])) as bundle:
-            self.assertEqual(bundle.read("80000001/save.dat"), b"PANEL")
-
-    def test_06_no_save_yet_is_a_reason_not_a_crash(self):
-        log = os.path.join(os.environ["HOME"], ".local", "share", "Cemu", "log.txt")
-        if os.path.exists(log):
-            os.unlink(log)
-        context = build_save_context({**self.rom, "name": "Twilight Princess HD"}, self.mapping, "")
-        self.assertEqual(context.title_id, "")
-        self.assertIn("Play it once", context.reason)
-        # restore meta for the other tests
-        os.makedirs(os.path.join(self.title_dir, "meta"), exist_ok=True)
-        with open(os.path.join(self.title_dir, "meta", "meta.xml"), "w", encoding="utf-8") as handle:
-            handle.write(
-                '<?xml version="1.0" encoding="utf-8"?>\n<menu>\n'
-                "  <title_id type=\"hexBinary\" length=\"8\">0005000010184D00</title_id>\n"
-                "  <longname_en>Yoshi&apos;s Woolly World</longname_en>\n"
-                "</menu>\n"
-            )
-
-
-class _FakeResponse:
-    def __init__(self, data, content_type="application/octet-stream"):
-        self._data = data
-        self.headers = {"Content-Type": content_type}
-
-    def read(self, size=-1):
-        return self._data if size < 0 else self._data[:size]
-
-    def close(self):
-        pass
-
-
-class _CemuClient:
-    def __init__(self, server_zip, server_hash):
-        self.server_zip = server_zip
-        self.server_hash = server_hash
-        self.confirmed = []
-        self.uploaded = []
-        self.row = {}
-
-    def sync_negotiate(self, payload):
-        return {"operations": [{
-            "action": "download", "rom_id": 400, "save_id": 900, "slot": "autosave",
-            "file_name": "00050000-10184d00.zip", "reason": "server has a save",
-            "server_updated_at": "2026-11-29T10:00:00+00:00",
-            "server_content_hash": self.server_hash,
-        }]}
-
-    def open_save_content(self, save_id, device_id="", optimistic=False):
-        return _FakeResponse(self.server_zip, "application/zip")
-
-    def save(self, save_id):
-        return self.row
-
-    def confirm_save_downloaded(self, save_id, device_id, content_hash=None):
-        self.confirmed.append((save_id, device_id, content_hash))
-        return {}
-
-    def upload_save(self, rom_id, data, **kwargs):
-        self.uploaded.append({"rom_id": rom_id, "data": data, **kwargs})
-        return {"id": 901, "content_hash": kwargs.get("content_hash")}
-
-    def saves(self, rom_id=None, **params):
-        return [self.row] if self.row else []
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

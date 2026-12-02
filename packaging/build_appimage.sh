@@ -48,7 +48,7 @@ Exec=RomMArcade
 Icon=rommarcade
 Terminal=false
 Categories=Game;Emulator;
-Keywords=romm;emudeck;emulator;games;arcade;
+Keywords=romm;emulibrary;emulator;games;arcade;
 StartupNotify=true
 StartupWMClass=RomMArcade
 EOF

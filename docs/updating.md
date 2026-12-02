@@ -1,0 +1,92 @@
+# Updating
+
+RomMArcade updates itself from its own GitHub releases, and it can update the emulators
+EmuLibrary installed. The button in the top right answers both questions: it is always
+there and always says what is true right now.
+
+| Button | What it means | Clicking it |
+| --- | --- | --- |
+| ✓ **Up to date** | this copy is the newest release and no emulator is behind; the tooltip says when it last asked | opens the updates sheet |
+| **Checking…** with a spinner | it is asking GitHub; the button is disabled until the answer arrives | — |
+| ⬇ **Update 0.10.0** | a newer release exists | opens the updates sheet, where the notes and the install button are |
+| ⬇ **2 emulator updates** | EmuLibrary-installed emulators are behind their upstream release | opens the updates sheet |
+| ⚠ **Check failed** | the check did not finish; the tooltip carries the reason | tries again |
+| **Updating 42%** / Installing… / Restarting… | a download or install is running | opens the updates sheet |
+
+The app also asks once per launch, a second or two after the window appears, so a
+release does not sit unnoticed for weeks. That check reuses the server's cache, so
+restarting the app does not hammer GitHub; a click always asks now.
+
+## The updates sheet
+
+Every update in one place. The sheet has two sections:
+
+- **RomMArcade** — the current version, the latest release, the notes, and the install button.
+  This copy's install kind decides what that button does (see below).
+- **Emulators** — every emulator EmuLibrary installed, with the version this machine has and the
+  version upstream publishes. User Flatpaks get an **Update** button that runs `flatpak update` for
+  that app and reports progress in the row. AppImage builds say which files update by hand, native
+  packages are named as the package manager's business, and neither is ever started silently.
+
+The **Check** buttons ask again now; the rest of the time the answer is cached for five minutes so
+opening the sheet is instant.
+
+## Updating an emulator before playing
+
+Press **Play** on a game whose emulator has a pending update and the launch stops with one question:
+the installed version, the available one, and three answers — **Cancel**, **Play without updating**,
+and **Update to … and play**. The update runs as a normal EmuLibrary job; when it succeeds the game
+launches on the new build. Nothing is downloaded or replaced without that answer, and a build the
+package manager owns is never changed: the prompt only appears for installs the app may update.
+
+A cabinet never asks: it plays the build that is installed, and the operator updates from the main
+window.
+
+A failed check stays on the button until a check succeeds. It also raises a toast,
+unless it was the launch check.
+
+## Installing
+
+Settings → About has the release notes, the release page, and the install button.
+What it does depends on how this copy was installed:
+
+| Platform | Install kind | What happens |
+| --- | --- | --- |
+| Linux | **AppImage** | the new AppImage is downloaded over the one you are running, and the app restarts into it |
+| macOS | **app bundle** | the bundle is replaced in place, and the app restarts |
+| macOS | `.pkg` install | it downloads the installer and opens it |
+| Windows | `-setup.exe` install | it downloads the installer and runs it |
+| anywhere | running from source | no install button; it links to the release page |
+
+Progress is a real job: downloading with byte counts, then installing, then
+restarting. If the window has to close for the swap, the app reopens by itself.
+
+## When it cannot install
+
+The About pane says why instead of failing quietly:
+
+- **no build for this platform** — the release is out but has no asset for your OS;
+  the release page link still works.
+- **this copy is newer** — you are running something ahead of the published release
+  (a local build, or a branch), so there is nothing to install.
+- **not a packaged install** — a source checkout has no file to replace.
+- **GitHub rate-limited the check** — an unauthenticated check can be throttled; it
+  tries again later.
+
+## Checking without the app
+
+```bash
+curl -s https://api.github.com/repos/jkoehler11/RomMArcade/releases/latest \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])"
+rommarcade --version
+```
+
+The running app exposes the same state it shows in the button:
+
+```bash
+curl -s http://127.0.0.1:8790/api/update | python3 -m json.tool
+curl -s -X POST http://127.0.0.1:8790/api/update/check -d '{"force": true}' \
+  -H 'Content-Type: application/json'
+```
+
+`checked_at`, `latest`, `available`, `error` and the job's status are all in there.

@@ -163,16 +163,18 @@ def cmd_status(args: argparse.Namespace) -> int:  # noqa: ARG001
             print(f"User:   {server['user'].get('username')} ({server['user'].get('role')})")
     else:
         print("Server: not configured yet")
-    emu = status.get("emudeck") or {}
-    print(f"EmuDeck: {'detected at ' + emu.get('root', '') if emu.get('detected') else 'not found'}")
     emulation = status.get("emulation") or {}
     if emulation:
         provider = emulation.get("provider") or "off"
         library = emulation.get("emulibrary") or {}
         detail = f"EmuLibrary {library.get('version')}" if provider == "emulibrary" and library.get("available") else ""
-        if emulation.get("fallback"):
-            detail = emulation.get("reason") or "fallback"
+        if emulation.get("reason"):
+            detail = emulation.get("reason")
         print(f"Emulators: {provider}{(' — ' + detail) if detail else ''}")
+    pending = status.get("emulator_updates") or {}
+    if pending.get("checked"):
+        count = int(pending.get("count") or 0)
+        print(f"Emulator updates: {count} available" if count else "Emulator updates: up to date")
     update = status.get("update") or {}
     if update.get("available"):
         print(f"Update:  {update.get('latest')} is available (this copy is {update.get('current')})")

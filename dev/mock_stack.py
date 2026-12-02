@@ -1,10 +1,10 @@
-"""A throwaway RomM + EmuDeck stack for looking at the UI without a real server.
+"""A throwaway RomM + EmuLibrary stack for looking at the UI without a real server.
 
     python3 dev/mock_stack.py [--port 8791]
 
-It serves a few dozen invented games with generated SVG covers, a fake EmuDeck
-tree and fake launchers, then prints the RomMArcade URL.  Nothing is written
-outside a temporary directory.
+It serves a few dozen invented games with generated SVG covers, a temporary
+EmuLibrary layout and fake emulator binaries, then prints the RomMArcade URL.
+Nothing is written outside a temporary directory.
 """
 
 from __future__ import annotations
@@ -222,25 +222,24 @@ def main():
 
     tmp = tempfile.mkdtemp(prefix="rommarcade-mock-")
     home = os.path.join(tmp, "user")
-    emu = os.path.join(tmp, "Emulation")
-    for sub in ("roms", "bios", "tools/launchers"):
+    emu = os.path.join(tmp, "EmuLibrary")
+    for sub in ("roms", "bios", "saves", "states", "tools", "bin"):
         os.makedirs(os.path.join(emu, sub), exist_ok=True)
     for _pid, _name, slug, _display, _count in PLATFORMS:
         os.makedirs(os.path.join(emu, "roms", slug), exist_ok=True)
-    cores = os.path.join(home, ".var/app/org.libretro.RetroArch/config/retroarch/cores")
-    os.makedirs(cores, exist_ok=True)
-    for core in ("mesen", "snes9x", "mgba", "mupen64plus_next", "fbneo", "swanstation"):
-        open(os.path.join(cores, core + "_libretro.so"), "w").close()
-    for launcher, flatpak in (
-        ("retroarch", "org.libretro.RetroArch"),
-        ("dolphin-emu", "org.DolphinEmu.dolphin-emu"),
-        ("duckstation", "org.duckstation.DuckStation"),
-        ("pcsx2-qt", "net.pcsx2.PCSX2"),
-    ):
-        path = os.path.join(emu, "tools/launchers", launcher + ".sh")
+    for cores in (".var/app/org.libretro.RetroArch/config/retroarch/cores",
+                  ".config/retroarch/cores"):
+        folder = os.path.join(home, *cores.split("/"))
+        os.makedirs(folder, exist_ok=True)
+        for core in ("mesen", "snes9x", "mgba", "mupen64plus_next", "fbneo", "swanstation"):
+            open(os.path.join(folder, core + "_libretro.so"), "w").close()
+    # EmuLibrary finds an emulator through its binary on PATH.
+    for launcher in ("retroarch", "dolphin-emu", "duckstation", "pcsx2-qt"):
+        path = os.path.join(emu, "bin", launcher)
         with open(path, "w") as handle:
-            handle.write(f"#!/bin/sh\n# fake launcher\nexec flatpak run {flatpak} \"$@\"\n")
+            handle.write("#!/bin/sh\n# fake emulator launcher\nexit 0\n")
         os.chmod(path, 0o755)
+    os.environ["PATH"] = os.path.join(emu, "bin") + os.pathsep + os.environ.get("PATH", "")
 
     os.environ["ROMARCADE_HOME"] = os.path.join(tmp, "state")
     os.environ["HOME"] = home
@@ -254,10 +253,18 @@ def main():
 
     store = ConfigStore()
     store.add_server(f"http://127.0.0.1:{fake_port}", {"mode": "token", "token": TOKEN}, "Mock RomM")
-    store.update({"emudeck": {"root": emu}, "web": {"port": args.port}})
+    store.update({"web": {"port": args.port}})
     app = App(store)
+    app.emulibrary.set_layout({
+        "preset": "custom", "root": emu,
+        "roms_root": os.path.join(emu, "roms"),
+        "bios_root": os.path.join(emu, "bios"),
+        "saves_root": os.path.join(emu, "saves"),
+        "states_root": os.path.join(emu, "states"),
+        "tools_root": os.path.join(emu, "tools"),
+    }, create=True)
     httpd = Server(("127.0.0.1", args.port), Handler, app)
-    print(f"RomMArcade mock stack on http://127.0.0.1:{args.port}  (RomM {fake_port}, EmuDeck {emu})")
+    print(f"RomMArcade mock stack on http://127.0.0.1:{args.port}  (RomM {fake_port}, EmuLibrary {emu})")
     print("Ctrl-C to stop.")
     try:
         httpd.serve_forever()

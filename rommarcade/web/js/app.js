@@ -1,9 +1,10 @@
 // RomMArcade web client: hash routing, library views, installs, deep links.
-import { api } from "./api.js";
+import { api, withLoadingBar } from "./api.js";
 import { openPinDialog } from "./pin.js";
+import { jukeboxPage, soundtrackSection, mountPlayer } from "./jukebox.js";
 import {
   h, icon, toast, openModal, closeModal, emptyState, coverImage, gameCard, gameRow,
-  platformCard, platformArt, skeletonGrid, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
+  platformCard, platformArt, skeletonGrid, pageSkeleton, fmtBytes, fmtSpeed, timeAgo, shortDate, debounce, initials,
   installLabel,
 } from "./ui.js";
 
@@ -12,9 +13,11 @@ const state = {
   config: null,
   platforms: null,
   installs: null,
-  emudeck: null,
   emulation: null,
+  emulatorUpdates: null,
   emulationPlatform: "",
+  collections: null,
+  routeName: "",
   emulationJob: null,
   emulationJobPoll: null,
   downloads: [],
@@ -28,12 +31,18 @@ const state = {
   pendingPlay: new Map(),
   pendingSave: null,
   autoPlay: null,
+  // The last launch that failed, kept so the game page can show why until the
+  // game is played again (or the window is reloaded).
+  playError: null,
   trayHidden: 0,
   biosTimer: null,
   biosBatch: null,
   timer: null,
   updateTimer: null,
   updateAnnounced: "",
+  updateChecking: false,
+  updateStartupCheck: false,
+  updateError: "",
   restarting: false,
   setup: null,
   setupReturn: null,
@@ -51,6 +60,8 @@ const trayEl = document.getElementById("downloadTray");
 
 // ---------------------------------------------------------------- boot ----
 async function boot() {
+  // The player bar lives on <body> so the music keeps playing across routes.
+  mountPlayer();
   let status = null;
   try {
     status = await api.status();
@@ -67,6 +78,15 @@ async function boot() {
   finishBoot();
   paintUpdatePill();
   announceUpdate();
+  // Look for a new release once per launch. The server keeps its own cache, so
+  // this is a cheap no-op when something checked ten minutes ago.
+  if (!state.updateStartupCheck) {
+    state.updateStartupCheck = true;
+    setTimeout(() => checkForUpdates({ force: false, quiet: true }), 1200);
+    // EmuLibrary's inventory is only asked once per launch: the flatpak check
+    // costs a remote round trip, and the pill reads the cached answer.
+    setTimeout(() => { void loadEmulatorUpdates(false); }, 3200);
+  }
   if (!status.configured) {
     if (location.hash !== "#/setup") location.hash = "#/setup";
   }
@@ -201,6 +221,14 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) pollPulse();
 });
 
+// The emulator writes its save and its save states while RomMArcade sits behind
+// it. Coming back to this window is the moment to re-read the panels that show
+// them, or a state made a minute ago is still missing from the page.
+window.addEventListener("focus", () => {
+  if (parseRoute().name !== "game") return;
+  refreshSavesViews();
+});
+
 async function refreshStatus() {
   try {
     state.status = await api.status();
@@ -242,21 +270,114 @@ function updateJobActive(job) {
   return Boolean(job && UPDATE_ACTIVE.includes(job.status));
 }
 
+/**
+ * The top-right update button. It is always on screen: "Up to date" when this
+ * copy is the newest release, the release number when there is one to install,
+ * a spinner while it is asking GitHub, and the job's progress while it installs.
+ */
 function paintUpdatePill() {
   const info = updateInfo();
-  const existing = document.getElementById("updatePill");
-  if (!info?.available || info.dismissed) {
-    existing?.remove();
-    return;
-  }
-  let pill = existing;
+  const job = info?.job || null;
+  const working = updateJobActive(job);
+  const checking = Boolean(state.updateChecking);
+  let pill = document.getElementById("updatePill");
   if (!pill) {
-    pill = h("button", { class: "update-pill", id: "updatePill", type: "button", "data-action": "update" },
-      icon("download"), h("span", null, "Update"));
-    topbar.insertBefore(pill, document.getElementById("serverPill"));
+    pill = h("button", {
+      class: "update-pill quiet", id: "updatePill", type: "button", "data-action": "update",
+    });
+    if (topbar) topbar.insertBefore(pill, document.getElementById("serverPill"));
   }
-  pill.querySelector("span").textContent = `Update ${info.latest}`;
-  pill.title = `RomMArcade ${info.latest} is available — Settings, About installs it`;
+  const classes = ["update-pill"];
+  let label = "Check for updates";
+  let title = "Ask GitHub for the newest release";
+  let glyph = "refresh";
+  let disabled = false;
+
+  if (working) {
+    classes.push("busy");
+    glyph = "";
+    label = job.status === "downloading"
+      ? `Updating ${Math.max(1, Math.round(Number(job.progress) || 0))}%`
+      : job.status === "installing" ? "Installing…" : "Restarting…";
+    title = job.message || "An update is being installed.";
+  } else if (checking) {
+    classes.push("busy");
+    glyph = "";
+    label = "Checking…";
+    title = "Asking GitHub for the newest release…";
+    disabled = true;
+  } else if (info?.available && !info.dismissed) {
+    classes.push("hot");
+    glyph = "download";
+    const emulators = emulatorUpdateCount();
+    label = emulators ? `Updates · ${emulators + 1}` : `Update ${info.latest}`;
+    title = `RomMArcade ${info.latest} is available`
+      + (emulators ? `, and ${emulators} emulator update${emulators === 1 ? "" : "s"}` : "")
+      + " — click to review them";
+  } else if (emulatorUpdateCount()) {
+    const count = emulatorUpdateCount();
+    classes.push("hot");
+    glyph = "download";
+    label = `${count} emulator update${count === 1 ? "" : "s"}`;
+    title = "An emulator EmuLibrary installed has a newer release — click to review it";
+  } else if (info?.error || state.updateError) {
+    classes.push("warn");
+    glyph = "alert";
+    label = "Check failed";
+    title = `${info?.error || state.updateError} — click to try again`;
+  } else if (info?.checked_at) {
+    classes.push("current");
+    glyph = "check";
+    label = "Up to date";
+    title = `RomMArcade ${info.current || ""} is the newest release — checked ${sinceLabel(info.checked_at)}. Click to check again.`;
+  }
+  pill.className = classes.join(" ");
+  pill.disabled = disabled;
+  mount(pill,
+    glyph ? icon(glyph) : h("span", { class: "spinner" }),
+    h("span", null, label));
+  pill.title = title.trim();
+}
+
+/** "2 minutes ago" for the pill's tooltip. */
+function sinceLabel(iso) {
+  const when = Date.parse(iso || "");
+  if (!Number.isFinite(when)) return "recently";
+  const seconds = Math.max(0, Math.round((Date.now() - when) / 1000));
+  if (seconds < 90) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+/** Ask GitHub now; `force` skips the server's cache, as a click should. */
+async function checkForUpdates({ force = true, quiet = false } = {}) {
+  if (state.updateChecking) return;
+  state.updateChecking = true;
+  paintUpdatePill();
+  try {
+    const result = await api.checkUpdate(force);
+    if (state.status && result?.update) state.status.update = result.update;
+    state.updateError = "";
+    const info = updateInfo();
+    if (info?.available && !info.dismissed) {
+      announceUpdate();
+    } else if (!quiet) {
+      toast(info?.error ? `Update check failed: ${info.error}` : "RomMArcade is up to date",
+        info?.error ? "bad" : "good", 5000);
+    }
+  } catch (error) {
+    // Keep the failure on the button until something answers: a silent revert to
+    // "Up to date" would read as if the check had succeeded.
+    state.updateError = error.message;
+    if (!quiet) toast(`Update check failed: ${error.message}`, "bad", 6000);
+  } finally {
+    state.updateChecking = false;
+    paintUpdatePill();
+  }
 }
 
 function announceUpdate() {
@@ -456,6 +577,248 @@ function updateCard() {
   return card;
 }
 
+// ------------------------------------------------- updates: the dropdown ---
+// The Update button is one entry point for two questions the operator has at
+// the same time: is RomMArcade current, and is an emulator EmuLibrary installed
+// behind its upstream release?  The modal answers both and acts on either.
+
+function emulatorUpdateCount() {
+  const summary = state.status?.emulator_updates || {};
+  return Number(summary.count) || 0;
+}
+
+async function loadEmulatorUpdates(force = false) {
+  try {
+    const data = await api.emulatorUpdates(force);
+    state.emulatorUpdates = data.updates || { updates: [], manual: [], system: [] };
+  } catch (error) {
+    state.emulatorUpdates = { updates: [], manual: [], system: [], error: error.message };
+  }
+  if (state.status) {
+    const list = state.emulatorUpdates?.updates || [];
+    state.status.emulator_updates = {
+      checked: true,
+      count: list.length,
+      checked_at: state.emulatorUpdates?.checked_at || "",
+      error: state.emulatorUpdates?.error || "",
+    };
+  }
+  paintUpdatePill();
+  return state.emulatorUpdates;
+}
+
+function emulatorUpdateRows(sheet) {
+  const data = state.emulatorUpdates || {};
+  const rows = data.updates || [];
+  if (data.error) {
+    return [h("p", { class: "update-state bad" }, data.error)];
+  }
+  if (!rows.length) {
+    return [h("p", { class: "sub" }, "Every emulator EmuLibrary installed is on its latest release.")];
+  }
+  return rows.map((row) => {
+    const job = sheet.jobs?.[row.emulator];
+    const working = job && !isEmulationJobTerminal(job);
+    const done = job && job.state === "succeeded";
+    const failed = job && job.state === "failed";
+    const pct = Math.round(Number(job?.progress || 0));
+    return h("div", { class: "update-row" },
+      h("div", { class: "grow" },
+        h("div", { class: "t" }, row.name || row.emulator),
+        h("div", { class: "s" },
+          `${row.kind}${row.scope ? ` · ${row.scope}` : ""}`
+          + ` · ${row.current_version || "unknown"} → ${row.latest_version || "newer"}`),
+        working
+          ? h("div", { class: "update-progress" }, h("i", { style: { width: `${Math.max(4, pct)}%` } }))
+          : null,
+        failed
+          ? h("div", { class: "update-state bad" }, job.error?.message || job.error || "The update failed.")
+          : null,
+      ),
+      done
+        ? h("span", { class: "chip ok" }, icon("check"), "Updated")
+        : working
+          ? h("span", { class: "chip" }, job.phase || `${pct}%`)
+          : h("button", {
+              class: "btn small primary",
+              disabled: Boolean(sheet.busy),
+              onClick: (event) => startEmulatorUpdate(sheet, row, event.currentTarget),
+            }, icon("download"), "Update"),
+    );
+  });
+}
+
+async function startEmulatorUpdate(sheet, row, button) {
+  if (button) button.disabled = true;
+  sheet.busy = row.emulator;
+  try {
+    const result = await api.updateEmulator({ emulator: row.emulator, app_id: row.app_id });
+    sheet.jobs[row.emulator] = result.job;
+    paintUpdatesSheet(sheet);
+    const job = await watchEmulationJob(result.job.id, (tick) => {
+      sheet.jobs[row.emulator] = tick;
+      paintUpdatesSheet(sheet);
+    });
+    if (job?.state === "succeeded") {
+      toast(`${row.name || row.emulator} updated`, "good");
+      state.emulation = null;
+      state.platforms = null;
+      state.status = await api.status();
+      await loadEmulatorUpdates(true);
+    } else if (job?.state === "failed") {
+      toast(`${row.name || row.emulator} update failed`, "bad");
+    }
+  } catch (error) {
+    toast(error.message, "bad");
+  } finally {
+    sheet.busy = "";
+    paintUpdatesSheet(sheet);
+  }
+}
+
+async function watchEmulationJob(jobId, onTick) {
+  for (;;) {
+    let job = null;
+    try {
+      ({ job } = await api.emulationJob(jobId));
+    } catch { /* the service may be restarting */ }
+    if (job) onTick(job);
+    if (job && isEmulationJobTerminal(job)) return job;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
+}
+
+function paintUpdatesSheet(sheet) {
+  const body = sheet.node;
+  const info = updateInfo();
+  const appJob = info?.job || null;
+  const appWorking = updateJobActive(appJob);
+  const emuData = state.emulatorUpdates || {};
+  const emuRows = emuData.updates || [];
+  const pending = emuRows.length + (info?.available && !info.dismissed ? 1 : 0);
+  const pct = Math.max(0, Math.min(100, Math.round(Number(appJob?.progress || 0) * 100)));
+
+  const appChip = appWorking
+    ? h("span", { class: "chip warn" }, appJob.message || "Working…")
+    : info?.available
+      ? h("span", { class: "chip warn" }, "Update available")
+      : info?.error
+        ? h("span", { class: "chip warn" }, "Check failed")
+        : info?.latest
+          ? h("span", { class: "chip ok" }, "Up to date")
+          : h("span", { class: "chip" }, "Not checked");
+
+  const appCard = h("div", { class: "update-group" },
+    h("div", { class: "update-group-head" },
+      h("div", { class: "grow" },
+        h("div", { class: "t" }, "RomMArcade"),
+        h("div", { class: "s" }, `${info?.current || state.status?.version || "—"}`
+          + (info?.latest ? ` · latest ${info.latest}` : "")),
+      ),
+      appChip,
+    ),
+    appWorking
+      ? h("div", { class: "update-progress" }, h("i", { style: { width: `${Math.max(4, pct)}%` } }))
+      : info?.available
+        ? h("div", { class: "row", style: { marginTop: "10px" } },
+            h("button", {
+              class: "btn small primary",
+              disabled: !info.can_install,
+              onClick: (event) => startAppUpdate(sheet, event.currentTarget),
+            }, icon("download"), updateActionLabel(info)),
+            releaseLink(info, "btn small ghost"))
+        : h("div", { class: "row", style: { marginTop: "10px" } },
+            h("button", {
+              class: "btn small ghost",
+              onClick: async (event) => { event.currentTarget.disabled = true; await checkForUpdates(); paintUpdatesSheet(sheet); },
+            }, icon("refresh"), "Check again"),
+            releaseLink(info, "btn small ghost")),
+    info?.install_note ? h("p", { class: "hint" }, info.install_note) : null,
+  );
+
+  const manual = emuData.manual || [];
+  const system = emuData.system || [];
+  const emuCard = h("div", { class: "update-group" },
+    h("div", { class: "update-group-head" },
+      h("div", { class: "grow" },
+        h("div", { class: "t" }, "Emulators"),
+        h("div", { class: "s" }, "Installed through EmuLibrary; updates come from each emulator's own channel."),
+      ),
+      emuRows.length ? h("span", { class: "chip warn" }, `${emuRows.length} available`) : h("span", { class: "chip ok" }, "Current"),
+      h("button", {
+        class: "btn small ghost",
+        onClick: async (event) => { event.currentTarget.disabled = true; await loadEmulatorUpdates(true); paintUpdatesSheet(sheet); },
+      }, icon("refresh"), "Check"),
+    ),
+    h("div", { class: "update-list" }, ...emulatorUpdateRows(sheet)),
+    manual.length
+      ? h("p", { class: "hint" }, `${manual.length} AppImage build${manual.length === 1 ? "" : "s"} update by hand: `
+          + manual.map((row) => row.name).join(", ") + ".")
+      : null,
+    system.length
+      ? h("p", { class: "hint" }, `${system.length} install${system.length === 1 ? " is" : "s are"} owned by the system package manager.`)
+      : null,
+    emuData.checked_at ? h("p", { class: "hint" }, `Emulators checked ${timeAgo(emuData.checked_at)}.`) : null,
+  );
+
+  body.replaceChildren(
+    h("div", { class: "update-sheet-head" },
+      h("div", { class: "grow" },
+        h("h2", null, "Updates"),
+        h("p", { class: "sub" }, pending
+          ? `${pending} update${pending === 1 ? "" : "s"} ready to install.`
+          : "Everything this app can update is current."),
+      ),
+      h("button", { class: "icon-btn", onClick: closeModal, "aria-label": "Close" }, icon("close")),
+    ),
+    appCard,
+    emuCard,
+  );
+}
+
+async function startAppUpdate(sheet, button) {
+  if (button) button.disabled = true;
+  state.updateStartedAt = state.status?.started || null;
+  try {
+    const data = await api.installUpdate();
+    if (state.status) state.status.update = data.update;
+    paintUpdatePill();
+    paintUpdatesSheet(sheet);
+    const timer = setInterval(async () => {
+      try {
+        const fresh = (await api.update()).update;
+        if (state.status) state.status.update = fresh;
+        paintUpdatePill();
+        paintUpdatesSheet(sheet);
+        if (!updateJobActive(fresh.job)) {
+          clearInterval(timer);
+          if (fresh.job && UPDATE_RESTARTS.includes(fresh.install_kind)
+            && ["restarting", "done"].includes(fresh.job.status)) {
+            await waitForRestart(state.updateStartedAt);
+          }
+        }
+      } catch {
+        clearInterval(timer);
+      }
+    }, 900);
+  } catch (error) {
+    if (button) button.disabled = false;
+    toast(error.message, "bad");
+  }
+}
+
+async function openUpdatesModal({ force = false } = {}) {
+  const sheet = { node: h("div", { class: "sheet update-sheet" }), jobs: {}, busy: "" };
+  paintUpdatesSheet(sheet);
+  openModal(sheet.node);
+  if (force) state.emulatorUpdates = null;
+  await Promise.all([
+    checkForUpdates({ force, quiet: true }),
+    loadEmulatorUpdates(force),
+  ]);
+  paintUpdatesSheet(sheet);
+}
+
 function rommUrl(path) {
   const base = String(state.status?.server?.url || "").replace(/\/+$/, "");
   return base ? `${base}${path}` : "";
@@ -474,21 +837,15 @@ function openInRomm(path, cls = "btn ghost", label = "Open in RomM") {
 }
 
 // ---------------------------------------------------------------- route ---
-function emuDeckActive() {
-  const provider = state.status?.emulation?.provider;
-  if (provider) return provider === "emudeck" && state.status?.emudeck?.enabled !== false;
-  return state.status?.emudeck?.enabled !== false;
-}
-
+// EmuLibrary is the emulator manager; the status says whether it is usable.
 function emulationReady() {
   const provider = state.status?.emulation?.provider;
-  if (provider === "emudeck") return state.status?.emudeck?.enabled !== false;
   if (provider) return provider !== "off" && provider !== "unavailable";
-  return state.status?.emudeck?.enabled !== false;
+  return Boolean(state.status?.emulation?.enabled);
 }
 
 function emulationHref() {
-  return emuDeckActive() ? "#/emudeck" : "#/emulators";
+  return "#/emulators";
 }
 
 function parseRoute() {
@@ -525,6 +882,7 @@ async function route() {
     return;
   }
   const key = routeKey(current);
+  state.routeName = current.name;
   const sameRoute = key === lastRouteKey;
   if (current.name !== "setup") state.setupReturn = null;
   setActiveNav(current);
@@ -545,8 +903,10 @@ async function route() {
     else if (current.name === "game") await renderGame(current.args[0] || "", token, current.args[1] || "", current.args[2] || "");
     else if (current.name === "platforms") await renderAll("platforms", token);
     else if (current.name === "installed") await renderInstalled(token);
+    else if (current.name === "collections") await renderCollections(token);
+    else if (current.name === "collection") await renderCollection(current.args[0] || "", token);
+    else if (current.name === "jukebox") renderJukebox();
     else if (current.name === "all") await renderAll(current.args[0] || "recent", token);
-    else if (current.name === "emudeck") await renderEmudeck(token);
     else if (current.name === "emulators") await renderEmulators(token);
     else if (current.name === "settings") await renderSettings(current.args[0] || "server", token);
     else if (current.name === "search") await renderSearch(current.args.join("/"), token);
@@ -571,12 +931,11 @@ function setActiveNav(current) {
     const on = (key === "library" && ["library", "platform", "game", "search", "all"].includes(current.name))
       || (key === "platforms" && current.name === "platforms")
       || (key === "installed" && current.name === "installed")
-      || (key === "emulators" && current.name === "emulators")
-      || (key === "emudeck" && ["emudeck", "settings"].includes(current.name));
+      || (key === "collections" && ["collections", "collection"].includes(current.name))
+      || (key === "jukebox" && current.name === "jukebox")
+      || (key === "emulators" && current.name === "emulators");
     el.classList.toggle("active", on);
   });
-  const emudeckNav = document.querySelector('[data-nav="emudeck"]');
-  if (emudeckNav) emudeckNav.style.display = emuDeckActive() ? "" : "none";
   if (current.name === "setup") searchEl.value = "";
 }
 
@@ -596,6 +955,15 @@ async function getInstalls(force = false) {
     state.history = data.history || [];
   }
   return state.installs;
+}
+
+function forgetInstallState(romId = null) {
+  state.installs = null;
+  state.platforms = null;
+  state.cache.library = null;
+  state.cache.romLists.clear();
+  if (romId === null) state.cache.games.clear();
+  else state.cache.games.delete(String(romId));
 }
 
 function platformFor(slug) {
@@ -680,7 +1048,6 @@ function paintLibrary(platforms, installs, recent) {
         playedAt: entry.played_at,
       })), null, { allHref: "#/all/continue" }));
   }
-  if (emuDeckActive()) frag.append(emudeckStrip(withGames));
   frag.append(platformRail(withGames, ""));
   if (roms.length) frag.append(rail("Recently added", `${recent.total} in library`, roms.map((r) => gameCard(withInstallJob(r), { showPlay: playable })), null, { allHref: "#/all/recent" }));
   if (installs.length) {
@@ -731,7 +1098,7 @@ function heroBlock(rom, localCount) {
           ? (installJob
             ? installProgressButton(installJob)
             : (installed
-              ? h("button", { class: "btn primary", disabled: !canPlay, title: canPlay ? "" : "EmuDeck is needed to launch games", onClick: () => playRom(rom.id) }, icon("play"), "Play now")
+              ? h("button", { class: "btn primary", disabled: !canPlay, title: canPlay ? "" : "No launcher is mapped for this platform", onClick: () => playRom(rom.id) }, icon("play"), "Play now")
               : h("button", { class: "btn primary", onClick: () => installRom(rom.id, { play: canPlay }) }, icon("download"), canPlay ? "Install & play" : "Install game")))
           : h("a", { class: "btn primary", href: emulationHref() }, icon("settings"), "Turn on emulation"),
         h("a", { class: "btn ghost", href: `#/game/${rom.id}` }, "Details", icon("arrow")),
@@ -747,66 +1114,12 @@ function platformRail(platforms, activeSlug) {
       h("h2", null, "Platforms"),
       h("span", { class: "count" }, `${platforms.length}`),
       h("div", { class: "more" },
-        emuDeckActive()
-          ? h("button", { class: "btn small ghost", onClick: () => setRoute("emudeck") }, icon("settings"), "EmuDeck map")
-          : null,
+        h("a", { class: "btn small ghost", href: "#/emulators" }, icon("settings"), "Emulators"),
         h("a", { class: "btn small ghost", href: "#/all/platforms", dataset: { railAll: "1" } }, icon("grid"), "See all"),
       ),
     ),
     h("div", { class: "rail-track", dataset: { railRows: String(RAIL_ROWS) } },
       platforms.map((p) => platformCard(p, (p.fs_slug || p.slug) === activeSlug))),
-  );
-}
-
-function emudeckStrip(platforms) {
-  if (!emuDeckActive()) return null;
-  const emu = state.status?.emudeck || {};
-  const library = emu.library || {};
-  const enabled = emu.enabled !== false;
-  const mapped = enabled ? platforms.filter((p) => p.local?.path && p.local?.launcher).length : 0;
-  const localCount = platforms.filter((p) => p.local?.exists).length;
-  const detected = Boolean(emu.detected);
-  if (!enabled) {
-    return h("a", { class: "emu-strip missing", href: emulationHref() },
-      h("span", { class: "glyph" }, icon("alert")),
-      h("span", { class: "txt" },
-        h("span", { class: "t" }, "EmuDeck integration off"),
-        h("span", { class: "s" }, "The library is games-only. Turn it on to install into EmuDeck and launch games."),
-      ),
-      h("span", { class: "badge warn" }, "Off"),
-      h("span", { class: "go" }, icon("arrow")),
-    );
-  }
-  if (!detected && library.configured) {
-    return h("a", { class: "emu-strip", href: emulationHref() },
-      h("span", { class: "glyph" }, icon("folder")),
-      h("span", { class: "txt" },
-        h("span", { class: "t" }, "Game folders ready"),
-        h("span", { class: "s" }, `${library.roms_root} · ${localCount} systems with folders · EmuDeck needed to launch`),
-      ),
-      h("span", { class: "badge local" }, "Local"),
-      h("span", { class: "go" }, icon("arrow")),
-    );
-  }
-  if (!detected) {
-    return h("a", { class: "emu-strip missing", href: emulationHref() },
-      h("span", { class: "glyph" }, icon("alert")),
-      h("span", { class: "txt" },
-        h("span", { class: "t" }, "No game folders yet"),
-        h("span", { class: "s" }, "Choose where installs land — mirror your RomM server or pick a folder"),
-      ),
-      h("span", { class: "badge warn" }, "Setup"),
-      h("span", { class: "go" }, icon("arrow")),
-    );
-  }
-  return h("a", { class: "emu-strip", href: emulationHref() },
-    h("span", { class: "glyph" }, icon("cart")),
-    h("span", { class: "txt" },
-      h("span", { class: "t" }, "EmuDeck connected"),
-      h("span", { class: "s" }, `${emu.root} · ${emu.launchers} launchers · ${mapped} systems mapped`),
-    ),
-    h("span", { class: "badge local" }, "Ready"),
-    h("span", { class: "go" }, icon("arrow")),
   );
 }
 
@@ -897,12 +1210,14 @@ function romCollection(items, { mode = "grid", showPlay = true, eager = false } 
     gameCard(rom, { showPlay, eager, playedAt: playedAt || "" })));
 }
 
+// Asking for the whole library again is the one in-app moment the retro bar is
+// right for: every view above is a skeleton, but this throws even the shape away.
 async function reloadLibrary() {
   state.platforms = null;
   state.installs = null;
   state.cache.library = null;
   state.cache.romLists.clear();
-  await route();
+  await withLoadingBar(() => route());
 }
 
 // A different server, or a different library, invalidates everything the page
@@ -910,14 +1225,605 @@ async function reloadLibrary() {
 function clearClientCaches() {
   state.platforms = null;
   state.installs = null;
-  state.emudeck = null;
   state.cache.library = null;
   state.cache.games.clear();
   state.cache.romLists.clear();
 }
 
+// ---------------------------------------------------------- collections ---
+// RomM keeps three kinds of list: the user's own collections, smart collections
+// whose members RomM derives from filters, and virtual ones built from metadata.
+// They read the same here, with the kind shown as a badge.
+function collectionCard(item) {
+  const collage = (item.covers || []).slice(0, 4);
+  const art = item.cover
+    ? h("img", { class: "collection-art", src: item.cover, alt: "", loading: "lazy" })
+    : collage.length
+      ? h("div", { class: `collection-collage n${collage.length}` },
+          collage.map((src) => h("img", { src, alt: "", loading: "lazy" })))
+      : h("div", { class: "collection-art empty" }, icon("grid"));
+  const badges = [];
+  if (item.is_favorite) badges.push(h("span", { class: "chip ok" }, icon("star"), "Favourite"));
+  if (item.is_smart) badges.push(h("span", { class: "chip type" }, "Smart"));
+  if (item.is_virtual) badges.push(h("span", { class: "chip type" }, "Virtual"));
+  // Virtual collections belong to nobody, so "private" would be noise on them.
+  if (!item.is_virtual && !item.is_public) badges.push(h("span", { class: "chip" }, "Private"));
+  const href = item.is_virtual
+    ? `#/collection/${encodeURIComponent(item.id)}?virtual=1`
+      + `&type=${encodeURIComponent(item.type || "collection")}`
+    : `#/collection/${item.id}${item.is_smart ? "?smart=1" : ""}`;
+  return h("a", {
+    class: "collection-card", href,
+    title: item.description || item.name,
+  },
+    h("div", { class: "collection-art-wrap" }, art,
+      h("span", { class: "collection-count" }, `${item.count} ${item.count === 1 ? "game" : "games"}`)),
+    h("div", { class: "collection-meta" },
+      h("div", { class: "collection-name" },
+        item.name || (item.is_favorite ? "Favourites" : "Untitled collection")),
+      badges.length ? h("div", { class: "collection-badges" }, badges) : null,
+    ),
+  );
+}
+
+async function renderCollections(token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 8 }));
+  const data = await api.collections();
+  if (token !== state.renderToken) return;
+  const all = (data.collections || []).slice();
+  const own = all.filter((item) => !item.is_virtual).sort((a, b) => {
+    if (a.is_favorite !== b.is_favorite) return a.is_favorite ? -1 : 1;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  const head = h("div", { class: "page-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, "Browse"),
+      h("h1", { class: "page-title" }, "Collections"),
+      h("p", { class: "page-sub" }, own.length
+        ? `${own.length} collection${own.length === 1 ? "" : "s"} on this RomM account`
+        : "Collections group games however you like them"),
+    ),
+    h("div", { class: "page-actions" },
+      data.can_write ? h("button", { class: "btn ghost", onClick: () => newCollectionDialog(null) },
+        icon("plus"), "New collection") : null,
+    ),
+  );
+  const sections = [];
+  if (own.length) {
+    sections.push(h("div", { class: "collection-grid" }, own.map(collectionCard)));
+  } else {
+    sections.push(emptyState({
+      glyph: "grid", title: "No collections of your own yet",
+      body: "Make one from a game page — open a game and use “Add to collection” — or create an empty one here.",
+      action: data.can_write ? h("button", { class: "btn primary", onClick: () => newCollectionDialog(null) },
+        icon("plus"), "New collection") : null,
+    }));
+  }
+  const virtualHost = h("div", { class: "virtual-collections" });
+  sections.push(virtualHost);
+  mount(viewEl, head,
+    data.can_write ? null : h("div", { class: "bios-banner" }, icon("info"),
+      h("div", { class: "txt" }, data.reason)),
+    sections);
+  await paintVirtualCollections(virtualHost, token);
+}
+
+// ------------------------------------------------- metadata collections ---
+// RomM derives a collection for every distinct genre, developer, publisher and
+// so on, so the count follows the library and one kind is shown at a time: the
+// same axis RomM's own screen offers as a setting.
+const VIRTUAL_KINDS = [
+  ["collection", "Series"],
+  ["franchise", "Franchises"],
+  ["genre", "Genres"],
+  ["mode", "Modes"],
+  ["company", "Companies"],
+  ["publisher", "Publishers"],
+  ["developer", "Developers"],
+  ["all", "All"],
+];
+const VIRTUAL_KIND_KEY = "rommarcade.virtualKind";
+
+function savedVirtualKind() {
+  try {
+    const value = localStorage.getItem(VIRTUAL_KIND_KEY);
+    return VIRTUAL_KINDS.some(([kind]) => kind === value) ? value : "collection";
+  } catch {
+    return "collection";
+  }
+}
+
+async function paintVirtualCollections(host, token) {
+  let kind = savedVirtualKind();
+  const draw = async () => {
+    const grid = h("div", { class: "collection-grid" },
+      h("div", { class: "skel card" }), h("div", { class: "skel card" }), h("div", { class: "skel card" }));
+    const chips = h("div", { class: "chip-row" },
+      VIRTUAL_KINDS.map(([value, label]) => h("button", {
+        class: `chip-btn${value === kind ? " active" : ""}`,
+        onClick: () => {
+          kind = value;
+          try { localStorage.setItem(VIRTUAL_KIND_KEY, value); } catch { /* private mode */ }
+          draw();
+        },
+      }, label)));
+    host.replaceChildren(
+      h("div", { class: "section-title" }, "Generated by RomM"),
+      h("p", { class: "note" }, "Built from the library's own metadata, so these follow the library. Read-only."),
+      chips,
+      grid,
+    );
+    let data;
+    try {
+      data = await api.virtualCollections(kind);
+    } catch (error) {
+      if (token !== state.renderToken) return;
+      grid.replaceChildren(h("p", { class: "note" }, error.message || "RomM would not list them."));
+      return;
+    }
+    if (token !== state.renderToken) return;
+    const items = (data.collections || []).slice()
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (!items.length) {
+      grid.replaceChildren(h("p", { class: "note" },
+        "RomM has no groupings of this kind in the library yet."));
+      return;
+    }
+    grid.replaceChildren(...items.map(collectionCard));
+  };
+  await draw();
+}
+
+async function renderCollection(rawId, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 10 }));
+  // The kind of collection rides in the hash query (?smart=1 / ?virtual=1) and
+  // the router hands it back glued to the id, so split it off first: an id of
+  // "4?smart=1" becomes Number -> NaN and every smart page 404s.
+  const [id, ...flags] = String(rawId || "").split("?");
+  const flagsQuery = flags.join("?");
+  const virtual = /(^|&)virtual=1/.test(flagsQuery);
+  const smart = !virtual && /(^|&)smart=1/.test(flagsQuery);
+  const [snapshot, roms] = await Promise.all([
+    api.collections(),
+    virtual ? api.virtualCollectionRoms(id) : api.collectionRoms(id, { smart }),
+  ]);
+  if (token !== state.renderToken) return;
+  const item = (snapshot.collections || []).find((entry) => (virtual
+      ? entry.is_virtual && String(entry.id) === String(id)
+      : entry.id === Number(id)))
+    || roms.collection || {};
+  const head = h("div", { class: "page-head" },
+    h("div", { class: "grow" },
+      h("p", { class: "eyebrow" }, virtual ? "Generated by RomM"
+        : smart ? "Smart collection" : "Collection"),
+      h("h1", { class: "page-title" },
+        item.name || roms.name || (item.is_favorite ? "Favourites" : "Collection")),
+      h("p", { class: "page-sub" }, [
+        `${roms.total} game${roms.total === 1 ? "" : "s"}`,
+        item.description || "",
+        item.owner && item.owner !== "james" ? `by ${item.owner}` : "",
+        virtual ? "" : (item.is_public ? "public" : "private"),
+      ].filter(Boolean).join(" · ")),
+    ),
+    h("div", { class: "page-actions" },
+      item.is_smart || item.is_virtual || !snapshot.can_write ? null : h("button", {
+        class: "btn ghost",
+        onClick: () => editCollectionDialog(item, () => route()),
+      }, icon("pencil"), "Rename"),
+      layoutToggle("collection"),
+      h("a", { class: "btn ghost", href: "#/collections" }, "All collections"),
+    ),
+  );
+  const body = roms.items?.length
+    ? romCollection(roms.items.map((rom) => ({ rom: withInstallJob(rom) })),
+        { mode: layoutFor("collection"), showPlay: emulationReady() })
+    : emptyState({
+        glyph: "grid",
+        title: virtual ? "Nothing in this grouping" : "Nothing in here yet",
+        body: virtual
+          ? "RomM builds these from a game's metadata, so this one fills in as metadata arrives."
+          : "Open a game and use “Add to collection” to put it in this collection.",
+      });
+  mount(viewEl, head, body);
+}
+
+/** A game's collections, with the picker that changes them. */
+function collectionsSection(rom) {
+  const host = h("div", { class: "collections-block" });
+  const draw = () => {
+    const snapshot = state.collections;
+    if (!snapshot) {
+      mount(host, h("div", { class: "collection-chips" },
+        h("span", { class: "skel line", style: { width: "180px", height: "24px" } })));
+      return;
+    }
+    const mine = (snapshot.collections || []).filter((item) => !item.is_smart && !item.is_virtual);
+    const holding = mine.filter((item) => (item.rom_ids || []).includes(Number(rom.id)));
+    mount(host,
+      h("div", { class: "collection-head" }, "Collections"),
+      h("div", { class: "collection-chips" },
+        holding.map((item) => h("a", {
+          class: "chip link", href: `#/collection/${item.id}`, title: item.description || "",
+        }, icon(item.is_favorite ? "star" : "grid"),
+          item.name || (item.is_favorite ? "Favourites" : "Untitled"))),
+        snapshot.can_write
+          ? h("button", { class: "chip add", onClick: () => collectionPicker(rom) },
+              icon("plus"), holding.length ? "Edit collections" : "Add to collection")
+          : null,
+        !snapshot.can_write && !holding.length
+          ? h("span", { class: "note inline" }, "Pair RomMArcade again to use collections.")
+          : null,
+      ),
+    );
+  };
+  draw();
+  loadCollections().then(() => { if (host.isConnected) draw(); }).catch(() => {
+    mount(host, h("p", { class: "note" }, "Collections could not be read from RomM."));
+  });
+  return host;
+}
+
+async function loadCollections(force = false) {
+  if (state.collections && !force) return state.collections;
+  const data = await api.collections(force);
+  state.collections = data;
+  return data;
+}
+
+function collectionPicker(rom) {
+  const list = h("div", { class: "collection-picker-list" });
+  const chosen = new Set();
+  const snapshot = state.collections || { collections: [] };
+  const mine = (snapshot.collections || []).filter((item) => !item.is_smart && !item.is_virtual);
+  for (const item of mine) {
+    if ((item.rom_ids || []).includes(Number(rom.id))) chosen.add(item.id);
+  }
+  const rows = mine.map((item) => {
+    const box = h("input", { type: "checkbox", checked: chosen.has(item.id) });
+    box.addEventListener("change", () => {
+      if (box.checked) chosen.add(item.id); else chosen.delete(item.id);
+    });
+    return h("label", { class: "collection-pick" },
+      box,
+      h("span", { class: "grow" }, item.name),
+      h("span", { class: "count" }, String(item.count)),
+    );
+  });
+  list.append(...rows);
+  if (!rows.length) list.append(h("p", { class: "note" }, "You have no collections yet — name one below."));
+
+  const nameField = h("input", { class: "input", placeholder: "New collection name", maxlength: "80" });
+  const save = h("button", { class: "btn primary", onClick: async () => {
+    save.disabled = true;
+    try {
+      const before = new Set(mine.filter((item) => (item.rom_ids || []).includes(Number(rom.id))).map((i) => i.id));
+      for (const item of mine) {
+        const member = before.has(item.id);
+        const wanted = chosen.has(item.id);
+        if (member === wanted) continue;
+        if (wanted) await api.addToCollection(item.id, [rom.id]);
+        else await api.removeFromCollection(item.id, [rom.id]);
+      }
+      const fresh = nameField.value.trim();
+      if (fresh) await api.createCollection({ name: fresh, rom_ids: [rom.id] });
+      await loadCollections(true);
+      if (state.routeName === "game") {
+        const block = document.querySelector(".collections-block");
+        if (block) block.replaceWith(collectionsSection({ id: rom.id }));
+      }
+      closeModal();
+      toast("Collections updated", "good", 3500);
+    } catch (error) {
+      toast(`Collections could not be saved: ${error.message}`, "bad", 6000);
+    } finally {
+      save.disabled = false;
+    }
+  } }, icon("check"), "Save");
+
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, "Collections"),
+    h("p", { class: "note" }, `Which collections should hold ${rom.name}?`),
+    list,
+    h("div", { class: "row", style: { marginTop: "14px" } }, nameField),
+    h("div", { class: "row end", style: { marginTop: "16px" } },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+      save,
+    ),
+  ));
+}
+
+function newCollectionDialog(then) {
+  const nameField = h("input", { class: "input", placeholder: "Collection name", maxlength: "80" });
+  const descField = h("input", { class: "input", placeholder: "Description (optional)", maxlength: "200" });
+  const make = h("button", { class: "btn primary", onClick: async () => {
+    const name = nameField.value.trim();
+    if (!name) { nameField.focus(); return; }
+    make.disabled = true;
+    try {
+      await api.createCollection({ name, description: descField.value.trim() });
+      await loadCollections(true);
+      closeModal();
+      toast(`“${name}” created`, "good", 3500);
+      if (then) then();
+    } catch (error) {
+      toast(`That collection could not be created: ${error.message}`, "bad", 6000);
+    } finally { make.disabled = false; }
+  } }, icon("plus"), "Create");
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, "New collection"),
+    h("div", { class: "field" }, h("label", null, "Name"), nameField),
+    h("div", { class: "field" }, h("label", null, "Description"), descField),
+    h("div", { class: "row end", style: { marginTop: "16px" } },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"), make),
+  ));
+}
+
+function editCollectionDialog(item, done) {
+  const nameField = h("input", { class: "input", value: item.name || "", maxlength: "80" });
+  const descField = h("input", { class: "input", value: item.description || "", maxlength: "200" });
+  const save = h("button", { class: "btn primary", onClick: async () => {
+    save.disabled = true;
+    try {
+      await api.updateCollection(item.id, { name: nameField.value.trim(), description: descField.value.trim() });
+      await loadCollections(true);
+      closeModal();
+      toast("Collection saved", "good", 3500);
+      if (done) done();
+    } catch (error) {
+      toast(`That collection could not be saved: ${error.message}`, "bad", 6000);
+    } finally { save.disabled = false; }
+  } }, icon("check"), "Save");
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, "Rename collection"),
+    h("div", { class: "field" }, h("label", null, "Name"), nameField),
+    h("div", { class: "field" }, h("label", null, "Description"), descField),
+    h("div", { class: "row between", style: { marginTop: "16px" } },
+      h("button", { class: "btn danger", onClick: async () => {
+        if (!confirm(`Delete “${item.name}”? The games stay in your library.`)) return;
+        try {
+          await api.deleteCollection(item.id);
+          await loadCollections(true);
+          closeModal();
+          toast("Collection deleted", "good", 3500);
+          setRoute("collections");
+        } catch (error) { toast(`That collection could not be deleted: ${error.message}`, "bad", 6000); }
+      } }, icon("trash"), "Delete"),
+      h("div", { class: "row" },
+        h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"), save),
+    ),
+  ));
+}
+
 // ------------------------------------------------------------- platform ---
+/**
+ * Upload game files into a platform's folder on RomM.
+ *
+ * Files go one at a time, straight through this service into RomM's chunked upload,
+ * so nothing is buffered whole and a multi-gigabyte disc is fine. RomM writes the
+ * file but does not create the game row, so the scan after each file is what makes
+ * it appear — and the page keeps watching for that rather than pretending it is done.
+ */
+function uploadGamesDialog(platform, done) {
+  const label = platform.display_name || platform.name || platform.fs_slug || "this platform";
+  const queue = [];
+  const list = h("div", { class: "upload-queue" });
+  const picker = h("input", {
+    type: "file", multiple: true, class: "upload-input",
+    accept: ".zip,.7z,.iso,.chd,.cue,.bin,.img,.gdi,.cdi,.rvz,.wbfs,.wia,.nsp,.xci,.3ds,.cia,.gba,.gbc,.gb,.nes,.sfc,.smc,.z64,.n64,.v64,.md,.gen,.sms,.gg,.pce,.ngp,.ws,.lnx,.a26,.a52,.a78,.j64,.jag,.32x,.vb,.vb,.rom,.dsk,.tap,.tzx,.adf,.st,.stx,.ipf,.hdv,.dol,.elf,.gcm,.wad,.xiso,.pbp,.cso,.mds,.mdf,.toc,.ccd,.sub,.dat",
+  });
+
+  const rowsFor = () => {
+    list.replaceChildren(...queue.map((item) => h("div", { class: "upload-row", "data-state": item.state },
+      h("div", { class: "upload-name", title: item.name }, item.name),
+      h("div", { class: "upload-size" }, fmtBytes(item.size)),
+      h("div", { class: "upload-bar" }, h("i", { style: { width: `${item.percent || 0}%` } })),
+      h("div", { class: "upload-status" },
+        item.state === "done" ? "Uploaded"
+          : item.state === "error" ? (item.message ? "Failed" : "Failed")
+          : item.state === "uploading" ? `${Math.round(item.percent || 0)}%`
+          : item.state === "scanning" ? "Scanning"
+          : "Queued"),
+      // A queued file can be taken back out; a started one cannot.
+      item.state === "queued"
+        ? h("button", {
+            class: "upload-remove", type: "button", title: "Remove from the queue",
+            onClick: () => {
+              const at = queue.indexOf(item);
+              if (at >= 0) queue.splice(at, 1);
+              rowsFor();
+              start.disabled = !queue.length;
+            },
+          }, icon("close"))
+        : h("span", { class: "upload-remove" }),
+    )));
+  };
+
+  const add = (files) => {
+    for (const file of files) {
+      if (queue.some((item) => item.name === file.name && item.size === file.size)) continue;
+      queue.push({ file, name: file.name, size: file.size, state: "queued", percent: 0 });
+    }
+    rowsFor();
+    start.disabled = !queue.length;
+  };
+
+  picker.addEventListener("change", () => {
+    add([...(picker.files || [])]);
+    picker.value = "";
+  });
+
+  const zone = h("label", { class: "upload-drop" },
+    icon("upload"),
+    h("span", null, `Choose files, or drop them here — they go into RomM's ${label} folder.`),
+    picker,
+  );
+  zone.addEventListener("dragover", (event) => { event.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    zone.classList.remove("over");
+    if (event.dataTransfer?.files?.length) add([...event.dataTransfer.files]);
+  });
+
+  function send(item, signal) {
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open("POST", `/api/platforms/${encodeURIComponent(platform.fs_slug || platform.slug)}/upload?name=${encodeURIComponent(item.name)}`);
+      request.setRequestHeader("Content-Type", "application/octet-stream");
+      request.upload.addEventListener("progress", (event) => {
+        if (!event.lengthComputable) return;
+        item.percent = Math.min(99, (event.loaded / event.total) * 100);
+        rowsFor();
+      });
+      request.addEventListener("load", () => {
+        if (request.status >= 200 && request.status < 300) {
+          let payload = {};
+          try { payload = JSON.parse(request.responseText || "{}"); } catch { payload = {}; }
+          resolve(payload);
+        } else {
+          let message = `Upload failed (${request.status})`;
+          try { message = JSON.parse(request.responseText).error || message; } catch { /* keep the status */ }
+          reject(new Error(message));
+        }
+      });
+      request.addEventListener("error", () => reject(new Error("The upload connection dropped.")));
+      request.addEventListener("abort", () => reject(new Error("Cancelled.")));
+      if (signal) signal.addEventListener("abort", () => request.abort());
+      request.send(item.file);
+    });
+  }
+
+  const progressText = h("p", { class: "note" }, "");
+  const start = h("button", {
+    class: "btn primary", disabled: true, onClick: async () => {
+      start.disabled = true;
+      cancel.disabled = false;
+      const controller = new AbortController();
+      let uploaded = 0;
+      let failed = 0;
+      const scanTasks = [];
+      let scanError = "";
+      try {
+        for (const item of queue) {
+          if (item.state === "done") { uploaded += 1; continue; }
+          item.state = "uploading";
+          item.percent = 0;
+          rowsFor();
+          try {
+            const answer = await send(item, controller.signal);
+            item.state = "scanning";
+            item.percent = 100;
+            if (answer?.scan_task) scanTasks.push(answer.scan_task);
+            if (answer?.scan_error) scanError = answer.scan_error;
+            uploaded += 1;
+          } catch (error) {
+            item.state = "error";
+            item.message = error.message;
+            failed += 1;
+          }
+          rowsFor();
+          progressText.textContent = `${uploaded} of ${queue.length} uploaded${failed ? `, ${failed} failed` : ""}`;
+        }
+      } finally {
+        cancel.disabled = true;
+      }
+      if (uploaded) {
+        progressText.textContent = `${uploaded} uploaded — RomM is scanning ${label}.`;
+        toast(`${uploaded} file${uploaded === 1 ? "" : "s"} uploaded. RomM is scanning ${label}.`, "good", 6000);
+        closeModal();
+        if (done) done();
+        await waitForScan(platform, scanTasks, scanError);
+      } else {
+        start.disabled = false;
+        const first = queue.find((item) => item.state === "error");
+        progressText.textContent = first?.message || "Nothing was uploaded.";
+      }
+    },
+  }, icon("upload"), "Upload");
+
+  const cancel = h("button", { class: "btn ghost", disabled: true, onClick: () => closeModal() }, "Close");
+
+  openModal(h("div", { class: "sheet upload-sheet" },
+    h("h2", null, `Upload to ${label}`),
+    h("p", { class: "note" },
+      "The file lands in RomM's folder for this platform and RomM scans it straight away. " +
+      "A .zip stays a single game: RomM reads inside it, and it is unpacked when you install."),
+    zone,
+    list,
+    progressText,
+    h("div", { class: "row end", style: { marginTop: "16px" } }, cancel, start),
+  ));
+  rowsFor();
+}
+
+/**
+ * Wait for the scan RomM queued for the upload, then read the library fresh.
+ *
+ * Polling the app's own game list would be lying: it caches the library, and the
+ * cache that was built before the scan ran does not contain the new game.
+ */
+// RQ's job states, plus the surrounding words RomM's task API uses.
+const SCAN_DONE = ["finished", "complete", "completed", "success", "succeeded"];
+const SCAN_FAILED = ["failed", "error", "stopped", "canceled", "cancelled"];
+
+async function waitForScan(platform, tasks = [], scanError = "") {
+  const slug = platform.fs_slug || platform.slug;
+  const finish = async (message, tone = "good") => {
+    // RomM registered the file while its scan ran; every list this app holds
+    // was built before that, and the server keeps its copy for ten minutes.
+    // One fresh read rebuilds the library (and the platform counts) behind this
+    // page, so the new game is there without waiting for the cache to expire.
+    await api.roms({ platform: slug, limit: 1 }, { fresh: true }).catch(() => {});
+    state.platforms = null;
+    state.cache.romLists.clear();
+    await route();
+    toast(message, tone, 6000);
+  };
+  if (!tasks.length) {
+    await finish(scanError
+      ? `Uploaded, but RomM was not asked to scan (${scanError}). Run a scan in RomM to see the game.`
+      : "Uploaded. RomM will list the game once its scan finishes.", scanError ? "info" : "good");
+    return;
+  }
+  const deadline = Date.now() + 120000;
+  let moved = false;
+  let unreadable = 0;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      const answers = await Promise.all(tasks.map((id) => api.scanTask(id).catch(() => null)));
+      if (answers.every((answer) => !answer)) {
+        // The task cannot be read at all (a token without the tasks scope, or a
+        // RomM that moved the route). Six seconds of refusals is enough: say the
+        // scan is still running rather than claim it finished.
+        if (++unreadable >= 4) break;
+        continue;
+      }
+      unreadable = 0;
+      const states = answers.map((answer) => String(answer?.task?.status || "").toLowerCase());
+      // Only a status this app recognises as terminal ends the wait: an unknown
+      // word must not be read as "done", or the page repaints a shelf that
+      // cannot contain the game yet. The server drops its own cache when the
+      // scan ends, so an early return here is recoverable either way.
+      const running = states.some((state) => !SCAN_DONE.includes(state) && !SCAN_FAILED.includes(state));
+      const failed = states.some((state) => SCAN_FAILED.includes(state));
+      if (running) continue;
+      moved = true;
+      if (failed) {
+        await finish("Uploaded, but RomM's scan reported an error. The game may still appear after the next scan.", "info");
+      } else {
+        await finish("Uploaded — RomM has scanned the platform.");
+      }
+      return;
+    } catch { /* keep waiting until the deadline */ }
+  }
+  if (!moved) {
+    await finish("Uploaded. RomM is still scanning — the game appears once it finishes.", "info");
+  }
+}
+
 async function renderPlatform(slug, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
   const platforms = await getPlatforms();
   const platform = platforms.find((p) => (p.fs_slug || p.slug) === slug || p.slug === slug);
   if (!platform) {
@@ -945,13 +1851,15 @@ async function renderPlatform(slug, token) {
       ),
     ),
     h("div", { class: "page-actions" },
+      h("button", { class: "btn", onClick: () => uploadGamesDialog(platform, () => {
+        state.platforms = null;
+        state.cache.romLists.clear();
+        renderPlatform(slug, ++state.renderToken);
+      }) }, icon("upload"), "Upload game"),
       platform.id != null
         ? openInRomm(`/platform/${encodeURIComponent(String(platform.id))}`, "btn", "Open in RomM")
         : null,
-      enabled && (local.storage_status || []).length && state.status?.emudeck?.usable
-        ? h("button", { class: "btn", onClick: () => openSetup(platform) }, icon("settings"), "Setup")
-        : null,
-      enabled && biosAvailable && state.status?.emudeck?.usable
+      enabled && biosAvailable
         ? h("button", { class: "btn", onClick: () => openBiosManager(platform) }, icon("download"), "BIOS files")
         : null,
       layoutToggle(layoutKey),
@@ -971,18 +1879,15 @@ async function renderPlatform(slug, token) {
     body.push(banner({
       tone: "warn",
       title: "Emulation is off",
-      text: "Games are still browsable. Choose a provider and turn it on to install and launch them.",
+      text: "Games are still browsable. Turn EmuLibrary back on to install and launch them.",
       action: h("a", { class: "btn small", href: emulationHref() }, "Open emulator settings"),
     }));
   } else if (!local.path) {
-    const library = state.status?.emudeck?.library || {};
     body.push(banner({
       tone: "warn",
-      title: library.configured ? "No folder for this platform" : "No game folder yet",
-      text: library.configured
-        ? `RomMArcade could not find a folder for ${platform.fs_slug} under ${library.roms_root}. Create one or map another folder for this system.`
-        : "RomMArcade has nowhere to put games on this machine yet. Choose a folder that mirrors your RomM server, or one of your own.",
-      action: h("a", { class: "btn small", href: emulationHref() }, library.configured ? "Set the mapping" : "Set up game folders"),
+      title: "No folder for this platform",
+      text: `EmuLibrary's catalogue does not map ${platform.fs_slug} to a folder, so this system cannot be installed here.`,
+      action: h("a", { class: "btn small", href: emulationHref() }, "Emulator settings"),
     }));
   } else if (!local.exists) {
     body.push(banner({
@@ -991,12 +1896,12 @@ async function renderPlatform(slug, token) {
       text: `${local.path} is not there yet. RomMArcade creates it when you install a game for ${platform.display_name || platform.fs_slug}.`,
       action: h("a", { class: "btn small", href: emulationHref() }, "Change folder"),
     }));
-  } else if (!local.launcher && (state.status?.emudeck?.detected || !state.status?.emudeck?.library?.configured)) {
+  } else if (!local.launcher) {
     body.push(banner({
       tone: "warn",
-      title: "No launcher for this platform",
-      text: "The game folder exists, but no installed emulator launcher maps to this system. Install it in EmuDeck or pick a launcher.",
-      action: h("a", { class: "btn small", href: emulationHref() }, "Pick a launcher"),
+      title: "No emulator for this platform",
+      text: "The game folder exists, but no installed emulator serves this system. Install one from the Emulators page.",
+      action: h("a", { class: "btn small", href: emulationHref() }, "Install an emulator"),
     }));
   }
   body.push(data.items?.length
@@ -1016,7 +1921,7 @@ async function loadMorePlatform(platform, data, button) {
     const more = await api.roms({ platform: platform.fs_slug || platform.slug, limit: 150, offset: data.items.length, sort: state.sort[platform.fs_slug] || "name" });
     const mode = layoutFor(`platform:${platform.fs_slug || platform.slug}`);
     const track = viewEl.querySelector(mode === "list" ? ".game-list" : ".grid");
-    const playable = state.status?.emudeck?.enabled !== false;
+    const playable = emulationReady();
     (more.items || []).forEach((rom) => {
       const item = withInstallJob(rom);
       track?.append(mode === "list"
@@ -1038,6 +1943,320 @@ function banner({ tone = "warn", title, text, action }) {
 }
 
 // ----------------------------------------------------------------- game ---
+/** What the panel says when a save was claimed by the game name it carries. */
+function claimedNote(rom, claimed) {
+  const entries = Array.isArray(claimed) ? claimed : [];
+  if (!entries.length) return [];
+  const here = entries.filter((entry) => entry.this_game);
+  const other = entries.filter((entry) => !entry.this_game);
+  const parts = [];
+  if (here.length) {
+    const names = here.flatMap((entry) => entry.names || []).filter(Boolean);
+    parts.push(`${names.length === 1 ? "A save" : `${names.length} saves`} on this computer `
+      + `named ${names.map((name) => `“${name}”`).join(", ")} `
+      + `${names.length === 1 ? "is" : "are"} this game's, so ${names.length === 1 ? "it was" : "they were"} claimed.`);
+  }
+  if (other.length) {
+    const names = other.flatMap((entry) => entry.names || []).filter(Boolean);
+    parts.push(`${names.length === 1 ? "1 save" : `${names.length} saves`} belonged to another game `
+      + `(${names.map((name) => `“${name}”`).join(", ")}) and ${names.length === 1 ? "was" : "were"} claimed for it.`);
+  }
+  return parts.length ? [h("p", { class: "note" }, parts.join(" "))] : [];
+}
+
+/** The game's notes, as RomM keeps them: read always, written when the token may. */
+function notesSection(rom) {
+  const host = h("div", { class: "notes-pane" });
+  let editing = null;      // the note being changed, or null for a new one
+  let data = null;
+
+  const editor = () => {
+    const title = h("input", {
+      class: "input", type: "text", maxlength: "200",
+      placeholder: "What is this note about?",
+      value: editing ? editing.title : "",
+    });
+    const body = h("textarea", {
+      class: "input note-body", rows: "6",
+      placeholder: "Anything worth remembering about this game.",
+    });
+    body.value = editing ? editing.content : "";
+    const share = h("input", { type: "checkbox" });
+    share.checked = Boolean(editing && editing.is_public);
+    const save = h("button", { class: "btn primary" }, icon("check"), editing ? "Save changes" : "Save note");
+    save.addEventListener("click", async () => {
+      const payload = {
+        title: title.value.trim(),
+        content: body.value,
+        is_public: share.checked,
+      };
+      if (!payload.title) {
+        toast("Give the note a title.", "bad");
+        title.focus();
+        return;
+      }
+      save.disabled = true;
+      save.textContent = "Saving…";
+      try {
+        data = editing
+          ? await api.updateRomNote(rom.id, editing.id, payload)
+          : await api.saveRomNote(rom.id, payload);
+        editing = null;
+        toast("Note saved to RomM", "good");
+        draw();
+      } catch (error) {
+        save.disabled = false;
+        save.replaceChildren(icon("check"), "Save note");
+        toast(error.message, "bad");
+      }
+    });
+    const cancel = editing
+      ? h("button", { class: "btn ghost", onClick: () => { editing = null; draw(); } }, "Cancel")
+      : null;
+    return h("div", { class: "note-editor" },
+      h("div", { class: "section-title small" }, editing ? "Edit note" : "Write a note"),
+      title,
+      body,
+      h("label", { class: "switch" }, share, h("span", null, "Share with everyone on RomM")),
+      h("div", { class: "row end" }, cancel, save),
+    );
+  };
+
+  const noteCard = (note) => {
+    const remove = h("button", {
+      class: "btn ghost danger small", title: "Delete this note",
+      onClick: () => {
+        const confirm = h("button", { class: "btn danger" }, icon("trash"), "Delete note");
+        confirm.addEventListener("click", async () => {
+          confirm.disabled = true;
+          confirm.textContent = "Deleting…";
+          try {
+            data = await api.deleteRomNote(rom.id, note.id);
+            closeModal();
+            toast("Note deleted", "good");
+            draw();
+          } catch (error) {
+            confirm.disabled = false;
+            confirm.replaceChildren(icon("trash"), "Delete note");
+            toast(error.message, "bad");
+          }
+        });
+        openModal(h("div", { class: "sheet" },
+          h("h2", null, `Delete “${note.title}”?`),
+          h("p", null, "The note is removed from RomM for everyone who can see it. This cannot be undone."),
+          h("div", { class: "row end" },
+            h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+            confirm,
+          ),
+        ));
+      },
+    }, icon("trash"));
+    const edit = note.mine
+      ? h("button", {
+        class: "btn ghost small", title: "Edit this note",
+        onClick: () => { editing = note; draw(); },
+      }, icon("pencil"), "Edit")
+      : null;
+    const stamps = [
+      note.username ? `by ${note.username}` : "",
+      note.updated_at ? `updated ${shortDate(note.updated_at)}` : "",
+    ].filter(Boolean).join(" · ");
+    return h("article", { class: `note-card${note.mine ? " mine" : ""}` },
+      h("header", null,
+        h("h3", null, note.title || "Untitled note"),
+        h("div", { class: "note-meta" },
+          note.is_public ? h("span", { class: "chip ok" }, icon("globe"), "Shared") : h("span", { class: "chip" }, "Private"),
+          note.tags.map((tag) => h("span", { class: "chip" }, tag)),
+        ),
+      ),
+      note.content
+        ? h("div", { class: "note-content" }, String(note.content).split(/\n{2,}/).map((para) => h("p", null, para)))
+        : h("p", { class: "note empty" }, "No text in this note."),
+      h("footer", null, h("span", { class: "note-stamp" }, stamps), edit, note.mine ? remove : null),
+    );
+  };
+
+  const draw = () => {
+    if (!data) {
+      host.replaceChildren(h("p", { class: "note" }, "Reading notes from RomM…"));
+      return;
+    }
+    const children = [];
+    if (data.can_write === false) {
+      children.push(h("div", { class: "bios-banner" }, icon("info"),
+        h("div", { class: "txt" }, data.reason || "This pairing cannot write notes to RomM.")));
+    } else {
+      children.push(editor());
+    }
+    if (!data.notes.length) {
+      children.push(emptyState({
+        glyph: "pencil", title: "No notes on this game yet",
+        body: data.can_write === false
+          ? "Notes written in RomM show up here."
+          : "Write one here and RomM keeps it with the game: what to remember, where you left off, which save slot is the good one.",
+      }));
+    } else {
+      children.push(h("div", { class: "note-list" }, data.notes.map(noteCard)));
+    }
+    host.replaceChildren(...children);
+  };
+
+  draw();
+  api.romNotes(rom.id)
+    .then((payload) => { data = payload; draw(); })
+    .catch((error) => {
+      host.replaceChildren(h("p", { class: "note" }, `Notes could not be read from RomM: ${error.message}`));
+    });
+  return host;
+}
+
+/** RetroAchievements for one game, with what this account has earned. */
+function achievementsSection(rom) {
+  const host = h("div", { class: "achievements-pane" });
+  const numeral = (value) => Number(value || 0).toLocaleString();
+  const TYPES = [
+    { id: "all", label: "All" },
+    { id: "progression", label: "Progression" },
+    { id: "missable", label: "Missable" },
+    { id: "win_condition", label: "Win Condition" },
+  ];
+  const TYPE_LABEL = { progression: "Progression", missable: "Missable", win_condition: "Win Condition" };
+  const filters = { type: "all", status: "all" };
+  let loaded = null;
+
+  const visible = () => {
+    const rows = loaded ? loaded.achievements : [];
+    return rows.filter((item) => {
+      if (filters.type !== "all" && item.type !== filters.type) return false;
+      if (filters.status === "earned" && !item.earned) return false;
+      if (filters.status === "locked" && item.earned) return false;
+      return true;
+    });
+  };
+
+  const row = (item) => {
+    const earned = Boolean(item.earned);
+    // RomM's own list shows the locked artwork while an achievement is unearned.
+    const source = earned ? item.badge : (item.badge_lock || item.badge);
+    const badge = source
+      ? h("img", { class: "ach-badge", src: source, alt: "", loading: "lazy" })
+      : h("div", { class: "ach-badge empty" }, icon("trophy"));
+    const points = Number(item.points) || 0;
+    const when = earned
+      ? (item.earned_hardcore ? `Hardcore ${shortDate(item.earned_hardcore)}` : `Earned ${shortDate(item.earned)}`)
+      : "Locked";
+    return h("div", { class: `ach-row${earned ? " earned" : " locked"}` },
+      badge,
+      h("div", { class: "ach-main" },
+        h("div", { class: "ach-title" },
+          h("span", null, item.title || "Untitled achievement"),
+          item.type ? h("span", { class: `chip type ${item.type}` }, TYPE_LABEL[item.type] || item.type) : null,
+        ),
+        item.description ? h("p", { class: "ach-desc" }, item.description) : null,
+        item.rarity ? h("div", { class: "ach-meta" }, `${numeral(item.rarity)} players earned it`) : null,
+      ),
+      h("div", { class: "ach-points" },
+        h("span", { class: "n" }, numeral(points)),
+        h("span", { class: "u" }, points === 1 ? "point" : "points"),
+        h("span", { class: `ach-state ${earned ? "earned" : "locked"}` },
+          earned ? icon("check") : null, when),
+      ),
+    );
+  };
+
+  const filterBar = () => {
+    const typeChip = (entry) => h("button", {
+      class: `ach-filter${filters.type === entry.id ? " active" : ""}`,
+      title: entry.id === "all" ? "Every achievement"
+        : `${loaded.types?.[entry.id] || 0} of ${loaded.count}`,
+      onClick: () => { filters.type = entry.id; redraw(); },
+    }, entry.label);
+    // RomM's status chips toggle: clicking the active one clears the filter.
+    const statusChip = (id, label, glyph) => h("button", {
+      class: `ach-filter status ${id}${filters.status === id ? " active" : ""}`,
+      onClick: () => {
+        filters.status = filters.status === id ? "all" : id;
+        redraw();
+      },
+    }, h("span", { class: "glyph" }, glyph), label);
+    return h("div", { class: "ach-filters", role: "tablist" },
+      TYPES.map(typeChip),
+      h("span", { class: "ach-filter-sep" }),
+      statusChip("earned", "Earned", "\u2713"),
+      statusChip("locked", "Locked", "\u2298"),
+    );
+  };
+
+  const summary = (data) => {
+    // Two different numbers: the bar sits under the achievements count, so it has
+    // to measure achievements, not points (2 of 82 is 2%, not the 1% of 6 of 1,045).
+    const percent = data.count ? Math.round((data.earned / data.count) * 100) : 0;
+    const pointsPercent = data.points ? Math.round((data.points_earned / data.points) * 100) : 0;
+    const stats = [
+      { value: `${data.earned} / ${data.count}`, label: `achievements · ${percent}%`, bar: true,
+        hint: `${percent}% of the points, ${data.earned} of ${data.count} achievements` },
+      { value: `${numeral(data.points_earned)} / ${numeral(data.points)}`, label: `points · ${pointsPercent}%`,
+        hint: `${pointsPercent}% of the points; ${data.locked || 0} achievements still locked` },
+      { value: numeral(data.hardcore), label: "hardcore",
+        hint: "Achievements earned in RetroAchievements hardcore mode" },
+    ];
+    if (data.types?.progression) {
+      stats.push({ value: numeral(data.types.progression), label: "progression",
+        hint: "Achievements RetroAchievements marks as progression — worth doing first" });
+    }
+    if (data.types?.missable) {
+      stats.push({ value: numeral(data.types.missable), label: "missable", warn: true,
+        hint: "Achievements that can be missed for good — do not save these for later" });
+    }
+    return h("div", { class: "ach-summary" },
+      h("div", { class: "ach-stats" },
+        stats.map((entry) => h("div", { class: `ach-score${entry.bar ? " with-bar" : ""}`, title: entry.hint || "" },
+          h("div", { class: `ach-total${entry.warn ? " warn" : ""}` }, entry.value),
+          h("div", { class: "ach-label" }, entry.label),
+          entry.bar
+            ? h("div", { class: "ach-bar", title: `${data.earned} of ${data.count} achievements earned` },
+                h("i", { style: { width: `${Math.max(percent, 2)}%` } }))
+            : null,
+        )),
+      ),
+    );
+  };
+
+  const redraw = () => {
+    if (!loaded) return;
+    const rows = visible();
+    mount(host,
+      summary(loaded),
+      loaded.linked ? null : h("div", { class: "bios-banner" }, icon("info"),
+        h("div", { class: "txt" }, loaded.ra_username
+          ? `Syncing with RetroAchievements as ${loaded.ra_username}.`
+          : "RetroAchievements is not linked to this RomM account, so nothing is marked earned. Link it in RomM to see your progress here.")),
+      filterBar(),
+      rows.length
+        ? h("div", { class: "ach-list" }, rows.map(row))
+        : h("p", { class: "note" }, "No achievement matches these filters."),
+    );
+  };
+
+  host.append(h("p", { class: "note" }, "Reading achievements from RomM…"));
+  api.romAchievements(rom.id)
+    .then((data) => {
+      if (!data.count) {
+        mount(host, emptyState({
+          glyph: "trophy", title: "No achievements for this game",
+          body: "RomM lists RetroAchievements for games it has matched. This one has none: either the game is not on RetroAchievements, or RomM has not matched its file yet.",
+        }));
+        return;
+      }
+      loaded = data;
+      redraw();
+    })
+    .catch((error) => {
+      host.replaceChildren(h("p", { class: "note" }, `Achievements could not be read from RomM: ${error.message}`));
+    });
+  return host;
+}
+
 function playSaveNote(saves, installed) {
   if (!installed || !saves) return null;
   if (saves.supported === false) return { text: saves.reason || "Save sync unavailable — this machine's save is used" };
@@ -1107,18 +2326,11 @@ async function renderGame(id, token, tab = "", sub = "") {
 
   const actions = [];
   const emuOn = mapping.enabled !== false;
-  const provider = state.status?.emulation?.provider || "off";
-  const library = state.status?.emudeck?.library || {};
-  const libraryMode = provider === "emudeck" && Boolean(library.configured) && !state.status?.emudeck?.detected;
   const canPlay = Boolean(mapping.launcher && mapping.launcher_ready !== false);
   const missingEmulator = emuOn && Boolean(mapping.launcher) && mapping.launcher_ready === false;
   const missingEmuBios = !missingEmulator && emuOn ? (mapping.bios_missing || []) : [];
-  const missingStorage = !missingEmulator && emuOn
-    ? (mapping.storage_status || []).filter((entry) => entry.kind === "hdd" && entry.status !== "present")
-    : [];
   const biosAvailable = needsBios(platform, mapping);
   const launcherName = mapping.launcher_name || mapping.launcher || "Emulator";
-  const emuInstaller = state.status?.emudeck?.installer || "";
   const installJob = activeInstallJob(rom.id);
   if (!emuOn) {
     actions.push(h("a", { class: "btn", href: "#/emulators" }, icon("settings"), "Turn on emulation"));
@@ -1131,7 +2343,7 @@ async function renderGame(id, token, tab = "", sub = "") {
     actions.push(h("button", {
       class: "btn primary",
       disabled: !canPlay,
-      title: !canPlay ? (mapping.launcher ? `Install ${launcherName} first` : libraryMode ? "EmuDeck is needed to launch games" : "No launcher is mapped") : "",
+      title: !canPlay ? (mapping.launcher ? `Install ${launcherName} first` : "No emulator is mapped for this platform") : "",
       dataset: { playRom: String(rom.id) },
       onClick: () => playRom(rom.id),
     }, icon("play"), "Play"));
@@ -1146,7 +2358,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   } else if (mapping.path) {
     actions.push(h("button", { class: "btn primary", onClick: () => installRom(rom.id) }, icon("download"), "Install game"));
   } else {
-    actions.push(h("a", { class: "btn", href: emulationHref() }, icon("settings"), provider === "emulibrary" ? "Set up game folders" : (library.configured ? "Fix this platform's folder" : "Set up game folders")));
+    actions.push(h("a", { class: "btn", href: emulationHref() }, icon("settings"), "Emulator settings"));
   }
   const rommLink = openInRomm(`/rom/${encodeURIComponent(String(rom.id))}`, "btn ghost", "Open in RomM");
   if (rommLink) actions.push(rommLink);
@@ -1187,10 +2399,19 @@ async function renderGame(id, token, tab = "", sub = "") {
   const overviewPanel = h("div", null,
     rom.summary ? h("p", { class: "game-summary" }, rom.summary) : null,
     facts,
+    collectionsSection(rom),
   );
   const savePanel = savesSection(rom, saves, updateSaveNote);
-  const statePanel = statesEnabled && provider !== "emulibrary" ? statesSection(rom, states) : null;
+  // Save states belong to the emulator that wrote them: EmuLibrary says where
+  // its folder is, so the panel reads the mapped emulator's own directory.
+  const stateTabText = (count) => (count ? `States · ${count}` : "States");
   const stateCount = (states?.server?.length || 0) + (states?.local?.length || 0);
+  const statePanel = statesEnabled ? statesSection(rom, states, (count) => {
+    // A refresh can find a state the emulator just wrote; the tab's count is
+    // part of the page, so it moves with the list instead of lying.
+    const button = document.querySelector('.game-tabs [data-tab="states"]');
+    if (button) button.textContent = stateTabText(count);
+  }) : null;
   const filePanel = (rom.files || []).length
     ? fileListSection(rom.files)
     : h("p", { class: "note" }, "RomM did not list individual files for this game.");
@@ -1202,10 +2423,39 @@ async function renderGame(id, token, tab = "", sub = "") {
     mediaBuilt = true;
     mediaHost.append(mediaSection(rom, rom.media || {}, sub));
   };
+  // Notes and achievements come from RomM on first open, not with the page: a
+  // game with 82 achievements should not slow down the tab nobody asked for.
+  const notesHost = h("div");
+  let notesBuilt = false;
+  const ensureNotes = () => {
+    if (notesBuilt) return;
+    notesBuilt = true;
+    notesHost.append(notesSection(rom));
+  };
+  const achievementsHost = h("div");
+  let achievementsBuilt = false;
+  const ensureAchievements = () => {
+    if (achievementsBuilt) return;
+    achievementsBuilt = true;
+    achievementsHost.append(achievementsSection(rom));
+  };
+  const soundtrackHost = h("div");
+  let soundtrackBuilt = false;
+  const ensureSoundtrack = () => {
+    if (soundtrackBuilt) return;
+    soundtrackBuilt = true;
+    soundtrackHost.append(soundtrackSection(rom));
+  };
+  const soundtrackCount = Number(rom.soundtrack_count || 0);
+  const noteCount = Number(rom.notes_count || 0);
+  const achievementCount = Number(rom.achievement_count || 0);
   const tabDefs = [
     { id: "overview", label: "Overview", node: overviewPanel },
     { id: "saves", label: "Saves", node: savePanel },
-    ...(statePanel ? [{ id: "states", label: stateCount ? `States · ${stateCount}` : "States", node: statePanel }] : []),
+    ...(statePanel ? [{ id: "states", label: stateTabText(stateCount), node: statePanel }] : []),
+    { id: "notes", label: noteCount ? `Notes · ${noteCount}` : "Notes", node: notesHost, onShow: ensureNotes },
+    ...(achievementCount ? [{ id: "achievements", label: `Achievements · ${achievementCount}`, node: achievementsHost, onShow: ensureAchievements }] : []),
+    { id: "soundtrack", label: soundtrackCount ? `Soundtrack · ${soundtrackCount}` : "Soundtrack", node: soundtrackHost, onShow: ensureSoundtrack },
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
     { id: "media", label: "Media", node: mediaHost, onShow: ensureMedia },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
@@ -1216,6 +2466,9 @@ async function renderGame(id, token, tab = "", sub = "") {
   let activeTab = state.gameTab || "overview";
   if (!tabDefs.some((tab) => tab.id === activeTab)) activeTab = "overview";
   if (activeTab === "media") ensureMedia();
+  if (activeTab === "notes") ensureNotes();
+  if (activeTab === "achievements") ensureAchievements();
+  if (activeTab === "soundtrack") ensureSoundtrack();
   const panelWrap = h("div");
   const tabBar = h("div", { class: "game-tabs" });
   const activate = (id) => {
@@ -1238,24 +2491,17 @@ async function renderGame(id, token, tab = "", sub = "") {
     }, def.node));
   }
   const messages = [
+      state.playError && Number(state.playError.romId) === Number(rom.id)
+        ? playErrorBanner(state.playError)
+        : null,
       missingEmulator
         ? h("div", { class: "bios-banner" },
             icon("alert"),
             h("div", { class: "txt" },
               h("b", null, `${launcherName} is not installed`),
-              h("div", null, provider === "emulibrary"
-                ? "Install it from the Emulators page, then rescan this game."
-                : emuInstaller
-                  ? "Install it with EmuDeck, then rescan this game."
-                  : `Install it from the ${launcherName} website, then rescan this game.`)),
+              h("div", null, "Install it from the Emulators page, then rescan this game.")),
             h("div", { class: "row" },
-              provider === "emulibrary"
-                ? h("a", { class: "btn small", href: "#/emulators" }, icon("settings"), "Emulator settings")
-                : emuInstaller
-                  ? h("button", { class: "btn small", onClick: openEmudeckInstaller }, icon("external"), "Install with EmuDeck")
-                  : mapping.launcher_url
-                    ? h("a", { class: "btn small", href: mapping.launcher_url, target: "_blank", rel: "noreferrer" }, icon("external"), `Get ${launcherName}`)
-                    : h("a", { class: "btn small", href: emulationHref() }, icon("settings"), "Emulator settings"),
+              h("a", { class: "btn small", href: "#/emulators" }, icon("settings"), "Install an emulator"),
               h("button", { class: "btn small ghost", onClick: (event) => rescanEmulator(event.currentTarget) }, icon("refresh"), "Rescan"),
             ),
           )
@@ -1277,21 +2523,7 @@ async function renderGame(id, token, tab = "", sub = "") {
             icon("alert"),
             h("div", { class: "txt" }, h("b", null, `${missingBios.length} BIOS file${missingBios.length === 1 ? "" : "s"} missing`),
               h("div", null, `${rom.platform_name || "This platform"} needs firmware in this machine's BIOS folder before some games will boot.`)),
-            state.status?.emudeck?.usable || provider === "emulibrary"
-              ? h("button", { class: "btn small", onClick: (event) => downloadBios(platform.id, event.currentTarget) }, icon("download"), "Download BIOS")
-              : h("a", { class: "btn small", href: emulationHref() }, icon("settings"), "Set up game folders"),
-          )
-        : null,
-      missingStorage.length
-        ? h("div", { class: "bios-banner" },
-            icon("alert"),
-            h("div", { class: "txt" },
-              h("b", null, `${launcherName} needs its ${missingStorage[0].label.toLowerCase()}`),
-              h("div", null, `Missing ${missingStorage[0].path}. The emulator opens but cannot boot a game until this is set up.`)),
-            h("div", { class: "row" },
-              h("button", { class: "btn small ghost", onClick: () => renderGame(id, state.renderToken) }, icon("refresh"), "Recheck"),
-              platform ? h("button", { class: "btn small", onClick: () => openSetup(platform) }, icon("settings"), "Set up") : null,
-            ),
+            h("button", { class: "btn small", onClick: (event) => downloadBios(platform.id, event.currentTarget) }, icon("download"), "Download BIOS"),
           )
         : null,
   ].filter(Boolean);
@@ -1338,20 +2570,11 @@ async function renderGame(id, token, tab = "", sub = "") {
       h("div", { class: "game-actions" }, actions),
       saveNoteEl,
       h("div", { class: "play-via" }, icon("cart"),
-        // Who decides the emulator is a setting, not a guess: say the provider
-        // that is actually on, or the line claims EmuDeck on a machine that has
-        // never had it.
         !emuOn
           ? "Emulator management is off — browsing only"
-          : provider === "emulibrary"
-            ? mapping.launcher
-              ? `Launches through EmuLibrary · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
-              : "EmuLibrary picks the emulator when you play"
-            : mapping.launcher
-              ? `Plays through EmuDeck · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
-              : libraryMode
-                ? `Installs to ${mapping.path || library.roms_root} · EmuDeck is needed to launch`
-                : "No EmuDeck launcher mapped yet"),
+          : mapping.launcher
+            ? `Launches through EmuLibrary · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
+            : "EmuLibrary picks the emulator when you play"),
       ),
     ),
     messages.length ? h("div", { class: "game-messages" }, ...messages) : null,
@@ -1414,6 +2637,8 @@ const SAVE_PREVIEW = 8;
 
 function refreshSavesViews() {
   document.querySelectorAll("[data-saves]").forEach((node) => node.__refresh?.());
+  // A state written by the emulator counts too: same window, same reason.
+  document.querySelectorAll("[data-states]").forEach((node) => node.__refresh?.());
 }
 
 function savesSection(rom, initial, onSavesChanged = () => {}) {
@@ -1728,6 +2953,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
           h("div", { class: "save-main" },
             h("div", { class: "save-title" },
               h("span", { class: "n mono", title: save.path }, save.name),
+              save.title ? h("span", { class: "save-inner" }, `says “${save.title}”`) : null,
               h("span", { class: "chips" },
                 save.main ? h("span", { class: "chip ok" }, "playing") : h("span", { class: "chip" }, save.slot),
                 save.dir ? h("span", { class: "chip" }, "folder") : null,
@@ -1735,7 +2961,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
             ),
             h("div", { class: "save-meta" },
               h("span", null, fmtBytes(save.size)),
-              h("span", null, save.mtime ? timeAgo(save.mtime) : ""),
+              h("span", { title: save.mtime || "" }, save.mtime ? shortDate(save.mtime) : ""),
             ),
           ),
           h("span", { class: "acts" },
@@ -1775,39 +3001,61 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
         )
       : null;
     // A RetroArch save is named after the ROM, so it is matched by name. A VMU is
-    // named after a product code and a PSP save after a disc id: those are offered
-    // here, because pairing the wrong one would sync the wrong game's progress.
+    // named after a product code and a PSP save after a disc id: whose they are is
+    // only known once RomM holds one for this game or the emulator has written one
+    // for it. Unclaimed saves stay behind a picker — listing another game's save in
+    // this one's panel is worse than showing none at all.
     const bindable = data.bindable || [];
+    function openBindPicker() {
+      openModal(h("div", { class: "sheet" },
+        h("h2", null, "Saves on this computer with no game"),
+        h("p", null, "These are this platform's saves that no game has claimed yet. "
+          + `Pick the one that is ${rom.name}'s; the others stay where they are.`),
+        h("div", { class: "save-list" }, bindable.map((item) => h("div", { class: "save-row bind" },
+          h("div", { class: "save-main" },
+            h("div", { class: "save-title" },
+              h("span", { class: "n mono", title: item.path }, item.name),
+              h("span", { class: "chips" }, h("span", { class: "chip" }, item.emulator || item.format || "save")),
+            ),
+            item.title
+              ? h("div", { class: "save-inner" }, `says “${item.title}”`,
+                  item.files && item.files.length ? h("span", { class: "note" }, ` · ${item.files.join(", ")}`) : null)
+              : item.format === "vmu"
+                ? h("div", { class: "save-inner note" },
+                    item.files && item.files.length
+                      ? "the card holds a save but writes no game name"
+                      : "the card is empty — nothing has been saved on it yet")
+                : null,
+            h("div", { class: "save-meta" },
+              h("span", { title: item.mtime || "" }, item.mtime ? `modified ${shortDate(item.mtime)}` : "never written"),
+              h("span", null, fmtBytes(item.size || 0)),
+              item.title_id ? h("span", { class: "mono" }, item.title_id) : null,
+            ),
+          ),
+          h("span", { class: "acts" },
+            h("button", {
+              class: "btn small",
+              title: `Sync this save as ${rom.name}'s`,
+              onClick: (event) => act(event.currentTarget,
+                () => api.bindSaves(rom.id, [...(data.binding || []), item.id]),
+                `Now syncing ${item.name}`),
+            }, icon("check"), "This one"),
+          ),
+        ))),
+        h("div", { class: "row end" },
+          h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+        ),
+      ));
+    }
     const bindBlock = bindable.length
-      ? h("div", { class: "bind-block" },
-          h("p", { class: "note" },
-            bindable.length === 1
-              ? "1 save on this computer belongs to this platform but to no game yet. "
-                + "Say it is this game's and it syncs from now on:"
-              : `${bindable.length} saves on this computer belong to this platform but to no game yet. `
-                + "Say which one is this game's and it syncs from now on:"),
-          h("div", { class: "save-list" }, bindable.map((item) => h("div", { class: "save-row bind" },
-            h("div", { class: "save-main" },
-              h("div", { class: "save-title" },
-                h("span", { class: "n mono", title: item.path }, item.name),
-                h("span", { class: "chips" }, h("span", { class: "chip" }, item.emulator || item.format || "save")),
-              ),
-              h("div", { class: "save-meta" },
-                h("span", null, fmtBytes(item.size || 0)),
-                item.title_id ? h("span", { class: "mono" }, item.title_id) : null,
-              ),
-            ),
-            h("span", { class: "acts" },
-              h("button", {
-                class: "btn small",
-                title: `Sync this save as ${rom.name}'s`,
-                onClick: (event) => act(event.currentTarget,
-                  () => api.bindSaves(rom.id, [...(data.binding || []), item.id]),
-                  `Now syncing ${item.name}`),
-              }, icon("check"), "This one"),
-            ),
-          ))),
-        )
+      ? h("p", { class: "note" },
+          h("button", {
+            class: "btn small ghost",
+            title: "Saves of this platform that no game has claimed yet",
+            onClick: openBindPicker,
+          }, icon("search"), bindable.length === 1
+            ? "Use a save already on this computer"
+            : `Use one of ${bindable.length} unclaimed saves on this computer`))
       : null;
     const serverBlock = rows.length
       ? h("div", { class: "save-list" }, shown.map(serverRow))
@@ -1823,6 +3071,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
       ),
       h("div", { class: "section-title small" }, "On this machine"),
       localBlock,
+      ...claimedNote(rom, data.claimed),
       bindBlock,
       h("div", { class: "section-title small" }, "On RomM"),
       bulk,
@@ -1838,7 +3087,7 @@ function savesSection(rom, initial, onSavesChanged = () => {}) {
   return wrap;
 }
 
-function statesSection(rom, initial) {
+function statesSection(rom, initial, onCount = null) {
   const wrap = h("div", { class: "saves-section states-section", "data-states": String(rom.id) });
   let data = initial || { server: [], local: [] };
   let expanded = false;
@@ -1846,8 +3095,9 @@ function statesSection(rom, initial) {
 
   const refresh = async () => {
     try {
-      data = await api.romStates(rom.id);
+      data = await api.romStates(rom.id, { fresh: true });
       draw();
+      if (onCount) onCount((data.local || []).length + (data.server || []).length);
     } catch (error) {
       toast(error.message, "bad");
     }
@@ -2819,14 +4069,18 @@ function fileListSection(files) {
 }
 
 // ------------------------------------------------------------ installed ---
+function renderJukebox() {
+  viewEl.replaceChildren(jukeboxPage());
+}
+
 async function renderInstalled(token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 10 }));
   const [installs, history] = await Promise.all([
     getInstalls(true),
     api.history().then((data) => data.history || []).catch(() => []),
   ]);
   try { await getPlatforms(); } catch { /* mapping stays empty */ }
   if (token !== state.renderToken) return;
-  const libraryMode = Boolean(state.status?.emudeck?.library?.configured) && !state.status?.emudeck?.detected;
   const playable = emulationReady();
   const head = h("div", { class: "page-head" },
     h("div", { class: "grow" },
@@ -2870,7 +4124,9 @@ async function renderInstalled(token) {
 async function repairInstalls() {
   try {
     const result = await api.repairInstalls();
-    state.installs = result.installs;
+    // A repaired (removed) install changes every cached view too, not just
+    // this page's list.
+    forgetInstallState();
     toast(result.removed ? `Removed ${result.removed} missing install${result.removed === 1 ? "" : "s"}` : "Every install still exists on disk", "good");
     renderInstalled(++state.renderToken);
   } catch (error) { toast(error.message, "bad"); }
@@ -2879,6 +4135,7 @@ async function repairInstalls() {
 // ------------------------------------------------------------------ all ---
 // Full listing behind each homepage rail's "See all" control.
 async function renderAll(kind, token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
   const playable = emulationReady();
   const back = h("a", { class: "btn ghost", href: "#/library" }, "Back to library");
   const head = (title, sub, actions = null) => h("div", { class: "page-head" },
@@ -2937,6 +4194,7 @@ async function renderAll(kind, token) {
 async function renderSearch(query, token) {
   const q = (query || "").trim();
   if (!q) { location.hash = "#/library"; return; }
+  viewEl.replaceChildren(pageSkeleton({ cards: 8 }));
   const data = await api.roms({ search: q, limit: 150, sort: "name" });
   if (token !== state.renderToken) return;
   const head = h("div", { class: "page-head" },
@@ -2948,7 +4206,7 @@ async function renderSearch(query, token) {
     h("div", { class: "page-actions" }, layoutToggle("search")),
   );
   viewEl.replaceChildren(head, data.items?.length
-    ? romCollection(data.items.map((rom) => ({ rom: withInstallJob(rom) })), { mode: layoutFor("search"), showPlay: state.status?.emudeck?.enabled !== false })
+    ? romCollection(data.items.map((rom) => ({ rom: withInstallJob(rom) })), { mode: layoutFor("search"), showPlay: emulationReady() })
     : emptyState({ glyph: "search", title: "Nothing matched", body: "Try a shorter title, or search for the platform name." }));
 }
 
@@ -2973,8 +4231,10 @@ function openUninstall(rom) {
     try {
       const result = await api.uninstall(rom.id, removeSaves.checked);
       closeModal();
-      state.installs = null;
-      state.platforms = null;
+      // The game page kept its own snapshot of the rom, installed flag and
+      // all: dropping only the install list re-paints the cached page and it
+      // still reads "installed" until the window is reloaded.
+      forgetInstallState(rom.id);
       const saveNote = result.saves_removed
         ? ` and removed ${result.saves_removed} save${result.saves_removed === 1 ? "" : "s"}`
         : "";
@@ -3089,10 +4349,43 @@ function openSyncProblem(romId, error) {
   ));
 }
 
-async function playRom(romId) {
+// A launch failure is the one error the person has to read and act on, and a
+// toast is gone in seconds. The reason stays on the game page until the game is
+// played again or the window is reloaded.
+function playErrorBanner(entry) {
+  return h("div", { class: "bios-banner bad play-error", "data-play-error": String(entry.romId) },
+    icon("alert"),
+    h("div", { class: "txt" },
+      h("b", null, "The game did not start"),
+      h("div", null, entry.message)),
+  );
+}
+
+function showPlayError() {
+  const entry = state.playError;
+  if (!entry) return;
+  const current = parseRoute();
+  if (current.name !== "game" || Number(current.args[0]) !== Number(entry.romId)) return;
+  const hero = document.querySelector(".game-hero");
+  if (!hero) return;
+  let host = document.querySelector(".game-messages");
+  if (!host) {
+    host = h("div", { class: "game-messages" });
+    hero.after(host);
+  }
+  host.querySelector(".play-error")?.remove();
+  host.prepend(playErrorBanner(entry));
+}
+
+function clearPlayError() {
+  state.playError = null;
+  document.querySelector(".play-error")?.remove();
+}
+
+async function playRom(romId, { allowOutdated = false } = {}) {
   setPlayBusy(romId, true);
   try {
-    const result = await api.play(romId);
+    const result = await api.play(romId, false, allowOutdated);
     const sync = result.saves || {};
     const pulled = Number(sync.downloaded) || 0;
     const pushed = Number(sync.uploaded) || 0;
@@ -3100,11 +4393,14 @@ async function playRom(romId) {
       ? ` · ${pulled} save${pulled === 1 ? "" : "s"} synced`
       : pushed ? ` · ${pushed} save${pushed === 1 ? "" : "s"} uploaded` : "";
     toast(`Launching ${result.launcher || "the emulator"}${result.core ? " (" + result.core + ")" : ""}${note}`, "good");
+    clearPlayError();
     rememberPlayed(romId);
     refreshSavesViews();
   } catch (error) {
     if (error.payload?.save_conflict || error.payload?.save_sync) {
       openSyncProblem(romId, error);
+    } else if (error.payload?.needs_emulator_update) {
+      openEmulatorUpdatePrompt(romId, error.payload.needs_emulator_update);
     } else if (error.payload?.needs_install) {
       openModal(h("div", { class: "sheet" },
         h("h2", null, "Not installed yet"),
@@ -3115,11 +4411,65 @@ async function playRom(romId) {
         ),
       ));
     } else {
+      state.playError = {
+        romId: Number(romId),
+        message: error.message || String(error),
+        at: Date.now(),
+      };
       toast(error.message, "bad");
+      showPlayError();
     }
   } finally {
     setPlayBusy(romId, false);
   }
+}
+
+function openEmulatorUpdatePrompt(romId, pending) {
+  const name = pending.name || pending.emulator || "The emulator";
+  const from = pending.current_version || "its current version";
+  const to = pending.latest_version || "a newer release";
+  const update = h("button", { class: "btn primary" }, icon("download"), `Update to ${to} and play`);
+  update.addEventListener("click", async () => {
+    update.disabled = true;
+    update.replaceChildren(h("span", { class: "spinner" }), h("span", null, "Updating…"));
+    try {
+      const result = await api.updateEmulator({ emulator: pending.emulator, app_id: pending.app_id });
+      const job = await watchEmulationJob(result.job.id, () => {});
+      if (job?.state === "succeeded") {
+        state.emulation = null;
+        state.platforms = null;
+        state.status = await api.status();
+        await loadEmulatorUpdates(true);
+        closeModal();
+        toast(`${name} updated`, "good");
+        playRom(romId);
+      } else {
+        update.disabled = false;
+        update.replaceChildren(icon("download"), `Update to ${to} and play`);
+        toast(`${name} could not be updated${job?.error?.message ? `: ${job.error.message}` : "."}`, "bad", 7000);
+      }
+    } catch (error) {
+      update.disabled = false;
+      update.replaceChildren(icon("download"), `Update to ${to} and play`);
+      toast(error.message, "bad");
+    }
+  });
+  openModal(h("div", { class: "sheet" },
+    h("h2", null, `${name} can be updated`),
+    h("p", null, `This machine has ${name} ${from}, and ${to} is available. `
+      + "Updating first means the game runs on the build you expect."),
+    h("p", { class: "hint" }, pending.kind === "flatpak"
+      ? "The update replaces the user Flatpak app; saves and configuration stay where they are."
+      : "The update comes from the emulator's own release channel."),
+    h("div", { class: "row end", style: { marginTop: "18px" } },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+      h("button", {
+        class: "btn ghost",
+        onClick: () => { closeModal(); playRom(romId, { allowOutdated: true }); },
+      }, "Play without updating"),
+      update,
+    ),
+  ));
 }
 
 function rememberPlayed(romId) {
@@ -3248,7 +4598,7 @@ function biosManagerBody(platform) {
       const here = ["present", "alias", "misplaced"].includes(entry.status);
       return row(entry.name, here
         ? "On this machine — upload it so RomM has a copy."
-        : `Missing here too — expected at ${entry.path || "the EmuDeck BIOS folder"}.`, []);
+        : `Missing here too — expected at ${entry.path || "the emulator's BIOS folder"}.`, []);
     }));
   };
 
@@ -3452,109 +4802,6 @@ function biosManagerBody(platform) {
   return { node, reload };
 }
 
-function setupBody(platform) {
-  const node = h("div");
-  const manager = { node, render: null };
-  const download = async (button, entry) => {
-    button.disabled = true;
-    try {
-      const result = await api.downloadStorage(platform.id, entry.kind);
-      toast(`${entry.label} installed (${fmtBytes(result.bytes)})`, "good");
-      state.platforms = null;
-      const fresh = (await getPlatforms(true)).find((item) => item.id === platform.id) || platform;
-      manager.render(fresh);
-      route();
-    } catch (error) { toast(error.message, "bad"); button.disabled = false; }
-  };
-  manager.render = (current) => {
-    const local = current.local || {};
-    const storage = local.storage_status || [];
-    const bios = local.bios_status || (local.bios_required || []).map((name) => ({
-      name, status: (local.bios_missing || []).includes(name) ? "missing" : "present",
-    }));
-    const statusText = { present: "Present", missing: "Missing", invalid: "Needs attention" };
-    const storageRows = storage.map((entry) => {
-      const detail = entry.status === "present"
-        ? entry.kind === "hdd" && entry.virtual_size
-          ? `${fmtBytes(entry.virtual_size)} virtual · ${fmtBytes(entry.actual_size)} on disk`
-          : fmtBytes(entry.actual_size)
-        : entry.kind === "eeprom"
-          ? "xemu creates this on first boot; if it stays missing, copy eeprom.bin from a working Xbox setup."
-          : entry.path || "";
-      return h("div", { class: "setup-file" },
-        h("div", { style: { minWidth: "0" } },
-          h("div", { class: "setup-name" }, entry.label),
-          h("div", { class: "note mono", style: { overflowWrap: "anywhere" } }, entry.path),
-          h("div", { class: "note" }, detail),
-        ),
-        h("div", { class: "row", style: { gap: "8px", alignItems: "center" } },
-          h("span", { class: `chip ${entry.status === "present" ? "ok" : ""}` },
-            statusText[entry.status] || entry.status),
-          entry.download && entry.status !== "present"
-            ? h("button", {
-                class: "btn small",
-                onClick: (event) => download(event.currentTarget, entry),
-              }, icon("download"), "Download")
-            : null,
-        ),
-      );
-    });
-    const biosRows = bios.map((entry) => {
-      const note = entry.status === "invalid"
-        ? `${entry.actual_size || 0} bytes — expected ${entry.size || 0}`
-        : (entry.status === "alias" || entry.status === "misplaced") && entry.found
-          ? `Found ${entry.found}`
-          : "";
-      return h("div", { class: "row", style: { justifyContent: "space-between", alignItems: "center", padding: "6px 0" } },
-        h("div", { style: { minWidth: "0" } },
-          h("div", { style: { fontWeight: "600", overflowWrap: "anywhere" } }, entry.name),
-          note ? h("div", { class: "note" }, note) : null,
-        ),
-        h("span", { class: `chip ${entry.status === "present" ? "ok" : ""}` },
-          statusText[entry.status] || entry.status),
-      );
-    });
-    node.replaceChildren(
-      h("div", { style: { marginBottom: "18px" } },
-        h("div", { class: "section-title" }, "System storage"),
-        storage.length
-          ? storageRows
-          : h("p", { class: "note" }, "This system does not need a hard-drive image."),
-        local.storage_folder
-          ? h("p", { class: "note" }, `Storage folder: ${local.storage_folder}`)
-          : null,
-      ),
-      h("div", { style: { marginBottom: "12px" } },
-        h("div", { class: "section-title" }, "Required BIOS"),
-        bios.length
-          ? biosRows
-          : h("p", { class: "note" }, "This system does not need BIOS files."),
-        h("button", {
-          class: "btn small ghost",
-          style: { marginTop: "8px" },
-          onClick: () => { closeModal(); openBiosManager(current); },
-        }, icon("download"), "BIOS files"),
-      ),
-      h("p", { class: "note" },
-        "The active provider owns the emulator; RomMArcade only prepares the system files it needs."),
-    );
-  };
-  manager.render(platform);
-  return manager;
-}
-
-function openSetup(platform) {
-  const title = platform.display_name || platform.name || platform.fs_slug || "this platform";
-  const manager = setupBody(platform);
-  openModal(h("div", { class: "sheet" },
-    h("h2", null, `Setup · ${title}`),
-    manager.node,
-    h("div", { class: "row end", style: { marginTop: "16px" } },
-      h("button", { class: "btn ghost", onClick: closeModal }, "Close"),
-    ),
-  ));
-}
-
 function openBiosManager(platform) {
   const title = platform.display_name || platform.name || platform.fs_slug || "this platform";
   const manager = biosManagerBody(platform);
@@ -3598,7 +4845,7 @@ function onDocumentClick(event) {
     const name = action.dataset.action;
     if (name === "install" && action.dataset.rom) installRom(Number(action.dataset.rom), { play: action.dataset.play === "1" });
     if (name === "play" && action.dataset.rom) playRom(Number(action.dataset.rom));
-    if (name === "update") setRoute("settings", "about");
+    if (name === "update") openUpdatesModal({ force: true });
     if (name === "refresh") { action.classList.add("spin"); reloadLibrary().finally(() => action.classList.remove("spin")); }
   }
 }
@@ -3675,7 +4922,7 @@ function playButtonFor(romId, label = "Play", { enabled = true, title = "" } = {
   return h("button", {
     class: "btn primary",
     disabled: !enabled,
-    title: title || (enabled ? "" : "EmuDeck is needed to launch games"),
+    title: title || (enabled ? "" : "No emulator is mapped for this platform"),
     dataset: { playRom: String(romId) },
     onClick: () => playRom(romId),
   }, icon("play"), label);
@@ -3839,11 +5086,7 @@ function applyDownloads(jobs) {
       state.seenDone.add(job.id);
       if (job.kind === "rom") {
         toast(`${job.name} installed`, "good");
-        state.installs = null;
-        state.platforms = null;
-        state.emudeck = null;
-        state.cache.library = null;
-        state.cache.games.delete(String(job.rom_id));
+        forgetInstallState(job.rom_id);
         const current = parseRoute();
         const wantsPlay = state.pendingPlay.get(Number(job.rom_id));
         state.pendingPlay.delete(Number(job.rom_id));
@@ -4023,7 +5266,6 @@ function setupState() {
       pair: null,
       pairing: false,
       error: "",
-      emudeckOn: state.config?.emudeck?.enabled !== false,
       busy: false,
     };
   }
@@ -4064,7 +5306,7 @@ async function renderSetup() {
   const card = h("div", { class: "setup-card" });
   if (setup.step === 1) setupServerStep(card, setup);
   else if (setup.step === 2) await setupAuthStep(card, setup);
-  else await setupEmudeckStep(card, setup);
+  else await setupLibraryStep(card, setup);
   viewEl.replaceChildren(
     h("div", { class: "setup" },
       state.setupReturn
@@ -4073,7 +5315,7 @@ async function renderSetup() {
         : null,
       h("div", { class: "setup-brand" },
         h("div", { class: "mark" }, h("span", null, "RomM"), h("span", null, "Arcade")),
-        h("p", null, "Point it at a RomM server, pair this machine, and let EmuDeck do the playing."),
+        h("p", null, "Point it at a RomM server, pair this machine, and let EmuLibrary do the playing."),
       ),
       steps,
       card,
@@ -4357,8 +5599,7 @@ function libraryChooser(container, lib, { onDone = null, onCancel = null } = {})
       state.status = await api.status();
       state.platforms = null;
       state.installs = null;
-      state.emudeck = null;
-      paintServerPill();
+          paintServerPill();
       const created = result.created?.length || 0;
       toast(created ? `Created ${created} game folder${created === 1 ? "" : "s"}` : "Game folders ready", "good");
       ui.done = true;
@@ -4435,42 +5676,17 @@ function libraryChooser(container, lib, { onDone = null, onCancel = null } = {})
   draw();
 }
 
-async function setupEmudeckStep(card, setup) {
-  let emu = null;
+async function setupLibraryStep(card, setup) {
   let lib = null;
-  try { emu = await api.emudeck(); state.emudeck = emu; } catch { /* optional */ }
   try { lib = await api.library(); } catch { /* optional */ }
-  if (emu?.detected) {
-    const platforms = emu?.platforms?.filter((p) => p.dir)?.length || 0;
+  if (lib?.configured) {
     mount(card,
       h("h2", null, "Give it a place to play"),
-      h("p", { class: "lead" }, emu.provider === "emulibrary"
-        ? "EmuLibrary is the active provider. It can use the EmuDeck tree already on this machine for ROMs and BIOS, while launching through the installed emulators directly."
-        : "RomMArcade uses the EmuDeck you already have. It installs games into EmuDeck's ROM folders and starts EmuDeck's own launchers, so saves and BIOS stay where EmuDeck expects them."),
-      h("div", { class: "emu-status" },
-        h("div", { class: "glyph" }, icon("folder")),
-        h("div", { class: "txt" },
-          h("div", { class: "t" }, "EmuDeck found"),
-          h("div", { class: "s" }, emu.root),
-          h("div", { class: "s" }, `${emu.launchers.filter((l) => l.ready).length} launchers · ${platforms} platforms mapped · ${emu.cores.length} RetroArch cores`),
-        ),
-        h("span", { class: "badge local" }, "Ready"),
-      ),
+      h("p", { class: "lead" }, "EmuLibrary keeps this machine's games, BIOS and saves, and launches them with the emulators it installs. These folders are already set up."),
+      libraryCard(lib),
       h("div", { class: "setup-actions" },
         state.setupReturn ? null
           : h("a", { class: "btn ghost", href: "#/library", onClick: () => finishSetup(setup, false) }, "Skip for now"),
-        h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"),
-          state.setupReturn ? "Done" : "Enter the arcade"),
-      ),
-    );
-    return;
-  }
-  if (lib?.configured) {
-    mount(card,
-      h("h2", null, "Games have a home"),
-      h("p", { class: "lead" }, "This machine keeps its games in its own folders, so installs work right away. The active emulation provider launches the games; switch to EmuDeck only if you want its tree."),
-      libraryCard(lib),
-      h("div", { class: "setup-actions" },
         h("button", { class: "btn primary", onClick: () => finishSetup(setup, true) }, icon("play"),
           state.setupReturn ? "Done" : "Enter the arcade"),
       ),
@@ -4483,8 +5699,7 @@ async function setupEmudeckStep(card, setup) {
 async function finishSetup(setup, save) {
   if (save) {
     try {
-      const result = await api.saveConfig({ emudeck: { enabled: Boolean(setup.emudeckOn) } });
-      state.config = result.config;
+      state.config = (await api.config()).config;
     } catch { /* keep going */ }
   }
   const back = state.setupReturn || "#/library";
@@ -4504,6 +5719,7 @@ async function finishSetup(setup, save) {
 
 // ----------------------------------------------------------- emulators ---
 async function renderEmulators(token) {
+  viewEl.replaceChildren(pageSkeleton({ cards: 0, rows: 8 }));
   let emulation = state.emulation;
   if (!emulation) {
     try { emulation = await api.emulation(); state.emulation = emulation; } catch (error) {
@@ -4536,30 +5752,6 @@ async function renderEmulators(token) {
   const lib = emulation.emulibrary || {};
   const available = Boolean(lib.available);
   const provider = emulation.provider || "off";
-  const requested = emulation.requested || "emulibrary";
-  const providerSelect = h("select", { class: "select", id: "emulationProvider", "aria-label": "Emulator management provider", disabled: !emulation.enabled },
-    h("option", { value: "emulibrary", selected: requested === "emulibrary" }, "EmuLibrary (default)"),
-    h("option", { value: "emudeck", selected: requested === "emudeck" }, "EmuDeck"),
-  );
-  providerSelect.addEventListener("change", async (event) => {
-    providerSelect.disabled = true;
-    try {
-      const result = await api.saveConfig({ emulation: { provider: event.target.value } });
-      state.config = result.config;
-      state.status = await api.status();
-      state.emulation = null;
-      state.platforms = null;
-      state.installs = null;
-      state.emulationJob = null;
-      paintServerPill();
-      toast(event.target.value === "emulibrary" ? "EmuLibrary is the emulator manager" : "EmuDeck is the emulator manager", "good");
-      await route();
-    } catch (error) {
-      providerSelect.disabled = false;
-      toast(error.message, "bad");
-    }
-  });
-
   const platformSelect = h("select", { class: "select", id: "emulationPlatform", "aria-label": "Platform to inspect" },
     gamePlatforms.map((p) => h("option", { value: p.fs_slug, selected: p.fs_slug === selected },
       `${p.display_name || p.name || p.fs_slug}${p.game_count ? ` · ${p.game_count} games` : ""}`)),
@@ -4573,14 +5765,11 @@ async function renderEmulators(token) {
     h("div", { class: "grow" },
       h("p", { class: "eyebrow" }, "Emulation"),
       h("h1", { class: "page-title" }, "Emulators"),
-      h("p", { class: "page-sub" }, "EmuLibrary manages emulators, BIOS, saves, named configs and launches. EmuDeck is a separate provider; only one is active at a time."),
+      h("p", { class: "page-sub" }, "EmuLibrary manages emulators, BIOS, saves, named configs, game folders and launches. Its updates are offered from the Update button."),
     ),
     h("div", { class: "page-actions" },
       h("span", { class: `chip ${available ? "ok" : "warn"}` }, available ? `EmuLibrary ${lib.version || ""}` : "EmuLibrary unavailable"),
-      h("span", { class: "chip" }, provider === "emulibrary" ? "Provider: EmuLibrary" : provider === "emudeck" ? "Provider: EmuDeck" : "Provider off"),
-      emuDeckActive()
-        ? h("a", { class: "btn small ghost", href: emulationHref() }, icon("settings"), "EmuDeck settings")
-        : null,
+      h("button", { class: "btn small ghost", onClick: () => openUpdatesModal({ force: true }) }, icon("download"), "Check for updates"),
     ),
   );
 
@@ -4589,7 +5778,7 @@ async function renderEmulators(token) {
     h("div", { class: "card-head" },
       h("div", { class: "grow" },
         h("h3", null, "Emulator manager"),
-        h("p", { class: "sub" }, "Pick which library owns emulator inventory, BIOS checks, saves, configuration, game folders and launching. Only one provider is active at a time."),
+        h("p", { class: "sub" }, "EmuLibrary owns emulator inventory, BIOS checks, saves, configuration, game folders and launching."),
       ),
       h("div", { class: "row" },
         h("label", { class: "switch", title: "Toggle emulator management" },
@@ -4600,28 +5789,23 @@ async function renderEmulators(token) {
           }),
           h("span", null, emulation.enabled ? "Manager on" : "Manager off"),
         ),
-        providerSelect, platformSelect),
+        platformSelect),
     ),
-    emulation.fallback
+    !available
       ? h("div", { class: "bios-banner" }, icon("alert"),
-          h("div", { class: "txt" }, h("b", null, "EmuLibrary is unavailable, so EmuDeck is active."),
-            h("div", null, emulation.reason || "Set EMULIBRARY_PATH or install the EmuLibrary package, then reload.")))
-      : !available
-        ? h("div", { class: "bios-banner" }, icon("alert"),
-            h("div", { class: "txt" }, h("b", null, "EmuLibrary is not installed."),
-              h("div", null, lib.error || "Set EMULIBRARY_PATH to a checkout, or install the package.")))
-        : h("div", { class: "emu-status" },
-            h("div", { class: "glyph" }, icon("cart")),
-            h("div", { class: "txt" },
-              h("div", { class: "t" }, `${lib.os?.label || lib.os?.canonical || "This host"}`),
-              h("div", { class: "s" }, `${lib.catalog?.platforms || 0} platforms · ${lib.catalog?.emulators || 0} emulators · ${lib.catalog?.bios_groups || 0} BIOS groups · ${lib.catalog?.builtin_configs || 0} configs`),
-              h("div", { class: "s" }, lib.emudeck?.detected ? `EmuDeck tree ${lib.emudeck.active_root || lib.emudeck.root || ""}` : "No EmuDeck tree detected; EmuLibrary paths are still available"),
-            ),
-            h("span", { class: "badge local" }, "Ready"),
+          h("div", { class: "txt" }, h("b", null, "EmuLibrary is not installed."),
+            h("div", null, lib.error || "Set EMULIBRARY_PATH to a checkout, or install the package.")))
+      : h("div", { class: "emu-status" },
+          h("div", { class: "glyph" }, icon("cart")),
+          h("div", { class: "txt" },
+            h("div", { class: "t" }, `${lib.os?.label || lib.os?.canonical || "This host"}`),
+            h("div", { class: "s" }, `${lib.catalog?.platforms || 0} platforms · ${lib.catalog?.emulators || 0} emulators · ${lib.catalog?.bios_groups || 0} BIOS groups · ${lib.catalog?.builtin_configs || 0} configs`),
           ),
+          h("span", { class: "badge local" }, "Ready"),
+        ),
   );
   body.append(providerCard);
-  if (layout && !layout.error) body.append(layoutCard(layout, provider === "emulibrary"));
+  if (layout && !layout.error) body.append(layoutCard(layout, emulation.enabled !== false));
 
   if (state.emulationJob) body.append(emulationJobCard(state.emulationJob, token));
 
@@ -4642,13 +5826,13 @@ async function renderEmulators(token) {
             h("thead", null, h("tr", null,
               h("th", null, "Emulator"), h("th", null, "Platforms"), h("th", null, "State"),
               h("th", null, "Method"), h("th", null, "Action"))),
-            h("tbody", null, emulators.map((emulator) => emulationRow(emulator, selected, provider))),
+            h("tbody", null, emulators.map((emulator) => emulationRow(emulator, selected))),
           ))
         : h("p", { class: "sub" }, "No emulator is registered for this platform."),
     ));
   }
 
-  if (cores && selected && provider === "emulibrary") body.append(coresCard(cores));
+  if (cores && selected) body.append(coresCard(cores));
   if (bios && selected) body.append(biosCard(bios));
   if (saves && selected) body.append(savesCard(saves));
   if (configs && selected) body.append(configsCard(configs));
@@ -4683,7 +5867,7 @@ function layoutCard(layout, canEdit) {
   const save = h("button", {
     class: "btn",
     disabled: !canEdit,
-    title: canEdit ? "Create the selected folders and save this layout" : "Switch the provider to EmuLibrary to edit",
+    title: canEdit ? "Create the selected folders and save this layout" : "Turn emulator management on to edit",
     onClick: async () => {
       save.disabled = true;
       try {
@@ -4720,7 +5904,7 @@ function layoutCard(layout, canEdit) {
       ? h("div", { class: "hint", style: { marginTop: "10px" } }, layout.warnings.join(" · "))
       : null,
     h("p", { class: "hint", style: { marginTop: "10px" } },
-      `Resolved preset: ${layout.preset} · folder naming: ${layout.naming}${canEdit ? "" : " · switch to EmuLibrary to edit"}`),
+      `Resolved preset: ${layout.preset} · folder naming: ${layout.naming}${canEdit ? "" : " · turn emulator management on to edit"}`),
   );
 }
 
@@ -4729,7 +5913,7 @@ function platformName(platforms, slug) {
   return found?.display_name || found?.name || slug;
 }
 
-function emulationRow(emulator, platform, provider) {
+function emulationRow(emulator, platform) {
   const methods = (emulator.install_methods || []).filter((method) => method.applicable);
   const method = methods.find((entry) => entry.available && entry.type !== "system")
     || methods.find((entry) => entry.available)
@@ -4738,7 +5922,7 @@ function emulationRow(emulator, platform, provider) {
   const installPath = (emulator.installs || []).find((entry) => entry.path)?.path || "";
   const removable = (emulator.installs || []).find((entry) =>
     ["flatpak", "appimage"].includes(entry.kind) && (entry.app_id || entry.path));
-  const uninstall = installed && provider === "emulibrary" && removable
+  const uninstall = installed && removable
     ? h("button", {
         class: "btn small ghost",
         title: removable.kind === "flatpak"
@@ -4766,9 +5950,7 @@ function emulationRow(emulator, platform, provider) {
         ? h("div", { class: "row" },
             h("span", { class: "chip ok" }, icon("check"), "Ready"),
             uninstall)
-        : provider !== "emulibrary"
-          ? h("span", { class: "chip warn", title: "Choose EmuLibrary in the provider picker to install" }, "EmuDeck active")
-          : method && method.type === "manual"
+        : method && method.type === "manual"
           ? h("a", { class: "btn small ghost", href: emulator.homepage || "#", target: "_blank", rel: "noopener noreferrer", title: `Install ${emulator.name} from its project page` },
               icon("external"), "Get it")
           : method && method.type === "system"
@@ -4789,7 +5971,7 @@ function openEmulatorUninstall(emulator) {
   const target = (emulator.installs || []).find((entry) =>
     ["flatpak", "appimage"].includes(entry.kind) && (entry.app_id || entry.path));
   if (!target) {
-    toast("This emulator is managed by the system or EmuDeck.", "bad");
+    toast("This emulator is managed by the system or another installer.", "bad");
     return;
   }
   const isFlatpak = target.kind === "flatpak";
@@ -4821,7 +6003,7 @@ function openEmulatorUninstall(emulator) {
     h("p", null, isFlatpak
       ? `This removes the user Flatpak app ${label}. Save data and configuration inside the app remain.`
       : `This deletes the AppImage at ${label}. Save data remains.`),
-    h("p", { class: "hint" }, "System packages and EmuDeck-managed emulators are never removed from here."),
+    h("p", { class: "hint" }, "System packages and native installs are never removed from here."),
     h("div", { class: "row end" },
       h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
       confirm,
@@ -5140,200 +6322,12 @@ function configsCard(configs) {
 }
 
 // ------------------------------------------------------------- settings ---
-async function renderEmudeck(token) {
-  let emu = state.emudeck;
-  if (!emu) {
-    try { emu = await api.emudeck(); state.emudeck = emu; } catch { emu = null; }
-  }
-  let platforms = [];
-  try { platforms = await getPlatforms(); } catch { platforms = []; }
-  const enabled = emu?.enabled !== false;
-  const active = emu?.active !== false;
-  const library = emu?.library || {};
-  const libraryMode = Boolean(library.configured) && !emu?.detected && active;
-  const canOpen = Boolean(emu?.detected && emu?.installer);
-  const mapped = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0 && p.local?.path && (p.local?.launcher || libraryMode)).length;
-  const head = h("div", { class: "page-head" },
-    h("div", { class: "grow" },
-      h("p", { class: "eyebrow" }, "Integration"),
-      h("h1", { class: "page-title" }, "EmuDeck"),
-      h("p", { class: "page-sub" }, libraryMode
-        ? "The library is games only. This machine keeps games in its own folders; EmuDeck is only needed to launch them."
-        : "When EmuDeck is the active provider it owns the emulators, ROM folders and launcher scripts; RomMArcade hands it the right file. EmuLibrary is the alternative provider."),
-    ),
-    h("div", { class: "page-actions" },
-      h("button", {
-        class: "btn small",
-        onClick: openEmudeckInstaller,
-        disabled: !canOpen,
-        title: canOpen ? "Open the EmuDeck installer" : "EmuDeck was not found",
-      }, icon("external"), "Open EmuDeck"),
-      active ? emudeckSwitch(enabled) : null,
-      h("span", { class: `chip ${active && enabled ? "ok" : ""}` }, active ? (enabled ? "On" : "Off") : "Available"),
-      active && enabled ? h("span", { class: `chip ${emu?.detected ? "ok" : libraryMode ? "" : "warn"}` }, emu?.detected ? "Detected" : libraryMode ? "Game folder" : "Not found") : null,
-      active && enabled ? h("span", { class: "chip" }, `${mapped} systems mapped`) : null,
-    ),
-  );
-
-  if (!active) {
-    const inactiveProvider = emu?.provider || "off";
-    mount(viewEl, head, h("div", { class: "settings-body" },
-      h("div", { class: "card" },
-        h("div", { class: "card-head" },
-          h("div", { class: "grow" },
-            h("h3", null, inactiveProvider === "emulibrary" ? "EmuLibrary is the active provider" : "Emulation is turned off"),
-            h("p", { class: "sub" }, inactiveProvider === "emulibrary"
-              ? (emu?.detected
-                ? "EmuDeck is installed, but it is not managing this machine while EmuLibrary is active."
-                : "EmuDeck is available, but it is not managing this machine while EmuLibrary is active.")
-              : "Turn the provider back on and use EmuDeck for this machine."),
-          ),
-        ),
-        h("button", {
-          class: "btn primary",
-          onClick: async () => {
-            try {
-              await api.saveConfig({ emulation: { provider: "emudeck", enabled: true } });
-              state.status = await api.status();
-              state.emulation = null;
-              state.emudeck = null;
-              state.platforms = null;
-              state.installs = null;
-              toast("EmuDeck is now the active provider", "good");
-              await route();
-            } catch (error) { toast(error.message, "bad"); }
-          },
-        }, icon("check"), "Use EmuDeck instead"),
-      ),
-    ));
-    return;
-  }
-
-  if (!enabled) {
-    mount(viewEl, head, h("div", { class: "settings-body" }, emudeckDisabledCard()));
-    return;
-  }
-
-  if (!emu?.detected) {
-    let libSnap = null;
-    try { libSnap = await api.library(); } catch { libSnap = null; }
-    const body = h("div", { class: "settings-body" });
-    mount(viewEl, head, body);
-    if (libSnap?.configured || library.configured) {
-      const holder = h("div");
-      const snapshot = libSnap || library;
-      const showChooser = () => {
-        holder.replaceChildren();
-        libraryChooser(holder, libSnap || snapshot, { onCancel: () => route() });
-      };
-      holder.append(libraryCard(snapshot, { onEdit: showChooser }));
-      body.append(holder,
-        h("p", { class: "hint", style: { marginTop: "4px" } },
-          "EmuDeck is not installed on this machine, so RomMArcade can install games into these folders but cannot launch them yet. Install EmuDeck later and press Rescan to hand launching back to it."),
-      );
-    } else {
-      const chooserCard = h("div", { class: "setup-card" });
-      libraryChooser(chooserCard, libSnap, {});
-      body.append(chooserCard);
-    }
-    await settingsEmulators(body, token);
-    return;
-  }
-
-  // A dead variant beside a working launcher for the same emulator (EmuDeck's
-  // xenia-emu next to xenia) is not a missing emulator.
-  const dead = (emu?.launchers || []).filter((launcher) => !launcher.ready && !launcher.superseded);
-  const missing = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0 && !p.local?.launcher);
-  const warnings = [];
-  if (dead.length) {
-    const deadNames = [...new Set(dead.map((l) => l.name))];
-    warnings.push(h("div", { class: "bios-banner" },
-      icon("alert"),
-      h("div", { class: "txt" }, h("b", null, `${deadNames.length} emulator${deadNames.length === 1 ? "" : "s"} without an app`),
-        h("div", null, `EmuDeck left ${deadNames.join(", ")} behind with no app to run. Install the missing emulators in EmuDeck.`)),
-    ));
-  } else if (missing.length) {
-    warnings.push(h("div", { class: "bios-banner" },
-      icon("alert"),
-      h("div", { class: "txt" }, h("b", null, `${missing.length} game system${missing.length === 1 ? "" : "s"} without an emulator`),
-        h("div", null, "Games on those systems can be browsed but not installed or played until EmuDeck has an emulator for them.")),
-    ));
-  }
-
-  const body = h("div", { class: "settings-body" });
-  body.append(h("div", { class: "card" },
-    h("div", { class: "card-head" },
-      h("div", { class: "grow" },
-        h("h3", null, "How RomMArcade uses EmuDeck"),
-        h("p", { class: "sub" }, "No second emulator setup: the ROMs, launchers and BIOS are the ones EmuDeck already manages."),
-      ),
-    ),
-    h("div", { class: "emu-how" },
-      howStep("Install", "Games are written to EmuDeck's ROM folders; multi-file games become a folder.", emu?.roms_root ? `${emu.roms_root}/<system>` : "~/Emulation/roms/<system>"),
-      howStep("Play", "The matching EmuDeck launcher runs with the exact ROM path; RetroArch gets -L <core>.", emu?.launchers_root ? `${emu.launchers_root}/<emu>.sh` : "~/Emulation/tools/launchers/<emu>.sh"),
-      howStep("BIOS", "RomM firmware is mirrored under EmuDeck's BIOS root, preserving bios/<system>.", emu?.bios_root || "~/Emulation/bios"),
-    ),
-    h("p", { class: "hint", style: { marginTop: "12px" } },
-      "Installing or updating an emulator stays in EmuDeck itself — RomMArcade never installs software behind your back."),
-  ));
-  if (warnings.length) body.append(...warnings);
-  mount(viewEl, head, body);
-  await settingsEmulators(body, token);
-}
-
-function emudeckSwitch(enabled) {
-  return h("label", { class: "switch", title: "Toggle EmuDeck integration" },
-    h("input", {
-      type: "checkbox",
-      checked: enabled,
-      onChange: (event) => setEmudeckEnabled(event.target.checked),
-    }),
-    h("span", null, enabled ? "EmuDeck on" : "EmuDeck off"),
-  );
-}
-
-function emudeckDisabledCard() {
-  return h("div", { class: "card" },
-    h("div", { class: "card-head" },
-      h("div", { class: "grow" },
-        h("h3", null, "EmuDeck integration is off"),
-        h("p", { class: "sub" }, "RomMArcade is a pure RomM library browser right now: no installs, no launches, no BIOS downloads. The library still only shows games. Turn it back on with the EmuDeck toggle on the EmuDeck page."),
-      ),
-    ),
-  );
-}
-
-async function setEmudeckEnabled(enabled) {
-  try {
-    const result = await api.saveConfig({ emudeck: { enabled: Boolean(enabled) } });
-    state.config = result.config;
-    state.status = await api.status();
-    state.platforms = null;
-    state.installs = null;
-    state.emudeck = null;
-    paintServerPill();
-    toast(enabled ? "EmuDeck integration is on" : "EmuDeck integration is off", "good");
-    route();
-  } catch (error) {
-    toast(error.message, "bad");
-  }
-}
-
-async function openEmudeckInstaller() {
-  try {
-    const result = await api.openInstaller();
-    toast(`Opened ${result.path.split("/").pop()}`, "good");
-  } catch (error) {
-    toast(error.message, "bad");
-  }
-}
-
 async function rescanEmulator(button) {
   if (button) button.disabled = true;
   try {
-    await api.rescanEmudeck();
     state.platforms = null;
-    state.emudeck = null;
+    state.emulation = null;
+    state.emulatorUpdates = null;
     state.status = await api.status();
     toast("Emulator scan refreshed", "good");
     route();
@@ -5344,229 +6338,6 @@ async function rescanEmulator(button) {
   }
 }
 
-function howStep(label, text, target) {
-  return h("div", { class: "how-step" },
-    h("div", { class: "k" }, label),
-    h("div", { class: "v" }, text),
-    h("div", { class: "p mono" }, target),
-  );
-}
-
-async function renderSettings(tab, token) {
-  const tabsDef = [
-    ["server", "Server", "server"],
-    ["emulators", "EmuDeck", "cart"],
-    ["kiosk", "Kiosk", "settings"],
-    ["platforms", "Platforms", "grid"],
-    ["about", "About", "grid"],
-  ];
-  const def = tabsDef.some(([key]) => key === tab) ? tab : "server";
-  const tabs = h("nav", { class: "tabs", "aria-label": "Settings" },
-    tabsDef.map(([key, label, glyph]) =>
-      h("a", { class: `tab ${def === key ? "active" : ""}`, href: `#/settings/${key}` }, icon(glyph), label)),
-  );
-  const body = h("div", { class: "settings-body" });
-  viewEl.replaceChildren(
-    h("div", { class: "page-head" },
-      h("div", { class: "grow" },
-        h("p", { class: "eyebrow" }, "Setup"),
-        h("h1", { class: "page-title" }, "Settings"),
-        h("p", { class: "page-sub" }, "Server, emulators, kiosk mode and how RomMArcade behaves on this machine."),
-      ),
-      h("div", { class: "page-actions" },
-        h("button", {
-          class: "btn",
-          onClick: startSetup,
-          title: "Reopen the first-run wizard for the server, sign-in and game folders",
-        }, icon("refresh"), "Run setup again"),
-      ),
-    ),
-    h("div", { class: "settings-grid" }, tabs, body),
-  );
-  if (def === "server") await settingsServer(body, token);
-  else if (def === "emulators") await settingsEmulators(body, token);
-  else if (def === "kiosk") await settingsKiosk(body, token);
-  else if (def === "platforms") await settingsPlatforms(body, token);
-  else settingsAbout(body);
-}
-
-async function settingsServer(body, token) {
-  const cfg = state.config || (await api.config()).config;
-  const server = state.status?.server || {};
-  const activeId = cfg.active_server;
-  const list = (cfg.servers || []).map((s) => h("div", { class: "server-row" },
-    h("div", { class: "info" },
-      h("div", { class: "name" }, s.name || hostOf(s.url)),
-      h("div", { class: "url" }, s.url),
-    ),
-    s.id === activeId ? h("span", { class: "pillty" }, "Active") : h("button", { class: "btn small ghost", onClick: () => activateServer(s.id) }, "Use"),
-    h("button", { class: "icon-btn small", title: "Remove server", "aria-label": `Remove ${s.url}`, onClick: () => removeServer(s.id) }, icon("trash")),
-  ));
-
-  const authMode = h("select", { class: "select", id: "srvAuthMode" },
-    [["pair", "Pair a new token"], ["token", "Client token"], ["password", "Username & password"]].map(([v, l]) => h("option", { value: v }, l)),
-  );
-  const activeEntry = (cfg.servers || []).find((item) => item.id === activeId) || {};
-  const existingAuth = activeEntry.auth || {};
-  authMode.value = existingAuth.mode === "token" ? "token" : existingAuth.mode === "password" ? "password" : "pair";
-  const urlInput = h("input", { class: "input", id: "srvUrl", placeholder: "http://192.168.86.30:7676", value: server.url || "", spellcheck: "false" });
-  const nameInput = h("input", { class: "input", id: "srvName", placeholder: "Living-room RomM", value: server.name || "" });
-  const tokenInput = h("input", { class: "input", id: "srvToken", type: "password", placeholder: existingAuth.has_secret ? "•••••••• stored — leave blank to keep" : "rmm_…", autocomplete: "off" });
-  const userInput = h("input", { class: "input", id: "srvUser", placeholder: "james", autocomplete: "username", value: existingAuth.mode === "password" ? existingAuth.username || "" : "" });
-  const passInput = h("input", { class: "input", id: "srvPass", type: "password", autocomplete: "current-password", placeholder: existingAuth.has_secret ? "•••••••• stored — leave blank to keep" : "" });
-  const authFields = h("div", { class: "form-grid", id: "srvAuthFields" });
-  const statusLine = h("p", { class: "hint" }, server.reachable ? `Reachable · RomM ${server.version || ""}` : (server.error || ""));
-  if (server.reachable) statusLine.classList.add("good");
-
-  function paintAuthFields() {
-    const mode = authMode.value;
-    authFields.replaceChildren();
-    if (mode === "pair") {
-      authFields.append(h("div", { class: "field span" },
-        h("div", { class: "hint" }, "Save the address, then start a pairing to approve in RomM. This creates a token dedicated to RomMArcade."),
-        h("button", { class: "btn", style: { marginTop: "10px" }, onClick: () => startPairFromSettings(urlInput.value, nameInput.value) }, icon("server"), "Start pairing"),
-      ));
-    } else if (mode === "token") {
-      authFields.append(h("div", { class: "field span" }, h("label", { for: "srvToken" }, "Client token"), tokenInput,
-        h("div", { class: "hint" }, "A token from RomM, Client tokens. Leave the masked value untouched to keep the stored one.")));
-    } else {
-      authFields.append(
-        h("div", { class: "field" }, h("label", { for: "srvUser" }, "Username"), userInput),
-        h("div", { class: "field" }, h("label", { for: "srvPass" }, "Password"), passInput),
-      );
-    }
-  }
-  authMode.addEventListener("change", paintAuthFields);
-  paintAuthFields();
-
-  const card = h("div", { class: "card" },
-    h("div", { class: "card-head" },
-      h("div", { class: "grow" }, h("h3", null, "Servers"), h("p", { class: "sub" }, "RomMArcade can keep several RomM addresses and switch between them. The active one feeds the library.")),
-    ),
-    list.length ? h("div", { class: "server-list" }, list) : h("p", { class: "hint", style: { marginBottom: "14px" } }, "No server yet."),
-    h("div", { class: "divider" }),
-    h("div", { class: "form-grid" },
-      h("div", { class: "field span" }, h("label", { for: "srvUrl" }, "Server URL"), urlInput),
-      h("div", { class: "field" }, h("label", { for: "srvName" }, "Display name"), nameInput),
-      h("div", { class: "field" }, h("label", { for: "srvAuthMode" }, "Authentication"), authMode),
-      h("div", { class: "field span" }, authFields),
-    ),
-    statusLine,
-    h("div", { class: "row end", style: { marginTop: "16px" } },
-      h("button", { class: "btn", onClick: () => testFromSettings(urlInput.value, statusLine) }, icon("refresh"), "Test"),
-      h("button", { class: "btn primary", onClick: () => saveServerFromSettings(urlInput.value, nameInput.value, authMode.value, { token: tokenInput.value, username: userInput.value, password: passInput.value }) }, icon("check"), "Save server"),
-    ),
-  );
-  body.append(card);
-}
-
-async function activateServer(id) {
-  try {
-    const result = await api.activateServer(id);
-    state.status = await api.status();
-    clearClientCaches();
-    state.config = (await api.config()).config;
-    paintServerPill();
-    toast(`Now using ${result.server.name || hostOf(result.server.url)}`, "good");
-    route();
-  } catch (error) { toast(error.message, "bad"); }
-}
-
-async function removeServer(id) {
-  if (!confirm("Remove this server from RomMArcade? Installed games stay on disk.")) return;
-  try {
-    await api.removeServer(id);
-    state.config = (await api.config()).config;
-    state.status = await api.status();
-    clearClientCaches();
-    paintServerPill();
-    route();
-  } catch (error) { toast(error.message, "bad"); }
-}
-
-async function testFromSettings(url, statusLine) {
-  statusLine.className = "hint";
-  statusLine.textContent = "Testing…";
-  try {
-    const result = await api.testServer({ url });
-    statusLine.textContent = `Reachable · RomM ${result.server.version || ""}${result.server.user ? " · " + result.server.user.username : ""}`;
-    statusLine.classList.add("good");
-  } catch (error) {
-    statusLine.textContent = error.message;
-    statusLine.classList.add("bad");
-  }
-}
-
-async function saveServerFromSettings(url, name, mode, secrets) {
-  try {
-    let auth;
-    if (mode === "token" && secrets.token) auth = { mode: "token", token: secrets.token };
-    else if (mode === "password" && secrets.username && secrets.password) auth = { mode: "password", username: secrets.username, password: secrets.password };
-    else if (mode === "pair") auth = undefined;
-    else auth = undefined; // blank secret: keep the stored auth untouched
-    if (mode === "pair") {
-      const cfg = await api.saveConfig({ server: { url, name } });
-      state.config = cfg.config;
-      await startPairFromSettings(url, name);
-      return;
-    }
-    const result = await api.saveConfig(auth ? { server: { url, name, auth } } : { server: { url, name } });
-    state.config = result.config;
-    state.status = await api.status();
-    state.platforms = null;
-    state.installs = null;
-    paintServerPill();
-    toast("Server saved", "good");
-    route();
-  } catch (error) { toast(error.message, "bad"); }
-}
-
-async function startPairFromSettings(url, name) {
-  if (!url) { toast("Enter a server URL first", "bad"); return; }
-  try {
-    const pair = await api.pairStart({ url, name });
-    const sheet = h("div", { class: "sheet" },
-      h("h2", null, "Pair with RomM"),
-      h("p", null, "Open this address in RomM and approve the device. RomMArcade receives its own token."),
-      h("div", { class: "pair-box" },
-        h("div", { class: "pair-code" }, pair.user_code),
-        h("a", { class: "pair-url", href: pair.verification_url, target: "_blank", rel: "noreferrer" }, pair.verification_url),
-        h("div", { class: "pair-wait" }, h("span", { class: "spinner" }), "Waiting for approval…"),
-      ),
-      h("div", { class: "row end" }, h("button", { class: "btn ghost", onClick: closeModal }, "Later")),
-    );
-    const close = openModal(sheet);
-    const started = Date.now();
-    const poll = async () => {
-      try {
-        const result = await api.pairPoll({ device_code: pair.device_code });
-        if (result.status === "approved") {
-          state.config = (await api.config()).config;
-          state.status = await api.status();
-          state.platforms = null;
-          state.installs = null;
-          paintServerPill();
-          close();
-          toast(`Paired as ${result.user?.username || "a RomM user"}`, "good");
-          route();
-          return;
-        }
-        if (["denied", "expired"].includes(result.status)) {
-          close();
-          toast(result.status === "denied" ? "Pairing was denied in RomM" : "The pairing code expired", "bad");
-          return;
-        }
-      } catch (error) { /* keep waiting */ }
-      if (Date.now() - started < (Number(pair.expires_in) || 600) * 1000 && !document.getElementById("modal").hidden) {
-        setTimeout(poll, Math.max(3, Number(pair.interval) || 5) * 1000);
-      }
-    };
-    setTimeout(poll, Math.max(3, Number(pair.interval) || 5) * 1000);
-  } catch (error) { toast(error.message, "bad"); }
-}
-
-// One switch per emulator, on by default: a cabinet asked for a game, not for a
-// desktop with a game window floating on it.
 function fullscreenCard(platforms) {
   const table = { ...((state.config?.launch || {}).fullscreen || {}) };
   const seen = new Map();
@@ -5619,143 +6390,33 @@ function fullscreenCard(platforms) {
 }
 
 async function settingsEmulators(body, token) {
-  let emu = null;
   let platforms = [];
   let displays = { displays: [], source: "none", current: "" };
-  try { [emu, platforms] = await Promise.all([api.emudeck(), getPlatforms()]); } catch (error) {
-    body.append(h("div", { class: "card" }, h("h3", null, "EmuDeck"), h("p", { class: "sub" }, error.message)));
-    return;
-  }
+  try { platforms = await getPlatforms(); } catch { platforms = []; }
   try { displays = await api.displays(); } catch { /* the list stays empty */ }
   if (token !== state.renderToken) return;
-  state.emudeck = emu;
-  const enabled = emu.enabled !== false;
-  if (!enabled) {
-    body.append(emudeckDisabledCard());
-    return;
-  }
-  const mapping = new Map((emu.platforms || []).map((p) => [p.platform, p]));
-  const dirs = emu.rom_dirs || [];
-  const launchers = emu.launchers || [];
-  const cores = emu.cores || [];
-  const rows = platforms
-    .filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0)
-    .sort((a, b) => String(a.display_name || a.name).localeCompare(String(b.display_name || b.name)))
-    .map((p) => {
-      const key = p.fs_slug || p.slug;
-      const entry = mapping.get(key) || p.local || {};
-      const rowDirs = entry.dir && !dirs.includes(entry.dir) ? [entry.dir, ...dirs] : dirs;
-      const dirSelect = h("select", { class: "select", "aria-label": `Game folder for ${key}` },
-        h("option", { value: "" }, "— unmapped —"),
-        rowDirs.map((dir) => h("option", { value: dir, selected: dir === entry.dir }, dir)),
-      );
-      const choices = (emu.options || {})[key] || {};
-      const launcherIds = Array.isArray(choices.launchers) ? choices.launchers : null;
-      const coreChoices = Array.isArray(choices.cores) ? choices.cores : cores;
-      const launcherOptions = launchers.filter((l) =>
-        (!launcherIds || launcherIds.includes(l.id)) && (!l.superseded || l.id === entry.launcher));
-      if (entry.launcher && !launcherOptions.some((l) => l.id === entry.launcher)) {
-        const current = launchers.find((l) => l.id === entry.launcher);
-        launcherOptions.push(current || {
-          id: entry.launcher,
-          name: entry.launcher_name || entry.launcher,
-          ready: false,
-        });
-      }
-      const launcherSelect = h("select", { class: "select", "aria-label": `Launcher for ${key}` },
-        h("option", { value: "" }, "— none —"),
-        launcherOptions.map((l) => h("option", { value: l.id, selected: l.id === entry.launcher }, `${l.name}${l.ready ? "" : " (missing)"}`)),
-      );
-      const coreSelect = h("select", { class: "select", "aria-label": `Core for ${key}` });
-      let lastCore = entry.core || "";
-      const fillCores = () => {
-        const retro = launcherSelect.value === "retroarch";
-        const wanted = retro ? coreChoices : [];
-        coreSelect.replaceChildren(
-          h("option", { value: "" }, retro || !launcherSelect.value ? "— auto —" : "— not used —"),
-          ...wanted.map((core) => h("option", { value: core }, core)),
-        );
-        coreSelect.disabled = !retro;
-        coreSelect.title = retro
-          ? "RetroArch core for this system"
-          : "Only RetroArch takes a core; the standalone emulator brings its own";
-        coreSelect.value = retro && lastCore && wanted.includes(lastCore) ? lastCore : "";
-      };
-      fillCores();
-      const save = async () => {
-        try {
-          await api.mapPlatform({ platform: key, dir: dirSelect.value, launcher: launcherSelect.value, core: coreSelect.value });
-          toast(`${p.display_name || key} mapping saved`, "good");
-          state.platforms = null;
-        } catch (error) { toast(error.message, "bad"); }
-      };
-      dirSelect.addEventListener("change", save);
-      launcherSelect.addEventListener("change", async () => { fillCores(); await save(); });
-      coreSelect.addEventListener("change", () => { lastCore = coreSelect.value; save(); });
-      return h("tr", null,
-        h("td", { class: "platform" }, p.display_name || p.name || key, h("small", null, key)),
-        h("td", null, dirSelect),
-        h("td", null, launcherSelect),
-        h("td", null, coreSelect),
-        h("td", { class: "status" },
-          entry.exists
-            ? h("span", { class: "yes", title: "Folder exists" }, icon("check"))
-            : entry.dir
-              ? h("span", { class: "no", title: "Folder is created on first install" }, icon("plus"))
-              : h("span", { class: "no", title: "No game folder mapped" }, icon("alert"))),
-      );
-    });
-
+  const emulation = state.status?.emulation || {};
+  const lib = emulation.emulibrary || {};
   const emuCard = h("div", { class: "card" },
     h("div", { class: "card-head" },
-      h("div", { class: "grow" }, h("h3", null, "EmuDeck"), h("p", { class: "sub" }, "Detected installation and the launchers RomMArcade can hand a ROM to.")),
-      h("div", { class: "row" },
-        h("button", { class: "btn small", onClick: () => refreshEmudeck() }, icon("refresh"), "Rescan"),
+      h("div", { class: "grow" },
+        h("h3", null, "Emulators"),
+        h("p", { class: "sub" }, "EmuLibrary owns emulator inventory, installs, BIOS, saves, game folders and launching."),
       ),
+      h("a", { class: "btn small", href: "#/emulators" }, icon("cart"), "Open Emulators"),
     ),
-    emu.detected
+    lib.available
       ? h("div", { class: "emu-status" },
-          h("div", { class: "glyph" }, icon("folder")),
+          h("div", { class: "glyph" }, icon("cart")),
           h("div", { class: "txt" },
-            h("div", { class: "t" }, emu.root),
-            h("div", { class: "s" }, `ROMs ${emu.roms_root}`),
-            h("div", { class: "s" }, `BIOS ${emu.bios_root}`),
-            h("div", { class: "s" }, `Launchers ${emu.launchers_root}`),
+            h("div", { class: "t" }, `EmuLibrary ${lib.version || ""}`),
+            h("div", { class: "s" }, `${lib.layout?.preset ? `Layout ${lib.layout.preset} · ` : ""}${lib.layout?.roms_root || "No layout yet"}`),
           ),
-          h("span", { class: "badge local" }, "Found"),
+          h("span", { class: "badge local" }, "Ready"),
         )
-      : emu.library?.configured
-        ? h("div", { class: "emu-status" },
-            h("div", { class: "glyph" }, icon("folder")),
-            h("div", { class: "txt" },
-              h("div", { class: "t" }, "Game folders on this machine"),
-              h("div", { class: "s" }, `ROMs ${emu.library.roms_root}`),
-              h("div", { class: "s" }, `BIOS ${emu.library.bios_root}`),
-              h("div", { class: "s" }, "EmuDeck not installed — installs work, launching needs it"),
-            ),
-            h("span", { class: "badge local" }, "Local"),
-          )
-        : h("div", { class: "emu-status" },
-            h("div", { class: "glyph" }, icon("alert")),
-            h("div", { class: "txt" }, h("div", { class: "t" }, "EmuDeck not found"),
-              h("div", { class: "s" }, "Set a root below, or install EmuDeck and rescan.")),
-          ),
-    h("div", { class: "launcher-chips" },
-      launchers
-        .filter((l) => !l.superseded)
-        .map((l) => h("span", { class: `launcher-chip ${l.ready ? "ready" : "dead"}`, title: l.path }, l.name))),
-    h("div", { class: "form-grid", style: { marginTop: "16px" } },
-      h("div", { class: "field span" },
-        h("label", { for: "emuRoot" }, "EmuDeck root override"),
-        h("input", { class: "input", id: "emuRoot", placeholder: "/home/james/Emulation", value: state.config?.emudeck?.root || "" }),
-        h("div", { class: "hint" }, "Leave blank to use EmuDeck's own settings.json. A path accepts either the Emulation folder or the folder that contains it. Saving a root also switches installs back to EmuDeck."),
-      ),
-    ),
-    h("div", { class: "row end", style: { marginTop: "14px" } },
-      h("button", { class: "btn", onClick: () => saveEmuRoot() }, icon("check"), "Save root"),
-      h("button", { class: "btn ghost", onClick: (event) => scanMigration(event.currentTarget) },
-        icon("search"), "Find misplaced files"),
-    ),
+      : h("div", { class: "bios-banner" }, icon("alert"),
+          h("div", { class: "txt" }, h("b", null, "EmuLibrary is not installed."),
+            h("div", null, lib.error || "Set EMULIBRARY_PATH to a checkout, or install the package."))),
   );
 
   const currentDisplay = displays.current || state.config?.launch?.display || "";
@@ -5797,22 +6458,6 @@ async function settingsEmulators(body, token) {
       ),
     ),
   );
-
-  const mapCard = h("div", { class: "card" },
-    h("div", { class: "card-head" },
-      h("div", { class: "grow" }, h("h3", null, "Platform map"), h("p", { class: "sub" }, "Where each RomM platform lands on this machine, and which launcher and core opens it. Changes apply immediately.")),
-    ),
-    h("div", { class: "map-wrap" },
-      h("table", { class: "map-table" },
-        h("thead", null, h("tr", null,
-          h("th", null, "Platform"), h("th", null, "Game folder"), h("th", null, "Launcher"), h("th", null, "Core"), h("th", null, ""),
-        )),
-        h("tbody", null, rows),
-      ),
-    ),
-    h("p", { class: "hint", style: { marginTop: "10px" } },
-      "A + means the folder is not on disk yet; the first install creates it."),
-  );
   const statesOn = state.config?.save_sync?.states_enabled !== false;
   const statesButton = h("button", { class: "btn small" }, statesOn ? "Turn off" : "Turn on");
   statesButton.addEventListener("click", async () => {
@@ -5838,107 +6483,8 @@ async function settingsEmulators(body, token) {
     ),
   );
 
-  body.append(emuCard, playbackCard, fullscreenCard(platforms), statesCard, mapCard);
+  body.append(emuCard, playbackCard, fullscreenCard(platforms), statesCard);
 }
-
-async function refreshEmudeck() {
-  state.platforms = null;
-  state.emudeck = null;
-  try { await api.emudeck(); } catch { /* ignore */ }
-  route();
-}
-
-async function scanMigration(button) {
-  if (button) button.disabled = true;
-  try {
-    const result = await api.migrateScan();
-    const totals = result.totals || {};
-    if (!totals.files) {
-      toast("Everything is already in the active EmuDeck folder.", "good");
-      return;
-    }
-    if (!totals.move_files) {
-      toast(`No files need moving${totals.conflict_files ? `; ${totals.conflict_files} conflicting files were left untouched` : ""}.`, "info");
-      return;
-    }
-    openMigrationModal(result);
-  } catch (error) { toast(error.message, "bad"); }
-  finally { if (button) button.disabled = false; }
-}
-
-function openMigrationModal(result) {
-  const labels = { bios: "BIOS", roms: "Games", saves: "Saves", storage: "Storage / HDD" };
-  const totals = result.totals || {};
-  const categories = Object.entries(result.categories || {}).filter(([, value]) => value.files);
-  const sources = result.sources || [];
-  const rows = categories.map(([key, value]) => h("div", { class: "setup-file" },
-    h("div", { style: { minWidth: "0" } },
-      h("div", { class: "setup-name" }, labels[key] || key),
-      h("div", { class: "note" }, `${value.files} found · ${fmtBytes(value.bytes)}`),
-      value.conflict_files
-        ? h("div", { class: "note" }, `${value.conflict_files} already exist with different contents`)
-        : null,
-    ),
-    h("span", { class: `chip ${value.move_files ? "" : "ok"}` },
-      `${value.move_files} to move`),
-  ));
-  const sourceRows = sources.map((source) => h("div", { class: "note" },
-    `From ${source.root} · ${source.totals.files} files · ${fmtBytes(source.totals.bytes)}`));
-  const moveButton = h("button", {
-    class: "btn primary",
-    disabled: !totals.move_files,
-    onClick: async () => {
-      moveButton.disabled = true;
-      try {
-        const moved = await api.migrateMove();
-        const failed = moved.failed?.length || 0;
-        toast(`Moved ${moved.moved_files} file${moved.moved_files === 1 ? "" : "s"} · ${fmtBytes(moved.moved_bytes)}${failed ? ` · ${failed} failed` : ""}`,
-          failed ? "info" : "good");
-        closeModal();
-        await refreshEmudeck();
-      } catch (error) { toast(error.message, "bad"); moveButton.disabled = false; }
-    },
-  }, icon("download"), "Move files");
-  const summary = totals.files
-    ? `Found ${totals.files} files (${fmtBytes(totals.bytes)}) in ${sources.length} other Emulation folder${sources.length === 1 ? "" : "s"} under ${result.scan_root}.`
-    : `No other Emulation folders were found under ${result.scan_root}.`;
-  openModal(h("div", { class: "sheet" },
-    h("h2", null, "Fix EmuDeck folders"),
-    h("p", null, `Active folder: ${result.active_root || "not detected"}`),
-    h("p", null, summary),
-    sourceRows.length ? h("div", { style: { margin: "10px 0" } }, ...sourceRows) : null,
-    rows.length ? h("div", { style: { margin: "12px 0" } }, ...rows) : null,
-    totals.present_files
-      ? h("p", { class: "note" }, `${totals.present_files} files are already in place and will be left alone.`)
-      : null,
-    totals.conflict_files
-      ? h("p", { class: "note" }, `${totals.conflict_files} files conflict with existing files and will be left untouched.`)
-      : null,
-    h("p", { class: "note" },
-      "This checks the folders beside the active Emulation tree for BIOS, games, saves and storage; loose files elsewhere are not included."),
-    h("div", { class: "row end sheet-actions" },
-      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
-      moveButton,
-    ),
-  ));
-}
-
-async function saveEmuRoot() {
-  const value = document.getElementById("emuRoot")?.value?.trim() || "";
-  try {
-    // Naming an EmuDeck root is an explicit choice to let EmuDeck own the
-    // folders again, so the plain game-folder setup is cleared with it.
-    const body = { emudeck: { root: value } };
-    if (value) body.library = { mode: "", root: "", bios_root: "" };
-    const result = await api.saveConfig(body);
-    state.config = result.config;
-    state.platforms = null;
-    state.emudeck = null;
-    toast(value ? "EmuDeck root saved" : "EmuDeck root cleared", "good");
-    route();
-  } catch (error) { toast(error.message, "bad"); }
-}
-
 function settingsAbout(body) {
   const link = (href, label) => h("a", { class: "btn small", href, target: "_blank", rel: "noreferrer" }, label, icon("external"));
   body.append(
@@ -5950,7 +6496,8 @@ function settingsAbout(body) {
       h("div", { class: "facts" },
         fact("Version", state.status?.version || "—"),
         fact("Server", state.status?.server?.url || "Not configured"),
-        fact("EmuDeck", state.status?.emudeck?.root || "Not found"),
+        fact("Emulators", state.status?.emulation?.emulibrary?.version
+          ? `EmuLibrary ${state.status.emulation.emulibrary.version}` : "EmuLibrary unavailable"),
         fact("Data", "/.local/share/rommarcade", "", true),
       ),
       h("div", { class: "row", style: { marginTop: "16px" } },

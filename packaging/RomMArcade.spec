@@ -29,7 +29,7 @@ datas = collect_data_files(
 )
 hiddenimports = collect_submodules("webview")
 # EmuLibrary is the default provider and a required dependency.  A build that
-# silently omitted it would ship an EmuDeck-only app, so fail the build instead.
+# silently omitted it would ship an app that cannot launch anything, so fail the build instead.
 import emulibrary  # noqa: F401
 
 datas += collect_data_files("emulibrary", includes=["data/*.json"])

@@ -53,7 +53,7 @@ class KioskTests(unittest.TestCase):
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
-        cls.store.update({"emudeck": {"root": cls.emu}, "emulation": {"provider": "emudeck"}})
+        cls.store.update({"emulation": {"enabled": True}})
         cls.app = App(cls.store)
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
         cls.port = cls.httpd.server_address[1]

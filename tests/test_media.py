@@ -172,7 +172,7 @@ class ArchiveInstallTests(unittest.TestCase):
         manager = DownloadManager(state, os.path.join(tmp, "launcher.log"))
         rom = self._rom(file_name)
         mapping = {"path": os.path.join(tmp, "roms", "saturn"), "platform": "saturn"}
-        from rommarcade.emudeck import install_path
+        from rommarcade.naming import install_path
 
         dest = install_path(rom, mapping)
         job = manager._new_job(kind="rom", name=rom["name"], platform="saturn", dest=dest, total=0)

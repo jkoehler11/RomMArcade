@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from . import media
-from .emudeck import EmuDeckError, bios_target, install_path, is_multi_file, rom_file, sanitize_name
+from .naming import InstallError, bios_target, install_path, is_multi_file, rom_file, sanitize_name
 from .state import StateStore
 
 
@@ -83,7 +83,7 @@ class DownloadManager:
         if size:
             free = _free_bytes(target)
             if free < size + 64 * 1024 * 1024:
-                raise EmuDeckError(
+                raise InstallError(
                     f"Not enough free space for {rom.get('name') or 'this game'} "
                     f"({size / 1e9:.1f} GB needed)."
                 )
@@ -101,7 +101,7 @@ class DownloadManager:
 
     def enqueue_bios(self, platform: dict[str, Any], firmware: list[dict[str, Any]], bios_root: str, client) -> list[dict[str, Any]]:
         if not bios_root:
-            raise EmuDeckError("No BIOS folder is set on this machine. Choose where games should be stored first.")
+            raise InstallError("No BIOS folder is set on this machine. Choose where games should be stored first.")
         created = []
         for item in firmware:
             target = bios_target(item, bios_root)
@@ -206,7 +206,7 @@ class DownloadManager:
         file_info = rom_file(rom) or {}
         file_name = file_info.get("file_name") or rom.get("fs_name") or rom.get("file_name")
         if not file_name:
-            raise EmuDeckError("The server did not name a file for this game.")
+            raise InstallError("The server did not name a file for this game.")
         response = client.open_content(int(rom["id"]), file_name)
         try:
             content_type = (response.headers.get("Content-Type") or "").lower()
@@ -275,7 +275,7 @@ class DownloadManager:
                 os.unlink(part)
             except OSError:
                 pass
-            raise EmuDeckError(
+            raise InstallError(
                 f"The download stopped early ({received} of {header_total} bytes); nothing was installed."
             )
         with open(part, "rb") as handle:
@@ -285,7 +285,7 @@ class DownloadManager:
                 os.unlink(part)
             except OSError:
                 pass
-            raise EmuDeckError(
+            raise InstallError(
                 "The server returned a web page instead of the file. "
                 "Check this ROM or BIOS on the server, then try again."
             )
@@ -308,7 +308,7 @@ class DownloadManager:
                     name = member.filename.replace("\\", "/")
                     parts = [p for p in name.split("/") if p not in ("", ".")]
                     if name.startswith("/") or any(p == ".." for p in parts):
-                        raise EmuDeckError("The server sent an archive with an unsafe path.")
+                        raise InstallError("The server sent an archive with an unsafe path.")
                     target = os.path.join(staging, *parts)
                     os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
                     with bundle.open(member) as source, open(target, "wb") as out:
@@ -365,7 +365,7 @@ class DownloadManager:
         free = _free_bytes(target)
         if needed and free < needed + 64 * 1024 * 1024:
             os.replace(archive, dest)
-            raise EmuDeckError(
+            raise InstallError(
                 f"Not enough free space to unpack {os.path.basename(dest)} "
                 f"({needed / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free)."
             )
@@ -380,7 +380,7 @@ class DownloadManager:
             shutil.rmtree(staging, ignore_errors=True)
             os.replace(archive, dest)
             self._log(f"unpacking {os.path.basename(dest)} failed: {exc}")
-            raise EmuDeckError(
+            raise InstallError(
                 f"{os.path.basename(dest)} could not be unpacked: {exc}"
             ) from exc
         try:

@@ -1,4 +1,4 @@
-"""Keep EmuDeck saves in step with RomM around a launch.
+"""Keep emulator saves in step with RomM around a launch.
 
 RomM pairs saves on ``(rom_id, slot)``: a client that sends the same slot name
 for a game keeps one save in sync across machines.  RomMArcade uses
@@ -32,11 +32,11 @@ import zipfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from . import CLIENT_ID, __version__
 from .config import data_dir
-from .emudeck import matches_rom_stem, rom_target_name
+from .naming import matches_rom_stem, rom_target_name
 from .romm import RomMError
 
 SLOT = "autosave"
@@ -82,18 +82,17 @@ class LocalSave:
 class SaveContext:
     """Where one game's saves live on this machine.
 
-    ``flat`` is an EmuDeck saves folder scanned by ROM stem.  ``cemu`` is a Wii U
-    title folder under Cemu's MLC: the save unit is the title directory, addressed
-    by the 16-hex title id, and the server file is named after that id.
+    EmuLibrary knows each emulator's save folder and the artifact inside it, so
+    ``root`` is that folder and the artifacts are read from the library's scan.
     """
 
-    kind: str = "flat"
+    kind: str = "library"
     root: str = ""
     stem: str = ""
     saves: list[LocalSave] = field(default_factory=list)
     reason: str = ""
     title_id: str = ""
-    provider: str = "emudeck"
+    provider: str = "emulibrary"
     # Saves this machine has for the platform that no game has claimed.  The
     # operator binds one to a game once; guessing a pairing is how a sync moves
     # the wrong file.
@@ -175,311 +174,148 @@ def _slot_for_extension(extension: str, slot: str = SLOT) -> str:
     return f"{slot}-{cleaned or 'extra'}"
 
 
+def _emulator_save_name(server_name: str, stem: str, slot: str) -> str:
+    """The file name the emulator itself uses for a save RomM holds.
+
+    RomM shows its own version tag in a save's name (`1942 [2026-11-26_12-00].srm`).
+    Writing that into RetroArch's save folder leaves the emulator looking for the
+    plain stem and loading nothing.  A memory card or a sidecar is the exception:
+    its own name (a product code, a `-rtc` suffix) is what the emulator reads.
+    """
+    base = os.path.basename(str(server_name or "").strip())
+    if not base:
+        return ""
+    if slot != SLOT and not slot.startswith(SIDECAR_PREFIX):
+        return base
+    head, extension = os.path.splitext(base)
+    tagless = re.sub(r"\s*\[[^\]]*\]$", "", head).strip()
+    if matches_rom_stem(tagless, stem):
+        return stem + (extension or "")
+    return base
+
+
+def _zip_stem(name: str) -> str:
+    """The folder name RomM archived under a `.zip`, as one safe path component."""
+    base = os.path.basename(str(name or "").strip())
+    if base.lower().endswith(".zip"):
+        base = base[:-4]
+    return "" if base in ("", ".", "..") else base
+
+
+# -- Dreamcast VMU cards --------------------------------------------------
+#
+# A VMU image is 128 KB: 256 blocks of 512 bytes.  Each save on it is a file
+# whose description — the game's own name for the save — sits in the first 32
+# bytes of its first block, as two 16-character lines ("MAIN FILE       " /
+# "SONIC ADVENTURE ").  That is the only place a per-game VMU says which game it
+# belongs to, because its file name is a product code.
+#
+# Flycast's per-game images keep the directory table in block 253 and the FAT in
+# 254 where a stock card uses the last block, so the table is found by shape.
+# The name is offered for display only, never for pairing: Sonic Adventure 2
+# labels its card "SONIC ADVENTURE", so a match on it would hand one game's card
+# to another.
+
+VMU_BLOCK = 512
+VMU_MAX_READ = 512 * 256
+VMU_GENERIC_LABELS = {"main file", "game data", "save data", "data", "save"}
+
+
+def _vmu_text(raw: bytes) -> str:
+    return " ".join(raw.split(b"\x00")[0].decode("ascii", "replace").split())
+
+
+def _vmu_printable(raw: bytes) -> bool:
+    return all(32 <= ch < 127 or ch == 0 for ch in raw)
+
+
+def _vmu_entries(block: bytes) -> tuple[list[tuple[str, int]], int]:
+    """Named files in one directory block, and how many slots were empty."""
+    files: list[tuple[str, int]] = []
+    empty = 0
+    for index in range(VMU_BLOCK // 32):
+        entry = block[index * 32:(index + 1) * 32]
+        if len(entry) < 32 or entry[0] in (0x00, 0xFF):
+            empty += 1
+            continue
+        first = int.from_bytes(entry[2:4], "little")
+        name = entry[4:16]
+        if first >= 256 or not _vmu_printable(name):
+            empty += 1
+            continue
+        cleaned = _vmu_text(name)
+        if cleaned:
+            files.append((cleaned, first))
+        else:
+            empty += 1
+    return files, empty
+
+
+def vmu_contents(path: str) -> dict[str, Any]:
+    """What a VMU card holds: the names of its files and of the games on it.
+
+    A card Flycast has created but never written to is blank or unformatted and
+    answers with nothing rather than with a guess.
+    """
+    try:
+        if os.path.getsize(path) > VMU_MAX_READ:
+            return {}
+        with open(path, "rb") as handle:
+            data = handle.read(VMU_MAX_READ)
+    except OSError:
+        return {}
+    if len(data) < VMU_BLOCK * 2:
+        return {}
+    files: list[str] = []
+    descriptions: list[tuple[str, str]] = []
+    for index in range(len(data) // VMU_BLOCK):
+        found, empty = _vmu_entries(data[index * VMU_BLOCK:(index + 1) * VMU_BLOCK])
+        # A directory holds a handful of files; a block of save data that happens
+        # to look like entries is denser than that.
+        if not found or empty < (VMU_BLOCK // 32) // 2:
+            continue
+        for name, first in found:
+            if name in files:
+                continue
+            files.append(name)
+            header = data[first * VMU_BLOCK:first * VMU_BLOCK + 32]
+            if len(header) < 32 or not _vmu_printable(header):
+                continue
+            descriptions.append((_vmu_text(header[:16]), _vmu_text(header[16:])))
+    out: dict[str, Any] = {}
+    if files:
+        out["files"] = files[:16]
+    lines = [line for pair in descriptions for line in pair if line]
+    if lines:
+        out["titles"] = lines[:16]
+    title = ""
+    for _first, second in descriptions:
+        if second and second.lower() not in VMU_GENERIC_LABELS:
+            title = second
+            break
+    if not title:
+        for first_line, _second in descriptions:
+            if first_line and first_line.lower() not in VMU_GENERIC_LABELS:
+                title = first_line
+                break
+    if title:
+        out["title"] = title
+    return out
+
+
 def rom_stem(rom: dict[str, Any]) -> str:
     """The name the emulator gives this game's save, without its extension."""
     return os.path.splitext(rom_target_name(rom))[0]
 
 
-# EmuDeck points these emulators at their own save folders.  The per-platform
-# folders beside them are not what the emulator reads, so syncing there changes
-# the UI while the game still opens the old save.
-FLAT_SAVE_DIRS = {
-    "retroarch": os.path.join("retroarch", "saves"),
-    "melonds": os.path.join("melonds", "saves"),
-}
-UNSUPPORTED_SAVE_LAUNCHERS = {
-    "dolphin", "dolphin-emu", "primehack",
-    "ryujinx", "azahar", "xenia", "xenia-emu",
-    "xemu", "xemu-emu", "flycast", "duckstation", "pcsx2", "pcsx2-qt",
-    "ppsspp", "rpcs3", "shadps4", "vita3k",
-}
-
-
-def save_root(emulation_root: str, platform_dir: str, launcher: str = "") -> str:
-    if not emulation_root:
-        return ""
-    emulator_dir = FLAT_SAVE_DIRS.get((launcher or "").casefold())
-    if emulator_dir:
-        return os.path.join(emulation_root, "saves", emulator_dir)
-    if not platform_dir:
-        return ""
-    return os.path.join(emulation_root, "saves", platform_dir)
-
-
-def save_root_for(emulation_root: str, mapping: dict[str, Any]) -> str:
-    return save_root(
-        emulation_root,
-        str(mapping.get("dir") or mapping.get("platform") or ""),
-        str(mapping.get("launcher") or ""),
-    )
-
-
-def save_unsupported_reason(mapping: dict[str, Any]) -> str:
-    launcher = str(mapping.get("launcher") or "").casefold()
-    if launcher in FLAT_SAVE_DIRS or not launcher:
-        return ""
-    if launcher == "cemu":
-        # Resolved per title by build_save_context; it has its own 'no save yet'
-        # reason instead of an unsupported one.
-        return ""
-    if launcher in UNSUPPORTED_SAVE_LAUNCHERS:
-        name = mapping.get("launcher_name") or mapping.get("launcher") or "this emulator"
-        return f"Save management is not implemented for {name} yet; use the emulator's own save menu."
-    return "Save management is not available for this emulator yet."
-
-
-def local_saves(root: str, stem: str, slot: str = SLOT) -> list[LocalSave]:
-    """Every save belonging to one game in EmuDeck's saves folder.
-
-    Only immediate children named after the ROM are taken: memory cards and
-    shared folders that serve a whole system are not this game's to sync.
-    """
-    if not root or not stem or not os.path.isdir(root):
-        return []
-    files: list[LocalSave] = []
-    folders: list[LocalSave] = []
-    for name in sorted(os.listdir(root)):
-        lowered = name.lower()
-        # Our own backups and half-written downloads are not the emulator's saves.
-        if name.startswith(".") or ".pre-restore-" in lowered or lowered.endswith((".part", ".tmp", "~")):
-            continue
-        if not matches_rom_stem(name, stem):
-            continue
-        path = os.path.join(root, name)
-        if os.path.isdir(path):
-            folders.append(LocalSave(path=path, name=name, slot=slot, is_dir=True,
-                                     size=_size_of(path), mtime=_newest_mtime(path),
-                                     hash=folder_hash(path)))
-        elif os.path.isfile(path):
-            files.append(LocalSave(path=path, name=name, size=_size_of(path),
-                                   mtime=_newest_mtime(path), hash=_md5_file(path)))
-    out: list[LocalSave] = []
-    main: LocalSave | None = None
-    if folders and not files:
-        main = folders[0]
-        out.extend(folders[1:])
-    elif files:
-        preferred = [f for f in files if os.path.splitext(f.name)[1].lower() in MAIN_SAVE_EXTENSIONS]
-        main = max(preferred or files, key=lambda f: (f.size, f.name))
-        for extra in files:
-            if extra is main:
-                continue
-            extra.slot = _slot_for_extension(os.path.splitext(extra.name)[1], slot)
-            out.append(extra)
-    if main is not None:
-        main.slot = slot
-        out.insert(0, main)
-    for save in out:
-        save.extra["mtime_iso"] = datetime.fromtimestamp(save.mtime, timezone.utc).isoformat()
-    return out
-
-
-# -- Cemu (Wii U saves) ---------------------------------------------------
-#
-# Cemu keeps a game's save under <mlc>/usr/save/<title-high>/<title-low>/, with
-# the actual progress in its user/ subtree and a meta/ folder that names the
-# title.  There is no ROM-stem filename to scan for, so the title id is resolved
-# from (in order) the sync state, RomM's title_id, the names in the save metas,
-# and Cemu's own launch log.
-
-def _normalize_title(value: Any) -> str:
-    text = unicodedata.normalize("NFKD", str(value or ""))
-    text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    text = text.casefold().replace("&apos;", "'")
-    text = re.sub(r"[^a-z0-9]+", " ", text)
-    return " ".join(text.split())
-
-
-def _normalize_title_id(value: Any) -> str:
-    raw = re.sub(r"[^0-9a-fA-F]", "", str(value or "")).lower()
-    if len(raw) == 16:
-        return raw
-    if len(raw) == 8:
-        # A bare low id is the base title's save; updates and DLC have their own
-        # high ids but share the base game's save data.
-        return "00050000" + raw
-    return ""
-
-
-def _cemu_name_keys(rom: dict[str, Any]) -> set[str]:
-    keys: set[str] = set()
-    for value in (rom.get("name"), rom.get("fs_name_no_ext"), rom.get("fs_name"), rom.get("target_name")):
-        text = str(value or "").strip()
-        if not text:
-            continue
-        keys.add(_normalize_title(text))
-        keys.add(_normalize_title(os.path.splitext(text)[0]))
-    keys.discard("")
-    return keys
-
-
-def cemu_config_and_mlc() -> tuple[str, str]:
-    """Cemu's config folder and the MLC tree that actually holds saves."""
-    home = os.path.expanduser("~")
-    if sys.platform == "win32":
-        base = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
-        local = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
-        config = os.path.join(base, "Cemu")
-        candidates = [os.path.join(config, "mlc01"), os.path.join(local, "Cemu", "mlc01")]
-    elif sys.platform == "darwin":
-        config = os.path.join(home, "Library", "Application Support", "Cemu")
-        candidates = [os.path.join(config, "mlc01")]
-    else:
-        config = os.path.join(home, ".config", "Cemu")
-        candidates = [os.path.join(home, ".local", "share", "Cemu", "mlc01")]
-    storage = os.path.join(home, "Emulation", "storage", "cemu")
-    candidates += [os.path.join(storage, "mlc01"), storage]
-    settings = os.path.join(config, "settings.xml")
-    if os.path.isfile(settings):
-        try:
-            root = ET.parse(settings).getroot()
-            node = root.find(".//mlc_path")
-            value = (node.text or "").strip() if node is not None else ""
-            if value:
-                value = os.path.expanduser(value)
-                candidates.insert(
-                    0,
-                    value if os.path.isdir(os.path.join(value, "usr")) else os.path.join(value, "mlc01"),
-                )
-        except (ET.ParseError, OSError):
-            pass
-    for candidate in candidates:
-        if os.path.isdir(os.path.join(candidate, "usr", "save")):
-            return config, candidate
-    for candidate in candidates:
-        if os.path.isdir(candidate):
-            return config, candidate
-    return config, candidates[0] if candidates else ""
-
-
-def _cemu_meta(path: str) -> tuple[str, list[str]]:
-    """The title id and display names from a save's meta/meta.xml."""
-    try:
-        root = ET.parse(path).getroot()
-    except (ET.ParseError, OSError):
-        return "", []
-    title_id = _normalize_title_id(root.findtext("title_id") or "")
-    names = []
-    for tag in ("longname_en", "shortname_en", "longname_ja", "shortname_ja"):
-        value = (root.findtext(tag) or "").strip()
-        if value:
-            names.append(value)
-    return title_id, names
-
-
-def cemu_save_titles(mlc: str) -> list[tuple[str, list[str]]]:
-    """Every save title Cemu has a folder for: (title id, display names)."""
-    base = os.path.join(mlc, "usr", "save")
-    out: list[tuple[str, list[str]]] = []
-    try:
-        highs = sorted(os.listdir(base))
-    except OSError:
-        return out
-    for high in highs:
-        if not re.fullmatch(r"[0-9a-fA-F]{8}", high):
-            continue
-        high_dir = os.path.join(base, high)
-        try:
-            lows = sorted(os.listdir(high_dir))
-        except OSError:
-            continue
-        for low in lows:
-            if not re.fullmatch(r"[0-9a-fA-F]{8}", low):
-                continue
-            meta = os.path.join(high_dir, low, "meta", "meta.xml")
-            if not os.path.isfile(meta):
-                continue
-            title_id, names = _cemu_meta(meta)
-            out.append((title_id or (high + low).lower(), names))
-    return out
-
-
-def _cemu_log_title(config: str, mlc: str, rom: dict[str, Any]) -> str:
-    """Recover the title id Cemu logged for this ROM on an earlier launch."""
-    keys = _cemu_name_keys(rom)
-    if not keys:
-        return ""
-    candidates = [
-        os.path.join(os.path.dirname(mlc), "log.txt"),
-        os.path.join(config, "log.txt"),
-        os.path.join(os.path.expanduser("~"), ".local", "share", "Cemu", "log.txt"),
-    ]
-    path = next((entry for entry in candidates if os.path.isfile(entry)), "")
-    if not path:
-        return ""
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            lines = handle.readlines()[-500:]
-    except OSError:
-        return ""
-    base = ""
-    for line in lines:
-        match = re.search(r"Base:\s*(.+?)(?:\s*\[[A-Z0-9]+\])?\s*$", line)
-        if match:
-            base = match.group(1).strip()
-            continue
-        match = re.search(r"TitleId:\s*([0-9a-fA-F]{8}-[0-9a-fA-F]{8})", line)
-        if match and base:
-            stem = os.path.splitext(os.path.basename(base))[0]
-            if _normalize_title(stem) in keys:
-                return _normalize_title_id(match.group(1))
-            base = ""
-    return ""
-
-
-def _cemu_context(rom: dict[str, Any], slot: str, title_hint: str = "") -> SaveContext:
-    config, mlc = cemu_config_and_mlc()
-    if not mlc or not os.path.isdir(os.path.join(mlc, "usr", "save")):
-        return SaveContext(kind="cemu", reason="Cemu's MLC save folder was not found on this machine.")
-    title_id = _normalize_title_id(title_hint) or _normalize_title_id(rom.get("title_id"))
-    if not title_id:
-        keys = _cemu_name_keys(rom)
-        for candidate, names in cemu_save_titles(mlc):
-            if any(_normalize_title(name) in keys for name in names):
-                title_id = candidate
-                break
-    if not title_id:
-        title_id = _cemu_log_title(config, mlc, rom)
-    if not title_id:
-        return SaveContext(
-            kind="cemu",
-            reason=(
-                "Cemu has not created a save for this game yet. Play it once and "
-                "save sync will follow the folder Cemu writes."
-            ),
-        )
-    high, low = title_id[:8], title_id[8:]
-    # The progress lives in the title's user/ subtree; meta/ describes the title
-    # and is not part of the save, so syncing user/ keeps the folder hash equal to
-    # the zip RomM stores.
-    title_dir = os.path.join(mlc, "usr", "save", high, low)
-    saves = [save for save in local_saves(title_dir, "user", slot) if save.hash]
-    for save in saves:
-        if save.is_dir:
-            # Server versions and the Saves panel name the unit after the title.
-            save.name = f"{high}-{low}"
-    return SaveContext(kind="cemu", root=title_dir, stem="user", saves=saves, title_id=title_id)
-
-
-def build_save_context(rom: dict[str, Any], mapping: dict[str, Any], emulation_root: str,
-                       slot: str = SLOT, title_hint: str = "") -> SaveContext:
-    launcher = str(mapping.get("launcher") or "").casefold()
-    if launcher == "cemu":
-        return _cemu_context(rom, slot, title_hint)
-    unsupported = save_unsupported_reason(mapping)
-    if unsupported:
-        return SaveContext(reason=unsupported)
-    root = save_root_for(emulation_root, mapping)
-    stem = rom_stem(rom)
-    if not root or not stem:
-        return SaveContext(root=root, stem=stem,
-                           reason="No save folder is known for this platform.")
-    return SaveContext(root=root, stem=stem, saves=local_saves(root, stem, slot))
-
-
 # Kinds EmuLibrary reports that hold save data for a game. `state` is a save
 # state, `config` is emulator configuration and neither belongs in RomM's saves.
 LIBRARY_SAVE_KINDS = ("save", "memory_card")
+
+
+def _fingerprint(artifact: dict[str, Any]) -> tuple[str, int]:
+    """Enough of an artifact to tell whether the emulator touched it."""
+    return (str(artifact.get("mtime") or ""), int(artifact.get("size_bytes") or 0))
 
 
 def _artifact_mtime(artifact: dict[str, Any]) -> float:
@@ -492,52 +328,106 @@ def _artifact_mtime(artifact: dict[str, Any]) -> float:
         return 0.0
 
 
+def _artifact_card(artifact: dict[str, Any]) -> dict[str, Any]:
+    """What the save file itself says it holds, for formats that say anything."""
+    if artifact.get("is_dir"):
+        return {}
+    name = str(artifact.get("filename") or "").lower()
+    if str(artifact.get("format") or "").lower() != "vmu" and not name.endswith(".vmu"):
+        return {}
+    path = str(artifact.get("path") or "")
+    return vmu_contents(path) if path else {}
+
+
+def _local_hash(path: str, is_dir: bool) -> str | None:
+    """The hash RomM stores for a file or folder save: an MD5.
+
+    A catalogue reports SHA-256, and every comparison against the server is on
+    RomM's `content_hash`, so a SHA-256 here makes every save look changed: a
+    re-upload of identical bytes is stored again, and the panel never says
+    "Synced".  Folders hash the way RomM hashes the zip it keeps.
+    """
+    if not path:
+        return None
+    return folder_hash(path) if is_dir else _md5_file(path)
+
+
 def _artifact_local_save(artifact: dict[str, Any], slot: str) -> LocalSave:
     path = str(artifact.get("path") or "")
     name = str(artifact.get("filename") or os.path.basename(path))
+    is_dir = bool(artifact.get("is_dir"))
+    card = _artifact_card(artifact)
+    digest = _local_hash(path, is_dir)
     return LocalSave(
         path=path,
         name=name,
         slot=_slot_for_extension(name, slot),
-        is_dir=bool(artifact.get("is_dir")),
+        is_dir=is_dir,
         size=int(artifact.get("size_bytes") or 0),
         mtime=_artifact_mtime(artifact),
-        hash=artifact.get("sha256") or None,
+        hash=digest or artifact.get("sha256") or None,
         extra={
             "artifact_id": artifact.get("id"),
             "emulator": artifact.get("emulator"),
             "format": artifact.get("format"),
             "rom_key": artifact.get("rom_key"),
+            # What the catalogue itself computed, kept for debugging: the hash the
+            # sync compares is the MD5 above.
+            "sha256": artifact.get("sha256") or "",
+            # A card's own name for what it holds ("SONIC ADVENTURE"), when the
+            # format has one to read.
+            "title": card.get("title") or "",
+            "titles": card.get("titles") or [],
         },
     )
 
 
 def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, Any]],
-                               slot: str = SLOT, binding: list[str] | tuple[str, ...] = ()) -> SaveContext:
-    """This game's saves as the catalogue describes them, not as EmuDeck names them.
+                               slot: str = SLOT, binding: list[str] | tuple[str, ...] = (),
+                               *, claimed: Iterable[str] = (),
+                               server_names: Iterable[str] = (),
+                               offerable_emulators: Iterable[str] | None = None,
+                               locations: Iterable[dict[str, Any]] = ()) -> SaveContext:
+    """This game's saves as EmuLibrary's catalogue describes them, not as a folder shape guesses.
 
-    Two ways to decide which artifacts are this game's:
+    Three ways to decide which artifacts are this game's, all of them evidence:
 
     * an explicit binding, written by an operator once ("this VMU is that game");
     * the name stem, which is exactly how a RetroArch-family save is named
-      (`Breath of Fire (USA).srm`).
+      (`Breath of Fire (USA).srm`);
+    * a save RomM already holds for this ROM under that file name.  RomM pairs a
+      save with a rom id, so a local `T40301N_00_vmu_save_A1.bin` is Sonic
+      Adventure's because the server's copy for Sonic Adventure is called that.
 
-    Anything else is offered back as `bindable` rather than guessed: a Dreamcast
-    VMU is named after a product code, a PSP save after a disc id, and pairing the
-    wrong one silently would move save data between games.
+    Anything else stays out of this game's saves.  A save another game has claimed
+    is never offered here either: listing it under every Dreamcast game is what
+    made the panel look like it showed the wrong saves.  What remains unclaimed is
+    offered back as `bindable` — an operator can still say "this one is that game",
+    but nothing is paired by a guess.
     """
     stem = rom_stem(rom)
     usable = [item for item in artifacts if item.get("kind") in LIBRARY_SAVE_KINDS]
+    elsewhere = {str(value) for value in (claimed or ()) if str(value)}
+    if elsewhere:
+        usable = [item for item in usable if str(item.get("id")) not in elsewhere]
+    names = {str(value) for value in (server_names or ()) if str(value)}
     wanted = {str(value) for value in (binding or []) if str(value)}
     if wanted:
         chosen = [item for item in usable if str(item.get("id")) in wanted]
-        claimed = set(wanted)
+        claimed_ids = set(wanted)
     else:
         chosen = [item for item in usable if matches_rom_stem(str(item.get("rom_key") or ""), stem)]
-        claimed = {str(item.get("id")) for item in chosen}
+        known = {str(item.get("id")) for item in chosen}
+        for item in usable:
+            # A name RomM already stores for this game is the emulator's own name
+            # for its save; the server is the one place that pairing is written down.
+            if str(item.get("id")) not in known and str(item.get("filename") or "") in names:
+                chosen.append(item)
+                known.add(str(item.get("id")))
+        claimed_ids = known
     saves = [_artifact_local_save(item, slot) for item in chosen]
     # One save is the game's own (the shared slot); the rest are sidecars, exactly
-    # as the EmuDeck path decides it: a known save extension wins, the biggest among
+    # as the mapping decides it: a known save extension wins, the biggest among
     # equals, and a folder beats files when it is the only unit.
     if saves:
         preferred = [save for save in saves
@@ -568,19 +458,44 @@ def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, An
             if path:
                 root = path if item.get("is_dir") else os.path.dirname(path)
                 break
-    reason = "" if usable else "The catalogue knows no save folder for this platform."
-    bindable = [
-        {
+    if not root:
+        # No save file exists yet, but the catalogue still names the folder the
+        # emulator will write into.  Prefer this platform's own folder over one
+        # shared by every platform.
+        known = sorted(
+            (item for item in locations if isinstance(item, dict) and item.get("path")),
+            key=lambda item: (not item.get("exists"), str(item.get("scope") or "") != "game"),
+        )
+        for item in known:
+            path = str(item.get("path") or "")
+            if os.path.isdir(path):
+                root = path
+                break
+    reason = "" if (usable or root) else "The catalogue knows no save folder for this platform."
+    def bindable_row(item: dict[str, Any]) -> dict[str, Any]:
+        card = _artifact_card(item)
+        return {
             "id": item.get("id"),
             "name": item.get("filename") or os.path.basename(str(item.get("path") or "")),
             "emulator": item.get("emulator_name") or item.get("emulator") or "",
             "format": item.get("format") or "",
             "size": int(item.get("size_bytes") or 0),
+            "mtime": item.get("mtime") or "",
             "path": item.get("path") or "",
             "title_id": item.get("title_id") or "",
+            # What the save itself says it holds, so an operator can tell one
+            # unclaimed card from another without decoding a product code.
+            "title": card.get("title") or "",
+            "titles": card.get("titles") or [],
+            "files": card.get("files") or [],
         }
+
+    offerable = None if offerable_emulators is None else {str(value) for value in offerable_emulators}
+    bindable = [
+        bindable_row(item)
         for item in usable
-        if str(item.get("id")) not in claimed
+        if offerable is None or str(item.get("emulator")) in offerable
+        if str(item.get("id")) not in claimed_ids
         # RetroArch keeps every system's save in one directory, so a file there
         # cannot be offered as "this platform's save" — it would list the NES
         # saves under Dreamcast. Those still match by name.
@@ -595,6 +510,19 @@ def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, An
                        title_id=title_id, provider="emulibrary", bindable=bindable)
 
 
+def _normalize_title(value: Any) -> str:
+    """A game's name reduced to the words that identify it.
+
+    Save cards name their game in their own spelling ("SONIC ADVENTURE"); matching
+    that to RomM's title needs case, accents and punctuation out of the way.
+    """
+    text = unicodedata.normalize("NFKD", str(value or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    text = text.casefold().replace("&apos;", "'")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return " ".join(text.split())
+
+
 def _never_library() -> bool:
     return False
 
@@ -607,31 +535,84 @@ class LibrarySaves:
         self.config = config
         self.log = log
         self.ttl = ttl
-        self._cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+        self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._offering: dict[str, tuple[float, set[str] | None]] = {}
         self._lock = threading.RLock()
 
     def invalidate(self) -> None:
         with self._lock:
             self._cache.clear()
+            self._offering.clear()
 
-    def artifacts(self, platform: str) -> list[dict[str, Any]]:
+    def _fetch(self, platform: str) -> dict[str, Any]:
+        """EmuLibrary's saves payload for a platform, cached for a few seconds."""
         platform = str(platform or "").strip().lower()
         if not platform:
-            return []
+            return {"saves": [], "by_emulator": []}
         now = time.time()
         with self._lock:
             hit = self._cache.get(platform)
             if hit and now - hit[0] < self.ttl:
                 return hit[1]
         try:
-            payload = self.service.saves(platform, checksum=True) or {}
-            items = [item for item in (payload.get("saves") or []) if isinstance(item, dict)]
+            payload = self.service.saves(platform, checksum=True, include_locations=True) or {}
         except Exception as exc:  # noqa: BLE001 - a library miss is not a crash
             self.log(f"save sync: EmuLibrary saves for {platform} failed: {exc}")
-            items = []
+            payload = {"saves": [], "by_emulator": []}
         with self._lock:
-            self._cache[platform] = (now, items)
-        return items
+            self._cache[platform] = (now, payload)
+        return payload
+
+    def artifacts(self, platform: str) -> list[dict[str, Any]]:
+        return [item for item in (self._fetch(platform).get("saves") or [])
+                if isinstance(item, dict)]
+
+    def locations(self, platform: str) -> list[dict[str, Any]]:
+        """The save folders the catalogue expects, even when they hold no files.
+
+        A game that has never been played still has a save folder, and the panel
+        has to name it: an empty folder is not "no save support".
+        """
+        rows: list[dict[str, Any]] = []
+        for group in self._fetch(platform).get("by_emulator") or []:
+            for location in group.get("locations") or []:
+                if isinstance(location, dict) and location.get("path"):
+                    rows.append({**location, "emulator": group.get("emulator")})
+        return rows
+
+    def offering_emulators(self, platform: str) -> set[str] | None:
+        """The emulators whose save folder belongs to this platform first.
+
+        A folder can serve two platforms — Flycast writes VMUs for Dreamcast and
+        for Naomi arcade boards, Dolphin keeps GameCube cards beside Wii saves — and
+        a file in it cannot say which of the two it is.  Offering the folder under
+        both is how an arcade game came to list five Dreamcast cards as its own
+        unclaimed saves.  The catalogue's first platform for the emulator is the one
+        the folder belongs to; ``None`` means the catalogue would not say.
+        """
+        platform = str(platform or "").strip().lower()
+        if not platform:
+            return None
+        now = time.time()
+        with self._lock:
+            hit = self._offering.get(platform)
+            if hit and now - hit[0] < self.ttl:
+                return hit[1]
+        info = None
+        try:
+            info = self.service.platform_info(platform) or {}
+        except Exception as exc:  # noqa: BLE001 - a library miss is not a crash
+            self.log(f"save sync: EmuLibrary platform {platform} failed: {exc}")
+        rows = [row for row in (info or {}).get("emulators") or [] if isinstance(row, dict)]
+        if not rows:
+            with self._lock:
+                self._offering[platform] = (now, None)
+            return None
+        offered = {str(row.get("id")) for row in rows
+                   if [str(value) for value in row.get("platforms") or []][:1] == [platform]}
+        with self._lock:
+            self._offering[platform] = (now, offered)
+        return offered
 
     def bindings(self, rom_id: int) -> list[str]:
         section = (self.config.get().get("save_sync") or {})
@@ -639,10 +620,64 @@ class LibrarySaves:
         value = table.get(str(int(rom_id))) or []
         return [str(item) for item in value if str(item)] if isinstance(value, list) else []
 
-    def context(self, rom: dict[str, Any], slot: str = SLOT) -> SaveContext:
+    def refused(self, rom_id: int) -> set[str]:
+        """Saves the operator took off this game: never claimed automatically."""
+        section = (self.config.get().get("save_sync") or {})
+        raw = section.get("refused")
+        table: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        value = table.get(str(int(rom_id))) or []
+        return {str(item) for item in value if str(item)} if isinstance(value, list) else set()
+
+    def refuse(self, rom_id: int, ids: Iterable[str]) -> None:
+        writer = getattr(self.config, "set_save_refusals", None)
+        if writer is not None:
+            writer(int(rom_id), sorted(self.refused(rom_id) | {str(i) for i in ids if str(i)}))
+
+    def accept(self, rom_id: int, ids: Iterable[str]) -> None:
+        """Saves the operator bound by hand are not refused any more."""
+        keep = self.refused(rom_id) - {str(i) for i in ids if str(i)}
+        writer = getattr(self.config, "set_save_refusals", None)
+        if writer is not None:
+            writer(int(rom_id), sorted(keep))
+
+    def claimed_elsewhere(self, rom_id: int) -> set[str]:
+        """Save ids another game has already claimed.
+
+        A VMU, a PSP save and a 3DS title folder all live in one folder per
+        platform.  Handing every one of them to every game on that platform is
+        what made Dreamcast games list each other's saves; a save that one game
+        has claimed is not a candidate for the next one.
+        """
+        section = (self.config.get().get("save_sync") or {})
+        raw = section.get("bindings")
+        table: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        mine = str(int(rom_id))
+        out: set[str] = set()
+        for key, value in table.items():
+            if str(key) == mine or not isinstance(value, list):
+                continue
+            out.update(str(item) for item in value if str(item))
+        return out
+
+    def bind(self, rom_id: int, ids: Iterable[str]) -> None:
+        """Remember which saves belong to one game (`bindings` in the config)."""
+        writer = getattr(self.config, "set_save_bindings", None)
+        if writer is None:
+            return
+        writer(int(rom_id), [str(item) for item in ids if str(item)])
+        self.invalidate()
+        self.log(f"save sync: rom {rom_id} now owns {len(list(ids))} save(s)")
+
+    def context(self, rom: dict[str, Any], slot: str = SLOT,
+                server_names: Iterable[str] = ()) -> SaveContext:
         platform = str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
         return build_library_save_context(
-            rom, self.artifacts(platform), slot=slot, binding=self.bindings(int(rom["id"])),
+            rom, self.artifacts(platform), slot=slot,
+            binding=self.bindings(int(rom["id"])),
+            claimed=self.claimed_elsewhere(int(rom["id"])),
+            server_names=server_names,
+            offerable_emulators=self.offering_emulators(platform),
+            locations=self.locations(platform),
         )
 
 
@@ -727,12 +762,24 @@ class SaveSyncService:
         self.client_device_identifier = client_device_identifier or ""
         self.state = SyncState()
         # Set by the server when EmuLibrary is the provider: it knows where each
-        # emulator keeps its saves, which EmuDeck's folders cannot say.
+        # emulator keeps its saves, which a guessed folder shape cannot say.
         self.library: "LibrarySaves | None" = None
         self.library_active: "Callable[[], bool]" = _never_library
         self._lock = threading.RLock()
         self._last: dict[str, Any] = {}
         self._unsupported: set[str] = set()
+        # What the platform's save folder held when the emulator started, per rom:
+        # the diff after it exits is the game's own save (see _learn_saves).
+        self._player_before: dict[str, dict[str, tuple[str, int]]] = {}
+        # The ROM file a channel keys to, per rom; and servers too old to have
+        # save channels, which are asked once and never again.
+        self._rom_files: dict[int, int] = {}
+        self._snapshots_unsupported: set[str] = set()
+        # Channels already holding a current snapshot: never pushed into again.
+        self._channels_settled: set[str] = set()
+        # Every game on a platform by normalized name, for identifying a save that
+        # names its own game (a Dreamcast card says "SONIC ADVENTURE").
+        self._platform_games: dict[int, dict[str, list[int]]] = {}
 
     # -- settings ---------------------------------------------------------
     def settings(self) -> dict[str, Any]:
@@ -814,7 +861,7 @@ class SaveSyncService:
 
     # -- sync -------------------------------------------------------------
     def before_play(self, rom: dict[str, Any], mapping: dict[str, Any],
-                    emulation_root: str, client, server: dict[str, Any] | None) -> dict[str, Any]:
+                    client, server: dict[str, Any] | None) -> dict[str, Any]:
         """Bring the game's saves in step before the emulator starts."""
         settings = self.settings()
         summary: dict[str, Any] = {
@@ -836,7 +883,15 @@ class SaveSyncService:
             return summary
         active_slot = self.active_slot(server_key, int(rom["id"]))
         summary["slot"] = active_slot
-        context = self.save_context(server_key, rom, mapping, emulation_root, active_slot)
+        # What the emulator will write is not named after the ROM for a VMU, a disc
+        # id or a title id, so the local side is attributed with the server's own
+        # pairing before anything is compared or restored.
+        rows = self._server_saves(client, int(rom["id"]))
+        names = ([str(row.get("file_name") or "") for row in rows if row.get("file_name")]
+                 if self.library is not None and self.library_active() else [])
+        self._remember_saves(rom)
+        context = self.save_context(server_key, rom, mapping, active_slot,
+                                    server_names=names)
         if context.reason:
             summary["status"] = "unsupported"
             summary["reason"] = context.reason
@@ -846,6 +901,20 @@ class SaveSyncService:
         if not root:
             summary["reason"] = "No save folder is known for this platform."
             return summary
+        # A card that names its own game is claimed before the launch looks for
+        # this game's saves, so the session syncs the right file.
+        if self._claim_identified(client, rom, context):
+            context = self.save_context(server_key, rom, mapping, active_slot,
+                                        server_names=names)
+        # A save RomM still files as "Older client" is made the channel's snapshot
+        # here too: the launch plan's no-op path never uploads the bytes again.
+        if rows:
+            try:
+                identity_row = self.identity(client, server)
+            except (RomMError, SaveSyncUnsupported):
+                identity_row = None
+            self._ensure_snapshot(client, server_key, rom,
+                                  self._head_for(rows, active_slot), mapping, identity_row)
         with self._lock:
             try:
                 saves = context.saves
@@ -898,7 +967,8 @@ class SaveSyncService:
 
                 for item in downloads:
                     try:
-                        self._download(client, server_key, int(rom["id"]), item, identity, root, stem)
+                        self._download(client, server_key, int(rom["id"]), item, identity, root, stem,
+                                       named=context.provider == "emulibrary")
                         summary["downloaded"] += 1
                         summary["items"].append(_item_public(item))
                     except (RomMError, OSError, zipfile.BadZipFile) as exc:
@@ -915,7 +985,7 @@ class SaveSyncService:
                 for item in uploads:
                     try:
                         self._upload(client, server_key, int(rom["id"]), item, identity, mapping,
-                                     overwrite=bool(item.get("overwrite")))
+                                     overwrite=bool(item.get("overwrite")), rom=rom)
                         summary["uploaded"] += 1
                         summary["items"].append(_item_public(item))
                     except RomMError as exc:
@@ -954,7 +1024,7 @@ class SaveSyncService:
                 return summary
 
     def after_play(self, rom: dict[str, Any], mapping: dict[str, Any],
-                   emulation_root: str, client, server: dict[str, Any] | None) -> dict[str, Any]:
+                   client, server: dict[str, Any] | None) -> dict[str, Any]:
         """Push what the emulator wrote once it has exited."""
         settings = self.settings()
         summary: dict[str, Any] = {"enabled": settings["enabled"], "status": "skipped",
@@ -965,7 +1035,17 @@ class SaveSyncService:
         if server_key in self._unsupported:
             return summary
         active_slot = self.active_slot(server_key, int(rom["id"]))
-        context = self.save_context(server_key, rom, mapping, emulation_root, active_slot)
+        # The emulator just wrote into the folder the library scanned before it
+        # started; read it again rather than an artifact list from before the play.
+        if self.library is not None:
+            self.library.invalidate()
+        # Which file the emulator wrote is the answer to "whose save is this" for
+        # a VMU or a disc id; claim it before anything is read or uploaded.
+        learned = self._learn_saves(rom)
+        if learned:
+            summary["learned"] = learned
+        context = self.save_context(server_key, rom, mapping, active_slot,
+                                    server_names=self._server_save_names(client, int(rom["id"])))
         if context.reason or not context.root:
             summary["status"] = "unsupported"
             summary["reason"] = context.reason
@@ -987,7 +1067,7 @@ class SaveSyncService:
                         continue
                     item = {"do": "upload", "slot": save.slot, "local": save, "reason": "played"}
                     try:
-                        self._push(client, server_key, int(rom["id"]), item, identity, mapping)
+                        self._push(client, server_key, int(rom["id"]), item, identity, mapping, rom=rom)
                         summary["uploaded"] += 1
                         summary["items"].append(_item_public(item))
                     except RomMError as exc:
@@ -1022,25 +1102,205 @@ class SaveSyncService:
     def unsupported(self, mapping: dict[str, Any]) -> str:
         """Why this game cannot sync, or "" when it can.
 
-        `save_unsupported_reason` is EmuDeck's rule about EmuDeck's folders; it has
-        nothing to say about a catalogue that knows each emulator's save path.
+        EmuLibrary names each emulator's save path, so it has the answer.  Without
+        it there is no folder to read and the panel says so instead of guessing.
         """
         if self.library is not None and self.library_active():
             return ""
-        return save_unsupported_reason(mapping)
+        return "EmuLibrary is unavailable, so there is no save folder to read."
 
     def save_context(self, server_key: str, rom: dict[str, Any], mapping: dict[str, Any],
-                     emulation_root: str, slot: str = SLOT) -> SaveContext:
-        """Where this game's saves live, remembering a resolved Cemu title id."""
-        rom_id = int(rom["id"])
-        key = f"{server_key}|{rom_id}"
+                     slot: str = SLOT, *,
+                     server_names: Iterable[str] = ()) -> SaveContext:
+        """Where this game's saves live, from EmuLibrary's own inventory."""
         if self.library is not None and self.library_active():
-            return self.library.context(rom, slot)
-        hint = self.state.title_for(key)
-        context = build_save_context(rom, mapping, emulation_root, slot, title_hint=hint)
-        if context.title_id and context.title_id != hint:
-            self.state.set_title(key, context.title_id)
-        return context
+            return self.library.context(rom, slot, server_names=server_names)
+        return SaveContext(
+            reason="EmuLibrary is unavailable, so there is no save folder to read.",
+        )
+
+    def _server_saves(self, client, rom_id: int) -> list[dict[str, Any]]:
+        """Every save row RomM holds for one game, newest last."""
+        try:
+            return list(client.saves(rom_id=int(rom_id)) or [])
+        except (RomMError, SaveSyncUnsupported):
+            return []
+
+    def _server_save_names(self, client, rom_id: int) -> list[str]:
+        """The file names RomM holds for one game.
+
+        A VMU is named after a product code, so its own name says nothing about
+        which ROM it belongs to; the server does, because RomM stores the save
+        under the rom id it was uploaded for.  That pairing is evidence, not a
+        guess, and it is what tells a Dreamcast game its own save from the rest.
+        """
+        if self.library is None or not self.library_active():
+            return []
+        return [str(row.get("file_name") or "") for row in self._server_saves(client, rom_id)
+                if row.get("file_name")]
+
+    def _saves_platform(self, rom: dict[str, Any]) -> str:
+        return str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
+
+    # -- claiming a save by the game it names -----------------------------
+    #
+    # A Dreamcast card writes the game's own name inside it, so the panel can
+    # often say which game a card is before anyone plays.  Claiming it is the same
+    # binding an operator makes with one click, made only when the name is
+    # unambiguous: "SONIC ADVENTURE" on a card could be Sonic Adventure 2's, so a
+    # platform that has a game whose name extends the title makes it a guess.
+
+    def _platform_game_names(self, client, platform_id: int) -> dict[str, list[int]]:
+        """Every game on a platform, by normalized name."""
+        if platform_id in self._platform_games:
+            return self._platform_games[platform_id]
+        index: dict[str, list[int]] = {}
+        offset = 0
+        for _page in range(4):
+            try:
+                data = client.roms(platform_ids=[platform_id], limit=500, offset=offset) or {}
+            except RomMError:
+                break
+            items = data.get("items") or []
+            for row in items:
+                try:
+                    ident = int(row.get("id") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if not ident:
+                    continue
+                for value in (row.get("name"), row.get("fs_name_no_tags")):
+                    key = _normalize_title(value)
+                    if key and ident not in index.setdefault(key, []):
+                        index[key].append(ident)
+            offset += len(items)
+            if not items or offset >= int(data.get("total") or 0):
+                break
+        self._platform_games[platform_id] = index
+        return index
+
+    def _identified_game(self, title: str, index: dict[str, list[int]]) -> int:
+        """The one game a save's own name points at, or 0 when it is not certain."""
+        key = _normalize_title(title)
+        if not key:
+            return 0
+        matches = index.get(key) or []
+        if len(matches) != 1:
+            return 0
+        rom_id = matches[0]
+        for other, ids in index.items():
+            if other == key or not other.startswith(key + " "):
+                continue
+            if any(ident != rom_id for ident in ids):
+                # The platform has a game whose name extends this one, so the save
+                # may belong to it: "SONIC ADVENTURE" is written on Sonic
+                # Adventure 2's card too.
+                return 0
+        return rom_id
+
+    def _claim_identified(self, client, rom: dict[str, Any],
+                          context: SaveContext) -> list[dict[str, Any]]:
+        """Claim the unclaimed saves whose own game name is certain."""
+        if self.library is None or not self.library_active() or not context.bindable:
+            return []
+        titled = [item for item in context.bindable if item.get("title") and item.get("id")]
+        if not titled:
+            return []
+        platform_id = int(rom.get("platform_id") or 0)
+        if not platform_id:
+            return []
+        index = self._platform_game_names(client, platform_id)
+        if not index:
+            return []
+        here = int(rom["id"])
+        elsewhere = self.library.claimed_elsewhere(here)
+        wanted: dict[int, set[str]] = {}
+        names: dict[str, str] = {}
+        for item in titled:
+            ident = str(item.get("id"))
+            if ident in elsewhere:
+                continue
+            owner = self._identified_game(str(item.get("title")), index)
+            if not owner:
+                continue
+            if ident in self.library.refused(owner):
+                # The operator took this save off that game; a claim would undo it.
+                continue
+            wanted.setdefault(owner, set()).add(ident)
+            names[ident] = str(item.get("title"))
+        claimed: list[dict[str, Any]] = []
+        for owner, ids in wanted.items():
+            current = set(self.library.bindings(owner))
+            add = sorted(ids - current)
+            if not add:
+                continue
+            self.library.bind(owner, sorted(current | set(add)))
+            claimed.append({
+                "rom_id": owner,
+                "this_game": owner == here,
+                "names": [names[ident] for ident in add if ident in names],
+            })
+        return claimed
+
+    def _remember_saves(self, rom: dict[str, Any]) -> None:
+        """Note what the platform's save folder holds before the emulator runs.
+
+        Flycast, PPSSPP and Citra name a save after a product, disc or title id,
+        so the honest way to learn which file is this game's is to watch which one
+        the emulator writes.  The panel has the answer from the next launch on, and
+        the post-play upload has it immediately.
+        """
+        if self.library is None or not self.library_active():
+            return
+        try:
+            self.library.invalidate()
+            artifacts = self.library.artifacts(self._saves_platform(rom))
+        except Exception:  # noqa: BLE001 - a library miss must not block a launch
+            return
+        with self._lock:
+            self._player_before[str(int(rom["id"]))] = {
+                str(item.get("id")): _fingerprint(item) for item in artifacts
+            }
+
+    def _learn_saves(self, rom: dict[str, Any]) -> list[str]:
+        """Claim the saves the emulator wrote for the game that just closed.
+
+        Only files that changed while this game was running are taken, and only
+        ones no other game has claimed.  Without a baseline nothing is claimed: an
+        unclaimed VMU that was already there is someone else's, and binding a whole
+        folder to whichever game was played last is how saves get mixed up.
+        """
+        if self.library is None or not self.library_active():
+            return []
+        with self._lock:
+            before = self._player_before.pop(str(int(rom["id"])), None)
+        if before is None:
+            return []
+        self.library.invalidate()
+        try:
+            artifacts = self.library.artifacts(self._saves_platform(rom))
+        except Exception:  # noqa: BLE001 - a library miss must not break the sync
+            return []
+        mine = set(self.library.bindings(int(rom["id"])))
+        claimed = self.library.claimed_elsewhere(int(rom["id"]))
+        found: list[str] = []
+        for item in artifacts:
+            ident = str(item.get("id"))
+            if ident in mine or ident in claimed:
+                continue
+            if item.get("kind") not in LIBRARY_SAVE_KINDS:
+                continue
+            if item.get("platform_scope") == "shared":
+                # RetroArch's one folder holds every system's saves, so a change
+                # there says nothing about this platform; the name match covers the
+                # case where the file really is this game's.
+                continue
+            if before.get(ident) != _fingerprint(item):
+                found.append(ident)
+        if found:
+            self.library.bind(int(rom["id"]), sorted(mine | set(found)))
+            self.log(f"save sync: rom {rom['id']} now owns {len(found)} save(s) the emulator wrote")
+        return found
 
     def set_active_slot(self, server: dict[str, Any] | None, rom_id: int, slot: str) -> str:
         cleaned = _clean_slot(slot)
@@ -1051,7 +1311,7 @@ class SaveSyncService:
         self.log(f"save sync: rom {rom_id} syncs slot {cleaned}")
         return cleaned
 
-    def create_slot(self, rom: dict[str, Any], mapping: dict[str, Any], emulation_root: str,
+    def create_slot(self, rom: dict[str, Any], mapping: dict[str, Any],
                     client, server: dict[str, Any] | None, slot: str,
                     seed: bool = True) -> dict[str, Any]:
         """Make a named sync slot for this game, optionally holding the local save.
@@ -1072,7 +1332,7 @@ class SaveSyncService:
         if unsupported:
             raise SaveSyncError(unsupported, {"status": "unsupported"})
         self.state.set_slot(f"{server_key}|{rom_id}", cleaned)
-        context = self.save_context(server_key, rom, mapping, emulation_root, cleaned)
+        context = self.save_context(server_key, rom, mapping, cleaned)
         if context.reason:
             raise SaveSyncError(context.reason, {"status": "unsupported"})
         local = context.saves
@@ -1080,7 +1340,7 @@ class SaveSyncService:
         if seed and local:
             identity = self.identity(client, server)
             item = {"do": "upload", "slot": cleaned, "local": local[0], "reason": "slot created"}
-            self._push(client, server_key, rom_id, item, identity, mapping)
+            self._push(client, server_key, rom_id, item, identity, mapping, rom=rom)
             result.update({"seeded": True, "file": local[0].name,
                            "save_id": item.get("save_id")})
         self.log(f"save sync: rom {rom_id} created slot {cleaned}"
@@ -1088,20 +1348,48 @@ class SaveSyncService:
         return result
 
     def saves_for(self, rom: dict[str, Any], mapping: dict[str, Any],
-                  emulation_root: str, client, server: dict[str, Any] | None) -> dict[str, Any]:
+                  client, server: dict[str, Any] | None) -> dict[str, Any]:
         """Server saves (every version), local saves and the active slot."""
         settings = self.settings()
         server_key = self._server_key(server)
         rom_id = int(rom["id"])
         slot = self.active_slot(server_key, rom_id)
-        context = self.save_context(server_key, rom, mapping, emulation_root, slot)
+        # RomM's own pairing of a save name to a rom id is what attributes a VMU, a
+        # disc id or a title id to this game.  Read it before the local side, so the
+        # panel can tell this game's save from the rest of the folder.
+        identity: dict[str, Any] | None = None
+        rows: list[dict[str, Any]] = []
+        unsupported = ""
+        try:
+            identity = self.identity(client, server)
+            rows = client.saves(rom_id=rom_id) or []
+        except SaveSyncUnsupported:
+            self._unsupported.add(server_key)
+            unsupported = "This RomM server has no save-sync API."
+        except RomMError as exc:
+            if not _unsupported_error(exc):
+                raise
+            self._unsupported.add(server_key)
+            unsupported = "This RomM server has no save-sync API."
+        names = [str(row.get("file_name") or "") for row in rows if row.get("file_name")]
+        context = self.save_context(server_key, rom, mapping, slot,
+                                    server_names=names)
+        # A card that names its own game is claimed for it before the panel is
+        # drawn, so the operator sees the save under the right game instead of a
+        # list to choose from.
+        claimed = self._claim_identified(client, rom, context)
+        if claimed:
+            context = self.save_context(server_key, rom, mapping, slot,
+                                        server_names=names)
         out: dict[str, Any] = {
             "rom_id": rom_id,
             "slot": slot,
             "provider": context.provider,
             "binding": [str(item.get("id")) for item in self._bound(rom)],
-            # Saves on this machine that no game has claimed: the operator binds
-            # one, because pairing a product code to a ROM by name would be a guess.
+            # Saves on this machine that no game has claimed.  They are offered, not
+            # assigned: pairing a product code to a ROM by name would be a guess, and
+            # showing them as if they were this game's is how the panel came to list
+            # one Dreamcast game's save under another.
             "bindable": list(context.bindable),
             "supported": context.supported,
             "sync": self.snapshot(),
@@ -1111,7 +1399,11 @@ class SaveSyncService:
             "playing": "",
             "root": context.root,
             "title_id": context.title_id,
+            # Saves just bound to the game whose name they carry.
+            "claimed": claimed,
         }
+        if identity is not None:
+            out["device"] = identity.get("device_id") or "token"
         if context.reason:
             out["reason"] = context.reason
             return out
@@ -1128,25 +1420,15 @@ class SaveSyncService:
                 "dir": save.is_dir,
                 "main": save is main,
                 "path": save.path,
+                # What the save itself calls the game it holds, when it says so.
+                "title": save.extra.get("title") or "",
             }
             for save in local
         ]
-        try:
-            identity = self.identity(client, server)
-            out["device"] = identity.get("device_id") or "token"
-            rows = client.saves(rom_id=rom_id) or []
-        except SaveSyncUnsupported:
-            self._unsupported.add(server_key)
+        if unsupported:
             out["supported"] = False
-            out["reason"] = "This RomM server has no save-sync API."
+            out["reason"] = unsupported
             return out
-        except RomMError as exc:
-            if _unsupported_error(exc):
-                self._unsupported.add(server_key)
-                out["supported"] = False
-                out["reason"] = "This RomM server has no save-sync API."
-                return out
-            raise
         rows = sorted(rows, key=lambda row: str(row.get("updated_at") or ""), reverse=True)
         newest: dict[str, Any] = {}
         for row in rows:
@@ -1156,9 +1438,13 @@ class SaveSyncService:
         synced = False
         for row in rows:
             item = _save_public(row)
-            item["current"] = bool(row.get("slot")) and newest.get(row.get("slot")) == row.get("id")
+            item["current"] = bool(row.get("slot")) and newest.get(row.get("slot") or "") == row.get("id")
             item["matches_local"] = bool(main and main.hash and row.get("content_hash") == main.hash)
-            if item["current"] and (row.get("slot") or None) == (slot or None) and item["matches_local"]:
+            # A channel's current save carries no slot of its own, and on a library
+            # provider the head RomM hands a client is exactly that row: the same
+            # bytes in it mean this machine and the server agree.
+            same_slot = (row.get("slot") or None) in (None, "") or (row.get("slot") or None) == (slot or None)
+            if item["matches_local"] and same_slot and (item["current"] or not row.get("slot")):
                 synced = True
             out["server"].append(item)
         out["synced"] = synced
@@ -1194,13 +1480,13 @@ class SaveSyncService:
                 head = row
         return bool(head) and str(head.get("content_hash") or "") == str(content_hash)
 
-    def restore_save(self, rom: dict[str, Any], mapping: dict[str, Any], emulation_root: str,
+    def restore_save(self, rom: dict[str, Any], mapping: dict[str, Any],
                      client, server: dict[str, Any] | None, save_id: int) -> dict[str, Any]:
         """Write one server save here and make it this game's synced save."""
         server_key = self._server_key(server)
         rom_id = int(rom["id"])
         slot = self.active_slot(server_key, rom_id)
-        context = self.save_context(server_key, rom, mapping, emulation_root, slot)
+        context = self.save_context(server_key, rom, mapping, slot)
         if context.reason:
             raise SaveSyncError(context.reason, {"status": "unsupported"})
         root = context.root
@@ -1224,29 +1510,31 @@ class SaveSyncService:
         if len(content) > MAX_UPLOAD:
             raise SaveSyncError("That save is larger than RomMArcade will restore.", {"status": "error"})
         extension = os.path.splitext(str(save.get("file_name") or ""))[1]
+        # A library save is named the way its emulator names it — `T40301N_00_vmu_save_A1.bin`,
+        # a title id — so a restore has to put it back under that name.  Writing it
+        # under the ROM's name leaves the emulator reading the old file.
+        server_name = _zip_stem(str(save.get("file_name") or ""))
+        library = context.provider == "emulibrary"
         backup = ""
         if content[:4] == b"PK\x03\x04" or "zip" in content_type:
-            target_dir = os.path.join(root, stem)
+            target_dir = os.path.join(root, server_name if library and server_name else stem)
             if os.path.isdir(target_dir):
                 backup = _backup_path(target_dir)
                 import shutil
 
                 shutil.rmtree(target_dir, ignore_errors=True)
             _extract_zip(content, target_dir)
-            name = (f"{context.title_id[:8]}-{context.title_id[8:]}"
-                    if context.kind == "cemu" else os.path.basename(target_dir))
+            name = os.path.basename(target_dir)
             local = LocalSave(path=target_dir, name=name, slot=slot,
                               is_dir=True, size=_size_of(target_dir), mtime=_newest_mtime(target_dir),
                               hash=folder_hash(target_dir))
         else:
-            if context.kind == "cemu":
-                raise SaveSyncError(
-                    "That server save is a single file; Cemu saves are folders.",
-                    {"status": "error"},
-                )
             if not extension:
                 extension = "." + slot[len(SIDECAR_PREFIX):] if slot.startswith(SIDECAR_PREFIX) else ".srm"
             target = os.path.join(root, stem + extension)
+            if library:
+                restored = _emulator_save_name(server_name, stem, slot)
+                target = os.path.join(root, restored or stem + extension)
             if os.path.exists(target):
                 backup = _backup_path(target)
             _write_atomic(target, content)
@@ -1268,7 +1556,7 @@ class SaveSyncService:
         item = {"do": "upload", "slot": slot, "local": local, "reason": "restored"}
         promoted = not self._slot_head_matches(client, rom_id, slot, local.hash)
         if promoted:
-            self._push(client, server_key, rom_id, item, identity, mapping)
+            self._push(client, server_key, rom_id, item, identity, mapping, rom=rom)
         else:
             item["save_id"] = int(save_id)
             self.state.put(
@@ -1301,7 +1589,7 @@ class SaveSyncService:
             "file": local.name,
         }
 
-    def upload_local(self, rom: dict[str, Any], mapping: dict[str, Any], emulation_root: str,
+    def upload_local(self, rom: dict[str, Any], mapping: dict[str, Any],
                      client, server: dict[str, Any] | None, name: str) -> dict[str, Any]:
         """Upload one of this machine's saves as the game's synced save."""
         unsupported = self.unsupported(mapping)
@@ -1310,7 +1598,7 @@ class SaveSyncService:
         server_key = self._server_key(server)
         rom_id = int(rom["id"])
         slot = self.active_slot(server_key, rom_id)
-        context = self.save_context(server_key, rom, mapping, emulation_root, slot)
+        context = self.save_context(server_key, rom, mapping, slot)
         if context.reason:
             raise SaveSyncError(context.reason, {"status": "unsupported"})
         root = context.root
@@ -1327,33 +1615,30 @@ class SaveSyncService:
                 raise SaveSyncError("That save is not in this game's save folder.", {"status": "error"})
             if not os.path.exists(path):
                 raise SaveSyncError("That save file is no longer on this machine.", {"status": "error"})
-            if context.kind == "cemu" or not matches_rom_stem(clean, stem):
+            if not matches_rom_stem(clean, stem):
                 raise SaveSyncError("That file does not belong to this game.", {"status": "error"})
             local = LocalSave(path=path, name=clean, slot=slot, is_dir=os.path.isdir(path),
                               size=_size_of(path), mtime=_newest_mtime(path),
                               hash=folder_hash(path) if os.path.isdir(path) else _md5_file(path))
         identity = self.identity(client, server)
-        head = None
         try:
-            for row in client.saves(rom_id=rom_id):
-                if row.get("slot") != local.slot:
-                    continue
-                if head is None or str(row.get("updated_at") or "") > str(head.get("updated_at") or ""):
-                    head = row
+            head = self._head_like(self._server_saves(client, rom_id), local.slot)
         except RomMError:
             head = None
         if head and local.hash and head.get("content_hash") == local.hash:
             # RomM already holds exactly this save; a forced upload would only
-            # add an identical version.
+            # add an identical version.  It can still be a legacy row, so the
+            # snapshot RomM would make by hand is made here.
             self.state.put(f"{server_key}|{rom_id}|{local.slot}", {
                 "local_hash": local.hash, "server_hash": local.hash,
                 "save_id": head.get("id"), "path": local.path,
                 "synced_at": datetime.now(timezone.utc).isoformat(),
             })
+            self._ensure_snapshot(client, server_key, rom, head, mapping, identity)
             return {"slot": local.slot, "file": local.name, "save_id": head.get("id"),
                     "bytes": 0, "no_op": True}
         item = {"do": "upload", "slot": local.slot, "local": local, "reason": "manual upload"}
-        self._push(client, server_key, rom_id, item, identity, mapping)
+        self._push(client, server_key, rom_id, item, identity, mapping, rom=rom)
         self.state.set_slot(f"{server_key}|{rom_id}", local.slot)
         return {"slot": local.slot, "file": local.name, "save_id": item.get("save_id"),
                 "bytes": item.get("bytes") or 0}
@@ -1379,7 +1664,7 @@ class SaveSyncService:
         return data, content_type, name or f"save-{int(save_id)}.bin"
 
     def watch_exit(self, process, rom: dict[str, Any], mapping: dict[str, Any],
-                   emulation_root: str, client, server: dict[str, Any] | None) -> None:
+                   client, server: dict[str, Any] | None) -> None:
         """Upload the game's save once the emulator has closed."""
         if not self.settings()["enabled"]:
             return
@@ -1391,7 +1676,7 @@ class SaveSyncService:
                 return
             time.sleep(CLOCK_SKEW_FLUSH)
             try:
-                self.after_play(rom, mapping, emulation_root, client, server)
+                self.after_play(rom, mapping, client, server)
             except Exception as exc:  # noqa: BLE001 - a daemon thread must not die loudly
                 self.log(f"save sync: post-play watcher failed for rom {rom.get('id')}: {exc}")
 
@@ -1497,7 +1782,8 @@ class SaveSyncService:
 
     # -- transfers --------------------------------------------------------
     def _download(self, client, server_key: str, rom_id: int, item: dict[str, Any],
-                  identity: dict[str, Any], root: str, stem: str) -> None:
+                  identity: dict[str, Any], root: str, stem: str,
+                  *, named: bool = False) -> None:
         op = item.get("op") or {}
         save_id = int(op.get("save_id") or 0)
         if not save_id:
@@ -1530,6 +1816,13 @@ class SaveSyncService:
         os.makedirs(root, exist_ok=True)
         if content[:4] == b"PK\x03\x04" or "zip" in content_type:
             target_dir = local.path if local and local.is_dir else os.path.join(root, stem)
+            if named and not (local and local.is_dir):
+                # A library save's folder is named the way the emulator names it
+                # (a title id, a product code); RomM stored that name with a .zip
+                # suffix when it archived the folder.
+                folder = _zip_stem(str(op.get("file_name") or ""))
+                if folder:
+                    target_dir = os.path.join(root, folder)
             if local and local.is_dir and os.path.isdir(target_dir):
                 _backup_path(target_dir)
                 import shutil
@@ -1543,6 +1836,13 @@ class SaveSyncService:
             if slot.startswith(SIDECAR_PREFIX):
                 extension = "." + slot[len(SIDECAR_PREFIX):]
             target = local.path if local and not local.is_dir else os.path.join(root, stem + (extension or ".srm"))
+            if named and not (local and not local.is_dir):
+                # Restoring a VMU or a disc-id save must put it back under the name
+                # the emulator looks for, not under the ROM's name -- and RomM's
+                # own version tag is stripped from a plain save's name.
+                server_name = _emulator_save_name(str(op.get("file_name") or ""), stem, slot)
+                if server_name and server_name not in (".", ".."):
+                    target = os.path.join(root, server_name)
             _write_atomic(target, content)
             try:
                 stamp = _parse_time(op.get("server_updated_at"))
@@ -1568,7 +1868,8 @@ class SaveSyncService:
         self.log(f"save sync: downloaded save {save_id} ({slot}) -> {path}")
 
     def _push(self, client, server_key: str, rom_id: int, item: dict[str, Any],
-              identity: dict[str, Any], mapping: dict[str, Any]) -> None:
+              identity: dict[str, Any], mapping: dict[str, Any],
+              rom: dict[str, Any] | None = None) -> None:
         """Upload without duplicating a version the slot already holds.
 
         RomM only promotes an existing version when `overwrite` is false.  A
@@ -1576,14 +1877,17 @@ class SaveSyncService:
         chose, or one an emulator just wrote, then wins explicitly.
         """
         try:
-            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=False)
+            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=False,
+                         rom=rom)
         except RomMError as exc:
             if exc.status != 409:
                 raise
-            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=True)
+            self._upload(client, server_key, rom_id, item, identity, mapping, overwrite=True,
+                         rom=rom)
 
     def _upload(self, client, server_key: str, rom_id: int, item: dict[str, Any],
-                identity: dict[str, Any], mapping: dict[str, Any], overwrite: bool) -> None:
+                identity: dict[str, Any], mapping: dict[str, Any], overwrite: bool,
+                rom: dict[str, Any] | None = None) -> None:
         local: LocalSave | None = item.get("local")
         if not local:
             return
@@ -1622,6 +1926,168 @@ class SaveSyncService:
         item["file"] = file_name
         item["bytes"] = len(data)
         self.log(f"save sync: uploaded {file_name} ({item.get('slot')}) for rom {rom_id}")
+        self._file_as_snapshot(client, server_key, rom, item, identity, mapping, result)
+
+    # -- snapshots --------------------------------------------------------
+    #
+    # RomM files saves as channels: one playthrough of one ROM file, which holds a
+    # current save and a history of snapshots.  A save written through the older
+    # slot API is accepted, but unless a channel already exists it sits there as a
+    # legacy row that RomM's UI labels "Older client" and offers to convert.  One
+    # push with `copy_of` names that save, so the server copies the bytes it has
+    # just stored and the upload becomes a real snapshot with history.
+
+    def _rom_file_id(self, client, rom: dict[str, Any]) -> int:
+        """The ROM file a channel keys to: the one an emulator loads."""
+        cached = self._rom_files.get(int(rom["id"]))
+        if cached is not None:
+            return cached
+        files = [item for item in rom.get("files") or [] if isinstance(item, dict)]
+        files = [item for item in files
+                 if not item.get("missing_from_fs")
+                 and (item.get("category") in (None, "", "game"))]
+        if not files:
+            detail = client.rom(int(rom["id"])) or {}
+            rom = {**rom, "files": detail.get("files") or rom.get("files") or []}
+            files = [item for item in rom.get("files") or [] if isinstance(item, dict)]
+            files = [item for item in files
+                     if not item.get("missing_from_fs")
+                     and (item.get("category") in (None, "", "game"))]
+        if not files:
+            return 0
+        loaders = {"cue", "gdi", "m3u", "ccd", "mds", "toc"}
+        ordered = sorted(files, key=lambda item: str(item.get("file_name") or "").lower())
+        preferred = [item for item in ordered
+                     if str(item.get("file_name") or "").rsplit(".", 1)[-1].lower() in loaders]
+        chosen = (preferred or ordered)[0]
+        file_id = int(chosen.get("id") or 0)
+        if file_id:
+            self._rom_files[int(rom["id"])] = file_id
+        return file_id
+
+    def _channel_label(self, slot: str) -> str:
+        """The channel a legacy slot files its save under."""
+        label = str(slot or SLOT)
+        return "default" if label in ("autosave", "default") else label
+
+    def _channel(self, client, server_key: str, channel_id: str) -> dict[str, Any] | None:
+        """One channel as the server reports it, with its current snapshot."""
+        try:
+            rows = client.json("GET", "/api/channels", {"channel_id": channel_id}) or []
+        except RomMError as exc:
+            if exc.status in (404, 405):
+                self._snapshots_unsupported.add(server_key)
+                self.log("save sync: this RomM server has no save channels; saves stay legacy")
+                return None
+            self.log(f"save sync: channel {channel_id} could not be read: {exc}")
+            return None
+        if isinstance(rows, dict):
+            rows = rows.get("items") or []
+        for row in rows:
+            if isinstance(row, dict) and str(row.get("id")) == str(channel_id):
+                return row
+        return None
+
+    def _head_for(self, rows: list[dict[str, Any]], slot: str) -> dict[str, Any] | None:
+        """The newest server save in one slot."""
+        head = None
+        for row in rows:
+            if (row.get("slot") or None) != (slot or None):
+                continue
+            if head is None or str(row.get("updated_at") or "") > str(head.get("updated_at") or ""):
+                head = row
+        return head
+
+    def _head_like(self, rows: list[dict[str, Any]], slot: str) -> dict[str, Any] | None:
+        """The save this slot would compare against, slotted or channel-held.
+
+        A channel's current save has no slot of its own, so a machine that already
+        has those bytes finds no row in its slot and uploads a duplicate of a save
+        the server is serving it.  Fall back to the channel-held row, and only then
+        to the newest row there is.
+        """
+        exact = self._head_for(rows, slot)
+        if exact is not None:
+            return exact
+        loose = [row for row in rows if not row.get("slot")]
+        if loose:
+            return max(loose, key=lambda row: str(row.get("updated_at") or ""))
+        return max(rows, key=lambda row: str(row.get("updated_at") or "")) if rows else None
+
+    def _ensure_snapshot(self, client, server_key: str, rom: dict[str, Any] | None,
+                         row: dict[str, Any] | None, mapping: dict[str, Any],
+                         identity: dict[str, Any] | None = None) -> None:
+        """Make a save RomM filed as a legacy row into its channel's snapshot.
+
+        A channel with no current save holds only rows an older client wrote, and
+        RomM's UI labels those "Older client" and offers to convert them by hand.
+        The push uses `copy_of`, so the server copies the bytes it already stores.
+
+        This also has to run when nothing is uploaded: a re-upload of bytes the
+        server already has is a no-op, and the launch check takes the same path,
+        so a legacy row would otherwise stay one for ever.
+        """
+        if not row or rom is None or server_key in self._snapshots_unsupported:
+            return
+        save_id = int(row.get("id") or 0)
+        channel_id = str(row.get("channel_id") or "")
+        if not save_id or not channel_id or channel_id in self._channels_settled:
+            return
+        channel = self._channel(client, server_key, channel_id)
+        if channel is None:
+            return
+        current = channel.get("current") or None
+        if current:
+            self._channels_settled.add(channel_id)
+            if int((current.get("save") or {}).get("id") or 0) != save_id:
+                # The bridge declined this upload on purpose (hardcore, a neutral
+                # current, another emulator's save); forcing a push would branch.
+                self.log(f"save sync: save {save_id} stays legacy; channel {channel_id} "
+                         f"keeps snapshot {current.get('id')}")
+            return
+        file_id = self._rom_file_id(client, rom)
+        if not file_id:
+            self.log(f"save sync: rom {rom.get('id')} has no file for a channel; save {save_id} stays legacy")
+            return
+        emulator = str(mapping.get("launcher") or mapping.get("core") or "") or None
+        core = str(mapping.get("core") or "") or None
+        try:
+            snapshot = client.push_snapshot(
+                file_id,
+                save_id=save_id,
+                channel_id=channel_id,
+                label=str(channel.get("label") or self._channel_label(str(row.get("slot") or SLOT))),
+                device_id=(identity or {}).get("device_id") or "",
+                emulator=emulator,
+                core=core,
+            )
+        except RomMError as exc:
+            if exc.status in (404, 405):
+                # A server without save channels: keep the upload, stop asking.
+                self._snapshots_unsupported.add(server_key)
+                self.log("save sync: this RomM server has no save channels; saves stay legacy")
+                return
+            self.log(f"save sync: save {save_id} stayed legacy: {exc}")
+            return
+        self._channels_settled.add(channel_id)
+        self.log(
+            f"save sync: save {save_id} is snapshot {(snapshot or {}).get('id')} "
+            f"in channel {(snapshot or {}).get('channel_id') or channel_id}"
+        )
+
+    def _file_as_snapshot(self, client, server_key: str, rom: dict[str, Any] | None,
+                          item: dict[str, Any], identity: dict[str, Any],
+                          mapping: dict[str, Any], result: dict[str, Any] | None) -> None:
+        """Name an upload as a snapshot when the server left it a legacy row."""
+        save_id = int((result or {}).get("id") or item.get("save_id") or 0)
+        if not save_id:
+            return
+        self._ensure_snapshot(
+            client, server_key, rom,
+            {"id": save_id, "channel_id": (result or {}).get("channel_id"),
+             "slot": item.get("slot")},
+            mapping, identity,
+        )
 
 
 def _slot_is_ours(slot: str, active: str = SLOT) -> bool:

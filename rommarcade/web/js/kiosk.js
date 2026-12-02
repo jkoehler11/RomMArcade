@@ -172,7 +172,9 @@ async function launch(rom) {
   }
   status.busy = true;
   try {
-    const result = await api.play(rom.id);
+    // A cabinet has no one to answer an update prompt: it plays the build that
+    // is installed, and the operator updates from the main window.
+    const result = await api.play(rom.id, false, true);
     const label = result.core ? `${result.launcher} (${result.core})` : (result.launcher || "the emulator");
     toast(`Launching ${label}`, "good");
   } catch (error) {

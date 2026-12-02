@@ -142,7 +142,29 @@ class DesktopShellTests(unittest.TestCase):
 
     def _run(self, **kwargs):
         port = kwargs.pop("port", _free_port())
-        return desktop.run(port=port, reuse=False, **kwargs)
+        return desktop.run(port=port, reuse=False, fallback_to_browser=False, **kwargs)
+
+    def test_a_window_that_never_shows_falls_back_to_the_browser(self):
+        """WebKitGTK in a frozen build can return before the page shows: exit 0, no window."""
+        opened = []
+        slept = []
+
+        class FakeBrowser:
+            @staticmethod
+            def open(url):
+                opened.append(url)
+
+        real_browser, real_sleep = desktop.webbrowser, desktop.time.sleep
+        desktop.webbrowser = FakeBrowser
+        desktop.time.sleep = lambda seconds: (_ for _ in ()).throw(KeyboardInterrupt)
+        try:
+            port = _free_port()
+            code = desktop.run(port=port, reuse=False)
+        finally:
+            desktop.webbrowser, desktop.time.sleep = real_browser, real_sleep
+        self.assertEqual(code, 0)
+        self.assertEqual(len(opened), 1, "the UI must be reachable somewhere")
+        self.assertIn(str(port), opened[0])
 
     def test_window_maximizes_on_a_first_run(self):
         self.assertEqual(self._run(), 0)

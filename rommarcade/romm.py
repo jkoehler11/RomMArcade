@@ -133,9 +133,14 @@ class RomMClient:
         path: str,
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
+        headers: dict[str, str] | None = None,
     ):
-        """Open a streaming GET; the caller owns the response."""
-        return self._open("GET", path, params, timeout=timeout)
+        """Open a streaming GET; the caller owns the response.
+
+        `headers` carries the browser's `Range` through to RomM, so seeking in an
+        audio track costs a partial read instead of the whole file.
+        """
+        return self._open("GET", path, params, timeout=timeout, headers=headers)
 
     # -- endpoints --------------------------------------------------------
     def heartbeat(self) -> dict[str, Any]:
@@ -184,6 +189,95 @@ class RomMClient:
 
     def rom(self, rom_id: int) -> dict[str, Any]:
         return self.json("GET", f"/api/roms/{int(rom_id)}") or {}
+
+    # -- collections ------------------------------------------------------
+    def collections(self) -> list[dict[str, Any]]:
+        data = self.json("GET", "/api/collections")
+        return data if isinstance(data, list) else []
+
+    def smart_collections(self) -> list[dict[str, Any]]:
+        data = self.json("GET", "/api/collections/smart")
+        return data if isinstance(data, list) else []
+
+    def virtual_collections(self, kind: str = "collection") -> list[dict[str, Any]]:
+        """The read-only groupings RomM builds from metadata, one kind at a time.
+
+        `kind` is RomM's own axis: collection, franchise, genre, mode, company,
+        publisher, developer or all. The parameter is required by the route.
+        """
+        data = self.json("GET", f"/api/collections/virtual?type={urllib.parse.quote(kind)}")
+        return data if isinstance(data, list) else []
+
+    def collection_roms(self, collection_id: int, limit: int = 150, order_by: str = "name",
+                        offset: int = 0, smart: bool = False) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "limit": max(1, min(int(limit), 500)),
+            "offset": max(0, int(offset)),
+            "with_total": "true",
+            ("smart_collection_id" if smart else "collection_id"): int(collection_id),
+        }
+        if order_by:
+            params["order_by"] = order_by
+        data = self.json("GET", "/api/roms", params)
+        return data if isinstance(data, dict) else {"items": [], "total": 0}
+
+    def _form(self, fields: dict[str, Any]):
+        """RomM's collection writes are multipart forms, not JSON bodies."""
+        boundary = "RomMArcade" + uuid.uuid4().hex
+        parts: list[bytes] = []
+        for name, value in fields.items():
+            if value is None:
+                continue
+            text = json.dumps(value) if isinstance(value, list) else str(value)
+            parts.append(
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{text}\r\n".encode("utf-8"))
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode("utf-8")
+        return body, f"multipart/form-data; boundary={boundary}"
+
+    def create_collection(self, name: str, description: str = "", rom_ids: Iterable[int] | None = None,
+                          is_public: bool = False) -> dict[str, Any]:
+        # `rom_ids` is not part of RomM's create form: the roms are added next.
+        body, content_type = self._form({"name": name, "description": description})
+        with self._open("POST", "/api/collections", {"is_public": "true" if is_public else "false"},
+                        data=body, content_type=content_type, timeout=60) as response:
+            raw = response.read()
+        created = json.loads(raw.decode("utf-8")) if raw else {}
+        ids = [int(value) for value in (rom_ids or [])]
+        if created.get("id") and ids:
+            return self.add_collection_roms(int(created["id"]), ids)
+        return created
+
+    def update_collection(self, collection_id: int, *, name: str | None = None,
+                          description: str | None = None, rom_ids: Iterable[int] | None = None,
+                          is_public: bool | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if is_public is not None:
+            params["is_public"] = "true" if is_public else "false"
+        fields: dict[str, Any] = {}
+        if name is not None:
+            fields["name"] = name
+        if description is not None:
+            fields["description"] = description
+        # Form is required by RomM: this replaces membership, so callers must pass
+        # the whole list (the app reads it back before a rename).
+        fields["rom_ids"] = json.dumps([int(value) for value in (rom_ids or [])])
+        body, content_type = self._form(fields)
+        with self._open("PUT", f"/api/collections/{int(collection_id)}", params,
+                        data=body, content_type=content_type, timeout=60) as response:
+            raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def delete_collection(self, collection_id: int) -> Any:
+        return self.json("DELETE", f"/api/collections/{int(collection_id)}")
+
+    def add_collection_roms(self, collection_id: int, rom_ids: Iterable[int]) -> dict[str, Any]:
+        return self.json("POST", f"/api/collections/{int(collection_id)}/roms",
+                         body={"rom_ids": [int(value) for value in rom_ids]}, timeout=60) or {}
+
+    def remove_collection_roms(self, collection_id: int, rom_ids: Iterable[int]) -> dict[str, Any]:
+        return self.json("DELETE", f"/api/collections/{int(collection_id)}/roms",
+                         body={"rom_ids": [int(value) for value in rom_ids]}, timeout=60) or {}
 
     def firmware(self, platform_id: int) -> list[dict[str, Any]]:
         data = self.json("GET", "/api/firmware", {"platform_id": int(platform_id)})
@@ -410,6 +504,66 @@ class RomMClient:
             data = data.get("items") or data.get("saves") or []
         return data if isinstance(data, list) else []
 
+    def push_snapshot(
+        self,
+        rom_file_id: int,
+        *,
+        save_id: int,
+        label: str = "default",
+        channel_id: str | None = None,
+        device_id: str | None = None,
+        emulator: str | None = None,
+        core: str | None = None,
+        expected_current_id: int | None = None,
+    ) -> dict[str, Any]:
+        """File a save the server already holds as a snapshot in a channel.
+
+        RomM's save channels version saves as snapshots; a save uploaded through
+        the older slot API is only a legacy row until a snapshot names it, which
+        the UI shows as "Older client".  `copy_of` makes the server copy its own
+        bytes, so this costs one request and no second upload.
+
+        `channel_id` is what attaches the snapshot to the channel the upload landed
+        in.  A label alone names a *new* channel — RomM never looks one up by name.
+        """
+        manifest: dict[str, Any] = {
+            "rom_file_id": int(rom_file_id),
+            "save": {"copy_of": int(save_id)},
+        }
+        if channel_id:
+            manifest["channel_id"] = str(channel_id)
+        else:
+            manifest["label"] = label or "default"
+        if expected_current_id is not None:
+            manifest["expected_current_id"] = int(expected_current_id)
+        if emulator:
+            manifest["emulator"] = emulator
+        if core:
+            manifest["core"] = core
+        boundary = "----rommarcade" + uuid.uuid4().hex
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="manifest"\r\n'
+            "Content-Type: application/json\r\n\r\n"
+            f"{json.dumps(manifest)}\r\n"
+            f"--{boundary}--\r\n"
+        ).encode("utf-8")
+        with self._open(
+            "POST",
+            "/api/snapshots",
+            {"device_id": device_id or None},
+            data=body,
+            content_type=f"multipart/form-data; boundary={boundary}",
+            timeout=120,
+        ) as response:
+            raw = response.read()
+        if not raw:
+            return {}
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return {}
+
     # -- save states ------------------------------------------------------
     def states(self, rom_id: int | None = None, **params: Any) -> list[dict[str, Any]]:
         """Every save state RomM holds for a ROM (or the whole account)."""
@@ -497,6 +651,131 @@ class RomMClient:
         return self.json(
             "PUT", f"/api/saves/{int(save_id)}/file-name", body={"file_name": str(file_name)}
         ) or {}
+
+    # -- notes ------------------------------------------------------------
+    def notes(self, rom_id: int, **params: Any) -> list[dict[str, Any]]:
+        data = self.json("GET", f"/api/roms/{int(rom_id)}/notes", params=params or None)
+        if not isinstance(data, list):
+            return []
+        return [note for note in data if isinstance(note, dict)]
+
+    def create_note(self, rom_id: int, title: str, content: str,
+                    is_public: bool = False, tags: Iterable[str] = ()) -> dict[str, Any]:
+        return self.json("POST", f"/api/roms/{int(rom_id)}/notes", body={
+            "title": str(title).strip(),
+            "content": str(content),
+            "is_public": bool(is_public),
+            "tags": [str(tag) for tag in tags],
+        }) or {}
+
+    def update_note(self, rom_id: int, note_id: int, title: str, content: str,
+                    is_public: bool = False, tags: Iterable[str] = ()) -> dict[str, Any]:
+        return self.json("PUT", f"/api/roms/{int(rom_id)}/notes/{int(note_id)}", body={
+            "title": str(title).strip(),
+            "content": str(content),
+            "is_public": bool(is_public),
+            "tags": [str(tag) for tag in tags],
+        }) or {}
+
+    def delete_note(self, rom_id: int, note_id: int) -> Any:
+        return self.json("DELETE", f"/api/roms/{int(rom_id)}/notes/{int(note_id)}")
+
+    # -- jukebox ----------------------------------------------------------
+    def music_stats(self) -> dict[str, Any]:
+        return self.json("GET", "/api/music/stats") or {}
+
+    def music_tracks(self, **params: Any) -> dict[str, Any]:
+        return self.json("GET", "/api/music/tracks", params=params or None) or {}
+
+    def music_favorites(self, **params: Any) -> dict[str, Any]:
+        return self.json("GET", "/api/music/favorites", params=params or None) or {}
+
+    def music_facet(self, kind: str, **params: Any) -> dict[str, Any]:
+        """`games`, `albums`, `artists`, `genres`, `platforms`, `years`, `game-genres`."""
+        return self.json("GET", f"/api/music/{str(kind)}", params=params or None) or {}
+
+    def set_music_favorite(self, rom_file_ids: Iterable[int], favorite: bool = True) -> Any:
+        return self.json(
+            "POST" if favorite else "DELETE",
+            "/api/music/favorites",
+            body={"rom_file_ids": [int(ident) for ident in rom_file_ids]},
+        )
+
+    def music_playlists(self) -> list[dict[str, Any]]:
+        data = self.json("GET", "/api/music/playlists")
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+    def music_playlist_tracks(self, playlist_id: int, **params: Any) -> dict[str, Any]:
+        return self.json(
+            "GET", f"/api/music/playlists/{int(playlist_id)}/tracks", params=params or None
+        ) or {}
+
+    def rom_soundtracks(self, rom_id: int) -> list[dict[str, Any]]:
+        data = self.json("GET", f"/api/roms/{int(rom_id)}/soundtracks/metadata")
+        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+
+    def upload_rom_soundtrack(self, rom_id: int, file_name: str, content: bytes) -> Any:
+        """A soundtrack file lands in the game's `soundtrack/` folder on RomM."""
+        return self._multipart_upload(
+            f"/api/roms/{int(rom_id)}/soundtracks", None, file_name, file_name, content,
+            timeout=600,
+        )
+
+    def delete_rom_soundtrack(self, rom_id: int, file_id: int) -> Any:
+        return self.json("DELETE", f"/api/roms/{int(rom_id)}/soundtracks/{int(file_id)}")
+
+    # -- uploads ----------------------------------------------------------
+    UPLOAD_CHUNK = 16 * 1024 * 1024
+
+    def upload_start(self, platform_id: int, file_name: str, total_size: int,
+                     total_chunks: int) -> dict[str, Any]:
+        """Open a chunked upload session; RomM caps a chunk at 64 MB."""
+        headers = {
+            "x-upload-platform": str(int(platform_id)),
+            "x-upload-filename": str(file_name),
+            "x-upload-total-size": str(int(total_size)),
+            "x-upload-total-chunks": str(int(total_chunks)),
+        }
+        with self._open("POST", "/api/roms/upload/start", headers=headers, timeout=60) as response:
+            raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def upload_chunk(self, upload_id: str, index: int, data: bytes) -> None:
+        headers = {
+            "x-chunk-index": str(int(index)),
+            "Content-Type": "application/octet-stream",
+        }
+        with self._open("PUT", f"/api/roms/upload/{upload_id}", data=data,
+                        content_type="application/octet-stream", headers=headers,
+                        timeout=300) as response:
+            response.read()
+
+    def upload_complete(self, upload_id: str) -> dict[str, Any]:
+        with self._open("POST", f"/api/roms/upload/{upload_id}/complete", timeout=300) as response:
+            raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def upload_cancel(self, upload_id: str) -> None:
+        try:
+            with self._open("POST", f"/api/roms/upload/{upload_id}/cancel", timeout=30) as response:
+                response.read()
+        except RomMError:
+            pass
+
+    def scan(self, rom_ids: Iterable[int] | None = None, platform_ids: Iterable[int] | None = None,
+             scan_type: str = "quick") -> dict[str, Any]:
+        """Queue a library scan; naming roms keeps it to those games."""
+        body: dict[str, Any] = {"type": str(scan_type)}
+        roms = [int(ident) for ident in rom_ids or []]
+        platforms = [int(ident) for ident in platform_ids or []]
+        if roms:
+            body["roms_ids"] = roms
+        if platforms:
+            body["platforms"] = platforms
+        return self.json("POST", "/api/tasks/scan", body=body, timeout=60) or {}
+
+    def task(self, task_id: str) -> dict[str, Any]:
+        return self.json("GET", f"/api/tasks/{task_id}", timeout=30) or {}
 
     # -- convenience ------------------------------------------------------
     def probe(self) -> dict[str, Any]:

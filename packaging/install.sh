@@ -110,7 +110,7 @@ if [ "$WITH_SERVICE" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
   mkdir -p "$SYSTEMD_DIR"
   cat > "$SYSTEMD_DIR/rommarcade.service" <<EOF
 [Unit]
-Description=RomMArcade - RomM front-end for EmuDeck
+Description=RomMArcade - RomM front-end for EmuLibrary
 After=network-online.target
 Wants=network-online.target
 

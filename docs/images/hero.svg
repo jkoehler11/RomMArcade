@@ -55,9 +55,9 @@
     <text x="2" y="116" font-family="Inter, Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="3" fill="#9fb0d8">YOUR ROMM LIBRARY, IN AN ARCADE SHELL</text>
     <text x="2" y="178" font-family="Inter, Segoe UI, sans-serif" font-size="31" font-weight="700" letter-spacing="-.5" fill="#eef2ff">Browse the shelf.</text>
     <text x="2" y="216" font-family="Inter, Segoe UI, sans-serif" font-size="31" font-weight="700" letter-spacing="-.5" fill="#eef2ff">Install in one click.</text>
-    <text x="2" y="254" font-family="Inter, Segoe UI, sans-serif" font-size="31" font-weight="700" letter-spacing="-.5" fill="#71ffc7">Play through EmuDeck.</text>
+    <text x="2" y="254" font-family="Inter, Segoe UI, sans-serif" font-size="31" font-weight="700" letter-spacing="-.5" fill="#71ffc7">Play through EmuLibrary.</text>
     <text x="2" y="304" font-family="Inter, Segoe UI, sans-serif" font-size="17" fill="#9aa8ca">A desktop front door for RomM that leaves the emulators,</text>
-    <text x="2" y="328" font-family="Inter, Segoe UI, sans-serif" font-size="17" fill="#9aa8ca">ROM folders and launchers exactly where EmuDeck put them.</text>
+    <text x="2" y="328" font-family="Inter, Segoe UI, sans-serif" font-size="17" fill="#9aa8ca">BIOS, saves and launchers exactly where EmuLibrary keeps them.</text>
 
     <g transform="translate(2 366)">
       <rect width="91" height="31" rx="15.5" fill="#39e6ff" fill-opacity=".08" stroke="#39e6ff" stroke-opacity=".3"/>
@@ -65,7 +65,7 @@
       <text x="29" y="20" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#b8f8ff">ROMM</text>
       <rect x="101" width="118" height="31" rx="15.5" fill="#55f2a4" fill-opacity=".07" stroke="#55f2a4" stroke-opacity=".28"/>
       <circle cx="117" cy="15.5" r="3.5" fill="#55f2a4"/>
-      <text x="129" y="20" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#b6ffdc">EMUDECK</text>
+      <text x="129" y="20" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#b6ffdc">EMULIBRARY</text>
       <rect x="229" width="168" height="31" rx="15.5" fill="#ff4fd8" fill-opacity=".07" stroke="#ff4fd8" stroke-opacity=".28"/>
       <text x="244" y="20" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#ffc0f2">LINUX · MACOS · WINDOWS</text>
     </g>

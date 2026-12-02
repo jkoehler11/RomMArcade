@@ -68,10 +68,17 @@ function endLoading() {
   hideTimer = setTimeout(hideLoading, wait);
 }
 
-async function request(path, { method = "GET", body = null, timeout = 30000, quiet = false } = {}) {
+/**
+ * The full-screen "reading the library" bar is opt-in and rare: a view that can
+ * show a skeleton uses that instead, and a save, a note or a starred track shows
+ * nothing at all. `loading: true` is for the few moments with nothing to show —
+ * a whole-library reload, or a server switch. `quiet` is kept on the call sites
+ * below because it reads as intent, but it no longer decides anything.
+ */
+async function request(path, { method = "GET", body = null, timeout = 30000, loading = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
-  if (!quiet) beginLoading();
+  if (loading) beginLoading();
   try {
     const response = await fetch(path, {
       method,
@@ -94,14 +101,39 @@ async function request(path, { method = "GET", body = null, timeout = 30000, qui
     throw error;
   } finally {
     clearTimeout(timer);
-    if (!quiet) endLoading();
+    if (loading) endLoading();
   }
+}
+
+/** Run a whole-screen load with the retro bar over it (reload, server switch). */
+async function withLoadingBar(task) {
+  beginLoading();
+  try {
+    return await task();
+  } finally {
+    endLoading();
+  }
+}
+
+// The jukebox sends lists (`platform_ids`) as repeated parameters, which RomM
+// reads as one group; everything else is a scalar.
+function musicQuery(params = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value === null || value === undefined || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const item of value) query.append(key, String(item));
+    } else {
+      query.set(key, String(value));
+    }
+  }
+  return query.toString();
 }
 
 export const api = {
   status: () => request("/api/status", { quiet: true }),
   update: () => request("/api/update"),
-  checkUpdate: () => request("/api/update/check", { method: "POST", body: {}, timeout: 45000 }),
+  checkUpdate: (force = true) => request("/api/update/check", { method: "POST", body: { force: Boolean(force) }, timeout: 45000 }),
   installUpdate: () => request("/api/update/install", { method: "POST", body: {}, timeout: 30000 }),
   dismissUpdate: (version) => request("/api/update/dismiss", { method: "POST", body: { version } }),
   config: () => request("/api/config"),
@@ -133,9 +165,28 @@ export const api = {
     for (const [key, value] of Object.entries(params || {})) {
       if (value !== null && value !== undefined && value !== "") query.set(key, value);
     }
+    if (options.fresh) query.set("fresh", "1");
     return request(`/api/roms?${query}`, { timeout: 60000, ...options });
   },
   rom: (id, options = {}) => request(`/api/roms/${Number(id)}`, { timeout: 60000, ...options }),
+  collections: (fresh = false) => request(`/api/collections${fresh ? "?fresh=1" : ""}`),
+  scanTask: (id) => request(`/api/tasks/${encodeURIComponent(id)}`),
+  collectionRoms: (id, { sort = "name", smart = false } = {}) =>
+    request(`/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(sort)}${smart ? "&smart=1" : ""}`),
+  // A virtual collection is named by RomM with an opaque id, so it travels in
+  // the query string rather than a path segment.
+  virtualCollections: (type = "collection") =>
+    request(`/api/collections/virtual?type=${encodeURIComponent(type)}`),
+  virtualCollectionRoms: (id, { sort = "name", type = "collection" } = {}) =>
+    request(`/api/collections/virtual/roms?sort=${encodeURIComponent(sort)}`
+      + `&type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`),
+  createCollection: (body) => request("/api/collections", { method: "POST", body }),
+  updateCollection: (id, body) => request(`/api/collections/${Number(id)}`, { method: "PUT", body }),
+  deleteCollection: (id) => request(`/api/collections/${Number(id)}`, { method: "DELETE" }),
+  addToCollection: (id, romIds) =>
+    request(`/api/collections/${Number(id)}/roms`, { method: "POST", body: { rom_ids: romIds.map(Number) } }),
+  removeFromCollection: (id, romIds) =>
+    request(`/api/collections/${Number(id)}/roms`, { method: "DELETE", body: { rom_ids: romIds.map(Number) } }),
   romMedia: (id, fresh = false) => request(`/api/roms/${Number(id)}/media${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
   uploadRomDoc: (id, category, fileName, content) => request(`/api/roms/${Number(id)}/media/${category}/upload`, {
     method: "POST", body: { file_name: fileName, content }, timeout: 240000,
@@ -173,8 +224,11 @@ export const api = {
   downloadStorage: (platformId, kind = "hdd") => request("/api/storage/download", {
     method: "POST", body: { platform_id: Number(platformId), kind },
   }),
-  emudeck: () => request("/api/emudeck", { timeout: 60000, quiet: true }),
   emulation: () => request("/api/emulation", { timeout: 60000, quiet: true }),
+  emulatorUpdates: (force = false) => request(`/api/emulation/updates${force ? "?force=1" : ""}`, { timeout: 120000, quiet: true }),
+  checkEmulatorUpdates: () => request("/api/emulation/updates/check", { method: "POST", body: {}, timeout: 180000, quiet: true }),
+  updateEmulator: (body) => request("/api/emulation/update", { method: "POST", body, timeout: 60000, quiet: true }),
+  emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000, quiet: true }),
   emulationEmulators: (platform = "") => request(`/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`, { timeout: 60000, quiet: true }),
   emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),
   emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
@@ -206,15 +260,8 @@ export const api = {
   emulationCoreUninstall: (body) => request("/api/emulation/cores/uninstall", { method: "POST", body, timeout: 60000, quiet: true }),
   emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000, quiet: true }),
   displays: () => request("/api/displays"),
-  migrateScan: () => request("/api/emudeck/migrate/scan", { timeout: 120000 }),
-  migrateMove: () => request("/api/emudeck/migrate/move", {
-    method: "POST", body: {}, timeout: 300000,
-  }),
   library: () => request("/api/library", { timeout: 60000 }),
   saveLibrary: (body) => request("/api/library", { method: "POST", body, timeout: 60000 }),
-  openInstaller: () => request("/api/emudeck/open-installer", { method: "POST", body: {} }),
-  rescanEmudeck: () => request("/api/emudeck/rescan", { method: "POST", body: {} }),
-  mapPlatform: (body) => request("/api/emudeck/mapping", { method: "POST", body }),
   installs: (options = {}) => request("/api/installs", options),
   uninstall: (romId, removeSaves = true) => request(`/api/installs/${Number(romId)}/uninstall`, { method: "POST", body: { remove_saves: Boolean(removeSaves) } }),
   repairInstalls: () => request("/api/installs/repair", { method: "POST" }),
@@ -226,12 +273,53 @@ export const api = {
     method: "POST",
     body: { platform_id: platformId, ...(firmwareId ? { firmware_id: Number(firmwareId) } : {}) },
   }),
-  play: (romId, dryRun = false) => request("/api/play", { method: "POST", body: { rom_id: romId, dry_run: dryRun } }),
+  play: (romId, dryRun = false, allowOutdated = false) => request("/api/play", {
+    method: "POST", body: { rom_id: romId, dry_run: dryRun, allow_outdated: allowOutdated },
+  }),
   deeplink: () => request("/api/deeplink", { quiet: true }),
   pushDeeplink: (url) => request("/api/deeplink", { method: "POST", body: { url } }),
   history: () => request("/api/history"),
   romSaves: (id, options = {}) => request(`/api/roms/${Number(id)}/saves`, { timeout: 60000, ...options }),
-  romStates: (id, options = {}) => request(`/api/roms/${Number(id)}/states`, { timeout: 60000, ...options }),
+  romNotes: (id, options = {}) => request(`/api/roms/${Number(id)}/notes`, { timeout: 60000, ...options }),
+  saveRomNote: (id, body) => request(`/api/roms/${Number(id)}/notes`, { method: "POST", body, timeout: 30000 }),
+  updateRomNote: (id, noteId, body) => request(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, { method: "PUT", body, timeout: 30000 }),
+  deleteRomNote: (id, noteId) => request(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, { method: "DELETE", timeout: 30000 }),
+  romAchievements: (id, options = {}) => request(`/api/roms/${Number(id)}/achievements`, { timeout: 60000, ...options }),
+  // -- jukebox ---------------------------------------------------------
+  musicHome: (fresh = false) => request(`/api/music${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
+  musicTracks: (params = {}) => request(`/api/music/tracks?${musicQuery(params)}`, { timeout: 60000 }),
+  musicFavorites: (params = {}) => request(`/api/music/favorites?${musicQuery(params)}`, { timeout: 60000 }),
+  musicGames: (params = {}) => request(`/api/music/games?${musicQuery(params)}`, { timeout: 60000 }),
+  musicFacet: (kind, params = {}) => request(`/api/music/facets/${encodeURIComponent(kind)}?${musicQuery(params)}`, { timeout: 60000 }),
+  musicPlaylists: () => request("/api/music/playlists", { timeout: 60000 }),
+  musicPlaylistTracks: (id, params = {}) => request(`/api/music/playlists/${Number(id)}/tracks?${musicQuery(params)}`, { timeout: 60000 }),
+  favoriteTracks: (romFileIds, favorite = true) => request("/api/music/favorite", {
+    method: "POST", body: { rom_file_ids: (romFileIds || []).map(Number), favorite: Boolean(favorite) },
+  }),
+  romSoundtracks: (id, fresh = false) => request(`/api/roms/${Number(id)}/soundtracks${fresh ? "?fresh=1" : ""}`, { timeout: 120000, quiet: true }),
+  // Uploading and retagging show their own progress in the tab: the full-screen
+  // "loading from RomM" curtain belongs to page loads, not to each file.
+  inspectSoundtrack: (fileName, content) => request("/api/soundtracks/inspect", {
+    method: "POST", body: { file_name: fileName, content }, timeout: 120000, quiet: true,
+  }),
+  uploadSoundtrack: (id, fileName, content, tags = null, rename = true) => request(`/api/roms/${Number(id)}/soundtracks`, {
+    method: "POST",
+    body: { file_name: fileName, content, tags: tags || undefined, rename: Boolean(rename) },
+    timeout: 600000, quiet: true,
+  }),
+  deleteSoundtrack: (id, fileId) => request(`/api/roms/${Number(id)}/soundtracks/${Number(fileId)}`, {
+    method: "DELETE", timeout: 60000, quiet: true,
+  }),
+  retagSoundtracks: (id, body) => request(`/api/roms/${Number(id)}/soundtracks/retag`, {
+    method: "POST", body, timeout: 600000, quiet: true,
+  }),
+  rescanRom: (id) => request(`/api/roms/${Number(id)}/rescan`, { method: "POST", body: {}, timeout: 60000, quiet: true }),
+  playerState: (state) => request("/api/player", { method: "POST", body: state, timeout: 8000, quiet: true }),
+  playerCommand: () => request("/api/player/command", { timeout: 8000, quiet: true }),
+  romStates: (id, options = {}) => request(
+    `/api/roms/${Number(id)}/states${options.fresh ? "?fresh=1" : ""}`,
+    { timeout: 60000, ...options },
+  ),
   downloadState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   useState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, { method: "POST", body: {}, timeout: 180000 }),
   playState: (romId, stateId) => request(`/api/roms/${Number(romId)}/states/${Number(stateId)}/play`, { method: "POST", body: {}, timeout: 180000 }),
@@ -253,3 +341,5 @@ export const api = {
 };
 
 export { ApiError };
+
+export { withLoadingBar };

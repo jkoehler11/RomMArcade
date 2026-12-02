@@ -34,19 +34,27 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_launching tests.test_integration tests.test_kiosk tests.test_desktop_shell -v
+python3 -m unittest discover -s tests -v        # everything
+python3 -m unittest tests.test_jukebox -v       # one suite
 ```
 
 | Suite | What it holds |
 |---|---|
-| `tests.test_integration` | A fake RomM server, a throwaway EmuDeck tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync and the deep-link queue end to end. No network. 110 tests. |
-| `tests.test_kiosk` | Kiosk mode against the real HTTP API: the PIN is stored as a hash and never returns to the browser, every mutating route answers 403 without an unlock, the attempt counter backs off and survives a restart, launch and deep links stay open, and the platform visibility filter holds across platforms, roms, the game page and play. 24 tests. |
-| `tests.test_desktop_shell` | `desktop.run()` against stand-ins for both pywebview shapes: first-run maximise, saved geometry, an operator-sized window left alone, kiosk fullscreen, geometry saved on resize, and a missing dependency answering with a message. 9 tests. |
-| `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 15 tests. |
-| `tests.test_updates` | The self-update service. 19 tests. |
+| `tests.test_integration` | A fake RomM server, a throwaway EmuLibrary tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync and the deep-link queue end to end. No network. 88 tests. |
+| `tests.test_saves_library` | Which save folder an emulator may offer a platform, refusing and re-accepting a save, snapshots and channels, and claiming only on evidence. 40 tests. |
+| `tests.test_kiosk` | Kiosk mode against the real HTTP API: the PIN is stored as a hash and never returns to the browser, every mutating route answers 403 without an unlock, the attempt counter backs off and survives a restart, launch and deep links stay open, and the platform visibility filter holds across platforms, roms, the game page and play. 29 tests. |
+| `tests.test_jukebox` | The music index, the `/api/music/*` proxies, ranged streaming, soundtrack upload and delete, and the tag work: name parsing, disc handling, per-disc numbering, and the tag round trip through ID3 and Vorbis. 26 tests. |
+| `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 21 tests. |
+| `tests.test_notes_achievements` | Notes read, write, edit and delete through RomM's own endpoints, the 403-versus-401 rule that decides whether a tab is read-only, and the achievement payload: types, locked artwork, counts and the earned/locked split. 20 tests. |
+| `tests.test_updates` | The self-update service: release parsing, which asset fits this platform, install plans, the job's states and the failure messages. 19 tests. |
+| `tests.test_emulator_updates` | The emulator update inventory: Flatpak remotes compared, system-owned and AppImage installs named rather than guessed, one update per emulator, the cache, and the job an update starts. 13 tests. |
+| `tests.test_collections` | RomM's collection rows, cover and collage proxies, the multipart writes, a rename that keeps its games, and a token that cannot read them saying so. 15 tests. |
+| `tests.test_desktop_shell` | `desktop.run()` against stand-ins for both pywebview shapes: first-run maximise, saved geometry, an operator-sized window left alone, kiosk fullscreen, geometry saved on resize, and a missing dependency answering with a message. 12 tests. |
+| `tests.test_saves_snapshots` | Slot and snapshot conversion, and adoption rules around RomM's channels. 12 tests. |
+| `tests.test_audiotags` | Reading and writing tags without losing the embedded cover, and building file names that keep discs apart. 7 tests. |
 
-209 in total: 113 integration, 29 kiosk, 21 launching, 11 desktop shell, 19 updates, 16 saves on the library provider.
-The kiosk and launching suites need no network and no display.
+348 in total. None of them need a network or a display; the ones that touch the
+"server" run a fake RomM on a loopback port.
 
 The kiosk tests never touch a page: they call the API the way `curl` would, because
 a lock that only exists in the DOM is not a lock.
@@ -57,7 +65,7 @@ For UI work, run a local service and point a browser at it:
 ROMARCADE_HOME=/tmp/rommarcade-dev python3 -m rommarcade serve --port 8791
 ```
 
-`dev/mock_stack.py` does that with a fake RomM and EmuDeck tree already in place, which is how
+`dev/mock_stack.py` does that with a fake RomM and an EmuLibrary tree already in place, which is how
 the cabinet view and the scroll-restore fix were checked:
 
 ```bash
@@ -70,16 +78,21 @@ python3 dev/mock_stack.py --port 8791
 rommarcade/
 ├── config.py       # URLs, server profiles, secrets, atomic config
 ├── romm.py         # RomM HTTP API client (Bearer/Basic, streams)
-├── emudeck.py      # discovery, platform map, launchers, cores, spawn
-├── emulibrary.py   # default EmuLibrary provider: inventory, BIOS, saves, configs, install jobs
+├── naming.py       # installer path helpers: ROM names, BIOS targets, install paths
+├── emulibrary.py   # the EmuLibrary provider: inventory, BIOS, saves, configs, install jobs
+├── emulator_updates.py  # which installed emulators are behind their upstream release
 ├── downloads.py    # threaded queue, atomic writes, safe zip extraction
 ├── state.py        # installs and play history
 ├── deeplink.py     # rommarcade:// parsing and the consume-once queue
 ├── server.py       # local JSON API + static UI
 ├── desktop.py      # native webview window and local service lifecycle
 ├── kiosk.py        # PIN hashing, the attempt ladder, the operator session
+├── updates.py      # release check, per-platform install plans, the download job
+├── mpris.py        # the OS media widget, on Linux session buses only
+├── audiotags.py    # ID3/Vorbis read and write, and names that keep discs apart
+├── music.py        # the jukebox index over RomM's /music endpoints
 ├── hardware.py     # device tiers: which platforms a Pi 4/5 should offer
-└── web/            # index.html, app.css, app.js (no framework, no build)
+└── web/            # index.html, app.css, app.js, jukebox.js (no framework, no build)
 
 packaging/
 ├── build_desktop.py  # PyInstaller build for the current OS
@@ -90,9 +103,9 @@ packaging/
 ## Design notes
 
 - A server is a URL. RomM addresses are configurable and can include a sub-path or `/api`.
-- EmuLibrary is the default emulation provider and a required dependency; it owns inventory,
-  folders and launching. EmuDeck remains a first-class alternative with its own provider switch.
-  The adapter still falls back explicitly if an older install cannot import EmuLibrary.
+- EmuLibrary is the emulation provider and a required dependency; it owns inventory, folders,
+  update checks and launching. There is no second provider: a config key from an older version
+  cannot switch one on.
 - Installs and downloads are atomic. A download that is not the expected file is rejected, not
   installed.
 - API responses are `no-store`; a stale status panel would otherwise lie about the filesystem.

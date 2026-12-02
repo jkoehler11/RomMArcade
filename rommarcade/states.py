@@ -3,8 +3,8 @@
 Save states are emulator-specific snapshots, not the game-owned battery save.
 They are never pulled automatically before a launch: the emulator, core and
 version that wrote a state must be the one that reads it.  This module only
-lists what RomM has, copies a chosen state into EmuDeck's state folder, and
-uploads a state that is already on this machine.
+lists what RomM has, copies a chosen state into the mapped emulator's state
+folder, and uploads a state that is already on this machine.
 
 The UI is deliberately explicit about the copy step.  A saved state is a file
 the emulator loads from its own menu; RomMArcade does not hot-load it into a
@@ -18,7 +18,8 @@ import shutil
 from datetime import datetime, timezone
 from typing import Any
 
-from .emudeck import matches_rom_stem, retroarch_core_path, save_roots
+from .naming import matches_rom_stem
+from .retroarch import retroarch_core_path, savestate_dir_here
 from .romm import RomMError
 from .saves import MAX_UPLOAD, rom_stem
 
@@ -29,14 +30,19 @@ class StateError(Exception):
     """A state action that can be shown to the user."""
 
 
-def state_root_for(emulation_root: str, mapping: dict[str, Any]) -> str:
-    """The folder the mapped emulator reads save states from."""
-    roots = save_roots(
-        emulation_root,
-        str(mapping.get("dir") or mapping.get("platform") or ""),
-        str(mapping.get("launcher") or ""),
-    )
-    return roots[-1] if roots else ""
+def state_root_for(mapping: dict[str, Any]) -> str:
+    """The folder the mapped emulator reads save states from.
+
+    EmuLibrary says where its states live (`mapping["states_root"]`).  When it
+    does not, RetroArch's own retroarch.cfg is consulted: a machine that moved
+    its state directory says so there, and the layout only describes a default.
+    """
+    hinted = str(mapping.get("states_root") or "").strip()
+    if hinted:
+        return hinted
+    if (mapping.get("launcher") or "").casefold() == "retroarch":
+        return savestate_dir_here()
+    return ""
 
 
 def _iso(value: Any) -> str:
@@ -121,13 +127,12 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
 def list_states(
     rom: dict[str, Any],
     mapping: dict[str, Any],
-    emulation_root: str,
     client,
     server: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Everything the States tab needs for one game."""
     rom_id = int(rom["id"])
-    root = state_root_for(emulation_root, mapping)
+    root = state_root_for(mapping)
     stem = rom_stem(rom)
     out: dict[str, Any] = {
         "rom_id": rom_id,
@@ -217,7 +222,6 @@ def _state_core(mapping: dict[str, Any], state: dict[str, Any]) -> str:
 def stage_state(
     rom: dict[str, Any],
     mapping: dict[str, Any],
-    emulation_root: str,
     client,
     state_id: int,
 ) -> dict[str, Any]:
@@ -229,7 +233,7 @@ def stage_state(
         raise StateError("That save state belongs to a different game.")
     core = _state_core(mapping, state)
     staged = download_state(
-        rom, mapping, emulation_root, client, None, int(state_id), state_row=state
+        rom, mapping, client, None, int(state_id), state_row=state
     )
     entry = os.path.join(
         staged["root"], f"{rom_stem(rom)}.state{ENTRY_SLOT}.entry"
@@ -283,14 +287,13 @@ def _write_atomic(path: str, data: bytes) -> None:
 def download_state(
     rom: dict[str, Any],
     mapping: dict[str, Any],
-    emulation_root: str,
     client,
     server: dict[str, Any] | None,
     state_id: int,
     state_row: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Download one RomM state into the mapped emulator's state folder."""
-    root = state_root_for(emulation_root, mapping)
+    root = state_root_for(mapping)
     if not root:
         raise StateError("No save-state folder is known for this platform.")
     state = state_row or client.state(int(state_id)) or {}
@@ -335,7 +338,6 @@ def download_state(
 def clear_local_states(
     rom: dict[str, Any],
     mapping: dict[str, Any],
-    emulation_root: str,
 ) -> dict[str, Any]:
     """Move this game's local state files aside so none is loaded.
 
@@ -343,7 +345,7 @@ def clear_local_states(
     the emulator then starts from its battery save (or a fresh start) because
     its state menu no longer finds a state for this game.
     """
-    root = state_root_for(emulation_root, mapping)
+    root = state_root_for(mapping)
     if not root:
         raise StateError("No save-state folder is known for this platform.")
     local = local_states(root, rom_stem(rom))
@@ -375,13 +377,12 @@ def clear_local_states(
 def upload_state(
     rom: dict[str, Any],
     mapping: dict[str, Any],
-    emulation_root: str,
     client,
     server: dict[str, Any] | None,
     name: str,
 ) -> dict[str, Any]:
     """Upload one state file from the mapped emulator's state folder."""
-    root = state_root_for(emulation_root, mapping)
+    root = state_root_for(mapping)
     if not root:
         raise StateError("No save-state folder is known for this platform.")
     clean = _safe_name(name)
