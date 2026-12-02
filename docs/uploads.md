@@ -8,6 +8,15 @@ to appear — so the shelf updates without a browser tab or a trip to the RomM U
   <img src="images/readme-upload-rom.png" alt="The Upload to Dreamcast dialog with two queued files" width="100%">
 </p>
 
+## A platform with no games yet
+
+The Platforms page starts on the systems that have games. Switch its filter from
+**With games** to **Without games** to see the platforms RomM already knows but has
+no ROMs for — a platform created for a first upload, or one whose last game was
+deleted. Open the platform and **Upload game** is there: the file lands in that
+platform's folder and the scan gives the platform its first game. The filter is a
+view preference for this run; the next launch starts on the systems that have games.
+
 ## What happens to the file
 
 1. The file goes to RomM's **chunked upload** endpoint in 16 MB pieces, as it is read

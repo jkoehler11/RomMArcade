@@ -48,6 +48,9 @@ const state = {
   setupReturn: null,
   sort: {},
   view: {},
+  // The Platforms page starts on the systems that have games; the other side
+  // of the filter is where a platform waiting for its first ROM lives.
+  platformFilter: "games",
   mediaPane: {},
   pollTick: 0,
   cache: { library: null, games: new Map(), romLists: new Map() },
@@ -4285,6 +4288,70 @@ async function repairInstalls(button = null) {
 }
 
 // ------------------------------------------------------------------ all ---
+// The Platforms page is the one listing with a filter of its own: RomM's
+// platform rows include systems with no games (a folder whose ROMs were all
+// deleted, or one made to receive a first upload).  Those stay behind a
+// filter so the library's real systems are not buried, but they must be
+// reachable — the platform page is where Upload game lives.
+function drawPlatforms(platforms) {
+  const gameCount = (platform) => Number(platform.game_count ?? platform.rom_count) || 0;
+  const systems = platforms.filter((p) => p.is_game_platform !== false);
+  const withGames = systems.filter((p) => gameCount(p) > 0);
+  const withoutGames = systems.filter((p) => gameCount(p) === 0);
+  const view = state.platformFilter === "empty" ? "empty" : "games";
+  const shown = view === "empty" ? withoutGames : withGames;
+  const total = shown.length;
+  const sub = view === "empty"
+    ? `${total} system${total === 1 ? "" : "s"} with no games yet`
+    : `${total} system${total === 1 ? "" : "s"} in this library`;
+
+  const filters = h("div", { class: "chip-row platform-filter", role: "group", "aria-label": "Filter platforms" },
+    [["games", "With games", withGames.length], ["empty", "Without games", withoutGames.length]].map(([value, label, count]) =>
+      h("button", {
+        class: `chip-btn${view === value ? " active" : ""}`,
+        type: "button",
+        "aria-pressed": String(view === value),
+        onClick: () => {
+          state.platformFilter = value;
+          drawPlatforms(platforms);
+        },
+      }, `${label} · ${count}`)));
+
+  const none = view === "empty"
+    ? emptyState({
+        glyph: "grid",
+        title: "No empty platforms",
+        body: "Every platform RomM reports already has games on this server.",
+      })
+    : emptyState({
+        glyph: "grid",
+        title: "No platforms with games",
+        body: withoutGames.length
+          ? `RomM knows ${withoutGames.length} platform${withoutGames.length === 1 ? "" : "s"} without games. Switch to Without games to reach one and upload its first ROM.`
+          : "RomM has not reported any platforms with games on this server.",
+      });
+
+  mount(
+    viewEl,
+    h("div", { class: "page-head" },
+      h("div", { class: "grow" },
+        h("p", { class: "eyebrow" }, "Browse"),
+        h("h1", { class: "page-title" }, "Platforms"),
+        h("p", { class: "page-sub" }, sub),
+      ),
+      h("div", { class: "page-actions" }, h("a", { class: "btn ghost", href: "#/library" }, "Back to library")),
+    ),
+    filters,
+    view === "empty"
+      ? h("p", { class: "note platform-filter-note" },
+          "RomM lists these platforms without games. Open one and use Upload game to put the first ROM in it.")
+      : null,
+    shown.length
+      ? h("div", { class: "rail-track" }, shown.map((p) => platformCard(p, false)))
+      : none,
+  );
+}
+
 // Full listing behind each homepage rail's "See all" control.
 async function renderAll(kind, token) {
   viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
@@ -4292,7 +4359,7 @@ async function renderAll(kind, token) {
   const back = h("a", { class: "btn ghost", href: "#/library" }, "Back to library");
   const head = (title, sub, actions = null) => h("div", { class: "page-head" },
     h("div", { class: "grow" },
-      h("p", { class: "eyebrow" }, kind === "platforms" ? "Browse" : "Library"),
+      h("p", { class: "eyebrow" }, "Library"),
       h("h1", { class: "page-title" }, title),
       h("p", { class: "page-sub" }, sub),
     ),
@@ -4302,13 +4369,7 @@ async function renderAll(kind, token) {
   if (kind === "platforms") {
     const platforms = await getPlatforms();
     if (token !== state.renderToken) return;
-    const withGames = platforms.filter((p) => p.is_game_platform !== false && Number(p.game_count ?? p.rom_count) > 0);
-    viewEl.replaceChildren(
-      head("Platforms", `${withGames.length} system${withGames.length === 1 ? "" : "s"} in this library`),
-      withGames.length
-        ? h("div", { class: "rail-track" }, withGames.map((p) => platformCard(p, false)))
-        : emptyState({ glyph: "grid", title: "No platforms yet", body: "RomM has not reported any platforms with games on this server." }),
-    );
+    drawPlatforms(platforms);
     return;
   }
 

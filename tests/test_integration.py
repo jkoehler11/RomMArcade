@@ -257,6 +257,7 @@ class FakeRomM(BaseHTTPRequestHandler):
             return self._json(200, [
                 {"id": 13, "name": "NES", "slug": "nes", "fs_slug": "nes", "display_name": "Nintendo Entertainment System", "rom_count": 2, "firmware_count": 1, "url_logo": "/assets/nes.png"},
                 {"id": 22, "name": "Switch", "slug": "switch", "fs_slug": "switch", "display_name": "Nintendo Switch", "rom_count": 1, "firmware_count": 0, "url_logo": ""},
+                {"id": 28, "name": "Dreamcast", "slug": "dreamcast", "fs_slug": "dreamcast", "display_name": "Sega Dreamcast", "rom_count": 0, "firmware_count": 0, "url_logo": ""},
             ])
         if path == "/api/firmware":
             return self._json(200, [{"id": 1, "platform_id": 13, "file_name": "bios.bin", "file_path": "bios/nes", "file_size_bytes": 4, "full_path": "bios/nes/bios.bin"}])
@@ -1359,6 +1360,21 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(by["nes"]["local"]["launcher_ready"])
         self.assertEqual(by["nes"]["local"]["launcher_url"], "https://www.retroarch.com/")
         self.assertTrue(by["nes"]["logo_url"].startswith("/api/platform-logo/"))
+
+    def test_02b_platform_without_games_stays_listed(self):
+        """The Platforms page's empty filter needs RomM's zero-ROM rows.
+
+        RomM keeps a platform row before its first game arrives (or after the
+        last one goes); the API must not drop it, or there is nowhere to open
+        the platform and upload that first file.
+        """
+        status, payload = self.call("/api/platforms")
+        self.assertEqual(status, 200)
+        dreamcast = {p["fs_slug"]: p for p in payload["platforms"]}["dreamcast"]
+        self.assertEqual(dreamcast["game_count"], 0)
+        self.assertEqual(dreamcast["rom_count"], 0)
+        self.assertTrue(dreamcast["is_game_platform"])
+        self.assertEqual(dreamcast["id"], 28)
 
     def test_02c_platform_icons(self):
         with urllib.request.urlopen(self.base + "/api/platform-icon/nes", timeout=10) as response:

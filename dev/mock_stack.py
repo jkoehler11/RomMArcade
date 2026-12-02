@@ -34,6 +34,13 @@ PLATFORMS = [
     (4, "GameCube", "gc", "Nintendo GameCube", 8),
 ]
 
+# A platform RomM knows before its first game arrives: it has a row in the
+# platform list, but no ROMs.  It is what the Platforms page's "Without games"
+# filter is for — open it and upload a first file.
+EMPTY_PLATFORMS = [
+    (11, "Dreamcast", "dreamcast", "Sega Dreamcast", 0),
+]
+
 GAMES = {
     "nes": ["1942", "Super Mario Bros. 3", "Mega Man 2", "Contra", "Castlevania III", "Kirby's Adventure", "Metroid", "Punch-Out!!", "DuckTales", "Ninja Gaiden"],
     "snes": ["Super Metroid", "Chrono Trigger", "EarthBound", "Super Mario World", "Donkey Kong Country 2", "Final Fantasy VI", "ActRaiser", "Kirby Super Star"],
@@ -159,9 +166,9 @@ class MockRomM(BaseHTTPRequestHandler):
         if path == "/api/platforms":
             return self._json([
                 {"id": pid, "name": name, "slug": slug, "fs_slug": slug, "display_name": display,
-                 "rom_count": len(GAMES[slug]), "firmware_count": 4 if slug == "ps2" else 0,
+                 "rom_count": len(GAMES.get(slug, [])), "firmware_count": 4 if slug == "ps2" else 0,
                  "url_logo": f"/assets/platforms/{slug}.svg"}
-                for pid, name, slug, display, _ in PLATFORMS
+                for pid, name, slug, display, _count in PLATFORMS + EMPTY_PLATFORMS
             ])
         if path == "/api/firmware":
             if (query.get("platform_id") or [""])[0] == "21":
