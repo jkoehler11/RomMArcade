@@ -643,6 +643,31 @@ class App:
 
         threading.Thread(target=run, daemon=True).start()
 
+    def _watch_scan(self, task_id: str, timeout: float = 900.0) -> None:
+        """Drop the library cache once the scan this app queued has finished.
+
+        An upload writes the file, and RomM registers it while its scan runs —
+        after the caches were rebuilt from a library that did not contain it
+        yet.  Without this the new game is invisible on every client (and every
+        open window) until the ten-minute TTL runs out, which reads as "the
+        upload never showed up".  Poll the task the upload was given, then throw
+        the lists away so the next reader builds them from the scanned library.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            time.sleep(SCAN_WATCH_INTERVAL)
+            try:
+                task = self.client().task(task_id)
+            except (RomMError, HttpError, OSError, AttributeError):
+                continue
+            status = str((task or {}).get("status") or "").strip().lower()
+            if status in ("finished", "failed", "stopped", "canceled", "cancelled", "error"):
+                with self._lock:
+                    self._cache.pop("library", None)
+                    self._cache.pop("platforms", None)
+                self.log(f"scan {task_id} {status}: library cache dropped")
+                return
+
     def _rom_installed(self, rom_id: int, platform: str) -> None:
         """A finished install changes a platform's folder and installed count.
 
@@ -1738,8 +1763,9 @@ class App:
              fresh: bool = False) -> dict[str, Any]:
         if fresh:
             # A scan just registered a game: this list must not come from the cache
-            # that was built before it ran.
+            # that was built before it ran, and the platform counts moved with it.
             self._cache_forget("library")
+            self._cache_forget("platforms")
         platform = None
         if platform_key and platform_key not in ("all", "*"):
             platform = self.resolve_platform(platform_key)
@@ -3688,6 +3714,8 @@ class App:
         except RomMError as exc:  # the file is in place; scanning is best effort
             scan_error = str(exc)
         self._cache_clear()
+        if scan_task:
+            threading.Thread(target=self._watch_scan, args=(scan_task,), daemon=True).start()
         return {
             "file": name,
             "bytes": sent,
@@ -4728,6 +4756,9 @@ JSON = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-
 # TTL only means "ask RomM again when something happened", not "serve stale".
 LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
+# How often the upload path checks the scan task it queued, before dropping the
+# library cache.  RomM registers the uploaded file during that scan.
+SCAN_WATCH_INTERVAL = 3.0
 
 
 def _read_exactly(reader: Any, size: int) -> bytes:

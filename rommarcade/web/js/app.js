@@ -1566,9 +1566,18 @@ function uploadGamesDialog(platform, done) {
  * Polling the app's own game list would be lying: it caches the library, and the
  * cache that was built before the scan ran does not contain the new game.
  */
+// RQ's job states, plus the surrounding words RomM's task API uses.
+const SCAN_DONE = ["finished", "complete", "completed", "success", "succeeded"];
+const SCAN_FAILED = ["failed", "error", "stopped", "canceled", "cancelled"];
+
 async function waitForScan(platform, tasks = [], scanError = "") {
   const slug = platform.fs_slug || platform.slug;
   const finish = async (message, tone = "good") => {
+    // RomM registered the file while its scan ran; every list this app holds
+    // was built before that, and the server keeps its copy for ten minutes.
+    // One fresh read rebuilds the library (and the platform counts) behind this
+    // page, so the new game is there without waiting for the cache to expire.
+    await api.roms({ platform: slug, limit: 1 }, { fresh: true }).catch(() => {});
     state.platforms = null;
     state.cache.romLists.clear();
     await route();
@@ -1582,13 +1591,26 @@ async function waitForScan(platform, tasks = [], scanError = "") {
   }
   const deadline = Date.now() + 120000;
   let moved = false;
+  let unreadable = 0;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     try {
       const answers = await Promise.all(tasks.map((id) => api.scanTask(id).catch(() => null)));
+      if (answers.every((answer) => !answer)) {
+        // The task cannot be read at all (a token without the tasks scope, or a
+        // RomM that moved the route). Six seconds of refusals is enough: say the
+        // scan is still running rather than claim it finished.
+        if (++unreadable >= 4) break;
+        continue;
+      }
+      unreadable = 0;
       const states = answers.map((answer) => String(answer?.task?.status || "").toLowerCase());
-      const running = states.some((state) => ["queued", "started", "in_progress", "running", "deferred"].includes(state));
-      const failed = states.some((state) => ["failed", "error", "stopped"].includes(state));
+      // Only a status this app recognises as terminal ends the wait: an unknown
+      // word must not be read as "done", or the page repaints a shelf that
+      // cannot contain the game yet. The server drops its own cache when the
+      // scan ends, so an early return here is recoverable either way.
+      const running = states.some((state) => !SCAN_DONE.includes(state) && !SCAN_FAILED.includes(state));
+      const failed = states.some((state) => SCAN_FAILED.includes(state));
       if (running) continue;
       moved = true;
       if (failed) {

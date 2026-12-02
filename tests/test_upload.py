@@ -1,7 +1,9 @@
 """Uploading a game into a platform: chunking, cancelling, and the scan after."""
 import io
 import threading
+import time
 import unittest
+from unittest import mock
 
 from rommarcade.romm import RomMError
 from rommarcade.server import App as ServerApp, _read_exactly
@@ -48,6 +50,10 @@ class Client:
             raise RomMError("Scanning needs tasks.run.", 403)
         return {"task_id": "task-1"}
 
+    def task(self, task_id):
+        self.calls.append(("task", task_id))
+        return {"task_id": task_id, "status": "finished"}
+
 
 class Platform:
     def __init__(self, ident=28):
@@ -63,12 +69,16 @@ class App:
 
     _cache_forget = ServerApp._cache_forget
     upload_rom = ServerApp.upload_rom
+    _watch_scan = ServerApp._watch_scan
 
     def __init__(self, client):
         self._client = client
         self._cache = {}
         self._lock = threading.RLock()
         self.config = Platform()
+
+    def log(self, message: str) -> None:
+        pass
 
     def client(self, server=None):
         return self._client
@@ -148,6 +158,34 @@ class ChunkingTests(unittest.TestCase):
         result = app.upload_rom("dreamcast", "../../etc/passwd", 4, Reader(b"abcd"))
         self.assertEqual(result["file"], "passwd")
         self.assertEqual(client.calls[0][2], "passwd")
+
+
+class ScanWatchTests(unittest.TestCase):
+    """The upload's scan is what registers the game, so the cache must go after it."""
+
+    def test_a_finished_scan_drops_the_cached_library(self):
+        client = Client()
+        app = App(client)
+        with mock.patch("rommarcade.server.SCAN_WATCH_INTERVAL", 0.05):
+            app.upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
+            # The upload clears the cache, then RomM's scan registers the file:
+            # stand in for the list the page built in between.
+            app._cache["library"] = (time.time(), [{"id": 1, "name": "old"}])
+            app._cache["platforms"] = (time.time(), [{"id": 28}])
+            for _ in range(200):
+                if "library" not in app._cache:
+                    break
+                time.sleep(0.01)
+        self.assertNotIn("library", app._cache, "a scanned library must not be served from before the scan")
+        self.assertNotIn("platforms", app._cache, "the platform counts moved with the new game")
+        self.assertIn(("task", "task-1"), client.calls)
+
+    def test_a_scan_that_could_not_be_queued_watches_nothing(self):
+        client = Client(forbid_scan=True)
+        app = App(client)
+        app.upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
+        time.sleep(0.2)
+        self.assertNotIn(("task", "task-1"), client.calls)
 
 
 class ReadExactlyTests(unittest.TestCase):
