@@ -486,7 +486,6 @@ export const player = {
     } catch {
       // A refused pause must not keep the bar on screen.
     }
-    active?.pause();
     ensureBar().classList.remove("on");
     document.body.classList.remove("has-player");
     this.paintState();

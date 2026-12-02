@@ -103,6 +103,11 @@ from .state import StateStore, ensure_dirs
 from .updates import UpdateError, UpdateService
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+# The kinds of metadata-derived collection RomM can build, in the order its own
+# settings offer them.
+VIRTUAL_KINDS = ("collection", "franchise", "genre", "mode", "company",
+                 "publisher", "developer", "all")
 MAX_BODY = 2 * 1024 * 1024
 # A single uploaded game: large enough for a DVD image, small enough to be a mistake.
 ROM_UPLOAD_LIMIT = 32 * 1024 * 1024 * 1024
@@ -2252,13 +2257,16 @@ class App:
             return 200, JSON, self.collections_snapshot(fresh=fresh)
         if route == ("POST", "/api/collections"):
             return 200, JSON, {"collection": self.create_collection(body or {})}
+        if route == ("GET", "/api/collections/virtual"):
+            return 200, JSON, self.virtual_collections(str(_q(query, "type") or VIRTUAL_KINDS[0]))
         if route == ("GET", "/api/collections/virtual/roms"):
             return 200, JSON, self.virtual_collection_roms(
                 str(_q(query, "id") or ""), query)
         if route == ("GET", "/api/collections/virtual/cover"):
             raw_index = str(_q(query, "index") or "")
             return self.virtual_collection_cover(
-                str(_q(query, "id") or ""), int(raw_index) if raw_index.isdigit() else None)
+                str(_q(query, "id") or ""), int(raw_index) if raw_index.isdigit() else None,
+                str(_q(query, "type") or VIRTUAL_KINDS[0]))
 
         match = re.fullmatch(r"/api/collections/(\d+)/cover(?:/(\d+))?", path)
         if method == "GET" and match:
@@ -3714,16 +3722,8 @@ class App:
             smart = client.smart_collections() if writable else []
         except RomMError:
             smart = []
-        try:
-            # The groupings RomM builds from metadata. A server that predates
-            # them answers 404, and that is not an error: the page just has
-            # fewer sections.
-            virtual = client.virtual_collections()
-        except (RomMError, AttributeError):
-            virtual = []
         items = [self._collection_row(row, smart=False) for row in rows]
         items += [self._collection_row(row, smart=True) for row in smart]
-        items += [self._collection_row(row, virtual=True) for row in virtual]
         data = {
             "collections": items,
             "count": len(items),
@@ -3741,13 +3741,15 @@ class App:
         # string rather than a path segment.
         ident: Any = str(row.get("id") or "") if virtual else int(row.get("id") or 0)
         quoted = urllib.parse.quote(ident, safe="") if virtual else ""
+        kind = str(row.get("type") or VIRTUAL_KINDS[0]) if virtual else ""
         covers = []
         for index, path in enumerate(row.get("path_covers_small") or []):
             if path and index < 6:
                 covers.append(
-                    f"/api/collections/virtual/cover?id={quoted}&index={index}" if virtual
+                    f"/api/collections/virtual/cover?id={quoted}&index={index}&type={kind}"
+                    if virtual
                     else f"/api/collections/{ident}/cover/{index}?smart={1 if smart else 0}")
-        own_cover = f"/api/collections/virtual/cover?id={quoted}" if virtual \
+        own_cover = f"/api/collections/virtual/cover?id={quoted}&type={kind}" if virtual \
             else f"/api/collections/{ident}/cover?smart={1 if smart else 0}"
         return {
             "id": ident,
@@ -3784,12 +3786,51 @@ class App:
             raise HttpError(404, "No such collection.")
         return self._collection_grid(wanted, sort)
 
+    def virtual_collections(self, kind: str) -> dict[str, Any]:
+        """RomM's metadata-derived groupings, one kind at a time.
+
+        RomM derives one collection per distinct value (genre, developer, year),
+        so a library has hundreds of them: the page asks for one kind, the same
+        way RomM's own screen does.
+        """
+        kind = kind if kind in VIRTUAL_KINDS else VIRTUAL_KINDS[0]
+        key = f"virtual:{kind}:{self._music_server()}"
+        cached = self._cache_get(key, 40)
+        if cached is not None:
+            return cached
+        try:
+            rows = self.client().virtual_collections(kind)
+        except RomMError as exc:
+            if exc.status in (404, 422):
+                # A RomM build that predates virtual collections: the section
+                # simply has nothing to show.
+                rows = []
+            else:
+                raise HttpError(502, str(exc)) from None
+        data = {
+            "type": kind,
+            "types": list(VIRTUAL_KINDS),
+            "collections": [self._collection_row(row, virtual=True) for row in rows],
+        }
+        data["count"] = len(data["collections"])
+        return self._cache_set(key, data)
+
+    def _virtual_row(self, ident: str, kind: str) -> dict[str, Any] | None:
+        """The row for one virtual collection, searching the kinds it may be in."""
+        kinds = [kind] if kind in VIRTUAL_KINDS else []
+        if "all" not in kinds:
+            kinds.append("all")
+        for candidate in kinds:
+            for item in self.virtual_collections(candidate)["collections"]:
+                if str(item["id"]) == str(ident):
+                    return item
+        return None
+
     def virtual_collection_roms(self, ident: str, query: dict[str, Any]) -> dict[str, Any]:
         """The games in a virtual collection, found by RomM's own string id."""
         ident = str(ident or "")
-        snapshot = self.collections_snapshot()
-        wanted = next((item for item in snapshot["collections"]
-                       if item["is_virtual"] and str(item["id"]) == ident), None)
+        kind = str(_q(query, "type") or VIRTUAL_KINDS[0])
+        wanted = self._virtual_row(ident, kind)
         if not wanted:
             raise HttpError(404, "No such collection.")
         return self._collection_grid(wanted, str(_q(query, "sort") or "name"))
@@ -3829,14 +3870,24 @@ class App:
 
         return self._collection_cover(key, row_of, index)
 
-    def virtual_collection_cover(self, ident: str, index: int | None) -> tuple[int, dict[str, str], bytes]:
+    def virtual_collection_cover(self, ident: str, index: int | None,
+                                 kind: str) -> tuple[int, dict[str, str], bytes]:
         """One cover of a metadata-built collection, addressed by RomM's string id."""
         ident = str(ident or "")
         key = f"virtual-{ident}-{index if index is not None else 'own'}"
 
         def row_of() -> dict[str, Any] | None:
-            return next((item for item in self.client().virtual_collections()
-                         if str(item.get("id") or "") == ident), None)
+            # The cover is proxied from RomM's own path, which the snapshot row
+            # does not keep, so this asks the client for the raw row.
+            for candidate in [kind, "all"]:
+                try:
+                    rows = self.client().virtual_collections(candidate)
+                except RomMError:
+                    continue
+                row = next((item for item in rows if str(item.get("id") or "") == ident), None)
+                if row:
+                    return row
+            return None
 
         return self._collection_cover(key, row_of, index)
 

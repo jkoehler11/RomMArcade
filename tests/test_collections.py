@@ -27,8 +27,8 @@ class _Client:
         self.calls.append(("smart",))
         return [dict(row) for row in self._smart]
 
-    def virtual_collections(self):
-        self.calls.append(("virtual",))
+    def virtual_collections(self, kind="collection"):
+        self.calls.append(("virtual", kind))
         return [dict(row) for row in self._virtual]
 
     def collection_roms(self, collection_id, **kwargs):
@@ -80,6 +80,8 @@ class _App:
     collection_roms = App.collection_roms
     virtual_collection_roms = App.virtual_collection_roms
     _collection_grid = App._collection_grid
+    virtual_collections = App.virtual_collections
+    _virtual_row = App._virtual_row
     create_collection = App.create_collection
     update_collection = App.update_collection
     collection_membership = App.collection_membership
@@ -178,7 +180,7 @@ class SnapshotTests(unittest.TestCase):
 class VirtualCollectionTests(unittest.TestCase):
     def test_virtual_collections_are_listed_under_their_own_kind(self):
         app = _App(_Client(collections=[COLLECTION], virtual=[VIRTUAL]))
-        data = app.collections_snapshot()
+        data = app.virtual_collections("collection")
         entry = next(item for item in data["collections"] if item["is_virtual"])
         self.assertEqual(entry["name"], "Donkey Kong Country")
         self.assertEqual(entry["id"], VIRTUAL["id"], "RomM's string id is kept as-is")
@@ -188,19 +190,26 @@ class VirtualCollectionTests(unittest.TestCase):
         self.assertTrue(entry["covers"][0].startswith("/api/collections/virtual/cover?id="))
         self.assertIn("index=1", entry["covers"][1])
 
-    def test_a_server_without_the_virtual_endpoint_still_reads_collections(self):
-        class OlderClient:
-            """A RomM build from before virtual collections existed."""
+    def test_a_server_without_the_virtual_endpoint_reads_as_empty(self):
+        class OlderClient(_Client):
+            def virtual_collections(self, kind="collection"):
+                raise RomMError("Unprocessable", 422)
 
-            def collections(self):
-                return [dict(COLLECTION)]
+        data = _App(OlderClient(collections=[COLLECTION])).virtual_collections("collection")
+        self.assertEqual(data["collections"], [])
+        self.assertEqual(data["type"], "collection")
 
-            def smart_collections(self):
-                return []
+    def test_the_page_asks_for_one_kind_and_learns_which_kinds_exist(self):
+        client = _Client(virtual=[VIRTUAL])
+        data = _App(client).virtual_collections("genre")
+        self.assertEqual(data["type"], "genre")
+        self.assertIn("all", data["types"])
+        self.assertIn(("virtual", "genre"), client.calls)
 
-        data = _App(OlderClient()).collections_snapshot()
-        self.assertEqual(len(data["collections"]), 1)
-        self.assertFalse(any(item["is_virtual"] for item in data["collections"]))
+    def test_an_unknown_kind_falls_back_to_series(self):
+        client = _Client(virtual=[VIRTUAL])
+        data = _App(client).virtual_collections("nonsense")
+        self.assertEqual(data["type"], "collection")
 
     def test_a_virtual_collection_reads_its_games_by_string_id(self):
         app = _App(_Client(collections=[COLLECTION], virtual=[VIRTUAL]))
