@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "jkoehler11" }]
 dependencies = [
-  "emulibrary @ git+https://github.com/jkoehler11/emulibrary.git@v1.3.1",
+  "emulibrary @ git+https://github.com/jkoehler11/emulibrary.git@v1.3.2",
 ]
 
 [project.optional-dependencies]
