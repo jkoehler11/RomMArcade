@@ -56,7 +56,7 @@ the same object on its own.
 | `POST /api/emulation/update` | start an update job for one emulator (`emulator`, plus `app_id` for a Flatpak or `app_id`/path for an AppImage) |
 | `GET /api/emulation/input?platform=n3ds` | the platform's emulator and whether the connected pad is bound to it |
 | `POST /api/emulation/input` | write and select the pad profile for the platform's emulator |
-| `GET /api/emulation/cheevos` | installed emulators that keep a RetroAchievements account, and the account each holds |
+| `GET /api/emulation/cheevos` | installed emulators that keep a RetroAchievements account, the account each holds, and the platforms/cores each can report |
 | `POST /api/emulation/cheevos/login` | write an account into one emulator, or every installed one when `emulator` is omitted |
 | `POST /api/emulation/cheevos/logout` | clear one emulator's account; `forget` also drops the app's saved copy |
 | `POST /api/emulation/install` | create a visible install job; `dry_run` defaults to true |
@@ -76,9 +76,9 @@ launch line whenever EmuLibrary lists two or more for that platform; the choice 
 platform in `emulation.platform_emulators` (`psx` → `retroarch`). It is the one answer the rest of
 the page follows: the launcher name, the RetroArch core, the BIOS summary, the save-state folder,
 save sync and the argv the launch uses all come from the chosen emulator. The Achievements tab
-names the same emulator and shows that emulator's account state, so switching from DuckStation to
-RetroArch changes the message from "keeps no RetroAchievements account here" to RetroArch's
-sign-in state.
+names the same emulator and shows that emulator's account state, so switching from Flycast to
+RetroArch changes the account the tab reports — and switching RetroArch's core changes whether
+that account can earn anything.
 
 The dropdown lists every candidate, with `(not installed)` beside a build this machine does not
 have. Picking one before installing it is allowed and honest: the page then says it is missing and
@@ -209,10 +209,25 @@ EmuLibrary owns the knowledge: the catalogue names each emulator's settings file
 and the exact keys inside it, so RomMArcade never guesses a key name. Today that
 covers RetroArch (`cheevos_*` in `retroarch.cfg`), Dolphin (`Username`/`ApiToken`
 under `[Achievements]` in `RetroAchievements.ini`), PCSX2 (`Username`/`Token` in
-`PCSX2.ini`, with the token in `secrets.ini` on current builds) and PPSSPP
+`PCSX2.ini`, with the token in `secrets.ini` on current builds), PPSSPP
 (`AchievementsUserName` in `ppsspp.ini`, with the token in
-`ppsspp_retroachievements.dat`). An installed emulator with no verified block is
-listed as such instead of being written to blind.
+`ppsspp_retroachievements.dat`), Flycast (`UserName`/`Token` under `[achievements]`
+in `emu.cfg`) and DuckStation (`Username`/`Token` under `[Cheevos]` in
+`settings.ini`; DuckStation encrypts the token with this machine's identifier, so
+EmuLibrary derives the same key before writing it).
+
+**RetroArch is one account, many cores.** Achievements only work in a libretro
+core that exposes the game's memory, so the catalogue also names the cores
+RetroAchievements lists as supported for each platform — Flycast for Dreamcast,
+Snes9x and Mesen-S for SNES, Beetle Saturn for Saturn, FBNeo and Flycast for
+arcade, and so on. Nestopia, SameBoy, bsnes, PCSX-ReARMed, Kronos and every MAME
+core are not on that list. The Achievements tab checks the game page's actual
+core, so a signed-in account in a core that cannot see the game's memory says so
+instead of promising progress.
+
+An installed emulator with no verified block is listed with the reason: MAME,
+Snes9x's standalone build, melonDS's desktop build, mGBA's standalone build, ares
+and the 3DS/Switch/PS3/Wii U emulators do not report RetroAchievements at all.
 
 The credentials are verified by the same `login2` exchange before anything is
 written; a wrong password is a 401, not four broken configs. Every write is backed

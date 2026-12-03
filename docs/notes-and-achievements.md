@@ -38,12 +38,24 @@ will actually launch.
 | amber **Achievements are off in …** with **Turn it on** | the account is saved (in the emulator and in RomMArcade), but the emulator's enable flag is off | press **Turn it on**; the account is re-applied without retyping the password |
 | amber **Achievements are off in …** with **Open Emulators** | the emulator holds an account RomMArcade did not save, so turning it on needs the password again | sign in on the Emulators page |
 | amber **RetroAchievements is not signed in on this machine** | no account in that emulator at all | **Sign in** on the Emulators page |
-| amber **… keeps no RetroAchievements account here** | EmuLibrary has no verified settings for that emulator | the list below still works; progress is tracked by the emulator's own tools, if any |
+| amber **… cannot track achievements for …** | RetroArch's selected core does not report the game's memory to RetroAchievements | install and choose a core the banner names in the platform's **Emulator** sheet, or play with another emulator |
+| amber **… cannot report RetroAchievements** | the emulator has no RetroAchievements support at all, and the banner says why | play in one that does; the list below still works |
 
 The account itself lives on the **Emulators** page: one username and password. The
 password is traded once for a login token at retroachievements.org, and only that
 token is written into every installed emulator whose settings EmuLibrary can name.
 See [emulibrary.md](emulibrary.md#retroachievements).
+
+### RetroArch: the core decides
+
+RetroArch holds one account, but a libretro core has to expose the game's memory
+for RetroAchievements to see it. The catalogue carries RetroAchievements'
+supported-core list for every platform RetroArch plays, and the tab checks the
+core the game will actually launch with — not just the frontend. A Dreamcast game
+runs in Flycast, a PS1 game in SwanStation or Beetle PSX, a Saturn game in Beetle
+Saturn; a SNES game in bsnes, a PSX game in PCSX-ReARMed or an arcade game in MAME
+gets a banner saying that core earns nothing, with the cores that do work named
+on it. Switching the core is the platform's **Emulator** sheet, not a reinstall.
 
 Every achievement shows its badge, title, description, its type when RomM knows one,
 how many players have earned it, its points, and either a green **Earned** pill with

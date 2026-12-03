@@ -2769,18 +2769,40 @@ async function buildCheevosGate(rom, repaint) {
   const legacy = Boolean(data.account?.legacy);
 
   if (!row) {
-    const unsupported = (data.unsupported || []).some((item) => item.emulator === launcher.id);
+    const unsupported = (data.unsupported || []).find((item) => item.emulator === launcher.id);
     if (!unsupported) return null;
     return h("div", { class: "ach-gate" }, icon("trophy"),
       h("div", { class: "txt" },
-        h("b", null, `${name} keeps no RetroAchievements account here.`),
-        h("div", null, "EmuLibrary signs in only the emulators whose settings it can verify, so this game's progress will not be tracked.")));
+        h("b", null, `${name} cannot report RetroAchievements.`),
+        h("div", null, unsupported.reason
+          || "EmuLibrary signs in only the emulators whose settings it can verify, so this game's progress will not be tracked.")));
+  }
+  // RetroArch is one emulator with a core per platform, and achievements only
+  // work in the cores RetroAchievements supports: a signed-in account in a core
+  // that cannot see the game's memory earns nothing, so say that here.
+  const platform = String(rom.mapping?.platform || rom.platform_fs_slug || rom.platform_slug || "");
+  const core = String(rom.mapping?.core || "");
+  const support = (row.platforms || {})[platform];
+  const coreSensitive = Boolean(support && Array.isArray(support.cores) && support.cores.length);
+  const coreMismatch = Boolean(coreSensitive && core && !support.cores.includes(core));
+  if (support && (!support.supported || coreMismatch)) {
+    const cores = Array.isArray(support.cores) ? support.cores : [];
+    const detail = coreMismatch
+      ? `RetroArch's ${core} core is not a RetroAchievements-supported core for ${rom.platform_name || "this platform"}.`
+      : (support.reason || "This emulator has no RetroAchievements support for this platform.");
+    return h("div", { class: "ach-gate" }, icon("alert"),
+      h("div", { class: "txt" },
+        h("b", null, `${name} cannot track achievements for ${rom.platform_name || "this platform"}.`),
+        h("div", null, detail),
+        cores.length
+          ? h("div", { class: "hint" }, `Cores that report achievements: ${cores.join(", ")}.`)
+          : null));
   }
   if (row.signed_in && !legacy) {
     return h("div", { class: "ach-gate ok" }, icon("check"),
       h("div", { class: "txt" },
         h("b", null, `Signed in as ${row.username}`),
-        h("div", null, `RetroAchievements is on in ${name}${row.hardcore ? ", in hardcore mode" : ""}. Progress from this machine counts.`)));
+        h("div", null, `RetroAchievements is on in ${name}${coreSensitive && core ? `'s ${core} core` : ""}${row.hardcore ? ", in hardcore mode" : ""}. Progress from this machine counts.`)));
   }
   // A username and token in the file with the enable flag off is one click away;
   // nothing at all needs the password, which only the Emulators page can take.
@@ -6958,15 +6980,22 @@ function cheevosCard(data, canEdit) {
     // An account written by 0.13.0 holds a Web API key, not a login token.
     // Offer a fresh sign-in even though the keys are populated.
     const reauth = legacy && row.username === stored.username;
+    // DuckStation encrypts its token with this machine's identifier; a host
+    // that cannot read one keeps the account but cannot be signed in from here.
+    const writable = row.writable !== false;
     return h("tr", null,
-      h("td", null, h("b", null, row.name), h("div", { class: "sub" }, row.path || "no config file yet")),
+      h("td", null, h("b", null, row.name),
+        h("div", { class: "sub" }, row.path || "no config file yet"),
+        writable ? null : h("div", { class: "hint" }, row.write_reason || "Sign in inside the emulator.")),
       h("td", null, row.exists ? h("span", { class: "badge local" }, row.format.toUpperCase()) : h("span", { class: "badge" }, "No file")),
       h("td", null, row.signed_in && !reauth
         ? h("span", { class: "chip ok" }, icon("check"), row.username)
         : h("span", { class: "chip" }, reauth ? "Needs re-login" : "Not signed in")),
-      h("td", null, row.signed_in && !reauth
-        ? h("button", { class: "btn small ghost", disabled: !canEdit, onClick: () => signOut(row.emulator) }, "Sign out")
-        : h("button", { class: "btn small", disabled: !canEdit || !row.exists, title: row.exists ? "Write this account into the emulator" : "Launch the emulator once so it writes its config", onClick: () => runLogin(row.emulator) }, "Sign in")),
+      h("td", null, !writable
+        ? h("span", { class: "hint", title: row.write_reason || "" }, "Set in the emulator")
+        : row.signed_in && !reauth
+          ? h("button", { class: "btn small ghost", disabled: !canEdit, onClick: () => signOut(row.emulator) }, "Sign out")
+          : h("button", { class: "btn small", disabled: !canEdit || !row.exists, title: row.exists ? "Write this account into the emulator" : "Launch the emulator once so it writes its config", onClick: () => runLogin(row.emulator) }, "Sign in")),
     );
   });
 
@@ -7006,9 +7035,12 @@ function cheevosCard(data, canEdit) {
             h("th", null, "Emulator"), h("th", null, "Settings"), h("th", null, "Account"), h("th", null, "Action"))),
           h("tbody", null, rows),
         ))
-      : h("p", { class: "sub" }, "No installed emulator on this machine keeps a RetroAchievements account EmuLibrary knows how to write."),
+      : h("p", { class: "sub" }, "No installed emulator on this machine supports RetroAchievements through EmuLibrary."),
     unsupported.length
-      ? h("p", { class: "hint" }, `${unsupported.length} installed emulator${unsupported.length === 1 ? "" : "s"} (${unsupported.map((row) => row.name).join(", ")}) keep no verified account settings here.`)
+      ? h("p", { class: "hint" },
+          `${unsupported.length} installed emulator${unsupported.length === 1 ? "" : "s"} (${unsupported.map((row) => row.name).join(", ")}) `
+          + `${unsupported.length === 1 ? "does" : "do"} not support RetroAchievements`
+          + `${unsupported.some((row) => !row.verified) ? ", or have no verified settings" : ""}.`)
       : null,
     stored.token_set
       ? h("div", { class: "row", style: { marginTop: "12px" } },

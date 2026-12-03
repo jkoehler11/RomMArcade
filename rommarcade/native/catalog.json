@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-02",
   "platforms": [
     {
       "id": "nes",
@@ -998,6 +998,79 @@
           "note": "Only keys in the selected named config are changed; all other keys and comments are preserved."
         }
       ],
+      "retroachievements": {
+        "target": "retroarch-cfg",
+        "fields": {
+          "username": "cheevos_username",
+          "token": "cheevos_token",
+          "enabled": "cheevos_enable",
+          "hardcore": "cheevos_hardcore_mode_enable"
+        },
+        "enabled": "true",
+        "disabled": "false",
+        "source": "https://docs.libretro.com/guides/retroachievements/",
+        "cores": {
+          "nes": [
+            "fceumm",
+            "mesen",
+            "quicknes"
+          ],
+          "snes": [
+            "snes9x",
+            "mesen-s"
+          ],
+          "n64": [
+            "mupen64plus_next",
+            "parallel_n64"
+          ],
+          "gb": [
+            "gambatte",
+            "gearboy",
+            "mgba",
+            "vbam"
+          ],
+          "gbc": [
+            "gambatte",
+            "gearboy",
+            "mgba",
+            "vbam"
+          ],
+          "gba": [
+            "mgba",
+            "vbam",
+            "mednafen_gba",
+            "vba_next"
+          ],
+          "nds": [
+            "desmume",
+            "melonds",
+            "melondsds"
+          ],
+          "psx": [
+            "mednafen_psx_hw",
+            "mednafen_psx",
+            "swanstation"
+          ],
+          "psp": [
+            "ppsspp"
+          ],
+          "genesis": [
+            "genesis_plus_gx",
+            "picodrive"
+          ],
+          "saturn": [
+            "mednafen_saturn"
+          ],
+          "dreamcast": [
+            "flycast"
+          ],
+          "arcade": [
+            "fbneo",
+            "flycast"
+          ]
+        },
+        "note": "RetroArch keeps one account, but achievements only work in libretro cores that expose the game's memory. The cores map is RetroAchievements' supported list per platform: Nestopia, SameBoy, bsnes, PCSX-ReARMed, Kronos and every MAME core are not on it."
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -1308,8 +1381,8 @@
           "format": "ini",
           "strategy": "merge",
           "paths": {
-            "linux-flatpak": "{flatpak_config}/dolphin-emu/Config/GFX.ini",
-            "linux-native": "{config_home}/dolphin-emu/Config/GFX.ini",
+            "linux-flatpak": "{flatpak_config}/dolphin-emu/GFX.ini",
+            "linux-native": "{config_home}/dolphin-emu/GFX.ini",
             "windows": "{win_documents}/Dolphin Emulator/Config/GFX.ini",
             "macos": "{mac_appsupport}/Dolphin/Config/GFX.ini"
           }
@@ -1320,13 +1393,38 @@
           "format": "ini",
           "strategy": "merge",
           "paths": {
-            "linux-flatpak": "{flatpak_config}/dolphin-emu/Config/Dolphin.ini",
-            "linux-native": "{config_home}/dolphin-emu/Config/Dolphin.ini",
+            "linux-flatpak": "{flatpak_config}/dolphin-emu/Dolphin.ini",
+            "linux-native": "{config_home}/dolphin-emu/Dolphin.ini",
             "windows": "{win_documents}/Dolphin Emulator/Config/Dolphin.ini",
             "macos": "{mac_appsupport}/Dolphin/Config/Dolphin.ini"
           }
+        },
+        {
+          "id": "dolphin-achievements",
+          "name": "RetroAchievements.ini",
+          "format": "ini",
+          "strategy": "merge",
+          "paths": {
+            "linux-flatpak": "{flatpak_config}/dolphin-emu/RetroAchievements.ini",
+            "linux-native": "{config_home}/dolphin-emu/RetroAchievements.ini",
+            "windows": "{win_documents}/Dolphin Emulator/Config/RetroAchievements.ini",
+            "macos": "{mac_appsupport}/Dolphin/Config/RetroAchievements.ini"
+          }
         }
       ],
+      "retroachievements": {
+        "target": "dolphin-achievements",
+        "section": "Achievements",
+        "fields": {
+          "username": "Username",
+          "token": "ApiToken",
+          "enabled": "Enabled",
+          "hardcore": "HardcoreEnabled"
+        },
+        "enabled": true,
+        "disabled": false,
+        "source": "https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/Core/Config/AchievementSettings.cpp"
+      },
       "capabilities": {
         "bios": false,
         "saves": true,
@@ -1567,6 +1665,24 @@
           }
         }
       ],
+      "retroachievements": {
+        "target": "pcsx2-ini",
+        "section": "Achievements",
+        "fields": {
+          "username": "Username",
+          "token": "Token",
+          "enabled": "Enabled",
+          "hardcore": "ChallengeMode"
+        },
+        "enabled": "true",
+        "disabled": "false",
+        "source": "https://github.com/PCSX2/pcsx2/blob/master/pcsx2/Achievements.cpp",
+        "token_store": {
+          "file": "secrets.ini",
+          "section": "Achievements",
+          "key": "Token"
+        }
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -1787,6 +1903,21 @@
           }
         }
       ],
+      "retroachievements": {
+        "target": "duckstation-settings",
+        "section": "Cheevos",
+        "fields": {
+          "username": "Username",
+          "token": "Token",
+          "enabled": "Enabled",
+          "hardcore": "ChallengeMode"
+        },
+        "enabled": "true",
+        "disabled": "false",
+        "token_cipher": "duckstation",
+        "source": "https://github.com/stenzek/duckstation/blob/master/src/core/achievements.cpp",
+        "note": "DuckStation encrypts the login token with a key salted by this machine's identifier before writing settings.ini."
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -1991,6 +2122,22 @@
           }
         }
       ],
+      "retroachievements": {
+        "target": "ppsspp-ini",
+        "section": "Achievements",
+        "fields": {
+          "username": "AchievementsUserName",
+          "token": "AchievementsToken",
+          "enabled": "AchievementsEnable",
+          "hardcore": "AchievementsChallengeMode"
+        },
+        "enabled": true,
+        "disabled": false,
+        "source": "https://github.com/hrydgard/ppsspp/blob/master/Core/RetroAchievements.cpp",
+        "token_store": {
+          "file": "ppsspp_retroachievements.dat"
+        }
+      },
       "capabilities": {
         "bios": false,
         "saves": true,
@@ -2163,6 +2310,11 @@
           }
         }
       ],
+      "retroachievements": {
+        "supported": false,
+        "reason": "mGBA's standalone build has no RetroAchievements support; its libretro core does.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -2439,6 +2591,11 @@
           }
         }
       ],
+      "retroachievements": {
+        "supported": false,
+        "reason": "melonDS's desktop build has no RetroAchievements support; the melonDS libretro core does.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -2598,6 +2755,11 @@
           }
         }
       ],
+      "retroachievements": {
+        "supported": false,
+        "reason": "Azahar has no RetroAchievements support.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": false,
         "saves": true,
@@ -2745,6 +2907,11 @@
         }
       ],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "RPCS3 has no RetroAchievements support.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -2837,6 +3004,11 @@
         }
       ],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "Cemu has no RetroAchievements support.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": false,
@@ -3033,12 +3205,38 @@
           "confidence": "community"
         }
       ],
-      "config_targets": [],
+      "config_targets": [
+        {
+          "id": "flycast-cfg",
+          "name": "emu.cfg",
+          "format": "ini",
+          "strategy": "merge",
+          "paths": {
+            "linux-flatpak": "{flatpak_config}/flycast/emu.cfg",
+            "linux-native": "{config_home}/flycast/emu.cfg",
+            "macos": "{home}/.flycast/emu.cfg"
+          }
+        }
+      ],
+      "retroachievements": {
+        "target": "flycast-cfg",
+        "section": "achievements",
+        "fields": {
+          "username": "UserName",
+          "token": "Token",
+          "enabled": "Enabled",
+          "hardcore": "HardcoreMode"
+        },
+        "enabled": "yes",
+        "disabled": "no",
+        "source": "https://github.com/flyinghead/flycast/blob/master/core/cfg/option.cpp",
+        "note": "Flycast is portable on Windows: emu.cfg sits beside the executable, so this catalogue names only the Linux and macOS locations."
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
         "save_import": true,
-        "configs": false,
+        "configs": true,
         "install": true
       },
       "notes": [
@@ -3176,6 +3374,11 @@
       ],
       "bios_dirs": [],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "MAME has no RetroAchievements support; RetroAchievements marks every MAME core and build unsupported.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": false,
         "saves": true,
@@ -3302,6 +3505,11 @@
       ],
       "bios_dirs": [],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "Snes9x's standalone build has no RetroAchievements support; its libretro core does.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": false,
         "saves": true,
@@ -3389,6 +3597,11 @@
         }
       ],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "xemu has no RetroAchievements support.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": false,
@@ -3525,6 +3738,11 @@
         }
       ],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "RetroAchievements support is not in a released ares build yet.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -3670,6 +3888,11 @@
         }
       ],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "DeSmuME's standalone build has no RetroAchievements support; its libretro core does.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": true,
@@ -3791,6 +4014,11 @@
       ],
       "bios_dirs": [],
       "config_targets": [],
+      "retroachievements": {
+        "supported": false,
+        "reason": "Lime3DS has no RetroAchievements support.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": false,
         "saves": true,
@@ -3893,6 +4121,11 @@
           "note": "Only the keys in the selected named config are changed; every other setting is preserved."
         }
       ],
+      "retroachievements": {
+        "supported": false,
+        "reason": "Ryujinx has no RetroAchievements support.",
+        "source": "https://docs.retroachievements.org/general/emulator-support-and-issues.html"
+      },
       "capabilities": {
         "bios": true,
         "saves": true,

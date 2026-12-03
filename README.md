@@ -50,11 +50,12 @@ you have is the setup that plays.
   the patched game back into RomM. The library file itself is never modified.
   See [docs/game-page.md](docs/game-page.md).
 - **RetroAchievements signed in where it counts.** One account and password, exchanged once for a
-  login token and written into each emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP —
-  from the Emulators page. The
+  login token and written into each emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP,
+  Flycast and DuckStation — from the Emulators page. The
   Achievements tab says whether this machine is reporting progress: an amber banner with a one-click
-  **Turn it on** when the emulator has the account but the enable flag is off, and a green
-  **Signed in as …** line when it is in play. See [docs/notes-and-achievements.md](docs/notes-and-achievements.md).
+  **Turn it on** when the emulator has the account but the enable flag is off, a core-aware banner
+  when RetroArch's selected core cannot report, and a green **Signed in as …** line when it is in
+  play. See [docs/notes-and-achievements.md](docs/notes-and-achievements.md).
 - **A Jukebox for the whole server.** Every soundtrack as one collection, browsable by game,
   album, artist, platform, playlist or star, with a player bar, a queue and real OS media keys —
   MPRIS on Linux, Media Session on Windows and macOS. Rips can be tagged and renumbered before
