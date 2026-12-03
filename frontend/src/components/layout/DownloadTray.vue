@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore } from '@/composables/useUploads'
 import { fmtBytes, fmtSpeed, installLabel } from '@/lib/format'
@@ -8,14 +8,47 @@ import AppIcon from '../ui/AppIcon.vue'
 const downloads = useDownloadsStore()
 const uploads = useUploadsStore()
 
-const visible = computed(() => downloads.jobs.value.length + uploads.items.value.length > 0)
+/**
+ * The tray is app-wide, so a dismissal has to be app-wide too.  Hiding only the
+ * rows currently drawn lets the next pulse put finished jobs straight back and
+ * the tray reappears on the next route change; remember the ids instead.
+ */
+const hidden = ref<Set<string>>(new Set())
+
+const rows = computed(() => downloads.jobs.value.filter((job) => !hidden.value.has(`d:${job.id}`)))
+const uploadRows = computed(() => uploads.items.value.filter((item) => !hidden.value.has(`u:${item.id}`)))
+
+const visible = computed(() => rows.value.length + uploadRows.value.length > 0)
 const activeDownloads = computed(() =>
-  downloads.jobs.value.filter((job) => ['queued', 'downloading', 'extracting'].includes(job.status)).length,
+  rows.value.filter((job) => ['queued', 'downloading', 'extracting'].includes(job.status)).length,
 )
 const activeUploads = computed(() =>
-  uploads.items.value.filter((item) => ['queued', 'uploading', 'scanning'].includes(item.state)).length,
+  uploadRows.value.filter((item) => ['queued', 'uploading', 'scanning'].includes(item.state)).length,
 )
 const count = computed(() => activeDownloads.value + activeUploads.value)
+
+function hide(keys: string[]): void {
+  const next = new Set(hidden.value)
+  for (const key of keys) next.add(key)
+  hidden.value = next
+}
+
+function hideAll(): void {
+  hide([
+    ...rows.value.map((job) => `d:${job.id}`),
+    ...uploadRows.value.map((item) => `u:${item.id}`),
+  ])
+}
+
+function dismissDownload(id: string): void {
+  hide([`d:${id}`])
+  downloads.jobs.value = downloads.jobs.value.filter((entry) => entry.id !== id)
+}
+
+function dismissUpload(item: (typeof uploads.items.value)[number]): void {
+  hide([`u:${item.id}`])
+  uploads.dismiss(item)
+}
 
 function downloadNote(job: (typeof downloads.jobs.value)[number]): string {
   if (job.status === 'downloading') {
@@ -49,16 +82,16 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
       <button
         class="icon-btn small"
         type="button"
-        title="Hide finished transfers"
+        title="Hide these transfers"
         aria-label="Hide"
-        @click="downloads.jobs.value = downloads.jobs.value.filter((job) => ['queued', 'downloading', 'extracting'].includes(job.status)); uploads.items.value = uploads.items.value.filter((item) => ['queued', 'uploading', 'scanning'].includes(item.state))"
+        @click="hideAll"
       >
         <AppIcon name="close" :size="15" />
       </button>
     </div>
     <div class="jobs">
       <div
-        v-for="job in downloads.jobs.value"
+        v-for="job in rows"
         :key="`d-${job.id}`"
         class="job"
         :class="job.status === 'error' ? 'error' : job.status === 'done' ? 'done' : ''"
@@ -82,7 +115,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
             type="button"
             title="Dismiss"
             aria-label="Dismiss"
-            @click="downloads.jobs.value = downloads.jobs.value.filter((entry) => entry.id !== job.id)"
+            @click="dismissDownload(job.id)"
           >
             <AppIcon name="close" :size="13" />
           </button>
@@ -92,7 +125,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
       </div>
 
       <div
-        v-for="item in uploads.items.value"
+        v-for="item in uploadRows"
         :key="`u-${item.id}`"
         class="job"
         :class="item.state === 'error' ? 'error' : item.state === 'done' ? 'done' : ''"
@@ -118,7 +151,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
             type="button"
             title="Dismiss"
             aria-label="Dismiss"
-            @click="uploads.dismiss(item)"
+            @click="dismissUpload(item)"
           >
             <AppIcon name="close" :size="13" />
           </button>

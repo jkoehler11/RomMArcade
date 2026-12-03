@@ -308,8 +308,19 @@ export const usePlayer = createGlobalState(() => {
     publish(true)
   }
 
+  // Closing the bar stops playback but keeps the queue, so opening the Jukebox
+  // again can pick up where the listener left off.
   function closeBar(): void {
     dismissed.value = true
+    if (audio && !audio.paused) {
+      try {
+        audio.pause()
+      } catch {
+        /* a refused pause must not keep the bar on screen */
+      }
+    }
+    playing.value = false
+    publish(true)
   }
 
   function openBar(): void {

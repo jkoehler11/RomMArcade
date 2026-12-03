@@ -75,6 +75,37 @@ class StemMatchTests(unittest.TestCase):
         self.assertNotEqual(slots["1942 (Japan, USA).rtc"], "autosave")
 
 
+class SwitchTitleTests(unittest.TestCase):
+    def test_a_title_id_in_the_dump_name_pairs_the_ryujinx_save(self):
+        rom = {
+            "id": 220,
+            "name": "Captain Toad: Treasure Tracker",
+            "file_name": "Captain Toad_ Treasure Tracker v0 (01009BF0072D4000) (BASE).nsp",
+            "platform_fs_slug": "switch",
+            "platform_slug": "switch",
+        }
+        artifact = {
+            "id": "sv1_switch",
+            "emulator": "ryujinx",
+            "emulator_name": "Ryujinx",
+            "kind": "save",
+            "format": "switch-title-save",
+            "rom_key": "01009BF0072D4000",
+            "filename": "01009BF0072D4000",
+            "path": "/home/james/.config/Ryujinx/bis/user/save/0000000000000001/0",
+            "relative_path": "0000000000000001/0",
+            "is_dir": True,
+            "size_bytes": 4096,
+            "title_id": "01009BF0072D4000",
+            "sha256": None,
+        }
+        context = build_library_save_context(rom, [artifact])
+        self.assertEqual(len(context.saves), 1)
+        self.assertEqual(context.saves[0].path, artifact["path"])
+        self.assertEqual(context.title_id, "01009BF0072D4000")
+        self.assertTrue(context.supported, context.reason)
+
+
 class SharedFolderTests(unittest.TestCase):
     """One directory, many platforms: a file there cannot be offered as bindable."""
 

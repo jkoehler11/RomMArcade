@@ -20,6 +20,7 @@ import ToastStack from '@/components/layout/ToastStack.vue'
 import UpdatePill from '@/components/layout/UpdatePill.vue'
 import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
+import RouteError from '@/components/layout/RouteError.vue'
 
 const status = useStatusStore()
 const updates = useUpdatesStore()
@@ -156,7 +157,9 @@ onMounted(async () => {
       <button class="btn primary" type="button" @click="reload">Try again</button>
     </EmptyState>
     <RouterView v-else v-slot="{ Component }">
-      <component :is="Component" :key="route.fullPath" />
+      <RouteError>
+        <component :is="Component" :key="route.fullPath" />
+      </RouteError>
     </RouterView>
   </main>
 
