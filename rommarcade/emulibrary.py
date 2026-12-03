@@ -329,6 +329,39 @@ class EmuLibraryService:
         self._bios_cache[key] = (now, fields)
         return fields
 
+    def _core_fields(self, platform_id: str, emulator_id: str | None,
+                     emulators: list[dict[str, Any]] | None = None,
+                     info: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Whether the chosen launcher can actually run this platform.
+
+        RetroArch is installed as one app but runs a platform through a libretro
+        core, so `launcher_ready` alone says nothing: a machine with RetroArch
+        and no Saturn core looks ready and fails on Play.  Report that separately,
+        but only refuse when nothing else could run the game - another installed
+        emulator for the platform is a real alternative, and the game page's
+        picker can switch to it.
+        """
+        fields: dict[str, Any] = {"core_ready": True, "core_missing": [], "core_required": False}
+        if str(emulator_id or "") != "retroarch":
+            return fields
+        fields["core_required"] = True
+        if info is None:
+            try:
+                info = self.cores(platform_id, "retroarch")
+            except Exception as exc:  # noqa: BLE001 - core detail is optional here
+                self.log(f"RetroArch core lookup failed for {platform_id}: {exc}")
+                return {"core_ready": True, "core_missing": [], "core_required": False}
+        if not info.get("supported") or not info.get("core_required"):
+            return {"core_ready": True, "core_missing": [], "core_required": False}
+        if info.get("platform_core"):
+            return fields
+        fields["core_missing"] = [str(name) for name in info.get("missing") or [] if name]
+        fields["core_ready"] = any(
+            isinstance(row, dict) and str(row.get("id") or "") != "retroarch" and row.get("installed")
+            for row in (emulators or [])
+        )
+        return fields
+
     def platform_id(self, value: str | None) -> str | None:
         return self._platform_id(value)
 
@@ -432,10 +465,11 @@ class EmuLibraryService:
         mapping["emulator"] = row
         mapping["emulator_choice"] = emulator_id
         mapping["core"] = ""
+        core_info: dict[str, Any] | None = None
         if emulator_id == "retroarch":
             try:
-                info = self.cores(platform_id, "retroarch")
-                mapping["core"] = str(info.get("platform_core") or "")
+                core_info = self.cores(platform_id, "retroarch")
+                mapping["core"] = str(core_info.get("platform_core") or "")
             except Exception as exc:  # noqa: BLE001 - a missing core is not a mapping failure
                 self.log(f"RetroArch core lookup failed for {platform_id}: {exc}")
         layout = mapping.get("layout")
@@ -447,6 +481,11 @@ class EmuLibraryService:
                 layout = {}
         bios = self._bios_fields(platform_id, emulator_id, str(layout.get("bios_root") or ""))
         mapping.update(bios)
+        mapping.update(self._core_fields(
+            platform_id, emulator_id,
+            [row for row in mapping.get("emulators") or [] if isinstance(row, dict)],
+            core_info,
+        ))
         mapping["states_root"] = self.state_dir(platform_id, emulator_id)
 
     def platform_mapping(self, value: str,
@@ -465,6 +504,7 @@ class EmuLibraryService:
                 mapping = self._native_call("platform_mapping", {"platform": value})
                 if mapping is not None:
                     chosen_row = self._preferred_row(mapping, emulator)
+                    core_info: dict[str, Any] | None = None
                     if chosen_row is not None:
                         self._apply_preferred_emulator(mapping, value, chosen_row)
                     else:
@@ -477,8 +517,8 @@ class EmuLibraryService:
                             )
                         if not mapping.get("core") and mapping.get("launcher") == "retroarch":
                             try:
-                                info = self.cores(mapping.get("platform") or value, "retroarch")
-                                mapping["core"] = str(info.get("platform_core") or "")
+                                core_info = self.cores(mapping.get("platform") or value, "retroarch")
+                                mapping["core"] = str(core_info.get("platform_core") or "")
                             except Exception as exc:  # noqa: BLE001 - core detail is optional
                                 self.log(f"RetroArch core lookup failed for {value}: {exc}")
                         # The native BIOS summary is narrower than the scanner the
@@ -500,6 +540,12 @@ class EmuLibraryService:
                                 mapping.update(bios)
                             except Exception as exc:  # noqa: BLE001 - a summary is optional
                                 self.log(f"EmuLibrary BIOS summary overlay failed for {value}: {exc}")
+                    if "core_ready" not in mapping:
+                        mapping.update(self._core_fields(
+                            str(mapping.get("platform") or value), mapping.get("launcher"),
+                            [row for row in mapping.get("emulators") or [] if isinstance(row, dict)],
+                            core_info,
+                        ))
                 return mapping
             except EmuLibraryUnavailable:
                 pass
@@ -516,12 +562,13 @@ class EmuLibraryService:
         layout = self.layout()
         chosen, detected = self._choose_emulator(platform_id, preferred=emulator)
         core = ""
+        core_info: dict[str, Any] | None = None
         if chosen and chosen.get("id") == "retroarch":
             # The catalogue's preferred core for this platform, when the machine
             # has it: the UI and the state panel both name the core a launch uses.
             try:
-                info = self.cores(platform_id, "retroarch")
-                core = str(info.get("platform_core") or "")
+                core_info = self.cores(platform_id, "retroarch")
+                core = str(core_info.get("platform_core") or "")
             except Exception as exc:  # noqa: BLE001 - a missing core is not a mapping failure
                 self.log(f"RetroArch core lookup failed for {platform_id}: {exc}")
         folder = platform_folder(platform, layout["naming"])
@@ -545,6 +592,7 @@ class EmuLibraryService:
             "emulator_choice": str(emulator or "") if chosen and chosen["id"] == emulator else "",
             "source": "emulibrary",
             **bios,
+            **self._core_fields(platform_id, chosen["id"] if chosen else None, detected, core_info),
             "bios_folder": layout["bios_root"],
             "states_root": self.state_dir(platform_id, chosen["id"] if chosen else None),
             "storage_status": [],

@@ -228,6 +228,11 @@ def soundtrack_file(row: dict[str, Any]) -> dict[str, Any]:
     file_id = int(row.get("file_id") or 0)
     stream, cover = track_route(file_id) if file_id else ("", "")
     name = _text(row.get("file_name"))
+    # RomM persists embedded art as a resource file and names it in `cover_path`;
+    # without that path there is nothing for the cover route to fetch, so the
+    # bar shows its placeholder instead of a broken image.
+    cover_path = _text(meta.get("cover_path")).lstrip("/")
+    has_cover = bool(cover_path)
     return {
         "file_id": file_id,
         "file_name": name,
@@ -243,8 +248,10 @@ def soundtrack_file(row: dict[str, Any]) -> dict[str, Any]:
         "tagged": bool(meta),
         "playable": bool(audio_name(name)),
         "stream": stream,
-        "cover": cover,
-        "has_cover": bool(meta.get("cover_path")) or meta.get("has_embedded_cover") is True,
+        "cover": cover if has_cover else "",
+        "has_cover": has_cover,
+        # RomM's own resource path, kept for the cover proxy and never sent out.
+        "_cover_url": f"/assets/romm/resources/{cover_path}" if has_cover else "",
     }
 
 

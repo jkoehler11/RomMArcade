@@ -1,4 +1,4 @@
-import type { InstallJob, InstalledRom, Platform, Rom, UploadJob } from '@/api/types'
+import type { InstallJob, InstalledRom, Platform, PlatformMapping, Rom, UploadJob } from '@/api/types'
 
 /** The one description of a game's install state, used by cards, rows and heroes. */
 export interface GameState {
@@ -8,13 +8,28 @@ export interface GameState {
   job: InstallJob | null
 }
 
+/**
+ * Why Play cannot start, or '' when it can.
+ *
+ * `launcher_ready` is about the app; RetroArch is one app that runs a platform
+ * through a core, so a machine with RetroArch and no Saturn core reported ready
+ * and failed on Play.  The provider now answers both, and a missing core is only
+ * fatal when no other installed emulator could run the game.
+ */
+export function playBlocker(mapping?: PlatformMapping | null): '' | 'launcher' | 'emulator' | 'core' {
+  if (!mapping?.launcher) return 'launcher'
+  if (mapping.launcher_ready === false) return 'emulator'
+  if (mapping.core_ready === false) return 'core'
+  return ''
+}
+
 export function gameState(rom: Rom): GameState {
   const installed = Boolean(rom.installed)
   const job = rom.install_job ?? null
   return {
     installed,
     installing: Boolean(job),
-    canPlay: Boolean(rom.mapping?.launcher && rom.mapping?.launcher_ready !== false),
+    canPlay: !playBlocker(rom.mapping),
     job,
   }
 }

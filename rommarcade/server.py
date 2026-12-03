@@ -3955,11 +3955,17 @@ class App:
             for item in files:
                 if item["file_id"]:
                     # A game's files are addressable without listing the jukebox.
+                    # The cover has to be indexed here too: the soundtrack tab is
+                    # how most tracks are played, and a track with no entry has no
+                    # art in the player bar or the desktop media widget.
                     name = urllib.parse.quote(item["file_name"])
                     self._music_index[item["file_id"]] = {
                         "stream": f"/api/roms/{item['file_id']}/files/content/{name}",
-                        "cover": "",
+                        "cover": str(item.get("_cover_url") or ""),
                     }
+        for item in files:
+            # RomM's own resource path is for the cover proxy, not the browser.
+            item.pop("_cover_url", None)
         server_id = self._music_server()
         data = {
             "rom_id": rom_id,
@@ -5683,6 +5689,9 @@ def _empty_mapping(fs_slug: str, platform: dict[str, Any], source: str) -> dict[
         "launcher_ready": False,
         "launcher_url": "",
         "core": "",
+        "core_ready": True,
+        "core_missing": [],
+        "core_required": False,
         "emulator_choice": "",
         "emulators": [],
         "source": source,
@@ -5726,6 +5735,13 @@ def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, 
         "storage_missing": list(mapping.get("storage_missing") or []),
         "storage_folder": mapping.get("storage_folder") or "",
         "core": mapping.get("core") or "",
+        # RetroArch is one app with a per-platform core: `launcher_ready` alone
+        # promised Play on a machine that had the app and not the core.  These
+        # three say whether the launch can actually start, and name what is
+        # missing when it cannot.
+        "core_ready": bool(mapping.get("core_ready", True)),
+        "core_missing": [str(name) for name in mapping.get("core_missing") or [] if name],
+        "core_required": bool(mapping.get("core_required")),
         # Every emulator this platform offers on this machine, and the one the
         # person picked.  The game page's picker reads this list; an empty
         # `emulator_choice` means EmuLibrary's own default is in use.

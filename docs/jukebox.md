@@ -48,6 +48,11 @@ media widget work:
 - **Windows and macOS** — the page uses the browser's Media Session API, which is
   what those systems read for the media overlay and the keyboard's media keys.
 
+Artwork is handed over as an absolute URL (`http://127.0.0.1:<port>/api/music/cover/…`): the media
+widget is a separate process and cannot resolve the page's own relative route, which is why it used
+to show a title and no cover. The bridge answers media keys from the moment the player bar mounts,
+so a key works before the first Play of the session, not only after one.
+
 Seeking from the OS seeks the page, and commands from the OS go through
 `/api/player/command`, so the two never disagree about what is playing.
 

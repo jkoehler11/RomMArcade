@@ -23,6 +23,44 @@ OBJECT_PATH = "/org/mpris/MediaPlayer2"
 ROOT_IFACE = "org.mpris.MediaPlayer2"
 PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
 
+
+def track_path(track_id: Any) -> str:
+    """A valid MPRIS object path for one queue entry.
+
+    `mpris:trackid` is an object path, not a string: a widget that type-checks
+    the metadata map rejects the whole property when it gets `s`, and then shows
+    a title-less player with no art.
+    """
+    text = str(track_id or "").strip() or "rommarcade"
+    safe = "".join(char if char.isalnum() or char == "_" else "_" for char in text)
+    return f"/org/rommarcade/track/{safe}"
+
+
+def command_for(method: str, args: tuple[Any, ...] | list[Any]) -> dict[str, Any] | None:
+    """The page command an MPRIS method means, if it means one at all.
+
+    Playback belongs to the page, so every widget action is translated into the
+    same action name the page's own buttons use.  `PlayPause` is the key most
+    media keyboards send, and `Seek` carries a relative offset while
+    `SetPosition` carries an absolute one - two different page operations.
+    """
+    simple = {
+        "Play": "play", "Pause": "pause", "PlayPause": "toggle", "Toggle": "toggle",
+        "Stop": "stop", "Next": "next", "Previous": "previous",
+        "Raise": "raise", "Quit": "quit",
+    }
+    if method in simple:
+        return {"command": simple[method]}
+    values = list(args)
+    if method == "Seek" and values:
+        return {"command": "seek", "offset": int(values[0]) / 1_000_000}
+    if method == "SetPosition" and len(values) >= 2:
+        return {"command": "seek", "position": int(values[1]) / 1_000_000}
+    if method == "OpenUri" and values:
+        return {"command": "open", "uri": str(values[0])}
+    return None
+
+
 INTROSPECTION = """
 <node>
   <interface name="org.mpris.MediaPlayer2">
@@ -119,9 +157,9 @@ class PlayerState:
     # -- MPRIS shape -------------------------------------------------------
     def mpris_metadata(self) -> dict[str, Any]:
         state = self.snapshot()
-        track = state.get("track_id") or "rommarcade"
+        track = track_path(state.get("track_id"))
         metadata: dict[str, Any] = {
-            "mpris:trackid": f"/org/rommarcade/track/{track}",
+            "mpris:trackid": track,
             "xesam:title": str(state.get("title") or ""),
             "xesam:artist": [str(state.get("artist"))] if state.get("artist") else [],
             "xesam:album": str(state.get("album") or ""),
@@ -130,29 +168,40 @@ class PlayerState:
         if duration > 0:
             metadata["mpris:length"] = int(duration * 1_000_000)
         art = str(state.get("art") or "")
-        if art:
-            metadata["mpris:artUrl"] = art
+        # `xesam:artUrl` is a URL: a relative path (or a bare file name) leaves
+        # the widget with nothing it can load, which is why sending the page's
+        # own `/api/...` route unmodified showed no cover.
+        if art and ("://" in art or art.startswith("file:")):
+            metadata["xesam:artUrl"] = art
         return metadata
+
+    def metadata_variant(self):
+        """`Metadata` as the `a{sv}` the specification describes, types and all."""
+        from gi.repository import GLib  # local: gi is Linux-only and optional
+
+        state = self.snapshot()
+        values: dict[str, Any] = {
+            "mpris:trackid": GLib.Variant("o", track_path(state.get("track_id"))),
+            "xesam:title": GLib.Variant("s", str(state.get("title") or "")),
+            "xesam:album": GLib.Variant("s", str(state.get("album") or "")),
+        }
+        artist = str(state.get("artist") or "")
+        values["xesam:artist"] = GLib.Variant("as", [artist] if artist else [])
+        duration = float(state.get("duration") or 0)
+        if duration > 0:
+            values["mpris:length"] = GLib.Variant("x", int(duration * 1_000_000))
+        art = str(state.get("art") or "")
+        if art and ("://" in art or art.startswith("file:")):
+            values["xesam:artUrl"] = GLib.Variant("s", art)
+        return GLib.Variant("a{sv}", values)
 
     def mpris_status(self) -> str:
         return "Playing" if self.snapshot().get("playing") else "Paused"
 
 
-def _variant(value: Any):
-    """A plain Python value as the GLib variant MPRIS properties need."""
-    from gi.repository import GLib  # local: gi is Linux-only and optional
-
-    if isinstance(value, bool):
-        return GLib.Variant("b", value)
-    if isinstance(value, int):
-        return GLib.Variant("x", value)
-    if isinstance(value, float):
-        return GLib.Variant("d", value)
-    if isinstance(value, list):
-        return GLib.Variant("as", [str(item) for item in value])
-    if isinstance(value, dict):
-        return GLib.Variant("a{sv}", {key: _variant(item) for key, item in value.items()})
-    return GLib.Variant("s", str(value))
+def _unpack(value: Any) -> Any:
+    """A property-setter argument as a plain Python value."""
+    return value.unpack() if hasattr(value, "unpack") else value
 
 
 def available() -> bool:
@@ -176,6 +225,9 @@ class MprisService:
         self.connection = None
         self.loop = None
         self.thread = None
+        # The page publishes position about once a second while it plays; the
+        # widget only needs a signal when something it draws has changed.
+        self._last_signal: tuple[Any, ...] | None = None
 
     def start(self) -> bool:
         """Own the bus name and run the GLib loop that answers its calls."""
@@ -263,7 +315,7 @@ class MprisService:
         if name == "PlaybackStatus":
             return GLib.Variant("s", state.mpris_status())
         if name == "Metadata":
-            return _variant(state.mpris_metadata())
+            return state.metadata_variant()
         if name == "Position":
             return GLib.Variant("x", int(float(snapshot.get("position") or 0) * 1_000_000))
         if name == "Volume":
@@ -288,19 +340,22 @@ class MprisService:
     def _set_property(self, name: str, value):
         from gi.repository import GLib
 
+        value = _unpack(value)
         if name == "Volume":
             self.state.push("volume", value=float(value))
-            return True
-        if name == "Shuffle":
+        elif name == "Shuffle":
             self.state.push("shuffle", value=bool(value))
-            return True
-        if name == "LoopStatus":
+        elif name == "LoopStatus":
             self.state.push("loop", value=str(value))
+        elif name == "Rate":
             return True
-        if name == "Rate":
-            return True
-        _ = GLib
-        return False
+        else:
+            return False
+        # A property write has the same reply/emit ordering as a method call:
+        # answering "false" makes the widget think the write failed, and
+        # emitting before the reply deadlocks the bus.
+        GLib.idle_add(self._emit_change_soon)
+        return True
 
     def _handle(self, method: str, params, invocation) -> None:
         """Answer the call, then announce the change.
@@ -312,20 +367,15 @@ class MprisService:
         """
         from gi.repository import GLib
 
-        simple = {
-            "Play": "play", "Pause": "pause", "PlayPause": "playpause", "Stop": "stop",
-            "Next": "next", "Previous": "previous", "Raise": "raise", "Quit": "quit",
-        }
-        if method in simple:
-            self.state.push(simple[method])
-        elif method == "Seek":
-            offset = int(params.unpack()[0]) / 1_000_000
-            self.state.push("seek", offset=offset)
-        elif method == "SetPosition":
-            _, position = params.unpack()
-            self.state.push("seek", position=int(position) / 1_000_000)
-        elif method == "OpenUri":
-            self.state.push("open", uri=str(params.unpack()[0]))
+        try:
+            args = params.unpack()
+        except Exception:  # noqa: BLE001 - a no-argument method unpacks nothing
+            args = ()
+        if not isinstance(args, tuple):
+            args = (args,)
+        command = command_for(method, args)
+        if command is not None:
+            self.state.push(**command)
         invocation.return_value(None)
         if method in ("Play", "Pause", "PlayPause", "Stop", "Next", "Previous"):
             GLib.idle_add(self._emit_change_soon)
@@ -336,11 +386,22 @@ class MprisService:
         return False  # one shot
 
     def _emit_change(self) -> None:
-        """Tell the widget the status changed, so the key/button state follows."""
+        """Tell the widget what changed, and stay quiet when nothing did."""
         from gi.repository import Gio
 
         if not self.connection:
             return
+        snapshot = self.state.snapshot()
+        signature = (
+            snapshot.get("track_id"), snapshot.get("title"), snapshot.get("artist"),
+            snapshot.get("album"), snapshot.get("art"), bool(snapshot.get("playing")),
+            bool(snapshot.get("can_next")), bool(snapshot.get("can_prev")),
+            float(snapshot.get("volume") or 1.0), bool(snapshot.get("shuffle")),
+            str(snapshot.get("loop") or "None"),
+        )
+        if signature == self._last_signal:
+            return
+        self._last_signal = signature
         try:
             self.connection.emit_signal(
                 None, OBJECT_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
@@ -356,9 +417,12 @@ def _signature_and_values(state: PlayerState):
 
     changed = {
         "PlaybackStatus": GLib.Variant("s", state.mpris_status()),
-        "Metadata": _variant(state.mpris_metadata()),
+        "Metadata": state.metadata_variant(),
         "CanGoNext": GLib.Variant("b", bool(state.snapshot().get("can_next"))),
         "CanGoPrevious": GLib.Variant("b", bool(state.snapshot().get("can_prev"))),
+        "Volume": GLib.Variant("d", float(state.snapshot().get("volume") or 1.0)),
+        "Shuffle": GLib.Variant("b", bool(state.snapshot().get("shuffle"))),
+        "LoopStatus": GLib.Variant("s", str(state.snapshot().get("loop") or "None")),
     }
     return GLib.Variant("(sa{sv}as)", (PLAYER_IFACE, changed, []))
 

@@ -11,7 +11,7 @@ import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes, installLabel } from '@/lib/format'
-import { gameState, romRoute } from '@/lib/rom'
+import { gameState, playBlocker, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 
 const props = defineProps<{
@@ -31,9 +31,21 @@ const toasts = useToasts()
 const state = computed(() => gameState(props.rom))
 const mapping = computed<PlatformMapping>(() => props.rom.mapping || {})
 const emuOn = computed(() => mapping.value.enabled !== false)
-const canPlay = computed(() => Boolean(mapping.value.launcher && mapping.value.launcher_ready !== false))
-const missingEmulator = computed(() => emuOn.value && Boolean(mapping.value.launcher) && mapping.value.launcher_ready === false)
+const blocker = computed(() => playBlocker(mapping.value))
+const canPlay = computed(() => blocker.value === '')
+const missingEmulator = computed(() => emuOn.value && blocker.value === 'emulator')
+const missingCore = computed(() => emuOn.value && blocker.value === 'core')
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
+const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
+const playHint = computed(() => {
+  if (blocker.value === 'emulator') return `Install ${launcherName.value} first`
+  if (blocker.value === 'core') {
+    return coreNames.value
+      ? `Install the ${coreNames.value} core for ${launcherName.value} first`
+      : `Install a core for ${launcherName.value} first`
+  }
+  return 'No emulator is mapped for this platform'
+})
 const busy = computed(() => actions.isBusy(props.rom.id))
 const versions = computed(() => props.rom.versions || [])
 const activeTab = computed(() => String(route.params.tab || 'overview'))
@@ -144,7 +156,7 @@ async function chooseEmulator(value: string): Promise<void> {
           </button>
         </template>
         <template v-else-if="state.installed">
-          <button class="btn primary" type="button" :disabled="!canPlay || busy" :title="!canPlay ? (mapping.launcher ? `Install ${launcherName} first` : 'No emulator is mapped for this platform') : 'Play'" @click="play">
+          <button class="btn primary" type="button" :disabled="!canPlay || busy" :title="!canPlay ? playHint : 'Play'" @click="play">
             <span v-if="busy" class="spinner" />
             <AppIcon v-else name="play" />
             {{ busy ? 'Syncing saves…' : 'Play' }}
@@ -152,7 +164,7 @@ async function chooseEmulator(value: string): Promise<void> {
           <button class="btn danger" type="button" @click="uninstall"><AppIcon name="trash" /> Uninstall</button>
         </template>
         <template v-else-if="mapping.path && mapping.launcher">
-          <button v-if="missingEmulator" class="btn primary" type="button" @click="install(false)"><AppIcon name="download" /> Install game</button>
+          <button v-if="missingEmulator || missingCore" class="btn primary" type="button" @click="install(false)"><AppIcon name="download" /> Install game</button>
           <template v-else>
             <button class="btn primary" type="button" @click="install(true)"><AppIcon name="download" /> Install &amp; play</button>
             <button class="btn" type="button" @click="install(false)">Install only</button>

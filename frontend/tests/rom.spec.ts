@@ -6,6 +6,7 @@ import {
   gameState,
   platformForSlug,
   platformRoute,
+  playBlocker,
   pseudoRomFromInstall,
   romRoute,
   withInstallJob,
@@ -35,6 +36,26 @@ describe('gameState', () => {
     expect(gameState({ ...baseRom, installed: true, mapping: { launcher: 'retroarch' } }).canPlay).toBe(true)
     expect(gameState({ ...baseRom, installed: true, mapping: { launcher: 'retroarch', launcher_ready: false } }).canPlay).toBe(false)
     expect(gameState({ ...baseRom, installed: true }).canPlay).toBe(false)
+  })
+
+  it('does not promise play when the launcher has no core', () => {
+    // RetroArch installed and no Saturn core: the app is ready, the launch is not.
+    const mapping = { launcher: 'retroarch', launcher_ready: true, core_ready: false, core_missing: ['mednafen_saturn'] }
+    expect(gameState({ ...baseRom, installed: true, mapping }).canPlay).toBe(false)
+    expect(playBlocker(mapping)).toBe('core')
+  })
+
+  it('keeps play when another emulator could run the platform', () => {
+    // A missing core is only fatal with no alternative: the picker can switch.
+    const mapping = { launcher: 'retroarch', launcher_ready: true, core_ready: true, core_missing: ['mednafen_psx'] }
+    expect(gameState({ ...baseRom, installed: true, mapping }).canPlay).toBe(true)
+    expect(playBlocker(mapping)).toBe('')
+  })
+
+  it('names the reason play is blocked', () => {
+    expect(playBlocker(undefined)).toBe('launcher')
+    expect(playBlocker({ launcher: 'retroarch', launcher_ready: false })).toBe('emulator')
+    expect(playBlocker({ launcher: 'retroarch', launcher_ready: true })).toBe('')
   })
 
   it('is idle with no job', () => {

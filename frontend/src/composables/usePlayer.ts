@@ -93,7 +93,9 @@ export const usePlayer = createGlobalState(() => {
       title: track.title || '',
       artist: track.artist || '',
       album: track.album || '',
-      artwork: track.cover ? [{ src: track.cover }] : [],
+      // Chrome and Safari drop a relative artwork src; the OS overlay needs a
+      // full URL, and so does MPRIS on Linux.
+      artwork: track.cover ? [{ src: absoluteUrl(track.cover) }] : [],
     })
     navigator.mediaSession.playbackState = playing.value ? 'playing' : 'paused'
     navigator.mediaSession.setActionHandler('play', () => toggle())
@@ -108,14 +110,25 @@ export const usePlayer = createGlobalState(() => {
     navigator.mediaSession.setActionHandler('stop', () => stop())
   }
 
-  function publish(immediate: boolean): void {
-    const track = current.value
-    if (!track) return
-    const payload = {
+  /** A route from this page as the absolute URL an OS media widget can load. */
+  function absoluteUrl(route: string): string {
+    if (!route) return ''
+    if (/^[a-z][a-z0-9+.-]*:/i.test(route)) return route
+    try {
+      return new URL(route, window.location.origin).href
+    } catch {
+      return ''
+    }
+  }
+
+  function buildState(track: Track) {
+    return {
       title: track.title || '',
       artist: track.artist || '',
       album: track.album || '',
-      art: track.cover || '',
+      // The service hands this to MPRIS (`xesam:artUrl`) and the browser hands
+      // it to the OS overlay: both need a URL, not the page's `/api/...` route.
+      art: track.has_cover === false || !track.cover ? '' : absoluteUrl(String(track.cover)),
       playing: playing.value,
       position: position.value,
       duration: duration.value,
@@ -126,28 +139,47 @@ export const usePlayer = createGlobalState(() => {
       can_next: canNext.value,
       can_prev: canPrev.value,
     }
+  }
+
+  function publish(immediate: boolean): void {
+    if (!current.value) return
     const send = () => {
+      publishTimer = undefined
       lastPublish = Date.now()
-      void api.playerState(payload).catch(() => {})
+      const track = current.value
+      // Built here, not when the timer was scheduled: a snapshot from the call
+      // that armed the timer reports the previous track for as long as it plays.
+      if (track) void api.playerState(buildState(track)).catch(() => {})
     }
     if (immediate) {
       clearTimeout(publishTimer)
+      publishTimer = undefined
       send()
       return
     }
-    if (Date.now() - lastPublish < 900) {
-      clearTimeout(publishTimer)
-      publishTimer = setTimeout(send, 900)
-    }
+    // One timer per window: resetting it on every `timeupdate` (four a second)
+    // meant it never fired, so the widget's position and art stopped moving.
+    if (publishTimer) return
+    publishTimer = setTimeout(send, Math.max(0, 900 - (Date.now() - lastPublish)))
   }
 
   function command(action: string, value?: Record<string, unknown>): void {
     switch (action) {
       case 'play':
-        if (!playing.value) toggle()
+        if (!current.value) return
+        // An explicit Play from the OS widget reopens a bar the listener closed;
+        // resuming audio with no visible control is worse than doing nothing.
+        if (dismissed.value) openBar()
+        if (!playing.value) void toggle()
         break
       case 'pause':
-        if (playing.value) toggle()
+        if (playing.value) void toggle()
+        break
+      case 'playpause':
+      case 'toggle':
+        if (!current.value) return
+        if (dismissed.value) openBar()
+        void toggle()
         break
       case 'next':
         advance(1, false)
@@ -159,9 +191,28 @@ export const usePlayer = createGlobalState(() => {
       case 'stop':
         stop()
         break
-      case 'seek':
-        if (value?.position != null) seek(Number(value.position))
+      case 'seek': {
+        const explicit = value?.position != null ? Number(value.position) : null
+        const offset = value?.offset != null ? Number(value.offset) : null
+        if (explicit != null && Number.isFinite(explicit)) seek(explicit)
+        else if (offset != null && Number.isFinite(offset)) seek(position.value + offset)
         break
+      }
+      case 'volume':
+        if (value?.value != null) setVolume(Number(value.value))
+        break
+      case 'shuffle':
+        if (value?.value != null && Boolean(value.value) !== shuffle.value) toggleShuffle()
+        break
+      case 'loop': {
+        const wanted = String(value?.value || 'None')
+        const next: RepeatMode = wanted === 'Track' ? 'one' : wanted === 'Playlist' ? 'all' : 'off'
+        if (next !== repeat.value) {
+          repeat.value = next
+          publish(true)
+        }
+        break
+      }
       default:
         break
     }
@@ -170,14 +221,23 @@ export const usePlayer = createGlobalState(() => {
   function startCommands(): void {
     if (commandTimer) return
     commandTimer = setInterval(async () => {
-      if (!current.value) return
       try {
         const result = await api.playerCommand()
         if (result.command) command(result.command, result as Record<string, unknown>)
       } catch {
         /* the service is restarting; the next tile owns it */
       }
-    }, 1500)
+    }, 1000)
+  }
+
+  /** Tell the service what is loaded, and start listening for OS media keys.
+   *
+   * Called by the always-mounted player bar, not from a play event: a widget
+   * that only works while a track is already playing cannot start one.
+   */
+  function startBridge(): void {
+    startCommands()
+    if (current.value) publish(true)
   }
 
   function setSource(track: Track): void {
@@ -370,5 +430,8 @@ export const usePlayer = createGlobalState(() => {
     closeBar,
     openBar,
     star,
+    command,
+    startCommands,
+    startBridge,
   }
 })

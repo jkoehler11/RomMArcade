@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, onMounted, watchEffect } from 'vue'
 import { usePlayer } from '@/composables/usePlayer'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -7,6 +7,11 @@ const player = usePlayer()
 const { hasQueue, playing, shuffle, repeat, position, duration, volume, label, queue } = player
 const played = computed(() => (player.duration.value ? (player.position.value / player.duration.value) * 100 : 0))
 const current = computed(() => player.current.value)
+
+// The bar is on every page, so it is the one place that can tell the service
+// what is loaded and start answering the desktop's media keys before the first
+// Play - a widget that only wakes up on a play event cannot send one.
+onMounted(() => player.startBridge())
 
 function clock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'

@@ -4,7 +4,7 @@ import type { Rom } from '@/api/types'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
 import { fmtBytes, installLabel } from '@/lib/format'
-import { gameState, romRoute } from '@/lib/rom'
+import { gameState, playBlocker, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 
 const props = defineProps<{ rom: Rom | null; localCount?: number; kicker?: string }>()
@@ -12,6 +12,12 @@ const actions = useRomActions()
 const status = useStatusStore()
 
 const state = computed(() => (props.rom ? gameState(props.rom) : null))
+const blocker = computed(() => playBlocker(props.rom?.mapping))
+const playHint = computed(() => {
+  if (blocker.value === 'emulator') return 'This platform\'s emulator is not installed'
+  if (blocker.value === 'core') return 'This platform\'s emulator is installed, but its core is not'
+  return 'No launcher is mapped for this platform'
+})
 const playable = computed(() => status.emulationReady.value)
 const busy = computed(() => (props.rom ? actions.isBusy(props.rom.id) : false))
 
@@ -64,7 +70,7 @@ function go(): void {
             class="btn primary"
             type="button"
             :disabled="busy || (state?.installed && !state?.canPlay)"
-            :title="state?.installed && !state?.canPlay ? 'No launcher is mapped for this platform' : ''"
+            :title="state?.installed && !state?.canPlay ? playHint : ''"
             @click="go"
           >
             <span v-if="busy" class="spinner" />

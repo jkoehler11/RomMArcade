@@ -80,3 +80,15 @@ is what the rest of the page follows: launcher name, RetroArch core, BIOS summar
 folder, save sync, Play, and the Achievements tab's RetroAchievements message. Choosing another
 emulator rebuilds the page in place, so the tab stays where it was while the name and state
 change with it. See [emulibrary.md](emulibrary.md#choosing-the-emulator).
+
+## When a core is missing
+
+RetroArch is one application that runs a platform through a libretro core, so "RetroArch is
+installed" is not the same as "this game can start". When the chosen launcher is RetroArch and
+none of the platform's preferred cores is installed, the page says so in a banner, Play stays
+disabled, and the banner's action opens the platform's Emulator dialog on its **Cores** tab, where
+the missing core can be downloaded.
+
+A missing core blocks Play only when nothing else could run the game. If another emulator for the
+platform is installed, the launch stays enabled and the **Play with** picker above is the way to
+switch to it.

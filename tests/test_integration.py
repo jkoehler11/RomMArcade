@@ -1560,6 +1560,11 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(by["nes"]["local"]["core"], "mesen")
         self.assertTrue(by["nes"]["local"]["exists"])
         self.assertTrue(by["nes"]["local"]["launcher_ready"])
+        # RetroArch is installed and its platform core is on disk: the provider
+        # says the launch can start, not just that the app exists.
+        self.assertTrue(by["nes"]["local"]["core_ready"])
+        self.assertTrue(by["nes"]["local"]["core_required"])
+        self.assertEqual(by["nes"]["local"]["core_missing"], [])
         self.assertEqual(by["nes"]["local"]["launcher_url"], "https://www.retroarch.com/")
         self.assertTrue(by["nes"]["logo_url"].startswith("/api/platform-logo/"))
 

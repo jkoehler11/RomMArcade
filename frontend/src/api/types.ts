@@ -225,6 +225,9 @@ export interface PlatformMapping {
   storage_missing?: string[]
   storage_folder?: string
   core?: string
+  core_ready?: boolean
+  core_missing?: string[]
+  core_required?: boolean
   emulator_choice?: string
   emulators?: EmulatorCandidate[]
   states_root?: string
@@ -910,6 +913,7 @@ export interface Track {
   duration?: number
   favorite?: boolean
   cover?: string
+  has_cover?: boolean
   game?: string
   platform?: string
   platform_slug?: string
