@@ -24,19 +24,23 @@ export const RomMArcadePreset = definePreset(Aura, {
     },
     colorScheme: {
       dark: {
+        // PrimeVue's surface scale runs light → dark (0 is the lightest step),
+        // and its dark scheme swaps the roles: text is surface.0, overlays are
+        // surface.900. Keeping the arcade palette on that axis is what stops
+        // dialogs and selects from inheriting a grey light-theme surface.
         surface: {
-          0: '#070910',
-          50: '#0a0d18',
-          100: '#0e1222',
-          200: '#131830',
-          300: '#1a2040',
-          400: '#242c4c',
-          500: '#2f385e',
-          600: '#3a4570',
-          700: '#4a5684',
-          800: '#5d6a9b',
-          900: '#8d97bb',
-          950: '#e9edff',
+          0: '#e9edff',
+          50: '#8d97bb',
+          100: '#5d6a9b',
+          200: '#4a5684',
+          300: '#3a4570',
+          400: '#2f385e',
+          500: '#242c4c',
+          600: '#1a2040',
+          700: '#131830',
+          800: '#0e1222',
+          900: '#0a0d18',
+          950: '#070910',
         },
         primary: {
           color: '{primary.400}',
@@ -50,8 +54,18 @@ export const RomMArcadePreset = definePreset(Aura, {
           color: '#e9edff',
           focusColor: '#ffffff',
         },
+        text: {
+          color: '#e9edff',
+          hoverColor: '#ffffff',
+          mutedColor: '#8d97bb',
+          hoverMutedColor: '#aab3d4',
+        },
         content: { background: '#0e1222', borderColor: '#242c4c' },
-        overlay: { background: '#0e1222', borderColor: '#242c4c' },
+        overlay: {
+          select: { background: '#0e1222', borderColor: '#242c4c', color: '#e9edff' },
+          popover: { background: '#0e1222', borderColor: '#242c4c', color: '#e9edff' },
+          modal: { background: '#0e1222', borderColor: '#242c4c', color: '#e9edff' },
+        },
         formField: {
           background: '#0a0d18',
           borderColor: '#242c4c',
