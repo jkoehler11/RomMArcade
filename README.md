@@ -73,7 +73,9 @@ you have is the setup that plays.
   buffered whole, so a full disc is fine, and closing the sheet leaves the upload running in the
   Downloads tray. A platform RomM knows but has no games for is a
   **Without games** filter away on the Platforms page, so its first file goes in from here too.
-  See [docs/uploads.md](docs/uploads.md).
+  A system RomM does not have yet is one **Add platform** away: pick a supported platform from
+  RomM's own catalogue or name a custom folder, and the new platform opens ready for its first
+  upload. See [docs/uploads.md](docs/uploads.md).
 - **Emulators, handled.** EmuLibrary provides inventory, BIOS, saves, named configs, explicit
   install plans, directory layout and launching. Nothing is installed behind your back — every
   install is a visible job with typed status.

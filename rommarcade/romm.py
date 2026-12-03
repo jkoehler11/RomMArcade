@@ -153,6 +153,36 @@ class RomMClient:
         data = self.json("GET", "/api/platforms")
         return data if isinstance(data, list) else []
 
+    def supported_platforms(self) -> list[dict[str, Any]]:
+        """RomM's catalogue, including platforms this library has not added.
+
+        Entries for a platform that is not in the database carry `id: -1`;
+        `add_platform` is what creates the folder and the row.
+        """
+        data = self.json("GET", "/api/platforms/supported")
+        return data if isinstance(data, list) else []
+
+    def add_platform(self, fs_slug: str) -> dict[str, Any]:
+        """Create a platform folder in RomM and scan it."""
+        data = self.json(
+            "POST", "/api/platforms", body={"fs_slug": fs_slug}, timeout=120
+        )
+        return data if isinstance(data, dict) else {}
+
+    def update_platform(self, platform_id: int, *, custom_name: str | None = None) -> dict[str, Any]:
+        """Set the name RomM shows for a platform.
+
+        `fs_slug` is the folder, so a custom platform's display name is a
+        separate write; a supported platform keeps its provider name.
+        """
+        body: dict[str, Any] = {}
+        if custom_name is not None:
+            body["custom_name"] = custom_name
+        if not body:
+            return {}
+        data = self.json("PUT", f"/api/platforms/{int(platform_id)}", body=body)
+        return data if isinstance(data, dict) else {}
+
     def roms(
         self,
         platform_ids: Iterable[int] | None = None,

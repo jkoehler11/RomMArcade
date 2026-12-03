@@ -111,6 +111,12 @@ SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 64 * 1024 * 1024
 MAX_LIBRARY = 5000
 TOOL_PLATFORMS = {"emulators", "cloud", "remoteplay"}
+# A platform folder RomM can create. The docs' rule is lowercase, dashes and no
+# whitespace; requiring whole words also keeps out the shapes that become a
+# confusing path (`..`, `a//b`, a trailing dash).
+PLATFORM_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+PLATFORM_SLUG_MAX = 100
+PLATFORM_NAME_MAX = 400
 SAVE_FILE_EXTENSIONS = {
     ".srm", ".sav", ".state", ".st", ".ss", ".rtc", ".eep", ".fla", ".mpk", ".mcd",
     ".mem", ".nv", ".ps2", ".psu", ".mcr", ".sra", ".frz", ".bcr", ".bcs", ".gci",
@@ -954,6 +960,165 @@ class App:
             raise HttpError(404, "No such platform in this RomM library.")
         return found
 
+    # -- adding platforms --------------------------------------------------
+    @staticmethod
+    def _platform_choice(platform: dict[str, Any]) -> dict[str, Any]:
+        """Trim a supported-platform row to what the picker needs."""
+        fs_slug = str(platform.get("fs_slug") or platform.get("slug") or "").strip()
+        name = str(platform.get("name") or fs_slug)
+        return {
+            "fs_slug": fs_slug,
+            "slug": str(platform.get("slug") or fs_slug),
+            "name": name,
+            "display_name": str(platform.get("display_name") or name),
+            "family_name": str(platform.get("family_name") or ""),
+            "category": str(platform.get("category") or ""),
+            "generation": platform.get("generation"),
+            "url_logo": str(platform.get("url_logo") or ""),
+        }
+
+    @staticmethod
+    def _platform_action_error(exc: RomMError, action: str, scope: str = "platforms.write") -> HttpError:
+        if exc.status == 403:
+            return HttpError(
+                403,
+                f"RomM refused to {action}: this client token needs the {scope} "
+                "scope. Re-pair RomMArcade, or create a token with that scope in RomM.",
+            )
+        if exc.status == 404:
+            return HttpError(
+                409,
+                "This RomM server does not offer adding platforms from the API. "
+                "RomM 5.4 or newer is needed.",
+            )
+        return HttpError(exc.status or 502, str(exc))
+
+    @staticmethod
+    def _used_platform_keys(platforms: Any) -> set[str]:
+        used: set[str] = set()
+        for platform in platforms if isinstance(platforms, list) else []:
+            if not isinstance(platform, dict):
+                continue
+            for key in (platform.get("fs_slug"), platform.get("slug")):
+                if key:
+                    used.add(str(key).lower())
+        return used
+
+    def supported_platforms(self) -> dict[str, Any]:
+        """RomM's catalogue minus the platforms this library already uses.
+
+        The catalogue is what RomM can recognise: a supported slug gets
+        metadata and emulator support, while anything else is a custom folder
+        without either. Used means either key RomM indexes a platform by, so a
+        folder alias (`super_nintendo` for `snes`) cannot offer its canonical
+        slug as new.
+        """
+        server = self.active_server()
+        if not server:
+            raise HttpError(400, "No RomM server is configured.")
+        client = self.client(server)
+        try:
+            supported = client.supported_platforms()
+            current = client.platforms()
+        except RomMError as exc:
+            raise self._platform_action_error(exc, "read the platform catalogue", "platforms.read") from None
+
+        used = self._used_platform_keys(current)
+        rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for platform in supported:
+            if not isinstance(platform, dict):
+                continue
+            choice = self._platform_choice(platform)
+            fs_slug = choice["fs_slug"]
+            slug = choice["slug"]
+            if not fs_slug or fs_slug.lower() in used or slug.lower() in used:
+                continue
+            if fs_slug.lower() in seen:
+                continue
+            seen.add(fs_slug.lower())
+            rows.append(choice)
+        rows.sort(key=lambda row: (
+            str(row.get("display_name") or row.get("name") or "").casefold(),
+            str(row.get("fs_slug") or ""),
+        ))
+        return {"platforms": rows, "available": len(rows), "supported": len(supported)}
+
+    def add_platform(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Create a platform folder in RomM, then give it a display name.
+
+        RomM creates the folder and scans it synchronously, so the platform is
+        in `GET /api/platforms` before this returns. That is also why the UI
+        can open it and upload the first game straight away.
+        """
+        server = self.active_server()
+        if not server:
+            raise HttpError(400, "No RomM server is configured.")
+        fs_slug = str((body or {}).get("fs_slug") or "").strip()
+        custom_name = str((body or {}).get("custom_name") or "").strip()
+        if not fs_slug:
+            raise HttpError(400, "A platform folder name is required.")
+        if len(fs_slug) > PLATFORM_SLUG_MAX:
+            raise HttpError(400, f"A platform folder name is {PLATFORM_SLUG_MAX} characters or fewer.")
+        if not PLATFORM_SLUG_RE.fullmatch(fs_slug):
+            raise HttpError(
+                400,
+                "Use lowercase letters, numbers and dashes for the folder name, "
+                "like my-homebrew-console.",
+            )
+        if fs_slug.lower() in TOOL_PLATFORMS:
+            raise HttpError(
+                400,
+                f"'{fs_slug}' is reserved by RomMArcade for its own tool folder.",
+            )
+        if len(custom_name) > PLATFORM_NAME_MAX:
+            raise HttpError(400, f"A display name is {PLATFORM_NAME_MAX} characters or fewer.")
+
+        client = self.client(server)
+        try:
+            current = client.platforms()
+        except RomMError as exc:
+            raise self._platform_action_error(exc, "read the platform list", "platforms.read") from None
+        if fs_slug.lower() in self._used_platform_keys(current):
+            raise HttpError(409, f"RomM already has a '{fs_slug}' platform.")
+
+        try:
+            created = client.add_platform(fs_slug)
+        except RomMError as exc:
+            raise self._platform_action_error(exc, "add the platform") from None
+        if not isinstance(created, dict) or not created:
+            raise HttpError(502, "RomM accepted the platform but did not return it.")
+
+        warning = ""
+        if custom_name:
+            try:
+                platform_id = int(created.get("id") or 0)
+            except (TypeError, ValueError):
+                platform_id = 0
+            if platform_id > 0:
+                try:
+                    updated = client.update_platform(platform_id, custom_name=custom_name)
+                    if updated:
+                        created = updated
+                except RomMError as exc:
+                    # The folder exists; only the label did not stick. Say so
+                    # rather than failing an action that already happened.
+                    warning = (
+                        "The platform was added, but RomM would not save its display name: "
+                        f"{exc}"
+                    )
+            else:
+                warning = "The platform was added, but RomM did not return an id to name it."
+
+        self._cache_forget("platforms")
+        self._cache_forget("library")
+        item = dict(created)
+        item["logo_url"] = (
+            f"/api/platform-logo/{item.get('id')}" if item.get("url_logo") else ""
+        )
+        item["game_count"] = int(item.get("rom_count") or 0)
+        item["is_game_platform"] = fs_slug.lower() not in TOOL_PLATFORMS
+        return {"platform": item, "warning": warning}
 
     def emulibrary_emulators(self, platform: str | None = None) -> dict[str, Any]:
         self.require_emulation()
@@ -2042,6 +2207,13 @@ class App:
             data = body if isinstance(body, dict) else {}
             self._require_operator(headers)
             return 200, JSON, self.kiosk_set_pin(data.get("current"), data.get("pin"))
+
+        if route == ("GET", "/api/platforms/supported"):
+            return 200, JSON, self.supported_platforms()
+
+        if route == ("POST", "/api/platforms"):
+            data = body if isinstance(body, dict) else {}
+            return 201, JSON, self.add_platform(data)
 
         if route == ("GET", "/api/platforms"):
             if _q(query, "all") in ("1", "true", "yes"):

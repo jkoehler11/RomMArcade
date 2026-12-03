@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import socketserver
 import stat
@@ -70,6 +71,12 @@ class FakeRomM(BaseHTTPRequestHandler):
     flags = []
     firmware_uploads = []
     firmware_deleted = []
+    platform_added = []
+    platform_add_requests = []
+    platform_named = []
+    platform_forbidden = False
+    platform_missing = False
+    platform_name_forbidden = False
     # Media state shared by the media tests; reset in MediaTests.setUp.
     manual_deleted = False
     media_files = []
@@ -220,6 +227,21 @@ class FakeRomM(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def platform_rows(self):
+        return [
+            {"id": 13, "name": "NES", "slug": "nes", "fs_slug": "nes", "display_name": "Nintendo Entertainment System", "rom_count": 2, "firmware_count": 1, "url_logo": "/assets/nes.png"},
+            {"id": 22, "name": "Switch", "slug": "switch", "fs_slug": "switch", "display_name": "Nintendo Switch", "rom_count": 1, "firmware_count": 0, "url_logo": ""},
+            {"id": 28, "name": "Dreamcast", "slug": "dreamcast", "fs_slug": "dreamcast", "display_name": "Sega Dreamcast", "rom_count": 0, "firmware_count": 0, "url_logo": ""},
+        ] + list(type(self).platform_added)
+
+    def supported_platform_rows(self):
+        return [
+            {"id": 13, "name": "NES", "slug": "nes", "fs_slug": "nes", "display_name": "Nintendo Entertainment System", "family_name": "Nintendo", "rom_count": 2, "url_logo": "/assets/nes.png"},
+            {"id": -1, "name": "Super Nintendo Entertainment System", "slug": "snes", "fs_slug": "snes", "display_name": "Super Nintendo Entertainment System", "family_name": "Nintendo", "rom_count": 0, "url_logo": ""},
+            {"id": -1, "name": "Nintendo 64", "slug": "n64", "fs_slug": "n64", "display_name": "Nintendo 64", "family_name": "Nintendo", "rom_count": 0, "url_logo": ""},
+            {"id": -1, "name": "Sony PlayStation", "slug": "psx", "fs_slug": "psx", "display_name": "Sony PlayStation", "family_name": "Sony", "rom_count": 0, "url_logo": ""},
+        ]
+
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(parsed.path)
@@ -254,11 +276,11 @@ class FakeRomM(BaseHTTPRequestHandler):
         if path == "/api/users/me":
             return self._json(200, {"id": 1, "username": "james", "role": "admin"})
         if path == "/api/platforms":
-            return self._json(200, [
-                {"id": 13, "name": "NES", "slug": "nes", "fs_slug": "nes", "display_name": "Nintendo Entertainment System", "rom_count": 2, "firmware_count": 1, "url_logo": "/assets/nes.png"},
-                {"id": 22, "name": "Switch", "slug": "switch", "fs_slug": "switch", "display_name": "Nintendo Switch", "rom_count": 1, "firmware_count": 0, "url_logo": ""},
-                {"id": 28, "name": "Dreamcast", "slug": "dreamcast", "fs_slug": "dreamcast", "display_name": "Sega Dreamcast", "rom_count": 0, "firmware_count": 0, "url_logo": ""},
-            ])
+            return self._json(200, self.platform_rows())
+        if path == "/api/platforms/supported":
+            if self.platform_missing:
+                return self._json(404, {"detail": "no such endpoint " + path})
+            return self._json(200, self.supported_platform_rows())
         if path == "/api/firmware":
             return self._json(200, [{"id": 1, "platform_id": 13, "file_name": "bios.bin", "file_path": "bios/nes", "file_size_bytes": 4, "full_path": "bios/nes/bios.bin"}])
         if path.startswith("/api/firmware/1/content/"):
@@ -352,6 +374,20 @@ class FakeRomM(BaseHTTPRequestHandler):
         if path == "/api/firmware" and "multipart/form-data" in content_type:
             self.firmware_uploads.append({"raw": original_raw, "query": query})
             return self._json(200, {"uploaded": [{"file_name": "bios.bin"}]})
+        if path == "/api/platforms":
+            if self.platform_forbidden:
+                return self._json(403, {"detail": "The token lacks a scope this route needs."})
+            type(self).platform_add_requests.append(body)
+            row = {
+                "id": 90 + len(type(self).platform_added),
+                "name": str(body.get("fs_slug") or "").replace("-", " ").title(),
+                "slug": str(body.get("fs_slug") or ""),
+                "fs_slug": str(body.get("fs_slug") or ""),
+                "display_name": str(body.get("fs_slug") or "").replace("-", " ").title(),
+                "rom_count": 0, "firmware_count": 0, "url_logo": "",
+            }
+            type(self).platform_added.append(row)
+            return self._json(201, row)
         if path == "/api/firmware/delete":
             self.firmware_deleted.append(body)
             return self._json(200, {"success": True})
@@ -538,6 +574,18 @@ class FakeRomM(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         self.flags.append((path, body))
+        match = re.fullmatch(r"/api/platforms/(\d+)", path)
+        if match:
+            platform_id = int(match.group(1))
+            type(self).platform_named.append({"id": platform_id, "body": body})
+            if self.platform_name_forbidden:
+                return self._json(403, {"detail": "The token lacks a scope this route needs."})
+            for row in type(self).platform_added:
+                if int(row["id"]) == platform_id:
+                    row["custom_name"] = body.get("custom_name")
+                    row["display_name"] = body.get("custom_name") or row["display_name"]
+                    return self._json(200, row)
+            return self._json(404, {"detail": "no such platform"})
         overrides = {}
         if path.endswith("/favorite"):
             overrides["is_favorite"] = bool(body.get("is_favorite"))
@@ -1007,6 +1055,11 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         self.assertEqual(data["job"]["state"], "queued")
 
 class UnitTests(unittest.TestCase):
+    def test_device_pairing_requests_platform_write(self):
+        from rommarcade import REQUESTED_SCOPES
+        self.assertIn("platforms.write", REQUESTED_SCOPES,
+                      "a new pairing has to be able to add a platform")
+
     def test_normalize_url(self):
         self.assertEqual(normalize_url("192.168.86.30:7676/"), "http://192.168.86.30:7676")
         self.assertEqual(normalize_url("http://x:1/api/"), "http://x:1")
@@ -1458,6 +1511,92 @@ class IntegrationTests(unittest.TestCase):
         status, payload = self.call("/api/config", "PUT", {"save_sync": {"states_enabled": True}})
         self.assertEqual(status, 200, payload)
         self.assertTrue(payload["config"]["save_sync"]["states_enabled"])
+
+    def _forget_added_platform(self):
+        FakeRomM.platform_added[:] = []
+        FakeRomM.platform_add_requests[:] = []
+        FakeRomM.platform_named[:] = []
+        FakeRomM.platform_forbidden = False
+        FakeRomM.platform_missing = False
+        FakeRomM.platform_name_forbidden = False
+        self.app._cache_clear()
+
+    def test_02d_platform_catalogue_leaves_out_used_platforms(self):
+        status, payload = self.call("/api/platforms/supported")
+        self.assertEqual(status, 200, payload)
+        by = {p["fs_slug"]: p for p in payload["platforms"]}
+        self.assertNotIn("nes", by, "a platform already in the library is not offered again")
+        self.assertEqual(by["snes"]["display_name"], "Super Nintendo Entertainment System")
+        self.assertEqual(by["snes"]["family_name"], "Nintendo")
+        self.assertEqual(payload["supported"], 4)
+        self.assertEqual(payload["available"], 3)
+        self.assertEqual([p["fs_slug"] for p in payload["platforms"]], ["n64", "psx", "snes"])
+
+    def test_02e_add_supported_platform_creates_it(self):
+        FakeRomM.platform_added[:] = []
+        FakeRomM.platform_add_requests[:] = []
+        self.addCleanup(self._forget_added_platform)
+        status, payload = self.call("/api/platforms", "POST", {"fs_slug": "snes"})
+        self.assertEqual(status, 201, payload)
+        self.assertEqual(payload["platform"]["fs_slug"], "snes")
+        self.assertEqual(payload["platform"]["id"], 90)
+        self.assertEqual(payload["warning"], "")
+        self.assertEqual(FakeRomM.platform_add_requests, [{"fs_slug": "snes"}])
+        status, after = self.call("/api/platforms")
+        self.assertEqual(status, 200)
+        self.assertIn("snes", {p["fs_slug"] for p in after["platforms"]})
+
+    def test_02f_add_custom_platform_keeps_its_display_name(self):
+        FakeRomM.platform_added[:] = []
+        FakeRomM.platform_named[:] = []
+        self.addCleanup(self._forget_added_platform)
+        status, payload = self.call("/api/platforms", "POST", {
+            "fs_slug": "homebrew-test", "custom_name": "Homebrew Test",
+        })
+        self.assertEqual(status, 201, payload)
+        self.assertEqual(payload["platform"]["fs_slug"], "homebrew-test")
+        self.assertEqual(payload["platform"]["custom_name"], "Homebrew Test")
+        self.assertEqual(payload["platform"]["display_name"], "Homebrew Test")
+        self.assertEqual(FakeRomM.platform_named,
+                         [{"id": 90, "body": {"custom_name": "Homebrew Test"}}])
+
+    def test_02f1_add_custom_platform_reports_a_name_that_did_not_stick(self):
+        FakeRomM.platform_added[:] = []
+        self.addCleanup(self._forget_added_platform)
+        FakeRomM.platform_name_forbidden = True
+        status, payload = self.call("/api/platforms", "POST", {
+            "fs_slug": "homebrew-two", "custom_name": "Homebrew Two",
+        })
+        self.assertEqual(status, 201, payload)
+        self.assertEqual(payload["platform"]["fs_slug"], "homebrew-two")
+        self.assertIn("display name", payload["warning"])
+
+    def test_02g_add_platform_refuses_bad_folder_names(self):
+        self.addCleanup(self._forget_added_platform)
+        for slug in ("My Platform", "homebrew_test", "../escape", "homebrew-", "-homebrew", "a--b"):
+            status, payload = self.call("/api/platforms", "POST", {"fs_slug": slug})
+            self.assertEqual(status, 400, (slug, payload))
+            self.assertIn("lowercase letters", payload["error"])
+        status, payload = self.call("/api/platforms", "POST", {"fs_slug": "nes"})
+        self.assertEqual(status, 409, payload)
+        self.assertIn("already has", payload["error"])
+        status, payload = self.call("/api/platforms", "POST", {"fs_slug": "emulators"})
+        self.assertEqual(status, 400, payload)
+        self.assertIn("reserved", payload["error"])
+
+    def test_02h_add_platform_explains_a_missing_scope(self):
+        self.addCleanup(self._forget_added_platform)
+        FakeRomM.platform_forbidden = True
+        status, payload = self.call("/api/platforms", "POST", {"fs_slug": "snes"})
+        self.assertEqual(status, 403, payload)
+        self.assertIn("platforms.write", payload["error"])
+
+    def test_02i_platform_catalogue_needs_romm_54(self):
+        self.addCleanup(self._forget_added_platform)
+        FakeRomM.platform_missing = True
+        status, payload = self.call("/api/platforms/supported")
+        self.assertEqual(status, 409, payload)
+        self.assertIn("5.4", payload["error"])
 
     def test_03_cover_proxy(self):
         request = urllib.request.Request(self.base + "/api/cover/180?size=small")

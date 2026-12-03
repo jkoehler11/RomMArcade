@@ -17,6 +17,28 @@ deleted. Open the platform and **Upload game** is there: the file lands in that
 platform's folder and the scan gives the platform its first game. The filter is a
 view preference for this run; the next launch starts on the systems that have games.
 
+## A platform that isn't in RomM yet
+
+**Platforms → Add platform** creates the folder on the RomM server, so a system
+that is not in the library can receive its first game without opening RomM's own UI.
+
+- **Supported platform** lists RomM's catalogue, grouped by manufacturer and with a
+  search box, minus the platforms this library already has. RomM recognises the
+  slug, so the new platform gets metadata providers and emulator support.
+- **Custom platform** takes a folder name and an optional display name. The folder
+  rules are RomM's: lowercase letters, numbers and dashes, like
+  `my-homebrew-console`. RomM recognises the folder but has no metadata or
+  emulator support for it.
+- After either one is added, RomMArcade opens the new platform page. With no games
+  yet, **Upload game** is the next step; the upload's scan gives the platform its
+  first entry.
+
+The list comes from RomM rather than a copy inside RomMArcade, so it tracks the
+server's version. Adding a platform needs RomM 5.4 or newer and the
+`platforms.write` scope on the client token. A token paired by an older
+RomMArcade build needs re-pairing before this works; the sheet reports the
+refusal rather than hiding the control.
+
 ## What happens to the file
 
 1. The file goes to RomM's **chunked upload** endpoint in 16 MB pieces, as it is read
@@ -75,6 +97,24 @@ What that means in practice:
   or upload the archive RomM already understands.
 
 ## From a script
+
+The same two calls the sheet makes:
+
+```bash
+# What RomM supports and this library does not have yet
+curl http://127.0.0.1:8790/api/platforms/supported
+
+# Create the folder and scan it; custom_name is optional
+curl -X POST http://127.0.0.1:8790/api/platforms \
+     -H 'Content-Type: application/json' \
+     -d '{"fs_slug":"my-homebrew-console","custom_name":"My Homebrew Console"}'
+```
+
+`POST /api/platforms` answers `201` with the platform RomM created. A supported
+slug returns RomM's own name for it; a custom slug displays as the folder name in
+title case unless `custom_name` is given.
+
+An upload:
 
 ```bash
 curl --data-binary @'Sonic Adventure (USA).chd' \

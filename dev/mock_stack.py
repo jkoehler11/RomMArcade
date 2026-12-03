@@ -42,6 +42,25 @@ EMPTY_PLATFORMS = [
     (11, "Dreamcast", "dreamcast", "Sega Dreamcast", 0),
 ]
 
+# RomM's supported catalogue, including platforms this mock library does not
+# have. The picker removes the ones in PLATFORMS + EMPTY_PLATFORMS, so these
+# stay selectable and the sheet can be exercised without a real server.
+SUPPORTED_PLATFORMS = [
+    (4, "GameCube", "gc", "Nintendo GameCube", "Nintendo", 8),
+    (13, "NES", "nes", "Nintendo Entertainment System", "Nintendo", 20),
+    (6, "SNES", "snes", "Super Nintendo Entertainment System", "Nintendo", 18),
+    (12, "GBA", "gba", "Game Boy Advance", "Nintendo", 14),
+    (14, "N64", "n64", "Nintendo 64", "Nintendo", 9),
+    (21, "PS2", "ps2", "PlayStation 2", "Sony", 7),
+    (11, "Dreamcast", "dreamcast", "Sega Dreamcast", "Sega", 0),
+    (31, "PlayStation", "psx", "Sony PlayStation", "Sony", 0),
+    (33, "Genesis", "genesis", "Sega Genesis", "Sega", 0),
+    (34, "Game Boy", "gb", "Nintendo Game Boy", "Nintendo", 0),
+    (35, "TurboGrafx-16", "tg16", "TurboGrafx-16", "NEC", 0),
+    (36, "WonderSwan", "wonderswan", "WonderSwan", "Bandai", 0),
+]
+ADDED_PLATFORMS = []
+
 GAMES = {
     "nes": ["1942", "Super Mario Bros. 3", "Mega Man 2", "Contra", "Castlevania III", "Kirby's Adventure", "Metroid", "Punch-Out!!", "DuckTales", "Ninja Gaiden"],
     "snes": ["Super Metroid", "Chrono Trigger", "EarthBound", "Super Mario World", "Donkey Kong Country 2", "Final Fantasy VI", "ActRaiser", "Kirby Super Star"],
@@ -196,6 +215,17 @@ class MockRomM(BaseHTTPRequestHandler):
                  "rom_count": len(GAMES.get(slug, [])), "firmware_count": 4 if slug == "ps2" else 0,
                  "url_logo": f"/assets/platforms/{slug}.svg"}
                 for pid, name, slug, display, _count in PLATFORMS + EMPTY_PLATFORMS
+            ] + list(ADDED_PLATFORMS))
+        if path == "/api/platforms/supported":
+            used = {slug for _pid, _name, slug, _display, _count in PLATFORMS + EMPTY_PLATFORMS}
+            used.update(row["fs_slug"] for row in ADDED_PLATFORMS)
+            return self._json([
+                {"id": -1, "name": name, "slug": slug, "fs_slug": slug,
+                 "display_name": display, "family_name": family, "category": "Console",
+                 "rom_count": len(GAMES.get(slug, [])),
+                 "url_logo": f"/assets/platforms/{slug}.svg" if pid in {13, 6, 12, 14, 21, 4} else ""}
+                for pid, name, slug, display, family, _count in SUPPORTED_PLATFORMS
+                if slug not in used
             ])
         if path == "/api/firmware":
             if (query.get("platform_id") or [""])[0] == "21":
@@ -282,6 +312,38 @@ class MockRomM(BaseHTTPRequestHandler):
             })
         if path == "/api/auth/device/token":
             return self._json({"id": 1, "access_token": TOKEN, "device_id": "mock", "scopes": ["roms.read"], "expires_at": None})
+        if path == "/api/platforms":
+            fs_slug = str(body.get("fs_slug") or "")
+            known = next(((name, display) for _pid, name, slug, display, _family, _count
+                          in SUPPORTED_PLATFORMS if slug == fs_slug), None)
+            title = known[1] if known else fs_slug.replace("-", " ").title()
+            row = {
+                "id": 90 + len(ADDED_PLATFORMS),
+                "name": known[0] if known else title,
+                "slug": fs_slug, "fs_slug": fs_slug,
+                "display_name": title,
+                "rom_count": 0, "firmware_count": 0, "url_logo": "",
+            }
+            ADDED_PLATFORMS.append(row)
+            return self._json(row, 201)
+        return self._json({"detail": "not found"}, 404)
+
+    def do_PUT(self):
+        path = urllib.parse.urlsplit(self.path).path
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}")
+        prefix = "/api/platforms/"
+        if path.startswith(prefix):
+            try:
+                platform_id = int(path[len(prefix):])
+            except ValueError:
+                return self._json({"detail": "bad id"}, 400)
+            for row in ADDED_PLATFORMS:
+                if int(row["id"]) == platform_id:
+                    row["custom_name"] = body.get("custom_name")
+                    row["display_name"] = body.get("custom_name") or row["display_name"]
+                    return self._json(row)
+            return self._json({"detail": "not found"}, 404)
         return self._json({"detail": "not found"}, 404)
 
 

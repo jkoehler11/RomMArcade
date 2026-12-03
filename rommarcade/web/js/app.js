@@ -2157,6 +2157,244 @@ async function waitForScan(platform, tasks = [], scanError = "") {
   }
 }
 
+/**
+ * Add a platform RomM does not have yet.
+ *
+ * RomM's own catalogue is the safe list: a supported slug gets metadata and
+ * emulator support, while a custom folder is recognised but has neither. The
+ * service removes the platforms this library already uses, so the picker only
+ * offers what would actually be new; the custom field validates the folder
+ * rules before asking RomM to create it.
+ */
+function addPlatformDialog(done) {
+  const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  let mode = "supported";
+  let choices = [];
+  let loading = true;
+  let busy = false;
+
+  const supportedPane = h("div", { class: "platform-pane" });
+  const customPane = h("div", { class: "platform-pane", hidden: true });
+
+  const modeButtons = [["supported", "Supported platform"], ["custom", "Custom platform"]]
+    .map(([value, label]) => {
+      const button = h("button", {
+        class: "chip-btn",
+        type: "button",
+        "aria-pressed": "false",
+        onClick: () => setMode(value),
+      }, label);
+      button.dataset.mode = value;
+      return button;
+    });
+
+  const search = h("input", {
+    class: "input", id: "addPlatformSearch", type: "search",
+    placeholder: "Type to narrow the list", autocomplete: "off",
+    onInput: () => paintChoices(),
+  });
+  const select = h("select", {
+    class: "select", id: "addPlatformSelect", "aria-label": "Supported platform",
+    onChange: () => paintSubmit(),
+  });
+  const listHint = h("p", { class: "hint" }, "Reading RomM's platform list…");
+
+  const slugField = h("input", {
+    class: "input", id: "addPlatformSlug", placeholder: "my-homebrew-console",
+    maxlength: "100", autocapitalize: "off", autocomplete: "off", spellcheck: "false",
+    onInput: () => paintSubmit(),
+  });
+  const nameField = h("input", {
+    class: "input", id: "addPlatformName", placeholder: "My Homebrew Console",
+    maxlength: "400", autocomplete: "off",
+    onInput: () => paintSubmit(),
+  });
+  const customHint = h("p", { class: "hint" },
+    "Lowercase letters, numbers and dashes. RomM has no metadata or emulator support for a custom platform.");
+  const formError = h("p", { class: "hint bad", hidden: true });
+
+  const addButton = h("button", {
+    class: "btn primary", disabled: true,
+    onClick: async () => {
+      if (busy) return;
+      const payload = mode === "supported"
+        ? { fs_slug: select.value }
+        : { fs_slug: slugField.value.trim(), custom_name: nameField.value.trim() || undefined };
+      if (!payload.fs_slug) return;
+      busy = true;
+      formError.hidden = true;
+      addButton.disabled = true;
+      addButton.replaceChildren(icon("plus"), "Adding…");
+      let result;
+      try {
+        result = await api.addPlatform(payload);
+      } catch (error) {
+        formError.textContent = error.message || "That platform could not be added.";
+        formError.hidden = false;
+        addButton.replaceChildren(icon("plus"), "Add platform");
+        addButton.disabled = false;
+        busy = false;
+        return;
+      }
+      busy = false;
+      const platform = result.platform || {};
+      const label = platform.display_name || platform.name || payload.fs_slug;
+      closeModal();
+      if (result.warning) toast(result.warning, "info", 8000);
+      else toast(`${label} added — upload its first game`, "good", 5000);
+      if (done) await done(platform);
+    },
+  }, icon("plus"), "Add platform");
+
+  function setMode(next) {
+    mode = next;
+    for (const button of modeButtons) {
+      const active = button.dataset.mode === mode;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
+    supportedPane.hidden = mode !== "supported";
+    customPane.hidden = mode !== "custom";
+    paintSubmit();
+  }
+
+  function paintChoices() {
+    const query = search.value.trim().toLowerCase();
+    const matches = choices.filter((platform) => !query
+      || `${platform.display_name} ${platform.name} ${platform.fs_slug} ${platform.family_name}`
+        .toLowerCase().includes(query));
+    const previous = select.value;
+    const groups = new Map();
+    for (const platform of matches) {
+      const family = platform.family_name || "Other";
+      if (!groups.has(family)) groups.set(family, []);
+      groups.get(family).push(platform);
+    }
+    select.replaceChildren(h("option", { value: "" },
+      loading ? "Reading platforms…" : (matches.length ? "Choose a platform…" : "No platforms match")));
+    for (const family of [...groups.keys()].sort((a, b) => a.localeCompare(b))) {
+      const group = h("optgroup", { label: family });
+      for (const platform of groups.get(family)) {
+        group.append(h("option", { value: platform.fs_slug }, platform.display_name));
+      }
+      select.append(group);
+    }
+    select.disabled = loading || matches.length === 0;
+    if (previous && matches.some((platform) => platform.fs_slug === previous)) {
+      select.value = previous;
+    }
+    listHint.className = "hint";
+    if (loading) {
+      listHint.textContent = "Reading RomM's platform list…";
+    } else if (!choices.length) {
+      listHint.textContent = "RomM has no supported platforms left to add. Use Custom platform for a folder it does not know.";
+    } else if (!matches.length) {
+      listHint.textContent = `No platform matches “${search.value.trim()}”.`;
+    } else {
+      listHint.textContent = `${matches.length} of ${choices.length} supported platform${choices.length === 1 ? "" : "s"} available.`;
+    }
+    paintSubmit();
+  }
+
+  function customCheck() {
+    const slug = slugField.value.trim();
+    const duplicate = Boolean(slug) && (state.platforms || []).some((platform) =>
+      [platform.fs_slug, platform.slug].some((key) =>
+        String(key || "").toLowerCase() === slug.toLowerCase()));
+    return { slug, duplicate, valid: Boolean(slug) && SLUG_RE.test(slug) };
+  }
+
+  function paintSubmit() {
+    if (mode === "custom") {
+      const check = customCheck();
+      const shown = nameField.value.trim() || platformTitleFromSlug(check.slug);
+      if (!check.slug) {
+        customHint.className = "hint";
+        customHint.textContent = "Lowercase letters, numbers and dashes. RomM has no metadata or emulator support for a custom platform.";
+      } else if (check.duplicate) {
+        customHint.className = "hint bad";
+        customHint.textContent = "RomM already has a platform with that folder name. Pick another.";
+      } else if (!check.valid) {
+        customHint.className = "hint bad";
+        customHint.textContent = "Use lowercase letters, numbers and dashes, like my-homebrew-console.";
+      } else {
+        customHint.className = "hint good";
+        customHint.textContent = `RomM will show it as “${shown}”. A custom platform has no metadata or emulator support.`;
+      }
+      addButton.disabled = !check.valid || check.duplicate;
+      return;
+    }
+    addButton.disabled = loading || !select.value;
+  }
+
+  function loadChoices() {
+    loading = true;
+    paintChoices();
+    api.supportedPlatforms({ quiet: true })
+      .then((payload) => {
+        const rows = Array.isArray(payload.platforms) ? payload.platforms : [];
+        choices = rows.filter((platform) => platform && platform.fs_slug);
+        loading = false;
+        paintChoices();
+      })
+      .catch((error) => {
+        loading = false;
+        choices = [];
+        listHint.className = "hint bad";
+        listHint.textContent = error.status === 403
+          ? "This client token needs platforms.read to list RomM's platforms."
+          : (error.message || "The platform list could not be read.");
+        select.disabled = true;
+        paintSubmit();
+      });
+  }
+
+  supportedPane.append(
+    h("div", { class: "field" },
+      h("label", { for: "addPlatformSearch" }, "Find a platform"),
+      search),
+    h("div", { class: "field" },
+      h("label", { for: "addPlatformSelect" }, "Platform"),
+      select,
+      listHint),
+  );
+  customPane.append(
+    h("div", { class: "field" },
+      h("label", { for: "addPlatformSlug" }, "Folder name"),
+      slugField,
+      customHint),
+    h("div", { class: "field" },
+      h("label", { for: "addPlatformName" }, "Display name (optional)"),
+      nameField,
+      h("p", { class: "hint" }, "Leave it blank to use the folder name as the title.")),
+  );
+
+  openModal(h("div", { class: "sheet add-platform-sheet" },
+    h("h2", null, "Add platform"),
+    h("p", { class: "note" },
+      "RomM can create a folder for a system your library does not have yet. "
+      + "A supported platform gets metadata and emulator support; a custom folder "
+      + "is recognised but has neither."),
+    h("div", { class: "chip-row platform-source", role: "group", "aria-label": "Platform source" },
+      modeButtons),
+    supportedPane,
+    customPane,
+    formError,
+    h("div", { class: "row end", style: { marginTop: "16px" } },
+      h("button", { class: "btn ghost", onClick: closeModal }, "Cancel"),
+      addButton),
+  ));
+  setMode("supported");
+  loadChoices();
+  search.focus();
+}
+
+function platformTitleFromSlug(slug) {
+  return String(slug || "").split("-").filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 async function renderPlatform(slug, token) {
   viewEl.replaceChildren(pageSkeleton({ cards: 12 }));
   const platforms = await getPlatforms();
@@ -4745,6 +4983,27 @@ async function repairInstalls(button = null) {
 function drawPlatforms(platforms) {
   const gameCount = (platform) => Number(platform.game_count ?? platform.rom_count) || 0;
   const systems = platforms.filter((p) => p.is_game_platform !== false);
+  // A new platform has no games, so it lands in the "Without games" filter
+  // rather than the list that was open. Refresh the cache, then open it when
+  // this device can see it — that is where Upload game is.
+  const afterAdd = async (created) => {
+    state.platforms = null;
+    state.cache.library = null;
+    state.cache.romLists.clear();
+    state.platformFilter = "empty";
+    const slug = created.fs_slug || created.slug;
+    let fresh = null;
+    try { fresh = await getPlatforms(true); } catch { fresh = null; }
+    if (slug && (fresh || []).some((p) => (p.fs_slug || p.slug) === slug || p.slug === slug)) {
+      setRoute("platform", slug);
+    } else {
+      await route();
+    }
+  };
+  const addButton = () => h("button", {
+    class: "btn primary",
+    onClick: () => addPlatformDialog(afterAdd),
+  }, icon("plus"), "Add platform");
   // RomM can carry more than one row for the same platform: a `dc` folder
   // beside `dreamcast`, `3ds` beside `n3ds`, `ngc` beside `gc`.  Emptiness is
   // a property of the platform, not one of its folders, so a zero-game row is
@@ -4781,13 +5040,15 @@ function drawPlatforms(platforms) {
         glyph: "grid",
         title: "No empty platforms",
         body: "Every platform RomM reports already has games on this server.",
+        action: addButton(),
       })
     : emptyState({
         glyph: "grid",
         title: "No platforms with games",
         body: withoutGames.length
           ? `RomM knows ${withoutGames.length} platform${withoutGames.length === 1 ? "" : "s"} without games. Switch to Without games to reach one and upload its first ROM.`
-          : "RomM has not reported any platforms with games on this server.",
+          : "RomM has not reported any platforms with games on this server. Add one to start a shelf.",
+        action: addButton(),
       });
 
   mount(
@@ -4798,7 +5059,9 @@ function drawPlatforms(platforms) {
         h("h1", { class: "page-title" }, "Platforms"),
         h("p", { class: "page-sub" }, sub),
       ),
-      h("div", { class: "page-actions" }, h("a", { class: "btn ghost", href: "#/library" }, "Back to library")),
+      h("div", { class: "page-actions" },
+        addButton(),
+        h("a", { class: "btn ghost", href: "#/library" }, "Back to library")),
     ),
     filters,
     view === "empty"
@@ -6145,7 +6408,7 @@ async function setupAuthStep(card, setup) {
       }),
       h("div", { class: "hint" }, keeps
         ? "A token is stored for this server. Leave this blank to keep it, or paste a new one."
-        : "Create one in RomM under Settings, Client tokens. RomMArcade asks for roms.read, platforms.read, assets.read, firmware.read and devices."),
+        : "Create one in RomM under Settings, Client tokens. RomMArcade asks for roms, platforms, assets, firmware and devices — write access where it needs it, including platforms.write to add a platform."),
     ));
   } else if (setup.authMode === "password") {
     widgets.push(h("div", { class: "form-grid" },

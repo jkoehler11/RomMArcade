@@ -10,6 +10,7 @@ CLIENT_ID = "rommarcade"
 REQUESTED_SCOPES = [
     "me.read",
     "platforms.read",
+    "platforms.write",
     "roms.read",
     "roms.write",
     "roms.user.read",

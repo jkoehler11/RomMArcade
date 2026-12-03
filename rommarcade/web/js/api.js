@@ -146,6 +146,10 @@ export const api = {
   activateServer: (id) => request(`/api/servers/${encodeURIComponent(id)}/activate`, { method: "POST" }),
   removeServer: (id) => request(`/api/servers/${encodeURIComponent(id)}`, { method: "DELETE" }),
   platforms: (options = {}) => request("/api/platforms", { timeout: 60000, ...options }),
+  // RomM's supported catalogue, already filtered to the platforms this library
+  // does not have. Adding one creates its folder and scans it on the server.
+  supportedPlatforms: (options = {}) => request("/api/platforms/supported", { timeout: 120000, ...options }),
+  addPlatform: (body) => request("/api/platforms", { method: "POST", body, timeout: 180000 }),
   // The settings list: every platform, including the ones hidden on this
   // device.  Behind the operator PIN when kiosk mode is on.
   platformsAll: (options = {}) => request("/api/platforms?all=1", { timeout: 60000, ...options }),
