@@ -58,7 +58,7 @@ you have is the setup that plays.
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
   See [docs/kiosk.md](docs/kiosk.md).
 - **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
-  emulators are asked to use it.
+  emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.
 - **One-click installs.** Games land in the active provider's folder. Multi-file games become one
   folder. Downloads show live progress and can start playing when they finish.
 - **Games in, without a browser.** Every platform page can **Upload game**: the file streams

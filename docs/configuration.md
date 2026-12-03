@@ -106,6 +106,13 @@ browsable. A config written by an older version may still hold an `emudeck` sect
 }
 ```
 
+`launch.display` is an output name (`DP-3`, `HDMI-A-2`, `\\.\DISPLAY2`) and is resolved again at
+launch, so a reordered monitor keeps the same screen. RetroArch gets `video_monitor_index` through
+an appended config; SDL-based emulators get `SDL_VIDEO_FULLSCREEN_DISPLAY` (and
+`SDL_VIDEO_WINDOW_POS` when the output's origin is known). Ryujinx has no monitor flag: its
+`window_startup` coordinates in `Config.json` are written before launch so its fullscreen lands on
+that screen, and a dry run never writes the emulator's settings.
+
 `launch.fullscreen` is per emulator, keyed by the launcher id the platform map uses
 (`retroarch`, `duckstation`, `dolphin`, `cemu`, `azahar`, `xemu`, `flycast`, …), and
 **absent means on**: a cabinet asked for a game, not for a desktop with a game window
