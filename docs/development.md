@@ -40,7 +40,7 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v        # the service, 449 tests
+python3 -m unittest discover -s tests -v        # the service, 453 tests
 cd frontend && npm test                        # the UI helpers, Vitest
 cd frontend && npm run typecheck               # vue-tsc
 ```
@@ -57,7 +57,7 @@ cd frontend && npm run typecheck               # vue-tsc
 | `tests.test_updates` | The self-update service: release parsing, which asset fits this platform, install plans, the job's states and the failure messages. 19 tests. |
 | `tests.test_emulator_updates` | The emulator update inventory: Flatpak remotes compared, system-owned and AppImage installs named rather than guessed, one update per emulator, the cache, and the job an update starts. 13 tests. |
 | `tests.test_collections` | RomM's collection rows, cover and collage proxies, the multipart writes, a rename that keeps its games, and a token that cannot read them saying so. 15 tests. |
-| `tests.test_mpris` | The jukebox's OS side without a bus: the metadata map the widget reads (object-path track id, absolute artwork, microseconds), the command each MPRIS method means, the queue the page drains, and its bound. 11 tests. |
+| `tests.test_mpris` | The jukebox's OS side without a bus: the metadata map the widget reads (object-path track id, absolute artwork, microseconds), the command each MPRIS method means, the queue the page drains, and its bound. 15 tests. |
 | `tests.test_core_gate` | Why Play is blocked: a present core, a missing core with no alternative, a missing core beside another installed emulator, a failed core scan, and the fields' trip through the public mapping. 8 tests. |
 | `tests.test_desktop_shell` | `desktop.run()` against stand-ins for both pywebview shapes: first-run maximise, saved geometry, an operator-sized window left alone, kiosk fullscreen, geometry saved on resize, and a missing dependency answering with a message. 12 tests. |
 | `tests.test_saves_snapshots` | Slot and snapshot conversion, and adoption rules around RomM's channels. 12 tests. |
