@@ -29,11 +29,6 @@ const queryClient = useQueryClient()
 const platformsQuery = usePlatformsQuery()
 const updatesStore = useUpdatesStore()
 const tab = ref('emulator')
-// The game page's "Install a core" banner opens this dialog on its Cores tab;
-// asking someone to find the tab themselves is the part they already failed.
-watch(() => props.visible, (open) => {
-  if (open) tab.value = props.initialTab || 'emulator'
-})
 const biosOpen = ref(false)
 const busy = ref('')
 const jobs = reactive<Record<string, EmulationJob>>({})
@@ -235,7 +230,10 @@ async function setupController(): Promise<void> {
 
 watch(() => props.visible, (open) => {
   if (!open) return
-  tab.value = 'emulator'
+  // Opening on a specific tab is how the game page's "Install a core" banner
+  // lands on Cores; asking someone to find the tab themselves is the part they
+  // already failed.  A plain open still starts on the overview.
+  tab.value = props.initialTab || 'emulator'
   void Promise.all([infoQuery.refetch(), emulatorsQuery.refetch(), updatesQuery.refetch(), savesQuery.refetch(), inputQuery.refetch()])
 })
 </script>
