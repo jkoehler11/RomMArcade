@@ -29,6 +29,16 @@ view preference for this run; the next launch starts on the systems that have ga
    When the scan finishes, the page re-reads the library (bypassing its cache) and
    shows the new game. If the scan cannot be queued, it says so rather than pretending.
 
+## Closing the sheet does not cancel it
+
+An upload is a background transfer, not a modal task. **Close** (or Escape, or a click
+outside the sheet) hides the queue and its progress moves to the **Downloads tray** in
+the bottom-right, next to installs. The file keeps uploading, the scan is still
+followed, and the shelf still refreshes when it finishes. The tray row shows bytes,
+speed and the target platform; **×** cancels that file, and a finished or failed row
+can be dismissed. Reopening **Upload game** starts a new queue — the running transfer
+is untouched.
+
 ## A `.zip` stays one file
 
 RomM does **not** unpack an uploaded archive. It keeps the `.zip` as the game's single

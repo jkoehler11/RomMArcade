@@ -63,7 +63,8 @@ you have is the setup that plays.
   folder. Downloads show live progress and can start playing when they finish.
 - **Games in, without a browser.** Every platform page can **Upload game**: the file streams
   straight into RomM, RomM scans it, and the page waits for the game to appear. Nothing is
-  buffered whole, so a full disc is fine. A platform RomM knows but has no games for is a
+  buffered whole, so a full disc is fine, and closing the sheet leaves the upload running in the
+  Downloads tray. A platform RomM knows but has no games for is a
   **Without games** filter away on the Platforms page, so its first file goes in from here too.
   See [docs/uploads.md](docs/uploads.md).
 - **Emulators, handled.** EmuLibrary provides inventory, BIOS, saves, named configs, explicit

@@ -21,6 +21,7 @@ const state = {
   emulationJob: null,
   emulationJobPoll: null,
   downloads: [],
+  uploads: [],
   history: null,
   renderToken: 0,
   seenDone: new Set(),
@@ -200,7 +201,9 @@ const POLL_IDLE_MS = 5000;
 
 function pollDelay() {
   const busy = (state.downloads || []).some((job) =>
-    ["queued", "downloading", "extracting"].includes(job.status));
+    ["queued", "downloading", "extracting"].includes(job.status))
+    || (state.uploads || []).some((job) =>
+      ["queued", "uploading", "scanning"].includes(job.state));
   return busy || state.pendingPlay.size || state.pendingSave || state.autoPlay
     ? POLL_BUSY_MS
     : POLL_IDLE_MS;
@@ -1624,12 +1627,23 @@ function editCollectionDialog(item, done) {
  */
 function uploadGamesDialog(platform, done) {
   const label = platform.display_name || platform.name || platform.fs_slug || "this platform";
+  const slug = platform.fs_slug || platform.slug;
   const queue = [];
   const list = h("div", { class: "upload-queue" });
   const picker = h("input", {
     type: "file", multiple: true, class: "upload-input",
     accept: ".zip,.7z,.iso,.chd,.cue,.bin,.img,.gdi,.cdi,.rvz,.wbfs,.wia,.nsp,.xci,.3ds,.cia,.gba,.gbc,.gb,.nes,.sfc,.smc,.z64,.n64,.v64,.md,.gen,.sms,.gg,.pce,.ngp,.ws,.lnx,.a26,.a52,.a78,.j64,.jag,.32x,.vb,.vb,.rom,.dsk,.tap,.tzx,.adf,.st,.stx,.ipf,.hdv,.dol,.elf,.gcm,.wad,.xiso,.pbp,.cso,.mds,.mdf,.toc,.ccd,.sub,.dat",
   });
+  let sheetOpen = true;
+  let running = false;
+  let closeSheet = null;
+
+  // The queue lives outside the sheet's DOM: closing the sheet must leave the
+  // transfer going and hand its rows to the download tray, not abort them.
+  const paint = () => {
+    if (list.isConnected) rowsFor();
+    renderTray();
+  };
 
   const rowsFor = () => {
     list.replaceChildren(...queue.map((item) => h("div", { class: "upload-row", "data-state": item.state },
@@ -1638,7 +1652,8 @@ function uploadGamesDialog(platform, done) {
       h("div", { class: "upload-bar" }, h("i", { style: { width: `${item.percent || 0}%` } })),
       h("div", { class: "upload-status" },
         item.state === "done" ? "Uploaded"
-          : item.state === "error" ? (item.message ? "Failed" : "Failed")
+          : item.state === "error" ? "Failed"
+          : item.state === "canceled" ? "Canceled"
           : item.state === "uploading" ? `${Math.round(item.percent || 0)}%`
           : item.state === "scanning" ? "Scanning"
           : "Queued"),
@@ -1649,21 +1664,30 @@ function uploadGamesDialog(platform, done) {
             onClick: () => {
               const at = queue.indexOf(item);
               if (at >= 0) queue.splice(at, 1);
-              rowsFor();
-              start.disabled = !queue.length;
+              if (running) {
+                item.state = "canceled";
+                item.finishedAt = Date.now();
+              }
+              state.uploads = state.uploads.filter((job) => job !== item);
+              paint();
+              start.disabled = running || !queue.length;
             },
           }, icon("close"))
         : h("span", { class: "upload-remove" }),
     )));
+    start.disabled = running || !queue.length;
   };
 
   const add = (files) => {
     for (const file of files) {
       if (queue.some((item) => item.name === file.name && item.size === file.size)) continue;
-      queue.push({ file, name: file.name, size: file.size, state: "queued", percent: 0 });
+      queue.push({
+        file, name: file.name, size: file.size, percent: 0, sent: 0, speed: 0,
+        state: "queued", platformLabel: label, startedAt: 0, finishedAt: 0,
+      });
     }
     rowsFor();
-    start.disabled = !queue.length;
+    start.disabled = running || !queue.length;
   };
 
   picker.addEventListener("change", () => {
@@ -1684,17 +1708,34 @@ function uploadGamesDialog(platform, done) {
     if (event.dataTransfer?.files?.length) add([...event.dataTransfer.files]);
   });
 
-  function send(item, signal) {
+  function send(item) {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
-      request.open("POST", `/api/platforms/${encodeURIComponent(platform.fs_slug || platform.slug)}/upload?name=${encodeURIComponent(item.name)}`);
+      item.request = request;
+      item.cancel = () => {
+        if (!["queued", "uploading"].includes(item.state)) return;
+        item.state = "canceled";
+        item.finishedAt = Date.now();
+        try { request.abort(); } catch { /* the request may have finished */ }
+        paint();
+      };
+      request.open("POST", `/api/platforms/${encodeURIComponent(slug)}/upload?name=${encodeURIComponent(item.name)}`);
       request.setRequestHeader("Content-Type", "application/octet-stream");
       request.upload.addEventListener("progress", (event) => {
-        if (!event.lengthComputable) return;
+        if (!event.lengthComputable || item.state === "canceled") return;
         item.percent = Math.min(99, (event.loaded / event.total) * 100);
-        rowsFor();
+        item.sent = event.loaded;
+        item.size = event.total || item.size;
+        const now = Date.now();
+        if (item.lastAt && now > item.lastAt) {
+          item.speed = Math.max(0, (event.loaded - item.lastLoaded) * 1000 / (now - item.lastAt));
+        }
+        item.lastAt = now;
+        item.lastLoaded = event.loaded;
+        paint();
       });
       request.addEventListener("load", () => {
+        item.request = null;
         if (request.status >= 200 && request.status < 300) {
           let payload = {};
           try { payload = JSON.parse(request.responseText || "{}"); } catch { payload = {}; }
@@ -1705,82 +1746,130 @@ function uploadGamesDialog(platform, done) {
           reject(new Error(message));
         }
       });
-      request.addEventListener("error", () => reject(new Error("The upload connection dropped.")));
-      request.addEventListener("abort", () => reject(new Error("Cancelled.")));
-      if (signal) signal.addEventListener("abort", () => request.abort());
+      request.addEventListener("error", () => {
+        item.request = null;
+        reject(new Error("The upload connection dropped."));
+      });
+      request.addEventListener("abort", () => {
+        item.request = null;
+        reject(new Error("Cancelled."));
+      });
       request.send(item.file);
     });
   }
 
   const progressText = h("p", { class: "note" }, "");
-  let controller = null;
-  let cancelled = false;
   const start = h("button", {
     class: "btn primary", disabled: true, onClick: async () => {
+      if (running) return;
+      running = true;
       start.disabled = true;
-      cancelled = false;
-      controller = new AbortController();
+      // An upload is a transfer the tray should show straight away, even if
+      // the person hid a finished download a moment ago.
+      state.trayHidden = 0;
+      for (const item of queue) {
+        if (item.state === "done") continue;
+        item.state = "queued";
+        item.percent = 0;
+        item.sent = 0;
+        item.speed = 0;
+        item.startedAt = 0;
+        item.finishedAt = 0;
+        if (!state.uploads.includes(item)) state.uploads.push(item);
+      }
+      renderTray();
       let uploaded = 0;
       let failed = 0;
+      let skipped = 0;
       const scanTasks = [];
       let scanError = "";
-      for (const item of queue) {
-        if (cancelled) break;
+      for (const item of [...queue]) {
         if (item.state === "done") { uploaded += 1; continue; }
+        if (item.state === "canceled") { skipped += 1; continue; }
         item.state = "uploading";
         item.percent = 0;
-        rowsFor();
+        item.sent = 0;
+        item.speed = 0;
+        item.lastAt = 0;
+        item.lastLoaded = 0;
+        item.startedAt = Date.now();
+        paint();
         try {
-          const answer = await send(item, controller.signal);
+          const answer = await send(item);
           item.state = "scanning";
           item.percent = 100;
+          item.sent = item.size;
           if (answer?.scan_task) scanTasks.push(answer.scan_task);
           if (answer?.scan_error) scanError = answer.scan_error;
           uploaded += 1;
         } catch (error) {
-          item.state = "error";
-          item.message = error.message;
-          failed += 1;
+          if (item.state === "canceled") {
+            skipped += 1;
+          } else {
+            item.state = "error";
+            item.message = error.message;
+            failed += 1;
+          }
         }
-        rowsFor();
-        progressText.textContent = `${uploaded} of ${queue.length} uploaded${failed ? `, ${failed} failed` : ""}`;
+        paint();
+        if (list.isConnected) {
+          progressText.textContent = `${uploaded} of ${queue.length} uploaded${failed ? `, ${failed} failed` : ""}`;
+        }
       }
-      if (cancelled) return;
-      controller = null;
+      running = false;
       if (uploaded) {
-        progressText.textContent = `${uploaded} uploaded — RomM is scanning ${label}.`;
+        if (list.isConnected) progressText.textContent = `${uploaded} uploaded — RomM is scanning ${label}.`;
         toast(`${uploaded} file${uploaded === 1 ? "" : "s"} uploaded. RomM is scanning ${label}.`, "good", 6000);
-        closeModal();
-        if (done) done();
+        if (sheetOpen) {
+          sheetOpen = false;
+          closeSheet?.();
+        }
+        const current = parseRoute();
+        if (done && current.name === "platform" && String(current.args[0] || "") === String(slug)) done();
         await waitForScan(platform, scanTasks, scanError);
+        for (const item of queue) {
+          if (item.state === "scanning") {
+            item.state = "done";
+            item.finishedAt = Date.now();
+          }
+        }
+        paint();
       } else {
-        start.disabled = false;
-        const first = queue.find((item) => item.state === "error");
-        progressText.textContent = first?.message || "Nothing was uploaded.";
+        if (list.isConnected) {
+          start.disabled = false;
+          const first = queue.find((item) => item.state === "error");
+          progressText.textContent = first?.message || (skipped ? "Upload canceled." : "Nothing was uploaded.");
+        }
+        if ((failed || skipped) && !sheetOpen) {
+          const first = queue.find((item) => item.state === "error");
+          toast(failed
+            ? `${failed} upload${failed === 1 ? "" : "s"} failed${first?.message ? ` — ${first.message}` : ""}`
+            : "Upload canceled.", failed ? "bad" : "info", 9000);
+        }
       }
     },
   }, icon("upload"), "Upload");
 
   const cancel = h("button", {
     class: "btn ghost",
-    title: "Close; stops the rest of the queue if an upload is running",
+    title: "Close; uploads keep running in Downloads",
     onClick: () => {
-      cancelled = true;
-      controller?.abort();
-      closeModal();
+      sheetOpen = false;
+      closeSheet?.();
     },
   }, "Close");
 
-  openModal(h("div", { class: "sheet upload-sheet" },
+  closeSheet = openModal(h("div", { class: "sheet upload-sheet" },
     h("h2", null, `Upload to ${label}`),
     h("p", { class: "note" },
       "The file lands in RomM's folder for this platform and RomM scans it straight away. " +
-      "A .zip stays a single game: RomM reads inside it, and it is unpacked when you install."),
+      "A .zip stays a single game: RomM reads inside it, and it is unpacked when you install. " +
+      "Close this sheet and the transfer keeps going in Downloads."),
     zone,
     list,
     progressText,
     h("div", { class: "row end", style: { marginTop: "16px" } }, cancel, start),
-  ), { onClose: () => { cancelled = true; controller?.abort(); } });
+  ), { onClose: () => { sheetOpen = false; } });
   rowsFor();
 }
 
@@ -5389,46 +5478,114 @@ function finishBiosBatch() {
   scheduleBiosRefresh();
 }
 
+function uploadNote(job) {
+  const where = job.platformLabel || "RomM";
+  if (job.state === "error") return job.message || "Upload failed";
+  if (job.state === "canceled") return "Canceled";
+  if (job.state === "done") return `Uploaded to ${where}`;
+  if (job.state === "scanning") return `Scanning ${where} in RomM`;
+  if (job.state === "queued") return `Queued for ${where}`;
+  const speed = job.speed ? ` · ${fmtSpeed(job.speed)}` : "";
+  return `${fmtBytes(job.sent || 0)} of ${fmtBytes(job.size)}${speed} · ${where}`;
+}
+
+function cancelUpload(job) {
+  if (job.state === "queued") {
+    job.state = "canceled";
+    job.finishedAt = Date.now();
+    renderTray();
+    return;
+  }
+  job.cancel?.();
+}
+
+function dismissUpload(job) {
+  state.uploads = state.uploads.filter((entry) => entry !== job);
+  renderTray();
+}
+
+function uploadJobRow(job) {
+  const pct = job.state === "queued" ? 0 : Math.round(job.percent || 0);
+  const canCancel = ["queued", "uploading"].includes(job.state);
+  const canDismiss = ["done", "error", "canceled"].includes(job.state);
+  return h("div", { class: `job ${job.state}` },
+    h("div", { class: "job-top" },
+      h("span", { class: "job-name", title: job.name }, job.name),
+      h("span", { class: "job-pct" },
+        job.state === "scanning" ? "SCAN" : `${pct}%`),
+      canCancel
+        ? h("button", {
+            class: "x", title: "Cancel upload", "aria-label": `Cancel ${job.name}`,
+            onClick: () => cancelUpload(job),
+          }, icon("close", "icon"))
+        : canDismiss
+          ? h("button", {
+              class: "x", title: "Dismiss", "aria-label": `Dismiss ${job.name}`,
+              onClick: () => dismissUpload(job),
+            }, icon("close", "icon"))
+          : null,
+    ),
+    h("div", { class: "bar" }, h("i", { style: { width: `${pct}%` } })),
+    h("div", { class: "note" }, uploadNote(job)),
+  );
+}
+
 function renderTray() {
+  const now = Date.now();
+  // Finished and canceled uploads linger like a finished download, then leave
+  // the tray. Errors stay until the person dismisses them.
+  state.uploads = state.uploads.filter((job) =>
+    ["queued", "uploading", "scanning", "error"].includes(job.state)
+    || (["done", "canceled"].includes(job.state) && now - (job.finishedAt || 0) < 20000));
+  const uploads = state.uploads;
   const jobs = state.downloads.filter((job) => ["queued", "downloading", "extracting", "error"].includes(job.status)
-    || (job.status === "done" && Date.now() - (job.finished_at || 0) * 1000 < 20000));
-  if (!jobs.length || Date.now() < state.trayHidden) {
+    || (job.status === "done" && now - (job.finished_at || 0) * 1000 < 20000));
+  if ((!uploads.length && !jobs.length) || now < state.trayHidden) {
     trayEl.hidden = true;
     return;
   }
   trayEl.hidden = false;
-  const active = jobs.filter((job) => ["queued", "downloading", "extracting"].includes(job.status)).length;
+  const activeUploads = uploads.filter((job) => ["queued", "uploading", "scanning"].includes(job.state)).length;
+  const activeDownloads = jobs.filter((job) => ["queued", "downloading", "extracting"].includes(job.status)).length;
+  const title = activeUploads && activeDownloads ? "Transferring"
+    : activeUploads ? "Uploading"
+    : activeDownloads ? "Downloading"
+    : uploads.length && jobs.length ? "Transfers"
+    : uploads.length ? "Uploads" : "Downloads";
   trayEl.replaceChildren(
     h("div", { class: "tray-head" },
-      icon("download"),
-      h("span", null, active ? "Downloading" : "Downloads"),
-      h("span", { class: "count" }, String(jobs.length)),
+      icon(activeUploads && !activeDownloads ? "upload" : "download"),
+      h("span", null, title),
+      h("span", { class: "count" }, String(uploads.length + jobs.length)),
       h("button", {
         class: "icon-btn small",
-        title: "Hide until the next download",
-        "aria-label": "Hide downloads",
+        title: "Hide until the next transfer",
+        "aria-label": "Hide transfers",
         onClick: () => { state.trayHidden = Date.now() + 60000; renderTray(); },
       }, icon("close")),
     ),
-    h("div", { class: "jobs" }, jobs.map((job) => {
-      const pct = job.status === "done" ? 100 : Math.round((job.progress || 0) * 100);
-      const note = job.status === "error" ? job.error
-        : job.status === "extracting" ? "Extracting archive"
-        : job.status === "queued" ? "Queued"
-        : job.status === "done" ? "Installed"
-        : `${fmtBytes(job.received)} of ${job.total ? fmtBytes(job.total) : "?"}${job.speed ? " · " + fmtSpeed(job.speed) : ""}`;
-      return h("div", { class: `job ${job.status}` },
-        h("div", { class: "job-top" },
-          h("span", { class: "job-name" }, job.name),
-          h("span", { class: "job-pct" }, job.status === "extracting" ? "ZIP" : `${pct}%`),
-          ["queued", "downloading", "extracting"].includes(job.status)
-            ? h("button", { class: "x", title: "Cancel", "aria-label": "Cancel download", onClick: () => cancelJob(job.id) }, icon("close", "icon"))
-            : null,
-        ),
-        h("div", { class: "bar" }, h("i", { style: { width: `${pct}%` } })),
-        h("div", { class: "note" }, note),
-      );
-    })),
+    h("div", { class: "jobs" },
+      ...uploads.map(uploadJobRow),
+      ...jobs.map((job) => {
+        const pct = job.status === "done" ? 100 : Math.round((job.progress || 0) * 100);
+        const note = job.status === "error" ? job.error
+          : job.status === "extracting" ? "Extracting archive"
+          : job.status === "queued" ? "Queued"
+          : job.status === "done" ? "Installed"
+          : `${fmtBytes(job.received)} of ${job.total ? fmtBytes(job.total) : "?"}${job.speed ? " · " + fmtSpeed(job.speed) : ""}`;
+        return h("div", { class: `job ${job.status}` },
+          h("div", { class: "job-top" },
+            h("span", { class: "job-name" }, job.name),
+            h("span", { class: "job-pct" }, job.status === "extracting" ? "ZIP" : `${pct}%`),
+            ["queued", "downloading", "extracting"].includes(job.status)
+              ? h("button", { class: "x", title: "Cancel", "aria-label": "Cancel download", onClick: () => cancelJob(job.id) }, icon("close", "icon"))
+              : null,
+          ),
+          h("div", { class: "bar" }, h("i", { style: { width: `${pct}%` } })),
+          h("div", { class: "note" }, note),
+        );
+      }),
+    ),
   );
 }
 
