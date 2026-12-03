@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -76,8 +77,31 @@ def build_library():
                 "path_cover_large": f"/assets/roms/{rid}/cover.svg",
                 "path_cover_small": f"/assets/roms/{rid}/cover.svg",
                 "summary": "A mock entry so RomMArcade's library can be designed without touching a real server.",
-                "metadatum": {"genres": ["Action"], "player_count": "1"},
-                "files": [{"file_name": title.replace("/", "-") + extension, "file_size_bytes": 1024 * 1024, "is_top_level": True}],
+                "igdb_id": 9000 + rid,
+                "metadatum": {
+                    "genres": ["Action"], "player_count": "1",
+                    "companies": ["Mock Studio"], "developers": ["Mock Studio"],
+                    "publishers": [], "franchises": ["Mock Series"],
+                    "collections": ["Mock Collection"], "game_modes": ["Single player"],
+                    "age_ratings": ["T"],
+                },
+                "igdb_metadata": {
+                    "age_ratings": [{"rating": "T", "category": "ESRB"}],
+                    "similar_games": [
+                        {"id": 9000 + rid + 1, "name": "Mock Neighbour",
+                         "slug": "mock-neighbour", "type": "similar",
+                         "cover_url": f"/assets/roms/{rid + 1}/cover.svg"},
+                    ] if index == 0 else [],
+                },
+                "hltb_metadata": ({"main_story": 72000, "main_story_count": 12,
+                                   "main_plus_extra": 108000, "main_plus_extra_count": 4}
+                                  if index == 0 else {}),
+                "files": [
+                    {"id": rid * 10 + 1, "file_name": title.replace("/", "-") + extension,
+                     "file_size_bytes": 1024 * 1024, "is_top_level": True, "category": "game"},
+                ] + ([{"id": 99001, "file_name": "Mock Patch.ips",
+                       "file_size_bytes": 32, "is_top_level": True, "category": "patch"}]
+                     if rid == 100 else []),
                 "_color": COLORS[rid % len(COLORS)],
             })
     return roms
@@ -145,7 +169,10 @@ class MockRomM(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         query = urllib.parse.parse_qs(parsed.query)
         if path == "/api/heartbeat":
-            return self._json({"SYSTEM": {"VERSION": "5.4.1-mock"}})
+            return self._json({
+                "SYSTEM": {"VERSION": "5.4.1-mock"},
+                "ROM_PATCHER": {"SUPPORTED_EXTENSIONS": [".ips", ".bps", ".ups", ".xdelta"]},
+            })
         if path.startswith("/assets/platforms/"):
             slug = path.split("/")[-1].removesuffix(".svg")
             match = next((p for p in PLATFORMS if p[2] == slug), None)
@@ -189,6 +216,30 @@ class MockRomM(BaseHTTPRequestHandler):
             limit = int((query.get("limit") or ["50"])[0])
             offset = int((query.get("offset") or ["0"])[0])
             return self._json({"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset})
+        if path == "/api/roms/by-metadata-provider":
+            wanted = (query.get("igdb_id") or [""])[0]
+            rom = next((r for r in ROMS if str(r.get("igdb_id")) == str(wanted)), None)
+            if not rom:
+                return self._json({"detail": "not found"}, 404)
+            return self._json({k: v for k, v in rom.items() if k != "_color"})
+        if path.startswith("/api/roms/") and path.endswith("/similar"):
+            parts = path.strip("/").split("/")
+            try:
+                rid = int(parts[2])
+            except (IndexError, ValueError):
+                return self._json({"detail": "bad id"}, 400)
+            neighbours = [r for r in ROMS if r["id"] != rid][:3]
+            return self._json([
+                {
+                    "rom": {k: v for k, v in row.items() if k != "_color"},
+                    "score": round(0.9 - index * 0.2, 3),
+                    "reasons": [
+                        {"facet": "genre", "value": "Action"},
+                        {"facet": "company", "value": "Mock Studio"},
+                    ],
+                }
+                for index, row in enumerate(neighbours)
+            ])
         if path.startswith("/api/roms/"):
             parts = path.strip("/").split("/")
             try:
@@ -208,6 +259,19 @@ class MockRomM(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         length = int(self.headers.get("Content-Length") or 0)
+        if re.fullmatch(r"/api/roms/\d+/patch", path):
+            # Consume the multipart body so the connection stays usable, then
+            # stream a synthetic patched file with RomM's validation header.
+            self.rfile.read(length)
+            data = b"MOCK-PATCHED-ROM"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", 'attachment; filename="Mock (patched).ips"')
+            self.send_header("X-Patch-Validated", "true")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         body = json.loads(self.rfile.read(length) or b"{}")
         if path == "/api/auth/device/init":
             return self._json({

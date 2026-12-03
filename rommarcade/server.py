@@ -90,6 +90,9 @@ VIRTUAL_KINDS = ("collection", "franchise", "genre", "mode", "company",
 MAX_BODY = 2 * 1024 * 1024
 # A single uploaded game: large enough for a DVD image, small enough to be a mistake.
 ROM_UPLOAD_LIMIT = 32 * 1024 * 1024 * 1024
+# A patch file is small; the patched ROM it produces is streamed to disk.
+PATCH_UPLOAD_LIMIT = 64 * 1024 * 1024
+PATCH_DISK_RESERVE = 1024 * 1024 * 1024
 
 # The only writes a kiosk performs: playing a game (which also pulls and pushes
 # saves) and taking a deep link from RomM's own Play menu.
@@ -1429,7 +1432,15 @@ class App:
             "versions": rom.get("versions") or [],
         }
         if detail:
-            metadatum = rom.get("metadatum") if isinstance(rom.get("metadatum"), dict) else {}
+            metadatum = rom.get("metadatum")
+            if not isinstance(metadatum, dict):
+                metadatum = {}
+            igdb = rom.get("igdb_metadata")
+            if not isinstance(igdb, dict):
+                igdb = {}
+            hltb = rom.get("hltb_metadata")
+            if not isinstance(hltb, dict):
+                hltb = {}
             screenshots = []
             for shot in rom.get("merged_screenshots") or []:
                 path = shot.get("path") if isinstance(shot, dict) else shot
@@ -1441,13 +1452,37 @@ class App:
                     "genres": metadatum.get("genres") or [],
                     "players": metadatum.get("player_count") or "",
                     "release_year": _release_year(metadatum.get("first_release_date")),
+                    "companies": metadatum.get("companies") or [],
+                    "developers": metadatum.get("developers") or [],
+                    "publishers": metadatum.get("publishers") or [],
+                    "franchises": metadatum.get("franchises") or [],
+                    "meta_collections": metadatum.get("collections") or [],
+                    "game_modes": metadatum.get("game_modes") or [],
+                    "age_ratings": _age_rating_rows(rom),
+                    "hltb": {key: hltb.get(key) for key in (
+                        "main_story", "main_story_count",
+                        "main_plus_extra", "main_plus_extra_count",
+                        "completionist", "completionist_count",
+                        "all_styles", "all_styles_count",
+                    ) if hltb.get(key) is not None},
+                    "similar_igdb": _igdb_card_rows(igdb.get("similar_games")),
+                    # The absolute game folder when the platform has one; the
+                    # Patcher saves there instead of Downloads.
+                    "patch_folder": _game_folder(mapping),
                     "screenshots": screenshots,
                     "files": [
                         {
+                            "id": f.get("id"),
                             "file_name": f.get("file_name"),
                             "size": f.get("file_size_bytes"),
                             "is_top_level": f.get("is_top_level"),
                             "category": f.get("category") or "game",
+                            "missing_from_fs": bool(f.get("missing_from_fs")),
+                            "archive_members": [
+                                str(member.get("name") or "") if isinstance(member, dict) else str(member)
+                                for member in (f.get("archive_members") or [])
+                                if (member.get("name") if isinstance(member, dict) else member)
+                            ],
                         }
                         for f in rom.get("files") or []
                     ],
@@ -2037,6 +2072,7 @@ class App:
                 "server": self.server_status(),
                 "emulation": self.emulation_status(),
                 "emulator_updates": self.emulator_updates.summary(),
+                "patcher": self.patcher_capabilities(),
                 "web_port": int(cfg.get("web", {}).get("port") or 8790),
                 "device_identifier": self._device_identifier,
                 "save_sync": _save_sync_status(self.save_sync, self.emulation_status()),
@@ -2257,6 +2293,22 @@ class App:
         if method == "GET" and match:
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, self.rom_achievements(int(match.group(1)), fresh=fresh)
+
+        match = re.fullmatch(r"/api/roms/(\d+)/similar", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_similar(int(match.group(1)), fresh=fresh)
+
+        match = re.fullmatch(r"/api/roms/by-igdb/(\d+)", path)
+        if method == "GET" and match:
+            found = self.rom_by_igdb(int(match.group(1)))
+            if not found:
+                raise HttpError(404, "That IGDB game is not in this library.")
+            return 200, JSON, found
+
+        match = re.fullmatch(r"/api/roms/(\d+)/patch", path)
+        if method == "POST" and match:
+            return 200, JSON, self.rom_patch(int(match.group(1)), body or {})
 
         match = re.fullmatch(r"/api/roms/(\d+)/states", path)
         if method == "GET" and match:
@@ -4422,6 +4474,217 @@ class App:
         }
         return self._cache_set(key, data)
 
+    def rom_similar(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """Games in this library RomM's similarity index puts next to this one."""
+        rom_id = int(rom_id)
+        key = f"similar:{self.config.get().get('active_server')}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 300)
+            if cached is not None:
+                return cached
+        try:
+            rows = self.client().similar_roms(rom_id, 12)
+        except RomMError as exc:
+            if exc.status in (404, 405):
+                # Stock RomM has no similarity index; the IGDB source still works.
+                return self._cache_set(key, {"rom_id": rom_id, "items": [], "unsupported": True})
+            raise HttpError(401 if exc.auth_failed else 502, str(exc)) from None
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            rom = row.get("rom") if isinstance(row, dict) else None
+            if not isinstance(rom, dict) or not rom.get("id"):
+                continue
+            items.append({
+                "id": int(rom["id"]),
+                "name": rom.get("name") or rom.get("fs_name") or "",
+                "platform_name": rom.get("platform_display_name") or rom.get("platform_slug") or "",
+                "platform_slug": rom.get("platform_slug") or "",
+                "cover": bool(rom.get("path_cover_large") or rom.get("url_cover")),
+                "score": round(float(row.get("score") or 0), 4),
+                "reasons": [
+                    {"facet": str(reason.get("facet") or ""), "value": str(reason.get("value") or "")}
+                    for reason in row.get("reasons") or []
+                    if isinstance(reason, dict)
+                ],
+            })
+        return self._cache_set(key, {"rom_id": rom_id, "items": items, "unsupported": False})
+
+    def rom_by_igdb(self, igdb_id: int) -> dict[str, Any] | None:
+        """Resolve an IGDB id to a local game, or None when it is not here."""
+        ident = int(igdb_id)
+        key = f"igdb:rom:{self.config.get().get('active_server')}:{ident}"
+        cached = self._cache_get(key, 600)
+        if cached is not None:
+            return cached
+        try:
+            rom = self.client().rom_by_igdb(ident)
+        except RomMError as exc:
+            raise HttpError(401 if exc.auth_failed else 502, str(exc)) from None
+        if not rom or not rom.get("id"):
+            return None
+        return self._cache_set(key, {"id": int(rom["id"]), "name": rom.get("name") or ""})
+
+    def patcher_capabilities(self) -> dict[str, Any]:
+        """The patch formats this RomM's patcher actually supports."""
+        if not self.active_server():
+            return {"extensions": []}
+        key = f"patcher:{self.config.get().get('active_server')}"
+        cached = self._cache_get(key, 3600)
+        if cached is not None:
+            return cached
+        try:
+            block = self.client().heartbeat().get("ROM_PATCHER") or {}
+        except RomMError:
+            block = {}
+        extensions = sorted({
+            str(value) for value in block.get("SUPPORTED_EXTENSIONS") or [] if str(value)
+        })
+        return self._cache_set(key, {"extensions": extensions})
+
+    def _patch_folder(self, rom: dict[str, Any]) -> str:
+        """Where a patched file lands: the platform's games, else Downloads."""
+        mapping = rom.get("mapping")
+        if not isinstance(mapping, dict):
+            mapping = {}
+        folder = _game_folder(mapping)
+        if folder:
+            return folder
+        fallback = os.path.join(os.path.expanduser("~"), "Downloads")
+        try:
+            os.makedirs(fallback, exist_ok=True)
+        except OSError as exc:
+            raise HttpError(409, f"There is no writable folder for the patched file: {exc}") from None
+        return fallback
+
+    def rom_patch(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Apply a patch on RomM and stream the result onto this machine.
+
+        RomM is not modified unless `add_to_romm` is set; the bytes go to the
+        platform's game folder when it exists, otherwise to ~/Downloads.
+        """
+        rom = self.rom_detail(int(rom_id))
+        files = [row for row in rom.get("files") or [] if row.get("id") is not None]
+        try:
+            wanted_file = int(body.get("file_id") or 0)
+        except (TypeError, ValueError):
+            wanted_file = 0
+        base = next((row for row in files if int(row["id"]) == wanted_file
+                     and (row.get("category") or "game") == "game"), None)
+        if not base:
+            raise HttpError(400, "Choose a game file that belongs to this title.")
+
+        patch_id_raw = body.get("patch_file_id")
+        uploaded = body.get("patch")
+        if not isinstance(uploaded, dict):
+            uploaded = {}
+        if (patch_id_raw is None) == (not uploaded):
+            raise HttpError(400, "Send exactly one patch: a library patch file or an uploaded file.")
+
+        patch_id: int | None = None
+        patch_name: str | None = None
+        patch_content: bytes | None = None
+        if patch_id_raw is not None:
+            try:
+                patch_id = int(patch_id_raw)
+            except (TypeError, ValueError):
+                raise HttpError(400, "That patch file id is not a number.") from None
+            patch = next((row for row in files if int(row["id"]) == patch_id
+                          and (row.get("category") or "") == "patch"), None)
+            if not patch:
+                raise HttpError(400, "That patch file is not one of this game's patch files.")
+            patch_label = str(patch.get("file_name") or "patch")
+        else:
+            patch_name, patch_content = self._upload_body(uploaded, PATCH_UPLOAD_LIMIT, "patch")
+            patch_label = str(patch_name)
+            patch_name = str(patch_name)
+
+        base_name = str(base.get("file_name") or "game")
+        stem, ext = os.path.splitext(base_name)
+        member = str(body.get("archive_member") or "").strip()
+        if not member:
+            # A one-member archive is unambiguous; RomM still needs its name.
+            names = [str(name) for name in base.get("archive_members") or [] if str(name)]
+            if len(names) == 1:
+                member = names[0]
+        requested = os.path.basename(str(body.get("output_name") or "").replace("\\", "/")).strip()
+        if requested:
+            output = os.path.splitext(requested)[0] + ext
+        else:
+            patch_stem = os.path.splitext(os.path.basename(patch_label))[0]
+            output = f"{stem} (patched-{patch_stem}){ext}"
+        folder = self._patch_folder(rom)
+        final = os.path.join(folder, output)
+        if os.path.exists(final):
+            raise HttpError(409, f"{output} already exists in {folder}; choose another name.")
+        part = os.path.join(folder, f".{output}.part")
+
+        try:
+            response = self.client().patch_rom(
+                int(base["id"]),
+                patch_file_id=patch_id,
+                patch_file=(patch_name, patch_content) if patch_content is not None else None,
+                output_file_name=(os.path.splitext(output)[0] if requested else None),
+                archive_member=member or None,
+            )
+        except RomMError as exc:
+            status = 401 if exc.auth_failed else (exc.status if 400 <= exc.status < 500 else 502)
+            raise HttpError(status, str(exc)) from None
+
+        try:
+            expected = int(response.headers.get("Content-Length") or 0)
+            if expected:
+                free = shutil.disk_usage(folder).free
+                if free < expected + PATCH_DISK_RESERVE:
+                    raise HttpError(
+                        409,
+                        f"Not enough free space in {folder} for {expected // (1024 * 1024)} MB.",
+                    )
+            validated = (response.headers.get("X-Patch-Validated") or "").lower() != "false"
+            written = 0
+            try:
+                with open(part, "wb") as handle:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        written += len(chunk)
+                        if expected and written > expected:
+                            raise HttpError(502, "RomM sent more bytes than it announced.")
+                        handle.write(chunk)
+            except OSError as exc:
+                raise HttpError(502, f"The patched file could not be written: {exc}") from None
+            if not written:
+                raise HttpError(502, "RomM returned an empty patched file.")
+            os.replace(part, final)
+        except Exception:
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
+            raise
+        finally:
+            response.close()
+
+        result: dict[str, Any] = {
+            "file": final,
+            "folder": folder,
+            "bytes": written,
+            "validated": validated,
+            "rom_id": int(rom_id),
+            "patch": patch_label,
+            "romm": None,
+        }
+        self.log(f"patched rom {rom_id} with {patch_label}: {written} bytes -> {final}")
+        if body.get("add_to_romm"):
+            with open(final, "rb") as handle:
+                result["romm"] = self.upload_rom(
+                    str(rom.get("platform_fs_slug") or ""),
+                    os.path.basename(final),
+                    written,
+                    handle,
+                )
+        return result
+
     def _badge(self, rom_id: int, ra_id: int, lock: bool = False) -> tuple[int, dict[str, str], bytes]:
         """One achievement badge, cached: RomM holds the artwork it downloaded."""
         server = self.active_server()
@@ -5099,6 +5362,15 @@ def _empty_mapping(fs_slug: str, platform: dict[str, Any], source: str) -> dict[
     }
 
 
+def _game_folder(mapping: dict[str, Any]) -> str:
+    """The platform's absolute game folder when it exists and is writable."""
+    for key in ("path", "dir"):
+        folder = str(mapping.get(key) or "")
+        if os.path.isabs(folder) and os.path.isdir(folder) and os.access(folder, os.W_OK):
+            return folder
+    return ""
+
+
 def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, Any]:
     """The mapping fields the browser may rely on; add new keys here once."""
     return {
@@ -5499,6 +5771,65 @@ def _release_year(value: Any) -> int | None:
         if match:
             return int(match.group(1))
     return None
+
+
+def _age_rating_rows(rom: dict[str, Any]) -> list[dict[str, str]]:
+    """The flat rating strings, labelled with the provider's category.
+
+    RomM merges every provider into `metadatum.age_ratings`; the category only
+    exists on `igdb_metadata.age_ratings` / `ss_metadata.age_ratings`.  Manual
+    entries are stored as "CATEGORY:RATING", split the way RomM's own
+    AgeRatingBadges does it.
+    """
+    meta = rom.get("metadatum") if isinstance(rom.get("metadatum"), dict) else {}
+    raw = [str(value).strip() for value in (meta.get("age_ratings") or [])
+           if str(value).strip()]
+
+    def queues(rows: Any) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            rating = str(row.get("rating") or "").strip()
+            if rating:
+                out.setdefault(rating, []).append(row)
+        return out
+
+    igdb = queues((rom.get("igdb_metadata") or {}).get("age_ratings"))
+    ss = queues((rom.get("ss_metadata") or {}).get("age_ratings"))
+    result: list[dict[str, str]] = []
+    for entry in raw:
+        category = ""
+        rating = entry
+        if ":" in entry:
+            category, _, rating = (part.strip() for part in entry.partition(":"))
+        else:
+            row = None
+            if igdb.get(entry):
+                row = igdb[entry].pop(0)
+            elif ss.get(entry):
+                row = ss[entry].pop(0)
+            if row:
+                category = str(row.get("category") or "").strip()
+                rating = str(row.get("rating") or entry).strip()
+        result.append({"rating": rating, "category": category,
+                       "label": f"{category}: {rating}" if category else rating})
+    return result
+
+
+def _igdb_card_rows(rows: Any) -> list[dict[str, Any]]:
+    """A bounded card shape for IGDB's related/similar game lists."""
+    out: list[dict[str, Any]] = []
+    for item in rows or []:
+        if not isinstance(item, dict):
+            continue
+        out.append({
+            "igdb_id": int(item.get("id") or 0),
+            "name": str(item.get("name") or ""),
+            "slug": str(item.get("slug") or ""),
+            "cover_url": str(item.get("cover_url") or ""),
+        })
+    return out
 
 
 def _normalize_logo_tile(data: bytes) -> bytes | None:

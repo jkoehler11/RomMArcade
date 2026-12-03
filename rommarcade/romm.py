@@ -190,6 +190,22 @@ class RomMClient:
     def rom(self, rom_id: int) -> dict[str, Any]:
         return self.json("GET", f"/api/roms/{int(rom_id)}") or {}
 
+    def similar_roms(self, rom_id: int, limit: int = 12) -> list[dict[str, Any]]:
+        """Library games RomM's similarity index relates to this one."""
+        data = self.json("GET", f"/api/roms/{int(rom_id)}/similar",
+                         {"limit": max(1, min(int(limit), 50))})
+        return data if isinstance(data, list) else []
+
+    def rom_by_igdb(self, igdb_id: int) -> dict[str, Any] | None:
+        """The local ROM an IGDB id belongs to, or None when it is not here."""
+        try:
+            return self.json("GET", "/api/roms/by-metadata-provider",
+                             {"igdb_id": int(igdb_id)})
+        except RomMError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
     # -- collections ------------------------------------------------------
     def collections(self) -> list[dict[str, Any]]:
         data = self.json("GET", "/api/collections")
@@ -314,6 +330,46 @@ class RomMClient:
             "/api/firmware/delete",
             body={"firmware": [int(firmware_id)], "delete_from_fs": [int(firmware_id)]},
         ) or {}
+
+    def patch_rom(self, file_id: int, *, patch_file_id: int | None = None,
+                  patch_file: tuple[str, bytes] | None = None,
+                  output_file_name: str | None = None,
+                  archive_member: str | None = None):
+        """Open the patcher response; the caller streams and closes it.
+
+        RomM applies the patch server-side and returns the patched ROM as the
+        body, with `X-Patch-Validated` saying whether the patch's source
+        checksum matched the base file.
+        """
+        boundary = "RomMArcade" + uuid.uuid4().hex
+        parts: list[bytes] = []
+
+        def field(name: str, value: Any) -> None:
+            if value is None:
+                return
+            parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"'
+                          f"\r\n\r\n{value}\r\n").encode("utf-8"))
+
+        field("patch_file_id", None if patch_file_id is None else int(patch_file_id))
+        field("output_file_name", output_file_name)
+        field("archive_member_name", archive_member)
+        if patch_file is not None:
+            name, content = patch_file
+            safe = str(name).replace('"', "_").replace("\r", "_").replace("\n", "_")
+            parts.append((
+                f'--{boundary}\r\nContent-Disposition: form-data; name="patch_file";'
+                f' filename="{safe}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+            ).encode("utf-8"))
+            parts.append(content)
+            parts.append(b"\r\n")
+        body = b"".join(parts) + f"--{boundary}--\r\n".encode("utf-8")
+        return self._open(
+            "POST",
+            f"/api/roms/{int(file_id)}/patch",
+            data=body,
+            content_type=f"multipart/form-data; boundary={boundary}",
+            timeout=3600,
+        )
 
     def content_path(self, rom_id: int, file_name: str) -> str:
         quoted = urllib.parse.quote(str(file_name), safe="")

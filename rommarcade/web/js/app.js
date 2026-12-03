@@ -1462,7 +1462,7 @@ function collectionsSection(rom) {
     const mine = (snapshot.collections || []).filter((item) => !item.is_smart && !item.is_virtual);
     const holding = mine.filter((item) => (item.rom_ids || []).includes(Number(rom.id)));
     mount(host,
-      h("div", { class: "collection-head" }, "Collections"),
+      h("div", { class: "collection-head" }, "Your collections"),
       h("div", { class: "collection-chips" },
         holding.map((item) => h("a", {
           class: "chip link", href: `#/collection/${item.id}`, title: item.description || "",
@@ -1490,6 +1490,224 @@ async function loadCollections(force = false) {
   const data = await api.collections(force);
   state.collections = data;
   return data;
+}
+
+// ------------------------------------------------------------- overview ---
+
+function playerLabel(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const numbers = text.match(/\d+/g) || [];
+  const most = numbers.length ? Math.max(...numbers.map(Number)) : null;
+  if (most === 1) return "Single player";
+  if (most && most > 1) return `${text} players`;
+  return text;
+}
+
+function infoRow(label, value) {
+  return h("div", { class: "info-row" },
+    h("span", { class: "k" }, label),
+    Array.isArray(value)
+      ? h("span", { class: "chips" }, value.map((item) => h("span", { class: "info-chip" }, String(item))))
+      : h("span", { class: "v" }, String(value)),
+  );
+}
+
+/** RomM's Overview info grid: quick facts first, then the metadata blocks. */
+function infoBlock(rom) {
+  const sections = [
+    ["Genres", rom.genres || []],
+    ["Developers", rom.developers || []],
+    ["Publishers", rom.publishers || []],
+    ["Companies", rom.companies || []],
+    ["Franchises", rom.franchises || []],
+    ["Collections", rom.meta_collections || []],
+  ].map(([label, values]) => [label, values.filter(Boolean)]);
+  // RomM merged companies only when the split developer/publisher lists are empty.
+  if (sections[1][1].length || sections[2][1].length) sections.splice(3, 1);
+
+  const rows = [];
+  if (rom.players) rows.push(["Players", playerLabel(rom.players)]);
+  const ratings = (rom.age_ratings || []).map((row) => row.label).filter(Boolean);
+  if (ratings.length) rows.push(["Age rating", ratings]);
+
+  const present = sections.filter(([, values]) => values.length);
+  const children = [];
+  if (rows.length) children.push(h("div", { class: "info-rows" }, rows.map(([label, value]) => infoRow(label, value))));
+  if (present.length) {
+    children.push(h("div", { class: "info-grid" }, present.map(([label, values]) =>
+      h("div", { class: "info-section" },
+        h("div", { class: "k" }, label),
+        h("span", { class: "chips" },
+          values.map((value) => h("span", { class: "info-chip" }, String(value))))))));
+  }
+  return children.length ? h("section", { class: "game-info" }, children) : null;
+}
+
+function fmtPlaytime(seconds) {
+  const value = Number(seconds) || 0;
+  if (value <= 0) return "";
+  if (value < 3600) return `${Math.max(1, Math.round(value / 60))}m`;
+  const hours = Math.round((value / 3600) * 2) / 2;
+  return `${Number.isInteger(hours) ? hours.toFixed(0) : hours.toFixed(1)}h`;
+}
+
+function hltbStrip(rom) {
+  const hltb = rom.hltb || {};
+  const columns = [
+    ["Main story", hltb.main_story, hltb.main_story_count],
+    ["Main + extra", hltb.main_plus_extra, hltb.main_plus_extra_count],
+    ["Completionist", hltb.completionist, hltb.completionist_count],
+    ["All styles", hltb.all_styles, hltb.all_styles_count],
+  ].filter(([, value]) => Number(value) > 0);
+  if (!columns.length) return null;
+  return h("section", { class: "hltb-block" },
+    h("h2", { class: "section-title" }, icon("clock"), "How long to beat"),
+    h("div", { class: "hltb" }, columns.map(([label, value, count]) =>
+      h("div", { class: "hltb-item" },
+        h("div", { class: "k" }, label),
+        h("div", { class: "v" }, fmtPlaytime(value)),
+        count ? h("div", { class: "sub" }, `${Number(count).toLocaleString()} players`) : null))),
+  );
+}
+
+// ---------------------------------------------------------- similar games ---
+
+const SIMILAR_SOURCE_KEY = "rommarcade.similar.source";
+
+function similarSource() {
+  try {
+    return localStorage.getItem(SIMILAR_SOURCE_KEY) === "igdb" ? "igdb" : "romm";
+  } catch {
+    return "romm";
+  }
+}
+
+function rememberSimilarSource(value) {
+  try {
+    localStorage.setItem(SIMILAR_SOURCE_KEY, value);
+  } catch {
+    /* private mode */
+  }
+}
+
+function reasonText(reason) {
+  if (!reason) return "";
+  if (reason.facet === "igdb") return "Similar on IGDB";
+  if (reason.facet === "decade") return `${reason.value}s`;
+  if (reason.facet === "top_rated") return "Highly rated";
+  return reason.value || "";
+}
+
+function similarCard(item, { igdb = false } = {}) {
+  const reason = igdb ? "" : reasonText((item.reasons || [])[0]);
+  const image = (igdb ? item.cover_url : item.cover)
+    ? h("img", {
+        src: igdb ? item.cover_url : `/api/cover/${item.id}?size=small`,
+        alt: "",
+        loading: "lazy",
+      })
+    : null;
+  if (image) {
+    image.addEventListener("error", () => {
+      image.replaceWith(h("div", { class: "cover-fallback" },
+        h("span", { class: "glyph" }, icon("cart"))));
+    }, { once: true });
+  }
+  return h("a", {
+    class: "similar-card",
+    href: igdb ? "#" : `#/game/${item.id}`,
+    onClick: igdb ? (event) => { event.preventDefault(); openIgdbGame(item); } : null,
+  },
+    h("div", { class: "similar-cover" }, image || h("div", { class: "cover-fallback" },
+      h("span", { class: "glyph" }, icon("cart")))),
+    h("div", { class: "similar-name", title: item.name || "" }, item.name || "Untitled"),
+    h("div", { class: "similar-sub" }, item.platform_name || ""),
+    reason ? h("div", { class: "similar-reason" }, reason) : null,
+  );
+}
+
+async function openIgdbGame(item) {
+  try {
+    const found = await api.romByIgdb(item.igdb_id);
+    if (found && found.id) {
+      location.hash = `#/game/${found.id}`;
+      return;
+    }
+  } catch {
+    /* not in this library */
+  }
+  const slug = String(item.slug || "").trim();
+  if (slug) window.open(`https://www.igdb.com/games/${encodeURIComponent(slug)}`, "_blank", "noopener");
+}
+
+/** Similar games: RomM's library index by default, IGDB's list as the alternative. */
+function similarSection(rom) {
+  const host = h("section", { class: "similar-block", hidden: true });
+  let source = similarSource();
+  let remote = null;
+  let loading = true;
+  let failed = "";
+
+  const draw = () => {
+    const rommItems = remote?.items || [];
+    const igdbItems = rom.similar_igdb || [];
+    if (!loading && !rommItems.length && !igdbItems.length) {
+      host.hidden = true;
+      host.replaceChildren();
+      return;
+    }
+    // Without an IGDB list there may be nothing to show; wait for RomM's answer
+    // instead of flashing a skeleton on every game that has no recommendations.
+    if (loading && !igdbItems.length) {
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    const items = source === "igdb" ? igdbItems : rommItems;
+    mount(host,
+      h("div", { class: "similar-head" },
+        h("h2", { class: "section-title" }, icon("star"), "Similar games"),
+        h("div", { class: "similar-tabs" },
+          [["romm", "RomM"], ["igdb", "IGDB"]].map(([id, label]) => h("button", {
+            class: `chip-btn${source === id ? " active" : ""}`,
+            onClick: () => { source = id; rememberSimilarSource(id); draw(); },
+          }, label))),
+      ),
+      loading
+        ? h("div", { class: "similar-grid" },
+            Array.from({ length: 3 }, () => h("div", { class: "skel card similar-skel" })))
+        : items.length
+          ? h("div", { class: "similar-grid" },
+              items.map((item) => similarCard(item, { igdb: source === "igdb" })))
+          : h("p", { class: "note" }, failed || (source === "igdb"
+              ? "IGDB lists no similar games for this title."
+              : "RomM has no recommendations for this title yet.")),
+    );
+  };
+
+  draw();
+  api.romSimilar(rom.id)
+    .then((data) => {
+      remote = data;
+      loading = false;
+      if (host.isConnected) draw();
+    })
+    .catch((error) => {
+      loading = false;
+      failed = `RomM's recommendations could not be read: ${error.message}`;
+      if (host.isConnected) draw();
+    });
+  return host;
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(String(text || ""));
+    toast("Path copied", "good");
+  } catch {
+    toast("Could not copy the path", "bad");
+  }
 }
 
 function collectionPicker(rom) {
@@ -2616,6 +2834,9 @@ async function renderGame(id, token, tab = "", sub = "") {
 
   const overviewPanel = h("div", null,
     rom.summary ? h("p", { class: "game-summary" }, rom.summary) : null,
+    infoBlock(rom),
+    hltbStrip(rom),
+    similarSection(rom),
     facts,
     collectionsSection(rom),
   );
@@ -2664,6 +2885,13 @@ async function renderGame(id, token, tab = "", sub = "") {
     soundtrackBuilt = true;
     soundtrackHost.append(soundtrackSection(rom));
   };
+  const patcherHost = h("div");
+  let patcherBuilt = false;
+  const ensurePatcher = () => {
+    if (patcherBuilt) return;
+    patcherBuilt = true;
+    patcherHost.append(patcherSection(rom));
+  };
   const soundtrackCount = Number(rom.soundtrack_count || 0);
   const noteCount = Number(rom.notes_count || 0);
   const achievementCount = Number(rom.achievement_count || 0);
@@ -2686,6 +2914,7 @@ async function renderGame(id, token, tab = "", sub = "") {
     { id: "soundtrack", label: soundtrackCount ? `Soundtrack · ${soundtrackCount}` : "Soundtrack", node: soundtrackHost, onShow: ensureSoundtrack },
     { id: "files", label: `Files · ${(rom.files || []).length}`, node: filePanel },
     { id: "media", label: "Media", node: mediaHost, onShow: ensureMedia },
+    { id: "patcher", label: "Patcher", node: patcherHost, onShow: ensurePatcher },
     ...(biosPanel ? [{ id: "bios", label: "BIOS", node: biosPanel.node }] : []),
     ...(emuSlug ? [{ id: "emulator", label: "Emulator", node: emulatorHost, onShow: ensureEmulator }] : []),
   ];
@@ -2698,6 +2927,7 @@ async function renderGame(id, token, tab = "", sub = "") {
   if (activeTab === "notes") ensureNotes();
   if (activeTab === "achievements") ensureAchievements();
   if (activeTab === "soundtrack") ensureSoundtrack();
+  if (activeTab === "patcher") ensurePatcher();
   if (activeTab === "emulator") ensureEmulator();
   const panelWrap = h("div");
   const tabBar = h("div", { class: "game-tabs" });
@@ -2795,7 +3025,6 @@ async function renderGame(id, token, tab = "", sub = "") {
         versions.length > 1 ? h("span", { class: "chip" }, `${versions.length} versions`) : null,
         installed ? h("span", { class: "chip ok" }, icon("check"), "On this machine") : h("span", { class: "chip" }, "Cloud"),
         rom.release_year ? h("span", { class: "chip" }, String(rom.release_year)) : null,
-        rom.players ? h("span", { class: "chip" }, rom.players) : null,
       ),
       h("div", { class: "game-actions" }, actions),
       saveNoteEl,
@@ -4296,6 +4525,137 @@ function fileListSection(files) {
   };
   draw();
   return wrap;
+}
+
+// ---------------------------------------------------------------- patcher ---
+function patcherSection(rom) {
+  const files = rom.files || [];
+  const baseFiles = files.filter((row) => (row.category || "game") === "game");
+  const patchFiles = files.filter((row) => (row.category || "") === "patch");
+  if (!baseFiles.length) {
+    return h("p", { class: "note" },
+      "RomM did not list a game file for this title, so there is nothing to patch.");
+  }
+  const extensions = (state.status?.patcher?.extensions || []).filter(Boolean);
+  const gameFolder = String(rom.patch_folder || "");
+  const folderHint = gameFolder
+    ? `The patched file is saved in ${gameFolder}.`
+    : "The patched file is saved in your Downloads folder.";
+
+  const baseSelect = h("select", { class: "select" },
+    baseFiles.map((row) => h("option", { value: row.id },
+      `${row.file_name || "game"}${row.size ? ` · ${fmtBytes(row.size)}` : ""}`)));
+  const memberSelect = h("select", { class: "select" });
+  const memberField = h("label", { class: "field", hidden: true },
+    h("span", null, "File inside the archive"), memberSelect);
+  const patchSelect = h("select", { class: "select" },
+    h("option", { value: "" }, patchFiles.length ? "Choose a patch file…" : "No patch files in this game"),
+    patchFiles.map((row) => h("option", { value: row.id },
+      `${row.file_name || "patch"}${row.size ? ` · ${fmtBytes(row.size)}` : ""}`)));
+  const fileInput = h("input", { type: "file", class: "input" });
+  if (extensions.length) fileInput.accept = extensions.join(",");
+  const nameInput = h("input", { class: "input", type: "text", spellcheck: "false" });
+  const addToggle = h("input", { type: "checkbox" });
+  const apply = h("button", { class: "btn primary", disabled: true }, icon("pencil"), "Apply patch");
+  const result = h("div", { class: "patch-result" });
+
+  const chosenBase = () => baseFiles.find((row) => String(row.id) === baseSelect.value) || baseFiles[0];
+  const chosenPatch = () => patchFiles.find((row) => String(row.id) === patchSelect.value) || null;
+  const hasPatch = () => Boolean(chosenPatch()) || Boolean(fileInput.files?.[0]);
+  const members = () => chosenBase()?.archive_members || [];
+  const ready = () => Boolean(chosenBase()) && hasPatch()
+    && (members().length <= 1 || Boolean(memberSelect.value));
+
+  const syncName = () => {
+    const base = chosenBase();
+    const patch = chosenPatch() || (fileInput.files?.[0] ? { file_name: fileInput.files[0].name } : null);
+    const stem = String(base?.file_name || "").replace(/\.[^.]+$/, "");
+    const patchStem = String(patch?.file_name || "").replace(/\.[^.]+$/, "");
+    nameInput.placeholder = stem && patchStem ? `${stem} (patched-${patchStem})` : "";
+  };
+  const syncMembers = () => {
+    const names = members();
+    memberField.hidden = names.length <= 1;
+    mount(memberSelect, names.map((name) => h("option", { value: name }, name)));
+    if (names.length) memberSelect.value = names[0];
+    syncName();
+    syncReady();
+  };
+  const syncReady = () => { apply.disabled = !ready(); };
+
+  baseSelect.addEventListener("change", syncMembers);
+  patchSelect.addEventListener("change", () => {
+    if (patchSelect.value) fileInput.value = "";
+    syncName();
+    syncReady();
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files?.length) patchSelect.value = "";
+    syncName();
+    syncReady();
+  });
+  memberSelect.addEventListener("change", syncReady);
+  syncMembers();
+
+  apply.addEventListener("click", async () => {
+    const base = chosenBase();
+    if (!base) return;
+    const body = { file_id: Number(base.id) };
+    if (fileInput.files?.[0]) {
+      body.patch = { file_name: fileInput.files[0].name, content: await fileBase64(fileInput.files[0]) };
+    } else {
+      body.patch_file_id = Number(patchSelect.value);
+    }
+    if (nameInput.value.trim()) body.output_name = nameInput.value.trim();
+    if (!memberField.hidden && memberSelect.value) body.archive_member = memberSelect.value;
+    if (addToggle.checked) body.add_to_romm = true;
+
+    apply.disabled = true;
+    mount(apply, icon("clock"), "Applying on RomM…");
+    mount(result, h("p", { class: "note" },
+      "RomM is applying the patch; a large disc can take a minute. Keep this page open."));
+    try {
+      const data = await api.romPatch(rom.id, body);
+      const children = [
+        h("div", { class: `patch-done${data.validated ? "" : " warn"}` },
+          icon(data.validated ? "check" : "alert"),
+          h("div", { class: "txt" },
+            h("div", { class: "t" },
+              data.validated ? "Patch applied" : "Patch applied — the patch checksum did not match"),
+            h("div", { class: "p mono" }, data.file),
+            h("div", { class: "sub" }, `${fmtBytes(data.bytes)} · ${data.patch || "patch"}`))),
+        h("button", { class: "btn small", onClick: () => copyText(data.file) }, "Copy path"),
+      ];
+      if (data.romm) {
+        children.push(h("p", { class: "hint good" },
+          `Added to RomM as ${data.romm.file}; the platform scan is queued.`));
+      }
+      mount(result, ...children);
+      toast(data.validated ? "Patch applied" : "Patch applied, but the checksum did not match",
+        data.validated ? "good" : "bad");
+    } catch (error) {
+      mount(result, h("p", { class: "hint bad" }, error.message));
+    } finally {
+      mount(apply, icon("pencil"), "Apply patch");
+      syncReady();
+    }
+  });
+
+  return h("div", { class: "patch-form" },
+    h("div", { class: "patch-grid" },
+      h("label", { class: "field" }, h("span", null, "Game file"), baseSelect),
+      h("label", { class: "field" }, h("span", null, "Patch file"), patchSelect),
+      h("label", { class: "field" }, h("span", null, "Upload a patch"), fileInput),
+      h("label", { class: "field" }, h("span", null, "Output name (optional)"), nameInput),
+      memberField,
+    ),
+    h("label", { class: "switch patch-add" }, addToggle,
+      h("span", null, "Add the patched game to RomM too")),
+    h("p", { class: "hint" },
+      `${folderHint} Adding to RomM needs roms.write and starts a platform scan.`),
+    apply,
+    result,
+  );
 }
 
 // ------------------------------------------------------------ installed ---

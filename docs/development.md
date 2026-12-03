@@ -46,6 +46,7 @@ python3 -m unittest tests.test_jukebox -v       # one suite
 | `tests.test_jukebox` | The music index, the `/api/music/*` proxies, ranged streaming, soundtrack upload and delete, and the tag work: name parsing, disc handling, per-disc numbering, and the tag round trip through ID3 and Vorbis. 26 tests. |
 | `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 21 tests. |
 | `tests.test_notes_achievements` | Notes read, write, edit and delete through RomM's own endpoints, the 403-versus-401 rule that decides whether a tab is read-only, and the achievement payload: types, locked artwork, counts and the earned/locked split. 20 tests. |
+| `tests.test_game_page` | Age-rating labels from provider metadata, the enriched detail payload, similar-game mapping and its stock-RomM fallback, IGDB id lookups, patcher capabilities, and patching: one patch source, ownership, atomic writes, no overwrite, validation and disk-space refusal. 28 tests. |
 | `tests.test_updates` | The self-update service: release parsing, which asset fits this platform, install plans, the job's states and the failure messages. 19 tests. |
 | `tests.test_emulator_updates` | The emulator update inventory: Flatpak remotes compared, system-owned and AppImage installs named rather than guessed, one update per emulator, the cache, and the job an update starts. 13 tests. |
 | `tests.test_collections` | RomM's collection rows, cover and collage proxies, the multipart writes, a rename that keeps its games, and a token that cannot read them saying so. 15 tests. |
@@ -53,7 +54,7 @@ python3 -m unittest tests.test_jukebox -v       # one suite
 | `tests.test_saves_snapshots` | Slot and snapshot conversion, and adoption rules around RomM's channels. 12 tests. |
 | `tests.test_audiotags` | Reading and writing tags without losing the embedded cover, and building file names that keep discs apart. 7 tests. |
 
-360 in total. None of them need a network or a display; the ones that touch the
+414 in total. None of them need a network or a display; the ones that touch the
 "server" run a fake RomM on a loopback port.
 
 The kiosk tests never touch a page: they call the API the way `curl` would, because

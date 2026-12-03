@@ -41,7 +41,14 @@ you have is the setup that plays.
   compact row layout from the grid/list control on any full listing.
 - **Everything RomM knows, on the game page.** Notes you can write, RetroAchievements with the
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
-  the manual, the walkthrough, the screenshots, every version and every file.
+  the manual, the walkthrough, the screenshots, every version and every file. Genres, developers,
+  publishers, companies, franchises, collections, age ratings, players and How Long To Beat sit on
+  the Overview, with **Similar games** from RomM's own index or IGDB beside them.
+  See [docs/game-page.md](docs/game-page.md).
+- **A patcher in the shelf.** Apply IPS/BPS/UPS/xdelta patches on the RomM server from the game's
+  **Patcher** tab, save the result to the platform folder (or Downloads), and optionally upload
+  the patched game back into RomM. The library file itself is never modified.
+  See [docs/game-page.md](docs/game-page.md).
 - **RetroAchievements signed in where it counts.** One account and password, exchanged once for a
   login token and written into each emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP —
   from the Emulators page. The
@@ -177,6 +184,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
 | [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |
 | [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements sign-in and the filter row |
+| [The game page](docs/game-page.md) | Overview metadata, similar games, and applying patches |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |
@@ -193,7 +201,7 @@ python packaging/build_desktop.py
 ```
 
 ```bash
-python3 -m unittest discover -s tests   # 314 tests, no network
+python3 -m unittest discover -s tests   # 414 tests, no network
 ```
 
 The web client is plain ES modules — no bundler, no build step for the front end — served by the

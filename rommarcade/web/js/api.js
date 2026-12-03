@@ -292,6 +292,11 @@ export const api = {
   updateRomNote: (id, noteId, body) => request(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, { method: "PUT", body, timeout: 30000 }),
   deleteRomNote: (id, noteId) => request(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, { method: "DELETE", timeout: 30000 }),
   romAchievements: (id, options = {}) => request(`/api/roms/${Number(id)}/achievements`, { timeout: 60000, ...options }),
+  romSimilar: (id, fresh = false) => request(`/api/roms/${Number(id)}/similar${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
+  romByIgdb: (id) => request(`/api/roms/by-igdb/${Number(id)}`, { timeout: 30000 }),
+  romPatch: (id, body) => request(`/api/roms/${Number(id)}/patch`, {
+    method: "POST", body, timeout: 3600000,
+  }),
   // -- jukebox ---------------------------------------------------------
   musicHome: (fresh = false) => request(`/api/music${fresh ? "?fresh=1" : ""}`, { timeout: 60000 }),
   musicTracks: (params = {}) => request(`/api/music/tracks?${musicQuery(params)}`, { timeout: 60000 }),
