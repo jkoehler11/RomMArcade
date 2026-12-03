@@ -2082,6 +2082,7 @@ class App:
         """
         platform_id = int(body.get("platform_id") or 0)
         name = str(body.get("name") or "").strip()
+        requested_path = str(body.get("path") or "").strip()
         if platform_id <= 0 or not name:
             raise ConfigError("Choose a BIOS file to upload.")
         if os.path.basename(name) != name or name in (".", ".."):
@@ -2090,15 +2091,29 @@ class App:
         root = context["root"]
         if not root:
             raise InstallError("No BIOS folder is set.")
-        folder = context["folder"] or root
-        real_root = os.path.realpath(root)
-        path = os.path.realpath(os.path.join(folder, name))
-        try:
-            inside = os.path.commonpath([real_root, path]) == real_root
-        except ValueError:
-            inside = False
-        if not inside:
-            raise ConfigError("That file is outside the BIOS folder.")
+        mapping = context["mapping"]
+        if requested_path:
+            # A required file can live in the emulator's own directory (for
+            # example Ryujinx's title.keys), outside the shared BIOS root.  Only
+            # paths the platform's own BIOS scan reported may be read.
+            path = os.path.realpath(requested_path)
+            allowed = {
+                os.path.realpath(str(entry.get("path") or ""))
+                for entry in mapping.get("bios_status") or []
+                if entry.get("path")
+            }
+            if path not in allowed:
+                raise ConfigError("That file is not one of this platform's BIOS files.")
+        else:
+            folder = context["folder"] or root
+            real_root = os.path.realpath(root)
+            path = os.path.realpath(os.path.join(folder, name))
+            try:
+                inside = os.path.commonpath([real_root, path]) == real_root
+            except ValueError:
+                inside = False
+            if not inside:
+                raise ConfigError("That file is outside the BIOS folder.")
         if not os.path.isfile(path):
             raise HttpError(404, f"{name} is not in the BIOS folder.")
         try:

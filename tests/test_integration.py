@@ -1905,6 +1905,10 @@ class IntegrationTests(unittest.TestCase):
             "platform_id": 13, "name": "../outside.bin",
         })
         self.assertEqual(status, 400, payload)
+        status, payload = self.call("/api/bios/local/upload", "POST", {
+            "platform_id": 13, "name": "outside.bin", "path": "/etc/passwd",
+        })
+        self.assertEqual(status, 400, payload)
 
     def test_09_deeplink_http(self):
         status, payload = self.call("/api/deeplink", "POST", {"url": "rommarcade://open?rom=180&play=1"})

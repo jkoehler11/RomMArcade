@@ -249,6 +249,21 @@ async function uploadLocal(file: LocalBiosFile): Promise<void> {
     markUploading(file.name, false)
   }
 }
+
+/** Send a required BIOS file that the scanner found outside the shared BIOS folder. */
+async function uploadRequired(entry: BiosStatus): Promise<void> {
+  if (!entry.path) return
+  markUploading(entry.name, true)
+  try {
+    await api.uploadLocalFirmware(Number(props.platform.id), entry.name, entry.path)
+    toasts.toast(`${entry.name} uploaded to RomM`, 'good')
+    await refreshAll()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    markUploading(entry.name, false)
+  }
+}
 </script>
 
 <template>
@@ -317,6 +332,15 @@ async function uploadLocal(file: LocalBiosFile): Promise<void> {
                 : `Missing here too — expected at ${entry.path || "the emulator's BIOS folder"}.` }}
             </div>
           </div>
+          <button
+            v-if="['present', 'alias', 'misplaced'].includes(entry.status) && entry.path"
+            class="btn small"
+            type="button"
+            :disabled="uploadingNames.has(entry.name)"
+            @click="uploadRequired(entry)"
+          >
+            <AppIcon name="upload" /> {{ uploadingNames.has(entry.name) ? 'Uploading…' : 'Upload to RomM' }}
+          </button>
         </div>
       </section>
 
