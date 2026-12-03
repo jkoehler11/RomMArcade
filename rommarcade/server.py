@@ -309,6 +309,21 @@ class App:
             self._reachability = None
         self._warm_platforms()
 
+    def _cache_forget_mappings(self) -> None:
+        """Drop cached answers that embed a platform mapping, keeping the library.
+
+        Choosing another emulator changes the launcher, core, BIOS and save-state
+        roots, but no RomM game metadata: the shelf should not pay for a full
+        library rescan to change one platform's launcher.
+        """
+        with self._lock:
+            for key in [
+                name for name in self._cache
+                if name == "platforms" or name.startswith(("rom:", "saves:", "states:"))
+            ]:
+                self._cache.pop(key, None)
+        self._warm_platforms()
+
     # -- kiosk -------------------------------------------------------------
     def kiosk_config(self) -> dict[str, Any]:
         kiosk = self.config.get().get("kiosk")
@@ -678,6 +693,29 @@ class App:
         section = cfg.get("emulation") or {}
         return section if isinstance(section, dict) else {}
 
+    def emulator_choice(self, platform: Any) -> str:
+        """The emulator this installation remembers for one platform.
+
+        The table is keyed by EmuLibrary's platform id (`gc`, not RomM's `ngc`),
+        so both spellings resolve.  An empty answer means the library picks.
+        """
+        section = self.emulation_section()
+        table = section.get("platform_emulators")
+        if not isinstance(table, dict):
+            return ""
+        key = ""
+        try:
+            key = str(self.emulibrary.platform_id(str(platform or "")) or "")
+        except Exception:  # noqa: BLE001 - reading a setting must not need the provider
+            key = ""
+        for candidate in (key, str(platform or "").strip().lower()):
+            if not candidate:
+                continue
+            value = table.get(candidate)
+            if value:
+                return str(value)
+        return ""
+
     def emulation_status(self) -> dict[str, Any]:
         """EmuLibrary's state, and whether the app is allowed to use it.
 
@@ -911,7 +949,9 @@ class App:
             fs_slug = str(platform.get("fs_slug") or platform.get("slug") or "")
             if enabled:
                 try:
-                    mapping = self.emulibrary.platform_mapping(fs_slug)
+                    mapping = self.emulibrary.platform_mapping(
+                        fs_slug, emulator=self.emulator_choice(fs_slug) or None,
+                    )
                 except Exception as exc:  # noqa: BLE001 - provider boundary
                     self.log(f"EmuLibrary mapping failed for {fs_slug}: {exc}")
                     mapping = None
@@ -1133,12 +1173,52 @@ class App:
     def emulibrary_platform(self, platform: str) -> dict[str, Any]:
         self.require_emulation()
         try:
-            return self.emulibrary.platform_info(platform)
+            return self.emulibrary.platform_info(
+                platform, emulator=self.emulator_choice(platform) or None,
+            )
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None
         except Exception as exc:  # noqa: BLE001
             self.log("EmuLibrary platform scan failed: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
             raise HttpError(502, f"EmuLibrary could not inspect this platform: {exc}") from None
+
+    def choose_platform_emulator(self, platform: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Remember one platform's emulator, or clear it back to the library's pick."""
+        self.require_emulibrary()
+        key = self.emulibrary.platform_id(platform) or str(platform or "").strip().lower()
+        if not key:
+            raise HttpError(400, "A platform is required.")
+        try:
+            mapping = self.emulibrary.platform_mapping(key)
+        except EmuLibraryUnavailable as exc:
+            raise HttpError(409, str(exc)) from None
+        if mapping is None:
+            raise HttpError(404, "EmuLibrary does not know that platform.")
+        platform_id = str(mapping.get("platform") or key)
+        requested = str(body.get("emulator") or "").strip()
+        candidates = [
+            str(row.get("id") or "") for row in mapping.get("emulators") or []
+            if isinstance(row, dict)
+        ]
+        if requested and requested not in candidates:
+            name = str(mapping.get("name") or platform_id)
+            raise HttpError(400, f"{requested} is not an emulator EmuLibrary lists for {name}.")
+        self.config.set_platform_emulator(platform_id, requested)
+        self._cache_forget_mappings()
+        updated: dict[str, Any] = self.emulibrary.platform_mapping(
+            platform_id, emulator=requested or None,
+        ) or mapping
+        row = updated.get("emulator")
+        chosen = row if isinstance(row, dict) else {}
+        return {
+            "platform": platform_id,
+            "emulator": str(updated.get("launcher") or ""),
+            "emulator_name": str(updated.get("launcher_name") or ""),
+            "emulator_choice": requested,
+            "emulator_installed": bool(chosen.get("installed")),
+            "emulators": _public_mapping(updated, True)["emulators"],
+            "mapping": _public_mapping(updated, True),
+        }
 
     def emulation_input(self, platform: str) -> dict[str, Any]:
         """The platform's emulator, and whether a connected pad is bound to it."""
@@ -1183,6 +1263,8 @@ class App:
 
     def emulibrary_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
         self.require_emulation()
+        if not emulator:
+            emulator = self.emulator_choice(platform) or None
         try:
             return self.emulibrary.bios(platform, emulator)
         except EmuLibraryUnavailable as exc:
@@ -1916,9 +1998,13 @@ class App:
         slug = str(platform.get("fs_slug") or platform.get("slug") or "")
         provider = self.emulation_status().get("provider")
         if provider == "emulibrary":
-            mapping = self.emulibrary.platform_mapping(slug) or _empty_mapping(slug, platform, "emulibrary")
+            mapping = self.emulibrary.platform_mapping(
+                slug, emulator=self.emulator_choice(slug) or None,
+            ) or _empty_mapping(slug, platform, "emulibrary")
             try:
-                bios = self.emulibrary.bios(slug)
+                bios = self.emulibrary.bios(
+                    slug, str(mapping.get("launcher") or "") or None,
+                )
                 statuses: list[dict[str, Any]] = []
                 required: list[str] = []
                 missing: list[str] = []
@@ -2649,8 +2735,15 @@ class App:
                 raise HttpError(400, "platform and rom_path are required.")
             return 200, JSON, self.emulibrary_launch(
                 platform, rom_path,
-                emulator=_q(query, "emulator") or None,
+                emulator=_q(query, "emulator") or self.emulator_choice(platform) or None,
                 core=_q(query, "core") or None,
+            )
+
+        match = re.fullmatch(r"/api/emulation/platform/([^/]+)/emulator", path)
+        if method == "POST" and match:
+            return 200, JSON, self.choose_platform_emulator(
+                urllib.parse.unquote(match.group(1)),
+                body if isinstance(body, dict) else {},
             )
 
         match = re.fullmatch(r"/api/emulation/platform/([^/]+)", path)
@@ -5523,6 +5616,8 @@ def _empty_mapping(fs_slug: str, platform: dict[str, Any], source: str) -> dict[
         "launcher_ready": False,
         "launcher_url": "",
         "core": "",
+        "emulator_choice": "",
+        "emulators": [],
         "source": source,
         "bios_required": [],
         "bios_missing": [],
@@ -5564,6 +5659,22 @@ def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, 
         "storage_missing": list(mapping.get("storage_missing") or []),
         "storage_folder": mapping.get("storage_folder") or "",
         "core": mapping.get("core") or "",
+        # Every emulator this platform offers on this machine, and the one the
+        # person picked.  The game page's picker reads this list; an empty
+        # `emulator_choice` means EmuLibrary's own default is in use.
+        "emulator_choice": mapping.get("emulator_choice") or "",
+        "emulators": [
+            {
+                "id": str(row.get("id") or ""),
+                "name": str(row.get("name") or row.get("id") or ""),
+                "installed": bool(row.get("installed")),
+                "install_state": str(row.get("install_state") or ""),
+                "homepage": str(row.get("homepage") or ""),
+                "fullscreen_flag": launching.supports(row.get("id")),
+            }
+            for row in mapping.get("emulators") or []
+            if isinstance(row, dict) and row.get("id")
+        ],
         # The provider's own answer for where save states live: EmuLibrary's folder
         # shape cannot describe a machine that keeps them beside the emulator.
         "states_root": mapping.get("states_root") or "",

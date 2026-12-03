@@ -82,17 +82,26 @@ BIOS/system-file checks, local save discovery, named configs, explicit install p
 layout, update checks and launch argv. Set `EMULIBRARY_PATH` to a checkout during development, or
 install the package.
 
-The per-installation config carries one switch:
+The per-installation config carries one switch and the emulator remembered per platform:
 
 ```json
 {
-  "emulation": { "enabled": true }
+  "emulation": {
+    "enabled": true,
+    "platform_emulators": { "psx": "retroarch", "gc": "dolphin" }
+  }
 }
 ```
 
 `emulation.enabled` turns installs, launches and save sync off while leaving the library
 browsable. A config written by an older version may still hold an `emudeck` section or a
 `provider` key; they are dropped on load, and a write cannot put them back.
+
+`emulation.platform_emulators` is written by the game page's **Play with** picker (rendered when a
+platform offers more than one emulator) and by `POST /api/emulation/platform/{platform}/emulator`.
+An empty or missing entry means EmuLibrary's own choice: the platform's default when installed,
+otherwise the first installed build. Keys are EmuLibrary platform ids, so RomM's `ngc` is stored as
+`gc`. Clearing the last entry removes the key; the switch's payload cannot erase the table.
 
 `GET /api/status` reports `emulation.provider` as `emulibrary`, `off` (the switch is off) or
 `unavailable` (the package is missing), with the reason next to it.

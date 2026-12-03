@@ -676,7 +676,10 @@ class EmulationProviderTests(unittest.TestCase):
     def test_config_has_one_provider_and_no_provider_choice(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = ConfigStore(os.path.join(tmp, "config.json"))
-            self.assertEqual(store.get()["emulation"], {"enabled": True})
+            emulation = store.get()["emulation"]
+            self.assertTrue(emulation["enabled"])
+            self.assertEqual(emulation["platform_emulators"], {})
+            self.assertNotIn("provider", emulation)
             self.assertNotIn("emudeck", store.get())
 
     def test_legacy_config_is_migrated(self):
@@ -692,7 +695,11 @@ class EmulationProviderTests(unittest.TestCase):
             store = ConfigStore(path)
             cfg = store.get()
             self.assertNotIn("emudeck", cfg)
-            self.assertEqual(cfg["emulation"], {"enabled": True})
+            emulation = cfg["emulation"]
+            self.assertTrue(emulation["enabled"])
+            self.assertNotIn("provider", emulation)
+            self.assertNotIn("fallback_to_emudeck", emulation)
+            self.assertEqual(emulation["platform_emulators"], {})
 
     def test_manager_switch_turns_emulation_off(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -739,6 +746,42 @@ class EmulationProviderTests(unittest.TestCase):
             app._apply_config({"emulation": {"provider": "not-a-provider"}})
             self.assertNotIn("provider", app.config.get()["emulation"])
             self._close(app)
+
+    def test_platform_emulator_choice_is_remembered_and_cleared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "config.json")
+            store = ConfigStore(path)
+            store.set_platform_emulator("psx", "retroarch")
+            self.assertEqual(ConfigStore(path).get()["emulation"]["platform_emulators"],
+                             {"psx": "retroarch"})
+            store.set_platform_emulator("psx", "")
+            self.assertEqual(ConfigStore(path).get()["emulation"]["platform_emulators"], {})
+            self.assertEqual(store.get()["emulation"]["platform_emulators"], {},
+                             "clearing the last choice removes the key, not just the value")
+
+    def test_other_emulation_writes_keep_the_choices(self):
+        """The enable switch is saved from Settings; it must not forget a platform."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "config.json")
+            store = ConfigStore(path)
+            store.set_platform_emulator("gc", "dolphin")
+            store.update({"emulation": {"enabled": False}})
+            cfg = ConfigStore(path).get()
+            self.assertFalse(cfg["emulation"]["enabled"])
+            self.assertEqual(cfg["emulation"]["platform_emulators"], {"gc": "dolphin"})
+
+            store.update({"emulation": {"platform_emulators": {
+                "gc": "dolphin", "../escape": "dolphin", "psx": "DuckStation",
+            }}})
+            self.assertEqual(store.get()["emulation"]["platform_emulators"],
+                             {"gc": "dolphin", "psx": "DuckStation"})
+            store.update({"emulation": {"platform_emulators": {"psx": "retroarch"}}})
+            self.assertEqual(store.get()["emulation"]["platform_emulators"],
+                             {"gc": "dolphin", "psx": "retroarch"})
+            store.update({"emulation": {"platform_emulators": {"gc": "", "psx": ""}}})
+            self.assertEqual(store.get()["emulation"]["platform_emulators"],
+                             {"gc": "dolphin", "psx": "retroarch"},
+                             "a generic merge cannot remove a key; the dedicated setter does")
 
 
 class EmuLibraryPlayTests(unittest.TestCase):
@@ -1053,6 +1096,49 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
                                  {"emulator": "retroarch", "app_id": "org.libretro.RetroArch"})
         self.assertEqual(status, 202, data)
         self.assertEqual(data["job"]["state"], "queued")
+
+    def test_12_platform_emulator_choice(self):
+        status, before = self.call("/api/emulation/platform/psx")
+        self.assertEqual(status, 200, before)
+        self.assertEqual(before["emulator"]["id"], "duckstation")
+        ids = [row["id"] for row in before["emulators"]]
+        self.assertIn("duckstation", ids)
+        self.assertIn("retroarch", ids)
+
+        status, chosen = self.call("/api/emulation/platform/psx/emulator", "POST",
+                                   {"emulator": "retroarch"})
+        self.assertEqual(status, 200, chosen)
+        self.assertEqual(chosen["emulator"], "retroarch")
+        self.assertEqual(chosen["emulator_name"], "RetroArch")
+        self.assertEqual(chosen["mapping"]["launcher"], "retroarch")
+        self.assertEqual(chosen["mapping"]["emulator_choice"], "retroarch")
+        self.assertIn("retroarch", [row["id"] for row in chosen["mapping"]["emulators"]])
+        self.assertEqual(self.store.get()["emulation"]["platform_emulators"],
+                         {"psx": "retroarch"})
+
+        # A later read (the game page resolves its platform the same way) keeps
+        # the choice, and the BIOS answer belongs to the chosen emulator.
+        status, after = self.call("/api/emulation/platform/psx")
+        self.assertEqual(after["emulator"]["id"], "retroarch")
+        self.assertEqual(after["emulator_choice"], "retroarch")
+        status, bios = self.call("/api/emulation/bios?platform=psx")
+        self.assertEqual(status, 200, bios)
+        self.assertEqual(bios.get("emulator"), "retroarch")
+
+        status, bad = self.call("/api/emulation/platform/psx/emulator", "POST",
+                                {"emulator": "dolphin"})
+        self.assertEqual(status, 400, bad)
+        self.assertIn("not an emulator", bad["error"])
+        status, missing = self.call("/api/emulation/platform/not-a-system/emulator", "POST",
+                                    {"emulator": "retroarch"})
+        self.assertEqual(status, 404, missing)
+
+        status, cleared = self.call("/api/emulation/platform/psx/emulator", "POST",
+                                    {"emulator": ""})
+        self.assertEqual(status, 200, cleared)
+        self.assertEqual(cleared["emulator"], "duckstation",
+                         "clearing the choice returns the library's default")
+        self.assertEqual(self.store.get()["emulation"]["platform_emulators"], {})
 
 class UnitTests(unittest.TestCase):
     def test_device_pairing_requests_platform_write(self):
@@ -1597,6 +1683,55 @@ class IntegrationTests(unittest.TestCase):
         status, payload = self.call("/api/platforms/supported")
         self.assertEqual(status, 409, payload)
         self.assertIn("5.4", payload["error"])
+
+    def test_02j_platform_emulator_choice_updates_the_game_mapping(self):
+        """A remembered emulator outranks the library's installed-build default."""
+        status, payload = self.call("/api/platforms")
+        self.assertEqual(status, 200)
+        dc = next(p for p in payload["platforms"] if p["fs_slug"] == "dreamcast")
+        self.assertEqual(dc["local"]["launcher"], "retroarch",
+                         "with no choice, EmuLibrary prefers the installed emulator")
+        self.assertEqual(dc["local"]["emulator_choice"], "")
+        self.assertEqual({row["id"] for row in dc["local"]["emulators"]},
+                         {"flycast", "retroarch"})
+        self.assertTrue(next(row for row in dc["local"]["emulators"]
+                             if row["id"] == "retroarch")["installed"])
+        self.assertFalse(next(row for row in dc["local"]["emulators"]
+                              if row["id"] == "flycast")["installed"])
+
+        status, chosen = self.call("/api/emulation/platform/dreamcast/emulator", "POST",
+                                   {"emulator": "flycast"})
+        self.assertEqual(status, 200, chosen)
+        self.assertEqual(chosen["emulator"], "flycast")
+        self.assertFalse(chosen["emulator_installed"],
+                         "a person may pick it before installing it")
+        self.assertEqual(self.app.config.get()["emulation"]["platform_emulators"],
+                         {"dreamcast": "flycast"})
+
+        status, payload = self.call("/api/platforms")
+        dc = next(p for p in payload["platforms"] if p["fs_slug"] == "dreamcast")
+        self.assertEqual(dc["local"]["launcher"], "flycast")
+        self.assertEqual(dc["local"]["launcher_ready"], False)
+        self.assertEqual(dc["local"]["emulator_choice"], "flycast")
+
+        # The game page copies the platform's mapping: the same field the Play
+        # button and the RetroAchievements gate read.
+        rom = self.app.enrich_rom({
+            "id": 999, "name": "Sonic Adventure", "platform_id": 28,
+            "platform_slug": "dreamcast", "platform_fs_slug": "dreamcast",
+            "platform_display_name": "Sega Dreamcast",
+            "files": [{"file_name": "Sonic Adventure.gdi", "is_top_level": True}],
+        }, detail=True)
+        self.assertEqual(rom["mapping"]["launcher"], "flycast")
+        self.assertEqual(rom["mapping"]["emulator_choice"], "flycast")
+        self.assertEqual({row["id"] for row in rom["mapping"]["emulators"]},
+                         {"flycast", "retroarch"})
+
+        status, cleared = self.call("/api/emulation/platform/dreamcast/emulator", "POST",
+                                    {"emulator": ""})
+        self.assertEqual(status, 200, cleared)
+        self.assertEqual(cleared["emulator"], "retroarch")
+        self.assertEqual(self.app.config.get()["emulation"]["platform_emulators"], {})
 
     def test_03_cover_proxy(self):
         request = urllib.request.Request(self.base + "/api/cover/180?size=small")

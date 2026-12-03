@@ -79,6 +79,9 @@ you have is the setup that plays.
 - **Emulators, handled.** EmuLibrary provides inventory, BIOS, saves, named configs, explicit
   install plans, directory layout and launching. Nothing is installed behind your back — every
   install is a visible job with typed status.
+- **The emulator you meant.** When a platform offers more than one, the game page's **Play with**
+  dropdown picks the one that runs it; the choice is remembered per platform and carries through
+  the launcher name, core, BIOS, save states and RetroAchievements messaging.
 - **Saves before and after play.** Pull the latest save before the emulator starts, push the new
   one when it closes, and stop rather than choose a winner when both sides changed. EmuLibrary
   exposes local saves on the Emulators page.

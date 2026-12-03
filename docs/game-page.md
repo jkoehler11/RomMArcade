@@ -69,3 +69,14 @@ refusal is shown and the local file stays. Off by default.
 
 Patching is an operator action: in kiosk mode the apply request is refused like every other
 write, while the rest of the page stays readable.
+
+## Choosing the emulator
+
+When EmuLibrary offers more than one emulator for the platform, the launch line under the game's
+actions holds a **Play with** dropdown. It lists every candidate — `(not installed)` when the
+machine does not have one — plus **Automatic**, which lets EmuLibrary pick (an installed build
+first, then the platform's default). The choice is saved per platform for this installation and
+is what the rest of the page follows: launcher name, RetroArch core, BIOS summary, save-state
+folder, save sync, Play, and the Achievements tab's RetroAchievements message. Choosing another
+emulator rebuilds the page in place, so the tab stays where it was while the name and state
+change with it. See [emulibrary.md](emulibrary.md#choosing-the-emulator).

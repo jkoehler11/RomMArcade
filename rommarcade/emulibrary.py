@@ -262,8 +262,13 @@ class EmuLibraryService:
             return self._catalog.emulators_for_platform(platform_id)
         return list(self._catalog.emulators.values())
 
-    def _choose_emulator(self, platform_id: str) -> tuple[Any | None, list[dict[str, Any]]]:
+    def _choose_emulator(self, platform_id: str,
+                         preferred: str | None = None) -> tuple[Any | None, list[dict[str, Any]]]:
         detected = [self._detect(emulator) for emulator in self._emulators_for(platform_id)]
+        if preferred:
+            chosen = next((item for item in detected if item["id"] == preferred), None)
+            if chosen is not None:
+                return chosen, detected
         chosen = next((item for item in detected if item["installed"]), None)
         if chosen is None:
             platform = self._catalog.platforms.get(platform_id)
@@ -395,45 +400,106 @@ class EmuLibraryService:
             return ""
         return sorted(dirs, key=lambda item: not os.path.isdir(item))[0]
 
-    def platform_mapping(self, value: str) -> dict[str, Any] | None:
-        """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary."""
+    def _preferred_row(self, mapping: dict[str, Any],
+                       emulator: str | None) -> dict[str, Any] | None:
+        """The detected row a remembered choice names, when the catalogue still offers it."""
+        wanted = str(emulator or "").strip()
+        if not wanted:
+            return None
+        rows = [row for row in mapping.get("emulators") or [] if isinstance(row, dict)]
+        return (
+            next((row for row in rows if str(row.get("id") or "") == wanted), None)
+            or next((row for row in rows
+                     if str(row.get("name") or "").casefold() == wanted.casefold()), None)
+        )
+
+    def _apply_preferred_emulator(self, mapping: dict[str, Any], value: str,
+                                  row: dict[str, Any]) -> None:
+        """Make one detected emulator the mapping's launcher, with its own BIOS and core.
+
+        The native mapping picks the platform's default; a remembered choice is
+        this app's answer, and the BIOS status, core and save-state folder all
+        belong to the emulator that will actually run the game.
+        """
+        platform_id = str(mapping.get("platform") or value)
+        emulator_id = str(row.get("id") or "")
+        if not emulator_id:
+            return
+        mapping["launcher"] = emulator_id
+        mapping["launcher_name"] = str(row.get("name") or emulator_id)
+        mapping["launcher_url"] = str(row.get("homepage") or "")
+        mapping["launcher_ready"] = bool(row.get("installed"))
+        mapping["emulator"] = row
+        mapping["emulator_choice"] = emulator_id
+        mapping["core"] = ""
+        if emulator_id == "retroarch":
+            try:
+                info = self.cores(platform_id, "retroarch")
+                mapping["core"] = str(info.get("platform_core") or "")
+            except Exception as exc:  # noqa: BLE001 - a missing core is not a mapping failure
+                self.log(f"RetroArch core lookup failed for {platform_id}: {exc}")
+        layout = mapping.get("layout")
+        if not isinstance(layout, dict):
+            try:
+                layout = self.layout()
+            except Exception as exc:  # noqa: BLE001 - BIOS detail is optional here
+                self.log(f"EmuLibrary layout lookup failed for {platform_id}: {exc}")
+                layout = {}
+        bios = self._bios_fields(platform_id, emulator_id, str(layout.get("bios_root") or ""))
+        mapping.update(bios)
+        mapping["states_root"] = self.state_dir(platform_id, emulator_id)
+
+    def platform_mapping(self, value: str,
+                         emulator: str | None = None) -> dict[str, Any] | None:
+        """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary.
+
+        `emulator` is the choice this installation remembers for the platform.
+        It outranks the library's default (which prefers an installed build)
+        because a person who picked DuckStation meant DuckStation, even before
+        it is installed.
+        """
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         if self._native is not None:
             try:
                 mapping = self._native_call("platform_mapping", {"platform": value})
                 if mapping is not None:
-                    # The native call predates save states and preferred cores;
-                    # the compatibility core here still knows both.
-                    if not mapping.get("states_root"):
-                        mapping["states_root"] = self.state_dir(
-                            mapping.get("platform") or value, mapping.get("launcher"),
-                        )
-                    if not mapping.get("core") and mapping.get("launcher") == "retroarch":
-                        try:
-                            info = self.cores(mapping.get("platform") or value, "retroarch")
-                            mapping["core"] = str(info.get("platform_core") or "")
-                        except Exception as exc:  # noqa: BLE001 - core detail is optional
-                            self.log(f"RetroArch core lookup failed for {value}: {exc}")
-                    # The native BIOS summary is narrower than the scanner the
-                    # BIOS page uses: it searches the shared layout root, not the
-                    # emulator's own system directory, and treats every file in
-                    # an all_of group as required.  That made a game page say
-                    # "title.keys missing" while the Emulators page was green.
-                    # Older cores need the one scanner's answer; a core that
-                    # reports nothing missing is left alone, so the compatibility
-                    # scan is not paid for on every platform row.
-                    if mapping.get("bios_missing"):
-                        try:
-                            layout = self.layout()
-                            bios = self._bios_fields(
-                                str(mapping.get("platform") or value),
-                                str(mapping.get("launcher") or "") or None,
-                                str(layout.get("bios_root") or ""),
+                    chosen_row = self._preferred_row(mapping, emulator)
+                    if chosen_row is not None:
+                        self._apply_preferred_emulator(mapping, value, chosen_row)
+                    else:
+                        mapping["emulator_choice"] = ""
+                        # The native call predates save states and preferred cores;
+                        # the compatibility core here still knows both.
+                        if not mapping.get("states_root"):
+                            mapping["states_root"] = self.state_dir(
+                                mapping.get("platform") or value, mapping.get("launcher"),
                             )
-                            mapping.update(bios)
-                        except Exception as exc:  # noqa: BLE001 - a summary is optional
-                            self.log(f"EmuLibrary BIOS summary overlay failed for {value}: {exc}")
+                        if not mapping.get("core") and mapping.get("launcher") == "retroarch":
+                            try:
+                                info = self.cores(mapping.get("platform") or value, "retroarch")
+                                mapping["core"] = str(info.get("platform_core") or "")
+                            except Exception as exc:  # noqa: BLE001 - core detail is optional
+                                self.log(f"RetroArch core lookup failed for {value}: {exc}")
+                        # The native BIOS summary is narrower than the scanner the
+                        # BIOS page uses: it searches the shared layout root, not the
+                        # emulator's own system directory, and treats every file in
+                        # an all_of group as required.  That made a game page say
+                        # "title.keys missing" while the Emulators page was green.
+                        # Older cores need the one scanner's answer; a core that
+                        # reports nothing missing is left alone, so the compatibility
+                        # scan is not paid for on every platform row.
+                        if mapping.get("bios_missing"):
+                            try:
+                                layout = self.layout()
+                                bios = self._bios_fields(
+                                    str(mapping.get("platform") or value),
+                                    str(mapping.get("launcher") or "") or None,
+                                    str(layout.get("bios_root") or ""),
+                                )
+                                mapping.update(bios)
+                            except Exception as exc:  # noqa: BLE001 - a summary is optional
+                                self.log(f"EmuLibrary BIOS summary overlay failed for {value}: {exc}")
                 return mapping
             except EmuLibraryUnavailable:
                 pass
@@ -448,7 +514,7 @@ class EmuLibraryService:
             return None
         platform = self._catalog.platforms[platform_id]
         layout = self.layout()
-        chosen, detected = self._choose_emulator(platform_id)
+        chosen, detected = self._choose_emulator(platform_id, preferred=emulator)
         core = ""
         if chosen and chosen.get("id") == "retroarch":
             # The catalogue's preferred core for this platform, when the machine
@@ -476,6 +542,7 @@ class EmuLibraryService:
             "launcher_ready": bool(chosen and chosen["installed"]),
             "launcher_url": chosen.get("homepage") if chosen else "",
             "core": core,
+            "emulator_choice": str(emulator or "") if chosen and chosen["id"] == emulator else "",
             "source": "emulibrary",
             **bios,
             "bios_folder": layout["bios_root"],
@@ -676,16 +743,17 @@ class EmuLibraryService:
         result["platform_known"] = True
         return result
 
-    def platform_info(self, platform: str) -> dict[str, Any]:
+    def platform_info(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
         platform_id = self._platform_id(platform)
         if not platform_id:
             return {"platform": platform, "known": False}
-        chosen, detected = self._choose_emulator(platform_id)
+        chosen, detected = self._choose_emulator(platform_id, preferred=emulator)
         info: dict[str, Any] = {
             "platform": platform_id,
             "known": True,
             "emulator": chosen,
             "emulators": detected,
+            "emulator_choice": str(emulator or "") if chosen and chosen["id"] == emulator else "",
             "installed_count": sum(1 for item in detected if item["installed"]),
         }
         if chosen:

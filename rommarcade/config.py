@@ -181,7 +181,9 @@ def default_config() -> dict[str, Any]:
         "active_server": "",
         "servers": [],
         "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0", "window": {}},
-        "emulation": {"enabled": True},
+        # `platform_emulators` remembers the emulator picked for a platform
+        # (`psx` -> `retroarch`).  Empty means the library's own choice.
+        "emulation": {"enabled": True, "platform_emulators": {}},
         "library": {
             "mode": "",
             "root": "",
@@ -257,11 +259,23 @@ WINDOW_KEYS = ("x", "y", "width", "height", "maximized")
 
 def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
     """Keep a browser-supplied section to the shape its readers expect."""
-    clean = dict(value)
+    clean: dict[str, Any] = dict(value)
     if section == "emulation":
         # One provider: a browser that still sends a provider choice writes a
-        # dead key, and a later reader would mistake it for a setting.
+        # dead key, and a later reader would mistake it for a setting.  The
+        # per-platform emulator choices survive any other emulation save.
         clean = {"enabled": bool(clean.get("enabled", True))}
+        table = value.get("platform_emulators")
+        if isinstance(table, dict):
+            choices: dict[str, str] = {}
+            for platform, emulator in table.items():
+                key = str(platform or "").strip().lower()
+                chosen = str(emulator or "").strip()
+                if (re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", key)
+                        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", chosen)):
+                    choices[key] = chosen
+            if choices:
+                clean["platform_emulators"] = choices
     elif section == "platforms":
         clean["hidden"] = _slug_list(clean.get("hidden"))
     elif section == "kiosk":
@@ -510,6 +524,28 @@ class ConfigStore:
                 table.pop(key, None)
             section["refused"] = table
             self.save()
+
+    def set_platform_emulator(self, platform: str, emulator: str) -> dict[str, Any]:
+        """Remember which emulator plays one platform.
+
+        `update()` merges sections, so it cannot remove the last choice; the
+        empty emulator here is the "automatic" answer and has to delete the key.
+        """
+        with self._lock:
+            section = self._data.setdefault("emulation", {})
+            table = section.get("platform_emulators")
+            if not isinstance(table, dict):
+                table = {}
+            key = str(platform or "").strip().lower()
+            chosen = str(emulator or "").strip()
+            if key:
+                if chosen:
+                    table[key] = chosen
+                else:
+                    table.pop(key, None)
+            section["platform_emulators"] = table
+            self.save()
+            return self.get()
 
     def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
         """Write the PIN hash.  Only the kiosk endpoints call this."""

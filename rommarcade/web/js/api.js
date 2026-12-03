@@ -240,6 +240,9 @@ export const api = {
   emulationJob: (id) => request(`/api/emulation/jobs/${encodeURIComponent(id)}`, { timeout: 60000, quiet: true }),
   emulationEmulators: (platform = "") => request(`/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ""}`, { timeout: 60000, quiet: true }),
   emulationPlatform: (platform) => request(`/api/emulation/platform/${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),
+  emulationChooseEmulator: (platform, emulator) => request(`/api/emulation/platform/${encodeURIComponent(platform)}/emulator`, {
+    method: "POST", body: { emulator }, timeout: 60000,
+  }),
   emulationBios: (platform, emulator = "") => request(`/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
   emulationSaves: (platform, emulator = "") => request(`/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ""}`, { timeout: 60000, quiet: true }),
   emulationInput: (platform) => request(`/api/emulation/input?platform=${encodeURIComponent(platform)}`, { timeout: 60000, quiet: true }),

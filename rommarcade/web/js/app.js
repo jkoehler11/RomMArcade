@@ -2709,6 +2709,54 @@ function launcherForRom(rom) {
     : null;
 }
 
+/**
+ * Which emulator plays this platform, when EmuLibrary offers more than one.
+ *
+ * The service owns the answer: picking here saves it per platform, so the
+ * launcher, core, BIOS list, save-state folder and the RetroAchievements
+ * account all move together on the next render. "Automatic" clears the choice
+ * and lets EmuLibrary prefer an installed build again.
+ */
+function emulatorChoiceSelect(rom, mapping) {
+  const rows = Array.isArray(mapping.emulators) ? mapping.emulators : [];
+  if (!emulationReady() || rows.length < 2) return null;
+  const known = rows.some((row) => String(row.id) === String(mapping.emulator_choice || ""));
+  const current = known ? String(mapping.emulator_choice) : "";
+  const platform = mapping.platform || rom.platform_fs_slug || rom.platform_slug || "";
+  const select = h("select", {
+    class: "select emulator-choice",
+    "aria-label": "Emulator",
+    title: "Which emulator plays this platform on this machine. RomMArcade remembers the choice.",
+  },
+    h("option", { value: "", selected: !current },
+      current ? "Automatic" : `Automatic · ${mapping.launcher_name || mapping.launcher || "EmuLibrary"}`),
+    rows.map((row) => h("option", {
+      value: String(row.id),
+      selected: current === String(row.id),
+    }, `${row.name || row.id}${row.installed === false ? " (not installed)" : ""}`)),
+  );
+  select.addEventListener("change", async () => {
+    const previous = current;
+    select.disabled = true;
+    try {
+      const result = await api.emulationChooseEmulator(platform, select.value);
+      forgetInstallState(rom.id);
+      state.emulation = null;
+      const name = result.emulator_name || result.emulator || "the emulator";
+      toast(select.value
+        ? `${name} will play ${rom.platform_name || "this platform"}`
+        : `Automatic: EmuLibrary picks the emulator for ${rom.platform_name || "this platform"} (now ${name})`,
+        "good");
+      renderGame(rom.id, ++state.renderToken, state.gameTab || "overview");
+    } catch (error) {
+      select.value = previous;
+      select.disabled = false;
+      toast(error.message, "bad", 7000);
+    }
+  });
+  return select;
+}
+
 async function buildCheevosGate(rom, repaint) {
   if (!emulationReady()) return null;
   const launcher = launcherForRom(rom);
@@ -3270,7 +3318,10 @@ async function renderGame(id, token, tab = "", sub = "") {
         !emuOn
           ? "Emulator management is off — browsing only"
           : mapping.launcher
-            ? `Launches through EmuLibrary · ${mapping.launcher_name || mapping.launcher}${mapping.core ? " · " + mapping.core : ""}`
+            ? h("span", { class: "play-via-line" },
+                "Launches through EmuLibrary · ",
+                emulatorChoiceSelect(rom, mapping) || h("b", null, launcherName),
+                mapping.core ? ` · ${mapping.core}` : "")
             : "EmuLibrary picks the emulator when you play"),
       ),
     ),
@@ -7949,13 +8000,21 @@ function fullscreenCard(platforms) {
   const seen = new Map();
   for (const platform of platforms || []) {
     const local = platform.local || {};
-    const id = String(local.launcher || "").trim();
-    if (!id || seen.has(id)) continue;
-    seen.set(id, {
-      id,
-      name: local.launcher_name || id,
-      flag: Boolean(local.fullscreen_flag),
-    });
+    // Every emulator this platform can use, not only the one picked now: the
+    // fullscreen switch belongs to the emulator, and choosing another one must
+    // not hide its row (or invent a second one under the same name).
+    const rows = Array.isArray(local.emulators) && local.emulators.length
+      ? local.emulators
+      : [{ id: local.launcher, name: local.launcher_name, fullscreen_flag: local.fullscreen_flag }];
+    for (const row of rows) {
+      const id = String(row.id || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.set(id, {
+        id,
+        name: row.name || id,
+        flag: row.fullscreen_flag !== undefined ? Boolean(row.fullscreen_flag) : Boolean(local.fullscreen_flag),
+      });
+    }
   }
   const emulators = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   const rows = emulators.map((emulator) => {

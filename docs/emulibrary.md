@@ -42,7 +42,8 @@ the same object on its own.
 | --- | --- |
 | `GET /api/emulation` | provider status and EmuLibrary host/catalogue summary |
 | `GET /api/emulation/emulators?platform=ps2` | installed/available emulators and install methods |
-| `GET /api/emulation/platform/{platform}` | chosen emulator, BIOS summary, per-platform detail |
+| `GET /api/emulation/platform/{platform}` | chosen emulator, every candidate, BIOS summary, per-platform detail |
+| `POST /api/emulation/platform/{platform}/emulator` | remember the emulator for a platform (`{"emulator": ""}` returns to EmuLibrary's pick) |
 | `GET /api/emulation/bios?platform=psx` | grouped BIOS/system-file status and search paths |
 | `GET /api/emulation/saves?platform=psx` | local save and memory-card artefacts |
 | `GET /api/emulation/configs?emulator=dolphin` | named built-in/approved configs for the host OS |
@@ -67,6 +68,26 @@ the same object on its own.
 
 The API is intentionally separate from RomM's save API. RomM remains the server-side save store;
 EmuLibrary reads the local artefacts that the emulator itself writes.
+
+### Choosing the emulator
+
+A platform often has more than one emulator. The game page shows a **Play with** dropdown in the
+launch line whenever EmuLibrary lists two or more for that platform; the choice is remembered per
+platform in `emulation.platform_emulators` (`psx` → `retroarch`). It is the one answer the rest of
+the page follows: the launcher name, the RetroArch core, the BIOS summary, the save-state folder,
+save sync and the argv the launch uses all come from the chosen emulator. The Achievements tab
+names the same emulator and shows that emulator's account state, so switching from DuckStation to
+RetroArch changes the message from "keeps no RetroAchievements account here" to RetroArch's
+sign-in state.
+
+The dropdown lists every candidate, with `(not installed)` beside a build this machine does not
+have. Picking one before installing it is allowed and honest: the page then says it is missing and
+links to the Emulators page instead of silently launching a different one. **Automatic** clears the
+entry so EmuLibrary picks again — an installed build first, then the platform's default.
+
+The same list is in each platform row's `local` block (`emulators`, `emulator_choice`), so the game
+page renders the picker without another request. A pick that EmuLibrary no longer offers falls back
+to the default for that render; the saved key stays until it is cleared.
 
 ### Emulator installs and RetroArch cores
 

@@ -27,7 +27,10 @@ count is the share of achievements earned.
 
 RomM shows the list; the emulator is what reports progress, and an emulator that is
 not signed in to RetroAchievements plays the game and earns nothing. The tab says
-which case it is before the session starts:
+which case it is before the session starts. It follows the game page's **Play with**
+picker: choosing another emulator for the platform rebuilds the tab around that
+emulator's own account, BIOS and core, so the name and the state always match what
+will actually launch.
 
 | What the tab shows | What it means | What to do |
 | --- | --- | --- |
