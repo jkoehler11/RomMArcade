@@ -16,6 +16,7 @@ import { useToasts } from '@/composables/useToasts'
 import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
+import { coresForPlatform } from '@/lib/cores'
 import AppIcon from '../ui/AppIcon.vue'
 import BiosManagerDialog from './BiosManagerDialog.vue'
 
@@ -86,7 +87,7 @@ const installed = computed(() => emulators.value.filter((row) => row.installed))
 const known = computed(() => new Set(emulators.value.map((row) => row.id)))
 const platformUpdates = computed(() => (updatesQuery.data.value?.updates || []).filter((row) => known.value.has(row.emulator)))
 const cores = computed(() => coresQuery.data.value)
-const coreInstalled = computed<Core[]>(() => (cores.value?.installed as Core[]) || [])
+const coreInstalled = computed<Core[]>(() => coresForPlatform(cores.value))
 const corePreferred = computed<string[]>(() => (cores.value?.preferred as string[]) || [])
 const coreMissing = computed<string[]>(() => (cores.value?.missing as string[]) || [])
 const saves = computed(() => savesQuery.data.value || {})
@@ -354,7 +355,10 @@ watch(() => props.visible, (open) => {
             <div class="card-head">
               <div class="grow">
                 <h3>RetroArch cores</h3>
-                <p class="sub">The preferred core for {{ label }} is {{ cores?.platform_core || 'not chosen' }}. Missing cores can be downloaded from the Libretro buildbot.</p>
+                <p class="sub">
+                  <template v-if="corePreferred.length">The preferred core for {{ label }} is {{ cores?.platform_core || 'not chosen' }}. Missing cores can be downloaded from the Libretro buildbot.</template>
+                  <template v-else>No RetroArch core is registered for {{ label }}.</template>
+                </p>
               </div>
             </div>
             <p v-if="coresQuery.isPending.value" class="sub">Reading the core directory…</p>

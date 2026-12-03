@@ -7,13 +7,14 @@ import InputText from 'primevue/inputtext'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
-import type { Core, EmulationJob, Emulator, Platform } from '@/api/types'
+import type { EmulationJob, Emulator, Platform } from '@/api/types'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
+import { coresForPlatform } from '@/lib/cores'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -102,6 +103,7 @@ const accounts = computed(() => cheevos.value?.accounts || [])
 const unsupported = computed(() => cheevos.value?.unsupported || [])
 const storedAccount = computed(() => cheevos.value?.account || {})
 const cores = computed(() => coresQuery.data.value)
+const platformCores = computed(() => coresForPlatform(cores.value))
 const bios = computed(() => biosQuery.data.value)
 const saves = computed(() => savesQuery.data.value || {})
 const configs = computed(() => configsQuery.data.value?.configs || [])
@@ -533,7 +535,10 @@ watch(accounts, hydrateCheevos, { immediate: true })
         <div class="card-head">
           <div class="grow">
             <h3>RetroArch cores</h3>
-            <p class="sub">Preferred for {{ platformName }}: {{ cores.platform_core || 'not chosen' }}.</p>
+            <p class="sub">
+              <template v-if="cores.preferred?.length">Preferred for {{ platformName }}: {{ cores.platform_core || 'not chosen' }}.</template>
+              <template v-else>No RetroArch core is registered for {{ platformName }}.</template>
+            </p>
           </div>
         </div>
         <div v-if="cores.missing?.length" class="core-list">
@@ -542,8 +547,8 @@ watch(accounts, hydrateCheevos, { immediate: true })
             <button class="btn small" type="button" :disabled="Boolean(busy)" @click="installCore(core)"><AppIcon name="download" /> Install</button>
           </div>
         </div>
-        <div class="core-list">
-          <div v-for="core in ((cores.installed as Core[]) || [])" :key="core.name" class="core-row">
+        <div v-if="platformCores.length" class="core-list">
+          <div v-for="core in platformCores" :key="core.name" class="core-row">
             <span>{{ core.name }}<span v-if="(cores.preferred || []).includes(core.name)" class="chip" style="margin-left:8px">preferred</span></span>
             <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="removeCore(core.name)">Remove</button>
           </div>
