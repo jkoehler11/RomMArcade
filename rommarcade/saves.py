@@ -1607,6 +1607,7 @@ class SaveSyncService:
             "slots": [],
             "local": [],
             "playing": "",
+            "playing_at": "",
             "root": context.root,
             "title_id": context.title_id,
             # Saves just bound to the game whose name they carry.
@@ -1620,6 +1621,10 @@ class SaveSyncService:
         local = context.saves
         main = local[0] if local else None
         out["playing"] = main.name if main else ""
+        out["playing_at"] = (
+            main.extra.get("mtime_iso")
+            or (datetime.fromtimestamp(main.mtime, timezone.utc).isoformat() if main.mtime else "")
+        ) if main else ""
         out["local"] = [
             {
                 "name": save.name,

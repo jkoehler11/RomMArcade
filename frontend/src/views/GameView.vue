@@ -9,7 +9,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { usePlatformsQuery, useRomQuery } from '@/composables/queries'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
-import { fmtBytes } from '@/lib/format'
+import { fmtBytes, shortDate } from '@/lib/format'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -65,8 +65,15 @@ const saveNote = computed(() => {
   if (!rom.value?.installed || !saves) return null
   if (saves.synced) return { text: 'This machine and RomM hold the same save.', synced: true, title: '' }
   if (saves.playing) {
+    // The file name is an implementation detail.  What the player needs to
+    // know at the top of the page is how fresh the save they are about to use
+    // is, so show the last write time instead.
+    const lastUsed = saves.playing_at
+      || saves.local?.find((save) => save.main)?.mtime
+      || saves.local?.[0]?.mtime
+      || ''
     return {
-      text: `${saves.playing} is the save on this machine.`,
+      text: lastUsed ? `Current save last used ${shortDate(lastUsed)}.` : 'Current save has no date on this machine.',
       synced: false,
       title: saves.root || '',
     }

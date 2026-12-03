@@ -546,13 +546,23 @@ export interface SavesResponse {
   slot: string
   provider: string
   binding: string[]
-  bindable: Array<{ id: string; name?: string; emulator?: string; size?: number }>
+  bindable: Array<{
+    id: string
+    name?: string
+    emulator?: string
+    size?: number
+    mtime?: string
+    path?: string
+    title?: string
+    title_id?: string
+  }>
   supported: boolean
   sync: SaveSyncStatus
   server: SaveRow[]
   slots: SaveSlot[]
   local: LocalSave[]
   playing: string
+  playing_at?: string
   root: string
   title_id: string
   claimed: Array<Record<string, unknown>>

@@ -10,7 +10,8 @@ import { keys } from '@/api/keys'
 import type { RomDetail, SaveRow, SavesResponse, SaveSlot } from '@/api/types'
 import { useRomActions } from '@/composables/useRomActions'
 import { useToasts } from '@/composables/useToasts'
-import { fmtBytes, timeAgo } from '@/lib/format'
+import { fmtBytes } from '@/lib/format'
+import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import AppIcon from '../ui/AppIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
@@ -234,7 +235,7 @@ async function bind(artifact: { id: string; name?: string }): Promise<void> {
             <div class="save-meta">
               <span>{{ save.emulator || 'unknown emulator' }}</span>
               <span>{{ fmtBytes(save.size) }}</span>
-              <span :title="save.updated_at">{{ save.updated_at ? timeAgo(save.updated_at) : '' }}</span>
+              <span :title="String(save.updated_at || '')">{{ saveArtifactDate(save) }}</span>
             </div>
           </div>
           <div class="acts">
@@ -275,7 +276,7 @@ async function bind(artifact: { id: string; name?: string }): Promise<void> {
               </div>
               <div class="save-meta">
                 <span>{{ fmtBytes(save.size) }}</span>
-                <span>{{ save.mtime ? timeAgo(save.mtime) : '' }}</span>
+                <span :title="String(save.mtime || '')">{{ saveArtifactDate(save) }}</span>
               </div>
             </div>
             <div class="acts">
@@ -296,8 +297,12 @@ async function bind(artifact: { id: string; name?: string }): Promise<void> {
           <div v-for="artifact in data.bindable" :key="artifact.id" class="save-row">
             <span class="pick" />
             <div class="save-main">
-              <div class="save-title"><span class="n mono">{{ artifact.name || artifact.id }}</span></div>
-              <div class="save-meta"><span>{{ artifact.emulator || '' }}</span><span>{{ fmtBytes(Number(artifact.size) || 0) }}</span></div>
+              <div class="save-title"><span class="n mono" :title="artifact.path || artifact.name || ''">{{ saveArtifactName(artifact) }}</span></div>
+              <div class="save-meta">
+                <span>{{ saveArtifactEmulator(artifact) }}</span>
+                <span>{{ fmtBytes(saveArtifactSize(artifact)) }}</span>
+                <span :title="String(artifact.mtime || '')">{{ saveArtifactDate(artifact) }}</span>
+              </div>
             </div>
             <div class="acts">
               <button class="btn small" type="button" :disabled="busy === `bind-${artifact.id}`" @click="bind(artifact)">This one</button>

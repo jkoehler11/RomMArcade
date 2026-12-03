@@ -15,6 +15,7 @@ import { usePlatformsQuery } from '@/composables/queries'
 import { useToasts } from '@/composables/useToasts'
 import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
+import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import AppIcon from '../ui/AppIcon.vue'
 import BiosManagerDialog from './BiosManagerDialog.vue'
 
@@ -400,9 +401,10 @@ watch(() => props.visible, (open) => {
             <p v-if="savesQuery.isPending.value" class="sub">Reading save folders…</p>
             <p v-else-if="!(saves.saves as unknown[])?.length" class="sub">No save artefacts were found.</p>
             <div v-for="(row, index) in ((saves.saves as Array<Record<string, unknown>>) || [])" :key="index" class="file-row">
-              <span class="n">{{ row.name }}</span>
-              <span>{{ row.emulator || '' }}</span>
-              <span>{{ fmtBytes(Number(row.size) || 0) }}</span>
+              <span class="n" :title="String(row.path || '')">{{ saveArtifactName(row) }}</span>
+              <span>{{ saveArtifactEmulator(row) }}</span>
+              <span>{{ fmtBytes(saveArtifactSize(row)) }}</span>
+              <span :title="String(row.mtime || '')">{{ saveArtifactDate(row) }}</span>
             </div>
           </div>
         </TabPanel>
