@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import type { Rom } from '@/api/types'
+import { fmtBytes, timeAgo } from '@/lib/format'
+import { gameState, romRoute } from '@/lib/rom'
+import CoverImage from './../ui/CoverImage.vue'
+import PlayControl from './PlayControl.vue'
+import RomBadges from './RomBadges.vue'
+
+const props = withDefaults(defineProps<{
+  rom: Rom
+  showPlay?: boolean
+  eager?: boolean
+  playedAt?: string
+}>(), { showPlay: true, eager: false, playedAt: '' })
+
+const router = useRouter()
+const state = computed(() => gameState(props.rom))
+
+function open(event: Event): void {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('[data-stop]')) return
+  void router.push(romRoute(props.rom))
+}
+
+function onKey(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  event.preventDefault()
+  void router.push(romRoute(props.rom))
+}
+
+const subtitle = computed(() => props.rom.platform_name || props.rom.platform_fs_slug || 'Unknown')
+</script>
+
+<template>
+  <article
+    class="game-card"
+    :class="{ installing: state.installing || rom.installing }"
+    :data-rom="rom.id"
+    tabindex="0"
+    role="link"
+    :aria-label="rom.name"
+    @click="open"
+    @keydown="onKey"
+  >
+    <CoverImage :rom="rom" size="small" :loading="eager ? 'eager' : 'lazy'">
+      <PlayControl :rom="rom" :show-play="showPlay" />
+    </CoverImage>
+    <RomBadges :rom="rom" />
+    <div class="meta">
+      <h3 class="game-name">{{ rom.name }}</h3>
+      <p class="game-sub">
+        <span>{{ subtitle }}</span>
+        <span class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
+        <span v-if="playedAt" class="played">{{ timeAgo(playedAt) }}</span>
+      </p>
+    </div>
+  </article>
+</template>

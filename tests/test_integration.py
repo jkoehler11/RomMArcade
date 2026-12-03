@@ -1883,6 +1883,33 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertNotIn("bios.bin", [f["name"] for f in payload["files"]])
 
+    def test_08d_upload_local_bios_file(self):
+        FakeRomM.firmware_uploads = []
+        path = os.path.join(self.emu, "bios/nes/extra.bin")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(b"LOCALBIOS")
+        status, payload = self.call("/api/bios/local/upload", "POST", {
+            "platform_id": 13, "name": "extra.bin",
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(len(FakeRomM.firmware_uploads), 1)
+        raw = FakeRomM.firmware_uploads[0]["raw"]
+        self.assertIn(b"LOCALBIOS", raw)
+        self.assertIn(b'filename="extra.bin"', raw)
+        self.assertIn("extra.bin", [f["name"] for f in payload["local"]["files"]])
+        os.unlink(path)
+
+    def test_08e_local_bios_upload_rejects_a_path(self):
+        status, payload = self.call("/api/bios/local/upload", "POST", {
+            "platform_id": 13, "name": "../outside.bin",
+        })
+        self.assertEqual(status, 400, payload)
+        status, payload = self.call("/api/bios/local/upload", "POST", {
+            "platform_id": 13, "name": "outside.bin", "path": "/etc/passwd",
+        })
+        self.assertEqual(status, 400, payload)
+
     def test_09_deeplink_http(self):
         status, payload = self.call("/api/deeplink", "POST", {"url": "rommarcade://open?rom=180&play=1"})
         self.assertEqual(status, 200)
@@ -1944,7 +1971,7 @@ class IntegrationTests(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=5) as response:
             body = response.read().decode()
         self.assertIn("<title>RomMArcade</title>", body)
-        self.assertIn("/js/app.js", body)
+        self.assertIn("/assets/app-", body)
 
     def test_12_log_and_debug(self):
         status, payload = self.call("/api/debug")
@@ -2154,6 +2181,7 @@ class SaveManagementTests(unittest.TestCase):
                          "restoring the head itself uploads nothing")
         _, panel = self.call("/api/roms/180/saves")
         self.assertEqual(panel["playing"], "1942 (Japan, USA).srm")
+        self.assertTrue(panel["playing_at"], "the panel must say when the current save was last used")
         self.assertTrue(panel["synced"])
         self.assertTrue(any(item["matches_local"] for item in panel["server"]))
 

@@ -1,0 +1,277 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
+import { useConfirm } from 'primevue/useconfirm'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
+import { api, ApiError } from '@/api/client'
+import type { PairStart } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
+import { hostOf } from '@/lib/format'
+import AppIcon from '../ui/AppIcon.vue'
+
+const status = useStatusStore()
+const toasts = useToasts()
+const confirm = useConfirm()
+const queryClient = useQueryClient()
+
+const config = computed(() => status.config.value)
+const server = computed(() => status.server.value)
+const servers = computed(() => config.value?.servers || [])
+const active = computed(() => servers.value.find((entry) => entry.id === config.value?.active_server))
+const auth = computed(() => active.value?.auth || {})
+
+const url = ref(server.value.url || '')
+const name = ref(server.value.name || '')
+const mode = ref<'pair' | 'token' | 'password'>(
+  auth.value.mode === 'token' ? 'token' : auth.value.mode === 'password' ? 'password' : 'pair',
+)
+const token = ref('')
+const username = ref(auth.value.mode === 'password' ? auth.value.username || '' : '')
+const password = ref('')
+const testing = ref(false)
+const statusLine = ref(server.value.reachable
+  ? `Reachable · RomM ${server.value.version || ''}`
+  : server.value.error || '')
+const statusTone = ref(server.value.reachable ? 'good' : server.value.error ? 'bad' : '')
+
+const pairOpen = ref(false)
+const pair = ref<PairStart | null>(null)
+const pairState = ref('Waiting for approval…')
+let pairTimer: ReturnType<typeof setTimeout> | undefined
+let pairStarted = 0
+
+const modeOptions = [
+  { label: 'Pair a new token', value: 'pair' },
+  { label: 'Client token', value: 'token' },
+  { label: 'Username & password', value: 'password' },
+]
+
+async function refresh(): Promise<void> {
+  await status.load()
+  await queryClient.invalidateQueries()
+}
+
+async function test(): Promise<void> {
+  testing.value = true
+  statusLine.value = 'Testing…'
+  statusTone.value = ''
+  try {
+    const result = await api.testServer({ url: url.value.trim() })
+    statusLine.value = `Reachable · RomM ${result.version || ''}${result.user ? ` · ${result.user.username}` : ''}`
+    statusTone.value = 'good'
+  } catch (error) {
+    statusLine.value = error instanceof Error ? error.message : String(error)
+    statusTone.value = 'bad'
+  } finally {
+    testing.value = false
+  }
+}
+
+async function save(): Promise<void> {
+  const cleanUrl = url.value.trim()
+  if (!cleanUrl) {
+    toasts.toast('Enter a server URL first.', 'bad')
+    return
+  }
+  try {
+    if (mode.value === 'pair') {
+      await api.saveConfig({ server: { url: cleanUrl, name: name.value.trim() } })
+      await status.load()
+      await startPairing()
+      return
+    }
+    const body: Record<string, unknown> = { server: { url: cleanUrl, name: name.value.trim() } }
+    if (mode.value === 'token' && token.value) body.server = { ...(body.server as object), auth: { mode: 'token', token: token.value } }
+    else if (mode.value === 'password' && username.value && password.value) {
+      body.server = { ...(body.server as object), auth: { mode: 'password', username: username.value, password: password.value } }
+    }
+    await api.saveConfig(body)
+    token.value = ''
+    password.value = ''
+    await refresh()
+    toasts.toast('Server saved', 'good')
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+async function activate(id: string): Promise<void> {
+  try {
+    const result = await api.activateServer(id)
+    await status.load()
+    await queryClient.invalidateQueries()
+    const entry = result.server
+    toasts.toast(`Now using ${entry?.name || hostOf(entry?.url)}`, 'good')
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+function remove(id: string): void {
+  confirm.require({
+    message: 'Remove this RomM address? The library it fed is only a cache; a local install stays on disk.',
+    header: 'Remove server',
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: 'Remove',
+    rejectLabel: 'Cancel',
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      try {
+        await api.removeServer(id)
+        await refresh()
+        toasts.toast('Server removed', 'good')
+      } catch (error) {
+        toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+      }
+    },
+  })
+}
+
+async function startPairing(): Promise<void> {
+  try {
+    const started = await api.pairStart({ url: url.value.trim(), name: name.value.trim() })
+    pair.value = started
+    pairState.value = 'Waiting for approval…'
+    pairStarted = Date.now()
+    pairOpen.value = true
+    schedule()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+function schedule(): void {
+  clearTimeout(pairTimer)
+  const wait = Math.max(3, Number(pair.value?.interval) || 5) * 1000
+  pairTimer = setTimeout(poll, wait)
+}
+
+async function poll(): Promise<void> {
+  if (!pairOpen.value || !pair.value?.device_code) return
+  try {
+    const result = await api.pairPoll({ device_code: pair.value.device_code })
+    if (result.status === 'approved') {
+      pairOpen.value = false
+      await refresh()
+      toasts.toast(`Paired as ${result.user?.username || 'a RomM user'}`, 'good')
+      return
+    }
+    if (result.status === 'denied' || result.status === 'expired') {
+      pairOpen.value = false
+      toasts.toast(result.status === 'denied' ? 'Pairing was denied in RomM' : 'The pairing code expired', 'bad')
+      return
+    }
+  } catch {
+    /* keep waiting; the code is valid until it expires */
+  }
+  if (Date.now() - pairStarted < (Number(pair.value?.expires_in) || 600) * 1000) schedule()
+}
+
+onBeforeUnmount(() => clearTimeout(pairTimer))
+</script>
+
+<template>
+  <div class="server-settings">
+    <div class="card">
+      <div class="card-head">
+        <div class="grow">
+          <h3>Servers</h3>
+          <p class="sub">RomMArcade can keep several RomM addresses and switch between them. The active one feeds the library.</p>
+        </div>
+      </div>
+      <div v-if="servers.length" class="server-list">
+        <div v-for="entry in servers" :key="entry.id" class="server-row">
+          <div class="info">
+            <div class="name">{{ entry.name || hostOf(entry.url) }}</div>
+            <div class="url">{{ entry.url }}</div>
+          </div>
+          <span v-if="entry.id === config?.active_server" class="pillty">Active</span>
+          <button v-else class="btn small ghost" type="button" :disabled="Boolean(testing)" @click="activate(entry.id)">Use</button>
+          <button class="icon-btn small" type="button" title="Remove server" :aria-label="`Remove ${entry.url}`" @click="remove(entry.id)">
+            <AppIcon name="trash" :size="14" />
+          </button>
+        </div>
+      </div>
+      <p v-else class="hint" style="margin-bottom:14px">No server yet.</p>
+
+      <div class="divider" />
+
+      <div class="form-grid">
+        <div class="field span">
+          <label for="srvUrl">Server URL</label>
+          <InputText id="srvUrl" v-model="url" placeholder="http://192.168.86.30:7676" spellcheck="false" />
+        </div>
+        <div class="field">
+          <label for="srvName">Display name</label>
+          <InputText id="srvName" v-model="name" placeholder="Living-room RomM" />
+        </div>
+        <div class="field">
+          <label for="srvAuthMode">Authentication</label>
+          <Select id="srvAuthMode" v-model="mode" :options="modeOptions" option-label="label" option-value="value" />
+        </div>
+
+        <div v-if="mode === 'pair'" class="field span">
+          <div class="hint">Save the address, then start a pairing to approve in RomM. This creates a token dedicated to RomMArcade.</div>
+          <button class="btn" type="button" style="margin-top:10px" @click="startPairing"><AppIcon name="server" /> Start pairing</button>
+        </div>
+        <div v-else-if="mode === 'token'" class="field span">
+          <label for="srvToken">Client token</label>
+          <InputText id="srvToken" v-model="token" type="password" :placeholder="auth.has_secret ? '•••••••• stored — leave blank to keep' : 'rmm_…'" autocomplete="off" />
+          <div class="hint">A token from RomM, Client tokens. Leave the masked value untouched to keep the stored one.</div>
+        </div>
+        <template v-else>
+          <div class="field">
+            <label for="srvUser">Username</label>
+            <InputText id="srvUser" v-model="username" placeholder="james" autocomplete="username" />
+          </div>
+          <div class="field">
+            <label for="srvPass">Password</label>
+            <InputText id="srvPass" v-model="password" type="password" :placeholder="auth.has_secret ? '•••••••• stored — leave blank to keep' : ''" autocomplete="current-password" />
+          </div>
+        </template>
+      </div>
+
+      <p class="hint" :class="statusTone">{{ statusLine }}</p>
+
+      <div class="row end" style="margin-top:16px">
+        <button class="btn" type="button" :disabled="testing" @click="test">
+          <span v-if="testing" class="spinner" />
+          <AppIcon v-else name="refresh" />
+          Test
+        </button>
+        <button class="btn primary" type="button" @click="save"><AppIcon name="check" /> Save server</button>
+      </div>
+    </div>
+
+    <Dialog v-model:visible="pairOpen" modal header="Pair with RomM" :style="{ width: 'min(460px, calc(100vw - 28px))' }" :draggable="false">
+      <div class="pair-sheet">
+        <p>Open this address in RomM and approve the device. RomMArcade receives its own token.</p>
+        <div class="pair-box">
+          <div class="pair-code">{{ pair?.user_code }}</div>
+          <a class="pair-url" :href="pair?.verification_url" target="_blank" rel="noreferrer">{{ pair?.verification_url }}</a>
+          <div class="pair-wait"><span class="spinner" /> {{ pairState }}</div>
+        </div>
+        <div class="row end">
+          <button class="btn ghost" type="button" @click="pairOpen = false">Later</button>
+        </div>
+      </div>
+    </Dialog>
+  </div>
+</template>
+
+<style scoped>
+.server-settings { display: grid; gap: 16px; }
+.server-list { display: grid; gap: 6px; margin-bottom: 6px; }
+.server-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
+.server-row .info { flex: 1; min-width: 0; }
+.server-row .name { font-weight: 650; }
+.server-row .url { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.pair-sheet { display: grid; gap: 12px; }
+.pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(10,13,24,.4); }
+.pair-code { font-family: var(--mono); font-size: 30px; letter-spacing: .18em; color: var(--cyan); }
+.pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.pair-wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+</style>

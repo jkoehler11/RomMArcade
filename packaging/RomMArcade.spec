@@ -20,11 +20,7 @@ datas = collect_data_files(
     "rommarcade",
     includes=[
         "web/*",
-        "web/css/*",
-        "web/js/*",
-        "web/vendor/pdfjs/*",
-        "web/vendor/pdfjs/cmaps/*",
-        "web/vendor/pdfjs/standard_fonts/*",
+        "web/assets/*",
     ],
 )
 hiddenimports = collect_submodules("webview")

@@ -933,8 +933,6 @@ class EmuLibraryService:
         present = {item["name"] for item in installed}
         missing = [name for name in preferred if name not in present]
         chosen = next((name for name in preferred if name in present), None)
-        if chosen is None and installed:
-            chosen = installed[0]["name"]
         return {
             "platform": platform_id, "emulator": spec.id, "supported": True,
             "core_required": True, "core_dirs": dirs, "installed": installed,

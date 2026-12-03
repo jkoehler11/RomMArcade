@@ -1,0 +1,346 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { api } from '@/api/client'
+import type { Platform, Rom } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
+import { fmtBytes } from '@/lib/format'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import CoverImage from '@/components/ui/CoverImage.vue'
+import PlatformArt from '@/components/ui/PlatformArt.vue'
+import PinDialog from '@/components/settings/PinDialog.vue'
+import ToastStack from '@/components/layout/ToastStack.vue'
+
+const status = useStatusStore()
+const toasts = useToasts()
+
+const route = ref(parseHash())
+const busy = ref(false)
+const exitOpen = ref(false)
+const exitBusy = ref(false)
+const clock = ref(clockText())
+const unlockedAt = Date.now()
+
+const platformsQuery = useQuery({
+  queryKey: ['kiosk', 'platforms'],
+  queryFn: () => api.platforms(false),
+  staleTime: 30_000,
+})
+const romsQuery = useQuery({
+  queryKey: computed(() => ['kiosk', 'roms', route.value.slug]),
+  queryFn: () => api.roms({ platform: route.value.slug, limit: 150, sort: 'name' }),
+  enabled: computed(() => Boolean(route.value.slug)),
+  staleTime: 20_000,
+})
+
+const allow = computed(() => new Set(status.status.value?.kiosk?.platforms || []))
+const playable = computed<Platform[]>(() => (platformsQuery.data.value?.platforms || []).filter((platform) =>
+  platform.is_game_platform !== false
+  && Number(platform.game_count ?? platform.rom_count) > 0
+  && Number(platform.local?.installed_count) > 0
+  && (!allow.value.size || allow.value.has(platform.fs_slug || platform.slug)),
+))
+const platform = computed(() => (platformsQuery.data.value?.platforms || [])
+  .find((entry) => (entry.fs_slug || entry.slug) === route.value.slug || entry.slug === route.value.slug))
+const ready = computed<Rom[]>(() => (romsQuery.data.value?.items || []).filter((rom) => rom.installed))
+
+function parseHash(): { slug: string; romId: number } {
+  const raw = location.hash.replace(/^#\/?/, '')
+  const romMatch = raw.match(/^rom\/(\d+)/)
+  if (romMatch) return { slug: '', romId: Number(romMatch[1]) }
+  return { slug: decodeURIComponent(raw), romId: 0 }
+}
+
+function go(slug: string): void {
+  location.hash = slug ? `#/${encodeURIComponent(slug)}` : '#/'
+  route.value = { slug, romId: 0 }
+  window.setTimeout(focusFirst, 30)
+}
+
+function clockText(): string {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+async function launch(rom: Rom): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  try {
+    // A cabinet has no one to answer an update prompt: play what is installed.
+    const result = await api.play(rom.id, false, true)
+    const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
+    toasts.toast(`Launching ${label}`, 'good')
+  } catch (error) {
+    toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 8000)
+  } finally {
+    busy.value = false
+  }
+}
+
+// A failure can carry the whole launcher output, argv included. A player wants
+// the verdict, not the command: keep the first sentence, and only that.
+function firstLine(text: string, limit = 180): string {
+  const line = String(text || '').split('\n')[0].replace(/\s+/g, ' ').trim()
+  const stop = line.indexOf('. ')
+  const verdict = stop > 20 ? line.slice(0, stop + 1) : line
+  return verdict.length > limit ? `${verdict.slice(0, limit - 1)}…` : verdict
+}
+
+// ---------------------------------------------------------------- input ---
+// A grid cannot be driven by tab order and a cabinet has four directions and
+// two buttons. Nearest-neighbour on measured rects is enough.
+function items(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-kiosk-item]'))
+    .filter((element) => element.offsetParent !== null)
+}
+
+function focusFirst(): void {
+  const list = items()
+  if (list.length) list[0].focus({ preventScroll: true })
+}
+
+function move(direction: 'left' | 'right' | 'up' | 'down'): void {
+  const list = items()
+  if (!list.length) return
+  const index = list.indexOf(document.activeElement as HTMLElement)
+  if (index < 0) return focusFirst()
+  const from = list[index].getBoundingClientRect()
+  const origin = { x: from.left + from.width / 2, y: from.top + from.height / 2 }
+  let best = -1
+  let bestScore = Infinity
+  list.forEach((element, i) => {
+    if (i === index) return
+    const box = element.getBoundingClientRect()
+    const dx = box.left + box.width / 2 - origin.x
+    const dy = box.top + box.height / 2 - origin.y
+    const primary = direction === 'left' ? -dx : direction === 'right' ? dx : direction === 'up' ? -dy : dy
+    if (primary <= 4) return
+    const cross = direction === 'left' || direction === 'right' ? Math.abs(dy) : Math.abs(dx)
+    const score = primary + cross * 1.6
+    if (score < bestScore) {
+      bestScore = score
+      best = i
+    }
+  })
+  if (best >= 0) list[best].focus({ preventScroll: false })
+}
+
+const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
+  ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
+}
+const padState: Record<string, boolean> = {}
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+let frame = 0
+
+function closeOpenModal(): boolean {
+  return exitOpen.value
+}
+
+function touch(): void {
+  clearTimeout(idleTimer)
+  if (closeOpenModal()) return
+  const seconds = Number(status.status.value?.kiosk?.idle_seconds) || 0
+  if (seconds <= 0) return
+  idleTimer = setTimeout(() => {
+    if (!closeOpenModal() && route.value.slug) go('')
+  }, seconds * 1000)
+}
+
+async function requestExit(): Promise<void> {
+  exitOpen.value = true
+}
+
+async function confirmExit(pin: string): Promise<void> {
+  exitBusy.value = true
+  try {
+    await api.kioskDisable(pin)
+    window.location.replace('/')
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
+  } finally {
+    exitBusy.value = false
+  }
+}
+
+async function toggleFullscreen(): Promise<void> {
+  try {
+    const result = await api.windowFullscreen()
+    if (result && result.supported === false) {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    }
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+function onKey(event: KeyboardEvent): void {
+  if (closeOpenModal()) return
+  touch()
+  if (event.key === 'F11') {
+    event.preventDefault()
+    void toggleFullscreen()
+    return
+  }
+  if (event.altKey && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'q') {
+    event.preventDefault()
+    void requestExit()
+    return
+  }
+  const direction = DIRECTIONS[event.key]
+  if (direction) {
+    event.preventDefault()
+    move(direction)
+    return
+  }
+  if (event.key === 'Escape' || event.key === 'Backspace') {
+    if (route.value.slug) {
+      event.preventDefault()
+      go('')
+    }
+  }
+}
+
+function pollPad(): void {
+  const pads = navigator.getGamepads?.() || []
+  for (const pad of pads) {
+    if (!pad) continue
+    const axisX = pad.axes[0] || 0
+    const axisY = pad.axes[1] || 0
+    const pressed = (index: number): boolean => Boolean(pad.buttons[index]?.pressed)
+    const fire = (name: string, active: boolean): void => {
+      if (active && !padState[name]) {
+        if (name === 'a') (document.activeElement as HTMLElement | null)?.click()
+        else if (name === 'b' && route.value.slug) go('')
+        else if (name === 'exit') void requestExit()
+        else if (name === 'up' || name === 'down' || name === 'left' || name === 'right') move(name)
+      }
+      padState[name] = active
+    }
+    if (Math.abs(axisX) > 0.2 || Math.abs(axisY) > 0.2 || pad.buttons.some((button) => button.pressed)) touch()
+    fire('left', axisX < -0.6 || pressed(14))
+    fire('right', axisX > 0.6 || pressed(15))
+    fire('up', axisY < -0.6 || pressed(12))
+    fire('down', axisY > 0.6 || pressed(13))
+    fire('a', pressed(0))
+    fire('b', pressed(1))
+    fire('exit', pressed(8) && pressed(9))
+  }
+  frame = requestAnimationFrame(pollPad)
+}
+
+// ---------------------------------------------------------------- boot ---
+onMounted(async () => {
+  try {
+    await status.load()
+  } catch {
+    /* the shell shows the service state */
+  }
+  const kiosk = status.status.value?.kiosk
+  if (!status.status.value?.configured || !kiosk?.enabled) {
+    window.location.replace('/')
+    return
+  }
+  if (status.config.value?.ui?.density === 'ten-foot') document.documentElement.dataset.density = 'ten-foot'
+  document.addEventListener('keydown', onKey, true)
+  for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
+  window.addEventListener('hashchange', () => {
+    route.value = parseHash()
+    window.setTimeout(focusFirst, 30)
+  })
+  touch()
+  window.setInterval(() => { clock.value = clockText() }, 20_000)
+  frame = requestAnimationFrame(pollPad)
+  window.setTimeout(focusFirst, 120)
+  if (route.value.romId) {
+    const id = route.value.romId
+    go('')
+    try {
+      const detail = await api.rom(id, true)
+      const rom = detail.rom
+      if (!rom) throw new Error(`ROM ${id} is not on this cabinet`)
+      if (!rom.installed) throw new Error(`${rom.name} is not installed — an operator can install it from the library.`)
+      await launch(rom)
+    } catch (error) {
+      toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 7000)
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKey, true)
+  cancelAnimationFrame(frame)
+  clearTimeout(idleTimer)
+})
+</script>
+
+<template>
+  <main class="kiosk-view">
+    <header class="kiosk-head">
+      <div class="brand"><span>RomM</span><span>Arcade</span></div>
+      <div class="clock">{{ clock }}</div>
+      <button class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
+    </header>
+
+    <section v-if="!route.slug" class="kiosk-shell">
+      <h1 class="kiosk-title">Choose a platform</h1>
+      <p class="kiosk-sub">{{ playable.length ? `${playable.length} platform${playable.length === 1 ? '' : 's'} with games ready` : '' }}</p>
+      <div v-if="playable.length" class="kiosk-wall">
+        <button
+          v-for="entry in playable"
+          :key="entry.id"
+          class="kiosk-tile"
+          type="button"
+          data-kiosk-item
+          @click="go(entry.fs_slug || entry.slug)"
+        >
+          <PlatformArt :platform="entry" />
+          <span class="n">{{ entry.display_name || entry.name || entry.fs_slug }}</span>
+          <span class="c">{{ entry.local?.installed_count || 0 }} ready to play</span>
+        </button>
+      </div>
+      <div v-else-if="platformsQuery.isPending.value" class="kiosk-empty">Reading the shelves…</div>
+      <div v-else class="kiosk-empty">
+        <h2>This cabinet has no games installed yet.</h2>
+        <p>An operator can install them from the library, or turn kiosk mode off and do it here.</p>
+      </div>
+    </section>
+
+    <section v-else class="kiosk-shell">
+      <button class="btn small ghost" type="button" style="margin-bottom:10px" @click="go('')">← All platforms</button>
+      <h1 class="kiosk-title">{{ platform?.display_name || route.slug }}</h1>
+      <p class="kiosk-sub">{{ ready.length }} ready to play</p>
+      <div v-if="ready.length" class="kiosk-grid">
+        <button
+          v-for="rom in ready"
+          :key="rom.id"
+          class="kiosk-card"
+          type="button"
+          data-kiosk-item
+          :title="`Play ${rom.name}`"
+          @click="launch(rom)"
+        >
+          <CoverImage :rom="rom" size="large" loading="lazy" />
+          <span class="n">{{ rom.name }}</span>
+          <span class="s">{{ rom.size ? fmtBytes(rom.size) : 'Ready to play' }}</span>
+        </button>
+      </div>
+      <div v-else-if="romsQuery.isPending.value" class="kiosk-empty">Reading the shelf…</div>
+      <div v-else class="kiosk-empty">
+        <h2>Nothing from this platform is installed.</h2>
+        <p>Pick another platform, or let an operator install a game from the library.</p>
+      </div>
+    </section>
+
+    <div class="kiosk-hint"><AppIcon name="settings" :size="12" /> Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</div>
+
+    <PinDialog
+      v-model:visible="exitOpen"
+      title="Leave kiosk mode"
+      note="Enter the PIN to turn kiosk mode off on this machine."
+      :busy="exitBusy"
+      @submit="confirmExit"
+    />
+    <ToastStack />
+  </main>
+</template>

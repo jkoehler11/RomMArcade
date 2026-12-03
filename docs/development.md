@@ -1,13 +1,19 @@
 # Development
 
-RomMArcade is a Python service with a vanilla JavaScript UI. There is no frontend build step and
-no database.
+RomMArcade is a Python service with a Vue 3 + TypeScript UI. The UI lives in `frontend/`, is built
+with Vite into `rommarcade/web/`, and is served by the same process that serves the API. There is
+no database and the service itself stays Python-stdlib only.
 
 ## Build from source
 
+The built web assets are committed, so a source checkout runs without Node. After changing
+`frontend/`, rebuild them:
+
 ```bash
-git clone https://github.com/jkoehler11/RomMArcade.git
-cd RomMArcade
+cd frontend
+npm ci
+npm run build          # type-checks, then writes ../rommarcade/web
+cd ..
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e ".[build]"
@@ -34,8 +40,9 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v        # everything
-python3 -m unittest tests.test_jukebox -v       # one suite
+python3 -m unittest discover -s tests -v        # the service, 426 tests
+cd frontend && npm test                        # the UI helpers, Vitest
+cd frontend && npm run typecheck               # vue-tsc
 ```
 
 | Suite | What it holds |
@@ -94,7 +101,16 @@ rommarcade/
 ├── audiotags.py    # ID3/Vorbis read and write, and names that keep discs apart
 ├── music.py        # the jukebox index over RomM's /music endpoints
 ├── hardware.py     # device tiers: which platforms a Pi 4/5 should offer
-└── web/            # index.html, app.css, app.js, jukebox.js (no framework, no build)
+└── web/            # built UI: index.html, kiosk.html, assets/*
+
+frontend/           # Vue 3 + TypeScript source (Vite, Vitest, TanStack Query, PrimeVue, Tailwind)
+├── src/api/        # typed client, query keys, shared query client
+├── src/components/ # layout, ui, rom, game, collection, platform, settings, jukebox
+├── src/composables # status, toasts, downloads, uploads, updates, player, queries
+├── src/lib/        # route/path helpers, formatting, persisted view state
+├── src/views/      # one file per shelf or page, lazily routed
+├── src/kiosk/      # the cabinet entry (no library bundle)
+└── tests/          # Vitest specs for the helpers
 
 packaging/
 ├── build_desktop.py  # PyInstaller build for the current OS

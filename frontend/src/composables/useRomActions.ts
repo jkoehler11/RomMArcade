@@ -1,0 +1,171 @@
+import { useQueryClient } from '@tanstack/vue-query'
+import { createGlobalState } from '@vueuse/core'
+import { ref } from 'vue'
+import { api, ApiError } from '@/api/client'
+import type { Rom } from '@/api/types'
+import { keys } from '@/api/keys'
+import { useDownloadsStore } from '@/composables/useDownloads'
+import { toast } from '@/composables/useToasts'
+import { gameState } from '@/lib/rom'
+
+export interface PlayError {
+  romId: number
+  message: string
+  at: number
+}
+
+export interface UpdatePrompt {
+  romId: number
+  pending: Record<string, unknown>
+}
+
+/**
+ * Install and play are one story told from every shelf: a card, a hero, a
+ * game page and the kiosk all press the same two verbs.  This keeps the
+ * pending-install handoff, the busy spinner set and the "the game did not
+ * start" message in one place instead of copying them into each view.
+ */
+export const useRomActions = createGlobalState(() => {
+  const queryClient = useQueryClient()
+  const downloads = useDownloadsStore()
+  const busy = ref<Set<number>>(new Set())
+  const playError = ref<PlayError | null>(null)
+  const updatePrompt = ref<UpdatePrompt | null>(null)
+  const pendingPlay = new Map<number, boolean>()
+
+  downloads.onJobDone((job) => {
+    const romId = Number(job.rom_id)
+    if (!pendingPlay.has(romId)) return
+    const shouldPlay = pendingPlay.get(romId)
+    pendingPlay.delete(romId)
+    if (shouldPlay) void playRom(romId)
+  })
+
+  function setBusy(romId: number, value: boolean): void {
+    const next = new Set(busy.value)
+    if (value) next.add(Number(romId))
+    else next.delete(Number(romId))
+    busy.value = next
+  }
+
+  function isBusy(romId: number): boolean {
+    return busy.value.has(Number(romId))
+  }
+
+  async function installRom(rom: Rom, { play = false } = {}): Promise<void> {
+    const state = gameState(rom)
+    if (state.installed) {
+      if (play) await playRom(rom.id)
+      return
+    }
+    try {
+      const result = await api.install(rom.id)
+      const job = result.download
+      if (job?.already) {
+        toast(`${job.name || rom.name} is already installed`, 'good')
+        if (play) await playRom(rom.id)
+        return
+      }
+      pendingPlay.set(Number(rom.id), play)
+      toast(`Installing ${job?.name || rom.name}`, 'info')
+      await downloads.refresh()
+    } catch (error) {
+      pendingPlay.delete(Number(rom.id))
+      toast(error instanceof Error ? error.message : String(error), 'bad')
+    }
+  }
+
+  async function playRom(romId: number, { allowOutdated = false } = {}): Promise<void> {
+    setBusy(romId, true)
+    try {
+      const result = await api.play(romId, false, allowOutdated)
+      const saves = (result.saves || {}) as Record<string, number>
+      const pulled = Number(saves.downloaded) || 0
+      const pushed = Number(saves.uploaded) || 0
+      const note = pulled
+        ? ` · ${pulled} save${pulled === 1 ? '' : 's'} synced`
+        : pushed
+          ? ` · ${pushed} save${pushed === 1 ? '' : 's'} uploaded`
+          : ''
+      const launcher = String(result.launcher || 'the emulator')
+      const core = result.core ? ` (${String(result.core)})` : ''
+      toast(`Launching ${launcher}${core}${note}`, 'good')
+      playError.value = null
+      void queryClient.invalidateQueries({ queryKey: keys.installs })
+      void queryClient.invalidateQueries({ queryKey: keys.history })
+      void queryClient.invalidateQueries({ queryKey: keys.romSaves(romId) })
+    } catch (error) {
+      const payload = error instanceof ApiError ? error.payload : {}
+      if (payload.needs_emulator_update) {
+        updatePrompt.value = { romId, pending: payload.needs_emulator_update as Record<string, unknown> }
+      } else if (payload.save_conflict || payload.save_sync) {
+        const detail = payload.save_conflict
+          ? 'Saves changed in both places. Nothing was overwritten and the emulator was not started.'
+          : 'The save could not be restored, so the emulator was not started on an older save.'
+        playError.value = {
+          romId: Number(romId),
+          message: `${error instanceof Error ? error.message : String(error)} ${detail}`,
+          at: Date.now(),
+        }
+        toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
+      } else if (payload.needs_install) {
+        playError.value = { romId: Number(romId), message: error instanceof Error ? error.message : String(error), at: Date.now() }
+        toast('That game is not installed yet.', 'bad')
+      } else {
+        const message = error instanceof Error ? error.message : String(error)
+        playError.value = { romId: Number(romId), message, at: Date.now() }
+        toast(message, 'bad', 7000)
+      }
+    } finally {
+      setBusy(romId, false)
+    }
+  }
+
+  async function restoreAndPlay(romId: number, saveId: number): Promise<void> {
+    try {
+      await api.restoreSave(romId, saveId, true)
+      void queryClient.invalidateQueries({ queryKey: keys.romSaves(romId) })
+    } catch (error) {
+      const payload = error instanceof ApiError ? error.payload : {}
+      if (payload.save_conflict || payload.save_sync) {
+        playError.value = {
+          romId: Number(romId),
+          message: error instanceof Error ? error.message : String(error),
+          at: Date.now(),
+        }
+      }
+      toast(error instanceof Error ? error.message : String(error), 'bad')
+    }
+  }
+
+  async function uninstall(romId: number, removeSaves = true): Promise<boolean> {
+    try {
+      await api.uninstall(romId, removeSaves)
+      toast('Game removed from this machine', 'good')
+      await queryClient.invalidateQueries({ queryKey: keys.installs })
+      await queryClient.invalidateQueries({ queryKey: keys.platforms })
+      await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+      await queryClient.invalidateQueries({ queryKey: keys.rom(romId) })
+      return true
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'bad')
+      return false
+    }
+  }
+
+  function clearPlayError(): void {
+    playError.value = null
+  }
+
+  return {
+    busy,
+    playError,
+    updatePrompt,
+    installRom,
+    playRom,
+    restoreAndPlay,
+    uninstall,
+    isBusy,
+    clearPlayError,
+  }
+})

@@ -2072,6 +2072,70 @@ class App:
             "bios_folder": root,
         }
 
+    def upload_bios_local(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Upload a BIOS file that is already in this machine's BIOS folder.
+
+        The modal lists those files by name and does not need to read them in
+        the browser first: the service owns the folder, so it can send the
+        bytes to RomM directly.  The name is a single path component; the
+        resolved path must still be inside the BIOS root.
+        """
+        platform_id = int(body.get("platform_id") or 0)
+        name = str(body.get("name") or "").strip()
+        requested_path = str(body.get("path") or "").strip()
+        if platform_id <= 0 or not name:
+            raise ConfigError("Choose a BIOS file to upload.")
+        if os.path.basename(name) != name or name in (".", ".."):
+            raise ConfigError("That is not a BIOS file name.")
+        context = self._bios_context(platform_id)
+        root = context["root"]
+        if not root:
+            raise InstallError("No BIOS folder is set.")
+        mapping = context["mapping"]
+        if requested_path:
+            # A required file can live in the emulator's own directory (for
+            # example Ryujinx's title.keys), outside the shared BIOS root.  Only
+            # paths the platform's own BIOS scan reported may be read.
+            path = os.path.realpath(requested_path)
+            allowed = {
+                os.path.realpath(str(entry.get("path") or ""))
+                for entry in mapping.get("bios_status") or []
+                if entry.get("path")
+            }
+            if path not in allowed:
+                raise ConfigError("That file is not one of this platform's BIOS files.")
+        else:
+            folder = context["folder"] or root
+            real_root = os.path.realpath(root)
+            path = os.path.realpath(os.path.join(folder, name))
+            try:
+                inside = os.path.commonpath([real_root, path]) == real_root
+            except ValueError:
+                inside = False
+            if not inside:
+                raise ConfigError("That file is outside the BIOS folder.")
+        if not os.path.isfile(path):
+            raise HttpError(404, f"{name} is not in the BIOS folder.")
+        try:
+            size = os.path.getsize(path)
+            with open(path, "rb") as handle:
+                content = handle.read()
+        except OSError:
+            raise ConfigError("That BIOS file could not be read.") from None
+        if size > 64 * 1024 * 1024:
+            raise ConfigError("That BIOS file is larger than 64 MB.")
+        if not content:
+            raise ConfigError("That BIOS file is empty.")
+        result = self._firmware_action(
+            "upload", lambda: self.client().upload_firmware(platform_id, name, content)
+        )
+        self._cache_clear()
+        return {
+            "uploaded": result,
+            "firmware": self.firmware(platform_id),
+            "local": self.bios_local(platform_id),
+        }
+
     def delete_bios_local(self, body: dict[str, Any]) -> dict[str, Any]:
         platform_id = int(body.get("platform_id") or 0)
         name = str(body.get("name") or "").strip()
@@ -3008,6 +3072,9 @@ class App:
         match = re.fullmatch(r"/api/bios/local/(\d+)", path)
         if method == "GET" and match:
             return 200, JSON, self.bios_local(int(match.group(1)))
+
+        if route == ("POST", "/api/bios/local/upload"):
+            return 200, JSON, self.upload_bios_local(body or {})
 
         if route == ("POST", "/api/bios/local/delete"):
             return 200, JSON, self.delete_bios_local(body or {})

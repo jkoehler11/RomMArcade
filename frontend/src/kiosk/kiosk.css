@@ -1,0 +1,166 @@
+/* The cabinet surface: only what a player sees, at three metres. Tokens and
+   buttons come from main.css; this file owns the wall, the tiles and the grid. */
+
+.kiosk-view {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: clamp(16px, 2.4vw, 32px);
+  padding-bottom: 54px;
+}
+
+.kiosk-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.kiosk-head .brand {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.kiosk-head .brand span:first-child { font-weight: 800; }
+.kiosk-head .brand span:last-child { color: var(--cyan); font-style: italic; }
+.kiosk-head .clock {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.kiosk-shell {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: clamp(18px, 2vw, 28px);
+}
+.kiosk-title {
+  margin: 0;
+  font-size: clamp(26px, 3.2vw, 46px);
+  letter-spacing: -0.03em;
+}
+.kiosk-sub {
+  margin: -12px 0 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.kiosk-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: clamp(16px, 2vw, 26px);
+}
+.kiosk-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: clamp(190px, 24vh, 260px);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  cursor: pointer;
+  background:
+    radial-gradient(600px 200px at 12% 0%, rgba(57, 230, 255, 0.14), transparent 70%),
+    var(--panel);
+  text-align: left;
+  color: var(--text);
+  font: inherit;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+.kiosk-tile:hover,
+.kiosk-tile:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgba(57, 230, 255, 0.4);
+  outline: none;
+}
+.kiosk-tile .plat-art {
+  height: clamp(84px, 13vh, 132px);
+  width: 100%;
+  border-radius: 12px;
+}
+.kiosk-tile .plat-art img { max-height: calc(100% - 18px); }
+.kiosk-tile .plat-initials { font-size: 26px; }
+.kiosk-tile .n {
+  margin-top: auto;
+  font-size: clamp(18px, 1.6vw, 23px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.kiosk-tile .c {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.kiosk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: clamp(16px, 1.8vw, 24px);
+}
+.kiosk-card {
+  position: relative;
+  border-radius: 16px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--text);
+  font: inherit;
+}
+.kiosk-card:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 6px;
+}
+.kiosk-card .cover {
+  aspect-ratio: 3 / 4;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  position: relative;
+}
+.kiosk-card .cover img { width: 100%; height: 100%; object-fit: cover; }
+.kiosk-card .n { display: block; margin-top: 10px; font-size: 15px; font-weight: 650; line-height: 1.3; }
+.kiosk-card .s { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
+.kiosk-empty {
+  align-self: center;
+  justify-self: center;
+  max-width: 54ch;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+  padding: 40px 0;
+}
+.kiosk-empty h2 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
+.kiosk-empty p { margin: 0; color: var(--muted); }
+
+.kiosk-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted-2);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .kiosk-head .clock { display: none; }
+  .kiosk-wall { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+}

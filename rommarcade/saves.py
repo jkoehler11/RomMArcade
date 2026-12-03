@@ -308,6 +308,23 @@ def rom_stem(rom: dict[str, Any]) -> str:
     return os.path.splitext(rom_target_name(rom))[0]
 
 
+_SWITCH_TITLE_RE = re.compile(r"\b(0100[0-9A-F]{12})\b", re.I)
+
+
+def switch_title_id(rom: dict[str, Any]) -> str:
+    """The Switch title id a ROM file name carries, when it carries one.
+
+    Ryujinx save folders are named by save id, but imkvdb.arc maps them to the
+    title id.  Dumps often put ``[0100…]`` in the file name; that is enough to
+    pair an existing save with its game before it is ever launched.
+    """
+    for key in ("file_name", "target_name", "name", "path"):
+        match = _SWITCH_TITLE_RE.search(str(rom.get(key) or ""))
+        if match:
+            return match.group(1).upper()
+    return ""
+
+
 # Kinds EmuLibrary reports that hold save data for a game. `state` is a save
 # state, `config` is emulator configuration and neither belongs in RomM's saves.
 LIBRARY_SAVE_KINDS = ("save", "memory_card")
@@ -418,6 +435,16 @@ def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, An
     else:
         chosen = [item for item in usable if matches_rom_stem(str(item.get("rom_key") or ""), stem)]
         known = {str(item.get("id")) for item in chosen}
+        # A Switch title id in the dump's file name is the same evidence as a
+        # matching stem: Ryujinx's save is already named by that title id.
+        title_id = switch_title_id(rom)
+        if title_id:
+            for item in usable:
+                if (str(item.get("id")) not in known
+                        and str(item.get("format") or "") == "switch-title-save"
+                        and str(item.get("title_id") or "").upper() == title_id):
+                    chosen.append(item)
+                    known.add(str(item.get("id")))
         for item in usable:
             # A name RomM already stores for this game is the emulator's own name
             # for its save; the server is the one place that pairing is written down.
@@ -1580,6 +1607,7 @@ class SaveSyncService:
             "slots": [],
             "local": [],
             "playing": "",
+            "playing_at": "",
             "root": context.root,
             "title_id": context.title_id,
             # Saves just bound to the game whose name they carry.
@@ -1593,6 +1621,10 @@ class SaveSyncService:
         local = context.saves
         main = local[0] if local else None
         out["playing"] = main.name if main else ""
+        out["playing_at"] = (
+            main.extra.get("mtime_iso")
+            or (datetime.fromtimestamp(main.mtime, timezone.utc).isoformat() if main.mtime else "")
+        ) if main else ""
         out["local"] = [
             {
                 "name": save.name,

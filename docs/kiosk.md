@@ -24,10 +24,10 @@ below.
 ## The cabinet page
 
 Kiosk mode is a page, not a state of the library app: `/kiosk` serves
-`web/kiosk.html`, which loads `kiosk.js`, `pin.js`, `api.js` and `ui.js` and
-never loads `app.js`. A Pi should not parse the library, the settings, the
-download tray and the save-sync code in order to start a game, and a cabinet has
-no use for any of them.
+`web/kiosk.html`, whose entry only pulls the cabinet view and its player
+helpers. It never loads the library bundle, the settings, the download tray or
+the save-sync code. A Pi should not parse the whole shelf in order to start a
+game, and a cabinet has no use for any of it.
 
 What follows from that:
 
