@@ -63,15 +63,23 @@ const savesQuery = useQuery({
 const saveNote = computed(() => {
   const saves = savesQuery.data.value
   if (!rom.value?.installed || !saves) return null
-  if (saves.synced) return { text: 'This machine and RomM hold the same save.', synced: true, title: '' }
+  const lastUsed = saves.playing_at
+    || saves.local?.find((save) => save.main)?.mtime
+    || saves.local?.[0]?.mtime
+    || ''
+  if (saves.synced) {
+    return {
+      text: lastUsed
+        ? `This machine and RomM hold the same save; last used ${shortDate(lastUsed)}.`
+        : 'This machine and RomM hold the same save.',
+      synced: true,
+      title: '',
+    }
+  }
   if (saves.playing) {
     // The file name is an implementation detail.  What the player needs to
     // know at the top of the page is how fresh the save they are about to use
     // is, so show the last write time instead.
-    const lastUsed = saves.playing_at
-      || saves.local?.find((save) => save.main)?.mtime
-      || saves.local?.[0]?.mtime
-      || ''
     return {
       text: lastUsed ? `Current save last used ${shortDate(lastUsed)}.` : 'Current save has no date on this machine.',
       synced: false,
@@ -79,7 +87,15 @@ const saveNote = computed(() => {
     }
   }
   const latest = saves.server?.[0]
-  if (latest) return { text: `RomM holds ${latest.file_name}; it is pulled down on the next launch.`, synced: false, title: latest.updated_at || '' }
+  if (latest) {
+    return {
+      text: latest.updated_at
+        ? `RomM holds a save last updated ${shortDate(latest.updated_at)}; it is pulled down on the next launch.`
+        : 'RomM holds a save; it is pulled down on the next launch.',
+      synced: false,
+      title: latest.updated_at || '',
+    }
+  }
   return null
 })
 
