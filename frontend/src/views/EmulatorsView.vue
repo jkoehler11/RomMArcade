@@ -316,8 +316,23 @@ function removeCore(core: string): void {
   })()
 }
 
-function checkUpdates(): void {
-  void updates.loadEmulatorUpdates(true)
+const checkingUpdates = computed(() => updates.emulatorUpdatesLoading.value)
+
+async function checkUpdates(): Promise<void> {
+  await updates.loadEmulatorUpdates(true)
+  const data = updates.emulatorUpdates.value
+  if (data?.error) {
+    toasts.toast(`Emulator update check failed: ${data.error}`, 'bad', 7000)
+    return
+  }
+  const count = data?.updates?.length || 0
+  toasts.toast(
+    count
+      ? `${count} emulator update${count === 1 ? '' : 's'} available`
+      : 'Every emulator is on its latest release',
+    count ? 'info' : 'good',
+    5500,
+  )
 }
 
 // Keep the editable layout and account in step with the answers the service gave.
@@ -337,7 +352,11 @@ watch(accounts, hydrateCheevos, { immediate: true })
         <span class="chip" :class="available ? 'ok' : 'warn'">
           {{ available ? `EmuLibrary ${library?.version || ''}` : 'EmuLibrary unavailable' }}
         </span>
-        <button class="btn small ghost" type="button" @click="checkUpdates"><AppIcon name="download" /> Check for updates</button>
+        <button class="btn small ghost" type="button" :disabled="checkingUpdates" @click="checkUpdates">
+          <span v-if="checkingUpdates" class="spinner" />
+          <AppIcon v-else name="download" />
+          {{ checkingUpdates ? 'Checking…' : 'Check for updates' }}
+        </button>
       </template>
     </PageHeader>
 

@@ -358,16 +358,22 @@ export const api = {
     request<{ job: import('./types').EmulationJob }>(`/api/emulation/jobs/${encodeURIComponent(id)}`, {
       timeout: 60_000,
     }),
-  emulatorUpdates: (force = false) =>
-    request<import('./types').EmulatorUpdates>(`/api/emulation/updates${force ? '?force=1' : ''}`, {
-      timeout: 120_000,
-    }),
-  checkEmulatorUpdates: () =>
-    request<import('./types').EmulatorUpdates>('/api/emulation/updates/check', {
-      method: 'POST',
-      body: {},
-      timeout: 180_000,
-    }),
+  emulatorUpdates: async (force = false) => {
+    const payload = await request<{ updates: import('./types').EmulatorUpdates }>(
+      `/api/emulation/updates${force ? '?force=1' : ''}`,
+      { timeout: 120_000 },
+    )
+    // The service envelopes this one as {updates: {...}}; the rest of the app
+    // works with the inner object (its own `updates` is the row list).
+    return payload.updates
+  },
+  checkEmulatorUpdates: async () => {
+    const payload = await request<{ updates: import('./types').EmulatorUpdates }>(
+      '/api/emulation/updates/check',
+      { method: 'POST', body: {}, timeout: 180_000 },
+    )
+    return payload.updates
+  },
   updateEmulator: (body: unknown) =>
     request<{ job: import('./types').EmulationJob }>('/api/emulation/update', {
       method: 'POST',

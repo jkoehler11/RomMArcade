@@ -51,7 +51,6 @@ async function update(row: EmulatorUpdateRow): Promise<void> {
 
 async function checkNow(): Promise<void> {
   try {
-    updates.emulatorUpdates.value = await (await import('@/api/client')).api.checkEmulatorUpdates()
     await updates.loadEmulatorUpdates(true)
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), 'bad')
