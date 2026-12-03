@@ -294,6 +294,13 @@ class EmuLibraryService:
             missing: list[str] = []
             statuses: list[dict[str, Any]] = []
             for group in result.get("groups") or []:
+                # The scanner already knows how this group is satisfied: an
+                # any_of BIOS set is complete with one file, and an optional
+                # group asks for nothing.  Reading `missing` from the group is
+                # what keeps the game-page banner saying the same thing as the
+                # BIOS page instead of listing every sibling dump.
+                if group.get("required"):
+                    missing.extend(str(name) for name in group.get("missing") or [] if name)
                 for entry in group.get("files") or []:
                     name = str(entry.get("name") or "")
                     state = str(entry.get("status") or "missing")
@@ -301,8 +308,6 @@ class EmuLibraryService:
                     present = state in ("valid", "present_unverified")
                     if entry.get("required"):
                         required.append(name)
-                        if not present:
-                            missing.append(name)
                     statuses.append({
                         "name": name,
                         "status": "present" if present else state,
