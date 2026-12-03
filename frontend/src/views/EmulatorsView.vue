@@ -67,7 +67,7 @@ const cheevosQuery = useQuery({
 const coresQuery = useQuery({
   queryKey: computed(() => keys.emulationCores(platformSlug.value)),
   queryFn: () => api.emulationCores({ platform: platformSlug.value, emulator: 'retroarch' }),
-  enabled: computed(() => Boolean(platformSlug.value) && emulators.value.some((row) => row.id === 'retroarch')),
+  enabled: computed(() => Boolean(platformSlug.value) && Boolean(emulatorsQuery.data.value?.emulators.some((row) => row.id === 'retroarch'))),
   staleTime: 20_000,
 })
 const biosQuery = useQuery({
