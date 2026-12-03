@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { usePlatformsQuery, useInstallsQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import type { Platform, Rom } from '@/api/types'
 import { plural } from '@/lib/format'
+import { randomIndex } from '@/lib/random'
 import { pseudoRomFromInstall, withInstallJob, platformForSlug } from '@/lib/rom'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
@@ -21,7 +22,6 @@ const installsQuery = useInstallsQuery()
 const recentQuery = useRomListQuery({ limit: 24, sort: 'newest' })
 
 const playable = computed(() => status.emulationReady.value)
-const loading = computed(() => platformsQuery.isPending.value && installsQuery.isPending.value && recentQuery.isPending.value)
 
 const platforms = computed<Platform[]>(() => platformsQuery.platforms.value)
 const installs = computed(() => installsQuery.installs.value)
@@ -56,8 +56,45 @@ const playedAt = computed<Record<number, string>>(() =>
   Object.fromEntries(continueEntries.value.map(({ entry }) => [entry.rom_id, entry.played_at])),
 )
 
-const featured = computed<Rom | null>(() =>
-  recent.value.find((rom) => rom.installed) || recent.value[0] || readyRoms.value[0] || null,
+/**
+ * Feature a random game from the whole library, not the newest row: the
+ * banner is the first thing on the page, and always showing the last import
+ * makes the shelf look frozen.  The pick is rolled once per visit and kept in
+ * a ref so a query refresh or a resize does not shuffle the hero mid-view.
+ * The first page of `recent` already holds the whole library when it is small,
+ * so the extra one-row request only happens for a library bigger than that.
+ */
+const featuredIndex = ref(-1)
+watch(
+  () => recentQuery.total.value,
+  (total) => {
+    if (featuredIndex.value >= 0) return
+    featuredIndex.value = randomIndex(total)
+  },
+  { immediate: true },
+)
+
+const featuredNeedsFetch = computed(() => featuredIndex.value >= recent.value.length)
+
+const featuredQuery = useRomListQuery(
+  () => ({ limit: 1, offset: featuredIndex.value, sort: 'name' }),
+  () => featuredNeedsFetch.value,
+)
+
+const featured = computed<Rom | null>(() => {
+  const index = featuredIndex.value
+  if (index < 0) return readyRoms.value[0] ?? null
+  if (!featuredNeedsFetch.value) return recent.value[index] ?? recent.value[0] ?? null
+  const rom = featuredQuery.roms.value[0]
+  if (rom) return withInstallJob(rom, downloads.jobs.value)
+  return featuredQuery.isPending.value ? null : recent.value[0] ?? readyRoms.value[0] ?? null
+})
+
+const loading = computed(() =>
+  platformsQuery.isPending.value
+  || installsQuery.isPending.value
+  || recentQuery.isPending.value
+  || (featuredNeedsFetch.value && featuredQuery.isPending.value),
 )
 
 const isEmpty = computed(() => !loading.value && !recent.value.length && !installs.value.length)
@@ -88,6 +125,7 @@ const isEmpty = computed(() => !loading.value && !recent.value.length && !instal
       v-if="withGames.length"
       title="Platforms"
       :count="withGames.length"
+      all-href="/platforms"
     >
       <template #more>
         <RouterLink class="btn small ghost" to="/emulators"><AppIcon name="settings" /> Emulators</RouterLink>

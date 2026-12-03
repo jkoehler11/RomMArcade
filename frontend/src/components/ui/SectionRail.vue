@@ -1,16 +1,50 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 
-withDefaults(defineProps<{ title: string; count?: string | number; allHref?: string }>(), {
-  count: '',
-  allHref: '',
-})
+/**
+ * A rail is a two-row shelf, not the whole category.  Rendering every card
+ * turned "Recently added" into a copy of the All screen, so clip the track to
+ * the first `rows` rows at the current column count and let See all carry the
+ * rest.  The column count is read from the used grid template because the
+ * cards are fluid: it changes with the window, not with a breakpoint list.
+ */
+const props = withDefaults(
+  defineProps<{ title: string; count?: string | number; allHref?: string; rows?: number }>(),
+  { count: '', allHref: '', rows: 2 },
+)
 
 const track = ref<HTMLElement | null>(null)
-function scroll(direction: 1 | -1): void {
-  track.value?.scrollBy({ left: direction * Math.max(360, track.value.clientWidth * 0.8), behavior: 'smooth' })
+let timer = 0
+
+function columns(el: HTMLElement): number {
+  const template = getComputedStyle(el).gridTemplateColumns
+  return template.split(/\s+/).filter((value) => value && value !== 'none').length || 1
 }
+
+function cap(): void {
+  const el = track.value
+  if (!el) return
+  const limit = Math.max(1, props.rows) * columns(el)
+  const children = Array.from(el.children) as HTMLElement[]
+  children.forEach((child, index) => { child.hidden = index >= limit })
+}
+
+/** Coalesce a burst of resize events; a timeout also runs in a background tab. */
+function schedule(): void {
+  window.clearTimeout(timer)
+  timer = window.setTimeout(cap, 120)
+}
+
+onMounted(() => {
+  cap()
+  window.addEventListener('resize', schedule)
+})
+onUpdated(() => { void nextTick(cap) })
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', schedule)
+  window.clearTimeout(timer)
+})
 </script>
 
 <template>
@@ -20,13 +54,9 @@ function scroll(direction: 1 | -1): void {
       <span v-if="count !== ''" class="count">{{ count }}</span>
       <div class="more">
         <slot name="more" />
-        <button class="icon-btn small" type="button" title="Scroll left" aria-label="Scroll left" @click="scroll(-1)">
-          <span class="rotate-180"><AppIcon name="arrow" :size="15" /></span>
-        </button>
-        <button class="icon-btn small" type="button" title="Scroll right" aria-label="Scroll right" @click="scroll(1)">
-          <AppIcon name="arrow" :size="15" />
-        </button>
-        <RouterLink v-if="allHref" class="btn small ghost" :to="allHref">See all</RouterLink>
+        <RouterLink v-if="allHref" class="btn small ghost" :to="allHref">
+          <AppIcon name="grid" :size="15" /> See all
+        </RouterLink>
       </div>
     </div>
     <div ref="track" class="rail-track">
