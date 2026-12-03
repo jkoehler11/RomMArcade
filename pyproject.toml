@@ -25,4 +25,4 @@ rommarcade = "rommarcade.__main__:main"
 packages = ["rommarcade"]
 
 [tool.setuptools.package-data]
-rommarcade = ["web/*.html", "web/css/*.css", "web/js/*.js"]
+rommarcade = ["web/*.html", "web/assets/*"]

@@ -1,0 +1,70 @@
+@import "tailwindcss";
+@import "tailwindcss-primeui";
+@import "../assets/arcade.css";
+
+/* PrimeVue's overlays render at the end of <body>; these keep their chrome in
+   the same material as the hand-written panels. */
+.p-dialog {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.p-dialog .p-dialog-header,
+.p-dialog .p-dialog-content,
+.p-dialog .p-dialog-footer {
+  background: transparent;
+  color: var(--text);
+}
+.p-dialog .p-dialog-title { font-weight: 800; letter-spacing: -.02em; }
+.p-dialog .p-dialog-header-icon { color: var(--muted); }
+.p-dialog .p-dialog-header-icon:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.p-select, .p-inputtext, .p-textarea, .p-multiselect, .p-inputnumber-input {
+  background: var(--bg-soft);
+  border-color: var(--line);
+  color: var(--text);
+}
+.p-select:not(.p-disabled):hover, .p-inputtext:not(.p-disabled):hover, .p-textarea:not(.p-disabled):hover {
+  border-color: #3a4570;
+}
+.p-select:not(.p-disabled).p-focus, .p-inputtext:not(.p-disabled):focus, .p-textarea:not(.p-disabled):focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px rgba(57, 230, 255, .12);
+}
+.p-select-overlay, .p-multiselect-overlay, .p-menu, .p-popover {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.p-select-option, .p-multiselect-option, .p-menu-item-content { color: var(--text); }
+.p-select-option.p-select-option-selected, .p-select-option:not(.p-select-option-selected):hover {
+  background: rgba(57, 230, 255, .1);
+  color: var(--text);
+}
+.p-tabs { background: transparent; }
+.p-tablist { background: transparent; border-bottom: 1px solid var(--line-soft); gap: 4px; }
+.p-tab {
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+  border: 0;
+  padding: 10px 14px;
+}
+.p-tab:hover { color: var(--text); }
+.p-tab-active { color: var(--cyan); }
+.p-tablist-active-bar { background: var(--cyan); }
+.p-tabpanels { background: transparent; padding: 18px 0 0; }
+.p-tabpanel { padding: 0; }
+.p-checkbox-box { border-color: var(--line); background: var(--bg-soft); }
+.p-checkbox-checked .p-checkbox-box { background: var(--cyan); border-color: var(--cyan); color: #04121a; }
+.p-toggleswitch-slider { background: var(--line); }
+.p-toggleswitch-checked .p-toggleswitch-slider { background: var(--cyan); }
+.p-progressbar { background: var(--line-soft); height: 8px; border-radius: 999px; }
+.p-progressbar-value { background: linear-gradient(90deg, var(--cyan), var(--magenta)); }
+.p-skeleton { background: rgba(36, 44, 76, .55); border-radius: 10px; }
+.p-message { border-radius: 10px; }
+.p-message .p-message-text { font-size: 14px; }
+.p-chip { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; }
+.p-tooltip .p-tooltip-text { background: var(--panel-3); color: var(--text); border: 1px solid var(--line); font-size: 12.5px; }
+.p-confirmdialog { max-width: 460px; }

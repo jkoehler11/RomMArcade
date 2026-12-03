@@ -1,0 +1,591 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useConfirm } from 'primevue/useconfirm'
+import Select from 'primevue/select'
+import InputText from 'primevue/inputtext'
+import ToggleSwitch from 'primevue/toggleswitch'
+import { api } from '@/api/client'
+import { keys } from '@/api/keys'
+import type { Core, EmulationJob, Emulator, Platform } from '@/api/types'
+import { usePlatformsQuery } from '@/composables/queries'
+import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
+import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
+import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import Banner from '@/components/ui/Banner.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+
+const status = useStatusStore()
+const toasts = useToasts()
+const confirm = useConfirm()
+const queryClient = useQueryClient()
+const updates = useUpdatesStore()
+const platformsQuery = usePlatformsQuery()
+
+const gamePlatforms = computed(() => platformsQuery.platforms.value.filter((platform) => platform.is_game_platform !== false))
+const selected = ref('')
+const busy = ref('')
+const jobs = reactive<Record<string, EmulationJob>>({})
+const platformSlug = computed(() => selected.value
+  || gamePlatforms.value.find((platform) => platform.local?.path)?.fs_slug
+  || gamePlatforms.value[0]?.fs_slug
+  || '')
+const platformName = computed(() => {
+  const found = gamePlatforms.value.find((platform) => (platform.fs_slug || platform.slug) === platformSlug.value)
+  return found?.display_name || found?.name || platformSlug.value
+})
+const platformOptions = computed(() => gamePlatforms.value.map((platform) => ({
+  label: `${platform.display_name || platform.name}${platform.game_count ? ` · ${platform.game_count} games` : ''}`,
+  value: platform.fs_slug || platform.slug,
+})))
+
+const emulationQuery = useQuery({
+  queryKey: keys.emulation,
+  queryFn: () => api.emulation(),
+  staleTime: 30_000,
+})
+const emulatorsQuery = useQuery({
+  queryKey: computed(() => keys.emulationEmulators(platformSlug.value)),
+  queryFn: () => api.emulationEmulators(platformSlug.value),
+  enabled: computed(() => Boolean(platformSlug.value)),
+  staleTime: 20_000,
+})
+const layoutQuery = useQuery({
+  queryKey: ['emulation', 'layout'],
+  queryFn: () => api.emulationLayout(),
+  staleTime: 60_000,
+})
+const cheevosQuery = useQuery({
+  queryKey: keys.cheevos,
+  queryFn: () => api.cheevos(),
+  enabled: computed(() => Boolean(emulationQuery.data.value?.emulibrary?.available)),
+  staleTime: 60_000,
+})
+const coresQuery = useQuery({
+  queryKey: computed(() => keys.emulationCores(platformSlug.value)),
+  queryFn: () => api.emulationCores({ platform: platformSlug.value, emulator: 'retroarch' }),
+  enabled: computed(() => Boolean(platformSlug.value) && emulators.value.some((row) => row.id === 'retroarch')),
+  staleTime: 20_000,
+})
+const biosQuery = useQuery({
+  queryKey: computed(() => keys.emulationBios(platformSlug.value, '')),
+  queryFn: () => api.emulationBios(platformSlug.value),
+  enabled: computed(() => Boolean(platformSlug.value)),
+  staleTime: 20_000,
+})
+const savesQuery = useQuery({
+  queryKey: computed(() => keys.emulationSaves(platformSlug.value, '')),
+  queryFn: () => api.emulationSaves(platformSlug.value),
+  enabled: computed(() => Boolean(platformSlug.value)),
+  staleTime: 20_000,
+})
+const configsQuery = useQuery({
+  queryKey: computed(() => keys.emulationConfigs({ platform: platformSlug.value })),
+  queryFn: () => api.emulationConfigs({ platform: platformSlug.value }),
+  enabled: computed(() => Boolean(platformSlug.value)),
+  staleTime: 60_000,
+})
+
+const emulation = computed(() => emulationQuery.data.value)
+const library = computed(() => emulation.value?.emulibrary || null)
+const available = computed(() => Boolean(library.value?.available))
+const enabled = computed(() => emulation.value?.enabled !== false)
+const emulators = computed<Emulator[]>(() => emulatorsQuery.data.value?.emulators || [])
+const installed = computed(() => emulators.value.filter((row) => row.installed))
+const layout = computed(() => layoutQuery.data.value)
+const cheevos = computed(() => cheevosQuery.data.value)
+const accounts = computed(() => cheevos.value?.accounts || [])
+const unsupported = computed(() => cheevos.value?.unsupported || [])
+const storedAccount = computed(() => cheevos.value?.account || {})
+const cores = computed(() => coresQuery.data.value)
+const bios = computed(() => biosQuery.data.value)
+const saves = computed(() => savesQuery.data.value || {})
+const configs = computed(() => configsQuery.data.value?.configs || [])
+
+const cheevosUser = ref('')
+const cheevosPassword = ref('')
+const cheevosHardcore = ref(false)
+const layoutPreset = ref('')
+const layoutRoot = ref('')
+
+const chosenPreset = computed(() => (layout.value?.presets || []).find((preset) => preset.id === layoutPreset.value))
+
+const emulatorUpdates = computed(() => {
+  const known = new Set(emulators.value.map((row) => row.id))
+  return (updates.emulatorUpdates.value?.updates || []).filter((row) => known.has(row.emulator))
+})
+
+function selectPlatform(value: string): void {
+  selected.value = value
+}
+
+async function setEnabled(value: boolean): Promise<void> {
+  const config = status.config.value
+  if (!config) return
+  try {
+    await status.saveConfig({ ...config, emulation: { ...(config.emulation || {}), enabled: value } })
+    await status.refreshStatus()
+    await queryClient.invalidateQueries({ queryKey: keys.emulation })
+    await queryClient.invalidateQueries({ queryKey: keys.platforms })
+    toasts.toast(value ? 'Emulator management is on' : 'Emulator management is off — browsing only', 'good')
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([
+    emulationQuery.refetch(),
+    emulatorsQuery.refetch(),
+    platformsQuery.refetch(),
+    queryClient.invalidateQueries({ queryKey: keys.platforms }),
+  ])
+}
+
+async function choose(row: Emulator): Promise<void> {
+  busy.value = `choose-${row.id}`
+  try {
+    await api.emulationChooseEmulator(platformSlug.value, row.id)
+    toasts.toast(`${platformName.value} now launches with ${row.name}`, 'good')
+    await refreshAll()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function install(row: Emulator): Promise<void> {
+  const method = (row.install_methods || []).find((entry) => entry.applicable && entry.available)
+  if (!method) {
+    toasts.toast(`No install method is available for ${row.name} on this machine.`, 'bad')
+    return
+  }
+  busy.value = `install-${row.id}`
+  try {
+    const result = await api.emulationInstall({ emulator: row.id, method: method.id, dry_run: false })
+    jobs[row.id] = result.job
+    const job = await watchEmulationJob(result.job.id, (tick) => { jobs[row.id] = tick })
+    if (job?.state === 'succeeded') {
+      toasts.toast(`${row.name} installed`, 'good')
+      await refreshAll()
+    } else if (job?.state === 'failed') {
+      toasts.toast(`${row.name} install failed`, 'bad', 7000)
+    }
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function uninstall(row: Emulator): void {
+  confirm.require({
+    message: `Remove ${row.name} from this machine? A user Flatpak or AppImage is removed; its saves and configuration stay where they are.`,
+    header: `Uninstall ${row.name}`,
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: 'Uninstall',
+    rejectLabel: 'Cancel',
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      busy.value = `uninstall-${row.id}`
+      try {
+        await api.emulationUninstall({ emulator: row.id, kind: row.installs?.[0]?.kind || '' })
+        toasts.toast(`${row.name} uninstalled`, 'good')
+        await refreshAll()
+      } catch (error) {
+        toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+      } finally {
+        busy.value = ''
+      }
+    },
+  })
+}
+
+async function saveLayout(): Promise<void> {
+  if (!layout.value) return
+  busy.value = 'layout'
+  try {
+    await api.setEmulationLayout({
+      preset: layoutPreset.value || layout.value.requested_preset || layout.value.preset,
+      root: layoutRoot.value.trim(),
+      create: true,
+    })
+    await layoutQuery.refetch()
+    await refreshAll()
+    await queryClient.invalidateQueries({ queryKey: keys.installs })
+    toasts.toast('EmuLibrary directory structure saved', 'good')
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function hydrateLayout(): void {
+  if (!layout.value) return
+  layoutPreset.value = layout.value.requested_preset || layout.value.preset || ''
+  layoutRoot.value = layout.value.root || ''
+}
+
+function signIn(emulator = ''): void {
+  void (async () => {
+    if (!cheevosUser.value.trim()) {
+      toasts.toast('Enter your RetroAchievements username.', 'bad')
+      return
+    }
+    if (!cheevosPassword.value && !storedAccount.value.token_set) {
+      toasts.toast('Enter your RetroAchievements password.', 'bad')
+      return
+    }
+    busy.value = `cheevos-${emulator || 'all'}`
+    try {
+      const result = await api.cheevosLogin({
+        username: cheevosUser.value.trim(),
+        password: cheevosPassword.value,
+        hardcore: cheevosHardcore.value,
+        ...(emulator ? { emulator } : {}),
+      })
+      const written = Number((result as Record<string, unknown>).written ?? 0)
+      const errors = Number((result as Record<string, unknown>).errors ?? 0)
+      const who = result.account?.username || cheevosUser.value.trim()
+      if (errors) toasts.toast(`${who} signed in to ${written} emulator${written === 1 ? '' : 's'}; ${errors} could not be written`, 'bad', 7000)
+      else toasts.toast(`${who} signed in${emulator ? '' : ` to ${written} emulator${written === 1 ? '' : 's'}`} — restart an open emulator to pick it up`, 'good', 6500)
+      cheevosPassword.value = ''
+      await cheevosQuery.refetch()
+      await refreshAll()
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
+    } finally {
+      busy.value = ''
+    }
+  })()
+}
+
+function signOut(emulator: string, forget = false): void {
+  void (async () => {
+    busy.value = `cheevos-${emulator || 'forget'}`
+    try {
+      await api.cheevosLogout(emulator, forget)
+      toasts.toast(forget ? 'RetroAchievements account forgotten' : `Signed out of ${emulator}`, 'good')
+      await cheevosQuery.refetch()
+      await refreshAll()
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    } finally {
+      busy.value = ''
+    }
+  })()
+}
+
+function hydrateCheevos(): void {
+  const signed = accounts.value.find((row) => row.signed_in)
+  cheevosUser.value = storedAccount.value.username || signed?.username || ''
+}
+
+function installCore(core: string): void {
+  void (async () => {
+    busy.value = `core-${core}`
+    try {
+      await api.emulationCoreInstall({ platform: platformSlug.value, core, emulator: 'retroarch', allow_download: true })
+      toasts.toast(`${core} core installed`, 'good')
+      await coresQuery.refetch()
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    } finally {
+      busy.value = ''
+    }
+  })()
+}
+
+function removeCore(core: string): void {
+  void (async () => {
+    busy.value = `core-${core}`
+    try {
+      await api.emulationCoreUninstall({ platform: platformSlug.value, core, emulator: 'retroarch' })
+      toasts.toast(`${core} core removed`, 'good')
+      await coresQuery.refetch()
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    } finally {
+      busy.value = ''
+    }
+  })()
+}
+
+function checkUpdates(): void {
+  void updates.loadEmulatorUpdates(true)
+}
+
+// Keep the editable layout and account in step with the answers the service gave.
+watch(layout, hydrateLayout, { immediate: true })
+watch(accounts, hydrateCheevos, { immediate: true })
+</script>
+
+<template>
+  <PageSkeleton v-if="emulationQuery.isPending.value" :cards="0" :rows="8" />
+  <template v-else>
+    <PageHeader
+      eyebrow="Emulation"
+      title="Emulators"
+      sub="EmuLibrary manages emulators, BIOS, saves, named configs, game folders and launches. Its updates are offered from the Update button."
+    >
+      <template #actions>
+        <span class="chip" :class="available ? 'ok' : 'warn'">
+          {{ available ? `EmuLibrary ${library?.version || ''}` : 'EmuLibrary unavailable' }}
+        </span>
+        <button class="btn small ghost" type="button" @click="checkUpdates"><AppIcon name="download" /> Check for updates</button>
+      </template>
+    </PageHeader>
+
+    <div class="settings-body">
+      <div class="card">
+        <div class="card-head">
+          <div class="grow">
+            <h3>Emulator manager</h3>
+            <p class="sub">EmuLibrary owns emulator inventory, BIOS checks, saves, configuration, game folders and launching.</p>
+          </div>
+          <div class="row" style="align-items:center;gap:12px">
+            <label class="switch" title="Toggle emulator management">
+              <ToggleSwitch :model-value="enabled" @update:model-value="setEnabled" />
+              <span>{{ enabled ? 'Manager on' : 'Manager off' }}</span>
+            </label>
+            <Select
+              :model-value="platformSlug"
+              :options="platformOptions"
+              option-label="label"
+              option-value="value"
+              aria-label="Platform to inspect"
+              style="min-width:240px"
+              @update:model-value="selectPlatform"
+            />
+          </div>
+        </div>
+
+        <Banner v-if="!available" tone="warn" title="EmuLibrary is not installed." :text="emulation?.reason || 'Set EMULIBRARY_PATH to a checkout, or install the package.'" />
+        <div v-else class="emu-status">
+          <div class="glyph"><AppIcon name="cart" :size="22" /></div>
+          <div class="txt">
+            <div class="t">{{ library?.os?.label || 'This host' }}<template v-if="library?.native_version && library?.native_version !== library?.version"> · native core {{ library?.native_version }}</template></div>
+            <div class="s">{{ library?.catalog?.platforms || 0 }} platforms · {{ library?.catalog?.emulators || 0 }} emulators · {{ library?.catalog?.bios_groups || 0 }} BIOS groups · {{ library?.catalog?.builtin_configs || 0 }} configs</div>
+          </div>
+          <span class="badge local">Ready</span>
+        </div>
+      </div>
+
+      <div v-if="layout" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>EmuLibrary directory structure</h3>
+            <p class="sub">Where EmuLibrary keeps its ROM, BIOS, save, state and tool roots. Emulator binaries stay in their normal Flatpak/native locations.</p>
+            <p class="sub">{{ chosenPreset?.description || '' }}</p>
+          </div>
+          <div class="row">
+            <Select v-model="layoutPreset" :options="layout.presets || []" option-label="label" option-value="id" aria-label="Directory structure" style="min-width:210px" :disabled="!enabled" />
+            <InputText v-model="layoutRoot" placeholder="/home/you/EmuLibrary" spellcheck="false" :disabled="!enabled" style="min-width:220px" />
+            <button class="btn" type="button" :disabled="!enabled || busy === 'layout'" @click="saveLayout"><AppIcon name="check" /> Save layout</button>
+          </div>
+        </div>
+        <div class="facts">
+          <div class="fact"><div class="k">ROMs</div><div class="v mono">{{ layout.roms_root }}</div></div>
+          <div class="fact"><div class="k">BIOS</div><div class="v mono">{{ layout.bios_root }}</div></div>
+          <div class="fact"><div class="k">Saves</div><div class="v mono">{{ layout.saves_root }}</div></div>
+          <div class="fact"><div class="k">States</div><div class="v mono">{{ layout.states_root }}</div></div>
+          <div class="fact"><div class="k">Tools</div><div class="v mono">{{ layout.tools_root }}</div></div>
+        </div>
+        <p v-if="layout.warnings?.length" class="hint">{{ layout.warnings.join(' · ') }}</p>
+        <p class="hint">Resolved preset: {{ layout.preset }} · folder naming: {{ layout.naming }}</p>
+      </div>
+
+      <div v-if="emulatorUpdates.length" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>Updates for {{ platformName }}</h3>
+            <p class="sub">Newer releases from the emulators' own channels.</p>
+          </div>
+          <span class="chip warn">{{ emulatorUpdates.length }} available</span>
+        </div>
+        <div v-for="row in emulatorUpdates" :key="row.emulator" class="update-row">
+          <div class="grow">
+            <div class="t">{{ row.name || row.emulator }}</div>
+            <div class="s">{{ row.kind === 'appimage' ? 'AppImage' : row.kind }} · {{ row.current_version && row.latest_version ? `${row.current_version} → ${row.latest_version}` : row.latest_version ? `installed build → ${row.latest_version}` : 'a newer release is published' }}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>Emulators for {{ platformName }}</h3>
+            <p class="sub">{{ installed.length }} installed of {{ emulators.length }} known for this platform.</p>
+          </div>
+          <button class="btn small ghost" type="button" @click="emulatorsQuery.refetch()"><AppIcon name="refresh" /> Refresh</button>
+        </div>
+        <p v-if="emulatorsQuery.isError.value" class="note">Emulator inventory unavailable.</p>
+        <div v-else-if="!emulators.length" class="sub">No emulator is registered for this platform.</div>
+        <div v-else class="emu-rows">
+          <div v-for="row in emulators" :key="row.id" class="emu-row">
+            <div class="grow">
+              <div class="emu-name">{{ row.name }}</div>
+              <div class="note">
+                {{ row.installed ? 'Installed' : 'Not installed' }}
+                <template v-if="row.installs?.[0]?.kind"> · {{ row.installs[0].kind }}<template v-if="row.installs[0].scope"> ({{ row.installs[0].scope }})</template></template>
+                <template v-if="row.installs?.[0]?.version"> · {{ row.installs[0].version }}</template>
+              </div>
+              <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled'].includes(jobs[row.id]!.state)" class="update-progress">
+                <i :style="{ width: `${Math.max(4, Number(jobs[row.id]!.progress || 0))}%` }" />
+              </div>
+            </div>
+            <div class="row">
+              <button v-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
+              <button v-if="row.installed && ['flatpak', 'appimage'].includes(String(row.installs?.[0]?.kind || ''))" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
+              <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> Install</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="cheevos" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>RetroAchievements</h3>
+            <p class="sub">One account, written into each emulator's own settings. EmuLibrary knows which key every emulator reads, and changes only those keys.</p>
+          </div>
+          <span class="chip" :class="storedAccount.token_set ? 'ok' : ''">
+            <AppIcon v-if="storedAccount.token_set" name="check" :size="12" />
+            {{ storedAccount.token_set ? `Saved: ${storedAccount.username}` : 'No saved account' }}
+          </span>
+        </div>
+
+        <Banner
+          v-if="storedAccount.legacy"
+          tone="warn"
+          title="The saved credential is a Web API key, not a login token"
+          text="Emulators cannot use it. Enter your RetroAchievements password once to replace it everywhere; the old key is ignored."
+        />
+
+        <div class="form-grid" style="margin-top:12px">
+          <div class="field">
+            <label for="cheevosUser">Username</label>
+            <InputText id="cheevosUser" v-model="cheevosUser" placeholder="RetroAchievements username" autocomplete="username" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="cheevosPassword">Password</label>
+            <InputText id="cheevosPassword" v-model="cheevosPassword" type="password" :placeholder="storedAccount.token_set ? '•••••••• token saved — leave blank to reuse' : 'RetroAchievements password'" autocomplete="current-password" />
+          </div>
+          <div class="field">
+            <label>Hardcore</label>
+            <label class="switch"><input v-model="cheevosHardcore" type="checkbox"> <span>Turn hardcore mode on</span></label>
+            <div class="hint">Used once to get a login token; the password itself is not saved.</div>
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <button class="btn primary" type="button" :disabled="!enabled || Boolean(busy)" @click="signIn('')"><AppIcon name="check" /> Sign in to all</button>
+          </div>
+        </div>
+
+        <div v-if="accounts.length" class="emu-rows" style="margin-top:12px">
+          <div v-for="row in accounts" :key="row.emulator" class="emu-row">
+            <div class="grow">
+              <div class="emu-name">{{ row.name || row.emulator }}</div>
+              <div class="note">{{ row.signed_in ? row.username : 'Not signed in' }}{{ row.hardcore ? ' · hardcore' : '' }}</div>
+            </div>
+            <div class="row">
+              <button v-if="row.signed_in" class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="signOut(row.emulator)">Sign out</button>
+              <button v-else class="btn small" type="button" :disabled="!enabled || Boolean(busy)" @click="signIn(row.emulator)">Sign in</button>
+            </div>
+          </div>
+        </div>
+        <p v-else class="sub">No installed emulator on this machine supports RetroAchievements through EmuLibrary.</p>
+        <p v-if="unsupported.length" class="hint">
+          {{ unsupported.length }} installed emulator{{ unsupported.length === 1 ? '' : 's' }}
+          ({{ unsupported.map((row) => row.name).join(', ') }}) do not support RetroAchievements.
+        </p>
+        <div v-if="storedAccount.token_set" class="row" style="margin-top:12px">
+          <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="signOut('', true)">Forget the saved account</button>
+        </div>
+      </div>
+
+      <div v-if="cores && emulators.some((row) => row.id === 'retroarch')" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>RetroArch cores</h3>
+            <p class="sub">Preferred for {{ platformName }}: {{ cores.platform_core || 'not chosen' }}.</p>
+          </div>
+        </div>
+        <div v-if="cores.missing?.length" class="core-list">
+          <div v-for="core in cores.missing" :key="core" class="core-row">
+            <span>{{ core }}</span>
+            <button class="btn small" type="button" :disabled="Boolean(busy)" @click="installCore(core)"><AppIcon name="download" /> Install</button>
+          </div>
+        </div>
+        <div class="core-list">
+          <div v-for="core in ((cores.installed as Core[]) || [])" :key="core.name" class="core-row">
+            <span>{{ core.name }}<span v-if="(cores.preferred || []).includes(core.name)" class="chip" style="margin-left:8px">preferred</span></span>
+            <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="removeCore(core.name)">Remove</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="bios" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>BIOS for {{ platformName }}</h3>
+            <p class="sub">{{ (bios as Record<string, unknown>).ready ? 'The required set is present.' : 'Some required files are missing.' }}</p>
+          </div>
+          <RouterLink class="btn small" :to="`/platform/${encodeURIComponent(platformSlug)}`">Open the platform</RouterLink>
+        </div>
+      </div>
+
+      <div v-if="saves" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>Saves on this machine</h3>
+            <p class="sub">What the emulator writes for {{ platformName }}.</p>
+          </div>
+        </div>
+        <p v-if="!((saves.saves as unknown[]) || []).length" class="sub">No save artefacts were found.</p>
+        <div v-for="(row, index) in ((saves.saves as Array<Record<string, unknown>>) || [])" :key="index" class="file-row">
+          <span class="n">{{ row.name }}</span>
+          <span>{{ row.emulator || '' }}</span>
+          <span>{{ fmtBytes(Number(row.size) || 0) }}</span>
+        </div>
+      </div>
+
+      <div v-if="configs.length" class="card" style="margin-top:16px">
+        <div class="card-head">
+          <div class="grow">
+            <h3>Named configs</h3>
+            <p class="sub">EmuLibrary's curated configurations for this platform.</p>
+          </div>
+        </div>
+        <div v-for="config in configs" :key="config.id" class="config-row">
+          <div class="t">{{ config.name }}</div>
+          <div class="s">{{ config.description }}</div>
+        </div>
+      </div>
+    </div>
+  </template>
+</template>
+
+<style scoped>
+.settings-body { display: grid; gap: 0; }
+.card { border: 1px solid var(--line); border-radius: 14px; background: rgba(14,18,34,.6); padding: 18px; }
+.card-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
+.card-head h3 { margin: 0 0 3px; font-size: 16px; }
+.emu-status { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10,13,24,.35); }
+.emu-status .glyph { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(57,230,255,.08); color: var(--cyan); }
+.emu-status .t { font-weight: 650; }
+.emu-status .s { color: var(--muted); font-size: 13px; }
+.emu-rows { display: grid; gap: 4px; }
+.emu-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.emu-name { font-weight: 650; }
+.core-list { display: grid; gap: 4px; }
+.core-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line-soft); }
+.config-row { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.config-row .t { font-weight: 600; }
+.config-row .s { color: var(--muted); font-size: 13px; }
+</style>

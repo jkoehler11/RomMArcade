@@ -1,0 +1,603 @@
+import { endLoading, beginLoading } from '@/lib/loading'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly payload: Record<string, unknown>
+  readonly kiosk: boolean
+
+  constructor(message: string, status = 0, payload: Record<string, unknown> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.payload = payload
+    this.kiosk = Boolean(payload.kiosk)
+  }
+}
+
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  body?: unknown
+  timeout?: number
+  /** Show the whole-screen loading curtain for this call. */
+  loading?: boolean
+  signal?: AbortSignal
+  headers?: Record<string, string>
+}
+
+/**
+ * The one fetch wrapper for the local service.
+ *
+ * It always reads the body as text first so a service that answers an HTML
+ * error page (or an empty 204) still produces a readable ApiError instead of
+ * a JSON parse crash.  `cache: "no-store"` is deliberate: the local service
+ * owns live filesystem state and a stale answer is a lie about this machine.
+ */
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), options.timeout ?? 30_000)
+  if (options.loading) beginLoading()
+  try {
+    const response = await fetch(path, {
+      method: options.method ?? 'GET',
+      cache: 'no-store',
+      headers: {
+        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: options.signal ?? controller.signal,
+    })
+    const text = await response.text()
+    let payload: unknown = null
+    if (text) {
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        payload = { error: text }
+      }
+    }
+    if (!response.ok) {
+      const body = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>
+      throw new ApiError(String(body.error || `Request failed (${response.status})`), response.status, body)
+    }
+    return payload as T
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new ApiError('The RomMArcade service did not answer in time.', 0)
+    }
+    throw error
+  } finally {
+    clearTimeout(timer)
+    if (options.loading) endLoading()
+  }
+}
+
+/** Build a query string, dropping empty values and repeating arrays. */
+export function queryString(params: Record<string, unknown> = {}): string {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') continue
+    if (Array.isArray(value)) {
+      for (const item of value) query.append(key, String(item))
+    } else {
+      query.set(key, String(value))
+    }
+  }
+  return query.toString()
+}
+
+type Options = Omit<RequestOptions, 'body' | 'method'>
+
+export const api = {
+  status: () => request<import('./types').Status>('/api/status'),
+  update: () => request<{ update: import('./types').UpdateInfo }>('/api/update'),
+  checkUpdate: (force = true) =>
+    request<{ update: import('./types').UpdateInfo }>('/api/update/check', {
+      method: 'POST',
+      body: { force: Boolean(force) },
+      timeout: 45_000,
+    }),
+  installUpdate: () =>
+    request<{ update: import('./types').UpdateInfo }>('/api/update/install', {
+      method: 'POST',
+      body: {},
+      timeout: 30_000,
+    }),
+  dismissUpdate: (version: string) =>
+    request<{ update: import('./types').UpdateInfo }>('/api/update/dismiss', {
+      method: 'POST',
+      body: { version },
+    }),
+
+  config: () => request<import('./types').ConfigResponse>('/api/config'),
+  saveConfig: (body: unknown) => request<import('./types').ConfigResponse>('/api/config', { method: 'PUT', body }),
+  testServer: (body: unknown) =>
+    request<import('./types').ProbeResult>('/api/config/test', { method: 'POST', body, timeout: 40_000 }),
+  pairStart: (body: unknown) =>
+    request<import('./types').PairStart>('/api/config/pair/start', { method: 'POST', body, timeout: 40_000 }),
+  pairPoll: (body: unknown) =>
+    request<import('./types').PairPoll>('/api/config/pair/poll', { method: 'POST', body, timeout: 40_000 }),
+  servers: () => request<{ servers: import('./types').ServerProfile[] }>('/api/servers'),
+  addServer: (body: unknown) => request<{ servers: import('./types').ServerProfile[] }>('/api/servers', { method: 'POST', body }),
+  activateServer: (id: string) =>
+    request<{ servers: import('./types').ServerProfile[]; status?: import('./types').ServerStatus }>(
+      `/api/servers/${encodeURIComponent(id)}/activate`,
+      { method: 'POST' },
+    ),
+  removeServer: (id: string) =>
+    request<{ servers: import('./types').ServerProfile[] }>(`/api/servers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  platforms: (options: Options & { all?: boolean } = {}) => {
+    const suffix = options.all ? '?all=1' : ''
+    return request<import('./types').PlatformList>(`/api/platforms${suffix}`, { timeout: 60_000, ...options })
+  },
+  supportedPlatforms: (options: Options = {}) =>
+    request<{ platforms: import('./types').SupportedPlatform[] }>('/api/platforms/supported', {
+      timeout: 120_000,
+      ...options,
+    }),
+  addPlatform: (body: unknown) =>
+    request<{ platform: import('./types').Platform }>('/api/platforms', { method: 'POST', body, timeout: 180_000 }),
+
+  roms: (params: Record<string, unknown>, options: Options & { fresh?: boolean } = {}) => {
+    const query = queryString({ ...params, ...(options.fresh ? { fresh: 1 } : {}) })
+    return request<import('./types').RomList>(`/api/roms?${query}`, { timeout: 60_000, ...options })
+  },
+  rom: (id: number, options: Options = {}) =>
+    request<{ rom: import('./types').RomDetail }>(`/api/roms/${Number(id)}`, { timeout: 60_000, ...options }),
+  romMedia: (id: number, fresh = false) =>
+    request<import('./types').MediaResponse>(`/api/roms/${Number(id)}/media${fresh ? '?fresh=1' : ''}`, {
+      timeout: 60_000,
+    }),
+  romSaves: (id: number, options: Options = {}) =>
+    request<import('./types').SavesResponse>(`/api/roms/${Number(id)}/saves`, { timeout: 60_000, ...options }),
+  romStates: (id: number, options: Options & { fresh?: boolean } = {}) =>
+    request<import('./types').StatesResponse>(
+      `/api/roms/${Number(id)}/states${options.fresh ? '?fresh=1' : ''}`,
+      { timeout: 60_000, ...options },
+    ),
+  romNotes: (id: number, options: Options = {}) =>
+    request<import('./types').NotesResponse>(`/api/roms/${Number(id)}/notes`, { timeout: 60_000, ...options }),
+  saveRomNote: (id: number, body: unknown) =>
+    request<import('./types').NotesResponse>(`/api/roms/${Number(id)}/notes`, {
+      method: 'POST',
+      body,
+      timeout: 30_000,
+    }),
+  updateRomNote: (id: number, noteId: number, body: unknown) =>
+    request<import('./types').NotesResponse>(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, {
+      method: 'PUT',
+      body,
+      timeout: 30_000,
+    }),
+  deleteRomNote: (id: number, noteId: number) =>
+    request<import('./types').NotesResponse>(`/api/roms/${Number(id)}/notes/${Number(noteId)}`, {
+      method: 'DELETE',
+      timeout: 30_000,
+    }),
+  romAchievements: (id: number, options: Options = {}) =>
+    request<import('./types').AchievementsResponse>(`/api/roms/${Number(id)}/achievements`, {
+      timeout: 60_000,
+      ...options,
+    }),
+  romSimilar: (id: number, fresh = false) =>
+    request<import('./types').SimilarResponse>(`/api/roms/${Number(id)}/similar${fresh ? '?fresh=1' : ''}`, {
+      timeout: 60_000,
+    }),
+  romByIgdb: (id: number) =>
+    request<{ id: number; name: string } | null>(`/api/roms/by-igdb/${Number(id)}`, { timeout: 30_000 }),
+  romSoundtracks: (id: number, fresh = false) =>
+    request<import('./types').SoundtrackList>(`/api/roms/${Number(id)}/soundtracks${fresh ? '?fresh=1' : ''}`, {
+      timeout: 120_000,
+    }),
+  rescanRom: (id: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/rescan`, { method: 'POST', body: {}, timeout: 60_000 }),
+
+  scanTask: (id: string) => request<{ task: Record<string, unknown> }>(`/api/tasks/${encodeURIComponent(id)}`),
+
+  collections: (fresh = false) =>
+    request<import('./types').CollectionList>(`/api/collections${fresh ? '?fresh=1' : ''}`),
+  collectionRoms: (id: number, params: { sort?: string; smart?: boolean } = {}) =>
+    request<import('./types').RomList>(
+      `/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(params.sort || 'name')}${params.smart ? '&smart=1' : ''}`,
+    ),
+  virtualCollections: (type = 'collection') =>
+    request<{ collections: import('./types').VirtualCollection[] }>(
+      `/api/collections/virtual?type=${encodeURIComponent(type)}`,
+    ),
+  virtualCollectionRoms: (id: string, params: { sort?: string; type?: string } = {}) =>
+    request<import('./types').RomList>(
+      `/api/collections/virtual/roms?sort=${encodeURIComponent(params.sort || 'name')}`
+        + `&type=${encodeURIComponent(params.type || 'collection')}&id=${encodeURIComponent(id)}`,
+    ),
+  createCollection: (body: unknown) =>
+    request<{ collection: import('./types').Collection }>('/api/collections', { method: 'POST', body }),
+  updateCollection: (id: number, body: unknown) =>
+    request<{ collection: import('./types').Collection }>(`/api/collections/${Number(id)}`, { method: 'PUT', body }),
+  deleteCollection: (id: number) =>
+    request<Record<string, unknown>>(`/api/collections/${Number(id)}`, { method: 'DELETE' }),
+  addToCollection: (id: number, romIds: number[]) =>
+    request<Record<string, unknown>>(`/api/collections/${Number(id)}/roms`, {
+      method: 'POST',
+      body: { rom_ids: romIds.map(Number) },
+    }),
+  removeFromCollection: (id: number, romIds: number[]) =>
+    request<Record<string, unknown>>(`/api/collections/${Number(id)}/roms`, {
+      method: 'DELETE',
+      body: { rom_ids: romIds.map(Number) },
+    }),
+
+  installs: (options: Options = {}) => request<import('./types').InstallsResponse>('/api/installs', options),
+  install: (romId: number) =>
+    request<{ download?: import('./types').InstallJob & { already?: boolean } }>('/api/install', {
+      method: 'POST',
+      body: { rom_id: romId },
+    }),
+  uninstall: (romId: number, removeSaves = true) =>
+    request<Record<string, unknown>>(`/api/installs/${Number(romId)}/uninstall`, {
+      method: 'POST',
+      body: { remove_saves: Boolean(removeSaves) },
+    }),
+  repairInstalls: () => request<Record<string, unknown>>('/api/installs/repair', { method: 'POST' }),
+  play: (romId: number, dryRun = false, allowOutdated = false) =>
+    request<Record<string, unknown>>('/api/play', {
+      method: 'POST',
+      body: { rom_id: romId, dry_run: dryRun, allow_outdated: allowOutdated },
+    }),
+  downloads: () => request<{ downloads: import('./types').InstallJob[] }>('/api/downloads'),
+  pulse: () =>
+    request<import('./types').Pulse>('/api/pulse'),
+  cancelDownload: (id: string) =>
+    request<Record<string, unknown>>(`/api/downloads/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+
+  bios: (platformId: number, firmwareId: number | null = null) =>
+    request<Record<string, unknown>>('/api/bios', {
+      method: 'POST',
+      body: { platform_id: platformId, ...(firmwareId ? { firmware_id: Number(firmwareId) } : {}) },
+    }),
+  firmware: (platformId: number) => request<Record<string, unknown>>(`/api/firmware/${Number(platformId)}`),
+  uploadFirmware: (platformId: number, fileName: string, content: string) =>
+    request<Record<string, unknown>>('/api/firmware/upload', {
+      method: 'POST',
+      body: { platform_id: Number(platformId), file_name: fileName, content },
+      timeout: 180_000,
+    }),
+  deleteFirmware: (id: number) =>
+    request<Record<string, unknown>>(`/api/firmware/${Number(id)}/delete`, { method: 'POST', body: {} }),
+  localBios: (platformId: number) => request<Record<string, unknown>>(`/api/bios/local/${Number(platformId)}`),
+  deleteLocalBios: (platformId: number, name: string) =>
+    request<Record<string, unknown>>('/api/bios/local/delete', {
+      method: 'POST',
+      body: { platform_id: Number(platformId), name },
+    }),
+  repairBios: (platformId: number) =>
+    request<Record<string, unknown>>('/api/bios/repair', { method: 'POST', body: { platform_id: Number(platformId) } }),
+  downloadStorage: (platformId: number, kind = 'hdd') =>
+    request<Record<string, unknown>>('/api/storage/download', {
+      method: 'POST',
+      body: { platform_id: Number(platformId), kind },
+    }),
+
+  emulation: () => request<import('./types').EmulationStatus>('/api/emulation', { timeout: 60_000 }),
+  emulationEmulators: (platform = '') =>
+    request<import('./types').EmulationEmulators>(
+      `/api/emulation/emulators${platform ? `?platform=${encodeURIComponent(platform)}` : ''}`,
+      { timeout: 60_000 },
+    ),
+  emulationPlatform: (platform: string) =>
+    request<import('./types').EmulationPlatform>(`/api/emulation/platform/${encodeURIComponent(platform)}`, {
+      timeout: 60_000,
+    }),
+  emulationChooseEmulator: (platform: string, emulator: string) =>
+    request<Record<string, unknown>>(`/api/emulation/platform/${encodeURIComponent(platform)}/emulator`, {
+      method: 'POST',
+      body: { emulator },
+      timeout: 60_000,
+    }),
+  emulationBios: (platform: string, emulator = '') =>
+    request<import('./types').BiosSummary>(
+      `/api/emulation/bios?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ''}`,
+      { timeout: 60_000 },
+    ),
+  emulationSaves: (platform: string, emulator = '') =>
+    request<Record<string, unknown>>(
+      `/api/emulation/saves?platform=${encodeURIComponent(platform)}${emulator ? `&emulator=${encodeURIComponent(emulator)}` : ''}`,
+      { timeout: 60_000 },
+    ),
+  emulationInput: (platform: string) =>
+    request<import('./types').InputStatus>(`/api/emulation/input?platform=${encodeURIComponent(platform)}`, {
+      timeout: 60_000,
+    }),
+  emulationPrepareInput: (platform: string) =>
+    request<import('./types').InputStatus>('/api/emulation/input', {
+      method: 'POST',
+      body: { platform },
+      timeout: 60_000,
+    }),
+  emulationLayout: () => request<import('./types').EmulationLayout>('/api/emulation/layout', { timeout: 60_000 }),
+  setEmulationLayout: (body: unknown) =>
+    request<import('./types').EmulationLayout>('/api/emulation/layout', { method: 'PUT', body, timeout: 60_000 }),
+  emulationLaunch: (params: Record<string, unknown>) =>
+    request<Record<string, unknown>>(`/api/emulation/launch-plan?${queryString(params)}`, { timeout: 60_000 }),
+  emulationConfigs: (params: Record<string, unknown> = {}) =>
+    request<{ configs: import('./types').ConfigSummary[] }>(
+      `/api/emulation/configs?${queryString(params)}`,
+      { timeout: 60_000 },
+    ),
+  emulationConfig: (id: string) =>
+    request<{ content?: string; name?: string }>(`/api/emulation/configs/${encodeURIComponent(id)}`, {
+      timeout: 60_000,
+    }),
+  emulationInstall: (body: unknown) =>
+    request<{ job: import('./types').EmulationJob }>('/api/emulation/install', {
+      method: 'POST',
+      body,
+      timeout: 60_000,
+    }),
+  emulationUninstall: (body: unknown) =>
+    request<{ job?: import('./types').EmulationJob }>('/api/emulation/uninstall', {
+      method: 'POST',
+      body,
+      timeout: 300_000,
+    }),
+  emulationCores: (params: Record<string, unknown> = {}) =>
+    request<import('./types').CoreList>(`/api/emulation/cores?${queryString(params)}`, { timeout: 60_000 }),
+  emulationCoreInstall: (body: unknown) =>
+    request<{ job?: import('./types').EmulationJob }>('/api/emulation/cores/install', {
+      method: 'POST',
+      body,
+      timeout: 180_000,
+    }),
+  emulationCoreUninstall: (body: unknown) =>
+    request<Record<string, unknown>>('/api/emulation/cores/uninstall', {
+      method: 'POST',
+      body,
+      timeout: 60_000,
+    }),
+  emulationJob: (id: string) =>
+    request<{ job: import('./types').EmulationJob }>(`/api/emulation/jobs/${encodeURIComponent(id)}`, {
+      timeout: 60_000,
+    }),
+  emulatorUpdates: (force = false) =>
+    request<import('./types').EmulatorUpdates>(`/api/emulation/updates${force ? '?force=1' : ''}`, {
+      timeout: 120_000,
+    }),
+  checkEmulatorUpdates: () =>
+    request<import('./types').EmulatorUpdates>('/api/emulation/updates/check', {
+      method: 'POST',
+      body: {},
+      timeout: 180_000,
+    }),
+  updateEmulator: (body: unknown) =>
+    request<{ job: import('./types').EmulationJob }>('/api/emulation/update', {
+      method: 'POST',
+      body,
+      timeout: 60_000,
+    }),
+  cheevos: () => request<import('./types').Cheevos>('/api/emulation/cheevos', { timeout: 60_000 }),
+  cheevosLogin: (body: unknown) =>
+    request<import('./types').Cheevos>('/api/emulation/cheevos/login', {
+      method: 'POST',
+      body,
+      timeout: 60_000,
+    }),
+  cheevosLogout: (emulator: string, forget = false) =>
+    request<import('./types').Cheevos>('/api/emulation/cheevos/logout', {
+      method: 'POST',
+      body: { emulator, forget },
+      timeout: 30_000,
+    }),
+
+  displays: () => request<{ displays: Array<Record<string, unknown>> }>('/api/displays'),
+  library: () => request<Record<string, unknown>>('/api/library', { timeout: 60_000 }),
+  saveLibrary: (body: unknown) =>
+    request<Record<string, unknown>>('/api/library', { method: 'POST', body, timeout: 60_000 }),
+
+  deeplink: () => request<{ deeplink: import('./types').DeeplinkTarget | null }>('/api/deeplink'),
+  pushDeeplink: (url: string) => request<Record<string, unknown>>('/api/deeplink', { method: 'POST', body: { url } }),
+  history: () => request<{ history: import('./types').HistoryEntry[] }>('/api/history'),
+
+  windowFullscreen: (fullscreen: boolean | null = null) =>
+    request<{ supported?: boolean; fullscreen?: boolean }>('/api/window/fullscreen', {
+      method: 'POST',
+      body: { fullscreen },
+    }),
+  kiosk: () => request<import('./types').KioskStatus>('/api/kiosk'),
+  kioskUnlock: (pin: string) =>
+    request<{ unlocked: boolean; kiosk?: import('./types').KioskStatus }>('/api/kiosk/unlock', {
+      method: 'POST',
+      body: { pin },
+    }),
+  kioskLock: () => request<Record<string, unknown>>('/api/kiosk/lock', { method: 'POST', body: {} }),
+  kioskEnable: (pin: string) =>
+    request<Record<string, unknown>>('/api/kiosk/enable', { method: 'POST', body: { pin } }),
+  kioskDisable: (pin: string) =>
+    request<Record<string, unknown>>('/api/kiosk/disable', { method: 'POST', body: { pin } }),
+  kioskSetPin: (current: string, pin: string) =>
+    request<Record<string, unknown>>('/api/kiosk/pin', { method: 'POST', body: { current, pin } }),
+
+  uploadRomDoc: (id: number, category: string, fileName: string, content: string) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/${category}/upload`, {
+      method: 'POST',
+      body: { file_name: fileName, content },
+      timeout: 240_000,
+    }),
+  addGamefaqs: (id: number, url: string) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/walkthrough/gamefaqs`, {
+      method: 'POST',
+      body: { url },
+      timeout: 180_000,
+    }),
+  deleteRomDoc: (id: number, category: string, fileId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/doc/delete`, {
+      method: 'POST',
+      body: { category, file_id: Number(fileId) },
+    }),
+  redownloadManual: (id: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/manual/redownload`, {
+      method: 'POST',
+      body: {},
+      timeout: 180_000,
+    }),
+  deleteManual: (id: number) => request<Record<string, unknown>>(`/api/media/${Number(id)}/manual`, { method: 'DELETE' }),
+  uploadRomScreenshot: (id: number, fileName: string, content: string) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/screenshot/upload`, {
+      method: 'POST',
+      body: { file_name: fileName, content },
+      timeout: 240_000,
+    }),
+  deleteRomScreenshot: (id: number, screenshotId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/screenshot/${Number(screenshotId)}`, {
+      method: 'DELETE',
+    }),
+
+  romPatch: (id: number, body: unknown) =>
+    request<import('./types').PatchResult>(`/api/roms/${Number(id)}/patch`, {
+      method: 'POST',
+      body,
+      timeout: 3_600_000,
+    }),
+
+  restoreSave: (romId: number, saveId: number, play = false) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/saves/restore`, {
+      method: 'POST',
+      body: { save_id: Number(saveId), play: Boolean(play) },
+      timeout: 180_000,
+    }),
+  uploadLocalSave: (romId: number, name: string) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/saves/upload`, {
+      method: 'POST',
+      body: { name },
+      timeout: 120_000,
+    }),
+  bindSaves: (romId: number, artifacts: string[]) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/saves/bind`, {
+      method: 'POST',
+      body: { artifacts: artifacts.map(String) },
+      timeout: 60_000,
+    }),
+  setSaveSlot: (romId: number, slot: string) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/saves/slot`, {
+      method: 'POST',
+      body: { slot },
+      timeout: 60_000,
+    }),
+  createSaveSlot: (romId: number, slot: string, seed = true) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/saves/slots`, {
+      method: 'POST',
+      body: { slot, seed: Boolean(seed) },
+      timeout: 120_000,
+    }),
+  saveFavorite: (id: number, value: boolean) =>
+    request<Record<string, unknown>>(`/api/saves/${Number(id)}/favorite`, {
+      method: 'POST',
+      body: { is_favorite: Boolean(value) },
+    }),
+  saveVisibility: (id: number, value: boolean) =>
+    request<Record<string, unknown>>(`/api/saves/${Number(id)}/visibility`, {
+      method: 'POST',
+      body: { is_public: Boolean(value) },
+    }),
+  saveLabels: (id: number, labels: string[]) =>
+    request<Record<string, unknown>>(`/api/saves/${Number(id)}/labels`, { method: 'POST', body: { labels } }),
+  renameSave: (id: number, name: string) =>
+    request<Record<string, unknown>>(`/api/saves/${Number(id)}/rename`, {
+      method: 'POST',
+      body: { file_name: name },
+    }),
+  deleteSave: (id: number) =>
+    request<Record<string, unknown>>(`/api/saves/${Number(id)}/delete`, { method: 'POST', body: {} }),
+  deleteSaves: (ids: number[]) =>
+    request<Record<string, unknown>>('/api/saves/delete', { method: 'POST', body: { saves: ids } }),
+  deleteStates: (ids: number[]) =>
+    request<Record<string, unknown>>('/api/states/delete', { method: 'POST', body: { states: ids } }),
+
+  downloadState: (romId: number, stateId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, {
+      method: 'POST',
+      body: {},
+      timeout: 180_000,
+    }),
+  useRomState: (romId: number, stateId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/states/${Number(stateId)}/download`, {
+      method: 'POST',
+      body: {},
+      timeout: 180_000,
+    }),
+  playRomState: (romId: number, stateId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/states/${Number(stateId)}/play`, {
+      method: 'POST',
+      body: {},
+      timeout: 180_000,
+    }),
+  clearStates: (romId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/states/clear`, { method: 'POST', body: {} }),
+  uploadLocalState: (romId: number, name: string) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(romId)}/states/upload`, {
+      method: 'POST',
+      body: { name },
+      timeout: 180_000,
+    }),
+
+  /* ------------------------------------------------------------- jukebox -- */
+  musicHome: (fresh = false) =>
+    request<import('./types').MusicHome>(`/api/music${fresh ? '?fresh=1' : ''}`, { timeout: 60_000 }),
+  musicTracks: (params: Record<string, unknown> = {}) =>
+    request<import('./types').TrackList>(`/api/music/tracks?${queryString(params)}`, { timeout: 60_000 }),
+  musicFavorites: (params: Record<string, unknown> = {}) =>
+    request<import('./types').TrackList>(`/api/music/favorites?${queryString(params)}`, { timeout: 60_000 }),
+  musicGames: (params: Record<string, unknown> = {}) =>
+    request<import('./types').TrackList & { items: import('./types').MusicGame[] }>(
+      `/api/music/games?${queryString(params)}`,
+      { timeout: 60_000 },
+    ),
+  musicFacet: (kind: string, params: Record<string, unknown> = {}) =>
+    request<import('./types').FacetPage>(
+      `/api/music/facets/${encodeURIComponent(kind)}?${queryString(params)}`,
+      { timeout: 60_000 },
+    ),
+  musicPlaylists: () =>
+    request<{ items: Array<{ id: number; name: string; tracks?: number }> }>('/api/music/playlists', {
+      timeout: 60_000,
+    }),
+  musicPlaylistTracks: (id: number, params: Record<string, unknown> = {}) =>
+    request<import('./types').TrackList>(`/api/music/playlists/${Number(id)}/tracks?${queryString(params)}`, {
+      timeout: 60_000,
+    }),
+  favoriteTracks: (romFileIds: number[], favorite = true) =>
+    request<Record<string, unknown>>('/api/music/favorite', {
+      method: 'POST',
+      body: { rom_file_ids: romFileIds.map(Number), favorite: Boolean(favorite) },
+    }),
+  inspectSoundtrack: (fileName: string, content: string) =>
+    request<Record<string, unknown>>('/api/soundtracks/inspect', {
+      method: 'POST',
+      body: { file_name: fileName, content },
+      timeout: 120_000,
+    }),
+  uploadSoundtrack: (id: number, fileName: string, content: string, tags: unknown = null, rename = true) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/soundtracks`, {
+      method: 'POST',
+      body: { file_name: fileName, content, tags: tags || undefined, rename: Boolean(rename) },
+      timeout: 600_000,
+    }),
+  deleteSoundtrack: (id: number, fileId: number) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/soundtracks/${Number(fileId)}`, {
+      method: 'DELETE',
+      timeout: 60_000,
+    }),
+  retagSoundtracks: (id: number, body: unknown) =>
+    request<Record<string, unknown>>(`/api/roms/${Number(id)}/soundtracks/retag`, {
+      method: 'POST',
+      body,
+      timeout: 600_000,
+    }),
+  playerState: (state: unknown, options: Options = {}) =>
+    request<Record<string, unknown>>('/api/player', { method: 'POST', body: state, timeout: 8_000, ...options }),
+  playerCommand: () =>
+    request<{ command?: string; state?: import('./types').PlayerSnapshot }>('/api/player/command', {
+      timeout: 8_000,
+    }),
+
+  log: (lines = 200) => request<import('./types').LinesResponse>(`/api/log?lines=${lines}`),
+}

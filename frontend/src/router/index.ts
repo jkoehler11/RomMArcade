@@ -1,0 +1,48 @@
+import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+
+/**
+ * Hash routing is deliberate: the service serves static files from a single
+ * directory and the desktop webview may be pointed at a file-ish URL.  A hash
+ * keeps `/kiosk` and `/api` free for the Python service and makes every shelf
+ * link work from a bookmark without a rewrite rule.
+ */
+const routes: RouteRecordRaw[] = [
+  { path: '/', name: 'library', component: () => import('@/views/LibraryView.vue'), meta: { nav: 'library' } },
+  { path: '/library', redirect: '/' },
+  { path: '/platforms', name: 'platforms', component: () => import('@/views/PlatformsView.vue'), meta: { nav: 'platforms' } },
+  { path: '/platform/:slug', name: 'platform', component: () => import('@/views/PlatformView.vue'), meta: { nav: 'platforms' } },
+  { path: '/installed', name: 'installed', component: () => import('@/views/InstalledView.vue'), meta: { nav: 'installed' } },
+  { path: '/collections', name: 'collections', component: () => import('@/views/CollectionsView.vue'), meta: { nav: 'collections' } },
+  { path: '/collection/:id', name: 'collection', component: () => import('@/views/CollectionView.vue'), meta: { nav: 'collections' } },
+  { path: '/all/:kind', name: 'all', component: () => import('@/views/AllView.vue'), meta: { nav: 'library' } },
+  { path: '/search/:query(.*)', name: 'search', component: () => import('@/views/SearchView.vue'), meta: { nav: 'library' } },
+  { path: '/game/:id/:tab?/:sub?', name: 'game', component: () => import('@/views/GameView.vue'), meta: { nav: 'library' } },
+  { path: '/jukebox', name: 'jukebox', component: () => import('@/views/JukeboxView.vue'), meta: { nav: 'jukebox' } },
+  { path: '/emulators', name: 'emulators', component: () => import('@/views/EmulatorsView.vue'), meta: { nav: 'emulators' } },
+  { path: '/settings/:tab?', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { nav: '' } },
+  { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { nav: '' } },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { nav: '' } },
+]
+
+const scrollPositions = new Map<string, number>()
+
+export const router = createRouter({
+  history: createWebHashHistory(),
+  routes,
+  scrollBehavior(to, _from, savedPosition) {
+    if (savedPosition) return savedPosition
+    const remembered = scrollPositions.get(to.fullPath)
+    return remembered !== undefined ? { top: remembered, behavior: 'instant' as ScrollBehavior } : { top: 0 }
+  },
+})
+
+router.beforeEach((_to, from) => {
+  if (from.fullPath) scrollPositions.set(from.fullPath, window.scrollY)
+})
+
+router.afterEach((to) => {
+  document.title = 'RomMArcade'
+  void to
+})
+
+export default router

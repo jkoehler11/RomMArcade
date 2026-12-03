@@ -1,0 +1,230 @@
+import { createGlobalState } from '@vueuse/core'
+import { computed, ref } from 'vue'
+import { api } from '@/api/client'
+import type { EmulationJob, EmulatorUpdates, UpdateInfo } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
+import { toast } from '@/composables/useToasts'
+
+const ACTIVE = ['downloading', 'installing', 'restarting']
+const RESTARTS = ['appimage', 'bundle', 'windows']
+
+export function isTerminalJob(job: EmulationJob | null | undefined): boolean {
+  return !job || ['succeeded', 'failed', 'canceled'].includes(job.state)
+}
+
+export async function watchEmulationJob(
+  id: string,
+  onTick?: (job: EmulationJob) => void,
+): Promise<EmulationJob | null> {
+  for (;;) {
+    let job: EmulationJob | null = null
+    try {
+      job = (await api.emulationJob(id)).job
+    } catch {
+      return null
+    }
+    onTick?.(job)
+    if (isTerminalJob(job)) return job
+    await new Promise((resolve) => setTimeout(resolve, 900))
+  }
+}
+
+/**
+ * The top-right button answers two questions at once: is RomMArcade current,
+ * and is an emulator EmuLibrary installed behind its upstream release?
+ */
+export const useUpdatesStore = createGlobalState(() => {
+  const statusStore = useStatusStore()
+  const checking = ref(false)
+  const error = ref('')
+  const announced = ref('')
+  const open = ref(false)
+  const emulatorUpdates = ref<EmulatorUpdates | null>(null)
+  const emulatorUpdatesLoading = ref(false)
+
+  const info = computed<UpdateInfo | null>(() => statusStore.status.value?.update ?? null)
+  const jobActive = computed(() => Boolean(info.value?.job && ACTIVE.includes(info.value.job.status)))
+  const emulatorCount = computed(() => emulatorUpdates.value?.updates?.length ?? Number(statusStore.status.value?.emulator_updates?.count) ?? 0)
+
+  function announce(): void {
+    const current = info.value
+    if (!current?.available || current.dismissed || announced.value === current.latest) return
+    announced.value = current.latest || ''
+    toast(`RomMArcade ${current.latest} is available — Settings, About installs it`, 'info', 9000)
+  }
+
+  function apply(next: UpdateInfo): void {
+    if (statusStore.status.value) statusStore.status.value.update = next
+  }
+
+  async function check({ force = true, quiet = false } = {}): Promise<void> {
+    if (checking.value) return
+    checking.value = true
+    try {
+      const result = await api.checkUpdate(force)
+      apply(result.update)
+      error.value = ''
+      const current = info.value
+      if (current?.available && !current.dismissed) announce()
+      else if (!quiet) {
+        toast(current?.error ? `Update check failed: ${current.error}` : 'RomMArcade is up to date',
+          current?.error ? 'bad' : 'good', 5000)
+      }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err)
+      if (!quiet) toast(`Update check failed: ${error.value}`, 'bad', 6000)
+    } finally {
+      checking.value = false
+    }
+  }
+
+  async function install(): Promise<void> {
+    const current = info.value
+    const startedAt = statusStore.status.value?.started
+    try {
+      const result = await api.installUpdate()
+      apply(result.update)
+      // A bundle or AppImage restarts the service; wait for it to come back.
+      if (current && RESTARTS.includes(current.install_kind || '')) {
+        void waitForRestart(startedAt)
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'bad')
+    }
+  }
+
+  async function waitForRestart(startedBefore: number | undefined): Promise<void> {
+    const began = Date.now()
+    let wentDown = false
+    while (Date.now() - began < 120_000) {
+      await new Promise((resolve) => setTimeout(resolve, 800))
+      let probe: { started?: number } | null = null
+      try {
+        probe = await api.status()
+      } catch {
+        wentDown = true
+        continue
+      }
+      if (wentDown || (startedBefore && probe.started && probe.started !== startedBefore)) {
+        location.reload()
+        return
+      }
+      if (Date.now() - began > 15_000) break
+    }
+  }
+
+  async function dismiss(dismissed: boolean): Promise<void> {
+    const current = info.value
+    try {
+      const result = await api.dismissUpdate(dismissed ? current?.latest || '' : '')
+      apply(result.update)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'bad')
+    }
+  }
+
+  async function loadEmulatorUpdates(force = false): Promise<void> {
+    emulatorUpdatesLoading.value = true
+    try {
+      emulatorUpdates.value = await api.emulatorUpdates(force)
+    } catch (err) {
+      emulatorUpdates.value = {
+        updates: [], manual: [], system: [],
+        error: err instanceof Error ? err.message : String(err),
+      }
+    } finally {
+      emulatorUpdatesLoading.value = false
+    }
+    if (statusStore.status.value) {
+      const list = emulatorUpdates.value?.updates || []
+      statusStore.status.value.emulator_updates = {
+        checked: true,
+        count: list.length,
+        checked_at: emulatorUpdates.value?.checked_at || '',
+        error: emulatorUpdates.value?.error || '',
+      }
+    }
+  }
+
+  async function startEmulatorUpdate(emulator: string, appId = ''): Promise<EmulationJob | null> {
+    const result = await api.updateEmulator({ emulator, app_id: appId })
+    const job = await watchEmulationJob(result.job.id)
+    if (job?.state === 'succeeded') await loadEmulatorUpdates(true)
+    return job
+  }
+
+  const label = computed(() => {
+    const current = info.value
+    const job = current?.job
+    if (jobActive.value && job) {
+      if (job.status === 'downloading') return `Updating ${Math.max(1, Math.round(Number(job.progress) || 0))}%`
+      if (job.status === 'installing') return 'Installing…'
+      return 'Restarting…'
+    }
+    if (checking.value) return 'Checking…'
+    if (current?.available && !current.dismissed) {
+      return emulatorCount.value ? `Updates · ${emulatorCount.value + 1}` : `Update ${current.latest}`
+    }
+    if (emulatorCount.value) return `${emulatorCount.value} emulator update${emulatorCount.value === 1 ? '' : 's'}`
+    if (current?.error || error.value) return 'Check failed'
+    if (current?.checked_at) return 'Up to date'
+    return 'Check for updates'
+  })
+
+  const glyph = computed<'refresh' | 'download' | 'alert' | 'check' | ''>(() => {
+    const current = info.value
+    if (jobActive.value || checking.value) return ''
+    if (current?.available && !current.dismissed) return 'download'
+    if (emulatorCount.value) return 'download'
+    if (current?.error || error.value) return 'alert'
+    if (current?.checked_at) return 'check'
+    return 'refresh'
+  })
+
+  const classes = computed(() => {
+    const current = info.value
+    if (jobActive.value) return ['busy']
+    if (checking.value) return ['busy']
+    if (current?.available && !current.dismissed) return ['hot']
+    if (emulatorCount.value) return ['hot']
+    if (current?.error || error.value) return ['warn']
+    if (current?.checked_at) return ['current']
+    return ['quiet']
+  })
+
+  const title = computed(() => {
+    const current = info.value
+    if (jobActive.value) return current?.job?.message || 'An update is being installed.'
+    if (checking.value) return 'Asking GitHub for the newest release…'
+    if (current?.available && !current.dismissed) {
+      return `RomMArcade ${current.latest} is available`
+        + (emulatorCount.value ? `, and ${emulatorCount.value} emulator update${emulatorCount.value === 1 ? '' : 's'}` : '')
+        + ' — click to review them'
+    }
+    if (current?.error || error.value) return `${current?.error || error.value} — click to try again`
+    if (current?.checked_at) return `RomMArcade ${current.current || ''} is the newest release — checked ${current.checked_at}. Click to check again.`
+    return 'Ask GitHub for the newest release'
+  })
+
+  return {
+    checking,
+    error,
+    info,
+    open,
+    emulatorUpdates,
+    emulatorUpdatesLoading,
+    emulatorCount,
+    jobActive,
+    label,
+    glyph,
+    classes,
+    title,
+    announce,
+    check,
+    install,
+    dismiss,
+    loadEmulatorUpdates,
+    startEmulatorUpdate,
+    apply,
+  }
+})

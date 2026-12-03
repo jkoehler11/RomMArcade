@@ -1944,7 +1944,7 @@ class IntegrationTests(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=5) as response:
             body = response.read().decode()
         self.assertIn("<title>RomMArcade</title>", body)
-        self.assertIn("/js/app.js", body)
+        self.assertIn("/assets/app-", body)
 
     def test_12_log_and_debug(self):
         status, payload = self.call("/api/debug")

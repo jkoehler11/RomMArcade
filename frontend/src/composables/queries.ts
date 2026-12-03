@@ -1,0 +1,70 @@
+import { useQuery } from '@tanstack/vue-query'
+import { computed, unref, type MaybeRefOrGetter } from 'vue'
+import { api } from '@/api/client'
+import { keys } from '@/api/keys'
+import type { Platform, Rom, RomList } from '@/api/types'
+
+/**
+ * Query wrappers are thin on purpose: they own the key and the unwrapping, and
+ * leave every view free to decide what a loading skeleton looks like.  Views
+ * that ask for the same shelf share one request through TanStack's cache.
+ */
+
+export function usePlatformsQuery(all = false) {
+  const query = useQuery({
+    queryKey: all ? keys.platformsAll : keys.platforms,
+    queryFn: () => (all ? api.platforms({ all: true }) : api.platforms()),
+    staleTime: 60_000,
+  })
+  const platforms = computed<Platform[]>(() => query.data.value?.platforms ?? [])
+  return { ...query, platforms }
+}
+
+export function useInstallsQuery() {
+  const query = useQuery({
+    queryKey: keys.installs,
+    queryFn: () => api.installs(),
+    staleTime: 20_000,
+  })
+  const installs = computed(() => query.data.value?.installs ?? [])
+  const history = computed(() => query.data.value?.history ?? [])
+  return { ...query, installs, history }
+}
+
+export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>>, enabled: MaybeRefOrGetter<boolean> = true) {
+  const resolved = computed(() => (typeof params === 'function' ? params() : unref(params)))
+  const query = useQuery({
+    queryKey: computed(() => keys.roms(resolved.value)),
+    queryFn: () => api.roms(resolved.value),
+    enabled,
+    staleTime: 30_000,
+  })
+  const roms = computed<Rom[]>(() => query.data.value?.items ?? [])
+  const total = computed(() => query.data.value?.total ?? 0)
+  return { ...query, roms, total, params: resolved }
+}
+
+export function useRomQuery(id: MaybeRefOrGetter<number>) {
+  const resolved = computed(() => Number(typeof id === 'function' ? id() : unref(id)))
+  const query = useQuery({
+    queryKey: computed(() => keys.rom(resolved.value)),
+    queryFn: () => api.rom(resolved.value).then((response) => response.rom),
+    enabled: computed(() => Number.isFinite(resolved.value) && resolved.value > 0),
+    staleTime: 30_000,
+  })
+  return { ...query, rom: computed(() => query.data.value ?? null) }
+}
+
+export function useCollectionsQuery(fresh = false) {
+  const query = useQuery({
+    queryKey: keys.collections,
+    queryFn: () => api.collections(fresh),
+    staleTime: 30_000,
+  })
+  const collections = computed(() => query.data.value?.collections ?? [])
+  return { ...query, collections, reason: computed(() => query.data.value?.reason ?? '') }
+}
+
+export function emptyList(): RomList {
+  return { items: [], total: 0, limit: 0, offset: 0 }
+}

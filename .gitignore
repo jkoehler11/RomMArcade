@@ -8,6 +8,14 @@ dist/
 .DS_Store
 *.part
 
+# The Vue front end: dependencies and build caches stay out of the repo; the
+# built assets under rommarcade/web/assets are committed because the Python
+# package serves them.
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
+
 # Native EmuLibrary runtime artifacts are built from the pinned release and
 # committed so every desktop package contains a working provider.
 

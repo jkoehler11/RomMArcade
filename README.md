@@ -210,9 +210,16 @@ python packaging/build_desktop.py
 python3 -m unittest discover -s tests   # 414 tests, no network
 ```
 
-The web client is plain ES modules — no bundler, no build step for the front end — served by the
-same Python process that serves the API. Editing `rommarcade/web/` is enough to see a change in a
-source install.
+The web client is a Vue 3 + TypeScript single-page app under `frontend/`, built with Vite into
+`rommarcade/web/assets/` and served by the same Python process that serves the API. A checkout
+ships the built files, so editing `rommarcade/web/` is not how the UI changes; run the frontend
+build after changing `frontend/`:
+
+```bash
+cd frontend
+npm ci
+npm run build      # writes ../rommarcade/web
+```
 
 ## License
 

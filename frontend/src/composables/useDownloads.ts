@@ -1,0 +1,117 @@
+import { useQueryClient } from '@tanstack/vue-query'
+import { createGlobalState } from '@vueuse/core'
+import { computed, ref } from 'vue'
+import { api } from '@/api/client'
+import type { DeeplinkTarget, InstallJob } from '@/api/types'
+import { toast } from '@/composables/useToasts'
+import { keys } from '@/api/keys'
+
+const BUSY_MS = 1200
+const IDLE_MS = 5000
+
+/**
+ * One poll for everything that changes between actions: install jobs and the
+ * deep-link queue.  It backs off when the shelf is quiet and stops entirely
+ * while the window is hidden.
+ */
+export const useDownloadsStore = createGlobalState(() => {
+  const queryClient = useQueryClient()
+  const jobs = ref<InstallJob[]>([])
+  const primed = ref(false)
+  const seenDone = new Set<string>()
+  const seenError = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let running = false
+  const doneHandlers = new Set<(job: InstallJob) => void>()
+
+  const busy = computed(() =>
+    jobs.value.some((job) => ['queued', 'downloading', 'extracting'].includes(job.status)),
+  )
+
+  function invalidateAfterInstall(): void {
+    void queryClient.invalidateQueries({ queryKey: keys.installs })
+    void queryClient.invalidateQueries({ queryKey: keys.platforms })
+    void queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+    void queryClient.invalidateQueries({ queryKey: keys.romRoot })
+  }
+
+  function apply(next: InstallJob[]): void {
+    jobs.value = next
+    for (const job of next) {
+      const key = `${job.id}:${job.status}`
+      if (job.status === 'done' && !seenDone.has(key)) {
+        seenDone.add(key)
+        toast(`${job.name || 'Game'} installed`, 'good')
+        invalidateAfterInstall()
+        for (const handler of doneHandlers) handler(job)
+      }
+      if (job.status === 'error' && !seenError.has(key)) {
+        seenError.add(key)
+        toast(job.error || `${job.name || 'Game'} could not be installed`, 'bad', 7000)
+      }
+      if (job.status === 'canceled' && primed.value) {
+        toast(`${job.name || 'Install'} cancelled`, 'info')
+      }
+    }
+    if (primed.value && !next.length) invalidateAfterInstall()
+  }
+
+  async function pollPulse(onDeeplink?: (target: DeeplinkTarget) => void): Promise<void> {
+    if (document.hidden) return
+    let data
+    try {
+      data = await api.pulse()
+    } catch {
+      return
+    }
+    apply(data.downloads || [])
+    primed.value = true
+    if (data.deeplink && onDeeplink) onDeeplink(data.deeplink)
+  }
+
+  function schedule(onDeeplink?: (target: DeeplinkTarget) => void): void {
+    clearTimeout(timer)
+    const delay = busy.value ? BUSY_MS : IDLE_MS
+    timer = setTimeout(async () => {
+      await pollPulse(onDeeplink)
+      if (running) schedule(onDeeplink)
+    }, delay)
+  }
+
+  function start(onDeeplink?: (target: DeeplinkTarget) => void): void {
+    if (running) return
+    running = true
+    schedule(onDeeplink)
+  }
+
+  function stop(): void {
+    running = false
+    clearTimeout(timer)
+  }
+
+  /** Draw the tray immediately after an install starts, without waiting a tick. */
+  async function refresh(): Promise<void> {
+    try {
+      apply((await api.downloads()).downloads || [])
+    } catch {
+      /* the next poll will retry */
+    }
+  }
+
+  async function cancel(id: string): Promise<void> {
+    try {
+      await api.cancelDownload(id)
+      await refresh()
+      toast('Install cancelled', 'info')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'bad')
+    }
+  }
+
+  return { jobs, busy, apply, pollPulse, start, stop, refresh, cancel, onJobDone }
+
+  function onJobDone(handler: (job: InstallJob) => void): () => void {
+    doneHandlers.add(handler)
+    return () => doneHandlers.delete(handler)
+  }
+})

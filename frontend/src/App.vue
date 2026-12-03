@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import { computed, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useEventListener } from '@vueuse/core'
+import { useQueryClient } from '@tanstack/vue-query'
+import ConfirmDialog from 'primevue/confirmdialog'
+import { api, ApiError } from '@/api/client'
+import { useDownloadsStore } from '@/composables/useDownloads'
+import { useRomActions } from '@/composables/useRomActions'
+import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
+import { useUpdatesStore } from '@/composables/useUpdates'
+import type { DeeplinkTarget } from '@/api/types'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import DownloadTray from '@/components/layout/DownloadTray.vue'
+import SearchBox from '@/components/layout/SearchBox.vue'
+import ServerPill from '@/components/layout/ServerPill.vue'
+import ToastStack from '@/components/layout/ToastStack.vue'
+import UpdatePill from '@/components/layout/UpdatePill.vue'
+import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
+import PlayerBar from '@/components/jukebox/PlayerBar.vue'
+
+const status = useStatusStore()
+const updates = useUpdatesStore()
+const downloads = useDownloadsStore()
+const actions = useRomActions()
+const toasts = useToasts()
+const queryClient = useQueryClient()
+const route = useRoute()
+const router = useRouter()
+
+const nav = [
+  { key: 'library', label: 'Library', to: '/' },
+  { key: 'platforms', label: 'Platforms', to: '/platforms' },
+  { key: 'installed', label: 'Installed', to: '/installed' },
+  { key: 'collections', label: 'Collections', to: '/collections' },
+  { key: 'jukebox', label: 'Jukebox', to: '/jukebox' },
+  { key: 'emulators', label: 'Emulators', to: '/emulators' },
+]
+
+const activeNav = computed(() => {
+  if (['library', 'all', 'search', 'game', 'platform'].includes(String(route.name))) {
+    return String(route.name) === 'platform' ? 'platforms' : 'library'
+  }
+  return String(route.meta.nav || '')
+})
+
+const booted = computed(() => status.ready.value && !status.kioskCabinet.value)
+
+async function handleDeeplink(target: DeeplinkTarget): Promise<void> {
+  if (target.rom) {
+    try {
+      const { rom } = await api.rom(target.rom)
+      if (target.play) {
+        if (rom.installed) await actions.playRom(rom.id)
+        else await actions.installRom(rom, { play: true })
+      } else {
+        await router.push(`/game/${rom.id}`)
+      }
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    }
+    return
+  }
+  if (target.platform) await router.push(`/platform/${encodeURIComponent(target.platform)}`)
+}
+
+async function refresh(): Promise<void> {
+  await queryClient.invalidateQueries()
+  await status.refreshStatus()
+  toasts.toast('Library refreshed', 'good')
+}
+
+async function toggleFullscreen(): Promise<void> {
+  try {
+    const result = await api.windowFullscreen()
+    if (result && result.supported === false) {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409) return
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+function reload(): void {
+  location.reload()
+}
+
+useEventListener(document, 'keydown', (event: KeyboardEvent) => {
+  if (event.key === 'F11') {
+    event.preventDefault()
+    void toggleFullscreen()
+  }
+})
+
+onMounted(async () => {
+  await status.load()
+  status.applyDisplayMode()
+  if (status.fatal.value) return
+  if (!status.status.value?.configured && route.name !== 'setup') {
+    await router.replace('/setup')
+    return
+  }
+  if (status.kioskCabinet.value) {
+    location.replace('/kiosk')
+    return
+  }
+  downloads.start((target) => void handleDeeplink(target))
+  window.setTimeout(() => void updates.check({ force: false, quiet: true }), 1200)
+  window.setTimeout(() => void updates.loadEmulatorUpdates(false), 3200)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void downloads.pollPulse((target) => void handleDeeplink(target))
+  })
+})
+</script>
+
+<template>
+  <div class="boot" :class="{ done: booted }" aria-hidden="true">
+    <div class="boot-mark"><span>RomM</span><span>Arcade</span></div>
+    <div class="boot-bar"><i /></div>
+  </div>
+
+  <header v-show="booted" class="topbar">
+    <RouterLink class="brand" to="/" aria-label="RomMArcade library">
+      <span class="brand-glyph"><AppIcon name="cart" :size="19" /></span>
+      <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
+    </RouterLink>
+    <nav class="topnav" aria-label="Main">
+      <RouterLink
+        v-for="item in nav"
+        :key="item.key"
+        :to="item.to"
+        :class="{ active: activeNav === item.key }"
+      >
+        {{ item.label }}
+      </RouterLink>
+    </nav>
+    <SearchBox />
+    <UpdatePill />
+    <ServerPill />
+    <button class="icon-btn" type="button" title="Refresh library" aria-label="Refresh library" @click="refresh">
+      <AppIcon name="refresh" />
+    </button>
+  </header>
+
+  <main v-show="booted" class="view">
+    <EmptyState
+      v-if="status.fatal.value"
+      glyph="alert"
+      title="RomMArcade cannot reach its own service"
+      :body="status.fatal.value"
+    >
+      <button class="btn primary" type="button" @click="reload">Try again</button>
+    </EmptyState>
+    <RouterView v-else v-slot="{ Component }">
+      <component :is="Component" :key="route.fullPath" />
+    </RouterView>
+  </main>
+
+  <DownloadTray />
+  <ToastStack />
+  <UpdatesDialog />
+  <ConfirmDialog />
+  <PlayerBar />
+</template>
+
+<style>
+.toast-move,
+.toast-enter-active,
+.toast-leave-active { transition: all .22s ease; }
+.toast-enter-from,
+.toast-leave-to { opacity: 0; transform: translateY(8px); }
+.toast-leave-active { position: absolute; }
+</style>

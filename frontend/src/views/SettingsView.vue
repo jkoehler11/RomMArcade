@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import AboutSettings from '@/components/settings/AboutSettings.vue'
+import EmulatorSettings from '@/components/settings/EmulatorSettings.vue'
+import KioskSettings from '@/components/settings/KioskSettings.vue'
+import PlatformSettings from '@/components/settings/PlatformSettings.vue'
+import ServerSettings from '@/components/settings/ServerSettings.vue'
+import type { IconName } from '@/components/ui/icons'
+
+const route = useRoute()
+
+const TABS: Array<{ key: string; label: string; icon: IconName }> = [
+  { key: 'server', label: 'Server', icon: 'server' },
+  { key: 'emulators', label: 'Emulators', icon: 'cart' },
+  { key: 'kiosk', label: 'Kiosk', icon: 'settings' },
+  { key: 'platforms', label: 'Platforms', icon: 'grid' },
+  { key: 'about', label: 'About', icon: 'info' },
+]
+
+const tab = computed(() => {
+  const wanted = String(route.params.tab || 'server')
+  return TABS.some((entry) => entry.key === wanted) ? wanted : 'server'
+})
+</script>
+
+<template>
+  <PageHeader
+    eyebrow="Setup"
+    title="Settings"
+    sub="Server, emulator display, kiosk mode and how RomMArcade behaves on this machine."
+  >
+    <template #actions>
+      <RouterLink class="btn" to="/setup" title="Reopen the first-run wizard for the server, sign-in and game folders">
+        <AppIcon name="refresh" /> Run setup again
+      </RouterLink>
+    </template>
+  </PageHeader>
+
+  <div class="settings-grid">
+    <nav class="tabs" aria-label="Settings">
+      <RouterLink
+        v-for="entry in TABS"
+        :key="entry.key"
+        class="tab"
+        :class="{ active: tab === entry.key }"
+        :to="`/settings/${entry.key}`"
+      >
+        <AppIcon :name="entry.icon" :size="16" />
+        {{ entry.label }}
+      </RouterLink>
+    </nav>
+    <div class="settings-body">
+      <ServerSettings v-if="tab === 'server'" />
+      <EmulatorSettings v-else-if="tab === 'emulators'" />
+      <KioskSettings v-else-if="tab === 'kiosk'" />
+      <PlatformSettings v-else-if="tab === 'platforms'" />
+      <AboutSettings v-else />
+    </div>
+  </div>
+</template>

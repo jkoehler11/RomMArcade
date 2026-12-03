@@ -1,0 +1,157 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import Select from 'primevue/select'
+import { useDownloadsStore } from '@/composables/useDownloads'
+import { usePlatformsQuery, useRomListQuery } from '@/composables/queries'
+import { useStatusStore } from '@/composables/useStatus'
+import { useSortKey, useViewMode } from '@/lib/storage'
+import { withInstallJob } from '@/lib/rom'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import Banner from '@/components/ui/Banner.vue'
+import BiosManagerDialog from '@/components/platform/BiosManagerDialog.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import GameGrid from '@/components/rom/GameGrid.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
+import UploadGamesDialog from '@/components/platform/UploadGamesDialog.vue'
+import ViewToggle from '@/components/ui/ViewToggle.vue'
+
+const route = useRoute()
+const status = useStatusStore()
+const downloads = useDownloadsStore()
+const platformsQuery = usePlatformsQuery()
+const slug = computed(() => String(route.params.slug || ''))
+const platform = computed(() => platformsQuery.platforms.value.find((entry) =>
+  (entry.fs_slug || entry.slug) === slug.value || entry.slug === slug.value))
+const { sort, setSort } = useSortKey(slug.value)
+const { mode, setMode } = useViewMode(`platform:${slug.value}`)
+
+const romsQuery = useRomListQuery(
+  () => ({ platform: platform.value?.fs_slug || platform.value?.slug || slug.value, limit: 150, sort: sort.value }),
+  computed(() => Boolean(platform.value)),
+)
+
+const uploadOpen = ref(false)
+const biosOpen = ref(false)
+const emulatorsOpen = ref(false)
+
+const playable = computed(() => status.emulationReady.value)
+const roms = computed(() => romsQuery.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))
+const local = computed(() => platform.value?.local || {})
+const enabled = computed(() => local.value.enabled !== false)
+const gameCount = computed(() => Number(romsQuery.total.value ?? platform.value?.game_count ?? platform.value?.rom_count) || 0)
+const mapped = computed(() => Boolean(enabled.value && local.value.path && local.value.launcher))
+const hasBios = computed(() => Boolean((local.value.bios_required || []).length || (local.value.bios_missing || []).length))
+const rommUrl = computed(() => status.server.value.url && platform.value?.id != null
+  ? `${status.server.value.url}/platform/${encodeURIComponent(String(platform.value.id))}`
+  : '')
+
+const sortOptions = [
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest first', value: 'newest' },
+  { label: 'Largest first', value: 'size' },
+]
+</script>
+
+<template>
+  <PageSkeleton v-if="platformsQuery.isPending.value || (platform && romsQuery.isPending.value)" :cards="12" />
+
+  <EmptyState
+    v-else-if="!platform"
+    glyph="alert"
+    title="That platform is not in this library"
+    :body="`No platform called ${slug} in this library.`"
+  >
+    <RouterLink class="btn primary" to="/platforms">All platforms</RouterLink>
+  </EmptyState>
+
+  <template v-else>
+    <PageHeader
+      eyebrow="Platform"
+      :title="platform.display_name || platform.name || slug"
+      :sub="[
+        `${gameCount} game${gameCount === 1 ? '' : 's'} in the library`,
+        local.installed_count ? `${local.installed_count} installed here` : '',
+        mapped ? `${local.launcher_name}${local.core ? ` / ${local.core}` : ''}` : '',
+      ].filter(Boolean).join(' · ')"
+    >
+      <template #actions>
+        <button class="btn" type="button" @click="uploadOpen = true"><AppIcon name="upload" /> Upload game</button>
+        <a v-if="rommUrl" class="btn" :href="rommUrl" target="_blank" rel="noopener noreferrer">
+          Open in RomM <AppIcon name="external" />
+        </a>
+        <button class="btn" type="button" title="Manage this platform's emulator: install, update, controller, cores, BIOS and configs" @click="emulatorsOpen = true">
+          <AppIcon name="cart" /> Emulator
+        </button>
+        <button v-if="enabled && hasBios" class="btn" type="button" @click="biosOpen = true">
+          <AppIcon name="download" /> BIOS files
+        </button>
+        <ViewToggle :model-value="mode" @update:model-value="setMode" />
+        <Select
+          :model-value="sort"
+          :options="sortOptions"
+          option-label="label"
+          option-value="value"
+          aria-label="Sort games"
+          style="width:160px"
+          @update:model-value="setSort"
+        />
+      </template>
+    </PageHeader>
+
+    <Banner
+      v-if="!enabled"
+      tone="warn"
+      title="Emulation is off"
+      text="Games are still browsable. Turn EmuLibrary back on to install and launch them."
+    >
+      <template #action><RouterLink class="btn small" to="/emulators">Open emulator settings</RouterLink></template>
+    </Banner>
+    <Banner
+      v-else-if="!local.path"
+      tone="warn"
+      title="No folder for this platform"
+      :text="`EmuLibrary's catalogue does not map ${platform.fs_slug} to a folder, so this system cannot be installed here.`"
+    >
+      <template #action><RouterLink class="btn small" to="/emulators">Emulator settings</RouterLink></template>
+    </Banner>
+    <Banner
+      v-else-if="!local.exists"
+      tone="warn"
+      title="The game folder is created on first install"
+      :text="`${local.path} is not there yet. RomMArcade creates it when you install a game for ${platform.display_name || platform.fs_slug}.`"
+    >
+      <template #action><RouterLink class="btn small" to="/emulators">Change folder</RouterLink></template>
+    </Banner>
+    <Banner
+      v-else-if="!local.launcher"
+      tone="warn"
+      title="No emulator for this platform"
+      text="The game folder exists, but no installed emulator serves this system. Install one from the Emulators page."
+    >
+      <template #action><RouterLink class="btn small" to="/emulators">Install an emulator</RouterLink></template>
+    </Banner>
+
+    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" />
+    <EmptyState
+      v-else
+      glyph="cart"
+      title="No games here yet"
+      body="This platform exists in RomM but has no visible games on this server."
+    >
+      <button class="btn primary" type="button" @click="uploadOpen = true"><AppIcon name="upload" /> Upload game</button>
+    </EmptyState>
+
+    <div v-if="romsQuery.total.value > roms.length" class="row" style="justify-content:center;margin-top:26px">
+      <button class="btn" type="button" :disabled="romsQuery.isFetching.value" @click="romsQuery.refetch()">
+        Load more <AppIcon name="arrow" />
+      </button>
+    </div>
+
+    <UploadGamesDialog v-model:visible="uploadOpen" :platform="platform" />
+    <BiosManagerDialog v-model:visible="biosOpen" :platform="platform" />
+    <PlatformEmulatorsDialog v-model:visible="emulatorsOpen" :platform="platform" />
+  </template>
+</template>

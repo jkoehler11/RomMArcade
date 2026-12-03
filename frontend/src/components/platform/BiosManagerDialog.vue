@@ -1,0 +1,329 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import { useConfirm } from 'primevue/useconfirm'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { api } from '@/api/client'
+import { keys } from '@/api/keys'
+import type { Platform } from '@/api/types'
+import { usePlatformsQuery } from '@/composables/queries'
+import { useToasts } from '@/composables/useToasts'
+import { fmtBytes } from '@/lib/format'
+import AppIcon from '../ui/AppIcon.vue'
+
+interface Firmware {
+  id: number
+  file_name: string
+  file_size_bytes?: number
+  installed?: boolean
+}
+
+interface LocalBiosFile {
+  name: string
+  size?: number
+}
+
+interface LocalBios {
+  files?: LocalBiosFile[]
+  folder?: string
+  bios_status?: BiosStatus[]
+  bios_folder?: string
+  message?: string
+}
+
+interface BiosStatus {
+  name: string
+  status: string
+  path?: string
+  size?: number
+  actual_size?: number
+  found?: string
+  aliases?: string[]
+  can_repair?: boolean
+}
+
+const props = defineProps<{ visible: boolean; platform: Platform }>()
+const emit = defineEmits<{ 'update:visible': [visible: boolean] }>()
+
+const confirm = useConfirm()
+const queryClient = useQueryClient()
+const toasts = useToasts()
+const platformsQuery = usePlatformsQuery()
+const filter = ref('')
+const uploading = ref(false)
+const busyIds = ref<Set<number>>(new Set())
+const picker = ref<HTMLInputElement | null>(null)
+const LIMIT = 6
+
+const platform = computed(() =>
+  platformsQuery.platforms.value.find((entry) => entry.id === props.platform.id) || props.platform,
+)
+const local = computed(() => platform.value.local || {})
+
+const statuses = computed<BiosStatus[]>(() => {
+  if (local.value.bios_status?.length) return local.value.bios_status as BiosStatus[]
+  return (local.value.bios_required || []).map((name) => ({
+    name,
+    status: (local.value.bios_missing || []).includes(name) ? 'missing' : 'present',
+  }))
+})
+
+const firmwareQuery = useQuery({
+  queryKey: computed(() => ['firmware', props.platform.id]),
+  queryFn: () => api.firmware(Number(props.platform.id)),
+  enabled: computed(() => props.visible),
+  staleTime: 10_000,
+})
+const localQuery = useQuery({
+  queryKey: computed(() => ['bios-local', props.platform.id]),
+  queryFn: () => api.localBios(Number(props.platform.id)),
+  enabled: computed(() => props.visible),
+  staleTime: 10_000,
+})
+
+const firmware = computed<Firmware[]>(() => (firmwareQuery.data.value?.firmware as Firmware[]) || [])
+const localFiles = computed<LocalBiosFile[]>(() => (localQuery.data.value as LocalBios)?.files || [])
+const localFolder = computed(() => (localQuery.data.value as LocalBios)?.folder || '')
+
+const STATUS_LABEL: Record<string, string> = {
+  present: 'Present', invalid: 'Wrong size', alias: 'Wrong name', misplaced: 'Wrong folder', missing: 'Missing',
+}
+
+function matches(name: string | undefined): boolean {
+  const query = filter.value.trim().toLowerCase()
+  return !query || String(name || '').toLowerCase().includes(query)
+}
+
+const rommRows = computed(() => firmware.value.filter((file) => matches(file.file_name)))
+const localRows = computed(() => {
+  const names = new Set(firmware.value.map((file) => String(file.file_name).toLowerCase()))
+  return localFiles.value.filter((file) => !names.has(String(file.name).toLowerCase()) && matches(file.name))
+})
+const missingRows = computed(() => {
+  const names = new Set(firmware.value.map((file) => String(file.file_name).toLowerCase()))
+  return statuses.value.filter((entry) =>
+    ![entry.name, ...(entry.aliases || [])].some((name) => names.has(String(name || '').toLowerCase())),
+  )
+})
+const canRepair = computed(() => statuses.value.some((entry) => entry.can_repair))
+
+watch(() => props.visible, (open) => {
+  if (!open) return
+  filter.value = ''
+  void firmwareQuery.refetch()
+  void localQuery.refetch()
+})
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([
+    firmwareQuery.refetch(),
+    localQuery.refetch(),
+    platformsQuery.refetch(),
+    queryClient.invalidateQueries({ queryKey: keys.platforms }),
+  ])
+}
+
+function withBusy(id: number, value: boolean): void {
+  const next = new Set(busyIds.value)
+  if (value) next.add(id)
+  else next.delete(id)
+  busyIds.value = next
+}
+
+async function download(file: Firmware): Promise<void> {
+  withBusy(file.id, true)
+  try {
+    await api.bios(Number(props.platform.id), file.id)
+    toasts.toast(`${file.file_name} copied to this machine's BIOS folder`, 'good')
+    await refreshAll()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    withBusy(file.id, false)
+  }
+}
+
+function removeFirmware(file: Firmware): void {
+  confirm.require({
+    message: `Delete ${file.file_name} from RomM? This removes it from the server's BIOS folder.`,
+    header: 'Delete from RomM',
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: 'Delete',
+    rejectLabel: 'Cancel',
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      try {
+        await api.deleteFirmware(file.id)
+        toasts.toast(`${file.file_name} deleted from RomM`, 'good')
+        await refreshAll()
+      } catch (error) {
+        toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+      }
+    },
+  })
+}
+
+function removeLocal(name: string, inRomm = false): void {
+  confirm.require({
+    message: inRomm
+      ? `Delete ${name} from this machine's BIOS folder? It stays in RomM.`
+      : `Delete ${name} from this machine's BIOS folder?`,
+    header: 'Remove local BIOS file',
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: 'Delete',
+    rejectLabel: 'Cancel',
+    acceptClass: 'p-button-danger',
+    accept: async () => {
+      try {
+        await api.deleteLocalBios(Number(props.platform.id), name)
+        toasts.toast(`${name} removed from this machine`, 'good')
+        await refreshAll()
+      } catch (error) {
+        toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+      }
+    },
+  })
+}
+
+async function repair(): Promise<void> {
+  try {
+    const result = await api.repairBios(Number(props.platform.id))
+    const copied = Number(result.copied ? (result.copied as unknown[]).length : 0)
+    const failed = (result.failed as Array<{ name: string; reason: string }>) || []
+    if (copied) toasts.toast(`${copied} BIOS file${copied === 1 ? '' : 's'} put in place`, 'good')
+    for (const item of failed) toasts.toast(`${item.name}: ${item.reason}`, 'bad')
+    if (!copied && !failed.length) toasts.toast('Nothing to fix', 'info')
+    await refreshAll()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+async function toBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+  }
+  return btoa(binary)
+}
+
+async function upload(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files || [])
+  if (!files.length) return
+  uploading.value = true
+  try {
+    for (const file of files) {
+      await api.uploadFirmware(Number(props.platform.id), file.name, await toBase64(file))
+    }
+    toasts.toast(`Uploaded ${files.length} BIOS file${files.length === 1 ? '' : 's'} to RomM`, 'good')
+    input.value = ''
+    await refreshAll()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    uploading.value = false
+  }
+}
+</script>
+
+<template>
+  <Dialog
+    :visible="visible"
+    modal
+    :header="`BIOS files · ${platform.display_name || platform.name || platform.fs_slug}`"
+    :style="{ width: 'min(680px, calc(100vw - 28px))' }"
+    :draggable="false"
+    @update:visible="emit('update:visible', $event)"
+  >
+    <div class="bios-manager">
+      <div v-if="statuses.length" class="bios-required">
+        <h3>Required BIOS</h3>
+        <div v-for="entry in statuses" :key="entry.name" class="bios-row">
+          <div class="grow">
+            <div class="bios-name">{{ entry.name }}</div>
+            <div v-if="entry.status === 'invalid'" class="note">{{ entry.actual_size || 0 }} bytes — expected {{ entry.size || 0 }}</div>
+            <div v-else-if="(entry.status === 'alias' || entry.status === 'misplaced') && entry.found" class="note">Found {{ entry.found }}</div>
+          </div>
+          <span class="chip" :class="entry.status === 'present' ? 'ok' : ''">{{ STATUS_LABEL[entry.status] || entry.status }}</span>
+        </div>
+        <button v-if="canRepair" class="btn small" type="button" style="margin-top:8px" @click="repair">
+          <AppIcon name="refresh" /> Fix placement
+        </button>
+        <p v-if="local.bios_folder" class="note">Folder: {{ local.bios_folder }}</p>
+      </div>
+
+      <InputText v-model="filter" type="search" placeholder="Filter BIOS files…" />
+
+      <section>
+        <h3>In RomM · {{ rommRows.length }}<template v-if="rommRows.length !== firmware.length"> of {{ firmware.length }}</template></h3>
+        <p v-if="firmwareQuery.isPending.value" class="note">Reading RomM…</p>
+        <p v-else-if="!rommRows.length" class="note">{{ firmware.length ? 'No BIOS file matches that filter.' : 'RomM has no BIOS files for this platform yet.' }}</p>
+        <div v-for="file in rommRows.slice(0, LIMIT)" :key="file.id" class="bios-row">
+          <div class="grow">
+            <div class="bios-name">{{ file.file_name }}</div>
+            <div class="note">{{ fmtBytes(Number(file.file_size_bytes) || 0) }} · RomM</div>
+          </div>
+          <div class="row">
+            <span v-if="file.installed" class="chip ok"><AppIcon name="check" :size="12" /> On this machine</span>
+            <button v-if="file.installed" class="btn small ghost" type="button" @click="removeLocal(file.file_name, true)">Remove local</button>
+            <button v-else class="btn small" type="button" :disabled="busyIds.has(file.id)" @click="download(file)">
+              <AppIcon name="download" /> {{ busyIds.has(file.id) ? 'Downloading…' : 'Download' }}
+            </button>
+            <button class="btn small danger" type="button" @click="removeFirmware(file)"><AppIcon name="trash" /> Delete</button>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="statuses.length">
+        <h3>Required but not in RomM · {{ missingRows.length }}</h3>
+        <p v-if="!missingRows.length" class="note">Every required BIOS file is in RomM.</p>
+        <div v-for="entry in missingRows" :key="entry.name" class="bios-row">
+          <div class="grow">
+            <div class="bios-name">{{ entry.name }}</div>
+            <div class="note">
+              {{ ['present', 'alias', 'misplaced'].includes(entry.status)
+                ? 'On this machine — upload it so RomM has a copy.'
+                : `Missing here too — expected at ${entry.path || "the emulator's BIOS folder"}.` }}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h3>On this machine only · {{ localRows.length }}</h3>
+        <p v-if="localQuery.isPending.value" class="note">Reading the BIOS folder…</p>
+        <p v-else-if="!localRows.length" class="note">
+          Every BIOS file here is also in RomM<template v-if="localFolder"> in {{ localFolder }}</template>.
+        </p>
+        <div v-for="file in localRows.slice(0, LIMIT)" :key="file.name" class="bios-row">
+          <div class="grow">
+            <div class="bios-name">{{ file.name }}</div>
+            <div class="note">{{ fmtBytes(Number(file.size) || 0) }} · this machine</div>
+          </div>
+          <button class="btn small danger" type="button" @click="removeLocal(file.name)"><AppIcon name="trash" /> Delete</button>
+        </div>
+      </section>
+
+      <div class="row" style="margin-top:6px;gap:10px">
+        <button class="btn" type="button" @click="picker?.click()"><AppIcon name="folder" /> Choose files</button>
+        <input ref="picker" type="file" multiple class="hidden" @change="upload">
+        <span v-if="uploading" class="note"><span class="spinner" /> Uploading…</span>
+      </div>
+      <p class="note">
+        Download copies a RomM file here; delete removes it from the machine or from RomM. Upload and
+        delete need the firmware.write scope on your RomM client token.
+      </p>
+    </div>
+  </Dialog>
+</template>
+
+<style scoped>
+.bios-manager { display: grid; gap: 14px; max-height: 70vh; overflow: auto; }
+.bios-required { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); }
+.bios-manager h3 { margin: 0; font-size: 13px; font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
+.bios-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.bios-name { font-weight: 600; overflow-wrap: anywhere; }
+</style>

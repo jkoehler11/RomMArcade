@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -360,23 +361,34 @@ class KioskTests(unittest.TestCase):
         for path in ("/kiosk", "/kiosk.html"):
             status, body = self.get_text(path)
             self.assertEqual(status, 200, path)
-            self.assertIn("/js/kiosk.js", body, path)
-            self.assertIn("/css/kiosk.css", body, path)
-            self.assertNotIn("/js/app.js", body, path)
+            # The cabinet has its own entry chunk; it must not pull the library
+            # app chunk (routes, settings, tray) to start a game.
+            self.assertIn("/assets/kiosk-", body, path)
+            self.assertNotIn("/assets/app-", body, path)
 
     def test_the_cabinet_assets_exist(self):
-        status, body = self.get_text("/js/kiosk.js")
+        _, page = self.get_text("/kiosk")
+        entry = re.search(r'src="([^"]*kiosk-[^"]*\.js)"', page)
+        self.assertIsNotNone(entry)
+        status, body = self.get_text(entry.group(1))
         self.assertEqual(status, 200)
-        self.assertIn("openPinDialog", body)
-        # It talks to the service and the shared primitives, not to the app.
-        self.assertIn("./api.js", body)
-        self.assertIn("./ui.js", body)
-        status, body = self.get_text("/css/kiosk.css")
-        self.assertEqual(status, 200)
-        self.assertIn(".kiosk-tile", body)
+        self.assertIn("data-kiosk-item", body)
+        # It talks to the service directly, not through the old ES modules.
+        self.assertNotIn("./api.js", body)
+        css_links = re.findall(r'href="([^"]*\.css)"', page)
+        self.assertTrue(css_links)
+        styles = ""
+        for href in css_links:
+            status, body = self.get_text(href)
+            self.assertEqual(status, 200, href)
+            styles += body
+        self.assertIn(".kiosk-tile", styles)
 
     def test_the_library_app_does_not_carry_the_cabinet_surface(self):
-        status, body = self.get_text("/js/app.js")
+        _, page = self.get_text("/")
+        entry = re.search(r'src="([^"]*app-[^"]*\.js)"', page)
+        self.assertIsNotNone(entry)
+        status, body = self.get_text(entry.group(1))
         self.assertEqual(status, 200)
         self.assertNotIn("data-kiosk-item", body)
         self.assertNotIn("kiosk-wall", body)

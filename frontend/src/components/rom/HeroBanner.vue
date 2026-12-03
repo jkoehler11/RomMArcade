@@ -1,0 +1,80 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Rom } from '@/api/types'
+import { useRomActions } from '@/composables/useRomActions'
+import { useStatusStore } from '@/composables/useStatus'
+import { fmtBytes, installLabel } from '@/lib/format'
+import { gameState, romRoute } from '@/lib/rom'
+import AppIcon from '../ui/AppIcon.vue'
+
+const props = defineProps<{ rom: Rom | null; localCount?: number; kicker?: string }>()
+const actions = useRomActions()
+const status = useStatusStore()
+
+const state = computed(() => (props.rom ? gameState(props.rom) : null))
+const playable = computed(() => status.emulationReady.value)
+const busy = computed(() => (props.rom ? actions.isBusy(props.rom.id) : false))
+
+function go(): void {
+  if (!props.rom) return
+  if (state.value?.installing || busy.value) return
+  if (state.value?.installed) void actions.playRom(props.rom.id)
+  else void actions.installRom(props.rom, { play: state.value?.canPlay })
+}
+</script>
+
+<template>
+  <section v-if="!rom" class="hero">
+    <div class="hero-empty">
+      <p class="eyebrow" style="justify-content:center">No games yet</p>
+      <h1 class="page-title">Your arcade is waiting</h1>
+      <p class="page-sub">Connect RomMArcade to a RomM server with games in it, then install one and play it through your emulation provider.</p>
+      <div class="row" style="justify-content:center">
+        <RouterLink class="btn primary" to="/settings/server"><AppIcon name="server" /> Server settings</RouterLink>
+      </div>
+    </div>
+  </section>
+
+  <section v-else class="hero" :data-rom="rom.id">
+    <div class="hero-art">
+      <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
+    </div>
+    <div class="hero-body">
+      <div class="hero-kicker">
+        <span class="pulse" />{{ kicker || (state?.installed ? 'Ready on this machine' : 'Fresh from the library') }}
+      </div>
+      <h1 class="hero-title">{{ rom.name }}</h1>
+      <div class="hero-meta">
+        <span>{{ rom.platform_name || rom.platform_fs_slug || 'RomM' }}</span>
+        <span v-if="rom.size">{{ fmtBytes(rom.size) }}</span>
+        <span v-if="localCount"><b>{{ localCount }}</b> game{{ localCount === 1 ? '' : 's' }} ready on this PC</span>
+      </div>
+      <div class="hero-actions">
+        <template v-if="playable">
+          <button
+            v-if="state?.installing"
+            class="btn primary installing"
+            type="button"
+            disabled
+          >
+            <span class="spinner" /> {{ installLabel(state.job) }}
+          </button>
+          <button
+            v-else
+            class="btn primary"
+            type="button"
+            :disabled="busy || (state?.installed && !state?.canPlay)"
+            :title="state?.installed && !state?.canPlay ? 'No launcher is mapped for this platform' : ''"
+            @click="go"
+          >
+            <span v-if="busy" class="spinner" />
+            <AppIcon v-else :name="state?.installed ? 'play' : 'download'" />
+            {{ busy ? 'Syncing saves…' : state?.installed ? 'Play now' : state?.canPlay ? 'Install & play' : 'Install game' }}
+          </button>
+        </template>
+        <RouterLink v-else class="btn primary" to="/emulators"><AppIcon name="settings" /> Turn on emulation</RouterLink>
+        <RouterLink class="btn ghost" :to="romRoute(rom)">Details <AppIcon name="arrow" /></RouterLink>
+      </div>
+    </div>
+  </section>
+</template>
