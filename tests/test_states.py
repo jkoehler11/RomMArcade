@@ -33,6 +33,13 @@ class RootTests(unittest.TestCase):
             self.assertEqual(state_root_for({"dir": "nes", "launcher": "retroarch"}), "")
 
 
+class NoFolderTests(unittest.TestCase):
+    def test_ryujinx_is_named_as_having_no_save_states(self):
+        data = list_states(ROM, {"launcher": "ryujinx"}, Client(), None)
+        self.assertFalse(data["supported"])
+        self.assertIn("Ryujinx does not support save states", data["reason"])
+
+
 class ListingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

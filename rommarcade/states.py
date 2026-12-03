@@ -144,7 +144,16 @@ def list_states(
         "server": [],
     }
     if not root:
-        out["reason"] = "No save-state folder is known for this platform."
+        # Ryujinx has no save-state feature at all.  Saying "no folder is known"
+        # sends the reader looking for a setting that does not exist.
+        launcher = str(mapping.get("launcher") or "")
+        if launcher == "ryujinx":
+            out["reason"] = (
+                "Ryujinx does not support save states. Its save data is synced "
+                "from the Saves tab."
+            )
+        else:
+            out["reason"] = "No save-state folder is known for this platform."
         return out
     try:
         rows = client.states(rom_id=rom_id) or []
