@@ -71,8 +71,14 @@ Save sync currently supports these save shapes:
   `mlc01/usr/save/<title-high>/<title-low>/`, synced as one zip named after the 16-hex title id.
   `meta/` stays local. The title is found from the save folder's own metadata (or Cemu's log), so a
   game Cemu has never saved yet says "play it once" instead of guessing a folder.
+- **Ryujinx** (Switch): each save-data directory under `bis/user/save/<save-id>/0` is one save.
+  Ryujinx names those directories by save id, so RomMArcade reads the title mapping from
+  `bis/system/save/8000000000000000/0/imkvdb.arc`. A dump whose file name carries its 16-hex title
+  id (for example `[0100A3900C3E2000]`) is paired automatically; other titles can be paired with
+  **This one** in the Saves tab. Switch save states are not a Ryujinx feature, so the States tab has
+  no local folder to read.
 
-Structured emulators — Dolphin, Ryujinx, Azahar, Xenia, Flycast, PPSSPP, RPCS3 and similar — still
+Structured emulators — Dolphin, Azahar, Xenia, Flycast, PPSSPP, RPCS3 and similar — still
 store saves in title-ID trees, not `<rom>.<ext>` files. RomMArcade marks save sync as unavailable
 for those rather than writing into a folder the emulator ignores. Save states are handled separately
 in the **States** tab as manual copies/uploads; they are not auto-synced.
