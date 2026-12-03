@@ -265,6 +265,12 @@ export const api = {
   deleteFirmware: (id: number) =>
     request<Record<string, unknown>>(`/api/firmware/${Number(id)}/delete`, { method: 'POST', body: {} }),
   localBios: (platformId: number) => request<Record<string, unknown>>(`/api/bios/local/${Number(platformId)}`),
+  uploadLocalFirmware: (platformId: number, name: string) =>
+    request<Record<string, unknown>>('/api/bios/local/upload', {
+      method: 'POST',
+      body: { platform_id: Number(platformId), name },
+      timeout: 180_000,
+    }),
   deleteLocalBios: (platformId: number, name: string) =>
     request<Record<string, unknown>>('/api/bios/local/delete', {
       method: 'POST',

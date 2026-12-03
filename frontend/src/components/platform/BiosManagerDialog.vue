@@ -52,6 +52,7 @@ const toasts = useToasts()
 const platformsQuery = usePlatformsQuery()
 const filter = ref('')
 const uploading = ref(false)
+const uploadingNames = ref<Set<string>>(new Set())
 const busyIds = ref<Set<number>>(new Set())
 const picker = ref<HTMLInputElement | null>(null)
 const LIMIT = 6
@@ -227,6 +228,27 @@ async function upload(event: Event): Promise<void> {
     uploading.value = false
   }
 }
+
+function markUploading(name: string, value: boolean): void {
+  const next = new Set(uploadingNames.value)
+  if (value) next.add(name)
+  else next.delete(name)
+  uploadingNames.value = next
+}
+
+/** Send one file the modal already found in this machine's BIOS folder. */
+async function uploadLocal(file: LocalBiosFile): Promise<void> {
+  markUploading(file.name, true)
+  try {
+    await api.uploadLocalFirmware(Number(props.platform.id), file.name)
+    toasts.toast(`${file.name} uploaded to RomM`, 'good')
+    await refreshAll()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    markUploading(file.name, false)
+  }
+}
 </script>
 
 <template>
@@ -256,6 +278,12 @@ async function upload(event: Event): Promise<void> {
       </div>
 
       <InputText v-model="filter" type="search" placeholder="Filter BIOS files…" />
+
+      <div class="row" style="gap:10px">
+        <button class="btn small" type="button" @click="picker?.click()"><AppIcon name="upload" /> Upload a BIOS file to RomM</button>
+        <input ref="picker" type="file" multiple class="hidden" @change="upload">
+        <span v-if="uploading" class="note"><span class="spinner" /> Uploading…</span>
+      </div>
 
       <section>
         <h3>In RomM · {{ rommRows.length }}<template v-if="rommRows.length !== firmware.length"> of {{ firmware.length }}</template></h3>
@@ -303,15 +331,15 @@ async function upload(event: Event): Promise<void> {
             <div class="bios-name">{{ file.name }}</div>
             <div class="note">{{ fmtBytes(Number(file.size) || 0) }} · this machine</div>
           </div>
-          <button class="btn small danger" type="button" @click="removeLocal(file.name)"><AppIcon name="trash" /> Delete</button>
+          <div class="row">
+            <button class="btn small" type="button" :disabled="uploadingNames.has(file.name)" @click="uploadLocal(file)">
+              <AppIcon name="upload" /> {{ uploadingNames.has(file.name) ? 'Uploading…' : 'Upload to RomM' }}
+            </button>
+            <button class="btn small danger" type="button" @click="removeLocal(file.name)"><AppIcon name="trash" /> Delete</button>
+          </div>
         </div>
       </section>
 
-      <div class="row" style="margin-top:6px;gap:10px">
-        <button class="btn" type="button" @click="picker?.click()"><AppIcon name="folder" /> Choose files</button>
-        <input ref="picker" type="file" multiple class="hidden" @change="upload">
-        <span v-if="uploading" class="note"><span class="spinner" /> Uploading…</span>
-      </div>
       <p class="note">
         Download copies a RomM file here; delete removes it from the machine or from RomM. Upload and
         delete need the firmware.write scope on your RomM client token.
