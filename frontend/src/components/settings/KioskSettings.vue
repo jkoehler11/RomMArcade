@@ -153,10 +153,10 @@ async function togglePlatform(slug: string, value: boolean): Promise<void> {
             <div class="nm">{{ platform.display_name || platform.name || platform.fs_slug }}</div>
             <div class="sub">{{ Number(platform.game_count ?? platform.rom_count) || 0 }} games</div>
           </div>
-          <span class="plat-toggle">
+          <label class="plat-toggle">
             <ToggleSwitch :model-value="allow.has(platform.fs_slug || platform.slug)" @update:model-value="(value) => togglePlatform(platform.fs_slug || platform.slug, Boolean(value))" />
             Show
-          </span>
+          </label>
         </div>
       </div>
     </div>

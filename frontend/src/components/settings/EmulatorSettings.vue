@@ -157,10 +157,10 @@ onMounted(async () => {
             <div class="nm">{{ emulator.name }}</div>
             <div class="sub">{{ emulator.flag ? 'Asked for fullscreen on launch' : 'No fullscreen option, so it keeps its own window' }}</div>
           </div>
-          <span class="plat-toggle">
+          <label class="plat-toggle">
             <ToggleSwitch :model-value="fullscreenOn(emulator.id)" :disabled="!emulator.flag" @update:model-value="(value) => toggleFullscreen(emulator.id, Boolean(value))" />
             Fullscreen
-          </span>
+          </label>
         </div>
       </div>
       <p v-else class="note">No launcher is mapped yet.</p>

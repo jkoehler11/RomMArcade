@@ -75,10 +75,10 @@ async function hideHeavy(): Promise<void> {
               <template v-if="(platform as unknown as { too_heavy?: boolean }).too_heavy"> · likely too heavy for this device</template>
             </div>
           </div>
-          <span class="plat-toggle">
+          <label class="plat-toggle">
             <ToggleSwitch :model-value="!hidden.has(platform.fs_slug || platform.slug)" @update:model-value="(value) => toggle(platform, Boolean(value))" />
             Show
-          </span>
+          </label>
         </div>
       </div>
       <p v-if="!platforms.length && !platformsQuery.isError.value" class="note">No platforms yet.</p>

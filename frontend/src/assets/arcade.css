@@ -815,10 +815,10 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .row.end { justify-content: flex-end; }
 .divider { height: 1px; background: var(--line-soft); margin: 18px 0; }
 .switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14.5px; }
-.switch input { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: #202743; border: 1px solid var(--line); position: relative; cursor: pointer; transition: background .15s; flex: none; }
-.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
-.switch input:checked { background: rgba(57, 230, 255, .2); border-color: rgba(57, 230, 255, .4); }
-.switch input:checked::after { transform: translateX(16px); background: var(--cyan); }
+.switch > input { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: #202743; border: 1px solid var(--line); position: relative; cursor: pointer; transition: background .15s; flex: none; }
+.switch > input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.switch > input:checked { background: rgba(57, 230, 255, .2); border-color: rgba(57, 230, 255, .4); }
+.switch > input:checked::after { transform: translateX(16px); background: var(--cyan); }
 
 .server-list { display: grid; gap: 8px; margin-bottom: 16px; }
 .server-row { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10, 13, 26, .5); }
@@ -1300,4 +1300,10 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
 .plat-row .sub { color: var(--muted); font-size: 12.5px; }
 .plat-row.hidden-now { opacity: .62; }
 .plat-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-.plat-toggle input { width: 18px; height: 18px; accent-color: var(--cyan); }
+/* Legacy native checkboxes only. A PrimeVue switch nests its input inside its
+   own root and sizes that input to cover the whole 40×24 hit area; a bare
+   `.plat-toggle input` rule shrinks it to the left corner, which is exactly the
+   "only the left side clicks" bug. */
+.plat-toggle > input { width: 18px; height: 18px; accent-color: var(--cyan); }
+.plat-toggle .p-toggleswitch,
+.plat-toggle .p-toggleswitch-input { cursor: pointer; }
