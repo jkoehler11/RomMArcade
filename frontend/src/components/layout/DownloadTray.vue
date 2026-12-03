@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore } from '@/composables/useUploads'
 import { fmtBytes, fmtSpeed, installLabel } from '@/lib/format'
@@ -9,12 +10,13 @@ const downloads = useDownloadsStore()
 const uploads = useUploadsStore()
 
 /**
- * The tray is app-wide, so a dismissal has to be app-wide too.  Hiding only the
- * rows currently drawn lets the next pulse put finished jobs straight back and
- * the tray reappears on the next route change; remember the ids instead.
+ * The tray is app-wide, so a dismissal has to outlive the row it dismissed.
+ * Hiding only the rows currently drawn lets the next pulse put finished jobs
+ * straight back, and a reload brings them back too. Keep the dismissed ids in
+ * local storage; a new transfer has a new id and still gets its own row.
  */
-const hidden = ref<Set<string>>(new Set())
-
+const hiddenKeys = useLocalStorage<string[]>('rommarcade:hidden-transfers', [])
+const hidden = computed(() => new Set(hiddenKeys.value))
 const rows = computed(() => downloads.jobs.value.filter((job) => !hidden.value.has(`d:${job.id}`)))
 const uploadRows = computed(() => uploads.items.value.filter((item) => !hidden.value.has(`u:${item.id}`)))
 
@@ -28,9 +30,10 @@ const activeUploads = computed(() =>
 const count = computed(() => activeDownloads.value + activeUploads.value)
 
 function hide(keys: string[]): void {
-  const next = new Set(hidden.value)
+  const next = new Set(hiddenKeys.value)
   for (const key of keys) next.add(key)
-  hidden.value = next
+  // Keep the list bounded; ids are small and the oldest are no longer useful.
+  hiddenKeys.value = [...next].slice(-200)
 }
 
 function hideAll(): void {
