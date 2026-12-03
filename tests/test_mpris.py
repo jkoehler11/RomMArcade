@@ -104,5 +104,60 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(taken, 32)
 
 
+class PlayerRouteTest(unittest.TestCase):
+    """The page's half of the contract: what `/api/player/command` returns.
+
+    The bridge and the page were each internally consistent and still never
+    worked together: the route wrapped the command in another `command` key, so
+    the page's `switch` received an object where it expected an action name.
+    """
+
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+
+        self.tmp = tempfile.TemporaryDirectory()
+        home = self.tmp.name
+        self.env = mock.patch.dict(os.environ, {
+            "HOME": home,
+            "XDG_CONFIG_HOME": os.path.join(home, ".config"),
+            "XDG_DATA_HOME": os.path.join(home, ".local", "share"),
+            "XDG_CACHE_HOME": os.path.join(home, ".cache"),
+            "XDG_RUNTIME_DIR": os.path.join(home, "run"),
+        })
+        self.env.start()
+        os.makedirs(os.path.join(home, "run"), exist_ok=True)
+        from rommarcade.server import App
+
+        self.app = App()
+
+    def tearDown(self):
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def route(self):
+        status, _headers, payload = self.app._api("GET", "/api/player/command", {}, None)
+        self.assertEqual(status, 200)
+        return payload
+
+    def test_an_idle_page_is_told_there_is_nothing(self):
+        self.assertEqual(self.route(), {"command": None})
+
+    def test_the_command_and_its_argument_are_flat(self):
+        self.app.player.push("toggle")
+        self.assertEqual(self.route(), {"command": "toggle"})
+
+    def test_a_seek_carries_its_offset_at_the_top_level(self):
+        self.app.player.push("seek", offset=5)
+        self.assertEqual(self.route(), {"command": "seek", "offset": 5})
+
+    def test_one_command_per_poll(self):
+        self.app.player.push("toggle")
+        self.app.player.push("next")
+        self.assertEqual(self.route()["command"], "toggle")
+        self.assertEqual(self.route()["command"], "next")
+        self.assertEqual(self.route()["command"], None)
+
+
 if __name__ == "__main__":
     unittest.main()

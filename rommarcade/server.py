@@ -2492,7 +2492,11 @@ class App:
             return 200, JSON, {"player": self.player.snapshot()}
 
         if route == ("GET", "/api/player/command"):
-            return 200, JSON, {"command": self.player.take_command()}
+            # The command object goes out flat: the page reads `command` as the
+            # action name and the rest as its argument.  Wrapping it as
+            # `{"command": {"command": …}}` handed the page an object where it
+            # switched on a string, and every media key was silently dropped.
+            return 200, JSON, self.player.take_command() or {"command": None}
 
         if route == ("GET", "/api/music"):
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
