@@ -40,7 +40,7 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v        # the service, 457 tests
+python3 -m unittest discover -s tests -v        # the service, 461 tests
 cd frontend && npm test                        # the UI helpers, Vitest
 cd frontend && npm run typecheck               # vue-tsc
 ```
@@ -63,7 +63,7 @@ cd frontend && npm run typecheck               # vue-tsc
 | `tests.test_saves_snapshots` | Slot and snapshot conversion, and adoption rules around RomM's channels. 12 tests. |
 | `tests.test_audiotags` | Reading and writing tags without losing the embedded cover, and building file names that keep discs apart. 7 tests. |
 
-457 in total, counting the media, inputs, states and upload suites the table leaves out.
+461 in total, counting the media, inputs, states and upload suites the table leaves out.
 None of them need a network or a display; the ones that touch the "server" run a fake
 RomM on a loopback port.
 
