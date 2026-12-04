@@ -115,8 +115,9 @@ async function start(): Promise<void> {
               : item.state === 'error' ? 'Failed'
                 : item.state === 'canceled' ? 'Canceled'
                   : item.state === 'uploading' ? `${Math.round(item.percent)}%`
-                    : item.state === 'scanning' ? 'Scanning'
-                      : 'Queued' }}
+                    : item.state === 'processing' ? '100% · processing'
+                      : item.state === 'scanning' ? 'Scanning'
+                        : 'Queued' }}
           </div>
           <button
             v-if="item.state === 'queued'"

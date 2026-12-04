@@ -63,7 +63,7 @@ const activeDownloads = computed(() =>
   rows.value.filter((job) => ['queued', 'downloading', 'extracting'].includes(job.status)).length,
 )
 const activeUploads = computed(() =>
-  uploadRows.value.filter((item) => ['queued', 'uploading', 'scanning'].includes(item.state)).length,
+  uploadRows.value.filter((item) => ['queued', 'uploading', 'processing', 'scanning'].includes(item.state)).length,
 )
 const count = computed(() => activeDownloads.value + activeUploads.value)
 
@@ -108,6 +108,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
     const speed = shownSpeeds[`u:${item.id}`] || 0
     return `${fmtBytes(item.sent || 0)} of ${fmtBytes(item.size)}${speed ? ` · ${fmtSpeed(speed)}` : ''}`
   }
+  if (item.state === 'processing') return item.message || 'RomM is still processing it'
   if (item.state === 'scanning') return `Scanning ${item.platformLabel}`
   if (item.state === 'queued') return `Queued · ${item.platformLabel}`
   if (item.state === 'done') return item.message || 'Uploaded'
@@ -171,12 +172,12 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
         v-for="item in uploadRows"
         :key="`u-${item.id}`"
         class="job"
-        :class="item.state === 'error' ? 'error' : item.state === 'done' ? 'done' : ''"
+        :class="item.state === 'error' ? 'error' : item.state === 'done' ? 'done' : item.state === 'processing' ? 'processing' : ''"
       >
         <div class="job-top">
           <span class="job-name" :title="item.name">{{ item.name }}</span>
           <span class="job-pct">
-            {{ item.state === 'uploading' ? `${Math.round(item.percent)}%` : item.state === 'scanning' ? 'Scanning' : item.state === 'done' ? 'Done' : item.state === 'error' ? 'Failed' : item.state === 'canceled' ? 'Canceled' : 'Queued' }}
+            {{ item.state === 'uploading' || item.state === 'processing' ? `${Math.round(item.percent)}%` : item.state === 'scanning' ? 'Scanning' : item.state === 'done' ? 'Done' : item.state === 'error' ? 'Failed' : item.state === 'canceled' ? 'Canceled' : 'Queued' }}
           </span>
           <button
             v-if="['queued', 'uploading'].includes(item.state)"

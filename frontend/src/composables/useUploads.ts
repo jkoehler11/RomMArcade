@@ -7,7 +7,7 @@ import { keys } from '@/api/keys'
 import { SpeedMeter } from '@/lib/speed'
 import { toast } from '@/composables/useToasts'
 
-export type UploadState = 'queued' | 'uploading' | 'scanning' | 'done' | 'error' | 'canceled'
+export type UploadState = 'queued' | 'uploading' | 'processing' | 'scanning' | 'done' | 'error' | 'canceled'
 
 export interface UploadItem {
   id: string
@@ -42,7 +42,7 @@ export const useUploadsStore = createGlobalState(() => {
   const items = ref<UploadItem[]>([])
 
   const active = computed(() =>
-    items.value.some((item) => ['queued', 'uploading', 'scanning'].includes(item.state)),
+    items.value.some((item) => ['queued', 'uploading', 'processing', 'scanning'].includes(item.state)),
   )
 
   function makeItem(file: File, platform: Platform): UploadItem {
@@ -114,13 +114,25 @@ export const useUploadsStore = createGlobalState(() => {
       request.setRequestHeader('Content-Type', 'application/octet-stream')
       request.upload.addEventListener('progress', (event) => {
         if (!event.lengthComputable || item.state === 'canceled') return
-        item.percent = Math.min(99, (event.loaded / event.total) * 100)
+        item.percent = Math.min(100, (event.loaded / event.total) * 100)
         item.sent = event.loaded
         item.size = event.total || item.size
         // A trailing window, not the gap since the last event: upload progress
         // arrives in bursts and a per-event delta reads as several times the
         // link's real rate.
         item.speed = item.meter.push(event.loaded, performance.now())
+      })
+      // The body is on this machine.  What follows is the service writing it to
+      // RomM and waiting for /complete to assemble the chunks, which for a big
+      // ROM runs for minutes with nothing to report.  Say 100% and call it
+      // processing instead of squatting on 99% until the answer arrives.
+      request.upload.addEventListener('load', () => {
+        if (item.state !== 'uploading') return
+        item.percent = 100
+        item.sent = item.size
+        item.speed = 0
+        item.state = 'processing'
+        item.message = 'RomM is still processing it'
       })
       request.addEventListener('load', () => {
         item.request = null
@@ -210,6 +222,7 @@ export const useUploadsStore = createGlobalState(() => {
       item.percent = 0
       item.sent = 0
       item.speed = 0
+      item.message = ''
       item.meter.reset()
       item.startedAt = Date.now()
       try {
@@ -231,6 +244,7 @@ export const useUploadsStore = createGlobalState(() => {
           continue
         }
         const answer = await send(item)
+        item.message = ''
         item.state = 'scanning'
         item.percent = 100
         item.sent = item.size
