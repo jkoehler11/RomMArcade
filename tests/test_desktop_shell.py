@@ -117,6 +117,18 @@ class FakeWebview6(FakeWebview):
         return self._remember(title, url, kwargs)
 
 
+class FakeWebviewStorage(FakeWebview6):
+    """pywebview 6 also takes the webview's storage directory on start()."""
+
+    def start(self, func=None, debug=False, private_mode=True, storage_path=None):
+        self.start_calls.append({
+            "func": func, "debug": debug,
+            "private_mode": private_mode, "storage_path": storage_path,
+        })
+        if func is not None:
+            func()
+
+
 class DesktopShellTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="rommarcade-shell-")
@@ -199,6 +211,17 @@ class DesktopShellTests(unittest.TestCase):
         window = six.windows[-1]
         self.assertTrue(window.kwargs.get("maximized"))
         self.assertEqual(window.maximized_calls, 0, "asking twice fights the window manager")
+
+    def test_the_webview_keeps_its_storage_between_launches(self):
+        """localStorage is where the UI remembers layout and sort; private mode wipes it."""
+        self.fake = FakeWebviewStorage()
+        sys.modules["webview"] = self.fake
+        self._run()
+        call = self.fake.start_calls[-1]
+        self.assertFalse(call["private_mode"])
+        expected = os.path.join(os.environ["ROMARCADE_HOME"], "webview")
+        self.assertEqual(call["storage_path"], expected)
+        self.assertTrue(os.path.isdir(expected))
 
     def test_a_kiosk_launch_opens_fullscreen(self):
         self.assertEqual(self._run(kiosk=True), 0)
