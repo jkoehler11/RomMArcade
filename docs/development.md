@@ -40,31 +40,32 @@ rommarcade app
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v        # the service, 453 tests
+python3 -m unittest discover -s tests -v        # the service, 457 tests
 cd frontend && npm test                        # the UI helpers, Vitest
 cd frontend && npm run typecheck               # vue-tsc
 ```
 
 | Suite | What it holds |
 |---|---|
-| `tests.test_integration` | A fake RomM server, a throwaway EmuLibrary tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync, platform creation, the per-platform emulator choice and the deep-link queue end to end. No network. 117 tests. |
-| `tests.test_saves_library` | Which save folder an emulator may offer a platform, refusing and re-accepting a save, snapshots and channels, and claiming only on evidence. 40 tests. |
+| `tests.test_integration` | A fake RomM server, a throwaway EmuLibrary tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync, platform creation, the per-platform emulator choice and the deep-link queue end to end. No network. 119 tests. |
+| `tests.test_saves_library` | Which save folder an emulator may offer a platform, refusing and re-accepting a save, snapshots and channels, and claiming only on evidence. 41 tests. |
 | `tests.test_kiosk` | Kiosk mode against the real HTTP API: the PIN is stored as a hash and never returns to the browser, every mutating route answers 403 without an unlock, the attempt counter backs off and survives a restart, launch and deep links stay open, and the platform visibility filter holds across platforms, roms, the game page and play. 29 tests. |
 | `tests.test_jukebox` | The music index, the `/api/music/*` proxies, ranged streaming, soundtrack upload and delete, and the tag work: name parsing, disc handling, per-disc numbering, and the tag round trip through ID3 and Vorbis. 26 tests. |
-| `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 21 tests. |
+| `tests.test_launching` | The fullscreen flag table and, above all, its placement: after `argv[0]` normally, after the app id for a `flatpak run …` command, and never in front of a ROM that `-dvd_path` owns. Plus the per-emulator switch, which defaults on. 22 tests. |
 | `tests.test_notes_achievements` | Notes read, write, edit and delete through RomM's own endpoints, the 403-versus-401 rule that decides whether a tab is read-only, and the achievement payload: types, locked artwork, counts and the earned/locked split. 20 tests. |
-| `tests.test_game_page` | Age-rating labels from provider metadata, the enriched detail payload, similar-game mapping and its stock-RomM fallback, IGDB id lookups, patcher capabilities, and patching: one patch source, ownership, atomic writes, no overwrite, validation and disk-space refusal. 28 tests. |
+| `tests.test_game_page` | Age-rating labels from provider metadata, the enriched detail payload, similar-game mapping and its stock-RomM fallback, IGDB id lookups, patcher capabilities, and patching: one patch source, ownership, atomic writes, no overwrite, validation and disk-space refusal. 27 tests. |
 | `tests.test_updates` | The self-update service: release parsing, which asset fits this platform, install plans, the job's states and the failure messages. 19 tests. |
-| `tests.test_emulator_updates` | The emulator update inventory: Flatpak remotes compared, system-owned and AppImage installs named rather than guessed, one update per emulator, the cache, and the job an update starts. 13 tests. |
-| `tests.test_collections` | RomM's collection rows, cover and collage proxies, the multipart writes, a rename that keeps its games, and a token that cannot read them saying so. 15 tests. |
+| `tests.test_emulator_updates` | The emulator update inventory: Flatpak remotes compared, system-owned and AppImage installs named rather than guessed, one update per emulator, the cache, and the job an update starts. 26 tests. |
+| `tests.test_collections` | RomM's collection rows, cover and collage proxies, the multipart writes, a rename that keeps its games, and a token that cannot read them saying so. 21 tests. |
 | `tests.test_mpris` | The jukebox's OS side without a bus: the metadata map the widget reads (object-path track id, absolute artwork, microseconds), the command each MPRIS method means, the queue the page drains, and its bound. 15 tests. |
 | `tests.test_core_gate` | Why Play is blocked: a present core, a missing core with no alternative, a missing core beside another installed emulator, a failed core scan, and the fields' trip through the public mapping. 8 tests. |
 | `tests.test_desktop_shell` | `desktop.run()` against stand-ins for both pywebview shapes: first-run maximise, saved geometry, an operator-sized window left alone, kiosk fullscreen, geometry saved on resize, and a missing dependency answering with a message. 12 tests. |
 | `tests.test_saves_snapshots` | Slot and snapshot conversion, and adoption rules around RomM's channels. 12 tests. |
 | `tests.test_audiotags` | Reading and writing tags without losing the embedded cover, and building file names that keep discs apart. 7 tests. |
 
-426 in total. None of them need a network or a display; the ones that touch the
-"server" run a fake RomM on a loopback port.
+457 in total, counting the media, inputs, states and upload suites the table leaves out.
+None of them need a network or a display; the ones that touch the "server" run a fake
+RomM on a loopback port.
 
 The kiosk tests never touch a page: they call the API the way `curl` would, because
 a lock that only exists in the DOM is not a lock.
