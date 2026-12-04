@@ -79,6 +79,23 @@ class BundleDataTests(unittest.TestCase):
         if found is not None:
             self.assertTrue(found, f"the bundled native core is not {pinned}")
 
+    def test_the_catalogue_ships_ps4_with_both_emulators(self):
+        """PS4 and its two launchers travel with the app, not only upstream.
+
+        The bundle has shipped a catalogue older than its code before, so this
+        pins the row the platform page reads: the default, the alternative and
+        the launch contract that keeps shadPS5 out of the game folder.
+        """
+        catalog = json.loads((NATIVE / "catalog.json").read_text(encoding="utf-8"))
+        platforms = {item["id"]: item for item in catalog["platforms"]}
+        ps4 = platforms["ps4"]
+        self.assertEqual(ps4["default_emulator"], "shadps5")
+        self.assertEqual(ps4["emulator_ids"], ["shadps5", "rpcs4"])
+        launch = json.loads((NATIVE / "launch.json").read_text(encoding="utf-8"))
+        self.assertEqual(launch["emulators"]["shadps5"]["linux"]["select"], "eboot")
+        self.assertEqual(launch["emulators"]["shadps5"]["linux"]["cwd"], "{data_home}/shadps5")
+        self.assertEqual(launch["emulators"]["rpcs4"]["linux"]["args"], [])
+
     def test_raspberry_pi_os_is_documented(self):
         data = json.loads((NATIVE / "os.json").read_text(encoding="utf-8"))
         distros = {item["id"] for item in data["families"]["linux"]["distros"]}

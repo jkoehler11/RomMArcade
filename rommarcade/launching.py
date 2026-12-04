@@ -202,6 +202,10 @@ def spawn_process(command: list[str], log_file: str, env: dict[str, str] | None 
             "env": user_env,
         }
         if cwd:
+            # A launch plan may name a portable emulator's own directory
+            # (shadPS5's user/ folder); it is not created until first use, and
+            # Popen refuses a missing cwd outright.
+            os.makedirs(cwd, exist_ok=True)
             kwargs["cwd"] = cwd
         if sys.platform == "win32":
             kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
