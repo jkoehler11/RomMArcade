@@ -12,6 +12,7 @@ import posixpath
 import re
 import shutil
 import socket
+import tempfile
 import threading
 import time
 import traceback
@@ -95,6 +96,15 @@ ROM_UPLOAD_LIMIT = 512 * 1024 * 1024 * 1024
 # A patch file is small; the patched ROM it produces is streamed to disk.
 PATCH_UPLOAD_LIMIT = 64 * 1024 * 1024
 PATCH_DISK_RESERVE = 1024 * 1024 * 1024
+# A BIOS file goes to RomM as firmware, and some of them are large: Sony's PS3
+# system update is 206 MB and a PS4 one is about 460 MB.  Neither transfer needs
+# the file in memory — the local path is streamed from disk and a picked file is
+# staged in a temporary file — so this bound is a sanity check, not a limit of
+# the design.  A 64 MB cap silently refused the PS3 firmware the platform needs.
+FIRMWARE_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024
+# The older JSON route carries the file base64 inside the body: a 380 MB BIOS
+# grows to 507 MB of text, so the request bound has to allow the encoding too.
+FIRMWARE_JSON_LIMIT = 768 * 1024 * 1024
 
 # The only writes a kiosk performs: playing a game (which also pulls and pushes
 # saves) and taking a deep link from RomM's own Play menu.
@@ -2118,23 +2128,10 @@ class App:
                 raise ConfigError("That file is outside the BIOS folder.")
         if not os.path.isfile(path):
             raise HttpError(404, f"{name} is not in the BIOS folder.")
-        try:
-            size = os.path.getsize(path)
-            with open(path, "rb") as handle:
-                content = handle.read()
-        except OSError:
-            raise ConfigError("That BIOS file could not be read.") from None
-        if size > 64 * 1024 * 1024:
-            raise ConfigError("That BIOS file is larger than 64 MB.")
-        if not content:
-            raise ConfigError("That BIOS file is empty.")
-        result = self._firmware_action(
-            "upload", lambda: self.client().upload_firmware(platform_id, name, content)
-        )
-        self._cache_clear()
+        result, firmware = self.upload_firmware_path(platform_id, name, path)
         return {
             "uploaded": result,
-            "firmware": self.firmware(platform_id),
+            "firmware": firmware,
             "local": self.bios_local(platform_id),
         }
 
@@ -2190,24 +2187,63 @@ class App:
                 ) from None
             raise
 
+    def upload_firmware_path(self, platform_id: int, name: str, path: str) -> tuple[Any, list[dict[str, Any]]]:
+        """Send a BIOS file RomMArcade already has on disk to RomM.
+
+        The bytes never enter this process: RomM takes one multipart part and
+        the client streams it from the file.  Sony's PS3 update is 206 MB; the
+        old code read the whole file into memory and refused anything over
+        64 MB, which made the PS3 firmware impossible to upload from the UI.
+        """
+        if platform_id <= 0 or not name:
+            raise ConfigError("Choose a BIOS file and a platform to upload it to.")
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            raise ConfigError("That BIOS file could not be read.") from None
+        if size <= 0:
+            raise ConfigError("That BIOS file is empty.")
+        if size > FIRMWARE_UPLOAD_LIMIT:
+            raise ConfigError("That BIOS file is larger than 2 GB.")
+        result = self._firmware_action(
+            "upload", lambda: self.client().upload_firmware_file(platform_id, name, path)
+        )
+        self._cache_clear()
+        return result, self.firmware(platform_id)
+
     def upload_firmware(self, body: dict[str, Any]) -> dict[str, Any]:
         platform_id = int(body.get("platform_id") or 0)
         file_name = str(body.get("file_name") or "").strip()
-        encoded = body.get("content") or ""
+        encoded = str(body.get("content") or "")
         if platform_id <= 0 or not file_name or not encoded:
             raise ConfigError("Choose a BIOS file and a platform to upload it to.")
-        try:
-            content = base64.b64decode(str(encoded), validate=True)
-        except (ValueError, TypeError):
-            raise ConfigError("The BIOS file could not be decoded.")
-        if not content:
-            raise ConfigError("The BIOS file is empty.")
-        if len(content) > 64 * 1024 * 1024:
-            raise ConfigError("That BIOS file is larger than 64 MB.")
-        result = self._firmware_action(
-            "upload", lambda: self.client().upload_firmware(platform_id, file_name, content)
+        # Decode into a spool file instead of materialising the bytes twice: a
+        # 460 MB PUP is 613 MB of base64 text, and RomM only needs the result.
+        spool = tempfile.NamedTemporaryFile(
+            prefix="firmware-", suffix=".upload", dir=data_dir(), delete=False
         )
-        return {"uploaded": result, "firmware": self.firmware(platform_id)}
+        written = 0
+        try:
+            with spool:
+                step = 4 * 1024 * 1024
+                for offset in range(0, len(encoded), step):
+                    try:
+                        chunk = base64.b64decode(encoded[offset:offset + step], validate=True)
+                    except (ValueError, TypeError):
+                        raise ConfigError("The BIOS file could not be decoded.") from None
+                    written += len(chunk)
+                    if written > FIRMWARE_UPLOAD_LIMIT:
+                        raise ConfigError("That BIOS file is larger than 2 GB.")
+                    spool.write(chunk)
+            if not written:
+                raise ConfigError("The BIOS file is empty.")
+            result, firmware = self.upload_firmware_path(platform_id, file_name, spool.name)
+        finally:
+            try:
+                os.unlink(spool.name)
+            except OSError:
+                pass
+        return {"uploaded": result, "firmware": firmware}
 
     def delete_firmware(self, firmware_id: int) -> dict[str, Any]:
         self._firmware_action("delete", lambda: self.client().delete_firmware(int(firmware_id)))
@@ -5482,8 +5518,15 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and re.fullmatch(r"/api/platforms/[^/]+/upload", parsed.path):
             self._receive_rom_upload(parsed, query, length)
             return
+        # A BIOS file can be 206 MB (PS3) or ~460 MB (PS4) of binary: the browser
+        # streams it and this relays it to RomM without base64 or a JSON body.
+        if method == "POST" and parsed.path == "/api/firmware/upload-stream":
+            self._receive_firmware_upload(query, length)
+            return
         limit = MAX_BODY
-        if parsed.path == "/api/firmware/upload" or re.fullmatch(
+        if parsed.path == "/api/firmware/upload":
+            limit = FIRMWARE_JSON_LIMIT
+        elif re.fullmatch(
             r"/api/roms/\d+/(media/(manual|walkthrough|screenshot)/upload|soundtracks)", parsed.path
         ):
             limit = 96 * 1024 * 1024
@@ -5534,6 +5577,74 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.close_connection = True
         self._send(200, {"Content-Type": "application/json"}, result)
+
+    def _receive_firmware_upload(self, query: dict[str, list[str]], length: int) -> None:
+        """Relay a BIOS file from the browser straight into RomM.
+
+        A PS3 system update is 206 MB and a PS4 one is ~460 MB.  Sending either
+        as base64 inside JSON meant a body (and a decode) several times the size
+        of the file, so the browser streams the bytes and this stages them in a
+        temporary file before RomM reads them as one multipart part.
+        """
+        name = (_q(query, "name") or "").strip()
+        try:
+            platform_id = int(_q(query, "platform_id") or 0)
+        except ValueError:
+            platform_id = 0
+        if not name or platform_id <= 0:
+            self._send(400, {"Content-Type": "application/json"},
+                       {"error": "A file name (?name=) and platform (?platform_id=) are required."})
+            return
+        if length <= 0:
+            self._send(411, {"Content-Type": "application/json"},
+                       {"error": "The upload must be sent with a Content-Length."})
+            return
+        if length > FIRMWARE_UPLOAD_LIMIT:
+            self._send(413, {"Content-Type": "application/json"},
+                       {"error": "That BIOS file is larger than 2 GB."})
+            return
+        app = self.server.app  # type: ignore[attr-defined]
+        staging = ""
+        try:
+            handle = tempfile.NamedTemporaryFile(
+                prefix="firmware-", suffix=".upload", dir=data_dir(), delete=False
+            )
+            staging = handle.name
+            remaining = length
+            with handle:
+                while remaining > 0:
+                    chunk = self.rfile.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    remaining -= len(chunk)
+            if remaining:
+                self.close_connection = True
+                self._send(400, {"Content-Type": "application/json"},
+                           {"error": "The upload ended before the whole file arrived."})
+                return
+            result, firmware = app.upload_firmware_path(platform_id, name, staging)
+        except HttpError as exc:
+            self.close_connection = True
+            self._send(exc.status or 500, {"Content-Type": "application/json"}, {"error": exc.message})
+            return
+        except ConfigError as exc:
+            self.close_connection = True
+            self._send(400, {"Content-Type": "application/json"}, {"error": str(exc)})
+            return
+        except Exception as exc:  # noqa: BLE001 - never leave the browser hanging
+            self.close_connection = True
+            self._send(500, {"Content-Type": "application/json"}, {"error": str(exc)})
+            return
+        finally:
+            if staging:
+                try:
+                    os.unlink(staging)
+                except OSError:
+                    pass
+        self.close_connection = True
+        self._send(200, {"Content-Type": "application/json"},
+                   {"uploaded": result, "firmware": firmware})
 
     def _send(self, status: int, headers: dict[str, str], payload: Any, head: bool = False) -> None:
         if isinstance(payload, StreamBody):

@@ -223,5 +223,45 @@ class ArchiveInstallTests(unittest.TestCase):
             self.assertEqual(state.install_for(rom["id"])["path"], dest)
 
 
+class Ps3DiscTreeTests(unittest.TestCase):
+    """A PS3 dump is a folder tree; RPCS3 opens the one holding PS3_GAME."""
+
+    def test_a_wrapped_tree_boots_from_the_inner_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            install = os.path.join(tmp, "Dragon's Crown (USA, Asia)")
+            inner = os.path.join(install, "Dragon's Crown (USA, Asia)")
+            _write(os.path.join(inner, "PS3_GAME", "USRDIR", "EBOOT.BIN"))
+            _write(os.path.join(inner, "PS3_DISC.SFB"))
+            _write(os.path.join(install, "Vimm's Lair.txt"), b"notes")
+            self.assertEqual(media.disc_root(install), inner)
+            self.assertEqual(media.playable_path(install), inner,
+                             "the emulator gets the tree, not the wrapper")
+
+    def test_a_flat_tree_is_returned_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write(os.path.join(tmp, "PS3_GAME", "USRDIR", "EBOOT.BIN"))
+            _write(os.path.join(tmp, "PS3_DISC.SFB"))
+            self.assertEqual(media.playable_path(tmp), tmp)
+
+    def test_a_readme_beside_the_wrapper_still_flattens(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inner = os.path.join(tmp, "Dragon's Crown (USA, Asia)")
+            _write(os.path.join(inner, "PS3_GAME", "USRDIR", "EBOOT.BIN"))
+            _write(os.path.join(inner, "PS3_DISC.SFB"))
+            _write(os.path.join(tmp, "Vimm's Lair.txt"), b"notes")
+            media.flatten_single_dir(tmp)
+            self.assertTrue(os.path.isdir(os.path.join(tmp, "PS3_GAME")))
+            self.assertFalse(os.path.exists(inner))
+            self.assertTrue(os.path.isfile(os.path.join(tmp, "Vimm's Lair.txt")))
+
+    def test_a_disc_root_is_never_flattened(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write(os.path.join(tmp, "PS3_GAME", "USRDIR", "EBOOT.BIN"))
+            _write(os.path.join(tmp, "PS3_DISC.SFB"))
+            media.flatten_single_dir(tmp)
+            self.assertTrue(os.path.isdir(os.path.join(tmp, "PS3_GAME")),
+                            "PS3_GAME must keep its parent: it is the disc root")
+
+
 if __name__ == "__main__":
     unittest.main()

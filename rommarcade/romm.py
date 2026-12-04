@@ -8,8 +8,11 @@ client never assumes that: the cover proxy uses the same auth headers.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import socket
 import ssl
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -352,6 +355,50 @@ class RomMClient:
             timeout=180,
         ) as response:
             raw = response.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def upload_firmware_file(self, platform_id: int, file_name: str, path: str,
+                             timeout: float = 1800) -> dict[str, Any]:
+        """Upload one BIOS file to RomM from disk, without buffering it.
+
+        RomM takes one multipart part per upload.  A PS3 system update is 206 MB
+        and a PS4 one about 460 MB, so the body is assembled in a spool file and
+        streamed with an explicit Content-Length — urllib would otherwise fall
+        back to chunked encoding, which a proxy in front of RomM may refuse.
+        """
+        boundary = "RomMArcade" + uuid.uuid4().hex
+        safe = str(file_name).replace('"', "_").replace("\r", "_").replace("\n", "_")
+        head = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="files"; filename="{safe}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("utf-8")
+        tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+        spool = tempfile.NamedTemporaryFile(
+            prefix="romm-firmware-", suffix=".multipart", delete=False
+        )
+        try:
+            with spool:
+                spool.write(head)
+                with open(path, "rb") as source:
+                    shutil.copyfileobj(source, spool, 1024 * 1024)
+                spool.write(tail)
+                total = spool.tell()
+            with open(spool.name, "rb") as body, self._open(
+                "POST",
+                "/api/firmware",
+                {"platform_id": int(platform_id)},
+                data=body,
+                headers={"Content-Length": str(total)},
+                content_type=f"multipart/form-data; boundary={boundary}",
+                timeout=timeout,
+            ) as response:
+                raw = response.read()
+        finally:
+            try:
+                os.unlink(spool.name)
+            except OSError:
+                pass
         return json.loads(raw.decode("utf-8")) if raw else {}
 
     def delete_firmware(self, firmware_id: int) -> dict[str, Any]:

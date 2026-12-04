@@ -32,6 +32,11 @@ DISC_ENTRY_ORDER = (".m3u", ".cue", ".ccd", ".mds", ".gdi", ".toc", ".chd", ".is
 # A disc dump's payload: never a launch entry on its own.
 DISC_TRACK_EXTENSIONS = (".bin", ".img", ".raw", ".wav", ".flac", ".ape")
 
+# A console disc tree is a folder, not a file.  The folder RPCS3 boots is the
+# one holding PS3_GAME; anything wrapped around it (an archive's own folder
+# name, a readme beside it) is not a game.
+DISC_ROOT_MARKERS = {"PS3_GAME": "ps3"}
+
 EXTRACT_TIMEOUT = 60 * 30
 
 
@@ -227,21 +232,56 @@ def pick_entry(directory: str) -> str:
     return ""
 
 
+def disc_root(directory: str, depth: int = 2) -> str:
+    """The folder an emulator boots for a console disc tree, or ``""``.
+
+    A PS3 dump is a folder holding ``PS3_GAME`` (with ``PS3_DISC.SFB`` beside
+    it), not a ROM file.  Archives wrap it in a folder named after the game, and
+    a release can leave a readme beside that folder, so the installed path is
+    often one or two levels above the tree that boots.  Handing the wrapper to
+    RPCS3 opens the emulator with nothing to boot.
+    """
+    if not os.path.isdir(directory):
+        return ""
+    frontier = [directory]
+    for _ in range(max(1, depth)):
+        next_frontier: list[str] = []
+        for candidate in frontier:
+            try:
+                names = [name for name in os.listdir(candidate) if not name.startswith(".")]
+            except OSError:
+                continue
+            if any(name in DISC_ROOT_MARKERS for name in names):
+                return candidate
+            for name in sorted(names)[:32]:
+                child = os.path.join(candidate, name)
+                if os.path.isdir(child) and not os.path.islink(child):
+                    next_frontier.append(child)
+        frontier = next_frontier
+        if not frontier:
+            break
+    return ""
+
+
 def flatten_single_dir(target: str) -> None:
     """Collapse ``target/Game/Game.cue`` to ``target/Game.cue``.
 
     Archivers wrap a game in a folder named after it, and the install target is
-    already that folder; without this the tree grows a duplicate level.
+    already that folder; without this the tree grows a duplicate level.  A
+    wrapper often ships a readme beside the folder, so a single directory is
+    collapsed even when loose files sit next to it — but never when the folder
+    is the disc tree itself (``PS3_GAME``), which must keep its parent.
     """
     try:
         entries = [name for name in os.listdir(target) if not name.startswith(".")]
     except OSError:
         return
-    if len(entries) != 1:
+    directories = [name for name in entries if os.path.isdir(os.path.join(target, name))]
+    if len(directories) != 1:
         return
-    inner = os.path.join(target, entries[0])
-    if not os.path.isdir(inner):
+    if any(name in DISC_ROOT_MARKERS for name in entries):
         return
+    inner = os.path.join(target, directories[0])
     for name in os.listdir(inner):
         destination = os.path.join(target, name)
         if os.path.exists(destination):
@@ -265,7 +305,11 @@ def playable_path(path: str, log: Callable[[str], None] | None = None) -> str:
     if not path:
         return ""
     if os.path.isdir(path):
-        return pick_entry(path) or path
+        # A console disc tree boots as a folder (PS3_GAME inside), not as a
+        # file; an install that kept the archive's wrapper folder is resolved
+        # to the tree here, so games installed before the installer learned to
+        # flatten still launch.
+        return pick_entry(path) or disc_root(path) or path
     if not (os.path.isfile(path) and is_archive(path)):
         return path
     target, _ = os.path.splitext(path)

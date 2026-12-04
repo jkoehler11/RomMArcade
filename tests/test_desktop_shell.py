@@ -167,13 +167,18 @@ class DesktopShellTests(unittest.TestCase):
                 opened.append(url)
 
         real_browser, real_sleep = desktop.webbrowser, desktop.time.sleep
+        real_bridge = desktop.App.start_media_bridge
         desktop.webbrowser = FakeBrowser
+        # The media bridge waits on a D-Bus name with time.sleep; patching the
+        # global sleep would fire inside it instead of in the window loop.
+        desktop.App.start_media_bridge = lambda self: None
         desktop.time.sleep = lambda seconds: (_ for _ in ()).throw(KeyboardInterrupt)
         try:
             port = _free_port()
             code = desktop.run(port=port, reuse=False)
         finally:
             desktop.webbrowser, desktop.time.sleep = real_browser, real_sleep
+            desktop.App.start_media_bridge = real_bridge
         self.assertEqual(code, 0)
         self.assertEqual(len(opened), 1, "the UI must be reachable somewhere")
         self.assertIn(str(port), opened[0])
