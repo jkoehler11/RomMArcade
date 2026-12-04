@@ -20,18 +20,36 @@ class Reader:
         return self.stream.read(min(int(size), self.piece))
 
 
+EXISTS = "A game with this file name already exists in that platform's folder."
+
+
 class Client:
+    """RomM's chunked upload API, with the states its answers can be in.
+
+    `existing` refuses the first `upload/start` by name. `complete_fails` makes
+    `/complete` time out, and `landed` says whether the backend assembled the
+    file anyway — the probe after a timed-out /complete answers with the same
+    "already exists" refusal when it did.
+    """
+
     UPLOAD_CHUNK = 4
 
-    def __init__(self, fail_chunk=None, forbid_scan=False):
+    def __init__(self, fail_chunk=None, forbid_scan=False, existing=False,
+                 complete_fails=False, landed=False):
         self.chunks = []
         self.calls = []
         self.fail_chunk = fail_chunk
         self.forbid_scan = forbid_scan
+        self.existing = existing
+        self.complete_fails = complete_fails
+        self.landed = landed
+        self.completed = False
 
     def upload_start(self, platform_id, file_name, total_size, total_chunks):
         self.calls.append(("start", platform_id, file_name, total_size, total_chunks))
-        return {"upload_id": "abc-123"}
+        if self.existing or (self.complete_fails and self.completed and self.landed):
+            raise RomMError(EXISTS, 400)
+        return {"upload_id": "probe-1" if self.completed else "abc-123"}
 
     def upload_chunk(self, upload_id, index, data):
         if self.fail_chunk is not None and index == self.fail_chunk:
@@ -40,6 +58,9 @@ class Client:
 
     def upload_complete(self, upload_id):
         self.calls.append(("complete", upload_id))
+        self.completed = True
+        if self.complete_fails:
+            raise RomMError("The server read timed out while assembling.", 504)
 
     def upload_cancel(self, upload_id):
         self.calls.append(("cancel", upload_id))
@@ -69,6 +90,8 @@ class App:
 
     _cache_forget = ServerApp._cache_forget
     upload_rom = ServerApp.upload_rom
+    _upload_landed = ServerApp._upload_landed
+    _upload_result = ServerApp._upload_result
     _watch_scan = ServerApp._watch_scan
 
     def __init__(self, client):
@@ -186,6 +209,39 @@ class ScanWatchTests(unittest.TestCase):
         app.upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
         time.sleep(0.2)
         self.assertNotIn(("task", "task-1"), client.calls)
+
+
+class AlreadyUploadedTests(unittest.TestCase):
+    """A file RomM already holds is an upload that landed, not a failure.
+
+    `upload/start` refuses a duplicate name, and a /complete that outlives the
+    proxy's read timeout leaves exactly that state behind when the backend
+    finished assembling anyway.
+    """
+
+    def test_a_name_romm_already_holds_is_reported_as_present(self):
+        client = Client(existing=True)
+        result = App(client).upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
+        self.assertTrue(result["already_present"])
+        self.assertEqual(result["bytes"], 0)
+        self.assertEqual(client.chunks, [], "a file that is already there costs no bytes")
+        self.assertIn(("scan", [28], "quick"), client.calls)
+
+    def test_a_complete_that_timed_out_is_not_a_failure_when_the_file_landed(self):
+        client = Client(complete_fails=True, landed=True)
+        result = App(client).upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
+        self.assertTrue(result["already_present"])
+        self.assertEqual(result["bytes"], 4)
+        self.assertNotIn(("cancel", "abc-123"), client.calls,
+                         "a session whose file landed must not be cancelled")
+
+    def test_a_complete_that_timed_out_and_lost_the_file_is_reported(self):
+        client = Client(complete_fails=True, landed=False)
+        with self.assertRaises(Exception) as caught:
+            App(client).upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
+        self.assertEqual(getattr(caught.exception, "status", None), 504)
+        self.assertIn(("cancel", "probe-1"), client.calls, "the probe session is closed")
+        self.assertIn(("cancel", "abc-123"), client.calls)
 
 
 class ReadExactlyTests(unittest.TestCase):
