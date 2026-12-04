@@ -17,7 +17,6 @@ const mode = ref<'supported' | 'custom'>('supported')
 const choices = ref<SupportedPlatform[]>([])
 const loading = ref(false)
 const busy = ref(false)
-const search = ref('')
 const selected = ref('')
 const slug = ref('')
 const customName = ref('')
@@ -25,19 +24,13 @@ const error = ref('')
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
-const matches = computed(() => {
-  const query = search.value.trim().toLowerCase()
-  if (!query) return choices.value
-  return choices.value.filter((platform) =>
-    `${platform.display_name || ''} ${platform.name} ${platform.fs_slug} ${platform.family_name || ''}`
-      .toLowerCase()
-      .includes(query),
-  )
-})
+// The picker's own filter is the way to narrow the list: search the slug and
+// name as well as the label, so a person can type "psx" or "Sony".
+const FILTER_FIELDS = ['display_name', 'name', 'fs_slug']
 
 const groups = computed(() => {
   const byFamily = new Map<string, SupportedPlatform[]>()
-  for (const platform of matches.value) {
+  for (const platform of choices.value) {
     const family = platform.family_name || 'Other'
     const rows = byFamily.get(family) || []
     rows.push(platform)
@@ -76,8 +69,7 @@ const hint = computed(() => {
   if (mode.value === 'supported') {
     if (loading.value) return "Reading RomM's platform list…"
     if (!choices.value.length) return 'RomM has no supported platforms left to add. Use Custom platform for a folder it does not know.'
-    if (!matches.value.length) return `No platform matches “${search.value.trim()}”.`
-    return `${matches.value.length} of ${choices.value.length} supported platform${choices.value.length === 1 ? '' : 's'} available.`
+    return `${choices.value.length} supported platform${choices.value.length === 1 ? '' : 's'} available.`
   }
   if (!slug.value.trim()) return 'Lowercase letters, numbers and dashes. RomM has no metadata or emulator support for a custom platform.'
   if (duplicate.value) return 'RomM already has a platform with that folder name. Pick another.'
@@ -120,7 +112,6 @@ watch(() => props.visible, (open) => {
   slug.value = ''
   customName.value = ''
   error.value = ''
-  search.value = ''
   void load()
 })
 
@@ -172,10 +163,6 @@ async function submit(): Promise<void> {
 
       <div v-if="mode === 'supported'" class="platform-pane">
         <div class="field">
-          <label for="addPlatformSearch">Find a platform</label>
-          <InputText id="addPlatformSearch" v-model="search" type="search" placeholder="Type to narrow the list" autocomplete="off" />
-        </div>
-        <div class="field">
           <label for="addPlatformSelect">Platform</label>
           <Select
             v-model="selected"
@@ -185,9 +172,11 @@ async function submit(): Promise<void> {
             option-group-children="items"
             option-label="display_name"
             option-value="fs_slug"
-            :placeholder="loading ? 'Reading platforms…' : matches.length ? 'Choose a platform…' : 'No platforms match'"
-            :disabled="loading || !matches.length"
+            :placeholder="loading ? 'Reading platforms…' : choices.length ? 'Choose a platform…' : 'No supported platform left'"
+            :disabled="loading || !choices.length"
             filter
+            :filter-fields="FILTER_FIELDS"
+            filter-placeholder="Type to narrow the list"
           />
           <p class="hint" :class="error ? 'bad' : ''">{{ hint }}</p>
         </div>

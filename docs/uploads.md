@@ -22,9 +22,10 @@ view preference for this run; the next launch starts on the systems that have ga
 **Platforms → Add platform** creates the folder on the RomM server, so a system
 that is not in the library can receive its first game without opening RomM's own UI.
 
-- **Supported platform** lists RomM's catalogue, grouped by manufacturer and with a
-  search box, minus the platforms this library already has. RomM recognises the
-  slug, so the new platform gets metadata providers and emulator support.
+- **Supported platform** lists RomM's catalogue, grouped by manufacturer. The picker
+  filters as you type — by name or slug — and leaves out the platforms this library
+  already has. RomM recognises the slug, so the new platform gets metadata providers
+  and emulator support.
 - **Custom platform** takes a folder name and an optional display name. The folder
   rules are RomM's: lowercase letters, numbers and dashes, like
   `my-homebrew-console`. RomM recognises the folder but has no metadata or
