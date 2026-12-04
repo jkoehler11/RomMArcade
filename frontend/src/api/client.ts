@@ -139,6 +139,23 @@ export const api = {
   addPlatform: (body: unknown) =>
     request<{ platform: import('./types').Platform }>('/api/platforms', { method: 'POST', body, timeout: 180_000 }),
 
+  /**
+   * Whether RomM already holds this file name, asked before the browser sends
+   * a byte.  RomM refuses a duplicate at `upload/start`, and answering that
+   * refusal in the middle of a body is what shows up as a dropped connection.
+   */
+  checkUpload: (platform: string, name: string, size: number) =>
+    request<{
+      file: string
+      exists: boolean
+      scanned?: boolean
+      scan_error?: string
+      scan_task?: string
+    }>(
+      `/api/platforms/${encodeURIComponent(platform)}/upload?${queryString({ name, size })}`,
+      { timeout: 120_000 },
+    ),
+
   roms: (params: Record<string, unknown>, options: Options & { fresh?: boolean } = {}) => {
     const query = queryString({ ...params, ...(options.fresh ? { fresh: 1 } : {}) })
     return request<import('./types').RomList>(`/api/roms?${query}`, { timeout: 60_000, ...options })

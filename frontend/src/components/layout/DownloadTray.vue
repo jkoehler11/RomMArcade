@@ -70,7 +70,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
   }
   if (item.state === 'scanning') return `Scanning ${item.platformLabel}`
   if (item.state === 'queued') return `Queued · ${item.platformLabel}`
-  if (item.state === 'done') return 'Uploaded'
+  if (item.state === 'done') return item.message || 'Uploaded'
   if (item.state === 'canceled') return 'Canceled'
   return item.message || 'The upload failed'
 }

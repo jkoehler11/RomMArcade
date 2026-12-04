@@ -192,6 +192,7 @@ export const useUploadsStore = createGlobalState(() => {
     onProgress?: (done: number, total: number, failed: number) => void,
   ): Promise<{ uploaded: number; failed: number; skipped: number }> {
     let uploaded = 0
+    let present = 0
     let failed = 0
     let skipped = 0
     const scanTasks: string[] = []
@@ -212,6 +213,23 @@ export const useUploadsStore = createGlobalState(() => {
       item.meter.reset()
       item.startedAt = Date.now()
       try {
+        // Ask first: RomM refuses a duplicate name at upload/start, and a
+        // refusal that arrives while the browser is still writing the body
+        // reaches it as a dropped connection.  A file that is already there
+        // needs a scan, not a second transfer.
+        const check = await api.checkUpload(item.platform, item.name, item.size)
+        if (check.exists) {
+          item.state = 'scanning'
+          item.percent = 100
+          item.sent = item.size
+          item.message = 'Already on the server'
+          if (check.scan_task) scanTasks.push(String(check.scan_task))
+          if (check.scan_error) scanError = String(check.scan_error)
+          present += 1
+          uploaded += 1
+          onProgress?.(uploaded, queue.length, failed)
+          continue
+        }
         const answer = await send(item)
         item.state = 'scanning'
         item.percent = 100
@@ -231,8 +249,13 @@ export const useUploadsStore = createGlobalState(() => {
       onProgress?.(uploaded, queue.length, failed)
     }
     if (uploaded) {
+      const sent = uploaded - present
+      const parts = [
+        sent ? `${sent} file${sent === 1 ? '' : 's'} uploaded` : '',
+        present ? `${present} already on the server` : '',
+      ].filter(Boolean)
       toast(
-        `${uploaded} file${uploaded === 1 ? '' : 's'} uploaded. RomM is scanning ${platform.display_name || platform.name}.`,
+        `${parts.join(', ')}. RomM is scanning ${platform.display_name || platform.name}.`,
         'good',
         6000,
       )

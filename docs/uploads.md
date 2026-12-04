@@ -42,13 +42,18 @@ refusal rather than hiding the control.
 
 ## What happens to the file
 
-1. The file goes to RomM's **chunked upload** endpoint in 16 MB pieces, as it is read
+1. Before anything is sent, RomMArcade asks RomM whether it already holds that file
+   name — RomM refuses a duplicate at `upload/start`, and that refusal costs no bytes.
+   A file that is already there gets a scan instead of a second transfer; answering
+   the duplicate mid-body is what the browser used to report as "the upload
+   connection dropped", on an upload that had in fact landed.
+2. The file goes to RomM's **chunked upload** endpoint in 16 MB pieces, as it is read
    from the browser. Nothing is buffered whole, so a 4 GB disc costs no more memory
    than a 4 MB one, and there is no temp file to clean up.
-2. RomM writes it into the platform folder — `<roms>/<platform>/<file>` — and refuses
+3. RomM writes it into the platform folder — `<roms>/<platform>/<file>` — and refuses
    the upload if a file of that name is already there. Rename or delete the old one
    first; RomMArcade will not overwrite a game behind your back.
-3. RomMArcade queues a **quick scan of that platform** and follows the scan task.
+4. RomMArcade queues a **quick scan of that platform** and follows the scan task.
    When the scan finishes, the page re-reads the library (bypassing its cache) and
    shows the new game. If the scan cannot be queued, it says so rather than pretending.
 
@@ -109,6 +114,9 @@ The same two calls the sheet makes:
 ```bash
 # What RomM supports and this library does not have yet
 curl http://127.0.0.1:8790/api/platforms/supported
+
+# Whether RomM already holds a name, before sending a byte
+curl "http://127.0.0.1:8790/api/platforms/dreamcast/upload?name=Sonic%20Adventure%20(USA).chd&size=812000000"
 
 # Create the folder and scan it; custom_name is optional
 curl -X POST http://127.0.0.1:8790/api/platforms \

@@ -35,7 +35,7 @@ class Client:
     UPLOAD_CHUNK = 4
 
     def __init__(self, fail_chunk=None, forbid_scan=False, existing=False,
-                 complete_fails=False, landed=False):
+                 complete_fails=False, landed=False, start_error=None):
         self.chunks = []
         self.calls = []
         self.fail_chunk = fail_chunk
@@ -43,10 +43,13 @@ class Client:
         self.existing = existing
         self.complete_fails = complete_fails
         self.landed = landed
+        self.start_error = start_error
         self.completed = False
 
     def upload_start(self, platform_id, file_name, total_size, total_chunks):
         self.calls.append(("start", platform_id, file_name, total_size, total_chunks))
+        if self.start_error is not None:
+            raise self.start_error
         if self.existing or (self.complete_fails and self.completed and self.landed):
             raise RomMError(EXISTS, 400)
         return {"upload_id": "probe-1" if self.completed else "abc-123"}
@@ -92,6 +95,8 @@ class App:
     upload_rom = ServerApp.upload_rom
     _upload_landed = ServerApp._upload_landed
     _upload_result = ServerApp._upload_result
+    _upload_target = ServerApp._upload_target
+    upload_check = ServerApp.upload_check
     _watch_scan = ServerApp._watch_scan
 
     def __init__(self, client):
@@ -209,6 +214,37 @@ class ScanWatchTests(unittest.TestCase):
         app.upload_rom("dreamcast", "game.chd", 4, Reader(b"abcd"))
         time.sleep(0.2)
         self.assertNotIn(("task", "task-1"), client.calls)
+
+
+class UploadCheckTests(unittest.TestCase):
+    """The pre-flight a retry depends on: no body is sent to learn this."""
+
+    def test_a_name_romm_holds_is_reported_without_sending_anything(self):
+        client = Client(existing=True)
+        result = App(client).upload_check("dreamcast", "game.chd", 4)
+        self.assertTrue(result["exists"])
+        self.assertEqual(client.chunks, [])
+        self.assertIn(("scan", [28], "quick"), client.calls)
+
+    def test_a_free_name_closes_its_probe_session(self):
+        client = Client()
+        result = App(client).upload_check("dreamcast", "game.chd", 4)
+        self.assertFalse(result["exists"])
+        self.assertIn(("cancel", "abc-123"), client.calls,
+                      "the probe session is closed so RomM does not hold a dead upload")
+        self.assertNotIn(("scan", [28], "quick"), client.calls,
+                         "nothing was uploaded, so there is nothing to scan")
+
+    def test_the_size_decides_the_chunk_count_romm_is_asked_about(self):
+        client = Client()
+        App(client).upload_check("dreamcast", "game.chd", 10)
+        self.assertEqual(client.calls[0], ("start", 28, "game.chd", 10, 3))
+
+    def test_a_rejected_name_that_is_not_a_duplicate_is_reported(self):
+        client = Client(start_error=RomMError("Nope.", 500))
+        with self.assertRaises(Exception) as caught:
+            App(client).upload_check("dreamcast", "game.chd", 4)
+        self.assertEqual(getattr(caught.exception, "status", None), 500)
 
 
 class AlreadyUploadedTests(unittest.TestCase):

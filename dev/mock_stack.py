@@ -26,6 +26,11 @@ sys.path.insert(0, ROOT)
 
 TOKEN = "rmm_mocktoken"
 
+# Names the mock RomM already holds, so the upload pre-flight and the
+# already-present answer can be exercised without sending a byte.
+MOCK_EXISTING_NAMES = {"Sonic Adventure (USA).chd"}
+MOCK_SCAN_TASK = "mock-scan"
+
 PLATFORMS = [
     (13, "NES", "nes", "Nintendo Entertainment System", 20),
     (6, "SNES", "snes", "Super Nintendo Entertainment System", 18),
@@ -184,6 +189,9 @@ class MockRomM(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path == f"/api/tasks/{MOCK_SCAN_TASK}":
+            return self._json({"task_id": MOCK_SCAN_TASK, "status": "finished"})
         parsed = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(parsed.path)
         query = urllib.parse.parse_qs(parsed.query)
@@ -289,6 +297,18 @@ class MockRomM(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         length = int(self.headers.get("Content-Length") or 0)
+        if path == "/api/roms/upload/start":
+            # RomM refuses a name that is already in the platform folder, and
+            # that refusal is what the client's pre-flight upload check reads.
+            name = str(self.headers.get("x-upload-filename") or "")
+            if name in MOCK_EXISTING_NAMES:
+                return self._json(
+                    {"detail": "A game with this file name already exists in the platform folder."}, 400)
+            return self._json({"upload_id": "mock-upload", "file_name": name})
+        if re.fullmatch(r"/api/roms/upload/[^/]+/cancel", path):
+            return self._json({})
+        if path == "/api/tasks/scan":
+            return self._json({"task_id": MOCK_SCAN_TASK})
         if re.fullmatch(r"/api/roms/\d+/patch", path):
             # Consume the multipart body so the connection stays usable, then
             # stream a synthetic patched file with RomM's validation header.

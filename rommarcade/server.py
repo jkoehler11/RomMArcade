@@ -2367,6 +2367,12 @@ class App:
             data = body if isinstance(body, dict) else {}
             return 201, JSON, self.add_platform(data)
 
+        match = re.fullmatch(r"/api/platforms/([^/]+)/upload", path)
+        if match and method == "GET":
+            return 200, JSON, self.upload_check(
+                str(match.group(1)), _q(query, "name"), _q(query, "size") or 0,
+            )
+
         if route == ("GET", "/api/platforms"):
             if _q(query, "all") in ("1", "true", "yes"):
                 self._require_operator(headers)
@@ -3989,15 +3995,9 @@ class App:
         return self._cache_set(key, data)
 
     # -- uploading a game --------------------------------------------------
-    def upload_rom(self, platform_key: str, file_name: str, total_size: int, reader: Any,
-                   folder: str = "") -> dict[str, Any]:
-        """Stream one file into RomM's platform folder, then register it.
-
-        The bytes go straight through: RomM's chunked upload lets the app put the
-        chunk it just read on the wire, so a 4 GB disc never sits in memory or in a
-        temp file. RomM writes the file but does not create the game row, so a quick
-        scan of the platform is what makes it appear.
-        """
+    def _upload_target(self, platform_key: str, file_name: Any,
+                       total_size: Any) -> tuple[int, str, int, int, int]:
+        """Resolve the platform, and the name/size/chunking RomM will be asked for."""
         platform = self.resolve_platform(platform_key)
         platform_id = int(platform.get("id") or 0)
         if not platform_id:
@@ -4008,6 +4008,62 @@ class App:
         size = max(0, int(total_size or 0))
         chunk = min(getattr(self.client(), "UPLOAD_CHUNK", 16 * 1024 * 1024), 32 * 1024 * 1024)
         chunks = (size + chunk - 1) // chunk if size else 0
+        return platform_id, name, size, chunk, chunks
+
+    def upload_check(self, platform_key: str, file_name: Any,
+                     total_size: Any) -> dict[str, Any]:
+        """Whether RomM already holds this name, before the browser sends a byte.
+
+        RomM refuses `upload/start` for a name that is already in the platform
+        folder, and that refusal costs no bytes.  Asking first is what keeps a
+        retry of a file that already landed from opening a transfer at all: the
+        service would answer the duplicate while the browser was still writing
+        the body, and closing that connection is what Chrome reports as "the
+        upload connection dropped" — an error for an upload that succeeded.
+        """
+        platform_id, name, size, _chunk, chunks = self._upload_target(
+            platform_key, file_name, total_size)
+        client = self.client()
+        try:
+            session = client.upload_start(platform_id, name, size, chunks)
+        except RomMError as exc:
+            if exc.status == 400 and "already exists" in str(exc).lower():
+                scan_error = ""
+                scan_task = ""
+                try:
+                    answer = client.scan(platform_ids=[platform_id], scan_type="quick")
+                    scan_task = str(answer.get("task_id") or "")
+                except RomMError as scan_exc:  # the file is there; scanning is best effort
+                    scan_error = str(scan_exc)
+                if scan_task:
+                    threading.Thread(target=self._watch_scan, args=(scan_task,), daemon=True).start()
+                return {
+                    "file": name,
+                    "exists": True,
+                    "scanned": not scan_error,
+                    "scan_error": scan_error,
+                    "scan_task": scan_task,
+                }
+            raise HttpError(exc.status or 502, str(exc)) from None
+        upload_id = str(session.get("upload_id") or "")
+        if upload_id:
+            try:
+                client.upload_cancel(upload_id)
+            except RomMError:
+                pass  # a probe that cannot be closed costs a stale session, not an upload
+        return {"file": name, "exists": False}
+
+    def upload_rom(self, platform_key: str, file_name: str, total_size: int, reader: Any,
+                   folder: str = "") -> dict[str, Any]:
+        """Stream one file into RomM's platform folder, then register it.
+
+        The bytes go straight through: RomM's chunked upload lets the app put the
+        chunk it just read on the wire, so a 4 GB disc never sits in memory or in a
+        temp file. RomM writes the file but does not create the game row, so a quick
+        scan of the platform is what makes it appear.
+        """
+        platform_id, name, size, chunk, chunks = self._upload_target(
+            platform_key, file_name, total_size)
         client = self.client()
         try:
             session = client.upload_start(platform_id, name, size, chunks)
