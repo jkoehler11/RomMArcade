@@ -38,6 +38,8 @@ FULLSCREEN_FLAGS: dict[str, list[str]] = {
     "xemu-emu": ["-full-screen"],
     # --fullscreen
     "ryujinx": ["--fullscreen"],
+    # -f, --fullscreen: Eden keeps the yuzu command line it forked from.
+    "eden": ["-f"],
     "ppsspp": ["--fullscreen"],
     "pcsx2": ["-fullscreen"],
     # flycast takes transient config: -config section:key=value

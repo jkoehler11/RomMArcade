@@ -96,6 +96,29 @@ class BundleDataTests(unittest.TestCase):
         self.assertEqual(launch["emulators"]["shadps5"]["linux"]["cwd"], "{data_home}/shadps5")
         self.assertEqual(launch["emulators"]["rpcs4"]["linux"]["args"], [])
 
+    def test_the_catalogue_ships_ps5_and_switch_2(self):
+        """RomM's PS5 and Switch 2 rows resolve to a launcher, not an empty card."""
+        catalog = json.loads((NATIVE / "catalog.json").read_text(encoding="utf-8"))
+        platforms = {item["id"]: item for item in catalog["platforms"]}
+        self.assertEqual(platforms["ps5"]["default_emulator"], "shadps5")
+        self.assertEqual(platforms["switch-2"]["default_emulator"], "eden")
+        launch = json.loads((NATIVE / "launch.json").read_text(encoding="utf-8"))
+        self.assertEqual(launch["emulators"]["eden"]["linux"]["args"], ["{rom_path}"])
+
+    def test_ps3_asks_for_the_update_file_it_can_use(self):
+        """PS3 firmware is Sony's PUP; dev_flash is what RPCS3 makes from it."""
+        bios = json.loads((NATIVE / "bios.json").read_text(encoding="utf-8"))
+        group = next(item for item in bios["groups"] if item["id"] == "ps3-firmware")
+        self.assertEqual(group["mode"], "any_of")
+        names = [item["name"] for item in group["files"]]
+        self.assertIn("PS3UPDAT.PUP", names)
+        update = next(item for item in group["files"] if item["name"] == "PS3UPDAT.PUP")
+        self.assertIn("PS3UPDATE.PUP", update.get("aliases", []))
+        # dev_flash is evidence, not a second file to supply: the requirement
+        # list names the update file the person can actually put on disk.
+        dev_flash = next(item for item in group["files"] if item["name"] == "dev_flash")
+        self.assertFalse(dev_flash.get("required", True))
+
     def test_raspberry_pi_os_is_documented(self):
         data = json.loads((NATIVE / "os.json").read_text(encoding="utf-8"))
         distros = {item["id"] for item in data["families"]["linux"]["distros"]}
