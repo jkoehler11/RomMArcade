@@ -14,7 +14,7 @@ defineProps<{ name: string; platforms: Platform[]; games: number }>()
 <template>
   <section class="company-block">
     <div class="company-head">
-      <h2>{{ name }}</h2>
+      <h2><RouterLink :to="`/company/${encodeURIComponent(name)}`">{{ name }}</RouterLink></h2>
       <span class="count">{{ plural(platforms.length, 'system') }}</span>
       <span class="company-games">{{ plural(games, 'game') }}</span>
     </div>

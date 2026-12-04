@@ -221,6 +221,13 @@ export const api = {
 
   collections: (fresh = false) =>
     request<import('./types').CollectionList>(`/api/collections${fresh ? '?fresh=1' : ''}`),
+  favorites: (fresh = false) =>
+    request<import('./types').Favorites>(`/api/favorites${fresh ? '?fresh=1' : ''}`),
+  setFavorite: (id: number, favorite: boolean) =>
+    request<{ rom_id: number; favorite: boolean; favorites: import('./types').Favorites }>(
+      `/api/roms/${Number(id)}/favorite`,
+      { method: 'POST', body: { favorite } },
+    ),
   collectionRoms: (id: number, params: { sort?: string; smart?: boolean } = {}) =>
     request<import('./types').RomList>(
       `/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(params.sort || 'name')}${params.smart ? '&smart=1' : ''}`,

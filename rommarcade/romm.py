@@ -285,10 +285,14 @@ class RomMClient:
         return body, f"multipart/form-data; boundary={boundary}"
 
     def create_collection(self, name: str, description: str = "", rom_ids: Iterable[int] | None = None,
-                          is_public: bool = False) -> dict[str, Any]:
+                          is_public: bool = False, is_favorite: bool = False) -> dict[str, Any]:
         # `rom_ids` is not part of RomM's create form: the roms are added next.
+        # `is_favorite` is a query flag, like `is_public`; it marks the user's
+        # favorites collection, which is what a rom-level favorite means in RomM.
         body, content_type = self._form({"name": name, "description": description})
-        with self._open("POST", "/api/collections", {"is_public": "true" if is_public else "false"},
+        params = {"is_public": "true" if is_public else "false",
+                  "is_favorite": "true" if is_favorite else "false"}
+        with self._open("POST", "/api/collections", params,
                         data=body, content_type=content_type, timeout=60) as response:
             raw = response.read()
         created = json.loads(raw.decode("utf-8")) if raw else {}

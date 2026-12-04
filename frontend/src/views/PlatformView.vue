@@ -44,6 +44,7 @@ const enabled = computed(() => local.value.enabled !== false)
 const gameCount = computed(() => Number(romsQuery.total.value ?? platform.value?.game_count ?? platform.value?.rom_count) || 0)
 const mapped = computed(() => Boolean(enabled.value && local.value.path && local.value.launcher))
 const hasBios = computed(() => Boolean((local.value.bios_required || []).length || (local.value.bios_missing || []).length))
+const company = computed(() => String(platform.value?.family_name || platform.value?.manufacturer || ''))
 const rommUrl = computed(() => status.server.value.url && platform.value?.id != null
   ? `${status.server.value.url}/platform/${encodeURIComponent(String(platform.value.id))}`
   : '')
@@ -68,6 +69,16 @@ const sortOptions = [
   </EmptyState>
 
   <template v-else>
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <RouterLink to="/">Library</RouterLink>
+      <span class="sep" aria-hidden="true">/</span>
+      <template v-if="company">
+        <RouterLink :to="`/company/${encodeURIComponent(company)}`">{{ company }}</RouterLink>
+        <span class="sep" aria-hidden="true">/</span>
+      </template>
+      <span aria-current="page">{{ platform.display_name || platform.name || slug }}</span>
+    </nav>
+
     <PageHeader
       eyebrow="Platform"
       :title="platform.display_name || platform.name || slug"
