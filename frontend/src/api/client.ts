@@ -22,6 +22,8 @@ export interface RequestOptions {
   loading?: boolean
   signal?: AbortSignal
   headers?: Record<string, string>
+  /** Send `body` as-is (a File or Blob) instead of JSON: used for BIOS uploads. */
+  binary?: boolean
 }
 
 /**
@@ -41,10 +43,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       method: options.method ?? 'GET',
       cache: 'no-store',
       headers: {
-        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.body !== undefined && !options.binary ? { 'Content-Type': 'application/json' } : {}),
         ...options.headers,
       },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body:
+        options.body === undefined
+          ? undefined
+          : options.binary
+            ? (options.body as BodyInit)
+            : JSON.stringify(options.body),
       signal: options.signal ?? controller.signal,
     })
     const text = await response.text()
@@ -279,6 +286,21 @@ export const api = {
       body: { platform_id: Number(platformId), file_name: fileName, content },
       timeout: 180_000,
     }),
+  /**
+   * Upload a picked BIOS file as raw bytes.
+   *
+   * A PS3 system update is 206 MB and a PS4 one ~460 MB; base64 in a JSON body
+   * tripled that and hit the request bound, so the file is streamed instead.
+   */
+  uploadFirmwareFile: (platformId: number, file: File) => {
+    const query = queryString({ platform_id: Number(platformId), name: file.name })
+    return request<Record<string, unknown>>(`/api/firmware/upload-stream?${query}`, {
+      method: 'POST',
+      body: file,
+      binary: true,
+      timeout: 30 * 60_000,
+    })
+  },
   deleteFirmware: (id: number) =>
     request<Record<string, unknown>>(`/api/firmware/${Number(id)}/delete`, { method: 'POST', body: {} }),
   localBios: (platformId: number) => request<Record<string, unknown>>(`/api/bios/local/${Number(platformId)}`),

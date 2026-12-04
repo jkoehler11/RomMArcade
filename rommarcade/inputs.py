@@ -449,14 +449,194 @@ def ensure_azahar_pad(path: Path | None = None, *, force: bool = False,
     return status
 
 
+# -- RPCS3's input configuration ---------------------------------------------
+#
+# RPCS3 starts from a keyboard-only pad: with no input configuration saved, its
+# log says "Input configuration empty. Adding default keyboard pad handler" and
+# a connected controller is never bound.  Picking the handler in the UI writes
+# `input_configs/global/Default.yml`:
+#
+#   Player 1 Input:
+#     Handler: SDL
+#     Device: Microsoft X-Box 360 pad 1
+#
+# The SDL handler supplies its own default bindings, so the handler and the
+# device name are the whole configuration.  The device name is the SDL gamepad
+# name plus the count of same-named pads, starting at 1.
+
+RPCS3_HANDLER = "SDL"
+RPCS3_PLAYER = "Player 1 Input"
+RPCS3_PAD_SUFFIX = " 1"
+
+
+def rpcs3_config_path(home: str | Path | None = None) -> Path:
+    """Where RPCS3 keeps its global pad configuration (flatpak first)."""
+    base = Path(home or os.path.expanduser("~"))
+    native = base / ".config" / "rpcs3" / "input_configs" / "global" / "Default.yml"
+    flatpak_root = base / ".var" / "app" / "net.rpcs3.RPCS3" / "config" / "rpcs3"
+    flatpak = flatpak_root / "input_configs" / "global" / "Default.yml"
+    if flatpak.is_file() or flatpak_root.is_dir():
+        return flatpak
+    return native
+
+
+def _yaml_block(lines: list[str], key: str) -> tuple[int, int] | None:
+    """The line range of a top-level YAML key and the keys nested under it.
+
+    RPCS3 writes nested keys indented, but a config edited by hand can hold them
+    at column 0; both are accepted, and the block ends at a key this module does
+    not know or at the next player.
+    """
+    known = {"Handler", "Device", "Config", "Buddy Device", "Saved Configurations"}
+    for index, line in enumerate(lines):
+        if line.rstrip() == f"{key}:":
+            end = index + 1
+            while end < len(lines):
+                text = lines[end]
+                if not text.strip():
+                    break
+                if not text[:1].isspace():
+                    name = text.split(":", 1)[0].strip()
+                    if name not in known:
+                        break
+                end += 1
+            return index, end
+    return None
+
+
+def _block_value(lines: list[str], bounds: tuple[int, int], key: str) -> str:
+    for line in lines[bounds[0] + 1:bounds[1]]:
+        name, sep, value = line.strip().partition(":")
+        if sep and name.strip() == key:
+            return value.strip().strip('"').strip("'")
+    return ""
+
+
+def rpcs3_input_status(path: Path | None = None) -> dict[str, Any]:
+    target = path or rpcs3_config_path()
+    status: dict[str, Any] = {"config": str(target), "changed": False,
+                              "handler": "", "device": "", "pads": pads()}
+    try:
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    bounds = _yaml_block(lines, RPCS3_PLAYER)
+    if bounds:
+        status["handler"] = _block_value(lines, bounds, "Handler")
+        status["device"] = _block_value(lines, bounds, "Device")
+    status["ready"] = status["handler"] == RPCS3_HANDLER and bool(status["device"])
+    return status
+
+
+def ensure_rpcs3_pad(path: Path | None = None, *, force: bool = False,
+                     data_root: str | Path | None = None) -> dict[str, Any]:
+    """Bind the connected pad as RPCS3's player 1, once, without fighting the user.
+
+    RPCS3 has no auto-binding: a fresh install plays with the keyboard until
+    someone opens Pads and picks a handler, and a pad bound by name stops
+    working when that pad is replaced.  The handler is written only when the
+    config is still empty or keyboard-only, or when it names a pad that is no
+    longer connected.  A handler the person picked themselves is left alone.
+    """
+    target = Path(path) if path else rpcs3_config_path()
+    status = rpcs3_input_status(target)
+    status["changed"] = False
+    pads_seen = status["pads"]
+    if not pads_seen:
+        status["reason"] = "No controller is connected, so RPCS3 keeps its keyboard bindings."
+        return status
+    ours = f"{pads_seen[0]['name']}{RPCS3_PAD_SUFFIX}"
+    handler = status["handler"]
+    device = status["device"]
+    connected = {f"{pad['name']}{RPCS3_PAD_SUFFIX}" for pad in pads_seen}
+    connected |= {pad["name"] for pad in pads_seen}
+    state = _read_state(data_root) if data_root else {}
+    marker = state.get(str(target)) or {}
+    if not force:
+        if handler == RPCS3_HANDLER:
+            if not device or device in connected:
+                status["ready"] = True
+                status["reason"] = ""
+                status["device"] = device or ours
+                return status
+            # The pad this config names is no longer connected: rebind ours.
+        elif handler in ("", "null", "Null", "Keyboard"):
+            if marker.get("handler") == RPCS3_HANDLER and not marker.get("overridden"):
+                # We bound a pad here before and the config is keyboard-only
+                # again: whoever changed it meant it.
+                status["reason"] = (
+                    "RomMArcade bound this pad earlier; RPCS3 is back on the "
+                    "keyboard, so the choice belongs to whoever changed it."
+                )
+                return status
+        else:
+            status["reason"] = (
+                f"RPCS3 player 1 uses the {handler} handler. RomMArcade leaves a "
+                "handler you chose alone."
+            )
+            return status
+    try:
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    bounds = _yaml_block(lines, RPCS3_PLAYER)
+    if bounds is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend([f"{RPCS3_PLAYER}:", f"  Handler: {RPCS3_HANDLER}",
+                      f"  Device: {ours}", '  Buddy Device: ""'])
+    else:
+        start, end = bounds
+        body = lines[start + 1:end]
+        written: dict[str, bool] = {"Handler": False, "Device": False}
+        rebuilt: list[str] = []
+        for line in body:
+            name, sep, _value = line.strip().partition(":")
+            if sep and name.strip() in written:
+                indent = line[:len(line) - len(line.lstrip())] or "  "
+                rebuilt.append(f"{indent}{name.strip()}: {RPCS3_HANDLER if name.strip() == 'Handler' else ours}")
+                written[name.strip()] = True
+            else:
+                rebuilt.append(line)
+        if not written["Handler"]:
+            rebuilt.insert(0, f"  Handler: {RPCS3_HANDLER}")
+        if not written["Device"]:
+            rebuilt.insert(1, f"  Device: {ours}")
+        lines = [*lines[:start + 1], *rebuilt, *lines[end:]]
+    backup = target.with_name(target.name + ".rommarcade.bak")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_file() and not backup.exists():
+            backup.write_bytes(target.read_bytes())
+        tmp = target.with_name(target.name + ".part")
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, target)
+    except OSError as exc:
+        status["reason"] = f"The pad configuration could not be written: {exc}"
+        return status
+    if data_root:
+        state[str(target)] = {"handler": RPCS3_HANDLER, "device": ours,
+                              "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        _write_state(data_root, state)
+    status.update({"changed": True, "ready": True, "handler": RPCS3_HANDLER,
+                   "device": ours, "profile": f"{RPCS3_HANDLER}: {ours}", "reason": ""})
+    return status
+
+
 def prepare_for_launch(emulator: str, *, data_root: str | Path | None = None,
                        config_path: str | Path | None = None) -> dict[str, Any]:
-    """The launch-time hook: only Azahar needs its pad bound before it starts."""
-    if str(emulator or "").strip().lower() != "azahar":
+    """The launch-time hook: bind a connected pad before the emulator starts."""
+    key = str(emulator or "").strip().lower()
+    if key == "azahar":
+        target = Path(config_path) if config_path else azahar_config_path()
+        hook = ensure_azahar_pad
+    elif key == "rpcs3":
+        target = Path(config_path) if config_path else rpcs3_config_path()
+        hook = ensure_rpcs3_pad
+    else:
         return {}
-    target = Path(config_path) if config_path else azahar_config_path()
     try:
-        return ensure_azahar_pad(target, data_root=data_root)
+        return hook(target, data_root=data_root)
     except Exception as exc:  # noqa: BLE001 - never stop a game for this
         return {"config": str(target), "changed": False,
                 "reason": f"{type(exc).__name__}: {exc}"}

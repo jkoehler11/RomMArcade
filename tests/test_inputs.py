@@ -155,11 +155,98 @@ class ProfileTests(unittest.TestCase):
         inputs.ensure_azahar_pad(self.config, force=True, data_root=self.data)
         self.assertEqual(first, backup.read_text(), "the original is the thing worth keeping")
 
-    def test_only_azahar_is_touched_at_launch(self):
+    def test_only_azahar_and_rpcs3_are_touched_at_launch(self):
         self.with_pad([pad()])
         self.assertEqual(inputs.prepare_for_launch("dolphin", data_root=self.data), {})
         self.assertTrue(inputs.prepare_for_launch("azahar", data_root=self.data,
                                                   config_path=self.config)["changed"])
+
+
+RPCS3_KEYBOARD = """Player 1 Input:
+  Handler: Keyboard
+  Device: Keyboard
+  Config:
+    Cross: "\\"Enter\\""
+  Buddy Device: Keyboard
+
+Player 2 Input:
+  Handler: null
+  Device: null
+  Config: {}
+  Buddy Device: null
+"""
+
+RPCS3_OTHER_PAD = """Player 1 Input:
+  Handler: SDL
+  Device: 8BitDo Pro 2 1
+  Config: {}
+  Buddy Device: ""
+"""
+
+
+class Rpcs3PadTests(unittest.TestCase):
+    """RPCS3 plays with the keyboard until a handler is written for the pad."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.config = self.root / "input_configs" / "global" / "Default.yml"
+        self.config.parent.mkdir(parents=True)
+        self.data = self.root / "data"
+
+    def with_pad(self, pads=None):
+        patcher = mock.patch("rommarcade.inputs.pads",
+                             return_value=pads if pads is not None else [pad(name="Microsoft X-Box 360 pad")])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_keyboard_config_is_bound_to_the_connected_pad(self):
+        self.config.write_text(RPCS3_KEYBOARD)
+        self.with_pad()
+        result = inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        self.assertTrue(result["changed"])
+        text = self.config.read_text()
+        self.assertIn("Handler: SDL", text)
+        self.assertIn("Device: Microsoft X-Box 360 pad 1", text)
+        self.assertIn("Cross:", text, "the rest of the block is kept")
+        self.assertIn("Player 2 Input:", text)
+
+    def test_a_missing_config_is_created(self):
+        self.with_pad()
+        result = inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        self.assertTrue(result["changed"])
+        self.assertIn("Player 1 Input:", self.config.read_text())
+
+    def test_a_second_launch_does_not_rewrite_a_working_config(self):
+        self.config.write_text(RPCS3_KEYBOARD)
+        self.with_pad()
+        inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        first = self.config.read_text()
+        again = inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        self.assertFalse(again["changed"])
+        self.assertEqual(first, self.config.read_text())
+
+    def test_a_replace_pad_is_rebound(self):
+        self.config.write_text(RPCS3_OTHER_PAD)
+        self.with_pad()
+        result = inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        self.assertTrue(result["changed"])
+        self.assertIn("Device: Microsoft X-Box 360 pad 1", self.config.read_text())
+
+    def test_another_handler_is_left_alone(self):
+        self.config.write_text(RPCS3_OTHER_PAD.replace("Handler: SDL", "Handler: DualShock 4"))
+        self.with_pad()
+        result = inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        self.assertFalse(result["changed"])
+        self.assertIn("DualShock 4", self.config.read_text())
+
+    def test_no_pad_means_no_change(self):
+        self.config.write_text(RPCS3_KEYBOARD)
+        self.with_pad(pads=[])
+        result = inputs.ensure_rpcs3_pad(self.config, data_root=self.data)
+        self.assertFalse(result["changed"])
+        self.assertIn("No controller", result["reason"])
 
 
 if __name__ == "__main__":

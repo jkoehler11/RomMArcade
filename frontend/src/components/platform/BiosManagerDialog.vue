@@ -201,15 +201,6 @@ async function repair(): Promise<void> {
   }
 }
 
-async function toBase64(file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  let binary = ''
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
-  }
-  return btoa(binary)
-}
-
 async function upload(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files || [])
@@ -217,7 +208,7 @@ async function upload(event: Event): Promise<void> {
   uploading.value = true
   try {
     for (const file of files) {
-      await api.uploadFirmware(Number(props.platform.id), file.name, await toBase64(file))
+      await api.uploadFirmwareFile(Number(props.platform.id), file)
     }
     toasts.toast(`Uploaded ${files.length} BIOS file${files.length === 1 ? '' : 's'} to RomM`, 'good')
     input.value = ''
