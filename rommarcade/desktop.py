@@ -156,6 +156,31 @@ def _supports_maximized(webview) -> bool:  # noqa: ANN001 - the pywebview module
         return False
 
 
+def _storage_kwargs(webview) -> dict:  # noqa: ANN001 - the pywebview module
+    """Persistent webview storage, so the UI's remembered choices survive a restart.
+
+    pywebview starts private by default: localStorage lives in memory and every
+    launch forgets the platform layout, sort order and hidden transfers the UI
+    keeps there. Point the webview at a directory under the app's own data dir.
+    A backend that cannot do it simply keeps the old behaviour.
+    """
+    try:
+        params = inspect.signature(webview.start).parameters
+    except (TypeError, ValueError):
+        return {}
+    kwargs: dict = {}
+    if "private_mode" in params:
+        kwargs["private_mode"] = False
+    if "storage_path" in params:
+        try:
+            path = os.path.join(data_dir(), "webview")
+            os.makedirs(path, exist_ok=True)
+            kwargs["storage_path"] = path
+        except OSError:
+            pass
+    return kwargs
+
+
 def _screen_size(webview):  # noqa: ANN001, ANN201 - the pywebview module
     """The first screen's size, when the backend can tell us."""
     try:
@@ -269,7 +294,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     if existing:
         print(f"{PRODUCT} {__version__} — opening {existing}")
         window, after_start = open_window(existing)
-        webview.start(after_start, debug=debug)
+        webview.start(after_start, debug=debug, **_storage_kwargs(webview))
         return 0
 
     host = "127.0.0.1"
@@ -325,7 +350,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     except Exception:  # noqa: BLE001 - an older backend reports nothing either way
         pass
     try:
-        webview.start(after_start, debug=debug)
+        webview.start(after_start, debug=debug, **_storage_kwargs(webview))
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.
         print(f"{PRODUCT}: the desktop window could not open: {exc}", file=sys.stderr)
         return 2
