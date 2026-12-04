@@ -10,6 +10,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'library', component: () => import('@/views/LibraryView.vue'), meta: { nav: 'library' } },
   { path: '/library', redirect: '/' },
   { path: '/platforms', name: 'platforms', component: () => import('@/views/PlatformsView.vue'), meta: { nav: 'platforms' } },
+  { path: '/company/:name', name: 'company', component: () => import('@/views/CompanyView.vue'), meta: { nav: 'platforms' } },
   { path: '/platform/:slug', name: 'platform', component: () => import('@/views/PlatformView.vue'), meta: { nav: 'platforms' } },
   { path: '/installed', name: 'installed', component: () => import('@/views/InstalledView.vue'), meta: { nav: 'installed' } },
   { path: '/collections', name: 'collections', component: () => import('@/views/CollectionsView.vue'), meta: { nav: 'collections' } },

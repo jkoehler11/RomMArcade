@@ -305,6 +305,8 @@ export interface Rom {
   platform_slug?: string
   platform_fs_slug?: string
   platform_name?: string
+  /** The platform's company, the first crumb above the game. */
+  platform_company?: string
   size?: number
   has_multiple_files?: boolean
   cover?: string | boolean | null
@@ -319,6 +321,8 @@ export interface Rom {
   versions?: Array<Record<string, unknown>>
   hidden_sibling?: boolean
   version_of?: number
+  /** Membership of the RomM favorites collection, not a rom column. */
+  favorite?: boolean
 }
 
 export interface RomList {
@@ -367,6 +371,14 @@ export interface IgdbCard {
   url?: string
   platform?: string
   year?: string | number
+}
+
+export interface Favorites {
+  id: number
+  name: string
+  count: number
+  ids: number[]
+  can_write: boolean
 }
 
 export interface InstallJob {

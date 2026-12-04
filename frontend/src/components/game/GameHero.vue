@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useConfirm } from 'primevue/useconfirm'
@@ -47,11 +47,39 @@ const playHint = computed(() => {
   return 'No emulator is mapped for this platform'
 })
 const busy = computed(() => actions.isBusy(props.rom.id))
+/**
+ * Favorites are a collection in RomM, so the star is its own little write:
+ * flip it optimistically only after RomM answers, and refresh the game so a
+ * reload agrees with what the row now says.
+ */
+const favorite = ref(Boolean(props.rom.favorite))
+const starBusy = ref(false)
+watch(() => props.rom.favorite, (value) => { favorite.value = Boolean(value) })
+const company = computed(() => String(props.rom.platform_company || ''))
+const companyHref = computed(() => `/company/${encodeURIComponent(company.value)}`)
 const versions = computed(() => props.rom.versions || [])
 const activeTab = computed(() => String(route.params.tab || 'overview'))
 const rommUrl = computed(() => status.server.value.url
   ? `${status.server.value.url}/rom/${encodeURIComponent(String(props.rom.id))}`
   : '')
+
+async function toggleFavorite(): Promise<void> {
+  if (starBusy.value) return
+  starBusy.value = true
+  const next = !favorite.value
+  try {
+    await api.setFavorite(props.rom.id, next)
+    favorite.value = next
+    toasts.toast(next ? `${props.rom.name} added to Favorites` : `${props.rom.name} removed from Favorites`, 'good', 3500)
+    await queryClient.invalidateQueries({ queryKey: keys.rom(props.rom.id) })
+    await queryClient.invalidateQueries({ queryKey: keys.collections })
+    await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
+  } finally {
+    starBusy.value = false
+  }
+}
 
 const emulatorOptions = computed(() => {
   const rows = (mapping.value.emulators || []).map((row) => ({
@@ -107,6 +135,10 @@ async function chooseEmulator(value: string): Promise<void> {
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     <RouterLink to="/">Library</RouterLink>
     <span class="sep" aria-hidden="true">/</span>
+    <template v-if="company">
+      <RouterLink :to="companyHref">{{ company }}</RouterLink>
+      <span class="sep" aria-hidden="true">/</span>
+    </template>
     <RouterLink v-if="platformSlug" :to="`/platform/${encodeURIComponent(platformSlug)}`">
       {{ rom.platform_name || platformSlug }}
     </RouterLink>
@@ -174,6 +206,20 @@ async function chooseEmulator(value: string): Promise<void> {
           <button class="btn primary" type="button" @click="install(false)"><AppIcon name="download" /> Install game</button>
         </template>
         <RouterLink v-else class="btn" to="/emulators"><AppIcon name="settings" /> Emulator settings</RouterLink>
+
+        <button
+          class="btn star"
+          :class="{ on: favorite }"
+          type="button"
+          :disabled="starBusy"
+          :aria-pressed="favorite"
+          :title="favorite ? 'Remove from Favorites' : 'Add to Favorites'"
+          @click="toggleFavorite"
+        >
+          <span v-if="starBusy" class="spinner" />
+          <AppIcon v-else name="star" :size="16" />
+          {{ favorite ? 'Favorited' : 'Favorite' }}
+        </button>
 
         <a v-if="rommUrl" class="btn ghost" :href="rommUrl" target="_blank" rel="noopener noreferrer">
           Open in RomM <AppIcon name="external" />

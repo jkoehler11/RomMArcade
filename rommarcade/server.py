@@ -1626,9 +1626,10 @@ class App:
             if cached is not None:
                 if not self.rom_visible(cached):
                     raise HttpError(404, "That game is not on this device.")
-                # Install state changes without touching the RomM metadata, so
-                # refresh it even when the rest of the detail came from cache.
+                # Install state and the star change without touching the RomM
+                # metadata, so refresh them even on a cached detail.
                 cached["installed"] = self.state.install_for(int(rom_id))
+                cached["favorite"] = int(rom_id) in self.favorite_ids()
                 return cached
         rom = self.client().rom(int(rom_id))
         if not rom.get("files"):
@@ -1659,6 +1660,7 @@ class App:
     def enrich_rom(self, rom: dict[str, Any], detail: bool = False) -> dict[str, Any]:
         fs_slug = str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "")
         mapping: dict[str, Any] = {}
+        platform: dict[str, Any] = {}
         try:
             platform = self.resolve_platform(fs_slug or rom.get("platform_id"))
             mapping = platform.get("local") or {}
@@ -1679,6 +1681,9 @@ class App:
             "platform_slug": rom.get("platform_slug"),
             "platform_fs_slug": rom.get("platform_fs_slug") or fs_slug,
             "platform_name": rom.get("platform_display_name") or (mapping or {}).get("name") or "",
+            # The company is the top crumb on every game page; RomM keeps it on
+            # the platform row, not on the rom.
+            "platform_company": str(platform.get("family_name") or platform.get("manufacturer") or ""),
             "size": int(rom.get("fs_size_bytes") or 0),
             "has_multiple_files": bool(rom.get("has_multiple_files")),
             "cover": cover,
@@ -1689,6 +1694,9 @@ class App:
             "mapping": _public_mapping(mapping, True),
             "version_count": int(rom.get("version_count") or 1),
             "versions": rom.get("versions") or [],
+            # RomM stores favorites as collection membership, so the flag is
+            # asked of the collections cache rather than the rom row.
+            "favorite": int(rom.get("id") or 0) in self.favorite_ids(),
         }
         if detail:
             metadatum = rom.get("metadatum")
@@ -2521,6 +2529,16 @@ class App:
             sort = _q(query, "sort") or "name"
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, self.roms(platform, search, limit, offset, sort, fresh=fresh)
+
+        if route == ("GET", "/api/favorites"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.favorites(fresh=fresh)
+
+        match = re.fullmatch(r"/api/roms/(\d+)/favorite", path)
+        if match and method == "POST":
+            favorite = (body or {}).get("favorite") if isinstance(body, dict) else None
+            return 200, JSON, self.set_favorite(int(match.group(1)),
+                                               True if favorite is None else bool(favorite))
 
         match = re.fullmatch(r"/api/roms/(\d+)/saves", path)
         if method == "GET" and match:
@@ -4258,6 +4276,7 @@ class App:
                                    or row.get("path_cover_large")) else "",
             "covers": covers,
             "rom_ids": [int(value) for value in (row.get("rom_ids") or [])][:500],
+            "user_id": int(row.get("user_id") or 0),
         }
 
     def collection_roms(self, collection_id: int, query: dict[str, Any]) -> dict[str, Any]:
@@ -4489,6 +4508,102 @@ class App:
         self._cache_forget(f"collections:{self._music_server()}")
         row = next((item for item in rows if int(item.get("id") or 0) == int(collection_id)), None)
         return self._collection_row(row) if row else {}
+
+    # -- favorites ---------------------------------------------------------
+    def favorites(self, fresh: bool = False) -> dict[str, Any]:
+        """The caller's Favorites collection, the one a star toggles.
+
+        RomM has no per-rom favorite flag: a favorite is membership of the
+        user's collection marked `is_favorite`.  Another account's public
+        favorites collection also arrives in `GET /api/collections`, so match
+        on the owner (id, then username) before trusting one, and fall back to
+        the only candidate when this token cannot read `/api/users/me`.
+        """
+        key = f"favorites:{self._music_server()}"
+        if not fresh:
+            cached = self._cache_get(key, 40)
+            if cached is not None:
+                return cached
+        snapshot = self.collections_snapshot(fresh=fresh)
+        rows = [row for row in snapshot.get("collections") or [] if row.get("is_favorite")]
+        me = self._me()
+        me_id = int(me.get("id") or 0)
+        me_name = str(me.get("username") or "")
+        row = next(
+            (item for item in rows
+             if (me_id and int(item.get("user_id") or 0) == me_id)
+             or (me_name and str(item.get("owner") or "") == me_name)),
+            None,
+        )
+        if row is None and len(rows) == 1:
+            row = rows[0]
+        data = {
+            "id": int(row.get("id") or 0) if row else 0,
+            "name": str(row.get("name") or "") if row else "",
+            "count": int(row.get("count") or 0) if row else 0,
+            "ids": [int(value) for value in (row.get("rom_ids") or [])] if row else [],
+            "can_write": bool(snapshot.get("can_write")),
+        }
+        return self._cache_set(key, data)
+
+    def favorite_ids(self) -> set[int]:
+        try:
+            return set(self.favorites().get("ids") or [])
+        except (HttpError, RomMError):
+            # A shelf must still paint when collections cannot be read; the
+            # stars then simply read as not-favorite until RomM answers again.
+            return set()
+
+    def set_favorite(self, rom_id: int, favorite: bool) -> dict[str, Any]:
+        """Star or unstar one game by moving it in or out of Favorites."""
+        client = self.client()
+        current = self.favorites(fresh=True)
+        if not current.get("can_write"):
+            raise HttpError(
+                403,
+                "This RomM token cannot change collections. Favorites need the "
+                "collections.write scope: pair RomMArcade again, or use a token "
+                "that has it.",
+            )
+        collection_id = int(current.get("id") or 0)
+        if not collection_id:
+            try:
+                created = client.create_collection("Favorites", is_favorite=True)
+            except RomMError as exc:
+                if exc.status == 409:
+                    # A collection named Favorites exists without the flag;
+                    # saying so beats a bare conflict from RomM.
+                    raise HttpError(
+                        409,
+                        "RomM already has a collection named Favorites that is not the "
+                        "favorites collection. Rename or delete it in RomM, then try again.",
+                    ) from None
+                raise HttpError(exc.status or 502, str(exc)) from None
+            collection_id = int(created.get("id") or 0)
+            if not collection_id:
+                raise HttpError(502, "RomM did not return the new Favorites collection.")
+        try:
+            if favorite:
+                client.add_collection_roms(collection_id, [int(rom_id)])
+            else:
+                client.remove_collection_roms(collection_id, [int(rom_id)])
+        except RomMError as exc:
+            if exc.status == 403:
+                raise HttpError(
+                    403,
+                    "RomM refused the change: this token needs collections.write.",
+                ) from None
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"favorites:{self._music_server()}")
+        self._cache_forget(f"collections:{self._music_server()}")
+        self._forget_rom(int(rom_id))
+        after = self.favorites(fresh=True)
+        self.log(f"favorite rom {rom_id} -> {bool(favorite)}")
+        return {
+            "rom_id": int(rom_id),
+            "favorite": bool(favorite),
+            "favorites": after,
+        }
 
     def delete_collection(self, collection_id: int) -> dict[str, Any]:
         try:
