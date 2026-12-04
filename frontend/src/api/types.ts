@@ -247,6 +247,7 @@ export interface Platform {
   display_name?: string
   abbreviation?: string
   manufacturer?: string
+  family_name?: string
   rom_count?: number
   game_count?: number
   is_game_platform?: boolean
