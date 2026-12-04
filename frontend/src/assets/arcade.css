@@ -577,6 +577,9 @@ a { color: inherit; text-decoration: none; }
    are scrolled out of view and reports them at contain-intrinsic-size (300px),
    which made a row full of off-screen cards twice as tall as its neighbours. */
 .company-track .plat-card { content-visibility: visible; }
+/* Names clamp at two lines; reserve both so the game/local line sits on the
+   same baseline in every card of the shelf. */
+.company-track .plat-name { min-height: 2.48em; }
 .company-track > * { scroll-snap-align: start; }
 .company-track::-webkit-scrollbar { height: 8px; }
 .company-track::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
