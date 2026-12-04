@@ -4009,6 +4009,12 @@ class App:
         try:
             session = client.upload_start(platform_id, name, size, chunks)
         except RomMError as exc:
+            # The file survived an earlier upload whose answer timed out, or the
+            # person picked it twice. RomM refuses a duplicate by name; that is
+            # not a failed upload — scan it and report it as already there.
+            if exc.status == 400 and "already exists" in str(exc).lower():
+                return self._upload_result(platform_key, platform_id, name, folder, 0,
+                                           already_present=True)
             raise HttpError(exc.status or 502, str(exc)) from None
         upload_id = str(session.get("upload_id") or "")
         if not upload_id:
@@ -4023,7 +4029,6 @@ class App:
                     raise HttpError(400, "The upload ended before the whole file arrived.")
                 client.upload_chunk(upload_id, index, data)
                 sent += len(data)
-            client.upload_complete(upload_id)
         except RomMError as exc:
             client.upload_cancel(upload_id)
             raise HttpError(exc.status or 502, str(exc)) from None
@@ -4032,6 +4037,42 @@ class App:
         except OSError as exc:
             client.upload_cancel(upload_id)
             raise HttpError(400, f"The upload was interrupted: {exc}") from None
+        try:
+            client.upload_complete(upload_id)
+        except RomMError as exc:
+            # /complete assembles every chunk in the backend. A big file can
+            # outlive the proxy's read timeout while the assembly is still
+            # running, and the old code both reported a failure and cancelled a
+            # job that was about to finish. Ask whether the file landed; only a
+            # real failure is cancelled and reported.
+            if self._upload_landed(client, platform_id, name, size, chunks):
+                return self._upload_result(platform_key, platform_id, name, folder, sent,
+                                           already_present=True)
+            client.upload_cancel(upload_id)
+            raise HttpError(exc.status or 502, str(exc)) from None
+        return self._upload_result(platform_key, platform_id, name, folder, sent)
+
+    def _upload_landed(self, client: Any, platform_id: int, name: str, size: int,
+                       chunks: int) -> bool:
+        """Whether RomM already holds this file, asked the only way it answers.
+
+        `upload/start` refuses a name that exists in the platform folder, which
+        is exactly the state a timed-out /complete leaves behind when the
+        backend finished assembling anyway.
+        """
+        try:
+            probe = client.upload_start(platform_id, name, size, chunks)
+        except RomMError as exc:
+            return exc.status == 400 and "already exists" in str(exc).lower()
+        probe_id = str(probe.get("upload_id") or "")
+        if probe_id:
+            client.upload_cancel(probe_id)
+        return False
+
+    def _upload_result(self, platform_key: str, platform_id: int, name: str, folder: str,
+                       sent: int, *, already_present: bool = False) -> dict[str, Any]:
+        """Register the file with RomM and report what happened to the caller."""
+        client = self.client()
         scan_error = ""
         scan_task = ""
         try:
@@ -4048,6 +4089,7 @@ class App:
             "platform": platform_key,
             "platform_id": platform_id,
             "folder": folder,
+            "already_present": already_present,
             "scanned": not scan_error,
             "scan_error": scan_error,
             "scan_task": scan_task,

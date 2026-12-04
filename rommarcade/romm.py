@@ -833,11 +833,15 @@ class RomMClient:
         }
         with self._open("PUT", f"/api/roms/upload/{upload_id}", data=data,
                         content_type="application/octet-stream", headers=headers,
-                        timeout=300) as response:
+                        timeout=600) as response:
             response.read()
 
     def upload_complete(self, upload_id: str) -> dict[str, Any]:
-        with self._open("POST", f"/api/roms/upload/{upload_id}/complete", timeout=300) as response:
+        # The backend assembles every chunk into the final file here. A 13 GB
+        # ROM spent over seven minutes doing it on the NAS, so a 300 s read
+        # timeout reported "connection dropped" on an upload that then finished.
+        # Stay longer than nginx's 1800 s proxy_read_timeout on the same route.
+        with self._open("POST", f"/api/roms/upload/{upload_id}/complete", timeout=1800) as response:
             raw = response.read()
         return json.loads(raw.decode("utf-8")) if raw else {}
 
