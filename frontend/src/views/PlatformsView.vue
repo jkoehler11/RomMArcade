@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { usePlatformsQuery } from '@/composables/queries'
 import type { Platform } from '@/api/types'
+import { groupByCompany } from '@/lib/platforms'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import CompanyShelf from '@/components/platform/CompanyShelf.vue'
 import PlatformCard from '@/components/ui/PlatformCard.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
@@ -14,6 +17,8 @@ const router = useRouter()
 const platformsQuery = usePlatformsQuery()
 const filter = ref<'games' | 'empty'>('games')
 const addOpen = ref(false)
+/** One flat grid, or one shelf per company. Remembered per browser. */
+const layout = useLocalStorage<'shelf' | 'company'>('rommarcade.platforms.layout', 'shelf')
 
 const gameCount = (platform: Platform): number => Number(platform.game_count ?? platform.rom_count) || 0
 const family = (platform: Platform): string => String(platform.slug || platform.fs_slug || '').toLowerCase()
@@ -33,6 +38,7 @@ const withoutGames = computed(() =>
   systems.value.filter((platform) => gameCount(platform) === 0 && !familyGames.value.get(family(platform))),
 )
 const shown = computed(() => (filter.value === 'empty' ? withoutGames.value : withGames.value))
+const companies = computed(() => groupByCompany(shown.value))
 const sub = computed(() =>
   filter.value === 'empty'
     ? `${shown.value.length} system${shown.value.length === 1 ? '' : 's'} with no games yet`
@@ -61,32 +67,67 @@ async function added(created: Platform): Promise<void> {
       </template>
     </PageHeader>
 
-    <div class="chip-row platform-filter" role="group" aria-label="Filter platforms">
-      <button
-        class="chip-btn"
-        :class="{ active: filter === 'games' }"
-        type="button"
-        :aria-pressed="filter === 'games'"
-        @click="filter = 'games'"
-      >
-        With games · {{ withGames.length }}
-      </button>
-      <button
-        class="chip-btn"
-        :class="{ active: filter === 'empty' }"
-        type="button"
-        :aria-pressed="filter === 'empty'"
-        @click="filter = 'empty'"
-      >
-        Without games · {{ withoutGames.length }}
-      </button>
+    <div class="platform-toolbar">
+      <div class="chip-row platform-filter" role="group" aria-label="Filter platforms">
+        <button
+          class="chip-btn"
+          :class="{ active: filter === 'games' }"
+          type="button"
+          :aria-pressed="filter === 'games'"
+          @click="filter = 'games'"
+        >
+          With games · {{ withGames.length }}
+        </button>
+        <button
+          class="chip-btn"
+          :class="{ active: filter === 'empty' }"
+          type="button"
+          :aria-pressed="filter === 'empty'"
+          @click="filter = 'empty'"
+        >
+          Without games · {{ withoutGames.length }}
+        </button>
+      </div>
+
+      <div class="chip-row platform-layout" role="group" aria-label="Platform layout">
+        <button
+          class="chip-btn"
+          :class="{ active: layout === 'shelf' }"
+          type="button"
+          :aria-pressed="layout === 'shelf'"
+          title="One grid of every platform"
+          @click="layout = 'shelf'"
+        >
+          <AppIcon name="grid" :size="15" /> All systems
+        </button>
+        <button
+          class="chip-btn"
+          :class="{ active: layout === 'company' }"
+          type="button"
+          :aria-pressed="layout === 'company'"
+          title="One shelf per company"
+          @click="layout = 'company'"
+        >
+          <AppIcon name="globe" :size="15" /> By company
+        </button>
+      </div>
     </div>
 
     <p v-if="filter === 'empty'" class="note platform-filter-note">
       RomM lists these platforms without games. Open one and use Upload game to put the first ROM in it.
     </p>
 
-    <div v-if="shown.length" class="rail-track">
+    <template v-if="layout === 'company' && shown.length">
+      <CompanyShelf
+        v-for="group in companies"
+        :key="group.key"
+        :name="group.name"
+        :platforms="group.platforms"
+        :games="group.games"
+      />
+    </template>
+
+    <div v-else-if="shown.length" class="rail-track">
       <PlatformCard v-for="platform in shown" :key="platform.id" :platform="platform" />
     </div>
 
