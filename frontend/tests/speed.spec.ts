@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SpeedMeter } from '@/lib/speed'
+import { SpeedMeter, SteadyRate } from '@/lib/speed'
 
 const MB = 1024 * 1024
 
@@ -88,5 +88,36 @@ describe('SpeedMeter', () => {
     meter.push(0, 0)
     meter.push(30 * MB, 1000)
     expect(meter.push(10 * MB, 1100)).toBeGreaterThan(0)
+  })
+})
+
+describe('SteadyRate', () => {
+  it('shows the first observation at once', () => {
+    const rate = new SteadyRate(3000)
+    expect(rate.push('d:1', 5 * MB, 0)).toBe(5 * MB)
+  })
+
+  it('holds the label until the window closes, then publishes the mean', () => {
+    const rate = new SteadyRate(3000)
+    rate.push('d:1', 10 * MB, 0)
+    expect(rate.push('d:1', 20 * MB, 1000)).toBe(10 * MB)
+    expect(rate.push('d:1', 40 * MB, 2000)).toBe(10 * MB)
+    // 0..3000 covers 10, 20, 40 and the 10 that closes the window.
+    expect(rate.push('d:1', 10 * MB, 3000)).toBeCloseTo(20 * MB, -2)
+  })
+
+  it('keeps transfers apart and drops the ones that are gone', () => {
+    const rate = new SteadyRate(1000)
+    rate.push('d:1', 8 * MB, 0)
+    rate.push('u:9', 2 * MB, 0)
+    rate.keep(new Set(['d:1']))
+    expect(rate.get('d:1')).toBe(8 * MB)
+    expect(rate.get('u:9')).toBeUndefined()
+  })
+
+  it('reads a missing rate as zero rather than NaN', () => {
+    const rate = new SteadyRate(1000)
+    expect(rate.push('u:1', null, 0)).toBe(0)
+    expect(rate.push('u:1', undefined, 100)).toBe(0)
   })
 })

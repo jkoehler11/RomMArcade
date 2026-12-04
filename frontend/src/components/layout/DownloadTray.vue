@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore } from '@/composables/useUploads'
 import { fmtBytes, fmtSpeed, installLabel } from '@/lib/format'
+import { SteadyRate } from '@/lib/speed'
 import AppIcon from '../ui/AppIcon.vue'
 
 const downloads = useDownloadsStore()
@@ -19,6 +20,43 @@ const hiddenKeys = useLocalStorage<string[]>('rommarcade:hidden-transfers', [])
 const hidden = computed(() => new Set(hiddenKeys.value))
 const rows = computed(() => downloads.jobs.value.filter((job) => !hidden.value.has(`d:${job.id}`)))
 const uploadRows = computed(() => uploads.items.value.filter((item) => !hidden.value.has(`u:${item.id}`)))
+
+/**
+ * Speed is sampled once a second and the label only changes when a three-second
+ * window closes (the mean of what it saw). Progress and byte counts stay live;
+ * the rate is what used to repaint on every chunk and flicker.
+ */
+const steady = new SteadyRate(3000)
+const shownSpeeds = reactive<Record<string, number>>({})
+let sampler = 0
+
+function sampleSpeeds(): void {
+  const live = new Set<string>()
+  for (const job of rows.value) {
+    if (job.status !== 'downloading') continue
+    const key = `d:${job.id}`
+    live.add(key)
+    const rate = steady.push(key, job.speed)
+    if (rate !== undefined) shownSpeeds[key] = Math.round(rate)
+  }
+  for (const item of uploadRows.value) {
+    if (item.state !== 'uploading') continue
+    const key = `u:${item.id}`
+    live.add(key)
+    const rate = steady.push(key, item.speed)
+    if (rate !== undefined) shownSpeeds[key] = Math.round(rate)
+  }
+  steady.keep(live)
+  for (const key of Object.keys(shownSpeeds)) {
+    if (!live.has(key)) delete shownSpeeds[key]
+  }
+}
+
+onMounted(() => {
+  sampleSpeeds()
+  sampler = window.setInterval(sampleSpeeds, 1000)
+})
+onBeforeUnmount(() => window.clearInterval(sampler))
 
 const visible = computed(() => rows.value.length + uploadRows.value.length > 0)
 const activeDownloads = computed(() =>
@@ -55,7 +93,8 @@ function dismissUpload(item: (typeof uploads.items.value)[number]): void {
 
 function downloadNote(job: (typeof downloads.jobs.value)[number]): string {
   if (job.status === 'downloading') {
-    return `${fmtBytes(job.received || 0)} of ${fmtBytes(job.total || 0)}${job.speed ? ` · ${fmtSpeed(job.speed)}` : ''}`
+    const speed = shownSpeeds[`d:${job.id}`] || 0
+    return `${fmtBytes(job.received || 0)} of ${fmtBytes(job.total || 0)}${speed ? ` · ${fmtSpeed(speed)}` : ''}`
   }
   if (job.status === 'extracting') return 'Extracting the archive'
   if (job.status === 'queued') return job.platform ? `Queued · ${job.platform}` : 'Queued'
@@ -66,7 +105,8 @@ function downloadNote(job: (typeof downloads.jobs.value)[number]): string {
 
 function uploadNote(item: (typeof uploads.items.value)[number]): string {
   if (item.state === 'uploading') {
-    return `${fmtBytes(item.sent || 0)} of ${fmtBytes(item.size)}${item.speed ? ` · ${fmtSpeed(item.speed)}` : ''}`
+    const speed = shownSpeeds[`u:${item.id}`] || 0
+    return `${fmtBytes(item.sent || 0)} of ${fmtBytes(item.size)}${speed ? ` · ${fmtSpeed(speed)}` : ''}`
   }
   if (item.state === 'scanning') return `Scanning ${item.platformLabel}`
   if (item.state === 'queued') return `Queued · ${item.platformLabel}`
