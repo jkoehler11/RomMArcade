@@ -62,6 +62,11 @@ speed and the target platform; **×** cancels that file, and a finished or faile
 can be dismissed. Reopening **Upload game** starts a new queue — the running transfer
 is untouched.
 
+The speed is averaged over the last few seconds rather than taken from the gap between
+two progress events. A browser reports an upload in bursts — several megabytes handed
+over at once, then silence while the service writes that piece on to RomM — so a
+per-event reading shows several times the rate the link is really carrying.
+
 ## A `.zip` stays one file
 
 RomM does **not** unpack an uploaded archive. It keeps the `.zip` as the game's single

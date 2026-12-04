@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/vue-query'
 import { createGlobalState } from '@vueuse/core'
-import { computed, reactive, ref } from 'vue'
+import { computed, markRaw, reactive, ref } from 'vue'
 import { api } from '@/api/client'
 import type { Platform } from '@/api/types'
 import { keys } from '@/api/keys'
+import { SpeedMeter } from '@/lib/speed'
 import { toast } from '@/composables/useToasts'
 
 export type UploadState = 'queued' | 'uploading' | 'scanning' | 'done' | 'error' | 'canceled'
@@ -22,8 +23,7 @@ export interface UploadItem {
   message: string
   startedAt: number
   finishedAt: number
-  lastAt: number
-  lastLoaded: number
+  meter: SpeedMeter
   request: XMLHttpRequest | null
 }
 
@@ -60,8 +60,7 @@ export const useUploadsStore = createGlobalState(() => {
       message: '',
       startedAt: 0,
       finishedAt: 0,
-      lastAt: 0,
-      lastLoaded: 0,
+      meter: markRaw(new SpeedMeter()),
       request: null,
     })
   }
@@ -118,12 +117,10 @@ export const useUploadsStore = createGlobalState(() => {
         item.percent = Math.min(99, (event.loaded / event.total) * 100)
         item.sent = event.loaded
         item.size = event.total || item.size
-        const now = Date.now()
-        if (item.lastAt && now > item.lastAt) {
-          item.speed = Math.max(0, ((event.loaded - item.lastLoaded) * 1000) / (now - item.lastAt))
-        }
-        item.lastAt = now
-        item.lastLoaded = event.loaded
+        // A trailing window, not the gap since the last event: upload progress
+        // arrives in bursts and a per-event delta reads as several times the
+        // link's real rate.
+        item.speed = item.meter.push(event.loaded, performance.now())
       })
       request.addEventListener('load', () => {
         item.request = null
@@ -212,8 +209,7 @@ export const useUploadsStore = createGlobalState(() => {
       item.percent = 0
       item.sent = 0
       item.speed = 0
-      item.lastAt = 0
-      item.lastLoaded = 0
+      item.meter.reset()
       item.startedAt = Date.now()
       try {
         const answer = await send(item)
