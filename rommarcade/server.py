@@ -88,8 +88,10 @@ WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 VIRTUAL_KINDS = ("collection", "franchise", "genre", "mode", "company",
                  "publisher", "developer", "all")
 MAX_BODY = 2 * 1024 * 1024
-# A single uploaded game: large enough for a DVD image, small enough to be a mistake.
-ROM_UPLOAD_LIMIT = 32 * 1024 * 1024 * 1024
+# A single uploaded game: large enough for a PS4/PS5 dump (Gran Turismo 7 is
+# 85 GB), still a bound so a wrong file cannot stream forever. RomM assembles
+# the chunks on the server, so this is a sanity cap, not a memory limit.
+ROM_UPLOAD_LIMIT = 512 * 1024 * 1024 * 1024
 # A patch file is small; the patched ROM it produces is streamed to disk.
 PATCH_UPLOAD_LIMIT = 64 * 1024 * 1024
 PATCH_DISK_RESERVE = 1024 * 1024 * 1024
@@ -2390,6 +2392,7 @@ class App:
                 "product": PRODUCT,
                 "version": __version__,
                 "tagline": PRODUCT_TAGLINE,
+                "rom_upload_limit": ROM_UPLOAD_LIMIT,
                 "configured": bool(self.active_server()),
                 "server": self.server_status(),
                 "emulation": self.emulation_status(),
