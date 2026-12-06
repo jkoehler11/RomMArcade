@@ -12,6 +12,9 @@ So installing or launching such a game means two things:
 * the emulator is given the cue/ccd/m3u/chd inside, never the archive.
 
 Single-file archives are left alone -- RetroArch opens a zipped cartridge fine.
+A *romset* archive (MAME, FBNeo, Naomi) is a zip of loose ROM files that is
+itself the game, so it is never unpacked either: the core opens the zip and
+cannot boot a folder of its members.
 """
 
 from __future__ import annotations
@@ -36,6 +39,16 @@ DISC_TRACK_EXTENSIONS = (".bin", ".img", ".raw", ".wav", ".flac", ".ape")
 # one holding PS3_GAME; anything wrapped around it (an archive's own folder
 # name, a readme beside it) is not a game.
 DISC_ROOT_MARKERS = {"PS3_GAME": "ps3"}
+
+# Platforms whose games are one romset archive the emulator opens itself.  A
+# folder of loose files on one of these is an install that unpacked the set, not
+# a game that boots as a directory.
+ROMSET_PLATFORMS = frozenset({
+    "arcade", "mame", "fbneo", "hbmame", "hikaru",
+    "neogeo", "neogeomvs", "neogeoaes",
+    "naomi", "naomi2", "naomigd", "atomiswave",
+    "cps1", "cps2", "cps3",
+})
 
 EXTRACT_TIMEOUT = 60 * 30
 
@@ -124,6 +137,29 @@ def archive_members(archive: str) -> list[tuple[str, int]]:
 def is_multi_file_archive(archive: str) -> bool:
     """True when the archive is a tree of files (a disc dump), not one ROM."""
     return len(archive_members(archive)) > 1
+
+
+def disc_entry_member(members: list[tuple[str, int]]) -> str:
+    """The member that describes a disc, or ``""`` when the archive is a romset.
+
+    A MAME/FBNeo/Naomi set is a zip of loose ROM files: the archive *is* the
+    game and the core opens it directly.  A disc dump, by contrast, carries a
+    cue/m3u/ccd/gdi/chd that names its tracks and has to be unpacked.
+    """
+    best = ""
+    best_rank = len(DISC_ENTRY_ORDER)
+    for name, _size in members:
+        suffix = os.path.splitext(str(name).lower())[1]
+        if suffix in DISC_ENTRY_ORDER:
+            rank = DISC_ENTRY_ORDER.index(suffix)
+            if rank < best_rank:
+                best, best_rank = str(name), rank
+    return best
+
+
+def is_disc_archive(archive: str) -> bool:
+    """True when the archive holds a disc's cue/m3u/chd rather than a romset."""
+    return bool(disc_entry_member(archive_members(archive)))
 
 
 def _extract_zip(archive: str, target: str, validate: Callable[[str], None] | None = None) -> None:
@@ -293,11 +329,59 @@ def flatten_single_dir(target: str) -> None:
         pass
 
 
+def repack_romset(directory: str, log: Callable[[str], None] | None = None) -> str:
+    """Rebuild the archive an older install unpacked, and return its path.
+
+    A MAME/FBNeo/Naomi set is a zip of loose ROM files: the core opens the
+    archive itself and cannot boot the folder.  Installs made before the
+    installer learned that left ``<set>/`` beside where ``<set>.zip`` belongs, so
+    a flat folder with no disc entry in it is repaired here by zipping the files
+    back under their bare names and dropping the folder.
+
+    Returns ``""`` when the folder is something else -- a disc tree, or a
+    directory game (a Switch dump, a PS3 disc) its own emulator opens as a
+    folder -- so callers can leave it alone.
+    """
+    if not os.path.isdir(directory):
+        return ""
+    if pick_entry(directory) or disc_root(directory):
+        return ""
+    folder = directory.rstrip(os.sep)
+    archive = folder + ".zip"
+    if os.path.exists(archive):
+        return ""
+    entries = _entries_in(folder)
+    if not entries:
+        return ""
+    if any(os.path.dirname(path) != folder for path, _size, _suffix in entries):
+        return ""
+    staging = archive + ".part"
+    try:
+        with zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for path, _size, _suffix in entries:
+                bundle.write(path, os.path.basename(path))
+        os.replace(staging, archive)
+    except OSError as exc:
+        if log is not None:
+            log(f"repacking {os.path.basename(folder)} failed: {exc}")
+        try:
+            os.unlink(staging)
+        except OSError:
+            pass
+        return ""
+    shutil.rmtree(folder, ignore_errors=True)
+    if log is not None:
+        log(f"repacked romset {os.path.basename(folder)} -> {os.path.basename(archive)}")
+    return archive
+
+
 def playable_path(path: str, log: Callable[[str], None] | None = None) -> str:
     """Return the path an emulator can actually open.
 
-    * a file that is an archive of several files is extracted beside itself and
-      the disc entry inside is returned;
+    * a disc archive is extracted beside itself and the disc entry inside is
+      returned;
+    * a romset archive -- a MAME/FBNeo/Naomi zip of loose ROM files -- is
+      returned unchanged, because the core opens the archive itself;
     * a directory yields the disc entry inside;
     * anything else (a plain ROM, a .chd, a single-file archive) is returned
       unchanged so callers never depend on this module for the common case.
@@ -327,7 +411,9 @@ def playable_path(path: str, log: Callable[[str], None] | None = None) -> str:
         if log is not None:
             log(f"archive {os.path.basename(path)}: {exc}")
         return path
-    if len(members) <= 1:
+    if not disc_entry_member(members):
+        # Unpacking a romset would hand the core a folder it cannot boot; the
+        # archive is the ROM.
         return path
     staging = target + ".extracting"
     if os.path.isdir(staging):

@@ -125,6 +125,51 @@ class PlayablePathTests(unittest.TestCase):
             self.assertTrue(media.is_multi_file_archive(archive))
             self.assertEqual(len(media.archive_members(archive)), 2)
 
+    def test_a_romset_archive_is_launched_as_the_archive(self) -> None:
+        """A MAME set is a zip of loose ROM files and is the ROM itself."""
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = _zip(
+                os.path.join(tmp, "pacman.zip"),
+                {
+                    "pacman.5e": b"\x00" * 32,
+                    "pacman.5f": b"\x00" * 32,
+                    "pacman.6e": b"\x00" * 32,
+                },
+            )
+            self.assertFalse(media.is_disc_archive(archive))
+            self.assertEqual(media.playable_path(archive), archive)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "pacman")))
+
+    def test_disc_entry_member_ranks_a_cue_above_a_track(self) -> None:
+        members = [("Game.bin", 10), ("Game.cue", 1), ("Game.m3u", 1)]
+        self.assertEqual(media.disc_entry_member(members), "Game.m3u")
+        self.assertEqual(media.disc_entry_member([("a.bin", 1), ("b.iso", 1)]), "b.iso")
+        self.assertEqual(media.disc_entry_member([("a.5e", 1)]), "")
+
+    def test_repack_romset_rebuilds_the_archive(self) -> None:
+        """An older install left the set unpacked; playing it repairs it once."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.join(tmp, "pacman")
+            _write(os.path.join(folder, "pacman.5e"))
+            _write(os.path.join(folder, "pacman.5f"))
+            archive = media.repack_romset(folder)
+            self.assertEqual(archive, os.path.join(tmp, "pacman.zip"))
+            self.assertFalse(os.path.isdir(folder))
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertEqual(sorted(bundle.namelist()), ["pacman.5e", "pacman.5f"])
+
+    def test_repack_romset_leaves_a_disc_and_a_nested_tree_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            disc = os.path.join(tmp, "disc")
+            _write(os.path.join(disc, "Game.cue"), b'FILE "Game.bin" BINARY\n')
+            _write(os.path.join(disc, "Game.bin"))
+            self.assertEqual(media.repack_romset(disc), "")
+            self.assertTrue(os.path.isdir(disc))
+            nested = os.path.join(tmp, "nested")
+            _write(os.path.join(nested, "inner", "Game.nsp"))
+            self.assertEqual(media.repack_romset(nested), "")
+            self.assertTrue(os.path.isdir(nested))
+
     def test_unsafe_member_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             archive = _zip(os.path.join(tmp, "Evil.zip"), {"../escape.cue": b"x", "b.bin": b"y"})
@@ -167,15 +212,16 @@ class ArchiveInstallTests(unittest.TestCase):
             "files": [{"file_name": file_name, "is_top_level": True, "category": "game"}],
         }
 
-    def _install(self, tmp: str, payload: bytes, content_type: str, file_name: str):
+    def _install(self, tmp: str, payload: bytes, content_type: str, file_name: str,
+                 platform: str = "saturn"):
         state = StateStore(os.path.join(tmp, "state.json"))
         manager = DownloadManager(state, os.path.join(tmp, "launcher.log"))
         rom = self._rom(file_name)
-        mapping = {"path": os.path.join(tmp, "roms", "saturn"), "platform": "saturn"}
+        mapping = {"path": os.path.join(tmp, "roms", platform), "platform": platform}
         from rommarcade.naming import install_path
 
         dest = install_path(rom, mapping)
-        job = manager._new_job(kind="rom", name=rom["name"], platform="saturn", dest=dest, total=0)
+        job = manager._new_job(kind="rom", name=rom["name"], platform=platform, dest=dest, total=0)
         manager._download_rom(job, rom, mapping, _Client(payload, content_type), threading.Event())
         return dest, state, rom
 
@@ -221,6 +267,23 @@ class ArchiveInstallTests(unittest.TestCase):
             dest, state, rom = self._install(tmp, payload, "application/zip", "Game.zip")
             self.assertTrue(os.path.isfile(dest), dest)
             self.assertEqual(state.install_for(rom["id"])["path"], dest)
+
+    def test_romset_archive_is_installed_as_an_archive(self) -> None:
+        """An arcade set is a zip of loose ROMs: installed as the zip, not a folder."""
+        with tempfile.TemporaryDirectory() as tmp:
+            payload_path = _zip(
+                os.path.join(tmp, "payload.zip"),
+                {"pacman.5e": b"\x00" * 32, "pacman.5f": b"\x00" * 32},
+            )
+            with open(payload_path, "rb") as handle:
+                payload = handle.read()
+            dest, state, rom = self._install(
+                tmp, payload, "application/zip", "pacman.zip", platform="arcade"
+            )
+            self.assertTrue(os.path.isfile(dest), dest)
+            self.assertFalse(os.path.isdir(os.path.splitext(dest)[0]))
+            self.assertEqual(state.install_for(rom["id"])["path"], dest)
+            self.assertEqual(media.playable_path(dest), dest)
 
 
 class Ps3DiscTreeTests(unittest.TestCase):

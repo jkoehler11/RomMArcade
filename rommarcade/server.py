@@ -3692,10 +3692,27 @@ class App:
         # A disc game installed as one archive (a cue plus its tracks) cannot be
         # played from inside the archive: the core opens no disc and the console
         # BIOS shows an empty drive.  Unpack it and launch the entry inside.
-        play_path = media.playable_path(installed.get("path") or "", log=self.log)
-        if play_path != installed.get("path"):
-            self.log(f"play rom {rom_id}: launching {play_path} (installed {installed.get('path')})")
+        installed_path = installed.get("path") or ""
+        play_path = media.playable_path(installed_path, log=self.log)
+        if play_path != installed_path:
+            self.log(f"play rom {rom_id}: launching {play_path} (installed {installed_path})")
         platform_key = str(mapping.get("platform") or rom.get("platform_fs_slug") or "")
+        # An arcade romset installed by an older build sits in a folder of its
+        # own loose ROM files, and the core cannot boot a folder.  Rebuild the
+        # archive once and repair the install record, so the game plays from
+        # then on without a reinstall.
+        if platform_key in media.ROMSET_PLATFORMS and play_path and os.path.isdir(play_path):
+            repaired = media.repack_romset(play_path, log=self.log)
+            if repaired:
+                self.state.record_install(
+                    rom, repaired,
+                    int(rom.get("fs_size_bytes") or rom.get("size") or 0),
+                    platform_key,
+                )
+                self._cache_clear()
+                installed["path"] = repaired
+                play_path = repaired
+
         launch: dict[str, Any] | None = None
         plan_error = ""
         try:
