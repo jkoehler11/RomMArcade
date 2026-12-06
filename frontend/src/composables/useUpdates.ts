@@ -16,12 +16,18 @@ export async function watchEmulationJob(
   id: string,
   onTick?: (job: EmulationJob) => void,
 ): Promise<EmulationJob | null> {
+  // A self-update restarts the service under a running job, so one unanswered
+  // poll is not the end of the job.  Only give up when the service stays away.
+  let misses = 0
   for (;;) {
     let job: EmulationJob | null = null
     try {
       job = (await api.emulationJob(id)).job
+      misses = 0
     } catch {
-      return null
+      if (++misses > 30) return null
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      continue
     }
     onTick?.(job)
     if (isTerminalJob(job)) return job
@@ -44,7 +50,17 @@ export const useUpdatesStore = createGlobalState(() => {
 
   const info = computed<UpdateInfo | null>(() => statusStore.status.value?.update ?? null)
   const jobActive = computed(() => Boolean(info.value?.job && ACTIVE.includes(info.value.job.status)))
-  const emulatorCount = computed(() => emulatorUpdates.value?.updates?.length ?? Number(statusStore.status.value?.emulator_updates?.count) ?? 0)
+  // Two answers describe the same thing: the list this window last loaded and
+  // the count in the status snapshot.  The newer one wins, or the pill keeps
+  // claiming an update the dialog no longer lists (and the other way round).
+  const emulatorCount = computed(() => {
+    const snapshot = statusStore.status.value?.emulator_updates
+    const loaded = emulatorUpdates.value
+    const snapshotAt = snapshot?.checked_at || ''
+    const loadedAt = loaded?.checked_at || ''
+    if (loaded && (!snapshotAt || loadedAt >= snapshotAt)) return loaded.updates?.length ?? 0
+    return Number(snapshot?.count ?? 0)
+  })
 
   function announce(): void {
     const current = info.value
@@ -146,10 +162,18 @@ export const useUpdatesStore = createGlobalState(() => {
     }
   }
 
-  async function startEmulatorUpdate(emulator: string, appId = ''): Promise<EmulationJob | null> {
+  async function startEmulatorUpdate(
+    emulator: string,
+    appId = '',
+    onTick?: (job: EmulationJob) => void,
+  ): Promise<EmulationJob | null> {
     const result = await api.updateEmulator({ emulator, app_id: appId })
-    const job = await watchEmulationJob(result.job.id)
-    if (job?.state === 'succeeded') await loadEmulatorUpdates(true)
+    // Report the job the moment it exists: the row it came from has to show
+    // progress (and stop taking clicks) while the download runs, not after it.
+    onTick?.(result.job)
+    const job = await watchEmulationJob(result.job.id, onTick)
+    // Whatever happened to the polling, the machine changed: re-read it.
+    await loadEmulatorUpdates(true).catch(() => undefined)
     return job
   }
 

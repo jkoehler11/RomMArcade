@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
+import { ApiError } from '@/api/client'
 import type { EmulationJob, EmulatorUpdateRow } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
-import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
+import { useUpdatesStore } from '@/composables/useUpdates'
 import { useToasts } from '@/composables/useToasts'
 import { timeAgo } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
@@ -20,6 +21,27 @@ const rows = computed<EmulatorUpdateRow[]>(() => updates.emulatorUpdates.value?.
 const manual = computed(() => updates.emulatorUpdates.value?.manual || [])
 const system = computed(() => updates.emulatorUpdates.value?.system || [])
 const error = computed(() => updates.emulatorUpdates.value?.error || '')
+// A list that was never loaded is not an answer: without this the dialog says
+// "everything is on its latest release" on the way in, then fills in.
+const checked = computed(() => Boolean(updates.emulatorUpdates.value))
+
+// A row that is gone has nothing left to report: drop its job with it.
+watch(rows, (list) => {
+  const live = new Set(list.map((row) => row.emulator))
+  for (const emulator of Object.keys(jobs)) {
+    if (!live.has(emulator)) delete jobs[emulator]
+  }
+})
+
+// The pill loads the list when it opens this; a deep link or a menu can open it
+// without asking first, so make sure an unloaded dialog asks once.
+watch(
+  () => updates.open.value,
+  (open) => {
+    if (open && !updates.emulatorUpdates.value && !loading.value) void updates.loadEmulatorUpdates(false)
+  },
+  { immediate: true },
+)
 
 function jobError(job: EmulationJob): string {
   return typeof job.error === 'string' ? job.error : job.error?.message || 'The update failed.'
@@ -29,10 +51,21 @@ function jobFor(row: EmulatorUpdateRow): EmulationJob | undefined {
   return jobs[row.emulator]
 }
 
+function jobActive(job: EmulationJob | undefined): boolean {
+  return Boolean(job && !['succeeded', 'failed', 'canceled'].includes(job.state))
+}
+
 async function update(row: EmulatorUpdateRow): Promise<void> {
   busy.value = row.emulator
+  jobs[row.emulator] = { id: '', state: 'queued', phase: 'Queued', progress: 0 }
   try {
-    const result = await updates.startEmulatorUpdate(row.emulator, row.app_id || row.path || '')
+    const result = await updates.startEmulatorUpdate(
+      row.emulator,
+      row.app_id || row.path || '',
+      (job) => {
+        jobs[row.emulator] = job
+      },
+    )
     if (result) jobs[row.emulator] = result
     if (result?.state === 'succeeded') {
       toast(`${row.name || row.emulator} updated`, 'good')
@@ -41,9 +74,24 @@ async function update(row: EmulatorUpdateRow): Promise<void> {
     } else if (result?.state === 'failed') {
       const detail = typeof result.error === 'string' ? result.error : result.error?.message
       toast(`${row.name || row.emulator} update failed${detail ? `: ${detail}` : ''}`, 'bad', 7000)
+    } else if (!result) {
+      // The service went away mid-job (a restart, a closed window): the list
+      // already reloaded, so show what the machine says now instead of a stale
+      // row that would only fail if it were clicked again.
+      delete jobs[row.emulator]
     }
   } catch (err) {
-    toast(err instanceof Error ? err.message : String(err), 'bad')
+    const name = row.name || row.emulator
+    const already = err instanceof ApiError
+      && (err.payload.code === 'ALREADY_UP_TO_DATE' || (err.status === 409 && /already/i.test(err.message)))
+    if (already) {
+      delete jobs[row.emulator]
+      toast(`${name} was already up to date`, 'info', 5000)
+      await updates.loadEmulatorUpdates(true)
+    } else {
+      delete jobs[row.emulator]
+      toast(err instanceof Error ? err.message : String(err), 'bad')
+    }
   } finally {
     busy.value = ''
   }
@@ -80,12 +128,16 @@ async function checkNow(): Promise<void> {
           </button>
         </div>
 
-        <p v-if="loading" class="sub">Checking the installed emulators…</p>
+        <p v-if="loading && !rows.length" class="sub">Checking the installed emulators…</p>
+        <p v-else-if="!checked" class="sub">Not checked yet — the first look at your emulators takes a moment.</p>
         <p v-else-if="error && !rows.length" class="update-state bad">{{ error }}</p>
         <p v-else-if="!rows.length" class="sub">
           {{ manual.length
             ? 'Nothing here can be updated from RomMArcade; the builds named below are its own business.'
             : 'Every emulator EmuLibrary installed is on its latest release.' }}
+        </p>
+        <p v-if="error && rows.length" class="update-state bad">
+          {{ error }} — the list below is what was found before it.
         </p>
 
         <div v-for="row in rows" :key="row.emulator" class="update-row">
@@ -97,7 +149,7 @@ async function checkNow(): Promise<void> {
             </div>
             <div v-if="row.published_at" class="s">Released {{ timeAgo(row.published_at) }}</div>
             <div
-              v-if="jobFor(row) && !['succeeded', 'failed', 'canceled'].includes(jobFor(row)!.state)"
+              v-if="jobActive(jobFor(row))"
               class="update-progress"
             >
               <i :style="{ width: `${Math.max(4, Number(jobFor(row)!.progress || 0))}%` }" />
@@ -108,7 +160,7 @@ async function checkNow(): Promise<void> {
           </div>
           <span v-if="jobFor(row)?.state === 'succeeded'" class="chip ok">Updated</span>
           <span
-            v-else-if="jobFor(row) && !['succeeded', 'failed', 'canceled'].includes(jobFor(row)!.state)"
+            v-else-if="jobActive(jobFor(row))"
             class="chip"
           >
             {{ jobFor(row)!.phase || `${Math.round(Number(jobFor(row)!.progress || 0))}%` }}
@@ -117,7 +169,7 @@ async function checkNow(): Promise<void> {
             v-else
             class="btn small primary"
             type="button"
-            :disabled="Boolean(busy)"
+            :disabled="busy === row.emulator"
             @click="update(row)"
           >
             <AppIcon name="download" /> Update

@@ -63,7 +63,7 @@ from .deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
 from .downloads import DownloadManager
 from . import hardware
 from .cheevos import AccountStore
-from .emulator_updates import EmulatorUpdates
+from .emulator_updates import AlreadyCurrent, EmulatorUpdates
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
 from . import inputs
 from . import media
@@ -2969,6 +2969,11 @@ class App:
                     str(data.get("app_id") or ""),
                     dry_run=bool(data.get("dry_run")),
                 )
+            except AlreadyCurrent as exc:
+                # The row the click came from is older than the disk.  A typed
+                # answer lets the window refresh and say so instead of reporting
+                # a failure for something that is already done.
+                raise HttpError(409, str(exc), code="ALREADY_UP_TO_DATE") from None
             except LookupError as exc:
                 raise HttpError(404, str(exc)) from None
             except PermissionError as exc:

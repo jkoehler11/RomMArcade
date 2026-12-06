@@ -107,6 +107,13 @@ APPIMAGE_CHANNELS: dict[str, dict[str, Any]] = {
 _FEED_CACHE: dict[str, tuple[float, dict[str, Any] | None, str]] = {}
 _FEED_LOCK = threading.Lock()
 
+TERMINAL_JOB_STATES = ("succeeded", "failed", "canceled", "cancelled")
+
+
+class AlreadyCurrent(LookupError):
+    """The emulator has nothing pending: the row the click came from is stale."""
+
+
 
 def _run(argv: list[str], timeout: int = FLATPAK_TIMEOUT) -> tuple[int, str, str]:
     try:
@@ -311,7 +318,8 @@ def _sha256(path: Path, state: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         stat = path.stat()
     except OSError:
         return "", record
-    if record.get("sha256") and record.get("size") == stat.st_size and record.get("mtime") == int(stat.st_mtime):
+    unchanged = record.get("size") == stat.st_size and record.get("mtime") == int(stat.st_mtime)
+    if record.get("sha256") and unchanged:
         return str(record["sha256"]), record
     digest = hashlib.sha256()
     try:
@@ -320,8 +328,15 @@ def _sha256(path: Path, state: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 digest.update(chunk)
     except OSError:
         return "", record
+    if not unchanged:
+        # The file is not the one this version was read from: an update replaced
+        # it.  Carrying the old version string onto the new size and mtime makes
+        # the next check report the emulator as that old build forever (and the
+        # same update is then offered again after it has been installed).
+        record.pop("version", None)
     record.update({"size": stat.st_size, "mtime": int(stat.st_mtime), "sha256": digest.hexdigest()})
     return digest.hexdigest(), record
+
 
 
 class EmulatorUpdates:
@@ -334,6 +349,9 @@ class EmulatorUpdates:
         self._at = 0.0
         self._data: dict[str, Any] = {}
         self._data_dir = data_dir
+        # emulator -> job id this check started, so a second click cannot start a
+        # second download of the same build over the first one.
+        self._jobs: dict[str, str] = {}
 
     # -- state ------------------------------------------------------------
     def _state_path(self) -> Path | None:
@@ -367,6 +385,47 @@ class EmulatorUpdates:
             pass
 
     # -- check ------------------------------------------------------------
+    def invalidate(self) -> None:
+        """Forget the cached answer so the next read re-inspects the disk.
+
+        An install replaces the file under the check's feet; until it is
+        re-collected the row would still claim the build that is gone.
+        """
+        with self._lock:
+            self._at = 0.0
+
+    def running(self, emulator: str) -> str:
+        """The id of an update job this check started that has not finished."""
+        with self._lock:
+            return self._jobs.get(str(emulator or "").strip(), "")
+
+    def _watch(self, emulator: str, job_id: str) -> None:
+        """Wait for a started job, then drop the cached check."""
+        lookup = getattr(self.service, "job", None)
+        if not callable(lookup) or not job_id:
+            return
+
+        def run() -> None:
+            deadline = time.time() + 3600
+            while time.time() < deadline:
+                try:
+                    job = lookup(job_id) or {}
+                    if isinstance(job, dict) and "job" in job:
+                        job = job.get("job") or {}
+                    state = str((job or {}).get("state") or "")
+                except Exception:  # noqa: BLE001 - a lookup failure is not the job
+                    state = ""
+                if state in TERMINAL_JOB_STATES:
+                    break
+                time.sleep(2.0)
+            with self._lock:
+                if self._jobs.get(emulator) == job_id:
+                    self._jobs.pop(emulator, None)
+            self.invalidate()
+            self.log(f"emulator update finished for {emulator} ({job_id}); the check cache is stale now")
+
+        threading.Thread(target=run, daemon=True, name=f"emulator-update-{emulator}").start()
+
     def check(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
             if not force and self._data and time.time() - self._at < CHECK_TTL:
@@ -582,13 +641,18 @@ class EmulatorUpdates:
         if not name:
             raise ValueError("An emulator is required.")
         wanted = str(app_id or "").strip()
+        running = self.running(name)
+        if running:
+            raise PermissionError(f"An update for {name} is already running.")
         data = self.check(force=True)
         row = next((item for item in data.get("updates") or []
                     if str(item.get("emulator")) == name
                     and (not wanted or str(item.get("app_id") or "") == wanted
                          or str(item.get("path") or "") == wanted)), None)
         if row is None:
-            raise LookupError(f"{name} has no pending update.")
+            # The click came from a list that is older than this machine: the
+            # build was installed (or the feed moved) since the row was drawn.
+            raise AlreadyCurrent(f"{name} is already on its latest release.")
         if not row.get("can_update"):
             raise PermissionError(row.get("reason") or f"{name} cannot be updated from here.")
         if str(row.get("kind")) == "appimage":
@@ -602,5 +666,10 @@ class EmulatorUpdates:
             )
         else:
             job = self.service.update_flatpak(name, str(row.get("app_id") or wanted), dry_run=dry_run)
-        self.log(f"emulator update started for {name} ({row.get('kind')} {row.get('app_id') or row.get('path')}) job={job.get('id')}")
+        job_id = str(job.get("id") or "")
+        with self._lock:
+            self._jobs[name] = job_id
+        self._watch(name, job_id)
+        self.log(f"emulator update started for {name} ({row.get('kind')} {row.get('app_id') or row.get('path')}) job={job_id}")
         return job
+
