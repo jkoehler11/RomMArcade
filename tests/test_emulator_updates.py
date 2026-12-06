@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from rommarcade.emulator_updates import EmulatorUpdates, _is_newer, installed_appimage_version
+from rommarcade.emulator_updates import (AlreadyCurrent, EmulatorUpdates, _is_newer,
+                                         _sha256, installed_appimage_version)
 
 
 def install(kind, **extra):
@@ -228,6 +229,20 @@ class AppImageTests(unittest.TestCase):
         self.assertEqual(first["count"], 1)
         self.assertTrue((self.data / "emulator-appimages.json").is_file(), "digest cache written")
 
+    def test_new_bytes_do_not_keep_the_old_builds_version(self):
+        # An install replaces the file; the version read from the old one says
+        # nothing about the new one, and keeping it makes the same update appear
+        # for ever after it was installed.
+        before = self.appimage.stat()
+        state = {"files": {str(self.appimage): {
+            "size": before.st_size, "mtime": int(before.st_mtime),
+            "sha256": "a" * 64, "version": "2127.0.1",
+        }}}
+        self.appimage.write_bytes(b"a newer azahar build, and then some")
+        _, record = _sha256(self.appimage, state)
+        self.assertNotIn("version", record)
+        self.assertEqual(record["size"], self.appimage.stat().st_size)
+
 
 class VersionTests(unittest.TestCase):
     def test_version_comparison_ignores_a_leading_v_and_padding(self):
@@ -317,6 +332,19 @@ class ApplyTests(unittest.TestCase):
     def test_an_emulator_with_nothing_pending_is_a_lookup_error(self):
         with self.assertRaises(LookupError):
             self.updates.update("dolphin")
+
+    def test_a_stale_row_says_it_is_already_current(self):
+        # The dialog can be a few seconds behind the disk; that is not a failure
+        # and it must not read like one.
+        with self.assertRaises(AlreadyCurrent) as caught:
+            self.updates.update("dolphin")
+        self.assertIn("already on its latest release", str(caught.exception))
+
+    def test_a_second_click_does_not_start_a_second_download(self):
+        self.updates.update("retroarch")
+        with self.assertRaises(PermissionError):
+            self.updates.update("retroarch")
+        self.assertEqual(len(self.service.jobs), 1)
 
     def test_a_missing_name_is_a_value_error(self):
         with self.assertRaises(ValueError):
