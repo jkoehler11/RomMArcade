@@ -18,6 +18,7 @@ import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
 import AppIcon from '../ui/AppIcon.vue'
+import Banner from '../ui/Banner.vue'
 import BiosManagerDialog from './BiosManagerDialog.vue'
 
 const props = defineProps<{ visible: boolean; platform: Platform; initialTab?: string }>()
@@ -93,6 +94,27 @@ const coreMissing = computed<string[]>(() => (cores.value?.missing as string[]) 
 const saves = computed(() => savesQuery.data.value || {})
 const configs = computed(() => configsQuery.data.value?.configs || [])
 const input = computed(() => inputQuery.data.value)
+
+// Each tab answers one question with one box, so a tab can never look empty
+// when it is merely still reading.
+const biosRequired = computed(() => Boolean(info.value?.bios))
+const biosMissing = computed(() => Number((info.value?.bios as Record<string, unknown> | undefined)?.required_missing || 0))
+const biosTone = computed<'ok' | 'warn' | 'info'>(() => (!biosRequired.value ? 'info' : biosMissing.value ? 'warn' : 'ok'))
+const biosText = computed(() => {
+  if (!biosRequired.value) return 'No BIOS is required for this platform.'
+  if (!biosMissing.value) return 'Every required BIOS file is on this machine.'
+  return `${biosMissing.value} required BIOS file${biosMissing.value === 1 ? '' : 's'} missing.`
+})
+const padCount = computed(() => input.value?.pads?.length || 0)
+const controllerText = computed(() => (padCount.value
+  ? `${padCount.value} pad${padCount.value === 1 ? '' : 's'} detected.`
+  : input.value?.reason || 'No pad is connected.'))
+const controllerTone = computed<'ok' | 'warn' | 'info'>(() => (padCount.value ? 'ok' : input.value?.supported === false ? 'info' : 'warn'))
+
+function jobError(job: EmulationJob | undefined): string {
+  if (!job) return ''
+  return typeof job.error === 'string' ? job.error : job.error?.message || 'The job failed.'
+}
 
 function busyKey(value: string): boolean {
   return busy.value === value
@@ -283,7 +305,12 @@ watch(() => props.visible, (open) => {
             <div v-if="installed.length" class="launcher-chips">
               <span v-for="row in installed" :key="row.id" class="launcher-chip" :class="{ ready: row.id === chosen?.id }">{{ row.name }}</span>
             </div>
-            <p v-else class="sub">Install one below to make this platform playable.</p>
+            <Banner
+              v-else-if="emulators.length"
+              tone="warn"
+              compact
+              text="Install one below to make this platform playable."
+            />
           </div>
 
           <div class="card" style="margin-top:14px">
@@ -305,6 +332,12 @@ watch(() => props.visible, (open) => {
                   <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled'].includes(jobs[row.id]!.state)" class="update-progress">
                     <i :style="{ width: `${Math.max(4, Number(jobs[row.id]!.progress || 0))}%` }" />
                   </div>
+                  <Banner
+                    v-if="jobs[row.id]?.state === 'failed'"
+                    tone="bad"
+                    compact
+                    :text="jobError(jobs[row.id])"
+                  />
                 </div>
                 <div class="row">
                   <button
@@ -326,7 +359,7 @@ watch(() => props.visible, (open) => {
                 </div>
               </div>
             </div>
-            <p v-else class="sub">No emulator is registered for this platform.</p>
+            <Banner v-else tone="warn" compact text="No emulator is registered for this platform." />
           </div>
         </TabPanel>
 
@@ -339,12 +372,20 @@ watch(() => props.visible, (open) => {
               </div>
               <button class="btn small ghost" type="button" :disabled="updatesQuery.isFetching.value" @click="updatesQuery.refetch()"><AppIcon name="refresh" /> Check</button>
             </div>
-            <p v-if="updatesQuery.isPending.value" class="sub">Checking…</p>
-            <p v-else-if="!platformUpdates.length" class="sub">Nothing pending{{ updatesQuery.data.value?.checked_at ? `; checked ${timeAgo(updatesQuery.data.value.checked_at)}` : '' }}.</p>
+            <Banner v-if="updatesQuery.isPending.value" tone="info" compact text="Checking…" />
+            <Banner v-else-if="!platformUpdates.length" tone="ok" compact>
+              Nothing pending<template v-if="updatesQuery.data.value?.checked_at">; checked {{ timeAgo(updatesQuery.data.value.checked_at) }}</template>.
+            </Banner>
             <div v-for="row in platformUpdates" :key="row.emulator" class="update-row">
               <div class="grow">
                 <div class="t">{{ row.name || row.emulator }}</div>
                 <div class="s">{{ row.kind === 'appimage' ? 'AppImage' : row.kind }} · {{ row.current_version && row.latest_version ? `${row.current_version} → ${row.latest_version}` : row.latest_version ? `installed build → ${row.latest_version}` : 'a newer release is published' }}</div>
+                <Banner
+                  v-if="jobs[row.emulator]?.state === 'failed'"
+                  tone="bad"
+                  compact
+                  :text="jobError(jobs[row.emulator])"
+                />
               </div>
               <button class="btn small primary" type="button" :disabled="Boolean(busy)" @click="update(row)">
                 <AppIcon name="download" /> Update
@@ -364,7 +405,7 @@ watch(() => props.visible, (open) => {
                 </p>
               </div>
             </div>
-            <p v-if="coresQuery.isPending.value" class="sub">Reading the core directory…</p>
+            <Banner v-if="coresQuery.isPending.value" tone="info" compact text="Reading the core directory…" />
             <template v-else>
               <div v-if="coreMissing.length" class="core-list">
                 <div v-for="core in coreMissing" :key="core" class="core-row">
@@ -380,7 +421,12 @@ watch(() => props.visible, (open) => {
                   <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="removeCore(core.name)">Remove</button>
                 </div>
               </div>
-              <p v-if="!coreInstalled.length && !coreMissing.length" class="sub">No cores were found for this platform.</p>
+              <Banner
+                v-if="!coreInstalled.length && !coreMissing.length"
+                tone="info"
+                compact
+                text="No cores were found for this platform."
+              />
             </template>
           </div>
         </TabPanel>
@@ -390,10 +436,17 @@ watch(() => props.visible, (open) => {
             <div class="card-head">
               <div class="grow">
                 <h3>BIOS</h3>
-                <p class="sub">{{ info?.bios ? `${(info.bios as Record<string, unknown>).required_missing || 0} required files missing` : 'No BIOS is required for this platform.' }}</p>
+                <p class="sub">The files this system's emulator needs before a game will boot.</p>
               </div>
               <button class="btn small" type="button" @click="biosOpen = true"><AppIcon name="folder" /> Open BIOS manager</button>
             </div>
+            <Banner
+              v-if="infoQuery.isPending.value"
+              tone="info"
+              compact
+              text="Reading what this system needs…"
+            />
+            <Banner v-else :tone="biosTone" compact :text="biosText" />
           </div>
         </TabPanel>
 
@@ -405,8 +458,13 @@ watch(() => props.visible, (open) => {
                 <p class="sub">What the emulator writes for {{ label }}.</p>
               </div>
             </div>
-            <p v-if="savesQuery.isPending.value" class="sub">Reading save folders…</p>
-            <p v-else-if="!(saves.saves as unknown[])?.length" class="sub">No save artefacts were found.</p>
+            <Banner v-if="savesQuery.isPending.value" tone="info" compact text="Reading save folders…" />
+            <Banner
+              v-else-if="!(saves.saves as unknown[])?.length"
+              tone="info"
+              compact
+              text="No save files were found for this platform."
+            />
             <div v-for="(row, index) in ((saves.saves as Array<Record<string, unknown>>) || [])" :key="index" class="file-row">
               <span class="n" :title="String(row.path || '')">{{ saveArtifactName(row) }}</span>
               <span>{{ saveArtifactEmulator(row) }}</span>
@@ -421,12 +479,19 @@ watch(() => props.visible, (open) => {
             <div class="card-head">
               <div class="grow">
                 <h3>Controller</h3>
-                <p class="sub">{{ input?.reason || (input?.pads?.length ? `${input.pads.length} pad${input.pads.length === 1 ? '' : 's'} detected` : 'No pad detected') }}</p>
+                <p class="sub">The pad this system's emulator will read.</p>
               </div>
               <button v-if="input?.supported !== false" class="btn small" type="button" :disabled="Boolean(busy)" @click="setupController">
                 <AppIcon name="settings" /> Set up controller
               </button>
             </div>
+            <Banner
+              v-if="inputQuery.isPending.value"
+              tone="info"
+              compact
+              text="Reading the controller setup…"
+            />
+            <Banner v-else :tone="controllerTone" compact :text="controllerText" />
             <div v-for="pad in input?.pads || []" :key="pad.guid || pad.name" class="file-row">
               <span class="n">{{ pad.name }}</span>
               <span>{{ pad.connected ? 'connected' : 'disconnected' }}</span>
@@ -443,8 +508,8 @@ watch(() => props.visible, (open) => {
                 <p class="sub">EmuLibrary's curated configurations for this platform.</p>
               </div>
             </div>
-            <p v-if="configsQuery.isPending.value" class="sub">Reading configs…</p>
-            <p v-else-if="!configs.length" class="sub">No named config applies here.</p>
+            <Banner v-if="configsQuery.isPending.value" tone="info" compact text="Reading configs…" />
+            <Banner v-else-if="!configs.length" tone="info" compact text="No named config applies here." />
             <div v-for="config in configs" :key="config.id" class="config-row">
               <div class="t">{{ config.name }}</div>
               <div class="s">{{ config.description }}</div>
@@ -470,4 +535,10 @@ watch(() => props.visible, (open) => {
 .config-row { padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .config-row .t { font-weight: 600; }
 .config-row .s { color: var(--muted); font-size: 13px; }
+/* One box per state, so a tab never prints bare prose. It starts flush under
+   the card head that introduces it, and keeps a gap only where a list or the
+   head's own description precedes it. */
+.card :deep(.bios-banner) { margin: 0; }
+.card :deep(.grow > .bios-banner) { margin-top: 8px; }
+.card :deep(.launcher-chips + .bios-banner) { margin-top: 8px; }
 </style>

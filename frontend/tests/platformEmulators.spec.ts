@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { computed, ref } from 'vue'
+
+// The dialog is seven queries and three stores. Each tab answers from one of
+// them, so the mock hands data to whichever key the component asked for.
+const state = vi.hoisted(() => ({
+  pending: [] as string[],
+  data: {} as Record<string, unknown>,
+}))
+
+vi.mock('@tanstack/vue-query', () => ({
+  useQuery: (options: { queryKey?: unknown }) => {
+    const key = Array.isArray(options.queryKey)
+      ? options.queryKey
+      : ((options.queryKey as { value?: unknown } | undefined)?.value as unknown[] || [])
+    const kind = String(key[1] ?? '')
+    return {
+      data: ref(state.data[kind]),
+      isPending: ref(state.pending.includes(kind)),
+      isFetching: ref(false),
+      refetch: vi.fn(async () => {}),
+    }
+  },
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+
+vi.mock('@/composables/queries', () => ({
+  usePlatformsQuery: () => ({ platforms: computed(() => [PLATFORM]), refetch: vi.fn(async () => {}) }),
+}))
+
+vi.mock('@/composables/useUpdates', () => ({
+  useUpdatesStore: () => ({}),
+  watchEmulationJob: vi.fn(async () => null),
+}))
+
+vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
+vi.mock('@/api/client', () => ({ api: {} }))
+
+import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
+
+const PLATFORM = { id: 12, name: 'gba', fs_slug: 'gba', display_name: 'Game Boy Advance' }
+
+const DialogStub = {
+  name: 'Dialog',
+  props: ['visible', 'header', 'modal', 'draggable', 'style'],
+  emits: ['update:visible'],
+  template: '<div v-if="visible" class="dialog-stub"><slot /></div>',
+}
+
+function baseData(overrides: Record<string, unknown> = {}) {
+  return {
+    platform: { emulator: { id: 'retroarch', name: 'RetroArch', installed: true, core: 'mgba' }, bios: undefined },
+    emulators: { emulators: [{ id: 'retroarch', name: 'RetroArch', installed: true }] },
+    updates: { updates: [], checked_at: '2026-12-07T22:30:00Z' },
+    cores: { preferred: ['mgba'], missing: [], installed: [{ name: 'mgba' }] },
+    saves: { saves: [] },
+    configs: { configs: [] },
+    input: { pads: [], reason: '', supported: true },
+    ...overrides,
+  } as Record<string, unknown>
+}
+
+function mountDialog(data = baseData(), pending: string[] = []) {
+  state.data = data
+  state.pending = pending
+  return mount(PlatformEmulatorsDialog, {
+    props: { visible: true, platform: PLATFORM },
+    global: {
+      stubs: {
+        Dialog: DialogStub,
+        BiosManagerDialog: true,
+        // PrimeVue's tab strip wants an installed PrimeVue config; the boxes
+        // live in the panels, so render all of them and read the text.
+        Tabs: { template: '<div><slot /></div>' },
+        TabList: { template: '<div><slot /></div>' },
+        Tab: { props: ['value'], template: '<span class="tab"><slot /></span>' },
+        TabPanels: { template: '<div><slot /></div>' },
+        TabPanel: { props: ['value'], template: '<div class="panel"><slot /></div>' },
+      },
+    },
+  })
+}
+
+describe('the platform emulator dialog', () => {
+  it('answers every empty tab with its own box', () => {
+    const wrapper = mountDialog()
+    const boxes = wrapper.findAll('.bios-banner')
+    // Cores has an installed core, so five tabs answer with a box: updates,
+    // BIOS, saves, controller and configs.
+    expect(boxes).toHaveLength(5)
+    expect(boxes.every((box) => box.classes('compact'))).toBe(true)
+    expect(wrapper.text()).toContain('No BIOS is required for this platform.')
+    expect(wrapper.text()).toContain('No save files were found for this platform.')
+    expect(wrapper.text()).toContain('No named config applies here.')
+    expect(wrapper.text()).toContain('Nothing pending; checked')
+  })
+
+  it('turns a missing BIOS into an amber box', () => {
+    const wrapper = mountDialog(baseData({ platform: { bios: { required_missing: 2 } } }))
+    const box = wrapper.findAll('.bios-banner').find((entry) => entry.text().includes('required BIOS'))
+    expect(box).toBeTruthy()
+    expect(box!.classes('warn')).toBe(true)
+    expect(box!.text()).toBe('2 required BIOS files missing.')
+  })
+
+  it('says every required BIOS file is present when none is missing', () => {
+    const wrapper = mountDialog(baseData({ platform: { bios: { required_missing: 0 } } }))
+    const box = wrapper.findAll('.bios-banner').find((entry) => entry.text().includes('BIOS'))
+    expect(box!.classes('ok')).toBe(true)
+    expect(box!.text()).toContain('Every required BIOS file is on this machine.')
+  })
+
+  it('boxes a reading state instead of leaving the tab blank', () => {
+    const wrapper = mountDialog(baseData(), ['cores', 'updates'])
+    const texts = wrapper.findAll('.bios-banner.info').map((box) => box.text())
+    expect(texts).toContain('Reading the core directory…')
+    expect(texts).toContain('Checking…')
+  })
+
+  it('warns when a platform has no emulator at all, once', () => {
+    const wrapper = mountDialog(baseData({ emulators: { emulators: [] } }))
+    const warnings = wrapper.findAll('.bios-banner.warn').map((box) => box.text())
+    expect(warnings).toContain('No emulator is registered for this platform.')
+    expect(warnings).not.toContain('Install one below to make this platform playable.')
+  })
+
+  it('shows the pad count in a green box and the reason in an amber one', () => {
+    const connected = mountDialog(baseData({ input: { pads: [{ name: '8BitDo', connected: true }], supported: true } }))
+    const okBox = connected.findAll('.bios-banner.ok').find((box) => box.text().includes('pad'))
+    expect(okBox!.text()).toBe('1 pad detected.')
+
+    const none = mountDialog(baseData({ input: { pads: [], reason: 'No pad is connected.', supported: false } }))
+    const infoBox = none.findAll('.bios-banner.info').find((box) => box.text().includes('No pad'))
+    expect(infoBox!.text()).toBe('No pad is connected.')
+  })
+})
