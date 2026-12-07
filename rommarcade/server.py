@@ -3731,7 +3731,15 @@ class App:
                 self._cache_clear()
                 installed["path"] = repaired
                 play_path = repaired
-
+        # A never-configured emulator opens its own setup wizard and shows nothing;
+        # give it the catalogue's first-run configuration before the launch plan is
+        # built, so Play reaches the game instead of a wizard.
+        launcher_id = str(mapping.get("launcher") or "")
+        if launcher_id:
+            try:
+                self.emulibrary.ensure_first_run_config(launcher_id, platform_key)
+            except Exception as exc:  # noqa: BLE001 - configuration is best effort
+                self.log(f"first-run configuration for {launcher_id} failed: {exc}")
         launch: dict[str, Any] | None = None
         plan_error = ""
         try:

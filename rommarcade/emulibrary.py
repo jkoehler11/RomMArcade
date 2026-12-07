@@ -995,6 +995,75 @@ class EmuLibraryService:
         result["platform_known"] = True
         return result
 
+    def ensure_first_run_config(self, emulator: str, platform: str | None = None) -> dict[str, Any]:
+        """Give a never-configured emulator the minimum it needs to open a game.
+
+        A fresh PCSX2 opens its Setup Wizard and shows nothing else, so Play
+        reports an emulator that is running while the user sees a wizard.  When the
+        emulator has no configuration file yet — or still has the wizard marked
+        incomplete — apply the catalogue's first-run entry for this OS.  An
+        existing, complete configuration is never touched.
+        """
+        from emulibrary.core import configrender
+
+        result: dict[str, Any] = {"emulator": emulator, "applied": False}
+        catalog = getattr(self, "_catalog", None)
+        store = self._config_store()
+        if catalog is None or store is None:
+            return result
+        spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
+        if spec is None:
+            return result
+        env = self._env()
+        try:
+            entries = store.list_configs(emulator=spec.id, os_value=env.os.canonical,
+                                         include_non_public=False, limit=50)["items"]
+        except Exception as exc:  # noqa: BLE001 - a config lookup is not a launch blocker
+            self.log(f"first-run config lookup failed for {spec.id}: {exc}")
+            return result
+        entry = next((row for row in entries if "first-run" in (row.get("tags") or [])), None)
+        if entry is None:
+            return result
+        if not self._config_needs_first_run(spec, entry, env):
+            return result
+        config = store.get_config(entry["id"], include_non_public=False)
+        try:
+            applied = configrender.apply_config(config, catalog, env, dry_run=False,
+                                                backup=True, force=True)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"first-run config for {spec.id} failed: {exc}")
+            result["error"] = str(exc)
+            return result
+        result["applied"] = True
+        result["detail"] = applied
+        self.log(f"{spec.id}: applied the first-run configuration so it opens the game")
+        return result
+
+    def _config_needs_first_run(self, spec, entry: dict[str, Any], env) -> bool:
+        """True when the emulator's config file is absent or still pre-setup."""
+        from emulibrary.core.catalog import ConfigTargetSpec  # noqa: F401  (type only)
+        from emulibrary.core import configrender
+
+        files = ((entry.get("settings") or {}).get("files")) or []
+        for item in files:
+            target = next((t for t in getattr(spec, "config_targets", []) or []
+                           if t.id == item.get("target")), None)
+            if target is None:
+                continue
+            resolved = configrender.resolve_target(target, spec, env) or {}
+            path = resolved.get("path")
+            if not path:
+                continue
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                return True  # no file yet: this is a first run
+            lowered = text.lower()
+            if "setupwizardincomplete" in lowered and "setupwizardincomplete=false" not in lowered.replace(" ", ""):
+                return True
+        return False
+
     def repair_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
         """Copy BIOS files the scan found elsewhere into the folder the emulator reads.
 
