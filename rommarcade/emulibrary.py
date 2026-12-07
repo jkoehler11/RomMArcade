@@ -433,6 +433,33 @@ class EmuLibraryService:
             return ""
         return sorted(dirs, key=lambda item: not os.path.isdir(item))[0]
 
+    def _installed_alternate(self, mapping: dict[str, Any], value: str) -> dict[str, Any] | None:
+        """An installed emulator for this platform, when the mapped one is not.
+
+        The shipped native core only knows Linux install paths, so on Windows it
+        reports every emulator as missing and falls back to the platform default
+        (Snes9x for SNES, mGBA for Game Boy).  The catalogue's own detector does
+        know the Windows install roots, and a mapping that names a build that is
+        not there makes Play answer "Snes9x is not installed for launch" while a
+        perfectly good RetroArch sits on the disk.
+        """
+        platform_id = str(mapping.get("platform") or value)
+        current = str(mapping.get("launcher") or "")
+        rows = [row for row in mapping.get("emulators") or [] if isinstance(row, dict)]
+        current_row = next((row for row in rows if str(row.get("id") or "") == current), None)
+        if current_row is not None and current_row.get("installed"):
+            return None
+        for spec in self._emulators_for(platform_id):
+            if spec.id == current:
+                continue
+            try:
+                if self._detect(spec).get("installed"):
+                    return {"id": spec.id, "name": spec.name,
+                            "homepage": spec.homepage, "installed": True}
+            except Exception:  # noqa: BLE001 - one bad row must not stop the mapping
+                continue
+        return None
+
     def _preferred_row(self, mapping: dict[str, Any],
                        emulator: str | None) -> dict[str, Any] | None:
         """The detected row a remembered choice names, when the catalogue still offers it."""
@@ -504,6 +531,13 @@ class EmuLibraryService:
                 mapping = self._native_call("platform_mapping", {"platform": value})
                 if mapping is not None:
                     chosen_row = self._preferred_row(mapping, emulator)
+                    if chosen_row is None:
+                        chosen_row = self._installed_alternate(mapping, value)
+                        if chosen_row is not None:
+                            self.log(
+                                f"{value}: native mapping named {mapping.get('launcher')}, which is not "
+                                f"installed here; using {chosen_row['id']}"
+                            )
                     core_info: dict[str, Any] | None = None
                     if chosen_row is not None:
                         self._apply_preferred_emulator(mapping, value, chosen_row)
@@ -669,10 +703,23 @@ class EmuLibraryService:
                 self.log(f"native launch plan failed: {exc}")
         from emulibrary.core.launch import build_launch_plan
 
+        platform_id = self._platform_id(platform) or platform
         plan = build_launch_plan(
-            self._catalog, self._env(), self._platform_id(platform) or platform,
-            emulator, rom_path, core=core,
+            self._catalog, self._env(), platform_id, emulator, rom_path, core=core,
         )
+        if not plan.get("available") and emulator and plan.get("reason") == "EMULATOR_NOT_INSTALLED":
+            # The mapping named an emulator this machine does not have, but the
+            # platform may have another one installed (RetroArch gone, mGBA
+            # there).  Let the planner choose rather than refusing to play.
+            alternative = build_launch_plan(
+                self._catalog, self._env(), platform_id, None, rom_path, core=None,
+            )
+            if alternative.get("available"):
+                self.log(
+                    f"{platform_id}: {emulator} is not installed; launching "
+                    f"{alternative.get('emulator')} instead"
+                )
+                return alternative
         if plan.get("available") or refusal is None:
             return plan
         return refusal
