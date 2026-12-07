@@ -131,6 +131,34 @@ def extract_core_from_bundle(bundle: Path, filename: str, target_dir: Path) -> s
     return str(target) if target.is_file() else ""
 
 
+def _config_missing_settings(text: str, settings: dict[str, Any]) -> bool:
+    """True when any section/key a configuration sets is absent or holds another value.
+
+    Understands both shaped settings (`{"Interface": {"Key": "Value"}}`) and flat
+    ones (`{"video_driver": "gl"}`), because RetroArch's file has no sections.
+    """
+    section = ""
+    present: dict[tuple[str, str], str] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip().lower()
+            continue
+        if stripped.startswith((";", "#")):
+            continue
+        if "=" in stripped:
+            key, value = stripped.split("=", 1)
+            present[(section, key.strip().lower())] = value.strip().strip('"').lower()
+    for name, values in settings.items():
+        if isinstance(values, dict):
+            for key, value in values.items():
+                if present.get((name.lower(), key.lower())) != str(value).strip().strip('"').lower():
+                    return True
+        elif present.get(("", name.lower())) != str(values).strip().strip('"').lower():
+            return True
+    return False
+
+
 class EmuLibraryService:
     """Lazy, read-mostly facade over the emulibrary core."""
 
@@ -995,72 +1023,49 @@ class EmuLibraryService:
         result["platform_known"] = True
         return result
 
-    def ensure_emulator_setting(self, emulator: str, section: str, key: str, value: str,
-                               target_id: str | None = None) -> dict[str, Any]:
-        """Make sure one setting in an emulator's own config file has a value.
+    def ensure_emulator_setting(self, emulator: str, target_id: str,
+                                settings: dict[str, str]) -> dict[str, Any]:
+        """Make sure a few settings in an emulator's own config file have values.
 
         Dolphin stops a GameCube or Wii launch on a modal "NKit Warning" for NKit
         disc images unless `[Interface] SkipNKitWarning` is set, and a modal the
-        user never asked for is not a launch.  Only the named key is written; the
-        rest of the file is left exactly as it was.
+        user never asked for is not a launch.  The settings go through the same
+        renderer a curated config uses, so the file is merged — not replaced —
+        and every other key keeps its value.
         """
-        result: dict[str, Any] = {"emulator": emulator, "changed": False}
+        from emulibrary.core import configrender
+
+        result: dict[str, Any] = {"emulator": emulator, "target": target_id, "applied": False}
         catalog = getattr(self, "_catalog", None)
         if catalog is None:
             return result
         spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
         if spec is None:
             return result
-        from emulibrary.core.configrender import resolve_target
-
-        env = self._env()
-        target = None
-        for candidate in getattr(spec, "config_targets", None) or []:
-            if target_id and candidate.id != target_id:
-                continue
-            target = candidate
-            break
+        target = (getattr(spec, "config_targets", None) or {}).get(target_id)
         if target is None:
             return result
-        resolved = resolve_target(target, spec, env) or {}
-        path = str(resolved.get("path") or "")
-        if not path:
-            return result
-        result["path"] = path
+        env = self._env()
+        config = {
+            "id": f"runtime-{spec.id}-{target_id}",
+            "slug": f"runtime-{spec.id}-{target_id}",
+            "name": f"{spec.name or spec.id} — launch settings",
+            "emulator": spec.id,
+            "platforms": [],
+            "os": {"families": [env.os.family]},
+            "settings": {"files": [{"target": target_id, "settings": dict(settings)}]},
+            "description": "Settings RomMArcade needs in place before it launches a game.",
+            "author": "rommarcade",
+        }
         try:
-            with open(path, "r", encoding="utf-8", errors="replace") as handle:
-                lines = handle.read().splitlines()
-        except OSError:
-            lines = []
-        wanted = f"{key} = {value}"
-        header = f"[{section}]"
-        section_start = next((i for i, line in enumerate(lines)
-                              if line.strip().lower() == header.lower()), None)
-        if section_start is not None:
-            end = next((i for i in range(section_start + 1, len(lines))
-                        if lines[i].strip().startswith("[")), len(lines))
-            for i in range(section_start + 1, end):
-                if lines[i].split("=", 1)[0].strip().lower() == key.lower():
-                    if lines[i].strip() == wanted:
-                        return result
-                    lines[i] = wanted
-                    break
-            else:
-                lines.insert(end, wanted)
-        else:
-            if lines and lines[-1].strip():
-                lines.append("")
-            lines.extend([header, wanted])
-        try:
-            import os as _os
-            _os.makedirs(_os.path.dirname(path) or ".", exist_ok=True)
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("\n".join(lines) + "\n")
-        except OSError as exc:
+            applied = configrender.apply_config(config, catalog, env, dry_run=False,
+                                                backup=True, force=True)
+        except Exception as exc:  # noqa: BLE001 - a setting is not worth failing a launch
+            self.log(f"{spec.id}: could not set {sorted(settings)} in {target_id}: {exc}")
             result["error"] = str(exc)
             return result
-        result["changed"] = True
-        self.log(f"{spec.id}: set [{section}] {key} = {value} in {path}")
+        result["applied"] = True
+        result["detail"] = applied
         return result
 
     def ensure_first_run_config(self, emulator: str, platform: str | None = None) -> dict[str, Any]:
@@ -1108,14 +1113,18 @@ class EmuLibraryService:
         return result
 
     def _config_needs_first_run(self, spec, entry: dict[str, Any], env) -> bool:
-        """True when the emulator's config file is absent or still pre-setup."""
-        from emulibrary.core.catalog import ConfigTargetSpec  # noqa: F401  (type only)
+        """True when the emulator's config file is absent, pre-setup, or missing a key.
+
+        A file that exists is not the same as a file that is ready: Dolphin writes
+        a Dolphin.ini holding nothing but an analytics ID, and a first-run entry
+        that only checked for the file would never be applied to it.
+        """
         from emulibrary.core import configrender
 
-        files = ((entry.get("settings") or {}).get("files")) or []
-        for item in files:
-            target = next((t for t in getattr(spec, "config_targets", []) or []
-                           if t.id == item.get("target")), None)
+        targets = getattr(spec, "config_targets", None) or {}
+        by_id = targets if isinstance(targets, dict) else {t.id: t for t in targets}
+        for item in ((entry.get("settings") or {}).get("files")) or []:
+            target = by_id.get(item.get("target"))
             if target is None:
                 continue
             resolved = configrender.resolve_target(target, spec, env) or {}
@@ -1127,11 +1136,12 @@ class EmuLibraryService:
                     text = handle.read()
             except OSError:
                 return True  # no file yet: this is a first run
-            lowered = text.lower()
-            if "setupwizardincomplete" in lowered and "setupwizardincomplete=false" not in lowered.replace(" ", ""):
+            squashed = text.lower().replace(" ", "")
+            if "setupwizardincomplete" in squashed and "setupwizardincomplete=false" not in squashed:
+                return True
+            if _config_missing_settings(text, item.get("settings") or {}):
                 return True
         return False
-
     def repair_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
         """Copy BIOS files the scan found elsewhere into the folder the emulator reads.
 

@@ -3744,9 +3744,11 @@ class App:
             # ask for; with the flag set the game boots instead of waiting on it.
             if launcher_id == "dolphin" and _is_nkit_image(play_path):
                 try:
-                    self.emulibrary.ensure_emulator_setting(
-                        "dolphin", "Interface", "SkipNKitWarning", "True", target_id="dolphin-ini",
+                    applied = self.emulibrary.ensure_emulator_setting(
+                        "dolphin", "dolphin-main", {"Interface": {"SkipNKitWarning": "True"}},
                     )
+                    self.log(f"dolphin NKit image: SkipNKitWarning applied={applied.get('applied')} "
+                             f"detail={json.dumps(applied.get('detail'))[:300]}")
                 except Exception as exc:  # noqa: BLE001
                     self.log(f"dolphin NKit setting failed: {exc}")
         launch: dict[str, Any] | None = None
