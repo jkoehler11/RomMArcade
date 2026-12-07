@@ -13,7 +13,6 @@ import { fmtBytes, shortDate } from '@/lib/format'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
-import BiosManagerDialog from '@/components/platform/BiosManagerDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameAchievementsTab from '@/components/game/GameAchievementsTab.vue'
 import GameCollections from '@/components/game/GameCollections.vue'
@@ -28,7 +27,6 @@ import GameSoundtrackTab from '@/components/game/GameSoundtrackTab.vue'
 import GameStatesTab from '@/components/game/GameStatesTab.vue'
 import HltbStrip from '@/components/game/HltbStrip.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
-import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
 import SimilarGames from '@/components/game/SimilarGames.vue'
 
 const route = useRoute()
@@ -39,8 +37,6 @@ const actions = useRomActions()
 const platformsQuery = usePlatformsQuery()
 const id = computed(() => Number(route.params.id || 0))
 const romQuery = useRomQuery(id)
-const biosOpen = ref(false)
-const emulatorsOpen = ref(false)
 
 const rom = computed<RomDetail | null>(() => {
   const base = romQuery.rom.value
@@ -111,8 +107,6 @@ const tabs = computed(() => {
     { id: 'files', label: `Files · ${(rom.value.files || []).length}` },
     { id: 'media', label: 'Media' },
     { id: 'patcher', label: 'Patcher' },
-    ...((mapping.value.bios_required || []).length || (mapping.value.bios_missing || []).length ? [{ id: 'bios', label: 'BIOS' }] : []),
-    ...(platformSlug.value ? [{ id: 'emulator', label: 'Emulator' }] : []),
   ]
   return list
 })
@@ -133,15 +127,9 @@ const missingCore = computed(() => mapping.value.enabled !== false
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
 const platformName = computed(() => rom.value?.platform_name || platformSlug.value || 'this platform')
-const emulatorsTab = ref('emulator')
 const playError = computed(() => (actions.playError.value && Number(actions.playError.value.romId) === id.value
   ? actions.playError.value
   : null))
-
-function openEmulators(tab = 'emulator'): void {
-  emulatorsTab.value = tab
-  emulatorsOpen.value = true
-}
 
 function selectTab(tab: string): void {
   void router.replace(`/game/${id.value}/${tab}`)
@@ -188,10 +176,10 @@ watch(id, () => {
         v-if="missingCore"
         tone="warn"
         :title="`${launcherName} has no ${platformName} core installed`"
-        :text="`${coreNames ? `Missing ${coreNames}.` : 'This platform needs a libretro core.'} The emulator is installed but cannot start this game until the core is there — install it from the Cores tab.`"
+        :text="`${coreNames ? `Missing ${coreNames}.` : 'This platform needs a libretro core.'} The emulator is installed but cannot start this game until the core is there — install it from the platform's emulator panel.`"
       >
         <template #action>
-          <button class="btn small" type="button" @click="openEmulators('cores')">Install a core</button>
+          <RouterLink class="btn small" :to="`/platform/${platformSlug}`">Open the platform</RouterLink>
         </template>
       </Banner>
       <Banner
@@ -201,7 +189,7 @@ watch(id, () => {
         :text="`Missing ${(mapping.bios_missing || []).join(' and ')} in ${mapping.bios_folder || 'the provider BIOS folder'}. The emulator opens but cannot boot a game until these are present.`"
       >
         <template #action>
-          <button class="btn small" type="button" @click="biosOpen = true">BIOS files</button>
+          <RouterLink class="btn small" :to="`/platform/${platformSlug}`">Open the platform</RouterLink>
         </template>
       </Banner>
     </div>
@@ -247,30 +235,7 @@ watch(id, () => {
       <GameMediaTab v-else-if="activeTab === 'media'" :rom="rom" :initial-pane="String(route.params.sub || '')" />
       <GamePatcherTab v-else-if="activeTab === 'patcher'" :rom="rom" />
 
-      <div v-else-if="activeTab === 'bios'" class="panel">
-        <div class="card-head">
-          <div class="grow">
-            <h3>BIOS files for {{ rom.platform_name || platformSlug }}</h3>
-            <p class="sub">{{ (mapping.bios_required || []).length }} required · {{ (mapping.bios_missing || []).length }} missing here.</p>
-          </div>
-          <button class="btn" type="button" @click="biosOpen = true"><AppIcon name="folder" /> Open BIOS manager</button>
-        </div>
-        <p class="note">Download firmware from RomM into this machine's BIOS folder, upload a file RomM does not have, or fix a misplaced copy.</p>
-      </div>
-
-      <div v-else-if="activeTab === 'emulator'" class="panel">
-        <div class="card-head">
-          <div class="grow">
-            <h3>Emulator · {{ rom.platform_name || platformSlug }}</h3>
-            <p class="sub">This system's emulator, updates, controller, cores, BIOS and configs.</p>
-          </div>
-          <button class="btn" type="button" @click="openEmulators('emulator')"><AppIcon name="cart" /> Manage emulator</button>
-        </div>
-        <p class="note">{{ launcherName }}{{ mapping.core ? ` · ${mapping.core}` : '' }} is what this machine launches for {{ rom.platform_name || platformSlug }}.</p>
-      </div>
     </div>
 
-    <BiosManagerDialog v-if="platform" v-model:visible="biosOpen" :platform="platform" />
-    <PlatformEmulatorsDialog v-if="platform" v-model:visible="emulatorsOpen" :platform="platform" :initial-tab="emulatorsTab" />
   </template>
 </template>
