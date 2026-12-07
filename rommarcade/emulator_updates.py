@@ -678,7 +678,7 @@ class EmulatorUpdates:
                         "reason": (
                             "No winget update is pending for this install; RomMArcade will not replace an installer's files."
                             if windows else
-                            "Installed by the system package manager or built here; RomMArcade will not replace it."
+                            "Installed by the system package manager or built here — those files are not RomMArcade's to replace."
                         ),
                     })
             # winget owns a Windows install: `winget upgrade` only lists packages

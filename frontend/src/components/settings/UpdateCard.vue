@@ -2,11 +2,15 @@
 import { computed } from 'vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { useUpdatesStore } from '@/composables/useUpdates'
-import { fmtBytes, sinceLabel, timeAgo } from '@/lib/format'
+import { fmtBytes, timeAgo } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
+import Banner from '../ui/Banner.vue'
 
 const updates = useUpdatesStore()
 const status = useStatusStore()
+// The Updates dialog names this card for the app it updates; the About tab,
+// where it is the only card, keeps the plain title.
+const props = withDefaults(defineProps<{ heading?: string }>(), { heading: 'Updates' })
 const info = computed(() => updates.info.value)
 const job = computed(() => info.value?.job ?? null)
 
@@ -26,9 +30,9 @@ function reload(): void {
   <div class="card update-card">
     <div class="card-head">
       <div class="grow">
-        <h3>Updates</h3>
+        <h3>{{ props.heading }}</h3>
         <p class="sub">
-          RomMArcade {{ info?.current || status.status.value?.version || '—' }} on this machine{{ info?.latest ? ` · latest release ${info.latest}` : '' }}.
+          Version {{ info?.current || status.status.value?.version || '—' }} on this machine{{ info?.latest ? ` · latest release ${info.latest}` : '' }}.
         </p>
       </div>
       <span
@@ -52,19 +56,25 @@ function reload(): void {
     </template>
 
     <template v-else-if="job?.status === 'done'">
-      <p class="update-state good">{{ job.message || 'The update is installed.' }}</p>
-      <div class="row" style="margin-top:12px">
-        <a class="btn small" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes <AppIcon name="external" /></a>
-        <button class="btn small" type="button" @click="reload"><AppIcon name="refresh" /> Reload</button>
-      </div>
+      <Banner tone="ok" :text="job.message || 'The update is installed.'">
+        <template #action>
+          <div class="row">
+            <a class="btn small" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes <AppIcon name="external" /></a>
+            <button class="btn small" type="button" @click="reload"><AppIcon name="refresh" /> Reload</button>
+          </div>
+        </template>
+      </Banner>
     </template>
 
     <template v-else-if="job?.status === 'error'">
-      <p class="update-state bad">{{ job.error || 'The update failed.' }}</p>
-      <div class="row" style="margin-top:12px">
-        <button class="btn small" type="button" @click="updates.install()"><AppIcon name="download" /> Try again</button>
-        <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes</a>
-      </div>
+      <Banner tone="bad" :text="job.error || 'The update failed.'">
+        <template #action>
+          <div class="row">
+            <button class="btn small" type="button" @click="updates.install()"><AppIcon name="download" /> Try again</button>
+            <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes</a>
+          </div>
+        </template>
+      </Banner>
     </template>
 
     <template v-else-if="info?.available">
@@ -82,20 +92,25 @@ function reload(): void {
     </template>
 
     <template v-else>
-      <p class="sub" style="margin-top:4px;line-height:1.6">
-        <template v-if="info?.error">{{ info.error }}</template>
-        <template v-else-if="info?.ahead">This copy is newer than the latest published release, so there is nothing to install.</template>
-        <template v-else>RomMArcade looks at GitHub once every few hours and says so when a newer release appears.</template>
-      </p>
-      <div class="row" style="margin-top:14px">
-        <button class="btn small" type="button" :disabled="updates.checking.value" @click="updates.check({ force: true })">
-          <AppIcon name="refresh" /> Check now
-        </button>
-        <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes</a>
-      </div>
+      <Banner
+        :tone="info?.error ? 'bad' : 'info'"
+        :text="info?.error
+          || (info?.ahead
+            ? 'This copy is newer than the latest published release, so there is nothing to install.'
+            : 'RomMArcade looks at GitHub once every few hours and says so when a newer release appears.')"
+      >
+        <template #action>
+          <div class="row">
+            <button class="btn small" type="button" :disabled="updates.checking.value" @click="updates.check({ force: true })">
+              <AppIcon name="refresh" /> Check now
+            </button>
+            <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes</a>
+          </div>
+        </template>
+      </Banner>
     </template>
 
     <p v-if="info?.install_note" class="hint">{{ info.install_note }}</p>
-    <p v-if="info?.checked_at" class="hint">Last checked {{ timeAgo(info.checked_at) }}<template v-if="info.latest"> · {{ sinceLabel(info.checked_at) }}</template>.</p>
+    <p v-if="info?.checked_at" class="hint">Last checked {{ timeAgo(info.checked_at) }}.</p>
   </div>
 </template>

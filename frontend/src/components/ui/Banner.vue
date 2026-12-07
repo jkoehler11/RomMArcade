@@ -2,7 +2,7 @@
 import AppIcon from './AppIcon.vue'
 
 withDefaults(
-  defineProps<{ tone?: 'warn' | 'bad' | 'ok'; title?: string; text?: string; compact?: boolean }>(),
+  defineProps<{ tone?: 'warn' | 'bad' | 'ok' | 'info'; title?: string; text?: string; compact?: boolean }>(),
   {
     tone: 'warn',
     title: '',
