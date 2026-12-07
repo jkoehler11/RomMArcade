@@ -380,7 +380,16 @@ class EmuLibraryService:
                     paths.append(str(resolved["path"]))
         except Exception as exc:  # noqa: BLE001 - a missing config target is not a crash
             self.log(f"EmuLibrary config target for {spec.id} failed: {exc}")
-        paths.extend(config_candidates())
+        binaries: list[str] = []
+        try:
+            env = self._env()
+            for template in (getattr(spec, "binaries", None) or []):
+                resolved, _missing = env.path_ctx.expand(template)
+                if resolved is not None:
+                    binaries.append(str(resolved))
+        except Exception as exc:  # noqa: BLE001 - detection trouble is not a crash here
+            self.log(f"RetroArch binary lookup failed: {exc}")
+        paths.extend(config_candidates(binaries=binaries))
         return list(dict.fromkeys(paths))
 
     def state_dir(self, platform: str, emulator: str | None = None) -> str:
