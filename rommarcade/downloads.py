@@ -339,13 +339,16 @@ class DownloadManager:
         self, job: dict[str, Any], response, rom: dict[str, Any], dest: str,
         cancel: threading.Event, kind: str,
     ) -> str:
-        """Install an archive; a game of several files is unpacked, a single ROM is not.
+        """Install an archive; only a disc of several files is unpacked.
 
         A multi-track disc dump (an upload of cue + track files) cannot be played
         from inside its archive: RetroArch hands the core a path it cannot open and
-        the console BIOS boots with an empty drive.  So the install is the
-        extracted folder, and the archive is dropped once it is unpacked.  A
-        single-file archive stays a file -- RetroArch opens those directly.
+        the console BIOS boots with an empty drive.  So that install is the
+        extracted folder, and the archive is dropped once it is unpacked.  Every
+        other archive stays the file that was delivered -- a single-file archive
+        because RetroArch opens those directly, and a romset (a MAME/FBNeo/Naomi
+        zip of loose ROM files) because the archive *is* the game: unpacking it
+        leaves a folder no arcade core can boot.
         """
         archive = f"{dest}.download.{kind}"
         self._download_file(job, response, archive, cancel)
@@ -355,7 +358,7 @@ class DownloadManager:
             os.replace(archive, dest)
             self._log(f"{os.path.basename(dest)}: {exc}; kept the archive as delivered")
             return dest
-        if len(members) <= 1 and not is_multi_file(rom):
+        if is_multi_file(rom) or not media.disc_entry_member(members):
             os.replace(archive, dest)
             return dest
         target = dest
