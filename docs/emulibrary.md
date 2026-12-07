@@ -120,9 +120,15 @@ packages and native installs stay under their own owner; the page refuses to rem
 
 The same management is one click away where the game is: the **Platform** page has an
 **Emulator** button that opens this platform's emulators, updates, controller, cores, BIOS,
-configs and saves in one sheet, and the game page has an **Emulator** tab with the same content
-inline. Both are scoped to that platform — no host-wide list to filter through — and each has its
-own reload, so an install or update repaints that block rather than the page.
+configs and saves in one sheet. It is scoped to that platform — no host-wide list to filter
+through — and it has its own reload, so an install or update repaints that block rather than the
+page. The game page carries no copy of it: a game is not the place to configure a system, and the
+banner that says a core or a BIOS file is missing links to the platform page instead.
+
+A platform that maps to a folder always offers **BIOS files**, because its BIOS folder can hold
+optional sets (Dreamcast's `dc_boot.bin` pair, Saturn's regional dumps) and stray files whether or
+not the catalogue lists a required one. Only RomM's virtual rows — cloud, emulators, remote play —
+have no folder, so they have no BIOS button.
 
 RetroArch is a frontend, not a per-platform emulator. Its useful unit is the **libretro core**, so
 the page lists the preferred cores for the selected platform. Missing cores can be downloaded from

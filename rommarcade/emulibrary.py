@@ -13,6 +13,7 @@ default; installation is an explicit job created by the API route.
 from __future__ import annotations
 
 import importlib
+import inspect
 import io
 import os
 import re
@@ -710,10 +711,11 @@ class EmuLibraryService:
                         # emulator's own system directory, and treats every file in
                         # an all_of group as required.  That made a game page say
                         # "title.keys missing" while the Emulators page was green.
-                        # Older cores need the one scanner's answer; a core that
-                        # reports nothing missing is left alone, so the compatibility
-                        # scan is not paid for on every platform row.
-                        if mapping.get("bios_missing"):
+                        # Older cores need the one scanner's answer; so does a
+                        # platform the native summary says nothing about at all,
+                        # which listed an optional BIOS set (Saturn, Dreamcast) and
+                        # left the platform page with no BIOS entry point.
+                        if mapping.get("bios_missing") or not mapping.get("bios_status"):
                             try:
                                 layout = self.layout()
                                 bios = self._bios_fields(
@@ -985,8 +987,14 @@ class EmuLibraryService:
         # portable Windows install keeps beside the executable; scanning the
         # catalogue's folders alone reported "ready" while a core refused to start.
         extras = self._retroarch_config_dirs("system_directory") if emulator_id == "retroarch" else []
-        result = scan_bios(self._catalog, platform_id, env, emulator_id=emulator_id,
-                           extra_dirs=extras)
+        # `extra_dirs` arrived in a later catalogue than some machines carry. Asked
+        # for on one without it, `scan_bios` raised TypeError, the caller fell back
+        # to an empty summary, and every platform whose BIOS it had to scan lost its
+        # list: a platform page then showed no BIOS button at all.
+        scan_kwargs: dict[str, Any] = {"emulator_id": emulator_id}
+        if extras and "extra_dirs" in inspect.signature(scan_bios).parameters:
+            scan_kwargs["extra_dirs"] = extras
+        result = scan_bios(self._catalog, platform_id, env, **scan_kwargs)
         result["platform_known"] = True
         return result
 
