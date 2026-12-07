@@ -3747,8 +3747,11 @@ class App:
                     applied = self.emulibrary.ensure_emulator_setting(
                         "dolphin", "dolphin-main", {"Interface": {"SkipNKitWarning": "True"}},
                     )
+                    detail = applied.get("detail") or {}
+                    written = [f"{row.get('path')} changed={row.get('changed')}"
+                               for row in (detail.get("files") or [])]
                     self.log(f"dolphin NKit image: SkipNKitWarning applied={applied.get('applied')} "
-                             f"detail={json.dumps(applied.get('detail'))[:300]}")
+                             f"files={written}")
                 except Exception as exc:  # noqa: BLE001
                     self.log(f"dolphin NKit setting failed: {exc}")
         launch: dict[str, Any] | None = None

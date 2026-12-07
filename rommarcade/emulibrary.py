@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import uuid
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -1100,6 +1101,7 @@ class EmuLibraryService:
         if not self._config_needs_first_run(spec, entry, env):
             return result
         config = store.get_config(entry["id"], include_non_public=False)
+        config = self._with_identity_defaults(spec, config, env)
         try:
             applied = configrender.apply_config(config, catalog, env, dry_run=False,
                                                 backup=True, force=True)
@@ -1111,6 +1113,43 @@ class EmuLibraryService:
         result["detail"] = applied
         self.log(f"{spec.id}: applied the first-run configuration so it opens the game")
         return result
+
+    def _with_identity_defaults(self, spec, config: dict[str, Any], env) -> dict[str, Any]:
+        """Fill in the install identity an emulator expects before it trusts its own file.
+
+        Dolphin mints an analytics ID on first run and, finding none, writes a fresh
+        Dolphin.ini holding nothing but that ID - every setting a first-run entry
+        just wrote is gone.  Supplying an ID of our own keeps the rest of the file.
+        """
+        if spec.id != "dolphin":
+            return config
+        from emulibrary.core import configrender
+
+        targets = getattr(spec, "config_targets", None) or {}
+        target = targets.get("dolphin-main") if isinstance(targets, dict) else None
+        if target is None:
+            return config
+        resolved = configrender.resolve_target(target, spec, env) or {}
+        try:
+            text = open(str(resolved.get("path")), "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            text = ""
+        if re.search(r"(?im)^\s*id\s*=", text.split("[Analytics]")[-1] if "[Analytics]" in text else ""):
+            return config
+        settings = dict(config.get("settings") or {})
+        files = [dict(item) for item in settings.get("files") or []]
+        for item in files:
+            if item.get("target") != "dolphin-main":
+                continue
+            values = dict(item.get("settings") or {})
+            analytics = dict(values.get("Analytics") or {})
+            analytics.setdefault("ID", uuid.uuid4().hex)
+            values["Analytics"] = analytics
+            item["settings"] = values
+        settings["files"] = files
+        patched = dict(config)
+        patched["settings"] = settings
+        return patched
 
     def _config_needs_first_run(self, spec, entry: dict[str, Any], env) -> bool:
         """True when the emulator's config file is absent, pre-setup, or missing a key.
