@@ -836,6 +836,35 @@ class EmuLibraryService:
         result["platform_known"] = True
         return result
 
+    def _configured_save_dirs(self, platform_id: str | None = None) -> dict[str, list[str]]:
+        """Save folders an emulator's own config names, keyed by emulator id.
+
+        RetroArch can be told to keep saves anywhere (`savefile_directory`) -
+        a portable Windows build sets it to `:\\saves` beside the executable - so
+        the catalogue's default folder can be empty while saves are right there.
+        """
+        out: dict[str, list[str]] = {}
+        catalog = getattr(self, "_catalog", None)
+        spec = catalog.emulators.get("retroarch") if catalog is not None else None
+        if spec is None:
+            return out
+        try:
+            from .retroarch import config_candidates, parse_cfg, resolve_path
+
+            env = self._env()
+            for cfg_path in self._retroarch_configs(spec):
+                try:
+                    with open(cfg_path, "r", encoding="utf-8", errors="replace") as handle:
+                        folder = resolve_path(parse_cfg(handle.read()).get("savefile_directory", ""), cfg_path)
+                except OSError:
+                    continue
+                if folder:
+                    out.setdefault("retroarch", []).append(folder)
+                    break
+        except Exception as exc:  # noqa: BLE001 - a missing config is not a crash
+            self.log(f"RetroArch save folder lookup failed: {exc}")
+        return out
+
     def saves(self, platform: str, emulator: str | None = None, *, checksum: bool = False,
               include_missing: bool = False, include_locations: bool = False) -> dict[str, Any]:
         from emulibrary.core.saves import list_saves_for_platform, scan_saves
@@ -849,6 +878,7 @@ class EmuLibraryService:
         if not platform_id:
             return {"platform": platform, "platform_known": False, "count": 0, "saves": []}
         env = self._env()
+        extras = self._configured_save_dirs(platform_id)
         if emulator:
             spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
             if spec is None:
@@ -858,12 +888,13 @@ class EmuLibraryService:
                 self._catalog, platform_id, spec.id, env,
                 checksum=checksum, include_missing=include_missing,
                 include_locations=include_locations,
+                extra_dirs=tuple(extras.get(spec.id, ())),
             )
         else:
             result = list_saves_for_platform(
                 self._catalog, platform_id, env,
                 checksum=checksum, include_missing=include_missing,
-                include_locations=include_locations,
+                include_locations=include_locations, extra_dirs=extras,
             )
         result["platform_known"] = True
         return result
