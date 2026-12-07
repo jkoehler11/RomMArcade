@@ -123,6 +123,21 @@ class RetroArchConfigTests(unittest.TestCase):
         parsed = parse_cfg('a = "one"\nb = two\n\n# c = "three"\nd="four"\n')
         self.assertEqual(parsed, {"a": "one", "b": "two", "d": "four"})
 
+    def test_states_in_a_per_core_subfolder_are_found(self):
+        # RetroArch's default is `states/<Core>/<game>.state`; a top-level-only
+        # listing reported "no save states" on every default install.
+        root = os.path.join(self.home, "states")
+        core = os.path.join(root, "Mesen")
+        os.makedirs(core)
+        with open(os.path.join(core, "1942 (Japan, USA).state"), "wb") as handle:
+            handle.write(b"STATE")
+        with open(os.path.join(core, "1942 (Japan, USA).state.png"), "wb") as handle:
+            handle.write(b"PNG")
+        rows = local_states(root, "1942 (Japan, USA)")
+        names = [row["name"] for row in rows]
+        self.assertEqual(names, ["1942 (Japan, USA).state"])
+        self.assertEqual(rows[0]["relative_path"], os.path.join("Mesen", "1942 (Japan, USA).state"))
+
     def test_a_portable_config_resolves_the_colon_prefix(self):
         # A Windows build keeps retroarch.cfg beside retroarch.exe and writes
         # `savestate_directory = ":\\states"`, meaning "next to this config".
