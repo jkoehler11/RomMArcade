@@ -776,7 +776,10 @@ class EmuLibraryService:
         plan = build_launch_plan(
             self._catalog, self._env(), platform_id, emulator, rom_path, core=core,
         )
-        if not plan.get("available") and plan.get("reason") == "EMULATOR_NOT_INSTALLED":
+        # A missing core is the other half of the same story: RetroArch cannot
+        # start this platform without one, so another installed emulator is the
+        # better answer than a refusal that names only the emulator.
+        if not plan.get("available") and plan.get("reason") in ("EMULATOR_NOT_INSTALLED", "CORE_REQUIRED"):
             # The plan named an emulator this machine does not have — either the
             # caller's choice or the platform's default — but the platform may
             # have another one installed (RetroArch gone, mGBA there; a stale
@@ -791,7 +794,10 @@ class EmuLibraryService:
                     f"is not installed; launching {alternative.get('emulator')} instead"
                 )
                 return alternative
-        if plan.get("available") or refusal is None:
+        # The catalogue plan is built here from the shipped data; the native core's
+        # refusal was built when that binary was compiled, so it can name an
+        # emulator this machine has not had for months.  Prefer the live answer.
+        if plan.get("available") or plan.get("reason") or refusal is None:
             return plan
         return refusal
 
