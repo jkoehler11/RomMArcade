@@ -995,6 +995,74 @@ class EmuLibraryService:
         result["platform_known"] = True
         return result
 
+    def ensure_emulator_setting(self, emulator: str, section: str, key: str, value: str,
+                               target_id: str | None = None) -> dict[str, Any]:
+        """Make sure one setting in an emulator's own config file has a value.
+
+        Dolphin stops a GameCube or Wii launch on a modal "NKit Warning" for NKit
+        disc images unless `[Interface] SkipNKitWarning` is set, and a modal the
+        user never asked for is not a launch.  Only the named key is written; the
+        rest of the file is left exactly as it was.
+        """
+        result: dict[str, Any] = {"emulator": emulator, "changed": False}
+        catalog = getattr(self, "_catalog", None)
+        if catalog is None:
+            return result
+        spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
+        if spec is None:
+            return result
+        from emulibrary.core.configrender import resolve_target
+
+        env = self._env()
+        target = None
+        for candidate in getattr(spec, "config_targets", None) or []:
+            if target_id and candidate.id != target_id:
+                continue
+            target = candidate
+            break
+        if target is None:
+            return result
+        resolved = resolve_target(target, spec, env) or {}
+        path = str(resolved.get("path") or "")
+        if not path:
+            return result
+        result["path"] = path
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                lines = handle.read().splitlines()
+        except OSError:
+            lines = []
+        wanted = f"{key} = {value}"
+        header = f"[{section}]"
+        section_start = next((i for i, line in enumerate(lines)
+                              if line.strip().lower() == header.lower()), None)
+        if section_start is not None:
+            end = next((i for i in range(section_start + 1, len(lines))
+                        if lines[i].strip().startswith("[")), len(lines))
+            for i in range(section_start + 1, end):
+                if lines[i].split("=", 1)[0].strip().lower() == key.lower():
+                    if lines[i].strip() == wanted:
+                        return result
+                    lines[i] = wanted
+                    break
+            else:
+                lines.insert(end, wanted)
+        else:
+            if lines and lines[-1].strip():
+                lines.append("")
+            lines.extend([header, wanted])
+        try:
+            import os as _os
+            _os.makedirs(_os.path.dirname(path) or ".", exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines) + "\n")
+        except OSError as exc:
+            result["error"] = str(exc)
+            return result
+        result["changed"] = True
+        self.log(f"{spec.id}: set [{section}] {key} = {value} in {path}")
+        return result
+
     def ensure_first_run_config(self, emulator: str, platform: str | None = None) -> dict[str, Any]:
         """Give a never-configured emulator the minimum it needs to open a game.
 

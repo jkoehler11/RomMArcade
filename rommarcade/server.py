@@ -3740,6 +3740,15 @@ class App:
                 self.emulibrary.ensure_first_run_config(launcher_id, platform_key)
             except Exception as exc:  # noqa: BLE001 - configuration is best effort
                 self.log(f"first-run configuration for {launcher_id} failed: {exc}")
+            # Dolphin stops an NKit disc image on a modal warning the user did not
+            # ask for; with the flag set the game boots instead of waiting on it.
+            if launcher_id == "dolphin" and _is_nkit_image(play_path):
+                try:
+                    self.emulibrary.ensure_emulator_setting(
+                        "dolphin", "Interface", "SkipNKitWarning", "True", target_id="dolphin-ini",
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"dolphin NKit setting failed: {exc}")
         launch: dict[str, Any] | None = None
         plan_error = ""
         try:
@@ -6053,6 +6062,14 @@ def _save_sync_status(service: Any, emulation: dict[str, Any]) -> dict[str, Any]
         or "Save sync reads EmuLibrary's inventory, so it needs EmuLibrary."
     )
     return snapshot
+
+
+NKIT_SUFFIXES = (".nkit.iso", ".nkit.gcz", ".nkit.rvz")
+
+
+def _is_nkit_image(path: str) -> bool:
+    """True for a disc image Dolphin only opens after its NKit warning dialog."""
+    return str(path or "").lower().endswith(NKIT_SUFFIXES)
 
 
 def _empty_mapping(fs_slug: str, platform: dict[str, Any], source: str) -> dict[str, Any]:
