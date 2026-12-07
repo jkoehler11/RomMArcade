@@ -383,7 +383,12 @@ class EmuLibraryService:
         binaries: list[str] = []
         try:
             env = self._env()
-            for template in (getattr(spec, "binaries", None) or []):
+            # The catalogue keeps a binary list per OS; `binaries` is the Linux
+            # one (bare command names), so a Windows portable install is only
+            # found through `binaries_windows` and its absolute path.
+            family = (env.os.family or "linux").lower()
+            templates = getattr(spec, f"binaries_{family}", None) or getattr(spec, "binaries", None) or []
+            for template in templates:
                 resolved, _missing = env.path_ctx.expand(template)
                 if resolved is not None:
                     binaries.append(str(resolved))
