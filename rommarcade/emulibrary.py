@@ -98,25 +98,37 @@ def retroarch_binary_version(path: str) -> str:
 
 
 def extract_core_from_bundle(bundle: Path, filename: str, target_dir: Path) -> str:
-    """Copy one core out of a `RetroArch_cores.7z`; "" when it is not there."""
+    """Copy one core out of a `RetroArch_cores.7z`; "" when it is not there.
+
+    The bundle nests everything under `RetroArch-Win64/cores/`, so the member has
+    to be looked up in the archive listing rather than guessed from the name.
+    """
     tar = shutil.which("tar")
     if not tar:
         return ""
-    for member in (filename, f"cores/{filename}"):
-        done = subprocess.run([tar, "-xf", str(bundle), "-C", str(target_dir), member],
-                              capture_output=True, text=True, timeout=1200)
-        if done.returncode != 0:
-            continue
-        produced = target_dir / member
-        if produced.is_file() and produced.parent != target_dir:
-            produced.replace(target_dir / filename)
+    listing = subprocess.run([tar, "-tf", str(bundle)], capture_output=True, text=True, timeout=300)
+    if listing.returncode != 0:
+        return ""
+    members = [line.strip() for line in (listing.stdout or "").splitlines() if line.strip()]
+    matches = [item for item in members if item.rsplit("/", 1)[-1] == filename]
+    if not matches:
+        return ""
+    done = subprocess.run([tar, "-xf", str(bundle), "-C", str(target_dir), matches[0]],
+                          capture_output=True, text=True, timeout=1200)
+    if done.returncode != 0:
+        return ""
+    produced = target_dir / matches[0]
+    if produced.is_file() and produced.parent != target_dir:
+        produced.replace(target_dir / filename)
+        parent = produced.parent
+        while parent != target_dir:
             try:
-                produced.parent.rmdir()
+                parent.rmdir()
             except OSError:
-                pass
-        if (target_dir / filename).is_file():
-            return str(target_dir / filename)
-    return ""
+                break
+            parent = parent.parent
+    target = target_dir / filename
+    return str(target) if target.is_file() else ""
 
 
 class EmuLibraryService:

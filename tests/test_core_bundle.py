@@ -53,6 +53,8 @@ class BundleExtractionTests(unittest.TestCase):
             (target / "cores" / "snes9x_libretro.dll").write_bytes(b"MZ")
 
             def fake_run(argv, **kwargs):
+                if "-tf" in argv:
+                    return mock.Mock(returncode=0, stdout="cores/\ncores/snes9x_libretro.dll\n", stderr="")
                 return mock.Mock(returncode=0 if "cores/snes9x_libretro.dll" in argv[-1] else 1)
 
             with mock.patch("rommarcade.emulibrary.shutil.which", return_value="/usr/bin/tar"):
@@ -60,6 +62,31 @@ class BundleExtractionTests(unittest.TestCase):
                     installed = extract_core_from_bundle(bundle, "snes9x_libretro.dll", target)
             self.assertTrue(installed.endswith("snes9x_libretro.dll"))
             self.assertTrue((target / "snes9x_libretro.dll").is_file())
+
+
+    def test_the_member_is_found_under_the_bundle_wrapper_folder(self):
+        # The real bundle ships `RetroArch-Win64/cores/<core>_libretro.dll`; the
+        # member has to come from the listing, not a guessed path.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "cores"
+            target.mkdir()
+            nested = target / "RetroArch-Win64" / "cores"
+            nested.mkdir(parents=True)
+            (nested / "snes9x_libretro.dll").write_bytes(b"MZ")
+            bundle = Path(tmp) / "bundle.7z"
+            bundle.write_bytes(b"x")
+
+            def fake_run(argv, **kwargs):
+                if "-tf" in argv:
+                    return mock.Mock(returncode=0, stdout="RetroArch-Win64/\nRetroArch-Win64/cores/\nRetroArch-Win64/cores/snes9x_libretro.dll\n", stderr="")
+                return mock.Mock(returncode=0, stdout="", stderr="")
+
+            with mock.patch("rommarcade.emulibrary.shutil.which", return_value="/usr/bin/tar"):
+                with mock.patch("rommarcade.emulibrary.subprocess.run", side_effect=fake_run):
+                    installed = extract_core_from_bundle(bundle, "snes9x_libretro.dll", target)
+            self.assertTrue(installed.endswith("snes9x_libretro.dll"))
+            self.assertTrue((target / "snes9x_libretro.dll").is_file())
+            self.assertFalse((target / "RetroArch-Win64").exists())
 
 
 if __name__ == "__main__":
