@@ -12,6 +12,10 @@ import os
 from typing import Any
 
 MEDIA_CATEGORIES = {"manual", "walkthrough", "screenshot", "soundtrack"}
+# Files that are applied over a game rather than being one.  RomM 5.5 tags a
+# patch and an update explicitly, so a patch sitting beside its base game is not
+# mistaken for the game when naming or installing it.
+ADDENDA_CATEGORIES = {"patch", "update"}
 
 
 class InstallError(RuntimeError):
@@ -27,7 +31,8 @@ def _game_files(rom: dict[str, Any]) -> list[dict[str, Any]]:
     name; only launchable content belongs in these decisions.
     """
     files = [f for f in (rom.get("files") or []) if isinstance(f, dict)]
-    return [f for f in files if str(f.get("category") or "game") not in MEDIA_CATEGORIES]
+    return [f for f in files
+            if str(f.get("category") or "game") not in MEDIA_CATEGORIES | ADDENDA_CATEGORIES]
 
 
 def rom_file(rom: dict[str, Any]) -> dict[str, Any] | None:

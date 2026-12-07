@@ -172,6 +172,12 @@ slot, favorite, rename, make public, download or delete. Tick several versions a
 selected** to clean up RomM in one request; local files stay put. A green **Synced** badge tells you
 the copy on this machine and the current save on RomM are the same.
 
+On RomM 5.5 the panel also lists **save channels**: one channel per playthrough, each with its
+snapshot history. Restore an older snapshot as the channel's current save, fork it into a new
+channel, pin it past the retention limit, or use it on this machine — the server keeps the newest
+10 snapshots plus any pinned, and an unpinned branch for 30 days. A download can ask RomM to
+convert the save for this machine's emulator.
+
 Save sync covers the save shapes EmuLibrary names for each emulator: flat files for the RetroArch
 family and standalone melonDS, and structured folders where the library knows the layout (Cemu's
 title-id `user/` folder, flycast VMUs, PSP `SAVEDATA`). An emulator whose folder the library cannot

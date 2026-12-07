@@ -11,6 +11,7 @@ import { usePlatformsQuery } from '@/composables/queries'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
+import Banner from '../ui/Banner.vue'
 
 interface Firmware {
   id: number
@@ -56,6 +57,11 @@ const uploadingNames = ref<Set<string>>(new Set())
 const busyIds = ref<Set<number>>(new Set())
 const picker = ref<HTMLInputElement | null>(null)
 const LIMIT = 6
+
+// One hover carries the legend: four lines of prose under the list competes
+// with the files the dialog is about.
+const LEGEND =
+  "Download copies a RomM file into this machine's BIOS folder. Delete removes a file from here or from RomM. Uploading and deleting in RomM need the firmware.write scope on your RomM client token."
 
 const platform = computed(() =>
   platformsQuery.platforms.value.find((entry) => entry.id === props.platform.id) || props.platform,
@@ -280,7 +286,6 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         <button v-if="canRepair" class="btn small" type="button" style="margin-top:8px" @click="repair">
           <AppIcon name="refresh" /> Fix placement
         </button>
-        <p v-if="local.bios_folder" class="note">Folder: {{ local.bios_folder }}</p>
       </div>
 
       <InputText v-model="filter" type="search" placeholder="Filter BIOS files…" />
@@ -289,6 +294,14 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         <button class="btn small" type="button" @click="picker?.click()"><AppIcon name="upload" /> Upload a BIOS file to RomM</button>
         <input ref="picker" type="file" multiple class="hidden" @change="upload">
         <span v-if="uploading" class="note"><span class="spinner" /> Uploading…</span>
+        <button
+          class="icon-btn bios-legend"
+          type="button"
+          aria-label="What these actions do"
+          v-tooltip.left="LEGEND"
+        >
+          <AppIcon name="info" :size="16" />
+        </button>
       </div>
 
       <section>
@@ -313,7 +326,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
 
       <section v-if="statuses.length">
         <h3>Required but not in RomM · {{ missingRows.length }}</h3>
-        <p v-if="!missingRows.length" class="note">Every required BIOS file is in RomM.</p>
+        <Banner v-if="!missingRows.length" tone="ok" compact text="Every required BIOS file is in RomM." />
         <div v-for="entry in missingRows" :key="entry.name" class="bios-row">
           <div class="grow">
             <div class="bios-name">{{ entry.name }}</div>
@@ -338,9 +351,12 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
       <section>
         <h3>On this machine only · {{ localRows.length }}</h3>
         <p v-if="localQuery.isPending.value" class="note">Reading the BIOS folder…</p>
-        <p v-else-if="!localRows.length" class="note">
-          Every BIOS file here is also in RomM<template v-if="localFolder"> in {{ localFolder }}</template>.
-        </p>
+        <Banner
+          v-else-if="!localRows.length"
+          tone="ok"
+          compact
+          :text="`Every BIOS file here is also in RomM${localFolder ? ` in ${localFolder}` : ''}.`"
+        />
         <div v-for="file in localRows.slice(0, LIMIT)" :key="file.name" class="bios-row">
           <div class="grow">
             <div class="bios-name">{{ file.name }}</div>
@@ -354,11 +370,6 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
           </div>
         </div>
       </section>
-
-      <p class="note">
-        Download copies a RomM file here; delete removes it from the machine or from RomM. Upload and
-        delete need the firmware.write scope on your RomM client token.
-      </p>
     </div>
   </Dialog>
 </template>
@@ -369,4 +380,8 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
 .bios-manager h3 { margin: 0; font-size: 13px; font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
 .bios-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.06); }
 .bios-name { font-weight: 600; overflow-wrap: anywhere; }
+.bios-manager h3 + .bios-banner { margin-top: 7px; }
+/* The legend is the trailing paragraph, moved into a hover: the icon is the
+   only thing left on the row, so it sits hard right of the actions. */
+.bios-legend { margin-left: auto; }
 </style>

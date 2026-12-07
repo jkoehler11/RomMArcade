@@ -546,6 +546,23 @@ export const api = {
       body: { slot, seed: Boolean(seed) },
       timeout: 120_000,
     }),
+  romSaveChannels: (romId: number, channel = '', cursor = '') => {
+    const query = new URLSearchParams()
+    if (channel) query.set('channel', channel)
+    if (cursor) query.set('cursor', String(cursor))
+    const suffix = query.toString() ? `?${query}` : ''
+    return request<import('./types').SaveChannelsResponse | import('./types').SnapshotHistoryResponse>(
+      `/api/roms/${Number(romId)}/saves/channels${suffix}`,
+    )
+  },
+  snapshotAction: (
+    romId: number,
+    body: { op: 'restore' | 'fork' | 'pin' | 'unpin'; channel_id: string; snapshot_id?: number; label?: string },
+  ) =>
+    request<{ ok?: boolean; channel?: import('./types').SaveChannel; snapshot?: import('./types').SaveSnapshot }>(
+      `/api/roms/${Number(romId)}/saves/snapshots`,
+      { method: 'POST', body, timeout: 60_000 },
+    ),
   saveFavorite: (id: number, value: boolean) =>
     request<Record<string, unknown>>(`/api/saves/${Number(id)}/favorite`, {
       method: 'POST',

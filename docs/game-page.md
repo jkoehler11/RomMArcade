@@ -3,6 +3,17 @@
 Everything RomM knows about a title lives on one page. Three surfaces are worth knowing in
 detail: the Overview's metadata grid, Similar games, and the Patcher.
 
+## Header
+
+The header carries the cover, title, and a row of facts about the file: size, whether the game is
+multi-file, how many versions there are, whether it is installed here, the year, and — with RomM
+5.5 — the file's **release type** (`Hack`, `Translation`, `Prototype`, `Demo`, `Mod`, `Update`,
+`DLC`, `Patch`) and the parsed **version** from the file name. A plain game file gets no release
+chip; only the unusual ones are labelled.
+
+**Open in RomM** opens the game in RomM's web UI. A Steam-matched game also gets **Open in Steam**,
+which hands `steam://rungameid/<id>` to the Steam client — RomM fills that id during a scan.
+
 ## Overview
 
 Below the summary, the page shows what RomM scraped:
@@ -85,10 +96,14 @@ change with it. See [emulibrary.md](emulibrary.md#choosing-the-emulator).
 
 RetroArch is one application that runs a platform through a libretro core, so "RetroArch is
 installed" is not the same as "this game can start". When the chosen launcher is RetroArch and
-none of the platform's preferred cores is installed, the page says so in a banner, Play stays
-disabled, and the banner's action opens the platform's Emulator dialog on its **Cores** tab, where
-the missing core can be downloaded.
+none of the platform's preferred cores is installed, the page says so in a banner and Play stays
+disabled. The banner's action opens the platform page, whose **Emulator** button carries the
+**Cores** tab where the missing core can be downloaded.
 
 A missing core blocks Play only when nothing else could run the game. If another emulator for the
 platform is installed, the launch stays enabled and the **Play with** picker above is the way to
 switch to it.
+
+The page is about the game: BIOS and emulator management are the platform's own surface and live
+on `/platform/<slug>`, behind its **BIOS files** and **Emulator** buttons. The BIOS banner above
+points there too rather than opening the manager inside the game page.

@@ -43,7 +43,16 @@ const local = computed(() => platform.value?.local || {})
 const enabled = computed(() => local.value.enabled !== false)
 const gameCount = computed(() => Number(romsQuery.total.value ?? platform.value?.game_count ?? platform.value?.rom_count) || 0)
 const mapped = computed(() => Boolean(enabled.value && local.value.path && local.value.launcher))
-const hasBios = computed(() => Boolean((local.value.bios_required || []).length || (local.value.bios_missing || []).length))
+// A platform that maps to a folder can hold BIOS files whether or not the
+// catalogue lists a required one: Dreamcast and Saturn ship optional sets, and a
+// stray dump still needs somewhere to go. Only the virtual library rows (cloud,
+// emulators, remote play) have no folder and nothing to manage.
+const hasBios = computed(() => Boolean(
+  (local.value.bios_required || []).length
+  || (local.value.bios_missing || []).length
+  || (local.value.bios_status || []).length
+  || local.value.path,
+))
 const company = computed(() => String(platform.value?.family_name || platform.value?.manufacturer || ''))
 const rommUrl = computed(() => status.server.value.url && platform.value?.id != null
   ? `${status.server.value.url}/platform/${encodeURIComponent(String(platform.value.id))}`
@@ -96,7 +105,13 @@ const sortOptions = [
         <button class="btn" type="button" title="Manage this platform's emulator: install, update, controller, cores, BIOS and configs" @click="emulatorsOpen = true">
           <AppIcon name="cart" /> Emulator
         </button>
-        <button v-if="enabled && hasBios" class="btn" type="button" @click="biosOpen = true">
+        <button
+          v-if="enabled && hasBios"
+          class="btn"
+          type="button"
+          title="BIOS files for this platform, in RomM and on this machine"
+          @click="biosOpen = true"
+        >
           <AppIcon name="download" /> BIOS files
         </button>
         <ViewToggle :model-value="mode" @update:model-value="setMode" />

@@ -58,6 +58,20 @@ watch(() => props.rom.favorite, (value) => { favorite.value = Boolean(value) })
 const company = computed(() => String(props.rom.platform_company || ''))
 const companyHref = computed(() => `/company/${encodeURIComponent(company.value)}`)
 const versions = computed(() => props.rom.versions || [])
+/** RomM 5.5 classifies a ROM by its release type; only the unusual ones are worth a chip. */
+const RELEASE_LABELS: Record<string, string> = {
+  hack: 'Hack',
+  translation: 'Translation',
+  prototype: 'Prototype',
+  demo: 'Demo',
+  mod: 'Mod',
+  update: 'Update',
+  dlc: 'DLC',
+  patch: 'Patch',
+}
+const releaseLabel = computed(() => RELEASE_LABELS[String(props.rom.release_type || '').toLowerCase()] || '')
+/** A Steam-matched game can be opened in the Steam client instead of an emulator. */
+const steamLink = computed(() => (props.rom.steam_id ? `steam://rungameid/${props.rom.steam_id}` : ''))
 const activeTab = computed(() => String(route.params.tab || 'overview'))
 const rommUrl = computed(() => status.server.value.url
   ? `${status.server.value.url}/rom/${encodeURIComponent(String(props.rom.id))}`
@@ -175,6 +189,8 @@ async function chooseEmulator(value: string): Promise<void> {
         <span v-if="state.installed" class="chip ok"><AppIcon name="check" :size="12" /> On this machine</span>
         <span v-else class="chip">Cloud</span>
         <span v-if="rom.release_year" class="chip">{{ rom.release_year }}</span>
+        <span v-if="releaseLabel" class="chip warn">{{ releaseLabel }}</span>
+        <span v-if="rom.version" class="chip">v{{ rom.version }}</span>
       </div>
 
       <div class="game-actions">
@@ -223,6 +239,9 @@ async function chooseEmulator(value: string): Promise<void> {
 
         <a v-if="rommUrl" class="btn ghost" :href="rommUrl" target="_blank" rel="noopener noreferrer">
           Open in RomM <AppIcon name="external" />
+        </a>
+        <a v-if="steamLink" class="btn ghost" :href="steamLink" title="Open this game in the Steam client">
+          Open in Steam <AppIcon name="external" />
         </a>
       </div>
 

@@ -1676,6 +1676,7 @@ class App:
         except (InstallError, Exception):
             target = ""
         cover = rom.get("path_cover_large") or rom.get("url_cover") or ""
+        game_file = rom_file(rom) or {}
         out = {
             "id": rom.get("id"),
             "name": rom.get("name") or rom.get("fs_name") or "",
@@ -1690,9 +1691,17 @@ class App:
             "has_multiple_files": bool(rom.get("has_multiple_files")),
             "cover": cover,
             "cover_small": rom.get("path_cover_small") or "",
-            "file_name": (rom_file(rom) or {}).get("file_name") or rom.get("fs_name") or "",
+            "file_name": game_file.get("file_name") or rom.get("fs_name") or "",
             "target": target,
             "installed": installed,
+            # RomM 5.5 classifies each file by release type (a `hacks/` folder
+            # gives `hack`, `translations/` gives `translation`, and so on). The
+            # shelf only needs the game file's own type.
+            "release_type": str(game_file.get("category") or ""),
+            "version": str(rom.get("version") or ""),
+            # Steam-matched games get a launcher action; RomM fills this from
+            # Steam's app list during a scan.
+            "steam_id": int(rom.get("steam_id") or 0) or None,
             "mapping": _public_mapping(mapping, True),
             "version_count": int(rom.get("version_count") or 1),
             "versions": rom.get("versions") or [],
@@ -2550,6 +2559,18 @@ class App:
         if method == "POST" and match:
             return 200, JSON, self.bind_rom_saves(int(match.group(1)), body or {})
 
+        match = re.fullmatch(r"/api/roms/(\d+)/saves/channels", path)
+        if method == "GET" and match:
+            return 200, JSON, self.rom_save_channels(
+                int(match.group(1)),
+                str(_q(query, "channel") or "").strip(),
+                str(_q(query, "cursor") or "").strip(),
+            )
+
+        match = re.fullmatch(r"/api/roms/(\d+)/saves/snapshots", path)
+        if method == "POST" and match:
+            return 200, JSON, self.rom_snapshot_action(int(match.group(1)), body or {})
+
         if route == ("POST", "/api/player"):
             return 200, JSON, {"player": self.player.update(body or {})}
 
@@ -2758,7 +2779,7 @@ class App:
 
         match = re.fullmatch(r"/api/saves/(\d+)/download", path)
         if method == "GET" and match:
-            return self.save_download(int(match.group(1)))
+            return self.save_download(int(match.group(1)), str(_q(query, "core") or "").strip())
 
         if route == ("POST", "/api/saves/delete"):
             return 200, JSON, self.delete_assets("saves", body or {})
@@ -3492,6 +3513,48 @@ class App:
             self._saves_changed(None)
         return self._cache_set(key, data)
 
+    def rom_save_channels(self, rom_id: int, channel_id: str = "",
+                          cursor: str = "") -> dict[str, Any]:
+        """Channels on this game's file, or one channel's snapshot history.
+
+        RomM 5.5 replaced per-file saves with channels: one playthrough of one
+        ROM file holding a current save and a versioned snapshot history. The
+        panel lists every channel; opening one asks for its history.
+        """
+        rom, mapping = self._saves_context(rom_id)
+        client = self.client()
+        server = self.active_server()
+        server_key = self.save_sync._server_key(server)
+        if channel_id:
+            return self.save_sync.snapshots_for(
+                rom, client, server_key, channel_id, cursor=cursor or None
+            )
+        data = self.save_sync.channels_for(rom, client, server_key)
+        data["limits"] = self.save_sync.sync_limits(client, server_key)
+        return data
+
+    def rom_snapshot_action(self, rom_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Restore, fork or pin a snapshot, then hand back the moved channel."""
+        rom, mapping = self._saves_context(rom_id)
+        try:
+            result = self.save_sync.snapshot_action(
+                rom, mapping, self.client(), self.active_server(), body or {}
+            )
+        except SaveSyncError as exc:
+            summary = dict(exc.summary or {})
+            status = str(summary.pop("status", "error"))
+            raise HttpError(
+                409 if status == "branch" else 502,
+                str(exc),
+                code="SAVE_SNAPSHOT_" + status.upper(),
+                snapshot_status=status,
+                **summary,
+            ) from None
+        except RomMError as exc:
+            raise HttpError(409 if exc.status == 409 else 502, str(exc)) from None
+        self._saves_changed(int(rom_id))
+        return result
+
     def _saves_changed(self, rom_id: int | None = None) -> None:
         with self._lock:
             for key in [name for name in self._cache if name.startswith(("saves:", "states:"))]:
@@ -3630,17 +3693,25 @@ class App:
         self._saves_changed(int(rom_id))
         return snapshot
 
-    def save_download(self, save_id: int) -> tuple[int, dict[str, str], bytes]:
+    def save_download(self, save_id: int, core: str = "") -> tuple[int, dict[str, str], bytes]:
         try:
-            data, content_type, name = self.save_sync.download_save(self.client(), save_id)
+            data, content_type, name, converted = self.save_sync.download_save(
+                self.client(), save_id, core
+            )
         except SaveSyncError as exc:
             raise HttpError(409, str(exc)) from None
         quoted = urllib.parse.quote(name)
-        return 200, {
+        headers = {
             "Content-Type": content_type or "application/octet-stream",
             "Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
             "Cache-Control": "no-store",
-        }, data
+            # The page can say whether RomM converted the file for this
+            # machine's emulator or handed back the stored one.
+            "X-RomMArcade-Converted": "1" if converted else "0",
+        }
+        if converted and core:
+            headers["X-RomMArcade-Core"] = core
+        return 200, headers, data
 
     def delete_assets(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
         """Delete one or more saves or states from RomM, never local files."""
@@ -6179,7 +6250,7 @@ def _trim_rom(rom: dict[str, Any]) -> dict[str, Any]:
     files = rom.get("files") or []
     top = [f for f in files if f.get("is_top_level")]
     out["files"] = [
-        {key: entry.get(key) for key in ("file_name", "file_size", "is_top_level")}
+        {key: entry.get(key) for key in ("file_name", "file_size", "is_top_level", "category")}
         for entry in top
     ]
     return out

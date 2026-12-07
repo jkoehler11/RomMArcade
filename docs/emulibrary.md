@@ -89,6 +89,29 @@ The same list is in each platform row's `local` block (`emulators`, `emulator_ch
 page renders the picker without another request. A pick that EmuLibrary no longer offers falls back
 to the default for that render; the saved key stays until it is cleared.
 
+### Arcade platforms by emulator family
+
+RomM 5.5 stopped filing every arcade set under one `arcade` platform. A folder named `mame`,
+`mame-advmame`, `fbneo` or `fba` is its own platform, and so is a board slug such as `naomi`,
+`atomiswave`, `triforce`, `lindbergh`, `daphne` or `teknoparrot`.
+
+EmuLibrary keeps a single Arcade catalogue entry, so RomMArcade maps each family to the platform
+that owns its emulator and to the emulator that reads those sets:
+
+| RomM slug | library platform | emulator | installs into |
+| --- | --- | --- | --- |
+| `mame`, `mame-advmame` | arcade | MAME | `roms/mame` |
+| `fbneo`, `fba` | arcade | RetroArch (`fbneo` core) | `roms/fbneo` |
+| `naomi`, `naomi2`, `naomigd` | naomi family | Flycast | that platform's folder |
+| `atomiswave` | atomiswave | Flycast | that platform's folder |
+| `triforce` | triforce | Dolphin | that platform's folder |
+| `daphne` | daphne | RetroArch | that platform's folder |
+
+A family installs under the folder RomM names it with (`roms/mame`, `roms/fbneo`), not the shared
+`arcade` folder, so the sets stay where RomM indexed them. A remembered `Play with` choice still
+wins over the family default. `lindbergh` and `teknoparrot` are left unmapped on purpose: no Linux
+emulator in the library opens those sets, and naming one that cannot would be worse than saying so.
+
 ### Emulator installs and RetroArch cores
 
 The Emulators page offers **Install** for a missing Flatpak or AppImage and **Uninstall** for a
@@ -97,9 +120,15 @@ packages and native installs stay under their own owner; the page refuses to rem
 
 The same management is one click away where the game is: the **Platform** page has an
 **Emulator** button that opens this platform's emulators, updates, controller, cores, BIOS,
-configs and saves in one sheet, and the game page has an **Emulator** tab with the same content
-inline. Both are scoped to that platform — no host-wide list to filter through — and each has its
-own reload, so an install or update repaints that block rather than the page.
+configs and saves in one sheet. It is scoped to that platform — no host-wide list to filter
+through — and it has its own reload, so an install or update repaints that block rather than the
+page. The game page carries no copy of it: a game is not the place to configure a system, and the
+banner that says a core or a BIOS file is missing links to the platform page instead.
+
+A platform that maps to a folder always offers **BIOS files**, because its BIOS folder can hold
+optional sets (Dreamcast's `dc_boot.bin` pair, Saturn's regional dumps) and stray files whether or
+not the catalogue lists a required one. Only RomM's virtual rows — cloud, emulators, remote play —
+have no folder, so they have no BIOS button.
 
 RetroArch is a frontend, not a per-platform emulator. Its useful unit is the **libretro core**, so
 the page lists the preferred cores for the selected platform. Missing cores can be downloaded from
