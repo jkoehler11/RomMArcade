@@ -818,9 +818,11 @@ body.has-player .toasts { bottom: 96px; }
 .setup-file:last-child { border-bottom: 0; }
 .setup-name { font-weight: 600; overflow-wrap: anywhere; }
 
-.bios-banner { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid rgba(255, 200, 87, .28); background: rgba(255, 200, 87, .06); border-radius: 12px; margin-bottom: 20px; }
+.bios-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 14px 16px; border: 1px solid rgba(255, 200, 87, .28); background: rgba(255, 200, 87, .06); border-radius: 12px; margin-bottom: 20px; }
 .bios-banner > .icon { color: var(--amber); }
-.bios-banner .txt { flex: 1; font-size: 14.5px; color: #e8d9b4; line-height: 1.45; }
+/* A banner that carries buttons gives the words a floor: at a narrow width the
+   buttons drop below the message instead of squeezing it into a column. */
+.bios-banner .txt { flex: 1; min-width: 220px; font-size: 14.5px; color: #e8d9b4; line-height: 1.45; }
 .bios-banner .txt b { color: var(--amber); }
 /* The same banner when the news is a failure rather than a to-do. */
 .bios-banner.bad { border-color: rgba(255, 95, 120, .34); background: rgba(255, 95, 120, .07); }
@@ -832,6 +834,11 @@ body.has-player .toasts { bottom: 96px; }
 .bios-banner.ok > .icon { color: var(--green); }
 .bios-banner.ok .txt { color: #cdece0; }
 .bios-banner.ok .txt b { color: var(--green); }
+/* The neutral form: news that asks for nothing, such as a list still loading. */
+.bios-banner.info { border-color: rgba(57, 230, 255, .24); background: rgba(57, 230, 255, .05); }
+.bios-banner.info > .icon { color: var(--cyan); }
+.bios-banner.info .txt { color: #cfeaf5; }
+.bios-banner.info .txt b { color: var(--cyan); }
 /* A one-line status inside a panel: it replaces a grey note, so it may not
    take a row more than the note did. */
 .bios-banner.compact { align-items: flex-start; gap: 9px; padding: 8px 11px; border-radius: 9px; margin-bottom: 0; }

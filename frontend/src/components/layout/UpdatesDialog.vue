@@ -8,6 +8,7 @@ import { useUpdatesStore } from '@/composables/useUpdates'
 import { useToasts } from '@/composables/useToasts'
 import { timeAgo } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
+import Banner from '../ui/Banner.vue'
 import UpdateCard from '../settings/UpdateCard.vue'
 
 const updates = useUpdatesStore()
@@ -20,6 +21,20 @@ const loading = computed(() => updates.emulatorUpdatesLoading.value)
 const rows = computed<EmulatorUpdateRow[]>(() => updates.emulatorUpdates.value?.updates || [])
 const manual = computed(() => updates.emulatorUpdates.value?.manual || [])
 const system = computed(() => updates.emulatorUpdates.value?.system || [])
+// Four rows that all say "the distribution owns it" are one message, not four:
+// collect the builds that share a reason under it.
+function groupByReason(list: EmulatorUpdateRow[], fallback: string): { reason: string; names: string[] }[] {
+  const groups: { reason: string; names: string[] }[] = []
+  for (const row of list) {
+    const reason = row.reason || fallback
+    const group = groups.find((entry) => entry.reason === reason)
+    if (group) group.names.push(row.name || row.emulator)
+    else groups.push({ reason, names: [row.name || row.emulator] })
+  }
+  return groups
+}
+const manualGroups = computed(() => groupByReason(manual.value, 'its own installer owns the update'))
+const systemGroups = computed(() => groupByReason(system.value, 'the distribution owns the update'))
 const error = computed(() => updates.emulatorUpdates.value?.error || '')
 // A list that was never loaded is not an answer: without this the dialog says
 // "everything is on its latest release" on the way in, then fills in.
@@ -115,7 +130,7 @@ async function checkNow(): Promise<void> {
     :draggable="false"
   >
     <div class="updates-sheet">
-      <UpdateCard />
+      <UpdateCard heading="RomMArcade" />
 
       <section class="updates-section">
         <div class="card-head">
@@ -128,17 +143,33 @@ async function checkNow(): Promise<void> {
           </button>
         </div>
 
-        <p v-if="loading && !rows.length" class="sub">Checking the installed emulators…</p>
-        <p v-else-if="!checked" class="sub">Not checked yet — the first look at your emulators takes a moment.</p>
-        <p v-else-if="error && !rows.length" class="update-state bad">{{ error }}</p>
-        <p v-else-if="!rows.length" class="sub">
-          {{ manual.length
+        <Banner
+          v-if="loading && !rows.length"
+          tone="info"
+          compact
+          text="Checking the installed emulators…"
+        />
+        <Banner
+          v-else-if="!checked"
+          tone="info"
+          compact
+          text="Not checked yet — the first look at your emulators takes a moment."
+        />
+        <Banner v-else-if="error && !rows.length" tone="bad" compact :text="error" />
+        <Banner
+          v-else-if="!rows.length"
+          :tone="manual.length ? 'info' : 'ok'"
+          compact
+          :text="manual.length
             ? 'Nothing here can be updated from RomMArcade; the builds named below are its own business.'
-            : 'Every emulator EmuLibrary installed is on its latest release.' }}
-        </p>
-        <p v-if="error && rows.length" class="update-state bad">
-          {{ error }} — the list below is what was found before it.
-        </p>
+            : 'Every emulator EmuLibrary installed is on its latest release.'"
+        />
+        <Banner
+          v-if="error && rows.length"
+          tone="bad"
+          compact
+          :text="`${error} — the list below is what was found before it.`"
+        />
 
         <div v-for="row in rows" :key="row.emulator" class="update-row">
           <div class="grow">
@@ -154,9 +185,12 @@ async function checkNow(): Promise<void> {
             >
               <i :style="{ width: `${Math.max(4, Number(jobFor(row)!.progress || 0))}%` }" />
             </div>
-            <div v-if="jobFor(row)?.state === 'failed'" class="update-state bad">
-              {{ jobError(jobFor(row)!) }}
-            </div>
+            <Banner
+              v-if="jobFor(row)?.state === 'failed'"
+              tone="bad"
+              compact
+              :text="jobError(jobFor(row)!)"
+            />
           </div>
           <span v-if="jobFor(row)?.state === 'succeeded'" class="chip ok">Updated</span>
           <span
@@ -176,14 +210,16 @@ async function checkNow(): Promise<void> {
           </button>
         </div>
 
-        <div v-if="manual.length" class="updates-note">
-          <b>Updated outside RomMArcade</b>
-          <div v-for="row in manual" :key="`m-${row.emulator}`" class="s">{{ row.name || row.emulator }} — {{ row.reason || 'its own installer owns the update' }}</div>
-        </div>
-        <div v-if="system.length" class="updates-note">
-          <b>System installs</b>
-          <div v-for="row in system" :key="`s-${row.emulator}`" class="s">{{ row.name || row.emulator }} — {{ row.reason || 'the distribution owns the update' }}</div>
-        </div>
+        <Banner v-if="manualGroups.length" tone="warn" compact title="Updated outside RomMArcade">
+          <div v-for="group in manualGroups" :key="group.reason" class="s">
+            {{ group.names.join(', ') }} — {{ group.reason }}
+          </div>
+        </Banner>
+        <Banner v-if="systemGroups.length" tone="warn" compact title="System installs">
+          <div v-for="group in systemGroups" :key="group.reason" class="s">
+            {{ group.names.join(', ') }} — {{ group.reason }}
+          </div>
+        </Banner>
       </section>
     </div>
   </Dialog>
@@ -193,6 +229,8 @@ async function checkNow(): Promise<void> {
 .updates-sheet { display: grid; gap: 26px; }
 .updates-section { display: grid; gap: 10px; }
 .updates-section .card-head { margin: 0; }
-.updates-note { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10, 13, 24, .35); }
-.updates-note b { font-size: 13px; color: var(--muted); }
+/* The list boxes carry one line per build: name the kind of build in the
+   title, then keep each row short enough to scan. */
+.updates-sheet :deep(.bios-banner b) { display: block; margin-bottom: 3px; }
+.updates-sheet :deep(.bios-banner .s) { color: var(--muted); font-size: 12.5px; line-height: 1.45; margin-top: 3px; }
 </style>
