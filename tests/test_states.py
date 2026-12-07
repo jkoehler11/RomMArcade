@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from rommarcade.retroarch import parse_cfg, savestate_dir_here
+from rommarcade.retroarch import parse_cfg, resolve_path, savestate_dir_here, savestate_directory
 from rommarcade.states import list_states, local_states, state_root_for
 
 
@@ -122,6 +122,33 @@ class RetroArchConfigTests(unittest.TestCase):
     def test_only_quoted_and_bare_values_are_parsed(self):
         parsed = parse_cfg('a = "one"\nb = two\n\n# c = "three"\nd="four"\n')
         self.assertEqual(parsed, {"a": "one", "b": "two", "d": "four"})
+
+    def test_states_in_a_per_core_subfolder_are_found(self):
+        # RetroArch's default is `states/<Core>/<game>.state`; a top-level-only
+        # listing reported "no save states" on every default install.
+        root = os.path.join(self.home, "states")
+        core = os.path.join(root, "Mesen")
+        os.makedirs(core)
+        with open(os.path.join(core, "1942 (Japan, USA).state"), "wb") as handle:
+            handle.write(b"STATE")
+        with open(os.path.join(core, "1942 (Japan, USA).state.png"), "wb") as handle:
+            handle.write(b"PNG")
+        rows = local_states(root, "1942 (Japan, USA)")
+        names = [row["name"] for row in rows]
+        self.assertEqual(names, ["1942 (Japan, USA).state"])
+        self.assertEqual(rows[0]["relative_path"], os.path.join("Mesen", "1942 (Japan, USA).state"))
+
+    def test_a_portable_config_resolves_the_colon_prefix(self):
+        # A Windows build keeps retroarch.cfg beside retroarch.exe and writes
+        # `savestate_directory = ":\\states"`, meaning "next to this config".
+        portable = os.path.join(self.home, "RetroArch-Win64")
+        os.makedirs(portable)
+        cfg = os.path.join(portable, "retroarch.cfg")
+        self.write_cfg('savestate_directory = ":\\states"\nsavefile_directory = ":\\saves"\n', cfg)
+        folder, found = savestate_directory([cfg])
+        self.assertEqual(found, cfg)
+        self.assertEqual(folder, os.path.normpath(os.path.join(portable, "states")))
+        self.assertEqual(resolve_path(":\\saves", cfg), os.path.normpath(os.path.join(portable, "saves")))
 
     def test_the_flatpak_config_is_read_before_the_native_one(self):
         flatpak_dir = os.path.join(self.home, ".var/app/org.libretro.RetroArch/config/retroarch")

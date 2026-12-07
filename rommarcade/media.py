@@ -35,6 +35,13 @@ DISC_ENTRY_ORDER = (".m3u", ".cue", ".ccd", ".mds", ".gdi", ".toc", ".chd", ".is
 # A disc dump's payload: never a launch entry on its own.
 DISC_TRACK_EXTENSIONS = (".bin", ".img", ".raw", ".wav", ".flac", ".ape")
 
+# Files an archive ships beside the ROM: a readme, a screenshot, a checksum.
+# None of them is content an emulator can load.
+PACKAGING_SUFFIXES = {
+    ".txt", ".nfo", ".md", ".sfv", ".log", ".url", ".htm", ".html", ".xml",
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".db", ".ini", ".rtf", ".doc",
+}
+
 # A console disc tree is a folder, not a file.  The folder RPCS3 boots is the
 # one holding PS3_GAME; anything wrapped around it (an archive's own folder
 # name, a readme beside it) is not a game.
@@ -88,11 +95,39 @@ def _zip_members(archive: str) -> list[tuple[str, int]]:
         raise MediaError(f"{os.path.basename(archive)} is not a readable zip archive.") from exc
 
 
+def _tar_binary() -> str:
+    """bsdtar under the name it actually has: `tar` on Windows, `bsdtar` elsewhere.
+
+    Windows ships libarchive's tar as `tar.exe`, and it reads 7z and rar, so a
+    machine without the 7-Zip tools can still open a `.7z` library entry.
+    """
+    for name in ("bsdtar", "tar"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return ""
+
+
+def _tar_members(tar: str, archive: str) -> list[tuple[str, int]]:
+    result = subprocess.run([tar, "-tf", archive], capture_output=True, text=True,
+                            timeout=EXTRACT_TIMEOUT)
+    if result.returncode != 0:
+        raise MediaError(
+            f"tar could not read {os.path.basename(archive)}: "
+            f"{(result.stderr or result.stdout).strip().splitlines()[-1:] or ['no output']}"
+        )
+    names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return [(name, 0) for name in names if not name.endswith("/")]
+
+
 def _seven_zip_members(archive: str) -> list[tuple[str, int]]:
     """List 7z/rar members with ``7z l -slt``; returns (name, size) for files."""
     seven = shutil.which("7z") or shutil.which("7za") or shutil.which("7zr")
     if not seven:
-        raise MediaError("7z is not installed, so this archive cannot be read.")
+        tar = _tar_binary()
+        if tar:
+            return _tar_members(tar, archive)
+        raise MediaError("No 7z or tar is installed, so this archive cannot be read.")
     result = subprocess.run(
         [seven, "l", "-slt", "-ba", archive],
         capture_output=True,
@@ -193,7 +228,7 @@ def _extract_seven_zip(archive: str, target: str) -> None:
                 f"7z could not extract {os.path.basename(archive)}: {' / '.join(tail) or 'no output'}"
             )
         return
-    bsdtar = shutil.which("bsdtar")
+    bsdtar = _tar_binary()
     if bsdtar:
         result = subprocess.run(
             [bsdtar, "-xf", archive, "-C", target],
@@ -265,6 +300,29 @@ def pick_entry(directory: str) -> str:
             if os.path.splitext(os.path.basename(path))[0].lower() == stem:
                 return path
         return matches[0][0]
+    return ""
+
+
+def single_rom_in(directory: str) -> str:
+    """The cartridge ROM in a folder, or ``""``.
+
+    A zip of one ROM plus a readme is installed as a folder (the archive has
+    more than one member), and the installed path is then a directory.  A
+    cartridge core cannot open a directory, and the disc heuristics return
+    nothing for it, so the folder resolves to the one file that is not packaging
+    metadata: the ROM, preferring the file named after the folder.
+    """
+    if not os.path.isdir(directory):
+        return ""
+    files = [item for item in _entries_in(directory) if item[2] not in PACKAGING_SUFFIXES]
+    if not files:
+        return ""
+    stem = os.path.basename(os.path.normpath(directory)).lower()
+    for path, _size, _suffix in files:
+        if os.path.splitext(os.path.basename(path))[0].lower() == stem:
+            return path
+    if len(files) == 1:
+        return files[0][0]
     return ""
 
 
@@ -393,7 +451,7 @@ def playable_path(path: str, log: Callable[[str], None] | None = None) -> str:
         # file; an install that kept the archive's wrapper folder is resolved
         # to the tree here, so games installed before the installer learned to
         # flatten still launch.
-        return pick_entry(path) or disc_root(path) or path
+        return pick_entry(path) or disc_root(path) or single_rom_in(path) or path
     if not (os.path.isfile(path) and is_archive(path)):
         return path
     target, _ = os.path.splitext(path)

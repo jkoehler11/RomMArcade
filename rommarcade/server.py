@@ -1440,7 +1440,9 @@ class App:
             raise HttpError(400, "A platform and core are required.")
         try:
             result = self.emulibrary.install_core(
-                platform, core, emulator, allow_download=bool(body.get("allow_download", False)),
+                platform, core, emulator,
+                allow_download=bool(body.get("allow_download", False)),
+                force=bool(body.get("force", False)),
             )
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None
@@ -3157,11 +3159,19 @@ class App:
             if platform_id <= 0:
                 raise HttpError(400, "A platform_id is required.")
             context = self._bios_context(platform_id)
-            result = repair_emulator_bios(
-                context["mapping"].get("launcher") or "",
-                context["root"],
-                context["slug"],
-            )
+            slug = str(context.get("slug") or "")
+            launcher = str(context["mapping"].get("launcher") or "") or None
+            if not slug:
+                raise HttpError(400, "That platform has no library slug.")
+            # The EmuLibrary scan is the only BIOS authority: it knows both the
+            # library folder and the folder the emulator's own config names, which
+            # is where a core actually looks.
+            try:
+                result = self.emulibrary.repair_bios(slug, launcher)
+            except EmuLibraryUnavailable as exc:
+                raise HttpError(409, str(exc)) from None
+            except Exception as exc:  # noqa: BLE001
+                raise HttpError(502, f"BIOS repair failed: {exc}") from None
             self._cache_clear()
             return 200, JSON, result
 
@@ -3180,6 +3190,15 @@ class App:
                 )
             except InstallError as exc:
                 raise HttpError(502, str(exc)) from exc
+            except NameError:
+                # The EmuDeck-era storage downloader went with the provider; say so
+                # instead of letting a missing name surface as a 500.
+                raise HttpError(
+                    501,
+                    "Downloading an emulator storage image is not implemented in this "
+                    "build; copy the Xbox HDD or memory-card image into "
+                    f"{context.get('storage_root') or 'the emulator storage folder'} yourself.",
+                ) from None
             self._cache_clear()
             return 200, JSON, result
 
@@ -3712,7 +3731,29 @@ class App:
                 self._cache_clear()
                 installed["path"] = repaired
                 play_path = repaired
-
+        # A never-configured emulator opens its own setup wizard and shows nothing;
+        # give it the catalogue's first-run configuration before the launch plan is
+        # built, so Play reaches the game instead of a wizard.
+        launcher_id = str(mapping.get("launcher") or "")
+        if launcher_id:
+            try:
+                self.emulibrary.ensure_first_run_config(launcher_id, platform_key)
+            except Exception as exc:  # noqa: BLE001 - configuration is best effort
+                self.log(f"first-run configuration for {launcher_id} failed: {exc}")
+            # Dolphin stops an NKit disc image on a modal warning the user did not
+            # ask for; with the flag set the game boots instead of waiting on it.
+            if launcher_id == "dolphin" and _is_nkit_image(play_path):
+                try:
+                    applied = self.emulibrary.ensure_emulator_setting(
+                        "dolphin", "dolphin-main", {"Interface": {"SkipNKitWarning": "True"}},
+                    )
+                    detail = applied.get("detail") or {}
+                    written = [f"{row.get('path')} changed={row.get('changed')}"
+                               for row in (detail.get("files") or [])]
+                    self.log(f"dolphin NKit image: SkipNKitWarning applied={applied.get('applied')} "
+                             f"files={written}")
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"dolphin NKit setting failed: {exc}")
         launch: dict[str, Any] | None = None
         plan_error = ""
         try:
@@ -6026,6 +6067,14 @@ def _save_sync_status(service: Any, emulation: dict[str, Any]) -> dict[str, Any]
         or "Save sync reads EmuLibrary's inventory, so it needs EmuLibrary."
     )
     return snapshot
+
+
+NKIT_SUFFIXES = (".nkit.iso", ".nkit.gcz", ".nkit.rvz")
+
+
+def _is_nkit_image(path: str) -> bool:
+    """True for a disc image Dolphin only opens after its NKit warning dialog."""
+    return str(path or "").lower().endswith(NKIT_SUFFIXES)
 
 
 def _empty_mapping(fs_slug: str, platform: dict[str, Any], source: str) -> dict[str, Any]:

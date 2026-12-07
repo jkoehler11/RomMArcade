@@ -14,6 +14,9 @@ newer one?" for each install:
   asset's — the same bytes are the same build, whatever it calls itself.  A
   build whose bytes differ from the latest asset is offered as an update with
   its version left blank rather than guessed;
+* a winget package (the Windows install path) is compared with the packages
+  `winget upgrade` reports as having a newer version, and updating it runs
+  `winget upgrade` through the same job runner;
 * a system package is reported as update-by-hand, because the package manager
   owns it.
 
@@ -113,6 +116,65 @@ TERMINAL_JOB_STATES = ("succeeded", "failed", "canceled", "cancelled")
 class AlreadyCurrent(LookupError):
     """The emulator has nothing pending: the row the click came from is stale."""
 
+
+
+def _parse_winget_table(text: str) -> list[dict[str, str]]:
+    r"""Rows of a `winget` table, aligned by the header's own column offsets.
+
+    winget lays its tables out fixed-width from the header, so slicing on the
+    header's column starts survives names that contain a single space (where a
+    `\s{2,}` split does not) and the header's translated wording.
+    """
+    lines = [line.rstrip() for line in (text or "").splitlines()]
+    header_index = -1
+    for index, line in enumerate(lines):
+        if re.search(r"\bId\b", line) and re.search(r"\bName\b", line):
+            header_index = index
+            break
+    if header_index < 0:
+        return []
+    header = lines[header_index]
+    columns = [(m.group(0).strip(), m.start()) for m in re.finditer(r"\S+(?:\s\S+)*", header)]
+    # A column starts where its heading starts; the last one runs to the end.
+    starts = [start for _, start in columns]
+    names = [name for name, _ in columns]
+    rows: list[dict[str, str]] = []
+    for line in lines[header_index + 1:]:
+        if not line.strip() or set(line.strip()) <= set("-"):
+            continue
+        if "█" in line or "▒" in line or "%" in line:
+            continue
+        cells: dict[str, str] = {}
+        for position, (name, start) in enumerate(zip(names, starts)):
+            end = starts[position + 1] if position + 1 < len(starts) else len(line)
+            cells[name.lower()] = line[start:end].strip()
+        if cells.get("id"):
+            rows.append(cells)
+    return rows
+
+
+def _pending_winget() -> tuple[dict[str, dict[str, str]], str]:
+    """package id -> {version, available} for every winget upgrade on offer."""
+    if not shutil.which("winget"):
+        return {}, ""
+    code, out, err = _run(
+        ["winget", "upgrade", "--include-unknown", "--accept-source-agreements",
+         "--disable-interactivity"],
+        timeout=240,
+    )
+    if code != 0 and not (out or "").strip():
+        return {}, (err or out or f"winget exited {code}").strip()[-400:]
+    pending: dict[str, dict[str, str]] = {}
+    for row in _parse_winget_table(out):
+        package = row.get("id", "")
+        if not package:
+            continue
+        pending[package] = {
+            "version": row.get("version", ""),
+            "available": row.get("available", ""),
+            "name": row.get("name", ""),
+        }
+    return pending, ""
 
 
 def _run(argv: list[str], timeout: int = FLATPAK_TIMEOUT) -> tuple[int, str, str]:
@@ -559,6 +621,14 @@ class EmulatorUpdates:
             pending, pending_error = _pending_flatpaks()
             if pending_error:
                 data["error"] = pending_error
+        pending_winget: dict[str, dict[str, str]] = {}
+        if any(
+            str(method.get("type")) == "winget" and method.get("package")
+            for row in rows for method in row.get("install_methods") or []
+        ):
+            pending_winget, winget_error = _pending_winget()
+            if winget_error:
+                data["error"] = winget_error
         for row in rows:
             if not row.get("installed"):
                 continue
@@ -600,12 +670,46 @@ class EmulatorUpdates:
                             "reason": reason,
                         })
                 elif kind == "native":
+                    windows = str(data.get("host_os") or "").lower().startswith("windows")
                     data["system"].append({
                         "emulator": emulator, "name": name, "kind": "native",
                         "path": str(install.get("path") or ""),
                         "can_update": False,
-                        "reason": "Installed by the system package manager or built here; RomMArcade will not replace it.",
+                        "reason": (
+                            "No winget update is pending for this install; RomMArcade will not replace an installer's files."
+                            if windows else
+                            "Installed by the system package manager or built here; RomMArcade will not replace it."
+                        ),
                     })
+            # winget owns a Windows install: `winget upgrade` only lists packages
+            # winget manages, so a hit is both proof of the install and the
+            # version on offer.
+            for method in row.get("install_methods") or []:
+                if str(method.get("type")) != "winget":
+                    continue
+                package = str(method.get("package") or "")
+                hit = pending_winget.get(package) if package else None
+                if not package or hit is None:
+                    continue
+                data["updates"].append({
+                    "emulator": emulator,
+                    "name": name,
+                    "kind": "winget",
+                    "app_id": package,
+                    "path": "",
+                    "current_version": str(hit.get("version") or ""),
+                    "latest_version": str(hit.get("available") or ""),
+                    "version_unknown": not (hit.get("version") and hit.get("available")),
+                    "asset": "",
+                    "asset_url": "",
+                    "asset_sha256": "",
+                    "asset_size": 0,
+                    "published_at": "",
+                    "branch": "",
+                    "scope": "user",
+                    "source": "winget",
+                    "can_update": True,
+                })
         self._save_state(state)
         # One row per emulator: the first updatable install is the one an update
         # would touch, and a second variant of the same app is not another update.
@@ -655,7 +759,11 @@ class EmulatorUpdates:
             raise AlreadyCurrent(f"{name} is already on its latest release.")
         if not row.get("can_update"):
             raise PermissionError(row.get("reason") or f"{name} cannot be updated from here.")
-        if str(row.get("kind")) == "appimage":
+        if str(row.get("kind")) == "winget":
+            job = self.service.update_winget(
+                name, str(row.get("app_id") or wanted), dry_run=dry_run,
+            )
+        elif str(row.get("kind")) == "appimage":
             job = self.service.update_appimage(
                 name,
                 path=str(row.get("path") or ""),

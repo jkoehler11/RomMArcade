@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import uuid
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -74,6 +75,89 @@ def _domain_error(code: str, message: str, *, status: int = 400) -> Exception:
         return EmuError(code, message, http_status=status)
     except Exception:  # noqa: BLE001 - compatibility core may not be importable yet
         return _DomainFailure(message, status)
+
+
+# RetroArch's core ABI moves faster than its releases: a core built today asks
+# for a VFS interface the stable binary does not implement (V7 versus V3), and the
+# emulator exits 1 straight after "Loading dynamic libretro core".  The buildbot
+# publishes a core bundle per release, so prefer the bundle that matches the
+# installed binary and fall back to the per-core nightly only when it is unknown.
+STABLE_CORE_BUNDLE = "https://buildbot.libretro.com/stable/{version}/windows/{tree}/RetroArch_cores.7z"
+CORE_BUNDLE_DIR = "cores"
+
+
+def retroarch_binary_version(path: str) -> str:
+    """`1.22.2` from `retroarch --version`, or "" when it cannot be read."""
+    if not path:
+        return ""
+    try:
+        done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
+    except Exception:  # noqa: BLE001 - an unreadable version just means "unknown"
+        return ""
+    match = re.search(r"(\d+\.\d+(?:\.\d+)?)", (done.stdout or "") + (done.stderr or ""))
+    return match.group(1) if match else ""
+
+
+def extract_core_from_bundle(bundle: Path, filename: str, target_dir: Path) -> str:
+    """Copy one core out of a `RetroArch_cores.7z`; "" when it is not there.
+
+    The bundle nests everything under `RetroArch-Win64/cores/`, so the member has
+    to be looked up in the archive listing rather than guessed from the name.
+    """
+    tar = shutil.which("tar")
+    if not tar:
+        return ""
+    listing = subprocess.run([tar, "-tf", str(bundle)], capture_output=True, text=True, timeout=300)
+    if listing.returncode != 0:
+        return ""
+    members = [line.strip() for line in (listing.stdout or "").splitlines() if line.strip()]
+    matches = [item for item in members if item.rsplit("/", 1)[-1] == filename]
+    if not matches:
+        return ""
+    done = subprocess.run([tar, "-xf", str(bundle), "-C", str(target_dir), matches[0]],
+                          capture_output=True, text=True, timeout=1200)
+    if done.returncode != 0:
+        return ""
+    produced = target_dir / matches[0]
+    if produced.is_file() and produced.parent != target_dir:
+        produced.replace(target_dir / filename)
+        parent = produced.parent
+        while parent != target_dir:
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
+    target = target_dir / filename
+    return str(target) if target.is_file() else ""
+
+
+def _config_missing_settings(text: str, settings: dict[str, Any]) -> bool:
+    """True when any section/key a configuration sets is absent or holds another value.
+
+    Understands both shaped settings (`{"Interface": {"Key": "Value"}}`) and flat
+    ones (`{"video_driver": "gl"}`), because RetroArch's file has no sections.
+    """
+    section = ""
+    present: dict[tuple[str, str], str] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            section = stripped[1:-1].strip().lower()
+            continue
+        if stripped.startswith((";", "#")):
+            continue
+        if "=" in stripped:
+            key, value = stripped.split("=", 1)
+            present[(section, key.strip().lower())] = value.strip().strip('"').lower()
+    for name, values in settings.items():
+        if isinstance(values, dict):
+            for key, value in values.items():
+                if present.get((name.lower(), key.lower())) != str(value).strip().strip('"').lower():
+                    return True
+        elif present.get(("", name.lower())) != str(values).strip().strip('"').lower():
+            return True
+    return False
 
 
 class EmuLibraryService:
@@ -380,7 +464,21 @@ class EmuLibraryService:
                     paths.append(str(resolved["path"]))
         except Exception as exc:  # noqa: BLE001 - a missing config target is not a crash
             self.log(f"EmuLibrary config target for {spec.id} failed: {exc}")
-        paths.extend(config_candidates())
+        binaries: list[str] = []
+        try:
+            env = self._env()
+            # The catalogue keeps a binary list per OS; `binaries` is the Linux
+            # one (bare command names), so a Windows portable install is only
+            # found through `binaries_windows` and its absolute path.
+            family = (env.os.family or "linux").lower()
+            templates = getattr(spec, f"binaries_{family}", None) or getattr(spec, "binaries", None) or []
+            for template in templates:
+                resolved, _missing = env.path_ctx.expand(template)
+                if resolved is not None:
+                    binaries.append(str(resolved))
+        except Exception as exc:  # noqa: BLE001 - detection trouble is not a crash here
+            self.log(f"RetroArch binary lookup failed: {exc}")
+        paths.extend(config_candidates(binaries=binaries))
         return list(dict.fromkeys(paths))
 
     def state_dir(self, platform: str, emulator: str | None = None) -> str:
@@ -432,6 +530,33 @@ class EmuLibraryService:
         if not dirs:
             return ""
         return sorted(dirs, key=lambda item: not os.path.isdir(item))[0]
+
+    def _installed_alternate(self, mapping: dict[str, Any], value: str) -> dict[str, Any] | None:
+        """An installed emulator for this platform, when the mapped one is not.
+
+        The shipped native core only knows Linux install paths, so on Windows it
+        reports every emulator as missing and falls back to the platform default
+        (Snes9x for SNES, mGBA for Game Boy).  The catalogue's own detector does
+        know the Windows install roots, and a mapping that names a build that is
+        not there makes Play answer "Snes9x is not installed for launch" while a
+        perfectly good RetroArch sits on the disk.
+        """
+        platform_id = str(mapping.get("platform") or value)
+        current = str(mapping.get("launcher") or "")
+        rows = [row for row in mapping.get("emulators") or [] if isinstance(row, dict)]
+        current_row = next((row for row in rows if str(row.get("id") or "") == current), None)
+        if current_row is not None and current_row.get("installed"):
+            return None
+        for spec in self._emulators_for(platform_id):
+            if spec.id == current:
+                continue
+            try:
+                if self._detect(spec).get("installed"):
+                    return {"id": spec.id, "name": spec.name,
+                            "homepage": spec.homepage, "installed": True}
+            except Exception:  # noqa: BLE001 - one bad row must not stop the mapping
+                continue
+        return None
 
     def _preferred_row(self, mapping: dict[str, Any],
                        emulator: str | None) -> dict[str, Any] | None:
@@ -504,6 +629,13 @@ class EmuLibraryService:
                 mapping = self._native_call("platform_mapping", {"platform": value})
                 if mapping is not None:
                     chosen_row = self._preferred_row(mapping, emulator)
+                    if chosen_row is None:
+                        chosen_row = self._installed_alternate(mapping, value)
+                        if chosen_row is not None:
+                            self.log(
+                                f"{value}: native mapping named {mapping.get('launcher')}, which is not "
+                                f"installed here; using {chosen_row['id']}"
+                            )
                     core_info: dict[str, Any] | None = None
                     if chosen_row is not None:
                         self._apply_preferred_emulator(mapping, value, chosen_row)
@@ -644,6 +776,7 @@ class EmuLibraryService:
 
     def launch_plan(self, platform: str, rom_path: str,
                     emulator: str | None = None, core: str | None = None) -> dict[str, Any]:
+        refusal: dict[str, Any] | None = None
         if self._native is not None:
             try:
                 payload = {"platform": platform, "rom_path": rom_path}
@@ -651,15 +784,51 @@ class EmuLibraryService:
                     payload["emulator"] = emulator
                 if core:
                     payload["core"] = core
-                return self._native_call("launch_plan", payload)
+                result = self._native_call("launch_plan", payload)
+                if result.get("available"):
+                    return result
+                # The shipped native core is older than the catalogue: it does
+                # not know the Windows install paths, so it refuses an emulator
+                # the Python detector can see, or a very old refusal such as
+                # OS_NOT_SUPPORTED_YET.  Ask the catalogue planner before
+                # repeating a refusal that may no longer be true.
+                refusal = result
+                self.log(
+                    f"native launch plan refused {platform}: {result.get('reason')} "
+                    f"({str(result.get('message'))[:120]}); trying the catalogue planner"
+                )
             except Exception as exc:  # noqa: BLE001
                 self.log(f"native launch plan failed: {exc}")
         from emulibrary.core.launch import build_launch_plan
 
-        return build_launch_plan(
-            self._catalog, self._env(), self._platform_id(platform) or platform,
-            emulator, rom_path, core=core,
+        platform_id = self._platform_id(platform) or platform
+        plan = build_launch_plan(
+            self._catalog, self._env(), platform_id, emulator, rom_path, core=core,
         )
+        # A missing core is the other half of the same story: RetroArch cannot
+        # start this platform without one, so another installed emulator is the
+        # better answer than a refusal that names only the emulator.
+        if not plan.get("available") and plan.get("reason") in ("EMULATOR_NOT_INSTALLED", "CORE_REQUIRED"):
+            # The plan named an emulator this machine does not have — either the
+            # caller's choice or the platform's default — but the platform may
+            # have another one installed (RetroArch gone, mGBA there; a stale
+            # native core naming RetroArch for 3DS while Azahar is installed).
+            # Let the planner choose rather than refusing to play.
+            alternative = build_launch_plan(
+                self._catalog, self._env(), platform_id, None, rom_path, core=None,
+            )
+            if alternative.get("available"):
+                self.log(
+                    f"{platform_id}: {plan.get('emulator_name') or emulator or 'the mapped emulator'} "
+                    f"is not installed; launching {alternative.get('emulator')} instead"
+                )
+                return alternative
+        # The catalogue plan is built here from the shipped data; the native core's
+        # refusal was built when that binary was compiled, so it can name an
+        # emulator this machine has not had for months.  Prefer the live answer.
+        if plan.get("available") or plan.get("reason") or refusal is None:
+            return plan
+        return refusal
 
     def status(self) -> dict[str, Any]:
         if self._native is not None:
@@ -755,9 +924,71 @@ class EmuLibraryService:
         else:
             chosen, _ = self._choose_emulator(platform_id)
             emulator_id = chosen["id"] if chosen else None
-        result = scan_bios(self._catalog, platform_id, env, emulator_id=emulator_id)
+        # RetroArch's cores load firmware from its own `system_directory`, which a
+        # portable Windows install keeps beside the executable; scanning the
+        # catalogue's folders alone reported "ready" while a core refused to start.
+        extras = self._retroarch_config_dirs("system_directory") if emulator_id == "retroarch" else []
+        result = scan_bios(self._catalog, platform_id, env, emulator_id=emulator_id,
+                           extra_dirs=extras)
         result["platform_known"] = True
         return result
+
+    def _retroarch_config_dirs(self, key: str) -> list[str]:
+        """Folders a RetroArch install names in its own config (`key`), in order.
+
+        RetroArch remembers where it keeps saves, states and firmware; on a
+        portable Windows build those are `:\\saves`, `:\\states` and `:\\system`
+        beside the executable, which no catalogue row can describe.
+        """
+        out: list[str] = []
+        catalog = getattr(self, "_catalog", None)
+        spec = catalog.emulators.get("retroarch") if catalog is not None else None
+        if spec is None:
+            return out
+        try:
+            from .retroarch import parse_cfg, resolve_path
+
+            for cfg_path in self._retroarch_configs(spec):
+                try:
+                    with open(cfg_path, "r", encoding="utf-8", errors="replace") as handle:
+                        folder = resolve_path(parse_cfg(handle.read()).get(key, ""), cfg_path)
+                except OSError:
+                    continue
+                if folder:
+                    out.append(folder)
+                    break
+        except Exception as exc:  # noqa: BLE001 - a missing config is not a crash
+            self.log(f"RetroArch {key} lookup failed: {exc}")
+        return out
+
+    def _configured_save_dirs(self, platform_id: str | None = None) -> dict[str, list[str]]:
+        """Save folders an emulator's own config names, keyed by emulator id.
+
+        RetroArch can be told to keep saves anywhere (`savefile_directory`) -
+        a portable Windows build sets it to `:\\saves` beside the executable - so
+        the catalogue's default folder can be empty while saves are right there.
+        """
+        out: dict[str, list[str]] = {}
+        catalog = getattr(self, "_catalog", None)
+        spec = catalog.emulators.get("retroarch") if catalog is not None else None
+        if spec is None:
+            return out
+        try:
+            from .retroarch import config_candidates, parse_cfg, resolve_path
+
+            env = self._env()
+            for cfg_path in self._retroarch_configs(spec):
+                try:
+                    with open(cfg_path, "r", encoding="utf-8", errors="replace") as handle:
+                        folder = resolve_path(parse_cfg(handle.read()).get("savefile_directory", ""), cfg_path)
+                except OSError:
+                    continue
+                if folder:
+                    out.setdefault("retroarch", []).append(folder)
+                    break
+        except Exception as exc:  # noqa: BLE001 - a missing config is not a crash
+            self.log(f"RetroArch save folder lookup failed: {exc}")
+        return out
 
     def saves(self, platform: str, emulator: str | None = None, *, checksum: bool = False,
               include_missing: bool = False, include_locations: bool = False) -> dict[str, Any]:
@@ -772,6 +1003,7 @@ class EmuLibraryService:
         if not platform_id:
             return {"platform": platform, "platform_known": False, "count": 0, "saves": []}
         env = self._env()
+        extras = self._configured_save_dirs(platform_id)
         if emulator:
             spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
             if spec is None:
@@ -781,14 +1013,228 @@ class EmuLibraryService:
                 self._catalog, platform_id, spec.id, env,
                 checksum=checksum, include_missing=include_missing,
                 include_locations=include_locations,
+                extra_dirs=tuple(extras.get(spec.id, ())),
             )
         else:
             result = list_saves_for_platform(
                 self._catalog, platform_id, env,
                 checksum=checksum, include_missing=include_missing,
-                include_locations=include_locations,
+                include_locations=include_locations, extra_dirs=extras,
             )
         result["platform_known"] = True
+        return result
+
+    def ensure_emulator_setting(self, emulator: str, target_id: str,
+                                settings: dict[str, str]) -> dict[str, Any]:
+        """Make sure a few settings in an emulator's own config file have values.
+
+        Dolphin stops a GameCube or Wii launch on a modal "NKit Warning" for NKit
+        disc images unless `[Interface] SkipNKitWarning` is set, and a modal the
+        user never asked for is not a launch.  The settings go through the same
+        renderer a curated config uses, so the file is merged — not replaced —
+        and every other key keeps its value.
+        """
+        from emulibrary.core import configrender
+
+        result: dict[str, Any] = {"emulator": emulator, "target": target_id, "applied": False}
+        catalog = getattr(self, "_catalog", None)
+        if catalog is None:
+            return result
+        spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
+        if spec is None:
+            return result
+        target = (getattr(spec, "config_targets", None) or {}).get(target_id)
+        if target is None:
+            return result
+        env = self._env()
+        config = {
+            "id": f"runtime-{spec.id}-{target_id}",
+            "slug": f"runtime-{spec.id}-{target_id}",
+            "name": f"{spec.name or spec.id} — launch settings",
+            "emulator": spec.id,
+            "platforms": [],
+            "os": {"families": [env.os.family]},
+            "settings": {"files": [{"target": target_id, "settings": dict(settings)}]},
+            "description": "Settings RomMArcade needs in place before it launches a game.",
+            "author": "rommarcade",
+        }
+        try:
+            applied = configrender.apply_config(config, catalog, env, dry_run=False,
+                                                backup=True, force=True)
+        except Exception as exc:  # noqa: BLE001 - a setting is not worth failing a launch
+            self.log(f"{spec.id}: could not set {sorted(settings)} in {target_id}: {exc}")
+            result["error"] = str(exc)
+            return result
+        result["applied"] = True
+        result["detail"] = applied
+        return result
+
+    def ensure_first_run_config(self, emulator: str, platform: str | None = None) -> dict[str, Any]:
+        """Give a never-configured emulator the minimum it needs to open a game.
+
+        A fresh PCSX2 opens its Setup Wizard and shows nothing else, so Play
+        reports an emulator that is running while the user sees a wizard.  When the
+        emulator has no configuration file yet — or still has the wizard marked
+        incomplete — apply the catalogue's first-run entry for this OS.  An
+        existing, complete configuration is never touched.
+        """
+        from emulibrary.core import configrender
+
+        result: dict[str, Any] = {"emulator": emulator, "applied": False}
+        catalog = getattr(self, "_catalog", None)
+        store = self._config_store()
+        if catalog is None or store is None:
+            return result
+        spec = catalog.emulators.get(emulator) or catalog.find_emulator(emulator)
+        if spec is None:
+            return result
+        env = self._env()
+        try:
+            entries = store.list_configs(emulator=spec.id, os_value=env.os.canonical,
+                                         include_non_public=False, limit=50)["items"]
+        except Exception as exc:  # noqa: BLE001 - a config lookup is not a launch blocker
+            self.log(f"first-run config lookup failed for {spec.id}: {exc}")
+            return result
+        entry = next((row for row in entries if "first-run" in (row.get("tags") or [])), None)
+        if entry is None:
+            return result
+        if not self._config_needs_first_run(spec, entry, env):
+            return result
+        config = store.get_config(entry["id"], include_non_public=False)
+        config = self._with_identity_defaults(spec, config, env)
+        try:
+            applied = configrender.apply_config(config, catalog, env, dry_run=False,
+                                                backup=True, force=True)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"first-run config for {spec.id} failed: {exc}")
+            result["error"] = str(exc)
+            return result
+        result["applied"] = True
+        result["detail"] = applied
+        self.log(f"{spec.id}: applied the first-run configuration so it opens the game")
+        return result
+
+    def _with_identity_defaults(self, spec, config: dict[str, Any], env) -> dict[str, Any]:
+        """Fill in the install identity an emulator expects before it trusts its own file.
+
+        Dolphin mints an analytics ID on first run and, finding none, writes a fresh
+        Dolphin.ini holding nothing but that ID - every setting a first-run entry
+        just wrote is gone.  Supplying an ID of our own keeps the rest of the file.
+        """
+        if spec.id != "dolphin":
+            return config
+        from emulibrary.core import configrender
+
+        targets = getattr(spec, "config_targets", None) or {}
+        target = targets.get("dolphin-main") if isinstance(targets, dict) else None
+        if target is None:
+            return config
+        resolved = configrender.resolve_target(target, spec, env) or {}
+        try:
+            text = open(str(resolved.get("path")), "r", encoding="utf-8", errors="replace").read()
+        except OSError:
+            text = ""
+        if re.search(r"(?im)^\s*id\s*=", text.split("[Analytics]")[-1] if "[Analytics]" in text else ""):
+            return config
+        settings = dict(config.get("settings") or {})
+        files = [dict(item) for item in settings.get("files") or []]
+        for item in files:
+            if item.get("target") != "dolphin-main":
+                continue
+            values = dict(item.get("settings") or {})
+            analytics = dict(values.get("Analytics") or {})
+            analytics.setdefault("ID", uuid.uuid4().hex)
+            values["Analytics"] = analytics
+            item["settings"] = values
+        settings["files"] = files
+        patched = dict(config)
+        patched["settings"] = settings
+        return patched
+
+    def _config_needs_first_run(self, spec, entry: dict[str, Any], env) -> bool:
+        """True when the emulator's config file is absent, pre-setup, or missing a key.
+
+        A file that exists is not the same as a file that is ready: Dolphin writes
+        a Dolphin.ini holding nothing but an analytics ID, and a first-run entry
+        that only checked for the file would never be applied to it.
+        """
+        from emulibrary.core import configrender
+
+        targets = getattr(spec, "config_targets", None) or {}
+        by_id = targets if isinstance(targets, dict) else {t.id: t for t in targets}
+        for item in ((entry.get("settings") or {}).get("files")) or []:
+            target = by_id.get(item.get("target"))
+            if target is None:
+                continue
+            resolved = configrender.resolve_target(target, spec, env) or {}
+            path = resolved.get("path")
+            if not path:
+                continue
+            try:
+                with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                return True  # no file yet: this is a first run
+            squashed = text.lower().replace(" ", "")
+            if "setupwizardincomplete" in squashed and "setupwizardincomplete=false" not in squashed:
+                return True
+            if _config_missing_settings(text, item.get("settings") or {}):
+                return True
+        return False
+    def repair_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
+        """Copy BIOS files the scan found elsewhere into the folder the emulator reads.
+
+        The library keeps firmware in one place and each emulator reads another:
+        RetroArch wants it in its own `system_directory`, so a file that is
+        present but in the library folder leaves the core answering "Cannot open
+        BIOS file".  Copy the found file to the folder the scan reports the
+        emulator uses, and never invent one that is not on this machine.
+        """
+        from .retroarch import parse_cfg, resolve_path
+
+        result: dict[str, Any] = {"copied": [], "failed": [], "platform": platform}
+        scan = self.bios(platform, emulator)
+        targets: list[str] = []
+        if emulator == "retroarch" or not emulator:
+            targets = self._retroarch_config_dirs("system_directory")
+        catalog = getattr(self, "_catalog", None)
+        if catalog is not None:
+            try:
+                env = self._env()
+                spec = catalog.emulators.get(emulator or "retroarch") or catalog.find_emulator(emulator or "retroarch")
+                for row in (getattr(spec, "bios_dirs", None) or []) if spec is not None else []:
+                    path, _missing = env.path_ctx.expand(getattr(row, "path_template", ""))
+                    if path is not None and str(path) not in targets:
+                        targets.append(str(path))
+            except Exception as exc:  # noqa: BLE001 - a missing folder is not a failure
+                self.log(f"BIOS target lookup failed for {platform}: {exc}")
+        target_root = next((path for path in targets if path and os.path.isdir(path)), "")
+        if not target_root:
+            target_root = next((path for path in targets if path), "")
+        result["target"] = target_root
+        if not target_root:
+            return result
+        for group in scan.get("groups") or []:
+            for entry in group.get("files") or []:
+                found = (entry.get("found") or {}).get("path") if entry.get("found") else None
+                if not found or not os.path.isfile(found):
+                    continue
+                destination = os.path.join(target_root, entry.get("name") or os.path.basename(found))
+                if os.path.abspath(found) == os.path.abspath(destination):
+                    continue
+                if os.path.exists(destination):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(destination) or target_root, exist_ok=True)
+                    shutil.copy2(found, destination)
+                    result["copied"].append({"name": entry.get("name"), "from": found,
+                                             "to": destination})
+                except OSError as exc:
+                    result["failed"].append({"name": entry.get("name"), "reason": str(exc)})
+        try:
+            result["status"] = self.bios(platform, emulator)
+        except Exception:  # noqa: BLE001 - the copy result is the answer either way
+            pass
         return result
 
     def platform_info(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
@@ -956,11 +1402,11 @@ class EmuLibraryService:
         if spec is None:
             return {"platform": platform_id, "emulator": emulator, "supported": False,
                     "reason": "EMULATOR_NOT_FOUND", "installed": [], "preferred": [], "missing": []}
-        launch = load_specs(self._catalog).get(spec.id)
+        env = self._env()
+        launch = load_specs(self._catalog, family=env.os.family or "linux").get(spec.id)
         if launch is None or not launch.core_required:
             return {"platform": platform_id, "emulator": spec.id, "supported": False,
                     "reason": "NO_CORE_CONTRACT", "installed": [], "preferred": [], "missing": []}
-        env = self._env()
         detected = detect_emulator(self._catalog, spec, env)
         app_id = next((item.get("app_id") for item in detected.installs
                        if item.get("kind") == "flatpak" and item.get("app_id")), None)
@@ -985,13 +1431,59 @@ class EmuLibraryService:
             "platform": platform_id, "emulator": spec.id, "supported": True,
             "core_required": True, "core_dirs": dirs, "installed": installed,
             "preferred": preferred, "missing": missing, "platform_core": chosen,
-            "can_install": env.os.family == "linux",
-            "install_note": "Install downloads a core from the Libretro buildbot." if env.os.family == "linux"
+            "can_install": env.os.family in ("linux", "windows"),
+            "install_note": "Install downloads a core from the Libretro buildbot."
+                            if env.os.family in ("linux", "windows")
                             else "Core installation is not implemented for this OS; use RetroArch's online updater.",
         }
 
+    def _core_from_stable_bundle(self, core: str, filename: str, target_dir: Path,
+                                 tree: str, env: Any) -> str:
+        """Install a core from the bundle published for the installed RetroArch."""
+        catalog = getattr(self, "_catalog", None)
+        spec = catalog.emulators.get("retroarch") if catalog is not None else None
+        binary = ""
+        if spec is not None:
+            for template in (getattr(spec, "binaries_windows", None) or []):
+                resolved, _missing = env.path_ctx.expand(template)
+                if resolved is not None and Path(str(resolved)).is_file():
+                    binary = str(resolved)
+                    break
+        version = retroarch_binary_version(binary)
+        if not version:
+            self.log(f"{core}: RetroArch version unknown; using the nightly core")
+            return ""
+        cache_root = Path(str(getattr(env.path_ctx, "cache_home", target_dir))) / "rommarcade" / CORE_BUNDLE_DIR
+        try:
+            cache_root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return ""
+        bundle = cache_root / f"RetroArch_cores-{version}.7z"
+        if not bundle.is_file() or bundle.stat().st_size < 1024 * 1024:
+            url = STABLE_CORE_BUNDLE.format(version=version, tree=tree)
+            try:
+                request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
+                with urllib.request.urlopen(request, timeout=600) as response, open(bundle, "wb") as handle:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+            except Exception as exc:  # noqa: BLE001 - the nightly path is the fallback
+                self.log(f"{core}: no core bundle for RetroArch {version} ({exc})")
+                try:
+                    if bundle.exists():
+                        bundle.unlink()
+                except OSError:
+                    pass
+                return ""
+        installed = extract_core_from_bundle(bundle, filename, target_dir)
+        if installed:
+            self.log(f"{core}: installed from the RetroArch {version} core bundle")
+        return installed
+
     def install_core(self, platform: str, core: str, emulator: str = "retroarch",
-                     *, allow_download: bool = False) -> dict[str, Any]:
+                     *, allow_download: bool = False, force: bool = False) -> dict[str, Any]:
         if not allow_download:
             raise _domain_error(
                 "CORE_DOWNLOAD_NOT_ALLOWED",
@@ -1003,7 +1495,7 @@ class EmuLibraryService:
         info = self.cores(platform, emulator)
         if not info.get("supported"):
             raise _domain_error("CORE_NOT_SUPPORTED", info.get("reason") or "This emulator has no core contract.", status=409)
-        if any(item["name"] == core for item in info.get("installed") or []):
+        if not force and any(item["name"] == core for item in info.get("installed") or []):
             raise _domain_error("CORE_ALREADY_INSTALLED", f"{core} is already installed.", status=409)
         if core not in (info.get("preferred") or []):
             raise _domain_error("CORE_NOT_PREFERRED", f"{core} is not a preferred core for this platform.", status=400)
@@ -1016,16 +1508,28 @@ class EmuLibraryService:
                 raise _domain_error("CORE_DIRECTORY_MISSING", "No RetroArch core directory was found.", status=409)
             target_dir = dirs[0]
             target_dir.mkdir(parents=True, exist_ok=True)
-        filename = f"{core}_libretro.so"
-        suffix = "_libretro.so"
         env = self._env()
-        if env.os.arch in ("x86_64", "amd64"):
+        family = env.os.family or "linux"
+        suffix = "_libretro.dll" if family == "windows" else "_libretro.so"
+        filename = f"{core}{suffix}"
+        if env.os.arch in ("x86_64", "amd64", "AMD64"):
             arch = "x86_64"
         elif env.os.arch in ("aarch64", "arm64"):
             arch = "aarch64"
         else:
             raise _domain_error("CORE_ARCH_UNSUPPORTED", f"Core downloads are not available for {env.os.arch}.", status=409)
-        url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
+        if family == "windows":
+            # The buildbot's Windows tree is keyed by architecture only; the
+            # aarch64 build lives under arm64/.
+            tree = "x86_64" if arch == "x86_64" else "arm64"
+            bundled = self._core_from_stable_bundle(core, filename, target_dir, tree, env)
+            if bundled:
+                self.refresh()
+                return {"platform": info.get("platform"), "emulator": info.get("emulator"),
+                        "core": core, "path": bundled, "channel": "stable-bundle"}
+            url = f"https://buildbot.libretro.com/nightly/windows/{tree}/latest/{core}{suffix}.zip"
+        else:
+            url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
         request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
@@ -1202,6 +1706,57 @@ class EmuLibraryService:
                 ),
             ],
             provider_data={"app_id": app},
+        )
+        return self._jobs_manager().create(
+            spec, plan, self._env(), dry_run=dry_run,
+            on_success=lambda _job: self.refresh(),
+        )
+
+
+    def update_winget(self, emulator: str, package_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """Update one winget-managed emulator through the library's job runner.
+
+        `winget upgrade` streams exactly like an install, so progress and cancel
+        work unchanged.  The verify step reads `winget list` afterwards because a
+        winget exit code alone does not say which version is on the disk now.
+        """
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
+        if spec is None:
+            raise _domain_error("EMULATOR_NOT_FOUND", f"unknown emulator {emulator}", status=404)
+        package = str(package_id or "").strip()
+        if not package:
+            raise _domain_error("WINGET_PACKAGE_ID_MISSING", "This install has no winget package id.", status=409)
+        winget = shutil.which("winget")
+        if not winget:
+            raise _domain_error("WINGET_NOT_AVAILABLE", "winget is not installed.", status=409)
+        from emulibrary.core.installs import InstallPlan, InstallStep
+
+        plan = InstallPlan(
+            emulator=spec.id,
+            method_id="winget-update",
+            method_type="winget",
+            scope="user",
+            applicable=True,
+            reason=None,
+            already_installed=False,
+            steps=[
+                InstallStep(
+                    "update", "installing", f"Update {spec.name} with winget",
+                    [winget, "upgrade", "--id", package, "--exact", "--silent",
+                     "--accept-package-agreements", "--accept-source-agreements",
+                     "--disable-interactivity"],
+                    timeout=3600,
+                ),
+                InstallStep(
+                    "verify", "verifying", f"Verify {package}",
+                    [winget, "list", "--id", package, "--exact",
+                     "--accept-source-agreements", "--disable-interactivity"],
+                    timeout=180,
+                ),
+            ],
+            provider_data={"package_id": package},
         )
         return self._jobs_manager().create(
             spec, plan, self._env(), dry_run=dry_run,

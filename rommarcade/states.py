@@ -57,30 +57,49 @@ def _iso(value: Any) -> str:
         return str(value)
 
 
+STATE_SUBDIR_DEPTH = 3
+
+
 def local_states(root: str, stem: str) -> list[dict[str, Any]]:
-    """State files in one emulator's state folder that belong to this game."""
+    """State files under one emulator's state folder that belong to this game.
+
+    RetroArch writes states into a per-core subfolder (`states/Mesen/Game.state`),
+    so looking only at the top level finds nothing on a default install.  The walk
+    stops after a few levels: a state folder is shallow, and a deep tree means
+    something else was pointed at.
+    """
     if not root or not stem or not os.path.isdir(root):
         return []
     out: list[dict[str, Any]] = []
-    for name in sorted(os.listdir(root)):
-        lowered = name.lower()
-        if name.startswith(".") or lowered.endswith((".part", ".tmp", "~", ".entry")):
+    root_depth = str(root).rstrip("\\/").count(os.sep)
+    for base, dirs, files in os.walk(root):
+        if str(base).rstrip("\\/").count(os.sep) - root_depth >= STATE_SUBDIR_DEPTH:
+            dirs[:] = []
             continue
-        path = os.path.join(root, name)
-        if not os.path.isfile(path) or not matches_rom_stem(name, stem):
-            continue
-        if os.path.splitext(name)[1].lower() in STATE_IMAGE_EXTENSIONS:
-            continue
-        try:
-            stat = os.stat(path)
-        except OSError:
-            continue
-        out.append({
-            "name": name,
-            "path": path,
-            "size": int(stat.st_size),
-            "mtime": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
-        })
+        # Hidden folders are the app's own backups (`.rommarcade/backups`), never
+        # states the emulator wrote.
+        dirs[:] = sorted(child for child in dirs if not child.startswith("."))
+        for name in sorted(files):
+            lowered = name.lower()
+            if name.startswith(".") or lowered.endswith((".part", ".tmp", "~", ".entry")):
+                continue
+            if not matches_rom_stem(name, stem):
+                continue
+            if os.path.splitext(name)[1].lower() in STATE_IMAGE_EXTENSIONS:
+                continue
+            path = os.path.join(base, name)
+            try:
+                stat = os.stat(path)
+            except OSError:
+                continue
+            relative = os.path.relpath(path, root)
+            out.append({
+                "name": name,
+                "path": path,
+                "relative_path": relative,
+                "size": int(stat.st_size),
+                "mtime": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+            })
     return out
 
 

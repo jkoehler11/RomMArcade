@@ -23,10 +23,23 @@ CONFIG_PATHS = (
 )
 
 
-def config_candidates(home: str = "") -> list[str]:
-    """The retroarch.cfg files that could be this machine's, in order."""
+def config_candidates(home: str = "", binaries: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """The retroarch.cfg files that could be this machine's, in order.
+
+    A portable Windows build keeps its config beside retroarch.exe, which is why
+    the caller can hand in the detected binaries: that file outranks the guesses
+    under the home directory.
+    """
     home = os.path.expanduser(home or "~")
-    return [os.path.join(home, *relative.split("/")) for relative in CONFIG_PATHS]
+    paths = [os.path.join(home, *relative.split("/")) for relative in CONFIG_PATHS]
+    if os.name == "nt":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            paths.append(os.path.join(appdata, "RetroArch", "retroarch.cfg"))
+    for binary in binaries:
+        if binary:
+            paths.append(os.path.join(os.path.dirname(str(binary)), "retroarch.cfg"))
+    return list(dict.fromkeys(paths))
 
 
 def parse_cfg(text: str) -> dict[str, str]:
@@ -46,6 +59,12 @@ def parse_cfg(text: str) -> dict[str, str]:
     return out
 
 
+# RetroArch's ":" prefix means "next to retroarch.cfg" - the portable layout every
+# Windows download uses (`savefile_directory = ":\saves"`).  A plain join would
+# build `C:\RetroArch-Win64\:\saves`, which never exists.
+RETROARCH_CONFIG_PREFIX = ":"
+
+
 def resolve_path(value: str, cfg_path: str) -> str:
     """Turn a RetroArch directory setting into an absolute path.
 
@@ -57,6 +76,8 @@ def resolve_path(value: str, cfg_path: str) -> str:
     if not value or value.casefold() == "default":
         return ""
     value = os.path.expandvars(os.path.expanduser(value))
+    if value.startswith(RETROARCH_CONFIG_PREFIX):
+        value = value[len(RETROARCH_CONFIG_PREFIX):].lstrip("\\/")
     if not os.path.isabs(value):
         value = os.path.join(os.path.dirname(cfg_path), value)
     return os.path.normpath(value)
