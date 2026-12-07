@@ -1440,7 +1440,9 @@ class App:
             raise HttpError(400, "A platform and core are required.")
         try:
             result = self.emulibrary.install_core(
-                platform, core, emulator, allow_download=bool(body.get("allow_download", False)),
+                platform, core, emulator,
+                allow_download=bool(body.get("allow_download", False)),
+                force=bool(body.get("force", False)),
             )
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None

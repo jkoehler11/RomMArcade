@@ -76,6 +76,49 @@ def _domain_error(code: str, message: str, *, status: int = 400) -> Exception:
         return _DomainFailure(message, status)
 
 
+# RetroArch's core ABI moves faster than its releases: a core built today asks
+# for a VFS interface the stable binary does not implement (V7 versus V3), and the
+# emulator exits 1 straight after "Loading dynamic libretro core".  The buildbot
+# publishes a core bundle per release, so prefer the bundle that matches the
+# installed binary and fall back to the per-core nightly only when it is unknown.
+STABLE_CORE_BUNDLE = "https://buildbot.libretro.com/stable/{version}/windows/{tree}/RetroArch_cores.7z"
+CORE_BUNDLE_DIR = "cores"
+
+
+def retroarch_binary_version(path: str) -> str:
+    """`1.22.2` from `retroarch --version`, or "" when it cannot be read."""
+    if not path:
+        return ""
+    try:
+        done = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
+    except Exception:  # noqa: BLE001 - an unreadable version just means "unknown"
+        return ""
+    match = re.search(r"(\d+\.\d+(?:\.\d+)?)", (done.stdout or "") + (done.stderr or ""))
+    return match.group(1) if match else ""
+
+
+def extract_core_from_bundle(bundle: Path, filename: str, target_dir: Path) -> str:
+    """Copy one core out of a `RetroArch_cores.7z`; "" when it is not there."""
+    tar = shutil.which("tar")
+    if not tar:
+        return ""
+    for member in (filename, f"cores/{filename}"):
+        done = subprocess.run([tar, "-xf", str(bundle), "-C", str(target_dir), member],
+                              capture_output=True, text=True, timeout=1200)
+        if done.returncode != 0:
+            continue
+        produced = target_dir / member
+        if produced.is_file() and produced.parent != target_dir:
+            produced.replace(target_dir / filename)
+            try:
+                produced.parent.rmdir()
+            except OSError:
+                pass
+        if (target_dir / filename).is_file():
+            return str(target_dir / filename)
+    return ""
+
+
 class EmuLibraryService:
     """Lazy, read-mostly facade over the emulibrary core."""
 
@@ -1099,8 +1142,53 @@ class EmuLibraryService:
                             else "Core installation is not implemented for this OS; use RetroArch's online updater.",
         }
 
+    def _core_from_stable_bundle(self, core: str, filename: str, target_dir: Path,
+                                 tree: str, env: Any) -> str:
+        """Install a core from the bundle published for the installed RetroArch."""
+        catalog = getattr(self, "_catalog", None)
+        spec = catalog.emulators.get("retroarch") if catalog is not None else None
+        binary = ""
+        if spec is not None:
+            for template in (getattr(spec, "binaries_windows", None) or []):
+                resolved, _missing = env.path_ctx.expand(template)
+                if resolved is not None and Path(str(resolved)).is_file():
+                    binary = str(resolved)
+                    break
+        version = retroarch_binary_version(binary)
+        if not version:
+            self.log(f"{core}: RetroArch version unknown; using the nightly core")
+            return ""
+        cache_root = Path(str(getattr(env.path_ctx, "cache_home", target_dir))) / "rommarcade" / CORE_BUNDLE_DIR
+        try:
+            cache_root.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return ""
+        bundle = cache_root / f"RetroArch_cores-{version}.7z"
+        if not bundle.is_file() or bundle.stat().st_size < 1024 * 1024:
+            url = STABLE_CORE_BUNDLE.format(version=version, tree=tree)
+            try:
+                request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
+                with urllib.request.urlopen(request, timeout=600) as response, open(bundle, "wb") as handle:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+            except Exception as exc:  # noqa: BLE001 - the nightly path is the fallback
+                self.log(f"{core}: no core bundle for RetroArch {version} ({exc})")
+                try:
+                    if bundle.exists():
+                        bundle.unlink()
+                except OSError:
+                    pass
+                return ""
+        installed = extract_core_from_bundle(bundle, filename, target_dir)
+        if installed:
+            self.log(f"{core}: installed from the RetroArch {version} core bundle")
+        return installed
+
     def install_core(self, platform: str, core: str, emulator: str = "retroarch",
-                     *, allow_download: bool = False) -> dict[str, Any]:
+                     *, allow_download: bool = False, force: bool = False) -> dict[str, Any]:
         if not allow_download:
             raise _domain_error(
                 "CORE_DOWNLOAD_NOT_ALLOWED",
@@ -1112,7 +1200,7 @@ class EmuLibraryService:
         info = self.cores(platform, emulator)
         if not info.get("supported"):
             raise _domain_error("CORE_NOT_SUPPORTED", info.get("reason") or "This emulator has no core contract.", status=409)
-        if any(item["name"] == core for item in info.get("installed") or []):
+        if not force and any(item["name"] == core for item in info.get("installed") or []):
             raise _domain_error("CORE_ALREADY_INSTALLED", f"{core} is already installed.", status=409)
         if core not in (info.get("preferred") or []):
             raise _domain_error("CORE_NOT_PREFERRED", f"{core} is not a preferred core for this platform.", status=400)
@@ -1139,6 +1227,11 @@ class EmuLibraryService:
             # The buildbot's Windows tree is keyed by architecture only; the
             # aarch64 build lives under arm64/.
             tree = "x86_64" if arch == "x86_64" else "arm64"
+            bundled = self._core_from_stable_bundle(core, filename, target_dir, tree, env)
+            if bundled:
+                self.refresh()
+                return {"platform": info.get("platform"), "emulator": info.get("emulator"),
+                        "core": core, "path": bundled, "channel": "stable-bundle"}
             url = f"https://buildbot.libretro.com/nightly/windows/{tree}/latest/{core}{suffix}.zip"
         else:
             url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
