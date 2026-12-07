@@ -88,6 +88,23 @@ class PlayablePathTests(unittest.TestCase):
             cue = _write(os.path.join(tmp, "Game.cue"))
             self.assertEqual(media.playable_path(tmp), cue)
 
+    def test_cartridge_folder_yields_the_rom_not_the_readme(self) -> None:
+        # A zip of one ROM plus a readme installs as a folder; handing that
+        # folder to a cartridge core is "Failed to load content".
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = os.path.join(tmp, "1942 (Japan, USA)")
+            os.makedirs(folder)
+            rom = _write(os.path.join(folder, "1942 (Japan, USA).nes"))
+            _write(os.path.join(folder, "Readme.txt"))
+            _write(os.path.join(folder, "cover.png"))
+            self.assertEqual(media.playable_path(folder), rom)
+
+    def test_folder_with_several_roms_stays_a_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _write(os.path.join(tmp, "A.gb"))
+            _write(os.path.join(tmp, "B.gb"))
+            self.assertEqual(media.playable_path(tmp), tmp)
+
     def test_single_file_archive_stays_an_archive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             archive = _zip(os.path.join(tmp, "Game.zip"), {"Game.gba": b"\x00" * 32})

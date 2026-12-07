@@ -35,6 +35,13 @@ DISC_ENTRY_ORDER = (".m3u", ".cue", ".ccd", ".mds", ".gdi", ".toc", ".chd", ".is
 # A disc dump's payload: never a launch entry on its own.
 DISC_TRACK_EXTENSIONS = (".bin", ".img", ".raw", ".wav", ".flac", ".ape")
 
+# Files an archive ships beside the ROM: a readme, a screenshot, a checksum.
+# None of them is content an emulator can load.
+PACKAGING_SUFFIXES = {
+    ".txt", ".nfo", ".md", ".sfv", ".log", ".url", ".htm", ".html", ".xml",
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".db", ".ini", ".rtf", ".doc",
+}
+
 # A console disc tree is a folder, not a file.  The folder RPCS3 boots is the
 # one holding PS3_GAME; anything wrapped around it (an archive's own folder
 # name, a readme beside it) is not a game.
@@ -268,6 +275,29 @@ def pick_entry(directory: str) -> str:
     return ""
 
 
+def single_rom_in(directory: str) -> str:
+    """The cartridge ROM in a folder, or ``""``.
+
+    A zip of one ROM plus a readme is installed as a folder (the archive has
+    more than one member), and the installed path is then a directory.  A
+    cartridge core cannot open a directory, and the disc heuristics return
+    nothing for it, so the folder resolves to the one file that is not packaging
+    metadata: the ROM, preferring the file named after the folder.
+    """
+    if not os.path.isdir(directory):
+        return ""
+    files = [item for item in _entries_in(directory) if item[2] not in PACKAGING_SUFFIXES]
+    if not files:
+        return ""
+    stem = os.path.basename(os.path.normpath(directory)).lower()
+    for path, _size, _suffix in files:
+        if os.path.splitext(os.path.basename(path))[0].lower() == stem:
+            return path
+    if len(files) == 1:
+        return files[0][0]
+    return ""
+
+
 def disc_root(directory: str, depth: int = 2) -> str:
     """The folder an emulator boots for a console disc tree, or ``""``.
 
@@ -393,7 +423,7 @@ def playable_path(path: str, log: Callable[[str], None] | None = None) -> str:
         # file; an install that kept the archive's wrapper folder is resolved
         # to the tree here, so games installed before the installer learned to
         # flatten still launch.
-        return pick_entry(path) or disc_root(path) or path
+        return pick_entry(path) or disc_root(path) or single_rom_in(path) or path
     if not (os.path.isfile(path) and is_archive(path)):
         return path
     target, _ = os.path.splitext(path)

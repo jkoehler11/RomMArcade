@@ -644,6 +644,7 @@ class EmuLibraryService:
 
     def launch_plan(self, platform: str, rom_path: str,
                     emulator: str | None = None, core: str | None = None) -> dict[str, Any]:
+        refusal: dict[str, Any] | None = None
         if self._native is not None:
             try:
                 payload = {"platform": platform, "rom_path": rom_path}
@@ -651,15 +652,30 @@ class EmuLibraryService:
                     payload["emulator"] = emulator
                 if core:
                     payload["core"] = core
-                return self._native_call("launch_plan", payload)
+                result = self._native_call("launch_plan", payload)
+                if result.get("available"):
+                    return result
+                # The shipped native core is older than the catalogue: it does
+                # not know the Windows install paths, so it refuses an emulator
+                # the Python detector can see, or a very old refusal such as
+                # OS_NOT_SUPPORTED_YET.  Ask the catalogue planner before
+                # repeating a refusal that may no longer be true.
+                refusal = result
+                self.log(
+                    f"native launch plan refused {platform}: {result.get('reason')} "
+                    f"({str(result.get('message'))[:120]}); trying the catalogue planner"
+                )
             except Exception as exc:  # noqa: BLE001
                 self.log(f"native launch plan failed: {exc}")
         from emulibrary.core.launch import build_launch_plan
 
-        return build_launch_plan(
+        plan = build_launch_plan(
             self._catalog, self._env(), self._platform_id(platform) or platform,
             emulator, rom_path, core=core,
         )
+        if plan.get("available") or refusal is None:
+            return plan
+        return refusal
 
     def status(self) -> dict[str, Any]:
         if self._native is not None:
@@ -956,11 +972,11 @@ class EmuLibraryService:
         if spec is None:
             return {"platform": platform_id, "emulator": emulator, "supported": False,
                     "reason": "EMULATOR_NOT_FOUND", "installed": [], "preferred": [], "missing": []}
-        launch = load_specs(self._catalog).get(spec.id)
+        env = self._env()
+        launch = load_specs(self._catalog, family=env.os.family or "linux").get(spec.id)
         if launch is None or not launch.core_required:
             return {"platform": platform_id, "emulator": spec.id, "supported": False,
                     "reason": "NO_CORE_CONTRACT", "installed": [], "preferred": [], "missing": []}
-        env = self._env()
         detected = detect_emulator(self._catalog, spec, env)
         app_id = next((item.get("app_id") for item in detected.installs
                        if item.get("kind") == "flatpak" and item.get("app_id")), None)
@@ -985,8 +1001,9 @@ class EmuLibraryService:
             "platform": platform_id, "emulator": spec.id, "supported": True,
             "core_required": True, "core_dirs": dirs, "installed": installed,
             "preferred": preferred, "missing": missing, "platform_core": chosen,
-            "can_install": env.os.family == "linux",
-            "install_note": "Install downloads a core from the Libretro buildbot." if env.os.family == "linux"
+            "can_install": env.os.family in ("linux", "windows"),
+            "install_note": "Install downloads a core from the Libretro buildbot."
+                            if env.os.family in ("linux", "windows")
                             else "Core installation is not implemented for this OS; use RetroArch's online updater.",
         }
 
@@ -1016,16 +1033,23 @@ class EmuLibraryService:
                 raise _domain_error("CORE_DIRECTORY_MISSING", "No RetroArch core directory was found.", status=409)
             target_dir = dirs[0]
             target_dir.mkdir(parents=True, exist_ok=True)
-        filename = f"{core}_libretro.so"
-        suffix = "_libretro.so"
         env = self._env()
-        if env.os.arch in ("x86_64", "amd64"):
+        family = env.os.family or "linux"
+        suffix = "_libretro.dll" if family == "windows" else "_libretro.so"
+        filename = f"{core}{suffix}"
+        if env.os.arch in ("x86_64", "amd64", "AMD64"):
             arch = "x86_64"
         elif env.os.arch in ("aarch64", "arm64"):
             arch = "aarch64"
         else:
             raise _domain_error("CORE_ARCH_UNSUPPORTED", f"Core downloads are not available for {env.os.arch}.", status=409)
-        url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
+        if family == "windows":
+            # The buildbot's Windows tree is keyed by architecture only; the
+            # aarch64 build lives under arm64/.
+            tree = "x86_64" if arch == "x86_64" else "arm64"
+            url = f"https://buildbot.libretro.com/nightly/windows/{tree}/latest/{core}{suffix}.zip"
+        else:
+            url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
         request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
@@ -1202,6 +1226,57 @@ class EmuLibraryService:
                 ),
             ],
             provider_data={"app_id": app},
+        )
+        return self._jobs_manager().create(
+            spec, plan, self._env(), dry_run=dry_run,
+            on_success=lambda _job: self.refresh(),
+        )
+
+
+    def update_winget(self, emulator: str, package_id: str, *, dry_run: bool = False) -> dict[str, Any]:
+        """Update one winget-managed emulator through the library's job runner.
+
+        `winget upgrade` streams exactly like an install, so progress and cancel
+        work unchanged.  The verify step reads `winget list` afterwards because a
+        winget exit code alone does not say which version is on the disk now.
+        """
+        if not self._load():
+            raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        spec = self._catalog.emulators.get(emulator) or self._catalog.find_emulator(emulator)
+        if spec is None:
+            raise _domain_error("EMULATOR_NOT_FOUND", f"unknown emulator {emulator}", status=404)
+        package = str(package_id or "").strip()
+        if not package:
+            raise _domain_error("WINGET_PACKAGE_ID_MISSING", "This install has no winget package id.", status=409)
+        winget = shutil.which("winget")
+        if not winget:
+            raise _domain_error("WINGET_NOT_AVAILABLE", "winget is not installed.", status=409)
+        from emulibrary.core.installs import InstallPlan, InstallStep
+
+        plan = InstallPlan(
+            emulator=spec.id,
+            method_id="winget-update",
+            method_type="winget",
+            scope="user",
+            applicable=True,
+            reason=None,
+            already_installed=False,
+            steps=[
+                InstallStep(
+                    "update", "installing", f"Update {spec.name} with winget",
+                    [winget, "upgrade", "--id", package, "--exact", "--silent",
+                     "--accept-package-agreements", "--accept-source-agreements",
+                     "--disable-interactivity"],
+                    timeout=3600,
+                ),
+                InstallStep(
+                    "verify", "verifying", f"Verify {package}",
+                    [winget, "list", "--id", package, "--exact",
+                     "--accept-source-agreements", "--disable-interactivity"],
+                    timeout=180,
+                ),
+            ],
+            provider_data={"package_id": package},
         )
         return self._jobs_manager().create(
             spec, plan, self._env(), dry_run=dry_run,
