@@ -28,9 +28,26 @@ let renderTask: pdfjs.RenderTask | null = null
 let dead = false
 let resizeTimer: ReturnType<typeof setTimeout> | undefined
 let observer: ResizeObserver | null = null
+// The stage width the current page was fitted to. The observer compares
+// against it, because the canvas it sizes is a child of the box it measures.
+let fittedWidth = -1
+let renderToken = 0
+
+/** The stage's content width: what a page has to fit inside. */
+function contentWidth(): number {
+  const element = stage.value
+  if (!element) return 0
+  const style = getComputedStyle(element)
+  const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+  return Math.max(0, element.clientWidth - padding)
+}
 
 async function render(): Promise<void> {
   if (!doc || dead || !canvas.value) return
+  const width = contentWidth()
+  // A hidden tab answers 0 here; the pane re-renders when it is shown again.
+  if (width < 40) return
+  const token = ++renderToken
   try {
     renderTask?.cancel()
   } catch {
@@ -38,16 +55,19 @@ async function render(): Promise<void> {
   }
   try {
     const page = await doc.getPage(pageNo.value)
-    if (dead || !canvas.value) return
+    if (dead || token !== renderToken || !canvas.value) return
     const dpr = Math.min(2, window.devicePixelRatio || 1)
     const base = page.getViewport({ scale: 1 })
-    const available = Math.max(240, (stage.value?.clientWidth || 640) - 6)
-    const viewport = page.getViewport({ scale: (available / base.width) * zoom.value * dpr })
+    // Fit the column, then apply the zoom: the page's display width is the
+    // only thing that decides its height, so nothing else can resize it.
+    const cssWidth = Math.max(1, Math.round(width * zoom.value))
+    const viewport = page.getViewport({ scale: (cssWidth / base.width) * dpr })
     const target = canvas.value
+    fittedWidth = width
     target.width = Math.max(1, Math.floor(viewport.width))
     target.height = Math.max(1, Math.floor(viewport.height))
-    target.style.width = `${Math.floor(viewport.width / dpr)}px`
-    target.style.height = `${Math.floor(viewport.height / dpr)}px`
+    target.style.width = `${cssWidth}px`
+    target.style.height = `${Math.round(viewport.height / dpr)}px`
     const context = target.getContext('2d')
     if (!context) return
     context.clearRect(0, 0, target.width, target.height)
@@ -61,6 +81,11 @@ async function render(): Promise<void> {
     if (dead || (err instanceof Error && err.name === 'RenderingCancelledException')) return
     error.value = `Page ${pageNo.value} could not be drawn.`
   }
+}
+
+function scheduleRender(delay = 120): void {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => void render(), delay)
 }
 
 function go(delta: number): void {
@@ -80,6 +105,10 @@ function setZoom(next: number): void {
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
+  if (!props.url) {
+    loading.value = false
+    return
+  }
   try {
     task = pdfjs.getDocument({
       url: props.url,
@@ -102,19 +131,32 @@ async function load(): Promise<void> {
 }
 
 watch(() => props.url, () => {
+  try {
+    renderTask?.cancel()
+  } catch {
+    /* nothing to cancel */
+  }
   void task?.destroy()
   doc = null
   task = null
+  fittedWidth = -1
   pageNo.value = 1
+  zoom.value = 1
+  zoomLabel.value = '100%'
   void load()
 })
 
 onMounted(() => {
   void load()
   if (typeof ResizeObserver === 'function' && stage.value) {
-    observer = new ResizeObserver(() => {
-      clearTimeout(resizeTimer)
-      resizeTimer = setTimeout(() => void render(), 200)
+    observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1]
+      const width = entry.contentBoxSize?.[0]?.inlineSize ?? entry.contentRect.width
+      // Only a width change needs a repaint. The packed height of the canvas
+      // feeds back through this same observer, and re-rendering on it is what
+      // made a tall page creep by a scrollbar's width every frame.
+      if (Math.abs(width - fittedWidth) < 1.5) return
+      scheduleRender()
     })
     observer.observe(stage.value)
   }

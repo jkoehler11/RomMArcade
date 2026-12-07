@@ -1,0 +1,101 @@
+import { describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { computed, ref } from 'vue'
+
+// The dialog is three queries, a confirm service and a store lookup. Only the
+// answers matter here, so each one answers with its smallest shape.
+const { PLATFORM, DATA } = vi.hoisted(() => ({
+  PLATFORM: {
+    id: 12,
+    name: 'gba',
+    fs_slug: 'gba',
+    display_name: 'Game Boy Advance',
+    local: {
+      bios_status: [{ name: 'gba_bios.bin', status: 'present' }],
+      bios_folder: '/home/james/Emulation/bios/gba',
+    },
+  },
+  DATA: {
+    // The one required file is already in RomM, which is the state both empty
+    // sections describe.
+    firmware: { firmware: [{ id: 5, file_name: 'gba_bios.bin', file_size_bytes: 16384 }] },
+    'bios-local': { files: [], folder: '/home/james/Emulation/bios/gba' },
+  } as Record<string, unknown>,
+}))
+
+vi.mock('@tanstack/vue-query', () => ({
+  useQuery: (options: { queryKey: { value: unknown[] } }) => ({
+    data: ref(DATA[String(options.queryKey.value[0])]),
+    isPending: ref(false),
+    isError: ref(false),
+    refetch: vi.fn(),
+  }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+
+vi.mock('@/api/client', () => ({
+  api: {
+    bios: vi.fn(),
+    deleteFirmware: vi.fn(),
+    deleteLocalBios: vi.fn(),
+    firmware: vi.fn(),
+    localBios: vi.fn(),
+    repairBios: vi.fn(),
+    uploadFirmwareFile: vi.fn(),
+    uploadLocalFirmware: vi.fn(),
+  },
+}))
+
+vi.mock('@/composables/queries', () => ({
+  usePlatformsQuery: () => ({ platforms: computed(() => [PLATFORM]), refetch: vi.fn() }),
+}))
+
+vi.mock('primevue/useconfirm', () => ({
+  useConfirm: () => ({ require: vi.fn() }),
+}))
+
+import BiosManagerDialog from '@/components/platform/BiosManagerDialog.vue'
+
+const DialogStub = {
+  name: 'Dialog',
+  props: ['visible', 'header', 'modal', 'draggable', 'style'],
+  emits: ['update:visible'],
+  template: '<div v-if="visible" class="dialog-stub"><h2>{{ header }}</h2><slot /></div>',
+}
+
+function mountDialog() {
+  return mount(BiosManagerDialog, {
+    props: { visible: true, platform: PLATFORM },
+    global: {
+      stubs: { Dialog: DialogStub, InputText: true },
+      directives: { tooltip: {} },
+    },
+  })
+}
+
+describe('the BIOS manager dialog', () => {
+  it('answers each empty section with one compact info box', () => {
+    const wrapper = mountDialog()
+    const boxes = wrapper.findAll('.bios-banner.compact')
+    expect(boxes).toHaveLength(2)
+    expect(boxes.every((box) => box.classes('ok'))).toBe(true)
+    expect(boxes[0]!.text()).toContain('Every required BIOS file is in RomM.')
+    // The folder is named once, in the box it belongs to.
+    expect(boxes[1]!.text()).toContain('also in RomM in /home/james/Emulation/bios/gba')
+    expect(wrapper.text().match(/\/home\/james\/Emulation\/bios\/gba/g)).toHaveLength(1)
+  })
+
+  it('keeps the counts on the section headings', () => {
+    const wrapper = mountDialog()
+    const headings = wrapper.findAll('h3').map((heading) => heading.text())
+    expect(headings).toContain('Required but not in RomM · 0')
+    expect(headings).toContain('On this machine only · 0')
+  })
+
+  it('moves the action legend off the page and onto an info control', () => {
+    const wrapper = mountDialog()
+    expect(wrapper.find('.bios-legend').exists()).toBe(true)
+    // The legend is a hover now; nothing left of it is printed under the list.
+    expect(wrapper.text()).not.toContain('firmware.write')
+  })
+})
