@@ -17,6 +17,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -341,6 +342,35 @@ class Ps3DiscTreeTests(unittest.TestCase):
             media.flatten_single_dir(tmp)
             self.assertTrue(os.path.isdir(os.path.join(tmp, "PS3_GAME")),
                             "PS3_GAME must keep its parent: it is the disc root")
+
+
+class TarBackedSevenZipTests(unittest.TestCase):
+    """A machine with no 7-Zip tools still has libarchive as `tar` on Windows."""
+
+    def test_members_are_listed_through_tar(self) -> None:
+        with mock.patch.object(media.shutil, "which", side_effect=lambda name: "/usr/bin/tar" if name == "tar" else None):
+            with mock.patch.object(media.subprocess, "run") as run:
+                run.return_value = mock.Mock(
+                    returncode=0,
+                    stdout="Die Hard Arcade (USA).cue\nDie Hard Arcade (USA) (Track 01).bin\n",
+                    stderr="",
+                )
+                members = media.archive_members("/games/Die Hard Arcade (USA).7z")
+        self.assertEqual([name for name, _size in members],
+                         ["Die Hard Arcade (USA).cue", "Die Hard Arcade (USA) (Track 01).bin"])
+
+    def test_a_seven_zip_is_extracted_with_tar(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = os.path.join(tmp, "game.7z")
+            _write(archive)
+            target = os.path.join(tmp, "out")
+            with mock.patch.object(media.shutil, "which", side_effect=lambda name: "/usr/bin/tar" if name == "tar" else None):
+                with mock.patch.object(media.subprocess, "run") as run:
+                    run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+                    media._extract_seven_zip(archive, target)
+            args = run.call_args[0][0]
+            self.assertEqual(args[:2], ["/usr/bin/tar", "-xf"])
+            self.assertIn("-C", args)
 
 
 if __name__ == "__main__":

@@ -95,11 +95,39 @@ def _zip_members(archive: str) -> list[tuple[str, int]]:
         raise MediaError(f"{os.path.basename(archive)} is not a readable zip archive.") from exc
 
 
+def _tar_binary() -> str:
+    """bsdtar under the name it actually has: `tar` on Windows, `bsdtar` elsewhere.
+
+    Windows ships libarchive's tar as `tar.exe`, and it reads 7z and rar, so a
+    machine without the 7-Zip tools can still open a `.7z` library entry.
+    """
+    for name in ("bsdtar", "tar"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return ""
+
+
+def _tar_members(tar: str, archive: str) -> list[tuple[str, int]]:
+    result = subprocess.run([tar, "-tf", archive], capture_output=True, text=True,
+                            timeout=EXTRACT_TIMEOUT)
+    if result.returncode != 0:
+        raise MediaError(
+            f"tar could not read {os.path.basename(archive)}: "
+            f"{(result.stderr or result.stdout).strip().splitlines()[-1:] or ['no output']}"
+        )
+    names = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    return [(name, 0) for name in names if not name.endswith("/")]
+
+
 def _seven_zip_members(archive: str) -> list[tuple[str, int]]:
     """List 7z/rar members with ``7z l -slt``; returns (name, size) for files."""
     seven = shutil.which("7z") or shutil.which("7za") or shutil.which("7zr")
     if not seven:
-        raise MediaError("7z is not installed, so this archive cannot be read.")
+        tar = _tar_binary()
+        if tar:
+            return _tar_members(tar, archive)
+        raise MediaError("No 7z or tar is installed, so this archive cannot be read.")
     result = subprocess.run(
         [seven, "l", "-slt", "-ba", archive],
         capture_output=True,
@@ -200,7 +228,7 @@ def _extract_seven_zip(archive: str, target: str) -> None:
                 f"7z could not extract {os.path.basename(archive)}: {' / '.join(tail) or 'no output'}"
             )
         return
-    bsdtar = shutil.which("bsdtar")
+    bsdtar = _tar_binary()
     if bsdtar:
         result = subprocess.run(
             [bsdtar, "-xf", archive, "-C", target],
