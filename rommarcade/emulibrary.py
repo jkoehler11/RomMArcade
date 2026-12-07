@@ -776,17 +776,19 @@ class EmuLibraryService:
         plan = build_launch_plan(
             self._catalog, self._env(), platform_id, emulator, rom_path, core=core,
         )
-        if not plan.get("available") and emulator and plan.get("reason") == "EMULATOR_NOT_INSTALLED":
-            # The mapping named an emulator this machine does not have, but the
-            # platform may have another one installed (RetroArch gone, mGBA
-            # there).  Let the planner choose rather than refusing to play.
+        if not plan.get("available") and plan.get("reason") == "EMULATOR_NOT_INSTALLED":
+            # The plan named an emulator this machine does not have — either the
+            # caller's choice or the platform's default — but the platform may
+            # have another one installed (RetroArch gone, mGBA there; a stale
+            # native core naming RetroArch for 3DS while Azahar is installed).
+            # Let the planner choose rather than refusing to play.
             alternative = build_launch_plan(
                 self._catalog, self._env(), platform_id, None, rom_path, core=None,
             )
             if alternative.get("available"):
                 self.log(
-                    f"{platform_id}: {emulator} is not installed; launching "
-                    f"{alternative.get('emulator')} instead"
+                    f"{platform_id}: {plan.get('emulator_name') or emulator or 'the mapped emulator'} "
+                    f"is not installed; launching {alternative.get('emulator')} instead"
                 )
                 return alternative
         if plan.get("available") or refusal is None:
