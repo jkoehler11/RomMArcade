@@ -887,9 +887,42 @@ class EmuLibraryService:
         else:
             chosen, _ = self._choose_emulator(platform_id)
             emulator_id = chosen["id"] if chosen else None
-        result = scan_bios(self._catalog, platform_id, env, emulator_id=emulator_id)
+        # RetroArch's cores load firmware from its own `system_directory`, which a
+        # portable Windows install keeps beside the executable; scanning the
+        # catalogue's folders alone reported "ready" while a core refused to start.
+        extras = self._retroarch_config_dirs("system_directory") if emulator_id == "retroarch" else []
+        result = scan_bios(self._catalog, platform_id, env, emulator_id=emulator_id,
+                           extra_dirs=extras)
         result["platform_known"] = True
         return result
+
+    def _retroarch_config_dirs(self, key: str) -> list[str]:
+        """Folders a RetroArch install names in its own config (`key`), in order.
+
+        RetroArch remembers where it keeps saves, states and firmware; on a
+        portable Windows build those are `:\\saves`, `:\\states` and `:\\system`
+        beside the executable, which no catalogue row can describe.
+        """
+        out: list[str] = []
+        catalog = getattr(self, "_catalog", None)
+        spec = catalog.emulators.get("retroarch") if catalog is not None else None
+        if spec is None:
+            return out
+        try:
+            from .retroarch import parse_cfg, resolve_path
+
+            for cfg_path in self._retroarch_configs(spec):
+                try:
+                    with open(cfg_path, "r", encoding="utf-8", errors="replace") as handle:
+                        folder = resolve_path(parse_cfg(handle.read()).get(key, ""), cfg_path)
+                except OSError:
+                    continue
+                if folder:
+                    out.append(folder)
+                    break
+        except Exception as exc:  # noqa: BLE001 - a missing config is not a crash
+            self.log(f"RetroArch {key} lookup failed: {exc}")
+        return out
 
     def _configured_save_dirs(self, platform_id: str | None = None) -> dict[str, list[str]]:
         """Save folders an emulator's own config names, keyed by emulator id.
