@@ -77,6 +77,16 @@ class FakeRomM(BaseHTTPRequestHandler):
     platform_forbidden = False
     platform_missing = False
     platform_name_forbidden = False
+    # RomM 5.5 save channels; reset in the save-panel tests.
+    channel_id = "0d3a2d1c-1b3e-4f2a-9c8e-27a8e1f4b111"
+    channel_rows = []
+    snapshot_rows = []
+    snapshot_pushes = []
+    snapshot_pins = []
+    snapshot_mode = ""
+    save_content_queries: list = []
+    # Fields one test needs on the game detail (Steam id, a release type, …).
+    rom_extra: dict = {}
     # Media state shared by the media tests; reset in MediaTests.setUp.
     manual_deleted = False
     media_files = []
@@ -156,6 +166,71 @@ class FakeRomM(BaseHTTPRequestHandler):
         cls.deleted = []
         cls.state_deleted = []
         cls.flags = []
+        cls.snapshot_pushes = []
+        cls.snapshot_pins = []
+        cls.snapshot_mode = ""
+
+    @classmethod
+    def reset_channels(cls, count=2, mode=""):
+        """Two snapshots on one channel, as a RomM 5.5 server reports them."""
+        cls.channel_rows = [{
+            "id": cls.channel_id,
+            "label": "default",
+            "is_public": False,
+            "is_hardcore": False,
+            "is_own": True,
+            "owner_username": "james",
+            "current_snapshot_id": 702,
+            "rom_id": 180,
+            "rom_file_id": 469,
+            "created_at": "2026-11-20T10:00:00+00:00",
+            "updated_at": "2026-12-01T18:30:00+00:00",
+            "snapshot_count": count,
+            "current": cls.snapshot_row(702, current=True),
+        }]
+        cls.snapshot_rows = [cls.snapshot_row(702, current=True), cls.snapshot_row(701)]
+        cls.snapshot_mode = mode
+
+    @classmethod
+    def snapshot_row(cls, snapshot_id, current=False, **overrides):
+        row = {
+            "id": snapshot_id,
+            "digest": "sha256:" + "a" * 64,
+            "kind": "current" if current else "archival",
+            "parent_snapshot_id": None if snapshot_id == 701 else 701,
+            "channel_id": cls.channel_id,
+            "author_user_id": 1,
+            "device": {"id": "dev-test", "name": "living-room", "client": "RomMArcade", "is_own": True},
+            "emulator": "retroarch",
+            "rom_id": 180,
+            "rom_sha1": "",
+            "save_target": "",
+            "is_hardcore": False,
+            "is_pinned": False,
+            "pin_count": 0,
+            "is_public": False,
+            "created_at": "2026-12-01T18:30:00+00:00" if current else "2026-11-28T09:15:00+00:00",
+            "held_by": [],
+            "save": {
+                "id": 900 if current else 905,
+                "file_name": "1942 (Japan, USA).srm",
+                "file_size_bytes": len(cls.save_bytes),
+                "content_hash": hashlib.md5(cls.save_bytes, usedforsecurity=False).hexdigest(),
+                "identity_hash": None,
+                "shape": "single",
+                "format": "srm",
+                "emulator": "mesen",
+                "emulator_version": "2.0",
+                "core": "mesen",
+                "core_version": "1.0",
+                "download_path": "/api/saves/900/content",
+                "screenshot": None,
+            },
+            "states": {},
+            "thumbnail": None,
+        }
+        row.update(overrides)
+        return row
 
     @classmethod
     def save_row(cls, **overrides):
@@ -218,12 +293,14 @@ class FakeRomM(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _bytes(self, status, data, content_type="application/octet-stream", filename=None):
+    def _bytes(self, status, data, content_type="application/octet-stream", filename=None, headers=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -247,7 +324,9 @@ class FakeRomM(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(parsed.path)
         query = urllib.parse.parse_qs(parsed.query)
         if path == "/api/heartbeat":
-            return self._json(200, {"SYSTEM": {"VERSION": "5.4.1-test"}})
+            return self._json(200, {"SYSTEM": {"VERSION": "5.5.1-test"},
+                                    "SAVE_SYNC": {"SNAPSHOT_RETENTION": 10,
+                                                  "SNAPSHOT_BRANCH_LIFETIME_DAYS": 30}})
         if path == "/assets/romm/resources/roms/13/180/manual/1942.pdf":
             return self._bytes(200, PDF_BYTES, "application/pdf", "1942.pdf")
         if path == "/assets/romm/resources/roms/13/180/screenshots/0.jpg":
@@ -303,7 +382,8 @@ class FakeRomM(BaseHTTPRequestHandler):
                 page = [{k: v for k, v in r.items() if k != "files"} for r in page]
             return self._json(200, {"items": page, "total": len(items), "limit": limit, "offset": offset})
         if path == "/api/roms/180":
-            return self._json(200, {**ROM_NES, **self.media_fields()})
+            return self._json(200, {**ROM_NES, **self.media_fields(),
+                                    **(getattr(type(self), "rom_extra", None) or {})})
         if path == "/api/roms/181":
             return self._json(200, ROM_SWITCH)
         if path == "/api/roms/180/content/1942%20(Japan%2C%20USA).zip" or path == "/api/roms/180/content/1942 (Japan, USA).zip":
@@ -323,7 +403,41 @@ class FakeRomM(BaseHTTPRequestHandler):
             return self._json(200, rows)
         if path == "/api/saves/900":
             return self._json(200, self.save_row())
+        if path == "/api/channels":
+            rows = list(type(self).channel_rows)
+            if not rows:
+                return self._json(404, {"detail": "no such endpoint " + path})
+            wanted = (query.get("channel_id") or [""])[0]
+            if wanted:
+                rows = [row for row in rows if str(row.get("id")) == wanted]
+            elif (query.get("rom_file_id") or [""])[0]:
+                wanted_file = (query.get("rom_file_id") or [""])[0]
+                rows = [row for row in rows if str(row.get("rom_file_id")) == wanted_file]
+            return self._json(200, rows)
+        if path == "/api/snapshots":
+            rows = list(type(self).snapshot_rows)
+            cursor = (query.get("cursor") or [""])[0]
+            if cursor:
+                rows = [row for row in rows if int(row.get("id") or 0) < int(cursor)]
+            limit = int((query.get("limit") or ["50"])[0])
+            return self._json(200, rows[:limit])
+        if path.startswith("/api/snapshots/"):
+            wanted = path.rsplit("/", 1)[-1]
+            row = next((item for item in type(self).snapshot_rows
+                        if str(item.get("id")) == wanted), None)
+            if row is None:
+                return self._json(404, {"detail": "Snapshot not found"})
+            return self._json(200, row)
         if path.startswith("/api/saves/900/content"):
+            core = (query.get("core") or [""])[0]
+            type(self).save_content_queries.append(core)
+            if core == "unsupported-core":
+                return self._json(422, {"detail": "sigil cannot convert this save"})
+            if core:
+                return self._bytes(200, b"CONVERTED-FOR-" + core.encode(),
+                                   "application/octet-stream",
+                                   "1942 (Japan, USA).dsv",
+                                   {"X-Save-Path": "saves/retroarch/saves/1942%20(Japan%2C%20USA).dsv"})
             return self._bytes(200, self.save_bytes, "application/octet-stream",
                                "1942 (Japan, USA) [tagged].srm")
         if path.startswith("/api/saves/901/content"):
@@ -401,6 +515,51 @@ class FakeRomM(BaseHTTPRequestHandler):
             )
             self.state_uploaded.append({"row": row, "data": data, "name": name or "state.state"})
             return self._json(200, row)
+        if path == "/api/snapshots" and "multipart/form-data" in content_type:
+            manifest: dict = {}
+            chunk = raw[1] if isinstance(raw, tuple) else b""
+            try:
+                manifest = json.loads(chunk or b"{}")
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                manifest = {}
+            type(self).snapshot_pushes.append({"manifest": manifest, "query": query})
+            if type(self).snapshot_mode == "branch":
+                return self._json(409, {
+                    "detail": "the channel moved on",
+                    "reason": "moved",
+                    "current": self.snapshot_row(702, current=True),
+                    "branch": self.snapshot_row(704, kind="branch"),
+                })
+            if manifest.get("channel_id"):
+                snapshot = self.snapshot_row(
+                    703, current=True,
+                    parent_snapshot_id=manifest.get("parent_snapshot_id"),
+                    channel_id=manifest.get("channel_id"),
+                    kind="current",
+                )
+                type(self).snapshot_rows.insert(0, snapshot)
+                for row in type(self).channel_rows:
+                    row["current_snapshot_id"] = 703
+                    row["snapshot_count"] = int(row.get("snapshot_count") or 0) + 1
+                    row["current"] = snapshot
+                return self._json(201, snapshot)
+            forked = {
+                "id": "5c1f2f6a-2a4b-4c9d-9e11-6f7a8b9c0d22",
+                "label": str(manifest.get("label") or "fork"),
+                "is_public": False,
+                "is_hardcore": bool(manifest.get("is_hardcore")),
+                "is_own": True,
+                "owner_username": "james",
+                "current_snapshot_id": 705,
+                "rom_id": 180,
+                "rom_file_id": int(manifest.get("rom_file_id") or 469),
+                "created_at": "2026-12-07T10:00:00+00:00",
+                "updated_at": "2026-12-07T10:00:00+00:00",
+                "snapshot_count": 1,
+                "current": self.snapshot_row(705, current=True, kind="current"),
+            }
+            type(self).channel_rows.append(forked)
+            return self._json(201, self.snapshot_row(705, current=True, kind="current"))
         if path == "/api/sync/negotiate":
             if self.save_mode == "absent":
                 return self._json(404, {"detail": "no such endpoint " + path})
@@ -597,6 +756,25 @@ class FakeRomM(BaseHTTPRequestHandler):
             overrides["labels"] = body.get("labels") or []
         return self._json(200, self.save_row(**overrides))
 
+    def do_PATCH(self):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}")
+        match = re.fullmatch(r"/api/snapshots/(\d+)", path)
+        if match:
+            snapshot_id = int(match.group(1))
+            type(self).snapshot_pins.append({"id": snapshot_id, "body": body})
+            row = next((item for item in type(self).snapshot_rows
+                        if int(item.get("id") or 0) == snapshot_id), None)
+            if row is None:
+                return self._json(404, {"detail": "Snapshot not found"})
+            if "is_pinned" in body:
+                row["is_pinned"] = bool(body.get("is_pinned"))
+                row["pin_count"] = 1 if row["is_pinned"] else 0
+            return self._json(200, row)
+        return self._json(404, {"detail": "no such endpoint"})
+
     def do_DELETE(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(parsed.path)
@@ -643,7 +821,8 @@ ROM_NES = {
     "path_cover_large": "/assets/roms/13/180/cover/big.png",
     "path_cover_small": "/assets/roms/13/180/cover/small.png",
     "summary": "A vertical shooter.",
-    "files": [{"file_name": "1942 (Japan, USA).zip", "file_size_bytes": 12, "is_top_level": True, "file_path": "roms/nes"}],
+    "files": [{"id": 469, "file_name": "1942 (Japan, USA).zip", "file_size_bytes": 12, "is_top_level": True,
+               "file_path": "roms/nes", "category": "game"}],
     "metadatum": {"genres": ["Shooter"], "player_count": "2"},
 }
 
@@ -1140,6 +1319,35 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
                          "clearing the choice returns the library's default")
         self.assertEqual(self.store.get()["emulation"]["platform_emulators"], {})
 
+    def test_13_arcade_families_map_to_their_own_emulator_and_folder(self):
+        """RomM 5.5 splits arcade per emulator family; each one must still resolve."""
+        mapping = self.app.emulibrary.platform_mapping("mame")
+        assert mapping is not None
+        self.assertEqual(mapping["platform"], "arcade")
+        self.assertEqual(mapping["launcher"], "mame")
+        self.assertEqual(mapping["dir"], "mame")
+        self.assertTrue(mapping["path"].endswith("/mame"))
+
+        mapping = self.app.emulibrary.platform_mapping("fbneo")
+        assert mapping is not None
+        self.assertEqual(mapping["platform"], "arcade")
+        self.assertEqual(mapping["launcher"], "retroarch",
+                         "FBNeo sets need the fbneo core, not MAME")
+        self.assertEqual(mapping["dir"], "fbneo")
+
+        mapping = self.app.emulibrary.platform_mapping("naomi")
+        assert mapping is not None
+        self.assertEqual(mapping["platform"], "naomi")
+        self.assertEqual(mapping["launcher"], "flycast")
+
+        self.assertIsNone(self.app.emulibrary.platform_mapping("teknoparrot"),
+                          "no Linux emulator owns TeknoParrot sets")
+
+    def test_14_a_remembered_emulator_beats_the_family_default(self):
+        mapping = self.app.emulibrary.platform_mapping("fbneo", emulator="mame")
+        assert mapping is not None
+        self.assertEqual(mapping["launcher"], "mame")
+
 class UnitTests(unittest.TestCase):
     def test_device_pairing_requests_platform_write(self):
         from rommarcade import REQUESTED_SCOPES
@@ -1160,6 +1368,31 @@ class UnitTests(unittest.TestCase):
         self.assertFalse(matches_rom_stem("1942 (Japan, USA) (En,Fr).srm", "1942 (Japan, USA)"),
                          "a differently tagged dump is another ROM's save")
         self.assertFalse(matches_rom_stem("1942 (Japan, USA) 2.srm", "1942 (Japan, USA)"))
+
+    def test_a_patch_beside_a_game_is_not_the_game(self):
+        from rommarcade.naming import rom_file, rom_target_name
+
+        rom = {"id": 1, "files": [
+            {"id": 1, "file_name": "Game (USA) [Update].zip", "is_top_level": True,
+             "category": "update"},
+            {"id": 2, "file_name": "Game (USA).zip", "is_top_level": True, "category": "game"},
+        ]}
+        game = rom_file(rom)
+        assert game is not None
+        self.assertEqual(game["id"], 2)
+        self.assertEqual(rom_target_name(rom), "Game (USA).zip")
+
+    def test_a_hack_or_translation_is_the_game(self):
+        from rommarcade.naming import rom_file
+
+        rom = {"id": 2, "files": [
+            {"id": 3, "file_name": "Game (USA) [Hack].nes", "is_top_level": True,
+             "category": "hack"},
+        ]}
+        game = rom_file(rom)
+        assert game is not None
+        self.assertEqual(game["id"], 3,
+                         "a hack-only game still has a file to install and play")
 
     def test_display_lists_from_each_platform(self):
         kscreen = json.dumps({"outputs": [
@@ -2395,6 +2628,169 @@ class SaveManagementTests(unittest.TestCase):
         status, payload = self.call("/api/saves/900/delete", "POST", {})
         self.assertTrue(payload["deleted"])
         self.assertIn(900, FakeRomM.deleted)
+
+    # -- RomM 5.5 save channels -------------------------------------------
+
+    def channels_fixture(self, mode=""):
+        """Give the fake two snapshots on one channel and drop every cache."""
+        FakeRomM.reset_channels(mode=mode)
+        self.app.save_sync._snapshots_unsupported.clear()
+        self.app._cache_clear()
+
+    def test_20_the_panel_lists_channels_with_the_servers_limits(self):
+        self.channels_fixture()
+        status, panel = self.call("/api/roms/180/saves")
+        self.assertEqual(status, 200, panel)
+        self.assertTrue(panel["channels_supported"])
+        channel = panel["channels"][0]
+        self.assertEqual(channel["label"], "default")
+        self.assertTrue(channel["is_own"])
+        self.assertEqual(channel["snapshot_count"], 2)
+        self.assertEqual(channel["current_snapshot_id"], 702)
+        self.assertEqual(channel["current"]["device"], "living-room")
+        self.assertEqual(channel["current"]["save_id"], 900)
+        self.assertEqual(panel["limits"], {"retention": 10, "branch_days": 30})
+
+    def test_21_channel_history_is_read_on_demand(self):
+        self.channels_fixture()
+        status, payload = self.call(
+            f"/api/roms/180/saves/channels?channel={FakeRomM.channel_id}")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["channel"]["label"], "default")
+        self.assertEqual([row["id"] for row in payload["snapshots"]], [702, 701])
+        newest, older = payload["snapshots"]
+        self.assertFalse(newest["is_pinned"])
+        self.assertEqual(newest["save_id"], 900)
+        self.assertEqual(older["save_id"], 905)
+        self.assertIsNone(older["parent_snapshot_id"], "the channel's first snapshot is a root")
+        self.assertFalse(payload["more"])
+
+    def test_22_restore_names_the_parent_and_the_expected_current(self):
+        self.channels_fixture()
+        status, payload = self.call("/api/roms/180/saves/snapshots", "POST", {
+            "op": "restore", "channel_id": FakeRomM.channel_id, "snapshot_id": 701,
+        })
+        self.assertEqual(status, 200, payload)
+        manifest = FakeRomM.snapshot_pushes[-1]["manifest"]
+        self.assertEqual(manifest["channel_id"], FakeRomM.channel_id)
+        self.assertEqual(manifest["rom_file_id"], 469)
+        self.assertEqual(manifest["parent_snapshot_id"], 701)
+        self.assertEqual(manifest["expected_current_id"], 702,
+                         "a restore builds on the head it saw")
+        self.assertNotIn("save", manifest, "the bytes are already on the server")
+        self.assertEqual(payload["channel"]["current_snapshot_id"], 703)
+
+    def test_23_fork_starts_a_channel_from_a_snapshot(self):
+        self.channels_fixture()
+        status, payload = self.call("/api/roms/180/saves/snapshots", "POST", {
+            "op": "fork", "channel_id": FakeRomM.channel_id, "snapshot_id": 701,
+            "label": "speedrun",
+        })
+        self.assertEqual(status, 200, payload)
+        manifest = FakeRomM.snapshot_pushes[-1]["manifest"]
+        self.assertEqual(manifest["label"], "speedrun")
+        self.assertNotIn("channel_id", manifest, "a fork names a new channel")
+        self.assertIsNone(manifest["expected_current_id"])
+        self.assertEqual(manifest["parent_snapshot_id"], 701)
+        self.assertEqual(payload["op"], "fork")
+        labels = [row["label"] for row in FakeRomM.channel_rows]
+        self.assertIn("speedrun", labels)
+
+    def test_24_pin_and_unpin_a_snapshot(self):
+        self.channels_fixture()
+        status, payload = self.call("/api/roms/180/saves/snapshots", "POST", {
+            "op": "pin", "channel_id": FakeRomM.channel_id, "snapshot_id": 701,
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.snapshot_pins[-1],
+                         {"id": 701, "body": {"is_pinned": True}})
+        self.assertTrue(payload["snapshot"]["is_pinned"])
+        status, payload = self.call("/api/roms/180/saves/snapshots", "POST", {
+            "op": "unpin", "channel_id": FakeRomM.channel_id, "snapshot_id": 701,
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(FakeRomM.snapshot_pins[-1],
+                         {"id": 701, "body": {"is_pinned": False}})
+
+    def test_25_a_push_another_device_won_is_a_409_branch(self):
+        self.channels_fixture(mode="branch")
+        status, payload = self.call("/api/roms/180/saves/snapshots", "POST", {
+            "op": "restore", "channel_id": FakeRomM.channel_id, "snapshot_id": 701,
+        })
+        self.assertEqual(status, 409, payload)
+        self.assertEqual(payload["code"], "SAVE_SNAPSHOT_BRANCH")
+        self.assertEqual(payload["snapshot_status"], "branch")
+        self.assertIn("branch", payload["error"])
+        _, panel = self.call("/api/roms/180/saves")
+        self.assertTrue(panel["channels"], "the panel still lists the channel")
+
+    def test_26_an_older_server_has_no_channel_section(self):
+        FakeRomM.channel_rows = []
+        self.app.save_sync._snapshots_unsupported.clear()
+        self.app._cache_clear()
+        status, panel = self.call("/api/roms/180/saves")
+        self.assertEqual(status, 200, panel)
+        self.assertFalse(panel["channels_supported"])
+        self.assertEqual(panel["channels"], [])
+        self.assertTrue(panel["supported"], "saves still sync by slot")
+
+    def test_26b_a_download_can_ask_romm_to_convert_the_save(self):
+        self.app._cache_clear()
+        FakeRomM.save_content_queries = []
+        request = urllib.request.Request(self.base + "/api/saves/900/download?core=desmume")
+        with urllib.request.urlopen(request, timeout=15) as response:
+            self.assertEqual(response.read(), b"CONVERTED-FOR-desmume")
+            self.assertEqual(response.headers.get("X-RomMArcade-Converted"), "1")
+            self.assertIn("1942%20%28Japan%2C%20USA%29.dsv", response.headers.get("Content-Disposition", ""),
+                          "the converted file keeps the name RomM made for this emulator")
+        self.assertEqual(FakeRomM.save_content_queries, ["desmume"])
+
+    def test_26c_a_conversion_romm_refuses_falls_back_to_the_stored_file(self):
+        FakeRomM.save_content_queries = []
+        request = urllib.request.Request(
+            self.base + "/api/saves/900/download?core=unsupported-core")
+        with urllib.request.urlopen(request, timeout=15) as response:
+            self.assertEqual(response.read(), FakeRomM.save_bytes)
+            self.assertEqual(response.headers.get("X-RomMArcade-Converted"), "0")
+        self.assertEqual(FakeRomM.save_content_queries, ["unsupported-core", ""],
+                         "the retry drops the core, it does not fail the download")
+
+    def test_27_a_bad_snapshot_action_is_rejected(self):
+        self.channels_fixture()
+        status, payload = self.call("/api/roms/180/saves/snapshots", "POST", {
+            "op": "explode", "channel_id": FakeRomM.channel_id, "snapshot_id": 701,
+        })
+        self.assertEqual(status, 502, payload)
+        self.assertEqual(FakeRomM.snapshot_pushes, [])
+
+    def test_28_detail_carries_release_type_version_and_steam_id(self):
+        FakeRomM.rom_extra = {
+            "steam_id": 3590,
+            "version": "1.2",
+            "files": [{"id": 469, "file_name": "1942 (Japan, USA) [T+Eng].zip",
+                       "file_size_bytes": 12, "is_top_level": True,
+                       "file_path": "roms/nes", "category": "translation"}],
+        }
+        try:
+            self.app._cache_clear()
+            status, payload = self.call("/api/roms/180")
+            self.assertEqual(status, 200, payload)
+            rom = payload["rom"]
+            self.assertEqual(rom["release_type"], "translation")
+            self.assertEqual(rom["version"], "1.2")
+            self.assertEqual(rom["steam_id"], 3590)
+        finally:
+            FakeRomM.rom_extra = {}
+            self.app._cache_clear()
+
+    def test_29_a_game_file_type_is_not_a_release_type(self):
+        self.app._cache_clear()
+        status, payload = self.call("/api/roms/180")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["rom"]["release_type"], "game",
+                         "a plain game file stays unlabelled by the UI")
+        self.assertIsNone(payload["rom"]["steam_id"],
+                          "RomM only sets steam_id for a Steam match")
 
 
 class LibraryIntegrationTests(unittest.TestCase):

@@ -29,6 +29,28 @@ from typing import Any, Callable
 from .config import data_dir as romm_data_dir
 
 
+# RomM 5.5 splits arcade into one platform per emulator family: a folder named
+# `mame`, `mame-advmame`, `fbneo` or `fba` gets its own platform, as does a board
+# slug such as `naomi` or `daphne`.  EmuLibrary keeps one Arcade catalogue entry,
+# so each family is mapped to the platform that owns its emulator, and to the
+# emulator that reads those sets.  A slug with no Linux emulator (Lindbergh,
+# TeknoParrot) is left unmapped on purpose: naming a launcher that cannot open
+# the ROM is worse than saying there is none.
+ARCADE_FAMILIES: dict[str, tuple[str, str, str]] = {
+    # RomM slug: (library platform, emulator, core)
+    "mame": ("arcade", "mame", ""),
+    "mame-advmame": ("arcade", "mame", ""),
+    "fbneo": ("arcade", "retroarch", "fbneo"),
+    "fba": ("arcade", "retroarch", "fbneo"),
+    "naomi": ("naomi", "flycast", ""),
+    "naomi2": ("naomi2", "flycast", ""),
+    "naomigd": ("naomigd", "flycast", ""),
+    "atomiswave": ("atomiswave", "flycast", ""),
+    "triforce": ("triforce", "dolphin", ""),
+    "daphne": ("daphne", "retroarch", ""),
+}
+
+
 class EmuLibraryUnavailable(RuntimeError):
     """The package is missing or its catalogue cannot be loaded."""
 
@@ -613,6 +635,28 @@ class EmuLibraryService:
         ))
         mapping["states_root"] = self.state_dir(platform_id, emulator_id)
 
+    def _keep_family_folder(self, mapping: dict[str, Any], requested: str,
+                            platform_id: str) -> None:
+        """Install an arcade family's sets under the folder RomM names them with.
+
+        RomM 5.5 keeps `mame`, `fbneo` and the rest as separate platforms with
+        their own folders; EmuLibrary's single Arcade entry points at `arcade`.
+        A set dumped for FBNeo belongs in `roms/fbneo`, where RomM indexed it,
+        not in the folder another family's sets use.
+        """
+        if not requested or requested == platform_id:
+            return
+        current = str(mapping.get("path") or "")
+        folder = requested.replace("\\", "/").strip("/")
+        if not current or not folder:
+            return
+        root = os.path.dirname(current.rstrip(os.sep))
+        if not root:
+            return
+        mapping["dir"] = folder
+        mapping["path"] = os.path.join(root, folder)
+        mapping["exists"] = os.path.isdir(mapping["path"])
+
     def platform_mapping(self, value: str,
                          emulator: str | None = None) -> dict[str, Any] | None:
         """Resolve one RomM platform to an EmuLibrary layout row with a cached BIOS summary.
@@ -624,6 +668,14 @@ class EmuLibraryService:
         """
         if not self._load():
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
+        requested = str(value or "").strip()
+        family = ARCADE_FAMILIES.get(requested.lower())
+        if family is not None:
+            # The catalogue is keyed by its own platform id; the RomM slug only
+            # decides which emulator family this is. A remembered choice still
+            # wins over the family's default.
+            value = family[0]
+            emulator = emulator or (family[1] or None)
         if self._native is not None:
             try:
                 mapping = self._native_call("platform_mapping", {"platform": value})
@@ -678,6 +730,8 @@ class EmuLibraryService:
                             [row for row in mapping.get("emulators") or [] if isinstance(row, dict)],
                             core_info,
                         ))
+                if family is not None and mapping is not None:
+                    self._keep_family_folder(mapping, requested, value)
                 return mapping
             except EmuLibraryUnavailable:
                 pass
@@ -708,7 +762,7 @@ class EmuLibraryService:
         bios = self._bios_fields(
             platform_id, chosen["id"] if chosen else None, layout["bios_root"],
         )
-        return {
+        mapping = {
             "platform": platform_id,
             "slug": platform_id,
             "name": platform.name,
@@ -735,6 +789,9 @@ class EmuLibraryService:
             "installed_count": sum(1 for item in detected if item["installed"]),
             "layout": layout,
         }
+        if family is not None:
+            self._keep_family_folder(mapping, requested, platform_id)
+        return mapping
 
     # -- public read API --------------------------------------------------
     def layout(self) -> dict[str, Any]:

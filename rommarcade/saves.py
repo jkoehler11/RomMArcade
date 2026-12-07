@@ -36,7 +36,7 @@ from typing import Any, Callable, Iterable
 
 from . import CLIENT_ID, __version__
 from .config import data_dir
-from .naming import matches_rom_stem, rom_target_name
+from .naming import ADDENDA_CATEGORIES, MEDIA_CATEGORIES, matches_rom_stem, rom_target_name
 from .romm import RomMError
 
 SLOT = "autosave"
@@ -804,6 +804,8 @@ class SaveSyncService:
         self._snapshots_unsupported: set[str] = set()
         # Channels already holding a current snapshot: never pushed into again.
         self._channels_settled: set[str] = set()
+        # The server's own snapshot retention and branch lifetime, per server.
+        self._limits: dict[str, tuple[float, dict[str, Any]]] = {}
         # Every game on a platform by normalized name, for identifying a save that
         # names its own game (a Dreamcast card says "SONIC ADVENTURE").
         self._platform_games: dict[int, dict[str, list[int]]] = {}
@@ -1609,6 +1611,10 @@ class SaveSyncService:
             "playing": "",
             "playing_at": "",
             "root": context.root,
+            # What this machine will read the save with; a download can ask RomM
+            # to convert the save for this core.
+            "emulator": str(mapping.get("launcher_name") or mapping.get("launcher") or ""),
+            "core": str(mapping.get("core") or ""),
             "title_id": context.title_id,
             # Saves just bound to the game whose name they carry.
             "claimed": claimed,
@@ -1671,7 +1677,177 @@ class SaveSyncService:
             if entry["latest"] is None:
                 entry["latest"] = row.get("id")
         out["slots"] = sorted(slots.values(), key=lambda entry: (entry["slot"] is None, entry["slot"] or ""))
+        # RomM 5.5 files saves as channels (one playthrough of one ROM file) and
+        # versions each sync as a snapshot. The slot rows above stay, because a
+        # legacy upload still lands there; the channels are what the Save data
+        # tab shows, with their history and the pin/branch controls.
+        try:
+            out.update(self.channels_for(rom, client, server_key))
+        except RomMError as exc:
+            if not _unsupported_error(exc):
+                raise
+            out["channels"] = []
+            out["channels_supported"] = False
+        out["limits"] = self.sync_limits(client, server_key)
         return out
+
+    # -- channels and snapshots -------------------------------------------
+    #
+    # RomM 5.5 keeps each channel's newest SNAPSHOT_RETENTION snapshots plus any
+    # pinned one, and leaves an unpinned branch for
+    # SNAPSHOT_BRANCH_LIFETIME_DAYS.  The numbers are the server's, so they come
+    # from the heartbeat rather than being guessed here.
+
+    def sync_limits(self, client, server_key: str) -> dict[str, Any]:
+        """The server's snapshot limits, read once every few minutes."""
+        cached = self._limits.get(server_key)
+        now = time.monotonic()
+        if cached is not None and now - cached[0] < 300:
+            return dict(cached[1])
+        limits: dict[str, Any] = {}
+        try:
+            block = client.heartbeat().get("SAVE_SYNC") or {}
+            if isinstance(block, dict):
+                for key, name in (("SNAPSHOT_RETENTION", "retention"),
+                                  ("SNAPSHOT_BRANCH_LIFETIME_DAYS", "branch_days")):
+                    value = block.get(key)
+                    if isinstance(value, int) and value > 0:
+                        limits[name] = value
+        except (RomMError, AttributeError):
+            limits = {}
+        self._limits[server_key] = (now, limits)
+        return dict(limits)
+
+    def channels_for(self, rom: dict[str, Any], client,
+                     server_key: str) -> dict[str, Any]:
+        """Every channel on this game's ROM file, with its current snapshot."""
+        if server_key in self._snapshots_unsupported:
+            return {"channels": [], "channels_supported": False}
+        file_id = self._rom_file_id(client, rom)
+        if not file_id:
+            return {"channels": [], "channels_supported": True, "rom_file_id": 0}
+        try:
+            rows = client.channels(rom_file_id=file_id) or []
+        except RomMError as exc:
+            if _unsupported_error(exc):
+                self._snapshots_unsupported.add(server_key)
+                return {"channels": [], "channels_supported": False}
+            raise
+        rows = [row for row in rows if isinstance(row, dict)]
+        return {
+            "channels": [_channel_public(row) for row in rows],
+            "channels_supported": True,
+            "rom_file_id": file_id,
+        }
+
+    def snapshots_for(self, rom: dict[str, Any], client,
+                      server_key: str, channel_id: str,
+                      cursor: str | int | None = None,
+                      limit: int = 30) -> dict[str, Any]:
+        """One channel's history, newest first, with the channel's own row."""
+        if server_key in self._snapshots_unsupported:
+            raise SaveSyncError(
+                "This RomM server has no save channels.",
+                {"status": "unsupported", "channel_id": channel_id},
+            )
+        channel = self._channel(client, server_key, channel_id)
+        if channel is None:
+            raise SaveSyncError("No such save channel on RomM.", {"status": "error"})
+        file_id = self._rom_file_id(client, rom)
+        if file_id and channel.get("rom_file_id") not in (None, file_id):
+            raise SaveSyncError("That save channel belongs to a different game.",
+                                {"status": "error"})
+        page = client.snapshots(channel_id, limit=limit, cursor=cursor) or []
+        page = [row for row in page if isinstance(row, dict)]
+        oldest = page[-1].get("id") if page else None
+        return {
+            "channel": _channel_public(channel),
+            "snapshots": [_snapshot_public(row) for row in page],
+            "cursor": oldest if page and len(page) >= limit else None,
+            "more": bool(page) and len(page) >= limit,
+            "limits": self.sync_limits(client, server_key),
+        }
+
+    def snapshot_action(self, rom: dict[str, Any], mapping: dict[str, Any],
+                        client, server: dict[str, Any] | None, body: dict[str, Any]) -> dict[str, Any]:
+        """Restore, fork or pin a snapshot, as RomM's Save data tab does.
+
+        - **restore** makes an older snapshot the channel's new current; the
+          server nests it as the new snapshot's parent, so no bytes travel.
+        - **fork** starts a new channel from a snapshot, which is how a branch is
+          kept without touching the playthrough it came from.
+        - **pin** keeps a snapshot past the channel's retention limit.
+        """
+        server_key = self._server_key(server)
+        op = str(body.get("op") or "").strip().lower()
+        channel_id = str(body.get("channel_id") or "").strip()
+        snapshot_id = int(body.get("snapshot_id") or 0)
+        if op not in ("restore", "fork", "pin", "unpin"):
+            raise SaveSyncError("Unknown save channel action.", {"status": "error"})
+        if not channel_id:
+            raise SaveSyncError("A save channel is required.", {"status": "error"})
+        channel = self._channel(client, server_key, channel_id)
+        if channel is None:
+            raise SaveSyncError("No such save channel on RomM.", {"status": "error"})
+        if op in ("pin", "unpin"):
+            if snapshot_id <= 0:
+                raise SaveSyncError("A snapshot is required.", {"status": "error"})
+            row = client.set_snapshot_pinned(snapshot_id, op == "pin") or {}
+            return {"channel": _channel_public(channel),
+                    "snapshot": _snapshot_public(row) if row else None}
+        if snapshot_id <= 0:
+            raise SaveSyncError("A snapshot is required.", {"status": "error"})
+        snapshot = client.json("GET", f"/api/snapshots/{int(snapshot_id)}") or {}
+        if not isinstance(snapshot, dict) or int(snapshot.get("id") or 0) != snapshot_id:
+            raise SaveSyncError("That snapshot is not on RomM any more.", {"status": "error"})
+        file_id = int(channel.get("rom_file_id") or 0) or self._rom_file_id(client, rom)
+        if not file_id:
+            raise SaveSyncError("This game has no file a channel can hold.",
+                                {"status": "error"})
+        identity = self.identity(client, server) or {}
+        manifest: dict[str, Any] = {
+            "rom_file_id": int(file_id),
+            "parent_snapshot_id": snapshot_id,
+        }
+        if snapshot.get("is_hardcore"):
+            manifest["is_hardcore"] = True
+        if op == "restore":
+            manifest["channel_id"] = channel_id
+            manifest["expected_current_id"] = channel.get("current_snapshot_id")
+        else:
+            label = str(body.get("label") or "").strip() or self._fork_label(channel)
+            manifest["label"] = label
+            manifest["expected_current_id"] = None
+        try:
+            result = client.push_snapshot_manifest(
+                manifest, device_id=identity.get("device_id") or None
+            ) or {}
+        except RomMError as exc:
+            if exc.status == 409:
+                raise SaveSyncError(
+                    "Another device pushed to this channel first. Refresh and try "
+                    "again — the earlier push is kept as a branch.",
+                    {"status": "branch", "channel_id": channel_id},
+                ) from None
+            if _unsupported_error(exc):
+                self._snapshots_unsupported.add(server_key)
+                raise SaveSyncError("This RomM server has no save channels.",
+                                    {"status": "unsupported"}) from None
+            raise
+        refreshed = self._channel(client, server_key,
+                                  str(result.get("channel_id") or channel_id))
+        self._channels_settled.discard(channel_id)
+        return {
+            "ok": True,
+            "op": op,
+            "snapshot": _snapshot_public(result),
+            "channel": _channel_public(refreshed or channel),
+        }
+
+    @staticmethod
+    def _fork_label(channel: dict[str, Any]) -> str:
+        base = str(channel.get("label") or "default").strip() or "default"
+        return _clean_slot(f"{base} fork")[:64]
 
     def _slot_head_matches(self, client, rom_id: int, slot: str,
                            content_hash: str | None) -> bool:
@@ -1858,13 +2034,34 @@ class SaveSyncService:
         return {"slot": local.slot, "file": local.name, "save_id": item.get("save_id"),
                 "bytes": item.get("bytes") or 0}
 
-    def download_save(self, client, save_id: int) -> tuple[bytes, str, str]:
-        """Bytes, media type and file name for one server save."""
-        response = client.open_save_content(int(save_id), optimistic=False)
+    def download_save(self, client, save_id: int, core: str = "") -> tuple[bytes, str, str, bool]:
+        """Bytes, media type, file name and whether RomM converted them.
+
+        `core` asks RomM 5.5 to convert the save for the emulator that will read
+        it (a melonDS DS save becomes a DeSmuME one).  A server that cannot
+        convert answers 400/422/503; the stored file is served instead, so a
+        download never fails over a conversion the user did not need.
+        """
+        converted = False
+        try:
+            response = client.open_save_content(
+                int(save_id), optimistic=False, core=core or None
+            )
+        except RomMError as exc:
+            if not core or exc.status not in (400, 404, 409, 422, 501, 503):
+                raise
+            self.log(f"save {save_id}: RomM could not convert it for {core} ({exc}); "
+                     "downloading the stored file")
+            response = client.open_save_content(int(save_id), optimistic=False)
+        else:
+            converted = bool(core)
         try:
             data = response.read(MAX_UPLOAD + 1)
             content_type = response.headers.get("Content-Type") or "application/octet-stream"
             disposition = response.headers.get("Content-Disposition") or ""
+            # A converted save is named for the emulator it is for, and the
+            # server says where it belongs relative to the save root.
+            save_path = response.headers.get("X-Save-Path") or ""
         finally:
             response.close()
         if len(data) > MAX_UPLOAD:
@@ -1876,7 +2073,11 @@ class SaveSyncService:
             name = urllib.parse.unquote(disposition[lowered.index(marker) + len(marker):].split(";")[0].strip().strip('"'))
         elif "filename=" in lowered:
             name = disposition[lowered.index("filename=") + 9:].split(";")[0].strip().strip('"')
-        return data, content_type, name or f"save-{int(save_id)}.bin"
+        if save_path:
+            target = urllib.parse.unquote(save_path).replace("\\", "/").rstrip("/")
+            if target:
+                name = target.rsplit("/", 1)[-1] or name
+        return data, content_type, name or f"save-{int(save_id)}.bin", converted
 
     def watch_exit(self, process, rom: dict[str, Any], mapping: dict[str, Any],
                    client, server: dict[str, Any] | None) -> None:
@@ -2160,14 +2361,14 @@ class SaveSyncService:
         files = [item for item in rom.get("files") or [] if isinstance(item, dict)]
         files = [item for item in files
                  if not item.get("missing_from_fs")
-                 and (item.get("category") in (None, "", "game"))]
+                 and str(item.get("category") or "game") not in MEDIA_CATEGORIES | ADDENDA_CATEGORIES]
         if not files:
             detail = client.rom(int(rom["id"])) or {}
             rom = {**rom, "files": detail.get("files") or rom.get("files") or []}
             files = [item for item in rom.get("files") or [] if isinstance(item, dict)]
             files = [item for item in files
                      if not item.get("missing_from_fs")
-                     and (item.get("category") in (None, "", "game"))]
+                     and str(item.get("category") or "game") not in MEDIA_CATEGORIES | ADDENDA_CATEGORIES]
         if not files:
             return 0
         loaders = {"cue", "gdi", "m3u", "ccd", "mds", "toc"}
@@ -2395,6 +2596,55 @@ def _tidy_legacy_backups(root: str, stem: str) -> None:
             os.replace(source, os.path.join(folder, name))
         except OSError:
             continue
+
+
+def _snapshot_public(row: dict[str, Any]) -> dict[str, Any]:
+    """One snapshot as the Save data tab draws it."""
+    save = row.get("save") if isinstance(row.get("save"), dict) else {}
+    device = row.get("device") if isinstance(row.get("device"), dict) else {}
+    states = row.get("states") if isinstance(row.get("states"), dict) else {}
+    state_slots = sum(len(slots) for slots in states.values() if isinstance(slots, dict))
+    return {
+        "id": int(row.get("id") or 0),
+        "kind": str(row.get("kind") or ""),
+        "channel_id": row.get("channel_id") or "",
+        "parent_snapshot_id": row.get("parent_snapshot_id"),
+        "created_at": row.get("created_at") or "",
+        "emulator": str(row.get("emulator") or ""),
+        "device": str(device.get("name") or device.get("client") or ""),
+        "is_own_device": bool(device.get("is_own")),
+        "is_hardcore": bool(row.get("is_hardcore")),
+        "is_pinned": bool(row.get("is_pinned")),
+        "pin_count": int(row.get("pin_count") or 0),
+        "is_public": bool(row.get("is_public")),
+        "save_id": int(save.get("id") or 0),
+        "file_name": str(save.get("file_name") or ""),
+        "size": int(save.get("file_size_bytes") or 0),
+        "content_hash": str(save.get("content_hash") or ""),
+        "save_emulator": str(save.get("emulator") or ""),
+        "save_core": str(save.get("core") or ""),
+        "state_slots": state_slots,
+        "thumbnail": bool(row.get("thumbnail")),
+    }
+
+
+def _channel_public(row: dict[str, Any]) -> dict[str, Any]:
+    """One channel with its current snapshot, as the Save data tab draws it."""
+    current = row.get("current") if isinstance(row.get("current"), dict) else None
+    return {
+        "id": str(row.get("id") or ""),
+        "label": str(row.get("label") or "default"),
+        "is_own": bool(row.get("is_own")),
+        "owner": str(row.get("owner_username") or ""),
+        "is_public": bool(row.get("is_public")),
+        "is_hardcore": bool(row.get("is_hardcore")),
+        "current_snapshot_id": row.get("current_snapshot_id"),
+        "snapshot_count": int(row.get("snapshot_count") or 0),
+        "rom_file_id": row.get("rom_file_id"),
+        "created_at": row.get("created_at") or "",
+        "updated_at": row.get("updated_at") or "",
+        "current": _snapshot_public(current) if current else None,
+    }
 
 
 def _save_public(row: dict[str, Any]) -> dict[str, Any]:

@@ -718,6 +718,18 @@ class PanelSyncedTests(unittest.TestCase):
             def saves(inner, rom_id=None, **kwargs):
                 return rows
 
+            def rom(inner, rom_id):
+                return {**SONIC_2, "files": [
+                    {"id": 133323, "file_name": "Sonic Adventure 2 (US).chd", "category": "game"},
+                ]}
+
+            def channels(inner, rom_file_id=None, **kwargs):
+                return []
+
+            def heartbeat(inner):
+                return {"SAVE_SYNC": {"SNAPSHOT_RETENTION": 10,
+                                      "SNAPSHOT_BRANCH_LIFETIME_DAYS": 30}}
+
         service.library = Library()
         service.library_active = lambda: True
         service.identity = lambda client, server: {"device_id": ""}

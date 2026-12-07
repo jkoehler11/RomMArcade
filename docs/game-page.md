@@ -3,6 +3,17 @@
 Everything RomM knows about a title lives on one page. Three surfaces are worth knowing in
 detail: the Overview's metadata grid, Similar games, and the Patcher.
 
+## Header
+
+The header carries the cover, title, and a row of facts about the file: size, whether the game is
+multi-file, how many versions there are, whether it is installed here, the year, and — with RomM
+5.5 — the file's **release type** (`Hack`, `Translation`, `Prototype`, `Demo`, `Mod`, `Update`,
+`DLC`, `Patch`) and the parsed **version** from the file name. A plain game file gets no release
+chip; only the unusual ones are labelled.
+
+**Open in RomM** opens the game in RomM's web UI. A Steam-matched game also gets **Open in Steam**,
+which hands `steam://rungameid/<id>` to the Steam client — RomM fills that id during a scan.
+
 ## Overview
 
 Below the summary, the page shows what RomM scraped:

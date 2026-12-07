@@ -323,6 +323,12 @@ export interface Rom {
   version_of?: number
   /** Membership of the RomM favorites collection, not a rom column. */
   favorite?: boolean
+  /** RomM 5.5's parsed version from the file name, when there is one. */
+  version?: string
+  /** RomM's release type for the game file: `hack`, `translation`, `prototype`… */
+  release_type?: string
+  /** Steam's app id for a Steam-matched game; `steam://rungameid/<id>` opens it. */
+  steam_id?: number | null
 }
 
 export interface RomList {
@@ -557,6 +563,64 @@ export interface SaveSlot {
   latest: number | null
 }
 
+export interface SaveSnapshot {
+  id: number
+  kind: 'current' | 'branch' | 'archival' | string
+  channel_id: string
+  parent_snapshot_id: number | null
+  created_at: string
+  emulator: string
+  device: string
+  is_own_device: boolean
+  is_hardcore: boolean
+  is_pinned: boolean
+  pin_count: number
+  is_public: boolean
+  save_id: number
+  file_name: string
+  size: number
+  content_hash: string
+  save_emulator: string
+  save_core: string
+  state_slots: number
+  thumbnail: boolean
+}
+
+export interface SaveChannel {
+  id: string
+  label: string
+  is_own: boolean
+  owner: string
+  is_public: boolean
+  is_hardcore: boolean
+  current_snapshot_id: number | null
+  snapshot_count: number
+  rom_file_id?: number | null
+  created_at: string
+  updated_at: string
+  current: SaveSnapshot | null
+}
+
+export interface SaveLimits {
+  retention?: number
+  branch_days?: number
+}
+
+export interface SaveChannelsResponse {
+  channels: SaveChannel[]
+  channels_supported: boolean
+  rom_file_id?: number
+  limits?: SaveLimits
+}
+
+export interface SnapshotHistoryResponse {
+  channel: SaveChannel
+  snapshots: SaveSnapshot[]
+  cursor: number | null
+  more: boolean
+  limits?: SaveLimits
+}
+
 export interface SavesResponse {
   rom_id: number
   slot: string
@@ -585,6 +649,13 @@ export interface SavesResponse {
   synced?: boolean
   reason?: string
   device?: string
+  /** RomM 5.5 save channels on this game's ROM file. */
+  channels?: SaveChannel[]
+  channels_supported?: boolean
+  limits?: SaveLimits
+  /** The emulator and libretro core this machine reads the save with. */
+  emulator?: string
+  core?: string
 }
 
 export interface LocalState {

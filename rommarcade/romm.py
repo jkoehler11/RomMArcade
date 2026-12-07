@@ -565,12 +565,19 @@ class RomMClient:
         device_id: str | None = None,
         optimistic: bool = True,
         session_id: int | None = None,
+        core: str | None = None,
     ):
-        """Open a save's bytes; the caller owns the response."""
+        """Open a save's bytes; the caller owns the response.
+
+        With `core`, RomM converts the save for the emulator that downloads it
+        (a melonDS DS save becomes a DeSmuME one) and may answer with several
+        files zipped; without it the stored file is served as it is.
+        """
         params: dict[str, Any] = {
             "device_id": device_id or None,
             "optimistic": "true" if optimistic else "false",
             "session_id": session_id,
+            "core": core or None,
         }
         return self.open(f"/api/saves/{int(save_id)}/content", params, timeout=120)
 
@@ -677,6 +684,18 @@ class RomMClient:
             manifest["emulator"] = emulator
         if core:
             manifest["core"] = core
+        return self.push_snapshot_manifest(manifest, device_id=device_id)
+
+    def push_snapshot_manifest(
+        self, manifest: dict[str, Any], device_id: str | None = None
+    ) -> dict[str, Any]:
+        """POST one snapshot manifest; no bytes travel, all its hashes are held.
+
+        This is the shape every channel action uses: restoring an older snapshot
+        nests it as `parent_snapshot_id`, forking names a new `label` with no
+        `channel_id`, and a push from this machine names the save it holds with
+        `copy_of`. A 409 carries the branch the server kept.
+        """
         boundary = "----rommarcade" + uuid.uuid4().hex
         body = (
             f"--{boundary}\r\n"
@@ -700,6 +719,33 @@ class RomMClient:
             return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return {}
+
+    def channels(self, rom_file_id: int | None = None, **params: Any) -> list[dict[str, Any]]:
+        """The channels on one ROM file, each with its current snapshot."""
+        query: dict[str, Any] = dict(params)
+        if rom_file_id is not None:
+            query["rom_file_id"] = int(rom_file_id)
+        data = self.json("GET", "/api/channels", query or None)
+        if isinstance(data, dict):
+            data = data.get("items") or []
+        return data if isinstance(data, list) else []
+
+    def snapshots(self, channel_id: str, limit: int = 50,
+                  cursor: int | str | None = None) -> list[dict[str, Any]]:
+        """One channel's snapshot history, newest first."""
+        query: dict[str, Any] = {"channel_id": str(channel_id), "limit": int(limit)}
+        if cursor not in (None, ""):
+            query["cursor"] = str(cursor)
+        data = self.json("GET", "/api/snapshots", query)
+        if isinstance(data, dict):
+            data = data.get("items") or []
+        return data if isinstance(data, list) else []
+
+    def set_snapshot_pinned(self, snapshot_id: int, is_pinned: bool) -> dict[str, Any]:
+        return self.json(
+            "PATCH", f"/api/snapshots/{int(snapshot_id)}",
+            body={"is_pinned": bool(is_pinned)},
+        ) or {}
 
     # -- save states ------------------------------------------------------
     def states(self, rom_id: int | None = None, **params: Any) -> list[dict[str, Any]]:

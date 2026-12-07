@@ -28,6 +28,33 @@ The game page's **Saves** tab lists every version on RomM and every file on this
 - **Sync slot** picks the slot this game pairs on; **New slot** creates a named slot for the game
   (optionally seeded with the save on this machine) so checkpoints can live side by side.
 
+## Save channels and snapshots
+
+RomM 5.5 files saves as **channels** instead of slots: one channel is one playthrough of one ROM
+file, and each sync adds a **snapshot** to it. The tab lists the channels above the version list.
+
+- **Restore** makes an older snapshot the channel's current save. No bytes travel — the server
+  nests the chosen snapshot as the new one's parent — and the snapshot that was current stays in
+  the history.
+- **Fork** starts a new channel from a snapshot, so a branch can be kept without disturbing the
+  playthrough it came from. The channel label is yours to choose.
+- **Pin** keeps a snapshot past the channel's retention limit. RomM keeps each channel's newest 10
+  snapshots plus any pinned one, and an unpinned branch lasts 30 days; the server's own
+  `SNAPSHOT_RETENTION` and `SNAPSHOT_BRANCH_LIFETIME_DAYS` are shown in the section header.
+- **Use** writes that snapshot's save on this machine and syncs from it, without moving the
+  channel's head. **Download** saves it as a file.
+- Two devices pushing to the same channel leave the earlier push as a branch — RomM answers 409 and
+  RomMArcade says so instead of overwriting it; refresh and the branch shows in the history.
+
+Saves uploaded through the older slot API are accepted and sync normally; RomM shows them as the
+channel's current save, and RomMArcade converts them into a snapshot (`copy_of`, no second upload)
+the first time the channel has no current. A server older than 5.5 answers 404 for the channel
+routes, and the tab simply omits this section.
+
+A **Download** asks RomM to convert the save for the emulator mapped on this machine when the
+server supports it (a melonDS DS save arrives as a DeSmuME one). If RomM cannot convert it, the
+stored file is downloaded instead, and the download never fails over the conversion.
+
 ## Save states
 
 Save states are emulator snapshots, not the battery save a game writes for itself. The game page's

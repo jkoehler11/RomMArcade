@@ -163,6 +163,14 @@ class SnapshotAfterUploadTests(unittest.TestCase):
         self.service._rom_file_id(client, bare)
         self.assertEqual(client.rom_calls, 1, "the rom file is looked up once, then remembered")
 
+    def test_a_release_type_still_names_the_file_a_channel_keys_to(self):
+        """RomM 5.5 tags a hack or translation file; it is still the game's own."""
+        rom = {"id": 5, "files": [
+            {"id": 1, "file_name": "Game (USA) [Update].sfc", "category": "update"},
+            {"id": 2, "file_name": "Game (USA) [T+Eng].sfc", "category": "translation"},
+        ]}
+        self.assertEqual(self.service._rom_file_id(FakeClient(), rom), 2)
+
 
 class NoOpConversionTests(unittest.TestCase):
     """A re-upload of bytes the server already has must still convert the row.

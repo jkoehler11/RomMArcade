@@ -89,6 +89,29 @@ The same list is in each platform row's `local` block (`emulators`, `emulator_ch
 page renders the picker without another request. A pick that EmuLibrary no longer offers falls back
 to the default for that render; the saved key stays until it is cleared.
 
+### Arcade platforms by emulator family
+
+RomM 5.5 stopped filing every arcade set under one `arcade` platform. A folder named `mame`,
+`mame-advmame`, `fbneo` or `fba` is its own platform, and so is a board slug such as `naomi`,
+`atomiswave`, `triforce`, `lindbergh`, `daphne` or `teknoparrot`.
+
+EmuLibrary keeps a single Arcade catalogue entry, so RomMArcade maps each family to the platform
+that owns its emulator and to the emulator that reads those sets:
+
+| RomM slug | library platform | emulator | installs into |
+| --- | --- | --- | --- |
+| `mame`, `mame-advmame` | arcade | MAME | `roms/mame` |
+| `fbneo`, `fba` | arcade | RetroArch (`fbneo` core) | `roms/fbneo` |
+| `naomi`, `naomi2`, `naomigd` | naomi family | Flycast | that platform's folder |
+| `atomiswave` | atomiswave | Flycast | that platform's folder |
+| `triforce` | triforce | Dolphin | that platform's folder |
+| `daphne` | daphne | RetroArch | that platform's folder |
+
+A family installs under the folder RomM names it with (`roms/mame`, `roms/fbneo`), not the shared
+`arcade` folder, so the sets stay where RomM indexed them. A remembered `Play with` choice still
+wins over the family default. `lindbergh` and `teknoparrot` are left unmapped on purpose: no Linux
+emulator in the library opens those sets, and naming one that cannot would be worse than saying so.
+
 ### Emulator installs and RetroArch cores
 
 The Emulators page offers **Install** for a missing Flatpak or AppImage and **Uninstall** for a
