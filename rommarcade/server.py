@@ -3159,11 +3159,19 @@ class App:
             if platform_id <= 0:
                 raise HttpError(400, "A platform_id is required.")
             context = self._bios_context(platform_id)
-            result = repair_emulator_bios(
-                context["mapping"].get("launcher") or "",
-                context["root"],
-                context["slug"],
-            )
+            slug = str(context.get("slug") or "")
+            launcher = str(context["mapping"].get("launcher") or "") or None
+            if not slug:
+                raise HttpError(400, "That platform has no library slug.")
+            # The EmuLibrary scan is the only BIOS authority: it knows both the
+            # library folder and the folder the emulator's own config names, which
+            # is where a core actually looks.
+            try:
+                result = self.emulibrary.repair_bios(slug, launcher)
+            except EmuLibraryUnavailable as exc:
+                raise HttpError(409, str(exc)) from None
+            except Exception as exc:  # noqa: BLE001
+                raise HttpError(502, f"BIOS repair failed: {exc}") from None
             self._cache_clear()
             return 200, JSON, result
 
@@ -3182,6 +3190,15 @@ class App:
                 )
             except InstallError as exc:
                 raise HttpError(502, str(exc)) from exc
+            except NameError:
+                # The EmuDeck-era storage downloader went with the provider; say so
+                # instead of letting a missing name surface as a 500.
+                raise HttpError(
+                    501,
+                    "Downloading an emulator storage image is not implemented in this "
+                    "build; copy the Xbox HDD or memory-card image into "
+                    f"{context.get('storage_root') or 'the emulator storage folder'} yourself.",
+                ) from None
             self._cache_clear()
             return 200, JSON, result
 

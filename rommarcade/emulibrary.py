@@ -987,6 +987,62 @@ class EmuLibraryService:
         result["platform_known"] = True
         return result
 
+    def repair_bios(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
+        """Copy BIOS files the scan found elsewhere into the folder the emulator reads.
+
+        The library keeps firmware in one place and each emulator reads another:
+        RetroArch wants it in its own `system_directory`, so a file that is
+        present but in the library folder leaves the core answering "Cannot open
+        BIOS file".  Copy the found file to the folder the scan reports the
+        emulator uses, and never invent one that is not on this machine.
+        """
+        from .retroarch import parse_cfg, resolve_path
+
+        result: dict[str, Any] = {"copied": [], "failed": [], "platform": platform}
+        scan = self.bios(platform, emulator)
+        targets: list[str] = []
+        if emulator == "retroarch" or not emulator:
+            targets = self._retroarch_config_dirs("system_directory")
+        catalog = getattr(self, "_catalog", None)
+        if catalog is not None:
+            try:
+                env = self._env()
+                spec = catalog.emulators.get(emulator or "retroarch") or catalog.find_emulator(emulator or "retroarch")
+                for row in (getattr(spec, "bios_dirs", None) or []) if spec is not None else []:
+                    path, _missing = env.path_ctx.expand(getattr(row, "path_template", ""))
+                    if path is not None and str(path) not in targets:
+                        targets.append(str(path))
+            except Exception as exc:  # noqa: BLE001 - a missing folder is not a failure
+                self.log(f"BIOS target lookup failed for {platform}: {exc}")
+        target_root = next((path for path in targets if path and os.path.isdir(path)), "")
+        if not target_root:
+            target_root = next((path for path in targets if path), "")
+        result["target"] = target_root
+        if not target_root:
+            return result
+        for group in scan.get("groups") or []:
+            for entry in group.get("files") or []:
+                found = (entry.get("found") or {}).get("path") if entry.get("found") else None
+                if not found or not os.path.isfile(found):
+                    continue
+                destination = os.path.join(target_root, entry.get("name") or os.path.basename(found))
+                if os.path.abspath(found) == os.path.abspath(destination):
+                    continue
+                if os.path.exists(destination):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(destination) or target_root, exist_ok=True)
+                    shutil.copy2(found, destination)
+                    result["copied"].append({"name": entry.get("name"), "from": found,
+                                             "to": destination})
+                except OSError as exc:
+                    result["failed"].append({"name": entry.get("name"), "reason": str(exc)})
+        try:
+            result["status"] = self.bios(platform, emulator)
+        except Exception:  # noqa: BLE001 - the copy result is the answer either way
+            pass
+        return result
+
     def platform_info(self, platform: str, emulator: str | None = None) -> dict[str, Any]:
         platform_id = self._platform_id(platform)
         if not platform_id:
