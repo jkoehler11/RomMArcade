@@ -7,7 +7,6 @@ import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 import CoverImage from '../ui/CoverImage.vue'
 import PlayControl from './PlayControl.vue'
-import RomBadges from './RomBadges.vue'
 
 const props = withDefaults(defineProps<{ rom: Rom; showPlay?: boolean; playedAt?: string }>(), {
   showPlay: true,
@@ -48,7 +47,6 @@ function onKey(event: KeyboardEvent): void {
         <span class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
         <span v-if="playedAt" class="played">{{ timeAgo(playedAt) }}</span>
       </p>
-      <RomBadges :rom="rom" />
     </div>
     <div class="row-side">
       <PlayControl :rom="rom" :show-play="showPlay" />
