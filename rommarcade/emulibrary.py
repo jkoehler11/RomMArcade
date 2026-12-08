@@ -554,6 +554,51 @@ class EmuLibraryService:
             return ""
         return sorted(dirs, key=lambda item: not os.path.isdir(item))[0]
 
+    def _sync_installed(self, mapping: dict[str, Any], platform_id: str | None) -> None:
+        """Make the mapping's install state agree with the catalogue detector.
+
+        The native core's platform mapping was written for Linux install roots:
+        on Windows it reports every emulator as `not_installed` with no install
+        paths, so a platform row carried `launcher_ready: false` and a game page
+        said "PCSX2 is not installed" while the Emulators page -- which asks the
+        catalogue detector -- listed the same PCSX2 by path.  Two answers for one
+        machine is the bug; the detector wins, because it is what Play uses.
+        """
+        rows = [row for row in mapping.get("emulators") or [] if isinstance(row, dict)]
+        detected: dict[str, dict[str, Any]] = {}
+        for spec in self._emulators_for(platform_id):
+            try:
+                detected[spec.id] = self._detect(spec)
+            except Exception as exc:  # noqa: BLE001 - one bad row must not stop the mapping
+                self.log(f"install check for {spec.id} on {platform_id} failed: {exc}")
+        if not rows and detected:
+            # An older core has no rows at all; the detector's list is a better
+            # answer than an empty one.
+            rows = list(detected.values())
+            mapping["emulators"] = rows
+        for row in rows:
+            item = detected.get(str(row.get("id") or ""))
+            if item is None:
+                continue
+            for key in ("installed", "install_state", "preferred_variant",
+                        "installs", "install_methods", "launcher_ids", "homepage"):
+                if key in item:
+                    row[key] = item[key]
+        mapping["installed_count"] = sum(1 for row in rows if row.get("installed"))
+        launcher = str(mapping.get("launcher") or "")
+        current = next((row for row in rows if str(row.get("id") or "") == launcher), None)
+        if current is None or launcher not in detected:
+            return
+        # Both directions: a core that missed an install and one that claims a
+        # build the disk does not have are the same lie to the game page.
+        mapping["launcher_ready"] = bool(current.get("installed"))
+        if not mapping["launcher_ready"]:
+            mapping["launcher_path"] = ""
+            return
+        if not mapping.get("launcher_path"):
+            installs = [item for item in current.get("installs") or [] if isinstance(item, dict)]
+            mapping["launcher_path"] = str(installs[0].get("path") or "") if installs else ""
+
     def _installed_alternate(self, mapping: dict[str, Any], value: str) -> dict[str, Any] | None:
         """An installed emulator for this platform, when the mapped one is not.
 
@@ -681,6 +726,7 @@ class EmuLibraryService:
             try:
                 mapping = self._native_call("platform_mapping", {"platform": value})
                 if mapping is not None:
+                    self._sync_installed(mapping, str(mapping.get("platform") or value))
                     chosen_row = self._preferred_row(mapping, emulator)
                     if chosen_row is None:
                         chosen_row = self._installed_alternate(mapping, value)
