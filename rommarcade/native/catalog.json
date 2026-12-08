@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-04",
+ "updated": "2026-12-08",
  "platforms": [
   {
    "id": "nes",
@@ -3203,8 +3203,8 @@
   },
   {
    "id": "pokemon-mini",
-   "name": "Pokémon Mini",
-   "short_name": "Pokémon Mini",
+   "name": "Pok\u00e9mon Mini",
+   "short_name": "Pok\u00e9mon Mini",
    "manufacturer": "Nintendo",
    "aliases": [
     "pokemini",
@@ -4255,8 +4255,8 @@
   },
   {
    "id": "sam-coupe",
-   "name": "SAM Coupé",
-   "short_name": "SAM Coupé",
+   "name": "SAM Coup\u00e9",
+   "short_name": "SAM Coup\u00e9",
    "manufacturer": "MGT",
    "aliases": [
     "samcoupe"
@@ -5876,6 +5876,30 @@
    ],
    "install_methods": [
     {
+     "id": "portable",
+     "type": "portable_zip",
+     "os": {
+      "families": [
+       "windows"
+      ]
+     },
+     "url": "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b-x64.7z",
+     "sha256": "926eb7594d885b4fba8fd9807058d90618efab4b3d75d1ef297022ba14925133",
+     "dest": "{win_localappdata}/emulibrary/portable/dolphin",
+     "binaries": [
+      "Dolphin.exe"
+     ],
+     "scope": "user",
+     "runtime_support": "supported",
+     "confidence": "documented",
+     "source": "https://dolphin-emu.org/download/",
+     "notes": [
+      "Release 2609b, Windows x64, from Dolphin's own download host; the URL and its SHA-256 are pinned here the way a package manifest pins them, because Dolphin publishes no release API to ask.",
+      "The archive unpacks as Dolphin-x64/ and is flattened so <dest>\\Dolphin.exe is the install.",
+      "Windows needs the 64-bit Visual C++ v14 redistributable; the winget package DolphinEmulator.Dolphin is 5.0 and its installer URL answers 403."
+     ]
+    },
+    {
      "id": "flatpak",
      "type": "flatpak",
      "app_id": "org.DolphinEmu.dolphin-emu",
@@ -6137,9 +6161,91 @@
      "rom_key": "none",
      "confidence": "documented",
      "note": "Wii save data is stored as title directories; matching is by title path, not ROM filename."
+    },
+    {
+     "id": "dolphin-gc-gci-windows",
+     "kind": "save",
+     "format": "gci",
+     "scope": "game",
+     "mode": "file",
+     "path": "{win_appdata}/Dolphin Emulator/GC",
+     "globs": [
+      "GC/**/*.gci"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Per-game GCI folder saves."
+    },
+    {
+     "id": "dolphin-states-windows",
+     "kind": "state",
+     "format": "dolphin-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{win_appdata}/Dolphin Emulator/StateSaves",
+     "globs": [
+      "StateSaves/**/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": null
+    },
+    {
+     "id": "dolphin-wii-saves-windows",
+     "kind": "save",
+     "format": "wii-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{win_appdata}/Dolphin Emulator/Wii/title",
+     "globs": [
+      "Wii/title/**/*.bin"
+     ],
+     "depth": 6,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "Wii save data is stored as title directories; matching is by title path, not ROM filename."
+    },
+    {
+     "id": "dolphin-gc-memcards-windows",
+     "kind": "memory_card",
+     "format": "gcmemcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{win_appdata}/Dolphin Emulator/GC",
+     "globs": [
+      "GC/*.raw",
+      "*.raw"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "GameCube raw memory cards such as MemoryCardA.USA.raw in the Dolphin user directory."
     }
    ],
-   "bios_dirs": [],
+   "bios_dirs": [
+    {
+     "path": "{win_appdata}/Dolphin Emulator",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": "https://github.com/dolphin-emu/dolphin/wiki/User-and-Data-Folders"
+    }
+   ],
    "config_targets": [
     {
      "id": "dolphin-gfx",
@@ -6149,7 +6255,7 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/dolphin-emu/GFX.ini",
       "linux-native": "{config_home}/dolphin-emu/GFX.ini",
-      "windows": "{win_documents}/Dolphin Emulator/Config/GFX.ini",
+      "windows": "{win_appdata}/Dolphin Emulator/Config/GFX.ini",
       "macos": "{mac_appsupport}/Dolphin/Config/GFX.ini"
      }
     },
@@ -6161,7 +6267,7 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/dolphin-emu/Dolphin.ini",
       "linux-native": "{config_home}/dolphin-emu/Dolphin.ini",
-      "windows": "{win_documents}/Dolphin Emulator/Config/Dolphin.ini",
+      "windows": "{win_appdata}/Dolphin Emulator/Config/Dolphin.ini",
       "macos": "{mac_appsupport}/Dolphin/Config/Dolphin.ini"
      }
     },
@@ -6173,7 +6279,7 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/dolphin-emu/RetroAchievements.ini",
       "linux-native": "{config_home}/dolphin-emu/RetroAchievements.ini",
-      "windows": "{win_documents}/Dolphin Emulator/Config/RetroAchievements.ini",
+      "windows": "{win_appdata}/Dolphin Emulator/Config/RetroAchievements.ini",
       "macos": "{mac_appsupport}/Dolphin/Config/RetroAchievements.ini"
      }
     }
@@ -6212,9 +6318,7 @@
     }
    ],
    "binaries_windows": [
-    "{program_files}/Dolphin-x64/Dolphin.exe",
-    "{win_localappdata}/Dolphin-x64/Dolphin.exe",
-    "C:/Dolphin-x64/Dolphin.exe"
+    "{win_localappdata}/emulibrary/portable/dolphin/Dolphin.exe"
    ]
   },
   {
@@ -6408,6 +6512,43 @@
      ],
      "rom_key": "basename",
      "confidence": "documented"
+    },
+    {
+     "id": "pcsx2-states-windows",
+     "kind": "state",
+     "format": "pcsx2-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{win_documents}/PCSX2/sstates",
+     "globs": [
+      "sstates/**/*.p2s"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": null
+    },
+    {
+     "id": "pcsx2-memcards-windows",
+     "kind": "memory_card",
+     "format": "ps2-memcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{win_documents}/PCSX2",
+     "globs": [
+      "memcards/*.ps2",
+      "memcards/*.mcd"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "PCSX2 keeps memcards under Documents\\PCSX2\\memcards on Windows; the state folder already had a Windows location, the memory cards did not."
     }
    ],
    "bios_dirs": [
@@ -6440,6 +6581,14 @@
       "emudeck"
      ],
      "confidence": "community"
+    },
+    {
+     "path": "{win_documents}/PCSX2/bios",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": null
     }
    ],
    "config_targets": [
@@ -6667,6 +6816,24 @@
      ],
      "rom_key": "basename",
      "confidence": "documented"
+    },
+    {
+     "id": "duckstation-states-windows",
+     "kind": "state",
+     "format": "duckstation-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{win_documents}/DuckStation/savestates",
+     "globs": [
+      "savestates/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": null
     }
    ],
    "bios_dirs": [
@@ -6700,6 +6867,14 @@
       "emudeck"
      ],
      "confidence": "community"
+    },
+    {
+     "path": "{win_documents}/DuckStation/bios",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": null
     }
    ],
    "config_targets": [
@@ -7146,13 +7321,6 @@
       "emudeck"
      ],
      "confidence": "community"
-    },
-    {
-     "path": "{config_home}/mgba",
-     "variants": [
-      "native"
-     ],
-     "confidence": "inferred"
     }
    ],
    "config_targets": [
@@ -7181,7 +7349,8 @@
     "install": true
    },
    "notes": [
-    "BIOS files are optional in mGBA; the emulator can boot without them. Save files are ROM-adjacent unless the EmuDeck layout is active."
+    "BIOS files are optional in mGBA; the emulator can boot without them. Save files are ROM-adjacent unless the EmuDeck layout is active.",
+    "mGBA loads a BIOS from the ROM's own directory or from the file chosen in its settings; its config directory is not a BIOS folder."
    ],
    "sources": [
     {
@@ -7643,9 +7812,37 @@
      "confidence": "documented",
      "note": "3DS saves are title-ID directory trees inside the emulated SD card; matching is by title ID, not ROM filename.",
      "game_id_regex": "/title/([0-9a-fA-F]{16})/"
+    },
+    {
+     "id": "azahar-title-saves-windows",
+     "kind": "save",
+     "format": "3ds-title-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{win_appdata}/Azahar/nand",
+     "globs": [
+      "**/title/**/data/00000001.sav"
+     ],
+     "depth": 9,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "3DS saves are title-ID directory trees inside the emulated NAND in the Azahar user directory.",
+     "game_id_regex": "/title/([0-9a-fA-F]{16})/"
     }
    ],
-   "bios_dirs": [],
+   "bios_dirs": [
+    {
+     "path": "{win_appdata}/Azahar/sysdata",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": "https://azahar-emu.org/ (sysdata holds aes_keys.txt and seeddb.bin)"
+    }
+   ],
    "config_targets": [
     {
      "id": "azahar-qt-config",
@@ -7704,6 +7901,28 @@
     "rpcs3"
    ],
    "install_methods": [
+    {
+     "id": "portable",
+     "type": "portable_zip",
+     "os": {
+      "families": [
+       "windows"
+      ]
+     },
+     "repo": "RPCS3/rpcs3-binaries-win",
+     "asset": "_win64_msvc\\.7z$",
+     "dest": "{win_localappdata}/emulibrary/portable/rpcs3",
+     "binaries": [
+      "rpcs3.exe"
+     ],
+     "scope": "user",
+     "runtime_support": "supported",
+     "confidence": "documented",
+     "source": "https://rpcs3.net/download",
+     "notes": [
+      "Windows build from the project's own release archive, verified against the published SHA-256. The archive is .7z; Windows' bsdtar unpacks it."
+     ]
+    },
     {
      "id": "flatpak",
      "type": "flatpak",
@@ -7789,6 +8008,42 @@
      "rom_key": "dirname",
      "confidence": "documented",
      "note": "Each PS3 savedata directory is one title's save set."
+    },
+    {
+     "id": "rpcs3-savedata-windows",
+     "kind": "save",
+     "format": "ps3-savedata",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{win_appdata}/rpcs3/savedata",
+     "globs": [
+      "dev_hdd0/home/*/savedata/*"
+     ],
+     "depth": 5,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "note": "Each PS3 savedata directory is one title's save set."
+    },
+    {
+     "id": "rpcs3-savedata-windows-portable",
+     "kind": "save",
+     "format": "ps3-savedata",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{win_localappdata}/emulibrary/portable/rpcs3",
+     "globs": [
+      "dev_hdd0/home/*/savedata/*"
+     ],
+     "depth": 5,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "note": "The portable install keeps dev_hdd0 beside rpcs3.exe."
     }
    ],
    "bios_dirs": [
@@ -7812,6 +8067,14 @@
       "emudeck"
      ],
      "confidence": "inferred"
+    },
+    {
+     "path": "{win_localappdata}/emulibrary/portable/rpcs3/dev_flash",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": "RPCS3 portable: dev_flash beside rpcs3.exe"
     }
    ],
    "config_targets": [],
@@ -7841,9 +8104,7 @@
     }
    ],
    "binaries_windows": [
-    "{win_localappdata}/rpcs3/rpcs3.exe",
-    "C:/rpcs3/rpcs3.exe",
-    "{program_files}/RPCS3/rpcs3.exe"
+    "{win_localappdata}/emulibrary/portable/rpcs3/rpcs3.exe"
    ]
   },
   {
@@ -8111,6 +8372,14 @@
       "emudeck"
      ],
      "confidence": "inferred"
+    },
+    {
+     "path": "{win_appdata}/Cemu",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": "https://github.com/cemu-project/Cemu (src/gui/CemuApp.cpp: %APPDATA%\\Cemu unless a portable folder sits beside the exe)"
     }
    ],
    "config_targets": [],
@@ -8164,6 +8433,28 @@
     "flycast"
    ],
    "install_methods": [
+    {
+     "id": "portable",
+     "type": "portable_zip",
+     "os": {
+      "families": [
+       "windows"
+      ]
+     },
+     "repo": "flyinghead/flycast",
+     "asset": "^flycast-win64-.*\\.zip$",
+     "dest": "{win_localappdata}/emulibrary/portable/flycast",
+     "binaries": [
+      "flycast.exe"
+     ],
+     "scope": "user",
+     "runtime_support": "supported",
+     "confidence": "documented",
+     "source": "https://github.com/flyinghead/flycast/releases",
+     "notes": [
+      "Windows zip from the project's own release."
+     ]
+    },
     {
      "id": "flatpak",
      "type": "flatpak",
@@ -8371,9 +8662,7 @@
     }
    ],
    "binaries_windows": [
-    "C:/flycast/flycast.exe",
-    "{program_files}/flycast/flycast.exe",
-    "{win_localappdata}/flycast/flycast.exe"
+    "{win_localappdata}/emulibrary/portable/flycast/flycast.exe"
    ]
   },
   {
@@ -8534,7 +8823,26 @@
      "note": "Arcade NVRAM is per-machine, not per-ROM-file."
     }
    ],
-   "bios_dirs": [],
+   "bios_dirs": [
+    {
+     "path": "{home}/.mame/roms",
+     "variants": [
+      "native"
+     ],
+     "confidence": "community",
+     "source": "MAME rompath default",
+     "note": "Linux native"
+    },
+    {
+     "path": "{win_localappdata}/emulibrary/winget/mame/roms",
+     "variants": [
+      "native"
+     ],
+     "confidence": "community",
+     "source": "MAME rompath default",
+     "note": "Windows portable install"
+    }
+   ],
    "config_targets": [],
    "retroachievements": {
     "supported": false,
@@ -8783,6 +9091,14 @@
       "emudeck"
      ],
      "confidence": "inferred"
+    },
+    {
+     "path": "{win_appdata}/xemu/xemu",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": "https://github.com/xemu-project/xemu (ui/xemu-settings.cc: SDL pref path %APPDATA%\\xemu\\xemu; BIOS paths are chosen per file in xemu.toml)"
     }
    ],
    "config_targets": [],
@@ -9430,6 +9746,29 @@
    ],
    "install_methods": [
     {
+     "id": "portable",
+     "type": "portable_zip",
+     "os": {
+      "families": [
+       "windows"
+      ]
+     },
+     "repo": "Eglantine-Community/Eglantine",
+     "asset": "^eglantine-windows-x86_64-pgo\\.zip$",
+     "dest": "{win_localappdata}/emulibrary/portable/eden",
+     "binaries": [
+      "eglantine.exe"
+     ],
+     "scope": "user",
+     "runtime_support": "supported",
+     "confidence": "documented",
+     "source": "https://github.com/Eglantine-Community/Eglantine/releases",
+     "notes": [
+      "Eden's Windows build is published as Eglantine (its successor fork); the archive carries eglantine.exe and is verified against the release's SHA-256.",
+      "Switch 2 titles are the forks' experimental territory; Switch 1 is the supported path."
+     ]
+    },
+    {
      "id": "manual-linux",
      "type": "manual",
      "os": {
@@ -9490,8 +9829,7 @@
     }
    ],
    "binaries_windows": [
-    "{win_localappdata}/Programs/Eden/Eden.exe",
-    "C:/Eden/Eden.exe"
+    "{win_localappdata}/emulibrary/portable/eden/eglantine.exe"
    ]
   },
   {
