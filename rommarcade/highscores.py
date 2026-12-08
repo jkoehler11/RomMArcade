@@ -49,6 +49,10 @@ DECODE_TIMEOUT = 30.0
 #: ones hi2txt has structures for; the first is by far the most common.
 NVRAM_TAGS = ("nvram", "eeprom", "earom", "saveram", "sram", "game", "backup1")
 
+#: How many folders inside a save root are searched.  RetroArch keeps one per
+#: core (`saves/fbneo/robocop.hi`), so the root is a parent of the real folder.
+MAX_SCORE_DIRS = 64
+
 _SET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 _DATA_DIR = Path(__file__).with_name("data")
@@ -249,30 +253,49 @@ def is_supported(name: str, section: dict[str, Any] | None = None,
     return name in supported_games()
 
 
-def _root_dirs(root: Path) -> list[tuple[Path, str]]:
-    """Where a MAME root keeps its score files: ``(folder, kind)``.
+def _score_dirs(root: Path) -> list[Path]:
+    """A save root and the per-emulator folders one level inside it.
 
-    ``nvram`` holds one folder per machine and ``hi`` one file per machine.
-    A RetroArch-saved arcade platform keeps the same two folders under its save
-    directory, sometimes one level down per core, so those are checked too.
+    MAME keeps ``nvram/<machine>/<device>`` and ``hi/<machine>.hi`` directly
+    under its home.  RetroArch instead keeps one folder per core — the FBNeo
+    core writes ``saves/fbneo/<machine>.hi`` — so the root the catalogue reports
+    is a *parent* of the folder that actually holds the file.  Both are searched.
     """
-    out: list[tuple[Path, str]] = []
-    for folder, kind in ((root / "nvram", "nvram"), (root / "hi", "hiscore")):
-        if folder.is_dir():
-            out.append((folder, kind))
+    dirs = [root]
     try:
-        children = sorted(p for p in root.iterdir() if p.is_dir())
+        children = sorted(entry for entry in root.iterdir() if entry.is_dir())
     except OSError:
         children = []
-    for child in children:
-        for folder, kind in ((child / "nvram", "nvram"), (child / "hi", "hiscore")):
-            if folder.is_dir():
-                out.append((folder, kind))
+    # A save root can hold hundreds of core and platform folders; the machine
+    # name is unique enough that a bounded sweep is plenty.
+    dirs.extend(children[:MAX_SCORE_DIRS])
+    return dirs
+
+
+def _machine_files(folder: Path, name: str) -> list[Path]:
+    """Every file in one folder that could hold this machine's scores."""
+    out: list[Path] = []
+    for suffix in (".hi", ".nv", ".ram", ".hi2"):
+        candidate = folder / f"{name}{suffix}"
+        if candidate.is_file():
+            out.append(candidate)
+    machine_dir = folder / name
+    if machine_dir.is_dir():
+        # MAME names the file after the NVRAM device tag, which is the name
+        # hi2txt's structure looks for.
+        for tag in NVRAM_TAGS:
+            candidate = machine_dir / tag
+            if candidate.is_file():
+                out.append(candidate)
+        try:
+            out.extend(entry for entry in machine_dir.iterdir() if entry.is_file())
+        except OSError:
+            pass
     return out
 
 
 def find_score_file(name: str, roots: list[Path]) -> Path | None:
-    """The newest score file MAME wrote for this machine, if there is one.
+    """The newest score file the emulator wrote for this machine, if any.
 
     A cabinet that played the game minutes ago has a newer file than one that
     played it last year, and the newest is the one the player expects to see.
@@ -281,27 +304,12 @@ def find_score_file(name: str, roots: list[Path]) -> Path | None:
         return None
     found: list[Path] = []
     for root in roots:
-        for folder, kind in _root_dirs(root):
-            if kind == "hiscore":
-                for candidate in (folder / f"{name}.hi", folder / name / f"{name}.hi"):
-                    if candidate.is_file():
-                        found.append(candidate)
-                continue
-            machine_dir = folder / name
-            if machine_dir.is_dir():
-                # MAME names the file after the NVRAM device tag, which is the
-                # name hi2txt's structure looks for.
-                for tag in NVRAM_TAGS:
-                    candidate = machine_dir / tag
-                    if candidate.is_file():
-                        found.append(candidate)
-                try:
-                    others = [p for p in machine_dir.iterdir() if p.is_file()]
-                except OSError:
-                    others = []
-                found.extend(others)
-            for candidate in (folder / f"{name}.nv", folder / f"{name}.hi",
-                              folder / f"{name}.ram"):
+        for folder in _score_dirs(root):
+            found.extend(_machine_files(folder, name))
+            # MAME's own `nvram/` and `hi/` subfolders, wherever this root sits.
+            found.extend(_machine_files(folder / "nvram", name))
+            hi = folder / "hi"
+            for candidate in (hi / f"{name}.hi", hi / name / f"{name}.hi"):
                 if candidate.is_file():
                     found.append(candidate)
     unique: dict[str, Path] = {}

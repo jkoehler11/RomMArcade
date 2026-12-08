@@ -122,6 +122,27 @@ class ScoreFileTests(unittest.TestCase):
             self.assertIsNotNone(found)
             self.assertEqual(found, hi / "1941.hi")
 
+    def test_retroarchs_per_core_folder_is_found(self):
+        # The FBNeo core writes saves/fbneo/<machine>.hi, and the save root the
+        # catalogue reports is `saves` — a parent of the folder holding the file.
+        with tempfile.TemporaryDirectory() as folder:
+            core = Path(folder) / "fbneo"
+            core.mkdir()
+            (core / "robocop.hi").write_bytes(b"\x00" * 165)
+            (Path(folder) / "snes9x").mkdir()
+            found = highscores.find_score_file("robocop", [Path(folder)])
+            self.assertIsNotNone(found)
+            self.assertEqual(found, core / "robocop.hi")
+
+    def test_a_mame_profile_inside_a_save_root_is_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            machine = Path(folder) / "mame" / "nvram" / "robocop"
+            machine.mkdir(parents=True)
+            (machine / "eeprom").write_bytes(b"\x00" * 32)
+            found = highscores.find_score_file("robocop", [Path(folder)])
+            self.assertIsNotNone(found)
+            self.assertEqual(found, machine / "eeprom")
+
     def test_the_newest_file_is_the_one_a_player_wants(self):
         with tempfile.TemporaryDirectory() as folder:
             machine = Path(folder) / "nvram" / "1941"
