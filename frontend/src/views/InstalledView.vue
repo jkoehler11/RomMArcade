@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
+import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useInstallsQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
-import { useViewMode } from '@/lib/storage'
+import { useSortKey, useViewMode } from '@/lib/storage'
 import { plural, timeAgo } from '@/lib/format'
 import { pseudoRomFromInstall, platformForSlug, withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -24,17 +25,27 @@ const queryClient = useQueryClient()
 const installsQuery = useInstallsQuery()
 const platformsQuery = usePlatformsQuery()
 const { mode, setMode } = useViewMode('installed')
+const { sort, setSort } = useSortKey('installed')
 const checking = ref(false)
 
+const sortOptions = [
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest installed', value: 'newest' },
+]
+
 const playable = computed(() => status.emulationReady.value)
-const roms = computed(() =>
-  installsQuery.installs.value.map((entry) =>
+const roms = computed(() => {
+  const list = installsQuery.installs.value.map((entry) =>
     withInstallJob(
       pseudoRomFromInstall(entry, platformForSlug(platformsQuery.platforms.value, entry.platform)),
       downloads.jobs.value,
     ),
-  ),
-)
+  )
+  // The service hands installs back newest first; the A–Z view wants the name
+  // order the grid sections by letter.
+  if (sort.value !== 'name') return list
+  return [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }))
+})
 const history = computed(() => installsQuery.history.value.slice(0, 12))
 
 async function checkFiles(): Promise<void> {
@@ -66,6 +77,16 @@ async function checkFiles(): Promise<void> {
   >
     <template #actions>
       <ViewToggle v-if="roms.length" :model-value="mode" @update:model-value="setMode" />
+      <Select
+        v-if="roms.length"
+        :model-value="sort"
+        :options="sortOptions"
+        option-label="label"
+        option-value="value"
+        aria-label="Sort installed games"
+        style="width:170px"
+        @update:model-value="setSort"
+      />
       <button class="btn" type="button" :disabled="checking" @click="checkFiles">
         <span v-if="checking" class="spinner" />
         <AppIcon v-else name="refresh" />
@@ -76,7 +97,7 @@ async function checkFiles(): Promise<void> {
 
   <PageSkeleton v-if="installsQuery.isPending.value" :cards="10" />
   <template v-else>
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" eager />
+    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" eager :grouped="sort === 'name'" />
     <EmptyState
       v-else
       glyph="download"

@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
+import { mount } from '@vue/test-utils'
+
+const state = vi.hoisted(() => ({
+  installs: null as unknown as { value: Record<string, unknown>[] },
+  history: null as unknown as { value: Record<string, unknown>[] },
+}))
+
+vi.mock('@/composables/queries', () => ({
+  useInstallsQuery: () => ({
+    installs: state.installs,
+    history: state.history,
+    isPending: ref(false),
+    refetch: async () => {},
+  }),
+  usePlatformsQuery: () => ({ platforms: ref([]), refetch: async () => {} }),
+}))
+vi.mock('@/composables/useDownloads', () => ({
+  useDownloadsStore: () => ({ jobs: ref([]) }),
+}))
+vi.mock('@/composables/useStatus', () => ({
+  useStatusStore: () => ({ emulationReady: ref(true) }),
+}))
+vi.mock('@/composables/useToasts', () => ({
+  useToasts: () => ({ toast: () => {} }),
+}))
+vi.mock('@/api/client', () => ({ api: { repairInstalls: async () => ({ removed: 0 }) } }))
+
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createQueryClient } from '@/api/queryClient'
+import InstalledView from '@/views/InstalledView.vue'
+
+function mountView() {
+  return mount(InstalledView, {
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: createQueryClient() }] as [typeof VueQueryPlugin, { queryClient: ReturnType<typeof createQueryClient> }]],
+      stubs: {
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+        // The select is PrimeVue's; the test drives the model directly.
+        Select: {
+          name: 'Select',
+          props: ['modelValue', 'options', 'optionLabel', 'optionValue'],
+          emits: ['update:model-value'],
+          template: '<div class="select-stub" :data-value="modelValue" />',
+        },
+        ViewToggle: true,
+        // Cards need a router; the grid's order and headings are what matters.
+        GameCard: { props: ['rom'], template: '<div class="game-card" :data-rom="rom.id" />' },
+        GameRow: { props: ['rom'], template: '<div class="game-row" :data-rom="rom.id" />' },
+      },
+    },
+  })
+}
+
+describe('InstalledView', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    // The service hands installs back newest first.
+    state.installs = ref([
+      { rom_id: 1, name: 'Zaxxon', platform: 'arcade', installed_at: '2026-12-08T10:00:00Z' },
+      { rom_id: 2, name: 'After Burner II', platform: 'arcade', installed_at: '2026-12-07T10:00:00Z' },
+      { rom_id: 3, name: '1080 Snowboarding', platform: 'n64', installed_at: '2026-12-06T10:00:00Z' },
+    ])
+    state.history = ref([])
+  })
+
+  it('sections the A–Z order under letters, # last', async () => {
+    const wrapper = mountView()
+    await nextTick()
+    expect(wrapper.findAll('.letter-head .letter-mark').map((head) => head.text())).toEqual(['A', 'Z', '#'])
+  })
+
+  it('drops the headings and keeps install order when sorting by newest', async () => {
+    const wrapper = mountView()
+    await nextTick()
+
+    wrapper.getComponent({ name: 'Select' }).vm.$emit('update:model-value', 'newest')
+    await nextTick()
+
+    expect(wrapper.findAll('.letter-head')).toHaveLength(0)
+    expect(wrapper.findAll('.game-card').map((card) => card.attributes('data-rom'))).toEqual(['1', '2', '3'])
+  })
+})
