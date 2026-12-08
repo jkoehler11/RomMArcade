@@ -107,3 +107,31 @@ switch to it.
 The page is about the game: BIOS and emulator management are the platform's own surface and live
 on `/platform/<slug>`, behind its **BIOS files** and **Emulator** buttons. The BIOS banner above
 points there too rather than opening the manager inside the game page.
+
+## Highscores
+
+Arcade games keep their high-score table in the memory they save: MAME writes
+`nvram/<machine>/nvram` (or `eeprom`, `saveram`, … — the memory device's tag), and the hiscore
+plugin writes `hi/<machine>.hi`. Each machine stores its table differently, so reading one is a
+decoding job. **hi2txt** is the tool for it, and the tab is that tool's output rather than a second
+implementation of it: RomMArcade runs the copy on this machine and shows the tables it prints.
+
+- **Only machines hi2txt describes get the tab.** The list of supported machines ships with
+  RomMArcade (names only), so a game the tool cannot read has no Highscores tab at all instead of
+  an empty one. Once hi2txt is installed, its own `db` is what decides.
+- **The tool itself is not bundled.** hi2txt's XML descriptions are GPL and stay the user's:
+  Settings → **Highscores** takes the path to `hi2txt.jar` (which needs a Java runtime) or to an
+  `openhi2txt` binary, plus an optional `hiscore.dat`. With nothing set, RomMArcade looks in
+  `<data>/hi2txt`, then on `PATH` (`hi2txt`, `openhi2txt`); `ROMARCADE_HI2TXT` overrides both.
+- **Where the file came from is on the page.** The head of the tab names the file (`hi/1941.hi`,
+  `nvram/altbeast/nvram`) and when it was last written, because a table read from a file the game
+  has not touched since last year is a different thing from one written today. **Read again**
+  re-reads it after a play.
+- **Every other state is a sentence, not an empty box.** A machine that was never played says MAME
+  has not saved a score yet; a missing tool says so and links to the setting; a file the
+  description cannot match reports what hi2txt answered.
+
+The tab reads the same folders EmuLibrary reports as the platform's saves, so a MAME installed as
+a native build, a Flatpak or through EmuDeck is found without a second path setting. Scores are
+read only: RomMArcade never writes to an NVRAM file, and a file named `<machine>.nv` is decoded
+from a temporary copy rather than renamed in place.

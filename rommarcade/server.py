@@ -65,6 +65,7 @@ from . import hardware
 from .cheevos import AccountStore
 from .emulator_updates import AlreadyCurrent, EmulatorUpdates
 from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
+from .highscores import HighScores, game_name as highscore_game_name, is_supported as highscore_supported
 from . import inputs
 from . import media
 from .launching import apply_display, list_displays, spawn_process
@@ -251,6 +252,10 @@ class App:
         # EmuLibrary knows where each emulator keeps its saves, so sync reads
         # that inventory instead of scanning a folder shape of its own.
         self.save_sync.library = LibrarySaves(self.emulibrary, self.config, self.log)
+        # High scores are read from the same MAME folders EmuLibrary reports as
+        # this platform's saves, so the service shares that inventory.
+        self.highscores = HighScores(self.config, self.log,
+                                     library=self.save_sync.library)
         self.save_sync.library_active = lambda: (
             str(self.emulation_status().get("provider") or "") == "emulibrary"
         )
@@ -1632,6 +1637,7 @@ class App:
                 # metadata, so refresh them even on a cached detail.
                 cached["installed"] = self.state.install_for(int(rom_id))
                 cached["favorite"] = int(rom_id) in self.favorite_ids()
+                cached.update(self._highscore_fields(cached))
                 return cached
         rom = self.client().rom(int(rom_id))
         if not rom.get("files"):
@@ -1657,6 +1663,7 @@ class App:
                 if library.get(field) is not None:
                     rom[field] = library[field]
         enriched = self.enrich_rom(rom, detail=True)
+        enriched.update(self._highscore_fields(enriched))
         return self._cache_set(key, enriched)
 
     def enrich_rom(self, rom: dict[str, Any], detail: bool = False) -> dict[str, Any]:
@@ -1777,6 +1784,25 @@ class App:
                 }
             )
         return out
+
+    def _highscore_fields(self, rom: dict[str, Any]) -> dict[str, Any]:
+        """Whether this game's page offers a Highscores tab.
+
+        hi2txt has a description for 3,000-odd machines; a game it does not
+        describe has no scores to read, so the tab is not offered at all rather
+        than shown empty.  Asked on every read, like the install state, so
+        installing hi2txt while the app is open is enough.
+        """
+        service = getattr(self, "highscores", None)
+        if service is None:
+            return {"highscore_supported": False, "highscore_game": ""}
+        try:
+            enabled = service.enabled()
+            name = highscore_game_name(rom) if enabled else ""
+            supported = bool(name) and highscore_supported(name, service.section(), service.decoder())
+        except Exception:  # noqa: BLE001 - a missing tool is not a page error
+            return {"highscore_supported": False, "highscore_game": ""}
+        return {"highscore_supported": supported, "highscore_game": name}
 
     # -- media ------------------------------------------------------------
     def _forget_rom(self, rom_id: int) -> None:
@@ -2494,6 +2520,11 @@ class App:
         if route == ("GET", "/api/config"):
             return 200, JSON, {"config": self.config.masked(), "status": self.server_status()}
 
+        if route == ("GET", "/api/highscores/status"):
+            # What the Highscores tab will decode with on this machine: the tool
+            # it found, the runtime behind it, and how many machines it knows.
+            return 200, JSON, self.highscores.status()
+
         if route == ("PUT", "/api/config"):
             return 200, JSON, self._apply_config(body or {})
 
@@ -2705,6 +2736,11 @@ class App:
         if method == "GET" and match:
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, self.rom_achievements(int(match.group(1)), fresh=fresh)
+
+        match = re.fullmatch(r"/api/roms/(\d+)/highscores", path)
+        if method == "GET" and match:
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.rom_highscores(int(match.group(1)), fresh=fresh)
 
         match = re.fullmatch(r"/api/roms/(\d+)/similar", path)
         if method == "GET" and match:
@@ -3344,6 +3380,10 @@ class App:
         elif "platforms" in body or "kiosk" in body:
             # The visible set changed: the library and platform caches still
             # hold answers for the old one.
+            self._cache_clear()
+        if "highscores" in body:
+            # A new decoder path is used on the next page, not half a minute later.
+            self.highscores.invalidate()
             self._cache_clear()
         return {
             "config": self.config.masked(),
@@ -5279,6 +5319,25 @@ class App:
         threading.Thread(
             target=run, name=f"rommarcade-achievements-{rom_id}", daemon=True
         ).start()
+
+    def rom_highscores(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
+        """This machine's high scores for a game, decoded from MAME's own file.
+
+        The game's name on disk is the MAME machine name, so the answer starts
+        with the rom RomM knows and no request to the server's catalogue: the
+        file lives on this machine, not on RomM.
+        """
+        rom_id = int(rom_id)
+        key = f"highscores:{self.config.get().get('active_server')}:{rom_id}"
+        if not fresh:
+            cached = self._cache_get(key, 30)
+            if cached is not None:
+                return cached
+        try:
+            rom = self.client().rom(rom_id)
+        except RomMError as exc:
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        return self._cache_set(key, self.highscores.read(rom, fresh=fresh))
 
     def rom_similar(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
         """Games in this library RomM's similarity index puts next to this one."""

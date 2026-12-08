@@ -49,6 +49,12 @@ you have is the setup that plays.
   **Patcher** tab, save the result to the platform folder (or Downloads), and optionally upload
   the patched game back into RomM. The library file itself is never modified.
   See [docs/game-page.md](docs/game-page.md).
+- **Highscores read from the machine, not a web page.** An arcade game's own score table lives in
+  the memory MAME saves; the **Highscores** tab decodes it with
+  [hi2txt](https://greatstoneex.github.io/hi2txt-doc/) and shows every table it finds, with the
+  file it came from. The tab appears only for machines hi2txt has a description for, and the tool
+  is the user's own copy (GPL definitions are never bundled).
+  See [docs/game-page.md](docs/game-page.md#highscores).
 - **RetroAchievements signed in where it counts.** One account and password, exchanged once for a
   login token and written into each emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP,
   Flycast and DuckStation — from the Emulators page. The
