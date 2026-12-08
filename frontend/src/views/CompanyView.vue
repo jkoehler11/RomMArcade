@@ -34,8 +34,6 @@ const games = computed(() =>
 
   <template v-else>
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-      <RouterLink to="/">Library</RouterLink>
-      <span class="sep" aria-hidden="true">/</span>
       <RouterLink to="/platforms">Platforms</RouterLink>
       <span class="sep" aria-hidden="true">/</span>
       <span aria-current="page">{{ name }}</span>

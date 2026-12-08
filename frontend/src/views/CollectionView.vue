@@ -84,7 +84,7 @@ function deleted(): void {
       </template>
     </PageHeader>
 
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" />
+    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
     <EmptyState
       v-else
       glyph="grid"

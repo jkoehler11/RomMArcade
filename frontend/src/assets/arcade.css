@@ -620,6 +620,24 @@ a { color: inherit; text-decoration: none; }
 .jukebox-track.current .jukebox-track-title { color: var(--cyan); }
 .jukebox-track.current .jukebox-row-play { border-color: var(--cyan); color: var(--cyan); }
 .jukebox-index { flex: none; width: 26px; font-family: var(--mono); font-size: 12px; color: var(--muted-2); text-align: right; }
+
+/* ---------- A–Z game sections ---------- */
+/* A name-sorted list is cut into A, B, C … the way the Platforms page cuts
+   into companies: one heading per letter, the letter itself on the left. */
+.game-section { min-width: 0; }
+.letter-block { margin-bottom: 26px; }
+.letter-head {
+  display: flex; align-items: center; gap: 10px;
+  margin: 0 0 12px; padding-bottom: 9px; border-bottom: 1px solid var(--line);
+}
+.letter-head .letter-mark {
+  min-width: 1.2em; font-family: var(--mono); font-size: 20px; font-weight: 700;
+  line-height: 1; letter-spacing: .02em; color: var(--cyan);
+}
+.letter-head .count {
+  font-family: var(--mono); font-size: 12px; color: var(--muted-2);
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
+}
 .jukebox-row-play { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .7); color: var(--text); cursor: pointer; }
 .jukebox-row-play:hover { border-color: var(--cyan); color: var(--cyan); }
 .jukebox-track-main { flex: 1; min-width: 0; display: grid; gap: 2px; }

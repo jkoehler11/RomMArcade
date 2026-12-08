@@ -79,7 +79,7 @@ const sortOptions = [
 
   <template v-else>
     <nav class="breadcrumbs" aria-label="Breadcrumb">
-      <RouterLink to="/">Library</RouterLink>
+      <RouterLink to="/platforms">Platforms</RouterLink>
       <span class="sep" aria-hidden="true">/</span>
       <template v-if="company">
         <RouterLink :to="`/company/${encodeURIComponent(company)}`">{{ company }}</RouterLink>
@@ -160,7 +160,7 @@ const sortOptions = [
       <template #action><RouterLink class="btn small" to="/emulators">Install an emulator</RouterLink></template>
     </Banner>
 
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" />
+    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" :grouped="sort === 'name'" />
     <EmptyState
       v-else
       glyph="cart"

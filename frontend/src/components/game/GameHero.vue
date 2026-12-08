@@ -147,7 +147,7 @@ async function chooseEmulator(value: string): Promise<void> {
 
 <template>
   <nav class="breadcrumbs" aria-label="Breadcrumb">
-    <RouterLink to="/">Library</RouterLink>
+    <RouterLink to="/platforms">Platforms</RouterLink>
     <span class="sep" aria-hidden="true">/</span>
     <template v-if="company">
       <RouterLink :to="companyHref">{{ company }}</RouterLink>
