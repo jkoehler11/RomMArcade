@@ -152,6 +152,26 @@ class RomMClient:
     def me(self) -> dict[str, Any]:
         return self.json("GET", "/api/users/me") or {}
 
+    def refresh_achievements(self, user_id: int, *, incremental: bool = True) -> bool:
+        """Ask RomM to re-read this account's RetroAchievements progression.
+
+        RomM holds the awards behind both its own game page and this app's
+        Achievements tab, and it only refreshes them on its own schedule, at
+        the end of a play session it recorded itself, or when asked.  A native
+        launch is invisible to it, so the session's awards stay unclaimed until
+        something asks; the job is queued (202) and lands a few seconds later.
+        Returns False when the server has no such route, so an older RomM is a
+        missing nicety rather than a failed launch.
+        """
+        try:
+            self.json("POST", f"/api/users/{int(user_id)}/ra/refresh",
+                      body={"incremental": bool(incremental)})
+        except RomMError as exc:
+            if exc.status in (404, 405):
+                return False
+            raise
+        return True
+
     def platforms(self) -> list[dict[str, Any]]:
         data = self.json("GET", "/api/platforms")
         return data if isinstance(data, list) else []
