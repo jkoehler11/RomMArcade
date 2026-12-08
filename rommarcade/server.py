@@ -3825,6 +3825,23 @@ class App:
                              f"files={written}")
                 except Exception as exc:  # noqa: BLE001
                     self.log(f"dolphin NKit setting failed: {exc}")
+            # Firmware in the library is not firmware the emulator reads: PCSX2
+            # wants Documents\PCSX2\bios, RPCS3 and the portable installs want the
+            # files beside their own executable, and a BIOS the emulator cannot
+            # see means Play opens a setup wizard that asks for the file again.
+            # Copy what the scan already found into the folder the emulator
+            # reads before the plan is built; a missing file is left for the scan
+            # to report rather than invented here.
+            try:
+                staged = self.emulibrary.repair_bios(platform_key, launcher_id)
+                copied = [row.get("name") for row in (staged.get("copied") or [])]
+                if copied:
+                    self.log(f"play rom {rom_id}: staged BIOS {copied} into {staged.get('target')}")
+                for failure in staged.get("failed") or []:
+                    self.log(f"play rom {rom_id}: BIOS copy failed for {failure.get('name')}: "
+                             f"{failure.get('reason')}")
+            except Exception as exc:  # noqa: BLE001 - a BIOS copy is best effort, never a blocker
+                self.log(f"play rom {rom_id}: BIOS staging failed: {exc}")
         launch: dict[str, Any] | None = None
         plan_error = ""
         try:
