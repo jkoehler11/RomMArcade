@@ -31,6 +31,12 @@ const SCAN_DONE = ['finished', 'complete', 'completed', 'success', 'succeeded']
 const SCAN_FAILED = ['failed', 'error', 'stopped', 'canceled', 'cancelled']
 
 let sequence = 0
+/**
+ * Upload ids live in local storage for as long as the tray remembers a
+ * dismissal, but the counter restarts with the page.  Prefixing the run keeps
+ * yesterday's `up-3` from hiding this session's third upload.
+ */
+const run = Date.now().toString(36)
 
 /**
  * Uploads are background transfers, not modal tasks: closing the sheet hands
@@ -47,7 +53,7 @@ export const useUploadsStore = createGlobalState(() => {
 
   function makeItem(file: File, platform: Platform): UploadItem {
     return reactive({
-      id: `up-${++sequence}`,
+      id: `up-${run}-${++sequence}`,
       file,
       name: file.name,
       size: file.size,

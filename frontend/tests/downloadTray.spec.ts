@@ -81,3 +81,108 @@ describe('DownloadTray speed label', () => {
     wrapper.unmount()
   })
 })
+
+describe('DownloadTray close', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    localStorage.clear()
+    state.jobs = ref([])
+    state.items = ref([])
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('dismisses an idle tray outright', async () => {
+    state.items.value = [
+      { id: 'up-1', name: 'ROM', state: 'done', percent: 100, sent: MB, size: MB, speed: 0 },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+    expect(wrapper.find('.tray').exists()).toBe(true)
+
+    await wrapper.get('.tray-head .icon-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.tray').exists()).toBe(false)
+    expect(wrapper.find('.tray-pill').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('minimizes to a pill while a transfer runs, and the pill restores it', async () => {
+    state.items.value = [
+      { id: 'up-1', name: 'ROM', state: 'uploading', percent: 20, sent: MB, size: 5 * MB, speed: MB },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+
+    await wrapper.get('.tray-head .icon-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.tray').exists()).toBe(false)
+    expect(wrapper.get('.tray-pill').text()).toContain('1 transfer')
+
+    // The transfer is still drawn by the store; only the panel is folded away.
+    expect(state.items.value).toHaveLength(1)
+    expect(JSON.parse(localStorage.getItem('rommarcade:hidden-transfers') || '[]')).toEqual([])
+
+    await wrapper.get('.tray-pill').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.tray').exists()).toBe(true)
+    expect(wrapper.find('.tray-pill').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps "processing" and "scanning" rows from being dismissed mid-flight', async () => {
+    state.items.value = [
+      { id: 'up-1', name: 'ROM', state: 'processing', percent: 100, sent: MB, size: MB, speed: 0 },
+      { id: 'up-2', name: 'ROM 2', state: 'scanning', percent: 100, sent: MB, size: MB, speed: 0 },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+    await wrapper.get('.tray-head .icon-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.get('.tray-pill').text()).toContain('2 transfers')
+    wrapper.unmount()
+  })
+
+  it('reopens the tray when a new transfer starts while folded away', async () => {
+    state.jobs.value = [
+      { id: 'job-1', name: 'Game', status: 'downloading', progress: 0.5, received: MB, total: 2 * MB, speed: MB },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+    await wrapper.get('.tray-head .icon-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.tray-pill').exists()).toBe(true)
+
+    state.jobs.value = [
+      ...state.jobs.value,
+      { id: 'job-2', name: 'Other', status: 'queued', progress: 0, received: 0, total: MB, speed: 0 },
+    ]
+    await nextTick()
+    await nextTick()
+    expect(wrapper.find('.tray').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('closes a tray holding far more rows than the dismissal list used to cap at', async () => {
+    state.items.value = Array.from({ length: 260 }, (_, index) => ({
+      id: `up-${index}`,
+      name: `ROM ${index}`,
+      state: 'done',
+      percent: 100,
+      sent: MB,
+      size: MB,
+      speed: 0,
+    }))
+    const wrapper = mountTray()
+    await nextTick()
+    expect(wrapper.findAll('.job')).toHaveLength(260)
+
+    await wrapper.get('.tray-head .icon-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.tray').exists()).toBe(false)
+    expect(wrapper.find('.tray-pill').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
