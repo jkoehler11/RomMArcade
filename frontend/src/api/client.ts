@@ -515,6 +515,12 @@ export const api = {
     request<Record<string, unknown>>(`/api/roms/${Number(id)}/media/screenshot/${Number(screenshotId)}`, {
       method: 'DELETE',
     }),
+  // One ROM at a time; the answer says whether the game went with it.
+  deleteRomFile: (id: number, fileId: number) =>
+    request<import('./types').RomFileRemoval>(`/api/roms/${Number(id)}/files/${Number(fileId)}`, {
+      method: 'DELETE',
+      timeout: 120_000,
+    }),
 
   romPatch: (id: number, body: unknown) =>
     request<import('./types').PatchResult>(`/api/roms/${Number(id)}/patch`, {

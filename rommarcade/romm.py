@@ -476,6 +476,25 @@ class RomMClient:
         quoted = urllib.parse.quote(str(file_name), safe="")
         return f"/api/roms/{int(rom_id)}/content/{quoted}"
 
+    # -- removing game files ----------------------------------------------
+    def delete_rom_file(self, rom_id: int, file_id: int) -> Any:
+        """Remove one RomFile row and its bytes from the server.
+
+        RomM asks for the `roms.delete` permission on top of the `roms.write`
+        scope: this destroys library content, not a side asset.
+        """
+        return self.json(
+            "DELETE", f"/api/roms/{int(rom_id)}/files/{int(file_id)}"
+        )
+
+    def delete_rom(self, rom_id: int) -> dict[str, Any]:
+        """Remove a whole game: the row, its files on disk and its resources."""
+        return self.json(
+            "POST",
+            "/api/roms/delete",
+            body={"roms": [int(rom_id)], "delete_from_fs": [int(rom_id)]},
+        ) or {}
+
     # -- media (manuals, walkthroughs, screenshots) -----------------------
     def media_file_path(self, file_id: int, file_name: str) -> str:
         """RomM serves a RomFile row's bytes under the *file* id, not the ROM id."""

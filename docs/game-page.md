@@ -81,6 +81,30 @@ refusal is shown and the local file stays. Off by default.
 Patching is an operator action: in kiosk mode the apply request is refused like every other
 write, while the rest of the page stays readable.
 
+## Files
+
+The **Files** tab lists every file RomM holds for the game — the ROMs, plus a patch, a
+manual or a soundtrack track that lives in the same folder.
+
+- **Each ROM carries RomM's database check.** RomM looks a game's hashes up once, in
+  Hasheous (No-Intro, Redump, MAME, TOSEC, FBNeo, WHDLoad, PureDOS) and in the
+  RetroAchievements list, and records which databases matched. A file row shows
+  `Verified · <database>` when its own hashes are the ones that matched, or when
+  nothing can be attributed (one archive holding the whole game, a folder whose hashes
+  are its files' put together) and the game as a whole matched. A row that no database
+  recognised says `Not verified`; a manual, a patch or a track is never checked and
+  carries no badge. Hovering the badge names the matched database and the digest.
+- **A ROM can be removed from here.** The trash button beside a ROM deletes that file
+  from the server's disk, one file at a time, and repaints the tab.
+- **The last ROM removes the game.** When the file is the game's only ROM, the
+  confirmation says so and RomMArcade removes the whole game instead: RomM's file route
+  would leave a game with no files behind, so the row, its folder and the game's
+  resources go together. A copy installed on this machine is left alone, and the page
+  moves to the platform after the toast.
+- **Removing needs `roms.delete`.** RomM gates this on the `roms.write` scope *and*
+  permission on the account to delete ROMs; a read-only pairing is told exactly that
+  instead of failing silently. Kiosk mode refuses the write like every other one.
+
 ## Choosing the emulator
 
 When EmuLibrary offers more than one emulator for the platform, the launch line under the game's
