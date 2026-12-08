@@ -178,6 +178,14 @@ export interface AppConfig {
   launch?: { detach?: boolean; keep_open?: boolean; display?: string; fullscreen?: Record<string, boolean> }
   downloads?: { concurrency?: number }
   save_sync?: { enabled?: boolean; play_gate?: boolean; conflicts?: string; states_enabled?: boolean; devices?: Record<string, unknown> }
+  highscores?: {
+    enabled?: boolean
+    /** Path to hi2txt.jar, an openhi2txt executable, or the folder holding either. */
+    decoder?: string
+    definitions?: string
+    java?: string
+    hiscore_dat?: string
+  }
   kiosk?: KioskConfig
   platforms?: { hidden?: string[] }
   hardware?: { tier?: string }
@@ -365,6 +373,48 @@ export interface RomDetail extends Rom {
   notes_count?: number
   ra_id?: number
   achievement_count?: number
+  /** hi2txt has a description for this machine, so its scores can be read. */
+  highscore_supported?: boolean
+  highscore_game?: string
+}
+
+/** One table a hi2txt description extracted: the header and its rows. */
+export interface HiScoreTable {
+  id: string
+  columns: string[]
+  rows: string[][]
+}
+
+export interface HiScoreField {
+  id: string
+  value: string
+}
+
+export interface HighScoresResponse {
+  rom_id: number
+  /** The MAME machine name the score file is named after. */
+  game: string
+  enabled: boolean
+  supported: boolean
+  /**
+   * `ok` when tables came back.  Otherwise why not: no decoder installed, no
+   * file saved yet by MAME, a file hi2txt could not read, or unsupported.
+   */
+  state: 'ok' | 'no-decoder' | 'no-file' | 'unreadable' | 'unsupported'
+  reason: string
+  decoder: { installed: boolean; label?: string; kind?: string; definitions?: string }
+  source: { name?: string; path?: string; folder?: string; size?: number; modified?: string }
+  tables: HiScoreTable[]
+  fields: HiScoreField[]
+}
+
+export interface HighScoreStatus {
+  enabled: boolean
+  decoder: { installed: boolean; label?: string; kind?: string; definitions?: string }
+  command: string[]
+  definitions_count: number
+  known_games: number
+  java: string
 }
 
 export interface IgdbCard {

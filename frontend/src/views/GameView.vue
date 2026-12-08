@@ -18,6 +18,7 @@ import GameAchievementsTab from '@/components/game/GameAchievementsTab.vue'
 import GameCollections from '@/components/game/GameCollections.vue'
 import GameFilesTab from '@/components/game/GameFilesTab.vue'
 import GameHero from '@/components/game/GameHero.vue'
+import GameHighscoresTab from '@/components/game/GameHighscoresTab.vue'
 import GameInfoBlock from '@/components/game/GameInfoBlock.vue'
 import GameMediaTab from '@/components/game/GameMediaTab.vue'
 import GameNotesTab from '@/components/game/GameNotesTab.vue'
@@ -103,6 +104,9 @@ const tabs = computed(() => {
     ...(statesEnabled.value ? [{ id: 'states', label: 'States' }] : []),
     { id: 'notes', label: rom.value.notes_count ? `Notes · ${rom.value.notes_count}` : 'Notes' },
     ...(rom.value.achievement_count ? [{ id: 'achievements', label: `Achievements · ${rom.value.achievement_count}` }] : []),
+    // Only a machine hi2txt has a description for can show a table at all, so
+    // a game it does not know gets no Highscores tab rather than an empty one.
+    ...(rom.value.highscore_supported ? [{ id: 'highscores', label: 'Highscores' }] : []),
     { id: 'soundtrack', label: rom.value.soundtrack_count ? `Soundtrack · ${rom.value.soundtrack_count}` : 'Soundtrack' },
     { id: 'files', label: `Files · ${(rom.value.files || []).length}` },
     { id: 'media', label: 'Media' },
@@ -230,6 +234,7 @@ watch(id, () => {
       <GameStatesTab v-else-if="activeTab === 'states'" :rom="rom" />
       <GameNotesTab v-else-if="activeTab === 'notes'" :rom="rom" />
       <GameAchievementsTab v-else-if="activeTab === 'achievements'" :rom="rom" />
+      <GameHighscoresTab v-else-if="activeTab === 'highscores'" :rom="rom" />
       <GameSoundtrackTab v-else-if="activeTab === 'soundtrack'" :rom="rom" />
       <GameFilesTab v-else-if="activeTab === 'files'" :rom="rom" />
       <GameMediaTab v-else-if="activeTab === 'media'" :rom="rom" :initial-pane="String(route.params.sub || '')" />

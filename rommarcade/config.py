@@ -168,6 +168,7 @@ CONFIG_SECTIONS = (
     "launch",
     "downloads",
     "save_sync",
+    "highscores",
     "kiosk",
     "platforms",
     "hardware",
@@ -205,6 +206,16 @@ def default_config() -> dict[str, Any]:
             "conflicts": "block",
             "states_enabled": True,
             "devices": {},
+        },
+        # Reading MAME's own high scores needs hi2txt; `decoder` points at the
+        # operator's copy (a jar, an executable, or the folder holding either).
+        # Nothing is bundled: the definitions are GPL and belong to the user.
+        "highscores": {
+            "enabled": True,
+            "decoder": "",
+            "definitions": "",
+            "java": "",
+            "hiscore_dat": "",
         },
         # Kiosk mode. `pin_salt`/`pin_hash` are written by POST /api/kiosk/* only:
         # a config PUT that could set them could also clear them.
@@ -297,6 +308,13 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
                     clean[field] = max(low, min(high, int(clean[field] or 0)))
                 except (TypeError, ValueError):
                     clean.pop(field, None)
+    elif section == "highscores":
+        # Paths only: a decoder is a file this machine owns, and the browser
+        # edits the same field an operator would.
+        source = value if isinstance(value, dict) else {}
+        clean = {"enabled": bool(source.get("enabled", True))}
+        for field in ("decoder", "definitions", "java", "hiscore_dat"):
+            clean[field] = str(source.get(field) or "").strip()[:1024]
     elif section == "hardware":
         tier = str(clean.get("tier") or "auto").strip().lower()
         clean["tier"] = tier if tier in HARDWARE_TIERS else "auto"

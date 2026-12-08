@@ -118,6 +118,8 @@ export const api = {
 
   config: () => request<import('./types').ConfigResponse>('/api/config'),
   saveConfig: (body: unknown) => request<import('./types').ConfigResponse>('/api/config', { method: 'PUT', body }),
+  highscoreStatus: () =>
+    request<import('./types').HighScoreStatus>('/api/highscores/status', { timeout: 30_000 }),
   testServer: (body: unknown) =>
     request<import('./types').ProbeResult>('/api/config/test', { method: 'POST', body, timeout: 40_000 }),
   pairStart: (body: unknown) =>
@@ -204,6 +206,11 @@ export const api = {
       timeout: 60_000,
       ...options,
     }),
+  romHighscores: (id: number, fresh = false) =>
+    request<import('./types').HighScoresResponse>(
+      `/api/roms/${Number(id)}/highscores${fresh ? '?fresh=1' : ''}`,
+      { timeout: 60_000 },
+    ),
   romSimilar: (id: number, fresh = false) =>
     request<import('./types').SimilarResponse>(`/api/roms/${Number(id)}/similar${fresh ? '?fresh=1' : ''}`, {
       timeout: 60_000,

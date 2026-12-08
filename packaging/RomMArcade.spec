@@ -21,6 +21,9 @@ datas = collect_data_files(
     includes=[
         "web/*",
         "web/assets/*",
+        # The list of machines hi2txt describes: names only, so a game page can
+        # offer the Highscores tab before the tool is installed.
+        "data/*",
     ],
 )
 hiddenimports = collect_submodules("webview")

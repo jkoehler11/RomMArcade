@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rommarcade"
-version = "0.17.1"
+version = "0.18.2"
 description = "An EmuLibrary arcade front-end for RomM libraries"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,4 +25,4 @@ rommarcade = "rommarcade.__main__:main"
 packages = ["rommarcade"]
 
 [tool.setuptools.package-data]
-rommarcade = ["web/*.html", "web/assets/*"]
+rommarcade = ["web/*.html", "web/assets/*", "data/*"]
