@@ -1284,7 +1284,11 @@ class EmuLibraryService:
                 found = (entry.get("found") or {}).get("path") if entry.get("found") else None
                 if not found or not os.path.isfile(found):
                     continue
-                destination = os.path.join(target_root, entry.get("name") or os.path.basename(found))
+                # The scan's own name is a file name. An unknown-named file can
+                # arrive as an absolute path, though, and joining that onto the
+                # target gives back the source: take the last component.
+                name = os.path.basename(str(entry.get("name") or found).replace("\\", "/"))
+                destination = os.path.join(target_root, name)
                 if os.path.abspath(found) == os.path.abspath(destination):
                     continue
                 if os.path.exists(destination):
