@@ -6,7 +6,6 @@ import { fmtBytes, timeAgo } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
 import CoverImage from './../ui/CoverImage.vue'
 import PlayControl from './PlayControl.vue'
-import RomBadges from './RomBadges.vue'
 
 const props = withDefaults(defineProps<{
   rom: Rom
@@ -47,7 +46,6 @@ const subtitle = computed(() => props.rom.platform_name || props.rom.platform_fs
     <CoverImage :rom="rom" size="small" :loading="eager ? 'eager' : 'lazy'">
       <PlayControl :rom="rom" :show-play="showPlay" />
     </CoverImage>
-    <RomBadges :rom="rom" />
     <div class="meta">
       <h3 class="game-name">{{ rom.name }}</h3>
       <p class="game-sub">

@@ -339,7 +339,6 @@ a { color: inherit; text-decoration: none; }
 }
 .cover-fallback .glyph { font-size: 30px; opacity: .5; }
 .cover-fallback .name { font-size: 13.5px; line-height: 1.3; font-weight: 650; color: var(--muted); }
-.badges { position: absolute; top: 8px; left: 8px; display: flex; gap: 5px; z-index: 2; flex-wrap: wrap; max-width: calc(100% - 16px); }
 .badge {
   display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
   border-radius: 999px; font-family: var(--mono); font-size: 11px; font-weight: 700;
@@ -409,7 +408,6 @@ a { color: inherit; text-decoration: none; }
 .game-row .game-name { font-size: 14.5px; -webkit-line-clamp: 1; }
 .game-row .game-sub { margin: 0; }
 .game-row .game-sub .size { margin-left: 0; }
-.game-row .badges { position: static; max-width: none; flex-wrap: wrap; }
 .game-row .row-side { display: flex; align-items: center; gap: 8px; flex: none; }
 .game-row .card-play {
   position: static; transform: none; opacity: 1;
