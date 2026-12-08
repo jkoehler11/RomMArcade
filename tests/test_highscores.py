@@ -58,12 +58,27 @@ class _Config:
 
 
 class _Library:
-    def __init__(self, *roots):
-        self.roots = [str(root) for root in roots]
+    """EmuLibrary's save-folder answer, one row per location.
+
+    A row is a path, or a `(format, emulator, path)` tuple when the test cares
+    what kind of location it is.  `missing=True` marks the folder as one the
+    library reports but this machine does not have.
+    """
+
+    def __init__(self, *roots, missing=False):
+        self.rows = []
+        for root in roots:
+            if isinstance(root, tuple):
+                fmt, emulator, path = root
+            else:
+                fmt, emulator, path = "mame-nvram", "mame", root
+            row = {"path": str(path), "format": fmt, "emulator": emulator}
+            if missing:
+                row["exists"] = False
+            self.rows.append(row)
 
     def locations(self, platform):
-        return [{"path": root, "format": "mame-nvram", "emulator": "mame"}
-                for root in self.roots]
+        return [dict(row) for row in self.rows]
 
 
 def _rom(rom_id=1, name="altbeast.zip"):
@@ -250,6 +265,21 @@ class ReadTests(unittest.TestCase):
             self.assertEqual(data["fields"][0]["id"], "TOP SCORE")
             self.assertEqual(data["source"]["name"], "nvram")
             self.assertTrue(data["supported"])
+
+    def test_a_retroarch_save_folder_is_a_root_like_any_other(self):
+        # An arcade platform is usually played through RetroArch's FBNeo core:
+        # its save location is format "auto", not MAME's, and was being skipped.
+        with tempfile.TemporaryDirectory() as folder:
+            service = highscores.HighScores(_Config(), lambda message: None,
+                                            _Library(("auto", "retroarch", folder)))
+            self.assertEqual([str(p) for p in service.roots("arcade")], [folder])
+
+    def test_a_folder_that_is_not_there_is_not_searched(self):
+        with tempfile.TemporaryDirectory() as folder:
+            service = highscores.HighScores(_Config(), lambda message: None,
+                                            _Library(("auto", "retroarch", folder)))
+            service.library = _Library(("auto", "retroarch", folder), missing=True)
+            self.assertEqual(service.roots("arcade"), [])
 
     def test_no_file_yet_says_so_plainly(self):
         with tempfile.TemporaryDirectory() as folder:

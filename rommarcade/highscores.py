@@ -584,13 +584,19 @@ class HighScores:
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            fmt = str(row.get("format") or "")
-            emulator = str(row.get("emulator") or "")
-            if fmt not in ("mame-nvram", "") and "mame" not in emulator.lower():
+            # Every save folder of this platform, not only MAME's: an arcade
+            # platform is usually played through RetroArch's FBNeo or MAME core,
+            # and those keep their `.hi` files under RetroArch's own saves
+            # directory (one folder per core).  The lookup is keyed on the
+            # machine name, so a folder that holds no scores simply has no match.
+            if row.get("exists") is False:
                 continue
             path = str(row.get("path") or "").strip()
-            if path and path not in {str(p) for p in roots}:
-                roots.append(Path(path))
+            if not path:
+                continue
+            root = Path(path)
+            if root not in roots:
+                roots.append(root)
         return roots
 
     # -- reading ----------------------------------------------------------
