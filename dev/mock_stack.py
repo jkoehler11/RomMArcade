@@ -89,6 +89,35 @@ def build_library():
             rid = next_id
             next_id += 1
             extension = ".iso" if slug in ("ps2", "gc") else ".zip"
+            # A digest per game, on the rom and on its file, so the Files tab's
+            # per-file database check has something real to attribute. Every
+            # seventh game is left unmatched, like a dump no DAT knows.
+            digest = hashlib.sha1(f"mock-{rid}".encode()).hexdigest()
+            md5 = hashlib.md5(f"mock-{rid}".encode(), usedforsecurity=False).hexdigest()
+            matched = rid % 7 != 0
+            game_files = [{
+                "id": rid * 10 + 1, "file_name": title.replace("/", "-") + extension,
+                "file_size_bytes": 1024 * 1024, "is_top_level": True, "category": "game",
+                "sha1_hash": digest, "md5_hash": md5,
+            }]
+            if rid == 100:
+                game_files.append({"id": 99001, "file_name": "Mock Patch.ips",
+                                   "file_size_bytes": 32, "is_top_level": True,
+                                   "category": "patch"})
+            if rid == 101:
+                # Two ROMs, so removing one at a time (and no "the game goes
+                # with it" warning) can be looked at without a real server.
+                game_files.append({
+                    "id": 99101, "file_name": f"{title} (Rev 1){extension}",
+                    "file_size_bytes": 1000 * 1024, "is_top_level": True,
+                    "category": "hack",
+                    "sha1_hash": hashlib.sha1(b"mock-rev-1").hexdigest(),
+                })
+            if rid == 102:
+                # Side material: no database badge and no trash button.
+                game_files.append({"id": 99102, "file_name": "Mock Manual.pdf",
+                                   "file_size_bytes": 4096, "is_top_level": False,
+                                   "category": "manual"})
             roms.append({
                 "id": rid,
                 "name": title,
@@ -97,7 +126,14 @@ def build_library():
                 "platform_fs_slug": slug,
                 "platform_display_name": display,
                 "fs_size_bytes": (index + 1) * 37 * 1024 * 1024 + rid * 1024,
-                "has_multiple_files": False,
+                "has_multiple_files": rid == 101,
+                "sha1_hash": digest,
+                "md5_hash": md5,
+                "hasheous_metadata": (
+                    {"nointro_match": True}
+                    if slug in ("nes", "snes", "gba", "n64")
+                    else {"redump_match": True}
+                ) if matched else {},
                 "path_cover_large": f"/assets/roms/{rid}/cover.svg",
                 "path_cover_small": f"/assets/roms/{rid}/cover.svg",
                 "summary": "A mock entry so RomMArcade's library can be designed without touching a real server.",
@@ -120,12 +156,7 @@ def build_library():
                 "hltb_metadata": ({"main_story": 72000, "main_story_count": 12,
                                    "main_plus_extra": 108000, "main_plus_extra_count": 4}
                                   if index == 0 else {}),
-                "files": [
-                    {"id": rid * 10 + 1, "file_name": title.replace("/", "-") + extension,
-                     "file_size_bytes": 1024 * 1024, "is_top_level": True, "category": "game"},
-                ] + ([{"id": 99001, "file_name": "Mock Patch.ips",
-                       "file_size_bytes": 32, "is_top_level": True, "category": "patch"}]
-                     if rid == 100 else []),
+                "files": game_files,
                 "_color": COLORS[rid % len(COLORS)],
             })
     return roms
@@ -323,6 +354,16 @@ class MockRomM(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         body = json.loads(self.rfile.read(length) or b"{}")
+        if path == "/api/roms/delete":
+            # The whole-game route the Files tab uses for a game's last ROM.
+            ids = [int(value) for value in body.get("roms") or []]
+            failed = [rid for rid in ids if not any(r["id"] == rid for r in ROMS)]
+            ROMS[:] = [r for r in ROMS if r["id"] not in ids]
+            return self._json({
+                "successful_items": len(ids) - len(failed),
+                "failed_ids": failed,
+                "errors": [f"ROM with ID {rid} not found" for rid in failed],
+            })
         if path == "/api/auth/device/init":
             return self._json({
                 "device_code": "mock-device", "user_code": "MOCK-1234",
@@ -347,6 +388,26 @@ class MockRomM(BaseHTTPRequestHandler):
             ADDED_PLATFORMS.append(row)
             return self._json(row, 201)
         return self._json({"detail": "not found"}, 404)
+
+    def do_DELETE(self):
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            return self._json({"detail": "Not authenticated"}, 401)
+        match = re.fullmatch(r"/api/roms/(\d+)/files/(\d+)", path)
+        if not match:
+            return self._json({"detail": "not found"}, 404)
+        rid, fid = int(match.group(1)), int(match.group(2))
+        rom = next((r for r in ROMS if r["id"] == rid), None)
+        if not rom:
+            return self._json({"detail": "ROM not found"}, 404)
+        before = len(rom["files"])
+        rom["files"] = [f for f in rom["files"] if int(f["id"]) != fid]
+        if len(rom["files"]) == before:
+            return self._json({"detail": "File not found"}, 404)
+        # RomM answers a file delete with an empty 200.
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_PUT(self):
         path = urllib.parse.urlsplit(self.path).path

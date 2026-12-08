@@ -281,6 +281,24 @@ export interface RomFile {
   category?: string
   missing_from_fs?: boolean
   archive_members?: string[]
+  /** The digests RomM keeps for the file; only the ones it has. */
+  hashes?: Record<string, string>
+  /** Whether this row is the game itself, not a manual, track, patch or cheat. */
+  is_rom?: boolean
+  /** RomM matched this file against a ROM database (Hasheous, or RA's list). */
+  verified?: boolean
+  /** The databases that matched: No-Intro, Redump, MAME, TOSEC, … */
+  verified_by?: string[]
+  /** Removing this file removes the game: it is the game's only ROM. */
+  last_rom?: boolean
+}
+
+/** What removing one file did: the file went, or the whole game with it. */
+export interface RomFileRemoval {
+  ok: boolean
+  removed: { file_id: number; file_name: string; category: string }
+  game_removed: boolean
+  files_left: number
 }
 
 export interface InstalledRom {

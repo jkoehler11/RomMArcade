@@ -1755,22 +1755,7 @@ class App:
                     # Patcher saves there instead of Downloads.
                     "patch_folder": _game_folder(mapping),
                     "screenshots": screenshots,
-                    "files": [
-                        {
-                            "id": f.get("id"),
-                            "file_name": f.get("file_name"),
-                            "size": f.get("file_size_bytes"),
-                            "is_top_level": f.get("is_top_level"),
-                            "category": f.get("category") or "game",
-                            "missing_from_fs": bool(f.get("missing_from_fs")),
-                            "archive_members": [
-                                str(member.get("name") or "") if isinstance(member, dict) else str(member)
-                                for member in (f.get("archive_members") or [])
-                                if (member.get("name") if isinstance(member, dict) else member)
-                            ],
-                        }
-                        for f in rom.get("files") or []
-                    ],
+                    "files": _detail_files(rom),
                     "target_name": rom_target_name(rom),
                     "media": _rom_media(rom),
                     "has_notes": bool(rom.get("has_notes")),
@@ -1919,6 +1904,63 @@ class App:
             lambda: self.client().delete_screenshot(int(screenshot_id)),
         )
         return self._media_refresh(int(rom_id), result)
+
+    def delete_rom_file(self, rom_id: int, file_id: int) -> dict[str, Any]:
+        """Remove one file from a game, or the game itself when it is the last ROM.
+
+        RomM's file route drops one row and its bytes, and leaves a rom with no
+        files behind for the next scan to clean up — so the last ROM file goes
+        through the whole-rom route instead: that removes the row, the folder
+        around it and the game's resources in one request.  The answer says
+        which happened, so the page can either repaint its file list or leave a
+        page for a game that no longer exists.
+        """
+        rom_id, file_id = int(rom_id), int(file_id)
+        rom = self.rom_detail(rom_id)
+        files = [row for row in rom.get("files") or [] if row.get("id") is not None]
+        target = next((row for row in files if int(row["id"]) == file_id), None)
+        if target is None:
+            raise HttpError(404, "That file is no longer part of this game.")
+        if not _is_rom_file(target):
+            raise ConfigError(
+                "That file is not a ROM. Remove it from its own tab: Media for a "
+                "manual, a walkthrough or a screenshot, Soundtrack for a track."
+            )
+        last = len([row for row in files if _is_rom_file(row)]) <= 1
+        try:
+            if last:
+                answer = self.client().delete_rom(rom_id)
+                if int(answer.get("successful_items") or 0) < 1:
+                    reason = "; ".join(str(err) for err in answer.get("errors") or [])
+                    raise HttpError(409, reason or "RomM did not remove the game.")
+            else:
+                self.client().delete_rom_file(rom_id, file_id)
+        except RomMError as exc:
+            if exc.status == 403:
+                raise ConfigError(
+                    "RomM refused the removal: this client token needs the roms.write "
+                    "scope, and its RomM account needs permission to delete ROMs. Pair "
+                    "RomMArcade again, or add the scope to its token in RomM."
+                ) from None
+            raise HttpError(404 if exc.status == 404 else 502, str(exc)) from None
+        # The game page, the shelf and the platform counts all mention this file;
+        # a removed game also leaves the jukebox and the library short an entry.
+        self._soundtrack_changed(rom_id)
+        self._forget_key("library")
+        self._forget_key("platforms")
+        self._warm_platforms()
+        self.log(f"files: removed {target.get('file_name')} from rom {rom_id}"
+                 + (", and the game with it" if last else ""))
+        return {
+            "ok": True,
+            "removed": {
+                "file_id": file_id,
+                "file_name": str(target.get("file_name") or ""),
+                "category": str(target.get("category") or "game"),
+            },
+            "game_removed": last,
+            "files_left": 0 if last else len(files) - 1,
+        }
 
     def _read_media(self, opener, kind: str, file_name: str) -> tuple[int, dict[str, str], bytes]:
         response = opener()
@@ -2903,6 +2945,14 @@ class App:
         match = re.fullmatch(r"/api/roms/(\d+)/media/screenshot/(\d+)", path)
         if method == "DELETE" and match:
             return 200, JSON, self.delete_rom_screenshot(
+                int(match.group(1)), int(match.group(2))
+            )
+
+        # The game page's Files tab: one ROM at a time. The last one removes the
+        # game, which is the answer's `game_removed` rather than a second route.
+        match = re.fullmatch(r"/api/roms/(\d+)/files/(\d+)", path)
+        if method == "DELETE" and match:
+            return 200, JSON, self.delete_rom_file(
                 int(match.group(1)), int(match.group(2))
             )
 
@@ -6534,6 +6584,144 @@ def collapse_sibling_roms(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         rom["hidden_sibling"] = True
                         rom["version_of"] = representative.get("id")
     return items
+
+
+# Files that are the game itself rather than material about it: what a person
+# means by "this ROM".  Manuals, walkthroughs, screenshots and soundtrack
+# tracks are managed from their own tabs; a patch or an update is applied over a
+# game rather than being one (the same split `naming.ADDENDA_CATEGORIES` makes),
+# and a cheat file is not game data.
+ROM_FILE_CATEGORIES = frozenset({
+    "game", "dlc", "hack", "mod", "demo", "translation", "prototype",
+})
+
+# The dump databases RomM's verified badge speaks for, and the Hasheous flag a
+# match sets for each.  Copied from RomM's own frontend
+# (`utils/romVerification.ts`) so both UIs name the same database for the same
+# game; MAME and Redump each report two flags and either one counts.
+VERIFIED_DATABASES = (
+    ("TOSEC", ("tosec_match",)),
+    ("No-Intro", ("nointro_match",)),
+    ("Redump", ("redump_match", "mame_redump_match")),
+    ("MAME", ("mame_arcade_match", "mame_mess_match")),
+    ("FBNeo", ("fbneo_match",)),
+    ("WHDLoad", ("whdload_match",)),
+    ("PureDOS", ("puredos_match",)),
+)
+
+
+def _is_rom_file(file: dict[str, Any]) -> bool:
+    """Whether a RomFile row is game content, not a manual, track or cheat."""
+    return str(file.get("category") or "game").lower() in ROM_FILE_CATEGORIES
+
+
+def _rom_verified_by(rom: dict[str, Any]) -> list[str]:
+    """The ROM databases RomM's scan matched this game's hashes against.
+
+    RomM stores the answer on the game (`hasheous_metadata` flags, plus
+    `merged_ra_metadata.hash_match` for the RetroAchievements list), not on a
+    file: one lookup per game, whichever bytes supplied the hashes.  An empty
+    list means no database recognised it, which is RomM's own "not verified".
+    """
+    flags = rom.get("hasheous_metadata")
+    flags = flags if isinstance(flags, dict) else {}
+    matched = [
+        label for label, keys in VERIFIED_DATABASES
+        if any(bool(flags.get(key)) for key in keys)
+    ]
+    retro = rom.get("merged_ra_metadata") or rom.get("ra_metadata") or {}
+    if bool(flags.get("ra_match")) or (
+        isinstance(retro, dict) and bool(retro.get("hash_match"))
+    ):
+        matched.append("RetroAchievements")
+    return matched
+
+
+def _file_hashes(file: dict[str, Any]) -> dict[str, str]:
+    """The digests RomM keeps for one file, keyed by algorithm."""
+    out: dict[str, str] = {}
+    for key, field in (
+        ("crc", "crc_hash"), ("md5", "md5_hash"), ("sha1", "sha1_hash"),
+        ("ra", "ra_hash"), ("chd_sha1", "chd_sha1_hash"),
+    ):
+        value = str(file.get(field) or "").strip().lower()
+        if value:
+            out[key] = value
+    return out
+
+
+def _lookup_hashes(file: dict[str, Any]) -> dict[str, str]:
+    """The digests RomM identifies a file by against a ROM database.
+
+    Mirrors `RomFile.lookup_hashes`: a CHD is indexed by the disc data in its
+    header, an archive by its largest member, anything else by its own bytes —
+    the container's own hash is one no database holds.
+    """
+    chd = str(file.get("chd_sha1_hash") or "").strip().lower()
+    if chd:
+        return {"sha1": chd}
+    members = [m for m in file.get("archive_members") or [] if isinstance(m, dict)]
+    if members:
+        biggest = max(members, key=lambda m: int(m.get("size") or 0))
+        return {
+            kind: str(biggest.get(f"{kind}_hash") or "").strip().lower()
+            for kind in ("crc", "md5", "sha1")
+        }
+    return {
+        kind: str(file.get(f"{kind}_hash") or "").strip().lower()
+        for kind in ("crc", "md5", "sha1")
+    }
+
+
+def _detail_files(rom: dict[str, Any]) -> list[dict[str, Any]]:
+    """The game page's file rows, each carrying RomM's database check.
+
+    RomM verifies a game, not a file: the scan looks its hashes up in Hasheous
+    (No-Intro, Redump, MAME, …) and in the RetroAchievements list, and records
+    which databases matched.  A row claims that answer when its own lookup
+    hashes are the ones that matched — that names the file exactly — and when
+    nothing can be attributed (one archive holding the whole game, or a folder
+    whose hashes are its files' put together) the game's own files all carry it,
+    because the game as a whole is what matched.  Media rows are never
+    database-checked, and say nothing rather than "unverified".
+    """
+    files = [f for f in rom.get("files") or [] if isinstance(f, dict)]
+    databases = _rom_verified_by(rom)
+    game_hashes = {
+        str(rom.get(f"{kind}_hash") or "").strip().lower()
+        for kind in ("crc", "md5", "sha1", "ra")
+    } - {""}
+    rom_files = [f for f in files if _is_rom_file(f)]
+    matched = {
+        id(f) for f in rom_files
+        if game_hashes.intersection(_lookup_hashes(f).values())
+    }
+    if databases and not matched:
+        matched = {id(f) for f in rom_files}
+    rows: list[dict[str, Any]] = []
+    for file in files:
+        is_rom = _is_rom_file(file)
+        verified = bool(databases) and is_rom and id(file) in matched
+        rows.append({
+            "id": file.get("id"),
+            "file_name": file.get("file_name"),
+            "size": file.get("file_size_bytes"),
+            "is_top_level": file.get("is_top_level"),
+            "category": file.get("category") or "game",
+            "missing_from_fs": bool(file.get("missing_from_fs")),
+            "archive_members": [
+                str(member.get("name") or "") if isinstance(member, dict) else str(member)
+                for member in (file.get("archive_members") or [])
+                if (member.get("name") if isinstance(member, dict) else member)
+            ],
+            "hashes": _file_hashes(file),
+            "is_rom": is_rom,
+            "verified": verified,
+            "verified_by": list(databases) if verified else [],
+            # Removing this file removes the game: it is the only ROM left.
+            "last_rom": is_rom and len(rom_files) <= 1,
+        })
+    return rows
 
 
 def _is_game_rom(rom: dict[str, Any]) -> bool:
