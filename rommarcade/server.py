@@ -3934,6 +3934,10 @@ class App:
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
         if sync and sync.get("enabled"):
             self.save_sync.watch_exit(process, rom, mapping, self.client(), self.active_server())
+        # RetroAchievements keeps the award; only RomM can say it was earned
+        # here, and it does not know this session happened.  Ask it once the
+        # emulator closes, so the game page and the RomM site agree.
+        self.watch_achievements_after_play(process, rom)
         self._saves_changed(int(rom_id))
         return {
             "launched": True,
@@ -5202,6 +5206,63 @@ class App:
         }
         return self._cache_set(key, data)
 
+    def watch_achievements_after_play(self, process, rom: dict[str, Any]) -> None:
+        """Ask RomM to re-read RetroAchievements once the emulator has closed.
+
+        RomM is the only place either surface reads progress from, and it
+        refreshes an account's progression on its own daily schedule, when a
+        play session it recorded itself ends, or when asked.  A native launch
+        is invisible to it, so a session's awards stayed unclaimed — 0 earned
+        on the game page and on the RomM site — until the sync ran by hand.
+        """
+        rom_id = int(rom.get("id") or 0)
+        ra_id = int(rom.get("ra_id") or 0)
+        if not rom_id or not ra_id:
+            return
+        me = self._me()
+        user_id = int(me.get("id") or 0)
+        if not user_id or not str(me.get("ra_username") or ""):
+            return
+
+        def run() -> None:
+            try:
+                process.wait()
+            except Exception:  # noqa: BLE001 - the wait itself must never raise
+                return
+            before = _earned_achievements(me.get("ra_progression"), ra_id)
+            try:
+                if not self.client().refresh_achievements(user_id):
+                    self.log(
+                        f"achievements: RomM has no sync route, leaving rom {rom_id} "
+                        "to its own task"
+                    )
+                    return
+                self.log(f"achievements: asked RomM to sync rom {rom_id} (ra {ra_id})")
+                after = before
+                deadline = time.monotonic() + ACHIEVEMENTS_SYNC_TIMEOUT
+                while time.monotonic() < deadline:
+                    time.sleep(ACHIEVEMENTS_SYNC_POLL)
+                    fresh = self.client().me()
+                    after = _earned_achievements(fresh.get("ra_progression"), ra_id)
+                    if after != before:
+                        break
+                if after != before:
+                    self.log(f"achievements: rom {rom_id} (ra {ra_id}) "
+                             f"earned {len(before)} -> {len(after)}")
+                else:
+                    self.log(f"achievements: no new awards for rom {rom_id} (ra {ra_id})")
+            except Exception as exc:  # noqa: BLE001 - a daemon thread must not die loudly
+                self.log(f"achievements: post-play sync failed for rom {rom_id}: {exc}")
+            finally:
+                # Both surfaces read what RomM stored; drop this app's copies so
+                # the next look shows the awards the session earned.
+                self._forget_key("ach:", rom_id)
+                self._forget_key("me:")
+
+        threading.Thread(
+            target=run, name=f"rommarcade-achievements-{rom_id}", daemon=True
+        ).start()
+
     def rom_similar(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
         """Games in this library RomM's similarity index puts next to this one."""
         rom_id = int(rom_id)
@@ -5682,6 +5743,12 @@ PLATFORMS_TTL = 300.0
 # How often the upload path checks the scan task it queued, before dropping the
 # library cache.  RomM registers the uploaded file during that scan.
 SCAN_WATCH_INTERVAL = 3.0
+# A session's awards are on RetroAchievements the moment they are earned, but
+# they only reach RomM's stored progression when its sync job runs.  After a
+# launch exits the app asks for that sync and watches for it this often, for at
+# most this long; whatever has not landed by then is left to RomM's own task.
+ACHIEVEMENTS_SYNC_POLL = 5.0
+ACHIEVEMENTS_SYNC_TIMEOUT = 120.0
 
 
 def _read_exactly(reader: Any, size: int) -> bytes:

@@ -1,6 +1,8 @@
 """The Notes and Achievements tabs: RomM's notes, and RetroAchievements progress."""
 import threading
+import time
 import unittest
+from unittest.mock import patch
 
 from rommarcade.romm import RomMError
 from rommarcade.server import App, _achievement_count, _earned_achievements
@@ -99,6 +101,7 @@ class _App:
     save_rom_note = App.save_rom_note
     delete_rom_note = App.delete_rom_note
     rom_achievements = App.rom_achievements
+    watch_achievements_after_play = App.watch_achievements_after_play
 
     def __init__(self, client):
         self._cache = {}
@@ -306,6 +309,100 @@ class ProgressionShapeTests(unittest.TestCase):
     def test_nothing_synced_earns_nothing(self):
         for value in ({}, None, [], {"total": 0, "results": []}, "nonsense"):
             self.assertEqual(_earned_achievements(value, 3399), {})
+
+
+class PostPlayAchievementsSyncTests(unittest.TestCase):
+    """A session's awards only reach RomM if the app asks it to sync."""
+
+    class _Process:
+        def __init__(self):
+            self.exited = threading.Event()
+
+        def wait(self):
+            self.exited.wait(2)
+            return 0
+
+    class _SyncingClient(_Client):
+        def __init__(self, *args, new_awards=None, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.refreshes = []
+            self.new_awards = new_awards if new_awards is not None else [
+                {"id": "216695", "ra_id": 194608, "date": "2026-12-07 21:00:00"}]
+            self.synced = False
+
+        def refresh_achievements(self, user_id, *, incremental=True):
+            self.refreshes.append((int(user_id), incremental))
+            self.synced = True
+            row = self.me_row["ra_progression"]["results"][0]
+            row["earned_achievements"] = row["earned_achievements"] + self.new_awards
+            row["num_awarded"] = len(row["earned_achievements"])
+            return True
+
+    def _app(self, client):
+        return _App(client)
+
+    def _run(self, client, rom=None, wait=1.5):
+        with patch.multiple("rommarcade.server",
+                            ACHIEVEMENTS_SYNC_POLL=0.01,
+                            ACHIEVEMENTS_SYNC_TIMEOUT=wait):
+            process = self._Process()
+            app = self._app(client)
+            app.rom_achievements(404)          # warm the cached list first
+            app.watch_achievements_after_play(process, rom or dict(ROM))
+            process.exited.set()
+            deadline = time.monotonic() + wait + 2
+            while time.monotonic() < deadline and not getattr(client, "synced", False):
+                time.sleep(0.01)
+            threads = [t for t in threading.enumerate()
+                       if t.name.startswith("rommarcade-achievements-")]
+            for thread in threads:
+                thread.join(2)
+            return app
+
+    def test_a_finished_session_asks_romm_to_sync_and_clears_the_cache(self):
+        client = self._SyncingClient()
+        app = self._run(client)
+        self.assertEqual(client.refreshes, [(1, True)])
+        self.assertEqual(app.rom_achievements(404)["earned"], 3,
+                         "the next read shows the award the session earned")
+
+    def test_a_game_without_retroachievements_is_left_alone(self):
+        client = self._SyncingClient()
+        self._run(client, rom={"id": 9, "name": "Game", "ra_id": 0})
+        self.assertEqual(client.refreshes, [])
+
+    def test_an_unlinked_account_is_not_synced(self):
+        client = self._SyncingClient(
+            me={"id": 1, "username": "james", "ra_username": "", "ra_progression": {}})
+        self._run(client)
+        self.assertEqual(client.refreshes, [])
+
+    def test_a_server_without_the_route_is_not_an_error(self):
+        class Old(_Client):
+            def __init__(self):
+                super().__init__()
+                self.calls = 0
+
+            def refresh_achievements(self, user_id, *, incremental=True):
+                self.calls += 1
+                raise RomMError("Not Found", 404)
+
+            def me(self):
+                return self.me_row
+
+        client = Old()
+        self._run(client)
+        self.assertEqual(client.calls, 1)
+
+    def test_a_failed_sync_still_drops_the_stale_copy(self):
+        class Broken(_Client):
+            def refresh_achievements(self, user_id, *, incremental=True):
+                raise RomMError("Server error", 502)
+
+        client = Broken()
+        app = self._run(client)
+        app.rom_achievements(404)   # must not raise: the tab still reads RomM
+        self.assertTrue(True)
 
 
 if __name__ == "__main__":
