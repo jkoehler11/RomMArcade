@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore } from '@/composables/useUploads'
@@ -20,6 +20,19 @@ const hiddenKeys = useLocalStorage<string[]>('rommarcade:hidden-transfers', [])
 const hidden = computed(() => new Set(hiddenKeys.value))
 const rows = computed(() => downloads.jobs.value.filter((job) => !hidden.value.has(`d:${job.id}`)))
 const uploadRows = computed(() => uploads.items.value.filter((item) => !hidden.value.has(`u:${item.id}`)))
+
+/**
+ * Two kinds of "close".  With nothing running the tray is dismissed outright.
+ * With a transfer still going it folds into a pill instead: the bytes keep
+ * moving, but nobody is left staring at a panel they asked to put away, and a
+ * click on the pill brings it back.  A new transfer opens the tray again so
+ * work never starts out hidden.
+ */
+const minimized = ref(false)
+const liveKeys = computed(() => [
+  ...downloads.jobs.value.map((job) => `d:${job.id}`),
+  ...uploads.items.value.map((item) => `u:${item.id}`),
+])
 
 /**
  * Speed is sampled once a second and the label only changes when a three-second
@@ -68,10 +81,14 @@ const activeUploads = computed(() =>
 const count = computed(() => activeDownloads.value + activeUploads.value)
 
 function hide(keys: string[]): void {
-  const next = new Set(hiddenKeys.value)
+  // Only a transfer that still exists needs a remembered id.  Keeping keys for
+  // rows the store has already dropped let the list grow without bound, and a
+  // length cap on top of that pushed live ids back out -- a large upload whose
+  // "close" re-drew its first rows forever.
+  const live = new Set(liveKeys.value)
+  const next = new Set(hiddenKeys.value.filter((key) => live.has(key)))
   for (const key of keys) next.add(key)
-  // Keep the list bounded; ids are small and the oldest are no longer useful.
-  hiddenKeys.value = [...next].slice(-200)
+  hiddenKeys.value = [...next]
 }
 
 function hideAll(): void {
@@ -79,6 +96,16 @@ function hideAll(): void {
     ...rows.value.map((job) => `d:${job.id}`),
     ...uploadRows.value.map((item) => `u:${item.id}`),
   ])
+}
+
+/** The head's x: dismiss when the tray is idle, fold it into the pill when not. */
+function close(): void {
+  if (count.value) {
+    minimized.value = true
+    return
+  }
+  minimized.value = false
+  hideAll()
 }
 
 function dismissDownload(id: string): void {
@@ -90,6 +117,13 @@ function dismissUpload(item: (typeof uploads.items.value)[number]): void {
   hide([`u:${item.id}`])
   uploads.dismiss(item)
 }
+
+// A transfer that starts while the tray is folded away opens it: new work is
+// worth showing, and no transfer should ever begin life hidden behind a pill.
+watch(liveKeys, (now, before) => {
+  if (!minimized.value) return
+  if (now.some((key) => !before.includes(key))) minimized.value = false
+})
 
 function downloadNote(job: (typeof downloads.jobs.value)[number]): string {
   if (job.status === 'downloading') {
@@ -118,7 +152,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
 </script>
 
 <template>
-  <aside v-if="visible" class="tray" aria-label="Downloads">
+  <aside v-if="visible && !minimized" class="tray" aria-label="Downloads">
     <div class="tray-head">
       <AppIcon name="download" :size="16" />
       Downloads
@@ -126,9 +160,9 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
       <button
         class="icon-btn small"
         type="button"
-        title="Hide these transfers"
-        aria-label="Hide"
-        @click="hideAll"
+        :title="count ? 'Minimize; transfers keep running' : 'Hide these transfers'"
+        :aria-label="count ? 'Minimize the downloads panel' : 'Hide these transfers'"
+        @click="close"
       >
         <AppIcon name="close" :size="15" />
       </button>
@@ -205,4 +239,18 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
       </div>
     </div>
   </aside>
+
+  <button
+    v-else-if="visible"
+    class="tray-pill"
+    :class="{ live: count > 0 }"
+    type="button"
+    title="Show the downloads panel"
+    aria-label="Show the downloads panel"
+    @click="minimized = false"
+  >
+    <AppIcon name="download" :size="15" />
+    <span class="pill-label">{{ count ? (count === 1 ? '1 transfer' : `${count} transfers`) : 'Downloads' }}</span>
+    <span v-if="count" class="pill-dot" aria-hidden="true" />
+  </button>
 </template>
