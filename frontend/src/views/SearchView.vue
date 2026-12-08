@@ -31,7 +31,7 @@ const playable = computed(() => status.emulationReady.value)
   </PageHeader>
 
   <PageSkeleton v-if="list.isPending.value" :cards="8" />
-  <GameGrid v-else-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" />
+  <GameGrid v-else-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
   <EmptyState
     v-else
     glyph="search"
