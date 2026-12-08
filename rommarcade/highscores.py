@@ -468,43 +468,6 @@ def _error_line(text: str) -> str:
     return ""
 
 
-def decode(decoder: Decoder, score_file: Path, name: str = "") -> dict[str, Any]:
-    """Run hi2txt over one score file and return its tables.
-
-    ``-xml`` is asked for instead of the text table so column names that contain
-    the text separator cannot shift a row, and ``-r`` keeps the leaderboard
-    rows: the extra entries ``-ra`` adds are memory pointers, not scores.
-
-    The file is decoded where it lies first — a real MAME NVRAM is already named
-    the way the definition expects.  Only when that reads nothing is a copy
-    staged under each name the definition asks for: the player's own file is
-    never renamed or rewritten.
-    """
-    parsed = _run(decoder, score_file)
-    if parsed["tables"]:
-        return parsed
-    if score_file.suffix.lower() == ".hi" or score_file.name in NVRAM_TAGS:
-        return parsed
-    staged = None
-    try:
-        with tempfile.TemporaryDirectory(prefix="rommarcade-hi2txt-") as folder:
-            for candidate in _structure_names(decoder, name or score_file.parent.name):
-                staged = Path(folder) / candidate
-                shutil.copyfile(score_file, staged)
-                attempt = _run(decoder, staged)
-                if attempt["tables"]:
-                    return attempt
-    except OSError as exc:
-        return {"tables": [], "fields": [], "error": str(exc)}
-    finally:
-        if staged is not None and staged.exists():
-            try:
-                staged.unlink()
-            except OSError:
-                pass
-    return parsed
-
-
 class HighScores:
     """This machine's high scores for one game, as the game page needs them."""
 
