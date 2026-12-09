@@ -72,14 +72,16 @@ two progress events. A browser reports an upload in bursts — several megabytes
 over at once, then silence while the service writes that piece on to RomM — so a
 per-event reading shows several times the rate the link is really carrying.
 
-## The tray's × folds it away, it does not cancel anything
+## The tray's — folds it away, it does not cancel anything
 
-With something still moving, the tray's **×** minimizes the panel into a pill in the
-bottom-right corner that names how many transfers are running; click the pill to open
-the tray again. The transfers are never hidden behind your back, so a big upload can
-be put out of the way for minutes and still be one click from its progress. Once
-nothing is running, the same **×** dismisses the tray and its finished rows. A new
-transfer — an install, an upload — opens the tray again on its own.
+With something still moving, the tray's control is a **−**, not a **×**: it minimizes the
+panel into a pill in the bottom-right corner that names what is moving, state by state
+(*1 downloading · 2 queued*); click the pill to open the tray again. The header carries
+the same breakdown as one chip per state, running work first and waiting work last. The
+transfers are never hidden behind your back, so a big upload can be put out of the way
+for minutes and still be one click from its progress. Once nothing is running the control
+is a **×** again, and it dismisses the tray and its finished rows. A new transfer — an
+install, an upload — opens the tray again on its own.
 
 ## A `.zip` stays one file
 

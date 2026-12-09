@@ -65,7 +65,7 @@ What it does depends on how this copy was installed:
 | Linux | **AppImage** | the new AppImage is downloaded over the one you are running, and the app restarts into it |
 | macOS | **app bundle** | the bundle is replaced in place, and the app restarts |
 | macOS | `.pkg` install | it downloads the installer and opens it |
-| Windows | `-setup.exe` install | it downloads the installer and runs it |
+| Windows | `-setup.exe` install | it downloads the installer, runs it silently, and the app reopens on the new build |
 | anywhere | running from source | no install button; it links to the release page |
 
 Progress is a real job: downloading with byte counts, then installing, then
