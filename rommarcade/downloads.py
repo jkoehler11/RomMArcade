@@ -72,44 +72,71 @@ class DownloadManager:
         self._queue_path = queue_path
 
     # -- public -----------------------------------------------------------
+    #: A job in one of these states owns its destination; a second request for
+    #: the same ROM joins it rather than starting a second writer.
+    ACTIVE_STATUSES = ("queued", "downloading", "verifying", "extracting")
+
+    def active_install_for(self, rom_id: int) -> dict[str, Any] | None:
+        """The in-flight job for this ROM, if one already owns the destination."""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.get("kind") == "rom" and int(job.get("rom_id") or 0) == rom_id \
+                        and job.get("status") in self.ACTIVE_STATUSES:
+                    return job
+        return None
+
     def enqueue_rom(self, rom: dict[str, Any], mapping: dict[str, Any], client) -> dict[str, Any]:
         target = install_path(rom, mapping)
         size = int(rom.get("fs_size_bytes") or rom.get("size") or 0)
-        existing = self._state.install_for(int(rom.get("id")))
-        if existing and os.path.exists(existing["path"]):
-            return {
-                "id": "already-" + str(rom.get("id")),
-                "kind": "rom",
-                "rom_id": int(rom.get("id")),
-                "name": rom.get("name") or "",
-                "platform": mapping.get("platform") or "",
-                "dest": existing["path"],
-                "total": int(existing.get("size") or size),
-                "received": int(existing.get("size") or size),
-                "status": "done",
-                "error": "",
-                "already": True,
-                "started_at": _now(),
-                "finished_at": _now(),
-            }
-        if size:
-            free = _free_bytes(target)
-            if free < size + 64 * 1024 * 1024:
-                raise InstallError(
-                    f"Not enough free space for {rom.get('name') or 'this game'} "
-                    f"({size / 1e9:.1f} GB needed)."
-                )
-        job = self._new_job(
-            kind="rom",
-            name=rom.get("name") or "",
-            platform=mapping.get("platform") or "",
-            dest=target,
-            total=size,
-            rom_id=int(rom.get("id")),
-        )
-        job["payload"] = {"rom": rom, "mapping": mapping}
-        self._submit(job, client)
-        return self._public(job)
+        rom_id = int(rom.get("id") or 0)
+        # The whole check-and-create runs under one lock.  The old code only
+        # deduped against a *finished* install (`install_for()` plus
+        # `os.path.exists()`), so a job that was still writing was invisible:
+        # N clicks - or one click each in two windows, since desktop.py attaches
+        # a second launch to the running service - produced N writers on one
+        # destination.  _new_job and _submit take the same RLock, so this is
+        # re-entrant, not nested-locking.
+        with self._lock:
+            active = self.active_install_for(rom_id)
+            if active is not None:
+                shared = self._public(active)
+                shared["shared"] = True
+                return shared
+            existing = self._state.install_for(rom_id)
+            if existing and os.path.exists(existing["path"]):
+                return {
+                    "id": "already-" + str(rom.get("id")),
+                    "kind": "rom",
+                    "rom_id": rom_id,
+                    "name": rom.get("name") or "",
+                    "platform": mapping.get("platform") or "",
+                    "dest": existing["path"],
+                    "total": int(existing.get("size") or size),
+                    "received": int(existing.get("size") or size),
+                    "status": "done",
+                    "error": "",
+                    "already": True,
+                    "started_at": _now(),
+                    "finished_at": _now(),
+                }
+            if size:
+                free = _free_bytes(target)
+                if free < size + 64 * 1024 * 1024:
+                    raise InstallError(
+                        f"Not enough free space for {rom.get('name') or 'this game'} "
+                        f"({size / 1e9:.1f} GB needed)."
+                    )
+            job = self._new_job(
+                kind="rom",
+                name=rom.get("name") or "",
+                platform=mapping.get("platform") or "",
+                dest=target,
+                total=size,
+                rom_id=rom_id,
+            )
+            job["payload"] = {"rom": rom, "mapping": mapping}
+            self._submit(job, client)
+            return self._public(job)
 
     def enqueue_bios(self, platform: dict[str, Any], firmware: list[dict[str, Any]], bios_root: str, client) -> list[dict[str, Any]]:
         if not bios_root:
