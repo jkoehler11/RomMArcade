@@ -64,21 +64,38 @@ floor. The fold fix is not a Chromium artefact.
 and without `-b` or `-p` tsc has nothing to do, so it exited 0 for as long as it has existed. Every
 "typecheck green" in this project's history — including four rounds of mine — was vacuous.
 
-The real check reports **95 errors**, two of which are genuine: `lib/saveArtifact.ts` declared
-`Record<string, unknown>`, which a typed interface like `SaveRow` cannot satisfy (TS's index-signature rule),
-so `saveArtifactDate(save)` never type-checked. Those two are fixed in this branch.
+Turned on, it reported **95 errors** — but 59 of those were `tests/**/*.ts` compiled by `tsconfig.node.json`
+with `lib: ["ES2023"]` and no `@/*` alias, so every test file "could not find module @/api/client" or
+"could not find name window". Giving that project the DOM lib and the alias took **95 -> 36** and made the
+tests genuinely typechecked.
 
-Status: `npm run typecheck` now runs `vue-tsc -b --noEmit` behind `scripts/typecheck-ratchet.mjs`, which
-fails when the count exceeds `typecheck-baseline.txt` (95, at freeze) and cannot be raised to make a build
-pass. `npm run build` calls it. The remaining 93 are counted debt with a ratchet, not silence.
-Evidence: `audit/RELEASE.md` §Controls, control 1.
+Three of the remainder were real:
+- `lib/saveArtifact.ts` declared `Record<string, unknown>`, which a typed interface like `SaveRow` cannot
+  satisfy - `saveArtifactDate(save)` had never type-checked (fixed).
+- `AllView.vue` read `continueEntries.length` on a `ComputedRef`, so the "Continue playing" header rendered
+  **"undefined games played from this machine"** (fixed - B8 below).
+- `TS2345` (argument not assignable), the class that hid the first one, is now **zero** project-wide.
+
+Status: `npm run typecheck` runs `vue-tsc -b --noEmit` behind `scripts/typecheck-ratchet.mjs`, which fails
+when the count exceeds `typecheck-baseline.txt` (**36** at freeze) and cannot be raised to make a build pass.
+`npm run build` is `npm run typecheck && vite build`, so the ratchet runs before vite writes the bundle.
+Evidence: `audit/RELEASE.md` section Controls and section Triage.
+
+### B8 - "Continue playing" said "undefined games played" - P2 - **Fixed**
+
+`AllView.vue:97` used `continueEntries.length` where `continueEntries` is a `ComputedRef`; `.length` is
+undefined on the ref, so the sub-heading on `/all/continue` rendered "undefined games played from this
+machine". Found by triaging the typecheck remainder, not by looking at the screen - which is the argument for
+doing the triage.
 
 ### W1-min (shipped instead of W1)
 
-Not an IA change — six destinations, the search box and all three status controls stay. At ≤1560 px the
+Not an IA change — six destinations, the search box and all three status controls stay. At ≤1541 px the
 status pills drop their labels (icon + `title` + `aria-label`), ≤1280 hides the brand wordmark, ≤1120 tightens
 nav padding, and the search box may shrink to 110 px. Measured after: 0 px overflow at every width from
-1000 to 1920 in Chromium, and 0 px at 990/1270/1910 client width in WebKitGTK. W1 (a labelled "Section ▾"
+1000 to 1920 in Chromium, and 0 px at 990/1270/1910 client width in WebKitGTK. The breakpoint is 1541 rather
+than 1560 because 1542–1560 fit *with* labels: a 1560 breakpoint would have dropped them for 19 px of window
+that did not need it, which is a recognition cost the P1 never asked for. W1 (a labelled "Section ▾"
 menu) remains the better answer at 1000 px and stays post-launch.
 
 Not filed: **contrast**. Measured `--muted` 6.89:1, `--muted-2` 5.39:1, `--muted-2` on panel 5.04:1,
