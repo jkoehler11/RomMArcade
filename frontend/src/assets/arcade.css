@@ -1174,7 +1174,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
    controls stay exactly where they are. What gives way first is text that has
    an icon standing next to it, then the brand wordmark, then nav padding.
    Measured need at the 1000px window floor was 524px of overflow. */
-@media (max-width: 1560px) {
+@media (max-width: 1541px) {
   .topbar { gap: 14px; }
   .searchbox { width: auto; flex: 1 1 140px; min-width: 110px; max-width: 340px; }
   .update-pill, .server-pill {

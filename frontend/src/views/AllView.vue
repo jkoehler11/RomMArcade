@@ -94,7 +94,12 @@ const title = computed(() => {
   return 'Recently added'
 })
 const sub = computed(() => {
-  if (isContinue.value) return `${continueEntries.length} game${continueEntries.length === 1 ? '' : 's'} played from this machine`
+  // .value: continueEntries is a ComputedRef, so the bare property was
+  // undefined and this line rendered "undefined games played from this machine".
+  if (isContinue.value) {
+    const played = continueEntries.value.length
+    return `${played} game${played === 1 ? '' : 's'} played from this machine`
+  }
   if (isVirtual.value) return `${virtualRows.value.length} generated collection${virtualRows.value.length === 1 ? '' : 's'}`
   return `${total.value} game${total.value === 1 ? '' : 's'} in this RomM library`
 })
