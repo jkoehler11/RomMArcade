@@ -23,6 +23,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from rommarcade.downloads import DownloadManager  # noqa: E402
+from rommarcade.naming import InstallError  # noqa: E402
 from rommarcade.state import StateStore  # noqa: E402
 
 
@@ -35,9 +36,15 @@ class _BlockingClient:
         self.calls: list[str] = []
         self._lock = threading.Lock()
 
-    def download(self, *_args, **_kwargs):
+    def open_content(self, rom_id, file_name, offset=0):
+        """The worker's first real act: opening the ROM's bytes.
+
+        Counting this - not the enqueue - is what makes "one writer" testable;
+        the previous fake implemented `download`, which the manager never calls,
+        so `calls` stayed empty and the assertion would have proven nothing.
+        """
         with self._lock:
-            self.calls.append("download")
+            self.calls.append(f"open:{rom_id}:{file_name}:{offset}")
         self.started.set()
         self.release.wait(timeout=10)
         raise RuntimeError("test client released")
@@ -50,20 +57,22 @@ ROM = {
     "fs_size_bytes": 1024,
     "files": [{"file_name": "Metroid Prime.iso", "is_top_level": True}],
 }
-_TMP_ROOT = tempfile.mkdtemp(prefix="dl-race-dest-")
-MAPPING = {
-    "platform": "gc",
-    "name": "Nintendo GameCube",
-    "dir": "roms/ngc",
-    "path": os.path.join(_TMP_ROOT, "roms", "ngc"),
-    "exists": True,
-}
+def mapping_for(root: str) -> dict[str, object]:
+    """The destination lives inside the test's own tmp tree, not a module one."""
+    return {
+        "platform": "gc",
+        "name": "Nintendo GameCube",
+        "dir": "roms/ngc",
+        "path": os.path.join(root, "roms", "ngc"),
+        "exists": True,
+    }
 
 
 class ConcurrentInstallTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.mkdtemp(prefix="dl-race-")
         os.makedirs(os.path.join(self.tmp, "roms", "ngc"), exist_ok=True)
+        self.mapping = mapping_for(self.tmp)
         self.store = StateStore(os.path.join(self.tmp, "state.json"))
         self.jobs = DownloadManager(
             self.store,
@@ -87,7 +96,7 @@ class ConcurrentInstallTests(unittest.TestCase):
         def click() -> None:
             barrier.wait(timeout=10)
             try:
-                job = self.jobs.enqueue_rom(ROM, MAPPING, self.client)
+                job = self.jobs.enqueue_rom(ROM, self.mapping, self.client)
             except BaseException as exc:  # noqa: BLE001 - surfaced below
                 with lock:
                     errors.append(exc)
@@ -115,6 +124,38 @@ class ConcurrentInstallTests(unittest.TestCase):
             count,
             "all five callers must be pointed at the same destination",
         )
+        # One id is not the invariant - one writer is.  Wait for the worker to
+        # pick the job up, then count what actually reached the client: a
+        # regression that returns a single id while submitting twice would pass
+        # every assertion above and still write the file twice.
+        self.assertTrue(self.client.started.wait(5), "the job never reached the client")
+        self.assertEqual(len(self.client.calls), 1, f"{len(self.client.calls)} writers started")
+        # Exactly one caller started it; the other four must be told they joined.
+        self.assertEqual(
+            [bool(job.get("shared")) for job in results].count(False),
+            1,
+            f"exactly one caller started the job: {[job.get('shared') for job in results]}",
+        )
+
+    def test_a_different_rom_with_the_same_destination_is_refused(self) -> None:
+        # Two RomM entries, one file name, one path: a hack beside its base game
+        # is the shape the app otherwise supports.  Handing the second caller
+        # the first game's bytes would be worse than the corruption it avoids,
+        # so this refuses and names the job that owns the destination.
+        first = self.jobs.enqueue_rom(ROM, self.mapping, self.client)
+        self.assertTrue(self.client.started.wait(5), "the first job never started")
+        hack = dict(ROM, id=191, name="Metroid Prime (Hack)")
+
+        with self.assertRaises(InstallError) as caught:
+            self.jobs.enqueue_rom(hack, self.mapping, self.client)
+
+        payload = caught.exception.payload
+        self.assertTrue(payload.get("dest_conflict"), payload)
+        self.assertEqual(payload.get("active_job_id"), first["id"])
+        self.assertEqual(payload.get("active_rom_id"), 134)
+        self.assertEqual(payload.get("dest"), first["dest"])
+        self.assertEqual(len(self.jobs.list()), 1, "no second job may be enqueued")
+        self.assertEqual(len(self.client.calls), 1, "no second writer may start")
 
     def test_a_finished_install_still_dedupes_by_file(self) -> None:
         # The old path: the file is on disk, so the answer is already-<rom>.
@@ -122,7 +163,7 @@ class ConcurrentInstallTests(unittest.TestCase):
         with open(target, "wb") as handle:
             handle.write(b"x" * 16)
         self.store.record_install(ROM, target, 16, "gc")
-        job = self.jobs.enqueue_rom(ROM, MAPPING, self.client)
+        job = self.jobs.enqueue_rom(ROM, self.mapping, self.client)
         self.assertEqual(job["id"], "already-134")
         self.assertTrue(job.get("already"))
 

@@ -85,6 +85,15 @@ class DownloadManager:
                     return job
         return None
 
+    def active_install_at(self, dest: str) -> dict[str, Any] | None:
+        """The in-flight job writing this path, whoever it belongs to."""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.get("kind") == "rom" and job.get("dest") == dest \
+                        and job.get("status") in self.ACTIVE_STATUSES:
+                    return job
+        return None
+
     def enqueue_rom(self, rom: dict[str, Any], mapping: dict[str, Any], client) -> dict[str, Any]:
         target = install_path(rom, mapping)
         size = int(rom.get("fs_size_bytes") or rom.get("size") or 0)
@@ -102,6 +111,24 @@ class DownloadManager:
                 shared = self._public(active)
                 shared["shared"] = True
                 return shared
+            # One writer per destination, not just per ROM.  Two RomM entries
+            # with the same file name (a hack beside its base game, a variant
+            # in the same folder) resolve to one path, and silently handing the
+            # second caller the first game's bytes would be worse than the
+            # corruption it avoids.  Refuse and say who owns it.
+            blocker = self.active_install_at(target)
+            if blocker is not None and int(blocker.get("rom_id") or 0) != rom_id:
+                raise InstallError(
+                    f"{rom.get('name') or 'This game'} would be written to the same file as "
+                    f"{blocker.get('name') or 'another game'}, which is installing now. "
+                    "Finish or cancel that install first.",
+                    payload={
+                        "dest_conflict": True,
+                        "dest": target,
+                        "active_job_id": blocker.get("id"),
+                        "active_rom_id": int(blocker.get("rom_id") or 0),
+                    },
+                )
             existing = self._state.install_for(rom_id)
             if existing and os.path.exists(existing["path"]):
                 return {
