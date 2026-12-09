@@ -201,11 +201,21 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          # download-artifact unpacks each artifact into its own directory, so a
+          # naive sha256sum would write "release/<dir>/<file>" into the sums and
+          # every line would fail on the release page, where files are flat.
+          # Bare names, stable order (sort -z), and generated before the upload.
           files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' \) -print)"
           if [ -z "$files" ]; then
             echo "No installer artifacts found" >&2
             exit 1
           fi
+          find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' \) -print0 \
+            | sort -z | xargs -0 sha256sum \
+            | sed -E 's#^([0-9a-f]{64})  .*/([^/]+)$#\1  \2#' > SHA256SUMS
+          test -s SHA256SUMS
+          cat SHA256SUMS
+          files="$files SHA256SUMS"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             # --verify-tag: without it gh silently CREATES the tag from the
             # default branch's latest state when it is missing, which would

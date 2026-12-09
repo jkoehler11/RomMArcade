@@ -38,6 +38,12 @@ Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships
 - [ ] Clean tree → `npm ci` → `npm run build` → `git diff --exit-code rommarcade/web`.
 - [ ] The artifact's `main-*.js` hash equals the committed one.
 - [ ] `packaging/build_desktop.py` produces `dist/RomMArcade/RomMArcade`.
+- [ ] The release carries **`SHA256SUMS`** next to the artifacts, with **bare** names (no `release/<dir>/`
+      prefix) — `find … -print0 | sort -z | xargs -0 sha256sum | sed 's#…/##'` in the publish step. Verified
+      locally against a nested layout including a filename with a space, and `sha256sum -c` passes on a flat
+      download. **Verify after publish**, not at build time: `gh release download <tag> -D flat && cd flat &&
+      sha256sum -c SHA256SUMS` — that is the only run that exercises the flat-name assumption the release
+      notes tell users to rely on.
 
 ## Pipeline triggers (the arming line only exists if a tag reaches it)
 
