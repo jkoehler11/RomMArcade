@@ -1,0 +1,29 @@
+{
+ "artifact": "RomMArcade-0.19.0-linux-x86_64.AppImage",
+ "artifact_sha256": "f5f6be0a9398eefd0922ed444b21e4a5fc4836d948a9b4b5aaccd669946414ae",
+ "version_reported_by_api": "0.19.0",
+ "release": "v0.19.0-rc2",
+ "captures": [
+  {
+   "file": "win-1000.png",
+   "window_requested": "1000x640",
+   "image": "1130x806",
+   "note": "client area is the requested size; the extra ~130x166 is window shadow/border in the capture"
+  },
+  {
+   "file": "win-1280.png",
+   "window_requested": "1280x800",
+   "image": "1410x966"
+  },
+  {
+   "file": "win-1920.png",
+   "window_requested": "1920x1080",
+   "image": "2050x1246"
+  }
+ ],
+ "how": "nested kwin_wayland --virtual --width 2200 --height 1300 (dbus-run-session), the packaged binary run with --no-reuse --port 89xx and ROMARCADE_HOME=/tmp/nested-state-<w>, then spectacle -a on the only window in that compositor",
+ "why_nested": "the workstation's own desktop has an older RomMArcade (pid 195036, port 8790, /api/status 0.18.9) running with the same window title, so an active-window grab there is unattributable. A first attempt did exactly that and was discarded.",
+ "identity_check": "curl 127.0.0.1:<port>/api/status returned version 0.19.0 in the same session as each capture",
+ "content": "mock library via ROMARCADE_HOME=/tmp/appimg-state (Final Fantasy VI hero, Platforms 6) - proves config isolation survives packaging",
+ "limits": "proves the packaged bundle + pywebview/GTK window at three sizes. Does not exercise the updater or a real RomM write path."
+}
