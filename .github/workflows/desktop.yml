@@ -80,12 +80,11 @@ jobs:
     name: ${{ matrix.label }}
     needs: checks
     # Packaging is expensive, so tags and manual dispatches only. macOS is not
-    # shipped in 1.0 (no gate row, no Mac to run it): the leg stays buildable by
-    # hand but is skipped on a tag, so the release page never carries an
-    # untested .pkg. The matrix is expanded before this runs, hence matrix.os.
-    if: |
-      (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
-      && (github.event_name == 'workflow_dispatch' || matrix.os != 'macos-15-intel')
+    # shipped in 1.0 (no gate row, no Mac to run it): it is a separate
+    # manual-dispatch job below, because a job-level `if` is evaluated before the
+    # matrix exists and cannot read `matrix.os` (the expression is rejected and
+    # the whole workflow fails to load).
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
@@ -93,9 +92,6 @@ jobs:
           - os: ubuntu-24.04
             label: Linux x86_64
             artifact: RomMArcade-linux-x86_64
-          - os: macos-15-intel
-            label: macOS x86_64
-            artifact: RomMArcade-macos-x86_64
           - os: windows-2022
             label: Windows x64
             artifact: RomMArcade-windows-x64
@@ -152,10 +148,44 @@ jobs:
             dist/*.exe
           if-no-files-found: error
 
+  build-macos:
+    name: macOS x86_64
+    needs: checks
+    # Tags ship Linux and Windows only; macOS stays buildable by hand for the
+    # day there is a Mac to run the gate row. It is its own job because a
+    # job-level `if` cannot read `matrix`.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[build]"
+
+      - name: Build desktop bundle
+        run: python packaging/build_desktop.py
+
+      - name: Build installer package
+        run: bash packaging/build_pkg.sh
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: RomMArcade-macos-x86_64
+          path: dist/*.pkg
+          if-no-files-found: error
+
   release:
     name: Publish executables
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # always(): on a tag the manual-only macOS job is skipped, and a skipped
+    # dependency would otherwise skip the publish job with it.
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
+    needs: [build, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
