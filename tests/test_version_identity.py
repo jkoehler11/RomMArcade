@@ -34,10 +34,28 @@ def _parse(text: str) -> tuple[int, ...]:
     return tuple(int(part) for part in match.group(1).split("."))
 
 
-def _latest_tag() -> str | None:
+def _version_tuple(text: str) -> tuple[int, int, int]:
+    """x.y.z out of a tag, ignoring any prerelease suffix.
+
+    ``v0.19.0-rc1`` is the 0.19.0 release line; a plain ``int()`` per dotted
+    part dies on ``0-rc1``, which is what broke the first rc1 tag run.
+    """
+    match = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", text.strip())
+    if not match:
+        raise AssertionError(f"not a version tag: {text!r}")
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def _previous_release_tag(current: tuple[int, int, int]) -> str | None:
+    """Highest ``v*`` tag strictly below ``current``.
+
+    Deliberately not ``git describe``: on a tag ref that returns the tag being
+    built, so the comparison would be 0.19.0 against itself. Prereleases of the
+    current version resolve to the same x.y.z and are therefore excluded.
+    """
     try:
         out = subprocess.run(
-            ["git", "describe", "--tags", "--abbrev=0"],
+            ["git", "tag", "--list", "v*"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -45,8 +63,15 @@ def _latest_tag() -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    tag = out.stdout.strip()
-    return tag or None
+    lower: list[tuple[tuple[int, int, int], str]] = []
+    for tag in out.stdout.split():
+        try:
+            parsed = _version_tuple(tag)
+        except AssertionError:
+            continue
+        if parsed < current:
+            lower.append((parsed, tag))
+    return max(lower)[1] if lower else None
 
 
 class VersionIdentity(unittest.TestCase):
@@ -76,17 +101,34 @@ class VersionIdentity(unittest.TestCase):
         "not cutting a release (set ROMMARCADE_RELEASE=1 on a tag ref)",
     )
     def test_version_is_greater_than_the_previous_tag(self) -> None:
-        tag = _latest_tag()
+        current = _version_tuple(rommarcade.__version__)
+        tag = _previous_release_tag(current)
         if tag is None:
-            self.skipTest("no git tag visible (shallow clone?) - tag the release first")
-        previous = tuple(int(part) for part in re.sub(r"^v", "", tag).split("."))
-        current = tuple(int(part) for part in rommarcade.__version__.split("."))
+            self.skipTest("no earlier release tag visible (shallow clone?)")
+        previous = _version_tuple(tag)
         self.assertGreater(
             current,
             previous,
-            f"version {rommarcade.__version__} is not greater than the last tag {tag}: "
+            f"version {rommarcade.__version__} is not greater than the previous release {tag}: "
             "the updater will never offer this build",
         )
+
+
+
+class TagParsing(unittest.TestCase):
+    """The tag parser itself: the first rc1 run died here, not on the version."""
+
+    def test_prerelease_suffix_is_the_release_line(self) -> None:
+        self.assertEqual(_version_tuple("v0.19.0-rc1"), (0, 19, 0))
+        self.assertEqual(_version_tuple("v1.2.3"), (1, 2, 3))
+
+    def test_rejects_a_non_version_tag(self) -> None:
+        with self.assertRaises(AssertionError):
+            _version_tuple("nightly")
+
+    def test_previous_tag_is_below_the_current_line(self) -> None:
+        # A prerelease of the version being built must not be its own ceiling.
+        self.assertLess(_version_tuple("v0.18.10"), _version_tuple("v0.19.0-rc1"))
 
 
 if __name__ == "__main__":
