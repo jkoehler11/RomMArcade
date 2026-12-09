@@ -5847,16 +5847,31 @@ class App:
                 return self._cache_set(key, {"rom_id": rom_id, "items": [], "unsupported": True})
             raise HttpError(401 if exc.auth_failed else 502, str(exc)) from None
         items: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        # RomM indexes every entry it scanned, including a save or a tool file
+        # that sits in a platform folder.  The shelf refuses those, so a row
+        # naming one would paint a tile whose cover and page both 404.  Resolve
+        # each row onto the entry the shelf actually shows; drop it when the
+        # game has no playable file at all.
+        games = {int(entry["id"]): entry for entry in self.library_roms()
+                 if entry.get("id") is not None}
         for row in rows:
             rom = row.get("rom") if isinstance(row, dict) else None
             if not isinstance(rom, dict) or not rom.get("id"):
                 continue
+            game = (_playable_similar(rom, games) if games else rom)
+            if game is None or not game.get("id"):
+                continue
+            ident = int(game["id"])
+            if ident in seen:
+                continue
+            seen.add(ident)
             items.append({
-                "id": int(rom["id"]),
-                "name": rom.get("name") or rom.get("fs_name") or "",
-                "platform_name": rom.get("platform_display_name") or rom.get("platform_slug") or "",
-                "platform_slug": rom.get("platform_slug") or "",
-                "cover": bool(rom.get("path_cover_large") or rom.get("url_cover")),
+                "id": ident,
+                "name": game.get("name") or game.get("fs_name") or "",
+                "platform_name": game.get("platform_display_name") or game.get("platform_slug") or "",
+                "platform_slug": game.get("platform_slug") or "",
+                "cover": bool(game.get("path_cover_large") or game.get("url_cover")),
                 "score": round(float(row.get("score") or 0), 4),
                 "reasons": [
                     {"facet": str(reason.get("facet") or ""), "value": str(reason.get("value") or "")}
@@ -6956,6 +6971,31 @@ def _rom_preference(rom: dict[str, Any]) -> tuple[int, int, int, int]:
         -int(rom.get("fs_size_bytes") or 0),
         -int(rom.get("id") or 0),
     )
+
+
+def _playable_similar(
+    rom: dict[str, Any], games: dict[int, dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The shelf entry a similarity row can open, following a version group.
+
+    A row that is itself on the shelf is answered as-is.  Otherwise the row
+    names an entry the shelf refused (a save, a tool, a stray file); RomM still
+    links it to the same game's siblings, so answer with the playable sibling
+    the shelf picked.  Only siblings whose title normalises the same count —
+    RomM's sibling links can pair different games.
+    """
+    ident = int(rom.get("id") or 0)
+    if ident in games:
+        return games[ident]
+    name = _rom_name_key(rom)
+    siblings = []
+    for sibling in rom.get("sibling_roms") or []:
+        entry = games.get(int(sibling.get("id") or 0))
+        if entry is not None and _rom_name_key(entry) == name:
+            siblings.append(entry)
+    if not siblings:
+        return None
+    return min(siblings, key=_rom_preference)
 
 
 _SERIAL_RE = re.compile(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
@@ -11,6 +11,19 @@ import { toast } from '@/composables/useToasts'
 const props = defineProps<{ rom: RomDetail }>()
 const router = useRouter()
 const source = useSimilarSource()
+
+// A cover that fails to load must fall back to the name, like every other
+// shelf tile; the browser's broken-image glyph is not a card.
+const brokenCovers = reactive(new Set<string>())
+watch(() => props.rom.id, () => brokenCovers.clear())
+
+function coverFailed(key: string): void {
+  brokenCovers.add(key)
+}
+
+function igdbKey(card: IgdbCard): string {
+  return `igdb:${card.igdb_id || card.id || card.name}`
+}
 
 const rommQuery = useQuery({
   queryKey: computed(() => keys.romSimilar(props.rom.id)),
@@ -75,7 +88,13 @@ async function openIgdb(card: IgdbCard): Promise<void> {
     <div v-else-if="source === 'romm'" class="similar-grid">
       <button v-for="item in rommItems" :key="item.id" class="similar-card" type="button" @click="openRomm(item.id)">
         <div class="similar-art">
-          <img v-if="item.cover" :src="`/api/cover/${item.id}?size=small`" alt="" loading="lazy">
+          <img
+            v-if="item.cover && !brokenCovers.has(`rom:${item.id}`)"
+            :src="`/api/cover/${item.id}?size=small`"
+            alt=""
+            loading="lazy"
+            @error="coverFailed(`rom:${item.id}`)"
+          >
           <span v-else class="similar-fallback">{{ item.name }}</span>
         </div>
         <span class="similar-name">{{ item.name }}</span>
@@ -87,7 +106,13 @@ async function openIgdb(card: IgdbCard): Promise<void> {
     <div v-else class="similar-grid">
       <button v-for="item in igdbItems" :key="item.igdb_id" class="similar-card" type="button" @click="openIgdb(item)">
         <div class="similar-art">
-          <img v-if="item.cover_url" :src="item.cover_url" alt="" loading="lazy">
+          <img
+            v-if="item.cover_url && !brokenCovers.has(igdbKey(item))"
+            :src="item.cover_url"
+            alt=""
+            loading="lazy"
+            @error="coverFailed(igdbKey(item))"
+          >
           <span v-else class="similar-fallback">{{ item.name }}</span>
         </div>
         <span class="similar-name">{{ item.name }}</span>
