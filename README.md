@@ -80,6 +80,9 @@ you have is the setup that plays.
   emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.
 - **One-click installs.** Games land in the active provider's folder. Multi-file games become one
   folder. The Activities tray shows live progress, and a game can start playing when it finishes.
+  Closing the app mid-install is safe: the queue is on disk, so the next launch continues it —
+  including the part of the file that already arrived — and an upload that was interrupted waits in
+  the tray as a reminder.
 - **Games in, without a browser.** Every platform page can **Upload game**: the file streams
   straight into RomM, RomM scans it, and the page waits for the game to appear. Nothing is
   buffered whole, so a full disc is fine, and closing the sheet leaves the upload running in the

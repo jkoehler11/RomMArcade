@@ -245,6 +245,7 @@ class App:
             self.log_file,
             int(cfg.get("downloads", {}).get("concurrency", 2)),
             on_rom_installed=self._rom_installed,
+            queue_path=os.path.join(data_dir(), "transfers.json"),
         )
         self._bios_done_seen: set[str] = set()
         # Emulator install jobs that have reached a terminal state and already
@@ -284,6 +285,9 @@ class App:
         # Start the expensive library scan before the first page asks for it, so
         # opening the app does not sit through RomM's slow platform list.
         self._warm_platforms()
+        # Installs this machine left unfinished when it last quit go back on the
+        # queue; a closed window must not silently drop a half-downloaded game.
+        self._resume_transfers()
 
     # -- helpers ----------------------------------------------------------
     def log(self, message: str) -> None:
@@ -293,6 +297,35 @@ class App:
                 handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
         except OSError:
             pass
+
+    def _resume_transfers(self) -> None:
+        """Re-queue the installs a previous session left unfinished.
+
+        The queue file holds identifiers, not payloads, so each entry is looked
+        up again: the game from RomM, the platform mapping from EmuLibrary.  An
+        entry whose game or file is gone is dropped instead of retried on every
+        launch.  Kept off the startup path: RomM may be slow or offline, and the
+        window should still open.
+        """
+        entries = self.downloads.pending()
+        if not entries:
+            return
+
+        def run() -> None:
+            for entry in entries:
+                try:
+                    mapping = None
+                    if entry.get("kind") == "rom":
+                        mapping = self.emulibrary.platform_mapping(
+                            str(entry.get("platform") or "")
+                        ) or None
+                    self.downloads.resume(entry, self.client(), mapping)
+                    self.log(f"resumed {entry.get('kind')} {entry.get('name')!r} after a restart")
+                except Exception as exc:  # noqa: BLE001 - one bad entry must not stop the rest
+                    self.log(f"could not resume {entry.get('name')!r}: {exc}")
+                    self.downloads.forget(str(entry.get("id") or ""))
+
+        threading.Thread(target=run, daemon=True, name="rommarcade-resume").start()
 
     def _load_device_identifier(self) -> str:
         path = os.path.join(data_dir(), "device_identifier")

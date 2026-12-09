@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 /**
  * The upload row used to stop at 99% for as long as the service took to hand
@@ -182,5 +183,63 @@ describe('upload progress hand-off', () => {
     await running
     expect(item.state).toBe('error')
     expect(item.message).toContain('RomM refused')
+  })
+})
+
+/**
+ * A closed window used to erase whatever was mid-upload: the bytes lived in a
+ * File handle the page owned.  The row now survives as a reminder, with what
+ * was sent, and one click hands the platform back.
+ */
+describe('uploads interrupted by a restart', () => {
+  const KEY = 'rommarcade:pending-uploads'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    checkUpload.mockResolvedValue({ exists: false })
+    scanTask.mockResolvedValue({ task: { status: 'finished' } })
+    installFakeXhr()
+    localStorage.clear()
+  })
+
+  async function freshStore() {
+    vi.resetModules()
+    const { useUploadsStore } = await import('@/composables/useUploads')
+    return useUploadsStore()
+  }
+
+  it('come back as an interrupted row that says how far it got', async () => {
+    localStorage.setItem(KEY, JSON.stringify([{
+      id: 'up-old', name: 'Chrono Trigger.sfc', size: 4000, sent: 1500,
+      platform: 'snes', platformLabel: 'SNES', startedAt: 1,
+    }]))
+    const store = await freshStore()
+    const row = store.items.value[0]
+    expect(row.state).toBe('interrupted')
+    expect(row.name).toBe('Chrono Trigger.sfc')
+    expect(row.percent).toBeCloseTo(37.5, 1)
+    expect(row.sent).toBe(1500)
+  })
+
+  it('are cleared once the file is added again', async () => {
+    localStorage.setItem(KEY, JSON.stringify([{
+      id: 'up-old', name: 'Game.sfc', size: 10, sent: 2,
+      platform: 'snes', platformLabel: 'SNES', startedAt: 1,
+    }]))
+    const store = await freshStore()
+    expect(store.forget(store.items.value[0])).toBe('snes')
+    expect(store.items.value).toHaveLength(0)
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(KEY) || '[]')).toEqual([])
+  })
+
+  it('do not remember a finished upload', async () => {
+    const store = await freshStore()
+    const queue = store.queueFor(platform, [new File(['x'], 'Game.sfc')])
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(KEY) || '[]')).toHaveLength(1)
+    queue[0].state = 'done'
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem(KEY) || '[]')).toEqual([])
   })
 })

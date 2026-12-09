@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
+import { useRouter } from 'vue-router'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore } from '@/composables/useUploads'
 import { fmtBytes, fmtSpeed, installLabel } from '@/lib/format'
@@ -9,6 +10,7 @@ import AppIcon from '../ui/AppIcon.vue'
 
 const downloads = useDownloadsStore()
 const uploads = useUploadsStore()
+const router = useRouter()
 
 /**
  * The tray is app-wide, so a dismissal has to outlive the row it dismissed.
@@ -154,7 +156,17 @@ function downloadNote(job: (typeof downloads.jobs.value)[number]): string {
   return job.error || 'The install failed'
 }
 
+/** An interrupted row cannot continue by itself: the file was in the browser. */
+function resumeUpload(item: (typeof uploads.items.value)[number]): void {
+  const platform = uploads.forget(item)
+  if (platform) void router.push({ path: `/platform/${encodeURIComponent(platform)}`, query: { upload: '1' } })
+}
+
 function uploadNote(item: (typeof uploads.items.value)[number]): string {
+  if (item.state === 'interrupted') {
+    const size = fmtBytes(item.size)
+    return `${fmtBytes(item.sent || 0)} of ${size} sent when the app closed — add the file again`
+  }
   if (item.state === 'uploading') {
     const speed = shownSpeeds[`u:${item.id}`] || 0
     return `${fmtBytes(item.sent || 0)} of ${fmtBytes(item.size)}${speed ? ` · ${fmtSpeed(speed)}` : ''}`
@@ -225,15 +237,24 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
         v-for="item in uploadRows"
         :key="`u-${item.id}`"
         class="job"
-        :class="item.state === 'error' ? 'error' : item.state === 'done' ? 'done' : item.state === 'processing' ? 'processing' : ''"
+        :class="item.state === 'error' ? 'error' : item.state === 'done' ? 'done' : item.state === 'processing' ? 'processing' : item.state === 'interrupted' ? 'interrupted' : ''"
       >
         <div class="job-top">
           <span class="job-name" :title="item.name">{{ item.name }}</span>
           <span class="job-pct">
-            {{ item.state === 'uploading' || item.state === 'processing' ? `${Math.round(item.percent)}%` : item.state === 'scanning' ? 'Scanning' : item.state === 'done' ? 'Done' : item.state === 'error' ? 'Failed' : item.state === 'canceled' ? 'Canceled' : 'Queued' }}
+            {{ item.state === 'uploading' || item.state === 'processing' ? `${Math.round(item.percent)}%` : item.state === 'scanning' ? 'Scanning' : item.state === 'done' ? 'Done' : item.state === 'error' ? 'Failed' : item.state === 'canceled' ? 'Canceled' : item.state === 'interrupted' ? 'Interrupted' : 'Queued' }}
           </span>
           <button
-            v-if="['queued', 'uploading'].includes(item.state)"
+            v-if="item.state === 'interrupted'"
+            class="btn small"
+            type="button"
+            title="Open this platform's upload sheet and choose the file again"
+            @click="resumeUpload(item)"
+          >
+            Add again
+          </button>
+          <button
+            v-else-if="['queued', 'uploading'].includes(item.state)"
             class="x"
             type="button"
             title="Cancel upload"

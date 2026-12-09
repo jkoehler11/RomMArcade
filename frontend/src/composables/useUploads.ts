@@ -1,17 +1,18 @@
 import { useQueryClient } from '@tanstack/vue-query'
-import { createGlobalState } from '@vueuse/core'
-import { computed, markRaw, reactive, ref } from 'vue'
+import { createGlobalState, useLocalStorage } from '@vueuse/core'
+import { computed, markRaw, reactive, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import type { Platform } from '@/api/types'
 import { keys } from '@/api/keys'
 import { SpeedMeter } from '@/lib/speed'
 import { toast } from '@/composables/useToasts'
 
-export type UploadState = 'queued' | 'uploading' | 'processing' | 'scanning' | 'done' | 'error' | 'canceled'
+export type UploadState = 'queued' | 'uploading' | 'processing' | 'scanning' | 'done' | 'error' | 'canceled' | 'interrupted'
 
 export interface UploadItem {
   id: string
-  file: File
+  /** Null for a row restored from a previous session: the bytes are gone. */
+  file: File | null
   name: string
   size: number
   percent: number
@@ -29,6 +30,23 @@ export interface UploadItem {
 
 const SCAN_DONE = ['finished', 'complete', 'completed', 'success', 'succeeded']
 const SCAN_FAILED = ['failed', 'error', 'stopped', 'canceled', 'cancelled']
+const LIVE_STATES = ['queued', 'uploading', 'processing', 'scanning']
+
+/**
+ * What an unfinished upload looks like on disk, so a closed app does not forget
+ * it.  The file itself cannot be stored: the bytes live in the browser's File
+ * handle, and that handle does not survive the window.  So the record says what
+ * was being sent and how far it got, and the tray offers the file again.
+ */
+interface PendingUpload {
+  id: string
+  name: string
+  size: number
+  sent: number
+  platform: string
+  platformLabel: string
+  startedAt: number
+}
 
 let sequence = 0
 /**
@@ -45,11 +63,56 @@ const run = Date.now().toString(36)
  */
 export const useUploadsStore = createGlobalState(() => {
   const queryClient = useQueryClient()
-  const items = ref<UploadItem[]>([])
+  const pending = useLocalStorage<PendingUpload[]>('rommarcade:pending-uploads', [])
+  const items = ref<UploadItem[]>(restore() as UploadItem[])
 
-  const active = computed(() =>
-    items.value.some((item) => ['queued', 'uploading', 'processing', 'scanning'].includes(item.state)),
+  /** Unfinished uploads from a previous session, as "interrupted" rows. */
+  function restore(): UploadItem[] {
+    return (pending.value || []).map((row) => reactive({
+      id: row.id,
+      file: null,
+      name: row.name,
+      size: row.size,
+      percent: row.size ? Math.min(100, (row.sent / row.size) * 100) : 0,
+      sent: row.sent,
+      speed: 0,
+      state: 'interrupted' as UploadState,
+      platform: row.platform,
+      platformLabel: row.platformLabel,
+      message: 'Interrupted when the app closed',
+      startedAt: row.startedAt,
+      finishedAt: 0,
+      meter: markRaw(new SpeedMeter()),
+      request: null,
+    }))
+  }
+
+  // Only state changes are written: progress arrives in bursts, and a write per
+  // chunk would put local storage on the upload's hot path.
+  watch(
+    () => items.value.map((item) => `${item.id}:${item.state}`).join('|'),
+    () => {
+      pending.value = items.value
+        .filter((item) => LIVE_STATES.includes(item.state))
+        .map((item) => ({
+          id: item.id,
+          name: item.name,
+          size: item.size,
+          sent: item.sent,
+          platform: item.platform,
+          platformLabel: item.platformLabel,
+          startedAt: item.startedAt,
+        }))
+    },
   )
+
+  const active = computed(() => items.value.some((item) => LIVE_STATES.includes(item.state)))
+
+  /** Drop an interrupted row and hand back the platform it belonged to. */
+  function forget(item: UploadItem): string {
+    items.value = items.value.filter((entry) => entry !== item)
+    return item.platform
+  }
 
   function makeItem(file: File, platform: Platform): UploadItem {
     return reactive({
@@ -73,7 +136,10 @@ export const useUploadsStore = createGlobalState(() => {
 
   function queueFor(platform: Platform, files: File[]): UploadItem[] {
     const queued = files.map((file) => makeItem(file, platform))
-    items.value = [...items.value.filter((item) => !['done', 'error', 'canceled'].includes(item.state)), ...queued]
+    items.value = [
+      ...items.value.filter((item) => !['done', 'error', 'canceled', 'interrupted'].includes(item.state)),
+      ...queued,
+    ]
     return queued
   }
 
@@ -299,5 +365,5 @@ export const useUploadsStore = createGlobalState(() => {
     return { uploaded, failed, skipped }
   }
 
-  return { items, active, queueFor, addToQueue, remove, cancel, dismiss, uploadAll }
+  return { items, active, forget, queueFor, addToQueue, remove, cancel, dismiss, uploadAll }
 })

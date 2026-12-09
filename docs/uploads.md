@@ -155,3 +155,17 @@ curl --data-binary @'Sonic Adventure (USA).chd' \
 Follow the scan with `GET /api/tasks/<scan_task>`, then read the list fresh with
 `GET /api/roms?platform=dreamcast&fresh=1`. The `fresh` flag is what skips the cached
 library — without it a list read in the same second would still be the old one.
+
+## What survives a restart
+
+A transfer is not forgotten when the window closes:
+
+- **Installs** (and BIOS downloads) are written to `transfers.json` in the app's data folder
+  while they run. On the next launch they go back on the queue by themselves, and a `.part` file
+  left on disk is continued with a Range request instead of being downloaded again from zero.
+  A job whose game no longer exists on the server is dropped, so it cannot retry on every launch.
+- **Uploads** cannot continue the same way: the bytes live in the browser's file handle, and that
+  handle does not survive the window. An upload that was still running comes back in the
+  **Activities** tray as *Interrupted*, saying how much had been sent, with **Add again** — one
+  click opens that platform's upload sheet so the same file can be chosen. Nothing is silently
+  lost, and the game RomM already has is never uploaded twice.

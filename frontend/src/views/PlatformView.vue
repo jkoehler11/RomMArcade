@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useInfiniteQuery } from '@tanstack/vue-query'
 import Select from 'primevue/select'
 import { api } from '@/api/client'
@@ -24,6 +24,7 @@ import UploadGamesDialog from '@/components/platform/UploadGamesDialog.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
 
 const route = useRoute()
+const router = useRouter()
 const status = useStatusStore()
 const downloads = useDownloadsStore()
 const platformsQuery = usePlatformsQuery()
@@ -68,6 +69,22 @@ const romsQuery = useInfiniteQuery({
 const uploadOpen = ref(false)
 const biosOpen = ref(false)
 const emulatorsOpen = ref(false)
+// The Activities tray hands an interrupted upload back here: "add the file
+// again" lands on the platform it belonged to, with the sheet already open.
+// The query is cleared when the sheet closes, not when it opens: this view is
+// keyed by the route, so replacing the address here would remount it and throw
+// the open sheet away.
+watch(() => route.query.upload, (wanted) => {
+  if (wanted) uploadOpen.value = true
+}, { immediate: true })
+
+function onUploadVisible(open: boolean): void {
+  uploadOpen.value = open
+  if (open || !route.query.upload) return
+  const query = { ...route.query }
+  delete query.upload
+  void router.replace({ query })
+}
 
 const playable = computed(() => status.emulationReady.value)
 const roms = computed(() => (romsQuery.data.value?.pages || [])
@@ -228,7 +245,7 @@ const sortOptions = [
       </button>
     </div>
 
-    <UploadGamesDialog v-model:visible="uploadOpen" :platform="platform" />
+    <UploadGamesDialog :visible="uploadOpen" :platform="platform" @update:visible="onUploadVisible" />
     <BiosManagerDialog v-model:visible="biosOpen" :platform="platform" />
     <PlatformEmulatorsDialog v-model:visible="emulatorsOpen" :platform="platform" />
   </template>
