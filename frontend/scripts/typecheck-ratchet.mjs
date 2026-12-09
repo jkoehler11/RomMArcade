@@ -43,8 +43,9 @@ if (count === 0) {
 
 if (count > baseline) {
   console.error(`typecheck: ${count} errors, baseline is ${baseline} — this change added ${count - baseline}.`)
-  console.error(errors.slice(0, 25).join('\n'))
-  if (count > 25) console.error(`... ${count - 25} more`)
+  // Print every one. A cap hid a deliberate error under tests/ during the
+  // control run, which is the opposite of what a control is for.
+  console.error(errors.join('\n'))
   process.exit(1)
 }
 

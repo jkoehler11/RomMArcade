@@ -177,7 +177,18 @@ jobs:
             exit 1
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "RomMArcade $TAG" --generate-notes
+            # --verify-tag: without it gh silently CREATES the tag from the
+            # default branch's latest state when it is missing, which would
+            # publish a release whose tag is not the commit CI gated.
+            # --target pins it to the SHA this run checked out, belt and braces.
+            # Release candidates are prereleases: GitHub's latest-release
+            # resolution skips them, so 0.18.10 users are never offered an rc.
+            extra=()
+            case "$TAG" in
+              *-*) extra+=(--prerelease) ;;
+            esac
+            gh release create "$TAG" --title "RomMArcade $TAG" --generate-notes \
+              --verify-tag --target "$GITHUB_SHA" "${extra[@]}"
           fi
           # Release downloads are installers plus their checksums. The old
           # pattern deleted *.sha256, which is the one thing an unsigned Windows
