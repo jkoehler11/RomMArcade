@@ -151,5 +151,27 @@ class LibraryFreshnessTests(unittest.TestCase):
         self.assertIsNone(app._cache_get("platforms", 300), "counts must not survive the rebuild")
 
 
+class GenesisMdRomTests(unittest.TestCase):
+    """A Mega Drive dump is a `.md` file; a Markdown file elsewhere is a readme."""
+
+    def rom(self, platform: str, name: str) -> dict:
+        return {"id": 1, "name": "Game", "platform_fs_slug": platform,
+                "files": [{"file_name": name, "is_top_level": True, "category": "game"}]}
+
+    def test_a_genesis_md_dump_is_a_game(self):
+        self.assertTrue(server_module._is_game_rom(self.rom("genesis", "Sonic the Hedgehog.md")))
+
+    def test_a_genesis_gen_or_smd_dump_still_counts(self):
+        self.assertTrue(server_module._is_game_rom(self.rom("genesis", "Sonic.gen")))
+        self.assertTrue(server_module._is_game_rom(self.rom("genesis", "Sonic.smd")))
+
+    def test_a_readme_is_not_a_game_on_another_platform(self):
+        self.assertFalse(server_module._is_game_rom(self.rom("snes", "README.md")))
+        self.assertFalse(server_module._is_game_rom(self.rom("genesis", "README.md")))
+
+    def test_a_save_file_beside_a_genesis_dump_is_not_a_game(self):
+        self.assertFalse(server_module._is_game_rom(self.rom("genesis", "Sonic.srm")))
+
+
 if __name__ == "__main__":
     unittest.main()

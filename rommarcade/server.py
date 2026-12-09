@@ -126,6 +126,18 @@ SOUNDTRACK_LIMIT = 200 * 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
 MEDIA_LIMIT = 64 * 1024 * 1024
 MAX_LIBRARY = 5000
+# An extension that is a ROM on one platform and a document on another.  A Sega
+# Mega Drive dump is a `.md` file (Markdown!), and treating it as a tool file
+# hid 847 of a real Genesis library: the platform page listed the handful of
+# `.zip`/`.bin` games and nothing else.
+PLATFORM_ROM_EXTENSIONS = {
+    "genesis": {".md", ".gen", ".smd", ".bin"},
+    "megadrive": {".md", ".gen", ".smd", ".bin"},
+    "sega32x": {".md", ".bin", ".32x"},
+}
+# Names that are documentation wherever they sit, even on a platform whose ROM
+# extension (`Genesis .md`) is not a document at all.
+DOCUMENT_STEMS = {"readme", "license", "licence", "copying", "changelog", "notice", "authors"}
 TOOL_PLATFORMS = {"emulators", "cloud", "remoteplay"}
 # A platform folder RomM can create. The docs' rule is lowercase, dashes and no
 # whitespace; requiring whole words also keeps out the shapes that become a
@@ -7197,12 +7209,15 @@ def _is_game_rom(rom: dict[str, Any]) -> bool:
     top = [f for f in files if f.get("is_top_level")]
     if not top:
         return False
+    tool_files = TOOL_EXTENSIONS - PLATFORM_ROM_EXTENSIONS.get(platform, set())
     for entry in top:
         name = str(entry.get("file_name") or "")
         extension = os.path.splitext(name)[1].lower()
+        if os.path.splitext(os.path.basename(name))[0].strip().lower() in DOCUMENT_STEMS:
+            continue
         if extension in SAVE_FILE_EXTENSIONS:
             continue
-        if extension and extension not in TOOL_EXTENSIONS:
+        if extension and extension not in tool_files:
             return True
     return False
 
