@@ -50,6 +50,11 @@ on:
   pull_request:
 ```
 
+The publish step now creates the release with **`--verify-tag --target "$GITHUB_SHA"`**: without
+`--verify-tag`, `gh release create` silently *creates* the tag from the default branch's latest state when it
+is missing, which would publish a release whose tag is not the commit CI gated. `--prerelease` is applied
+whenever the tag carries a suffix (`v0.19.0-rc1`), so 0.18.10 installs are never offered an rc.
+
 `tags: ["v*"]` sits under `push`, so a tag push does fire `checks`; `build` then has `needs: checks`
 and starts only for a tag or a manual dispatch. The armed version-identity step is
 `if: startsWith(github.ref, 'refs/tags/v')` with `ROMMARCADE_RELEASE=1`, and the checkout uses
@@ -68,6 +73,13 @@ moment it has to run. **Not yet observed:** the chain tag -> checks (armed) -> n
 - [ ] vitest: 132 passed / 23 files.
 - [ ] `npm run typecheck`: at or below the baseline in `frontend/typecheck-baseline.txt` (36 at freeze).
 - [ ] CI `checks` green **on that commit**, with the four controls on record (§Controls).
+
+**Environment caveat for the python row** (@qa, clean container): the suite is not hermetic — 13 failures and
+8 errors without the bundled core, `hi2txt`, an emulator binary and a 1 GiB disk reserve; six skip guards exist
+in the whole tree, so those tests fail rather than skip. A GitHub runner resembles that container except for
+disk (runners have GBs free, so the `PATCH_DISK_RESERVE` tests should pass there). Expect `checks` to be red on
+its first run for that reason, and decide before tuning: build the core in `checks`, or give the dependent
+tests an explicit environment skip with a reason. Do not make the row green by deleting the guards' targets.
 
 ## Deadline calibration — the measurement that could not be made
 
@@ -133,6 +145,7 @@ step**. Run locally against `ui/declutter`; the Actions plumbing is unproven unt
 | 2 | python | `tests/test_zz_control.py` with `self.fail("control")` | `python -m unittest discover -s tests` (the exact job step) | `Ran 659 tests ... FAILED (failures=1, skipped=9)` |
 | 3 | vitest | `tests/zzControl.spec.ts` with `expect(1).toBe(2)` | `npm test` → `vitest run`, run from `frontend/` as the job does | `AssertionError: expected 1 to be 2` — `Tests 1 failed (1)` |
 | 4 | bundle diff | one line appended to `rommarcade/web/index.html` | the job's two lines: `git status --porcelain --untracked-files=no` (empty) then `git diff --exit-code -- rommarcade/web` | `CONTROL4 exit=1`, `1 file changed, 1 insertion(+)`; restored → exit 0 |
+| 5 | typecheck, **tests/ scope** | `tests/zz_ratchet_control.spec.ts` = `const broken: number = 'x'` | `npm run typecheck` | `typecheck: 37 errors, baseline is 36 — this change added 1.` and the line itself: `tests/zz_ratchet_control.spec.ts(3,7): error TS2322` — exit 1. Proves the ratchet builds the `tsconfig.node.json` project as well as the app one; an app-only ratchet would reproduce the original blind spot one level down |
 
 **What control 1 found, which is the point of having controls at all:** `vue-tsc --noEmit` on this repo
 checks **nothing**. The root `tsconfig.json` is `{"files": [], "references": [...]}`, and without `-b` or
