@@ -442,10 +442,13 @@ a { color: inherit; text-decoration: none; }
 .breadcrumbs .sep { opacity: .45; }
 .breadcrumbs [aria-current="page"] { max-width: 42ch; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 
-.game-hero { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: clamp(22px, 3.5vw, 48px); align-items: start; }
+/* The cover is the loudest thing on the page and the least useful: at the
+  1000x640 window floor a 300px column pushed the tab strip to y=592 and left
+  no room for content. 168-220px keeps the art present without owning the fold. */
+.game-hero { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: clamp(18px, 2.6vw, 34px); align-items: start; }
 .game-hero .art { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); box-shadow: var(--shadow); aspect-ratio: 3 / 4; background: var(--panel-2); }
 .game-hero .art img { width: 100%; height: 100%; object-fit: cover; }
-.game-title { margin: 4px 0 10px; font-size: clamp(28px, 4vw, 48px); line-height: 1.03; letter-spacing: -.04em; font-weight: 850; }
+.game-title { margin: 4px 0 10px; font-size: clamp(24px, 3.4vw, 40px); line-height: 1.03; letter-spacing: -.04em; font-weight: 850; }
 .game-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(19, 24, 48, .7); color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
 .chip.ok { color: var(--green); border-color: rgba(85, 242, 164, .3); background: rgba(85, 242, 164, .06); }
@@ -530,7 +533,11 @@ a { color: inherit; text-decoration: none; }
 .play-save .chip { height: 23px; margin-left: 2px; padding: 0 7px; font-size: 11px; }
 .game-messages { display: grid; gap: 10px; margin-top: 18px; }
 .game-messages .bios-banner { margin-bottom: 0; }
-.game-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 26px 0 18px; border-bottom: 1px solid var(--line); }
+/* Sticky so the tab strip survives the scroll: with eight surfaces to move
+  between, a strip that scrolls away means scrolling back up every switch. */
+.game-tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 22px 0 18px; border-bottom: 1px solid var(--line);
+  position: sticky; top: 66px; z-index: 20;
+  background: linear-gradient(180deg, rgba(7, 9, 16, .97), rgba(7, 9, 16, .88)); }
 .game-tab { padding: 10px 16px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
 .game-tab:hover { color: var(--text); }
 .game-tab.active { color: var(--text); border-bottom-color: var(--cyan); }

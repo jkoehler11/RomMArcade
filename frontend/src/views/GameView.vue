@@ -198,20 +198,29 @@ watch(id, () => {
       </Banner>
     </div>
 
-    <div class="game-tabs">
+    <div class="game-tabs" role="tablist" aria-label="Game details">
       <button
         v-for="tab in tabs"
+        :id="`tab-${tab.id}`"
         :key="tab.id"
         class="game-tab"
         :class="{ active: activeTab === tab.id }"
         type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        :aria-controls="`panel-${tab.id}`"
         @click="selectTab(tab.id)"
       >
         {{ tab.label }}
       </button>
     </div>
 
-    <div class="game-panel active">
+    <div
+      class="game-panel active"
+      :id="`panel-${activeTab}`"
+      role="tabpanel"
+      :aria-labelledby="`tab-${activeTab}`"
+    >
       <template v-if="activeTab === 'overview'">
         <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
         <GameInfoBlock :rom="rom" />

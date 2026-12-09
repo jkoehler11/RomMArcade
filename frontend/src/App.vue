@@ -151,6 +151,7 @@ onMounted(async () => {
         :key="item.key"
         :to="item.to"
         :class="{ active: activeNav === item.key }"
+        :aria-current="activeNav === item.key ? 'page' : undefined"
       >
         {{ item.label }}
       </RouterLink>
