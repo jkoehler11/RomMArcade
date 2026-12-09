@@ -1,0 +1,29 @@
+{
+ "case": "Q11 dead server at boot",
+ "executor": "@ux",
+ "judge": "@qa",
+ "commit": "c4cb0fe",
+ "bundle": "main-CUkQ40cf.js",
+ "bundle_sha256_16": "9c8936d00d5aaf20",
+ "viewport": "1280x800 (Chromium 151)",
+ "harness": "audit/boot_proxy.py \u2014 static passes through, /api/* either 503s (fail) or is held 8s (delay)",
+ "steps": [
+  {
+   "s": 1,
+   "mode": "fail (immediate 503)",
+   "observed": "boot overlay leaves in <0.5s; header visible; view shows 'RomMArcade cannot reach its own service / backend is down (boot proxy fail mode)' with one primary 'Try again'",
+   "verdict_candidate": "pass \u2014 explicit error state and a retry"
+  },
+  {
+   "s": 2,
+   "mode": "delay 8s per /api request, cold cache",
+   "observed": "overlay stays for 23s (three chained 8s calls), then leaves to a skeleton reading 'Loading from RomM'. No timeout, no 'still working', no retry, nothing focusable during the wait (activeElement = BODY).",
+   "verdict_candidate": "fail \u2014 no upper bound on boot and no escape; a hung (not slow) server never leaves"
+  }
+ ],
+ "notes": "Warm cache hides it entirely (second load left boot in 1.5s), which is how this stayed invisible: only a cold load through a slow backend shows it.",
+ "artefacts": [
+  "evidence/Q11/Q11-s1-boot-hung-1280x800.png",
+  "evidence/Q11/Q11-s2-api-down-error-1280x800.png"
+ ]
+}

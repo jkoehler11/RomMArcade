@@ -35,11 +35,18 @@ Per case, `audit/evidence/<Qn>/`:
 | Q8 | kiosk escape | no nav, PIN gate on every change, no route out | any path to settings without the PIN | `Q8/*` | | |
 | Q9 | empty platform | `/platform/dreamcast` shows an explicit empty state with **Upload game** as the action | blank grid or dead end | `Q9/*` | | |
 | Q10 | long input | 300-char search: no horizontal overflow, "no results", no 500 | overflow or 500 | `Q10/*` | | |
-| Q11 | dead server at boot | overlay exits with an error and a retry | overlay forever (where the zero-width bar bites) | `Q11/*` | | |
-| Q12 | focus during boot | Tab while the overlay is up keeps focus in the boot surface | focus lands on nav links behind the `v-show` overlay | `Q12/*` | | |
+| Q11 | dead server at boot | overlay exits with an error and a retry | overlay forever (where the zero-width bar bites) | `Q11/*` | **Run twice.** Fail-mode (immediate 503): overlay leaves in <0.5s with "cannot reach its own service" + Try again — clean. Delay-mode (8s per `/api`, cold cache): **overlay holds 23s** — three chained 8s calls — then drops to a skeleton reading "Loading from RomM". No timeout, no "still working", no retry. | candidate: **fail on s2**, pass on s1 |
+| Q12 | focus during boot | Tab while the overlay is up keeps focus in the boot surface | focus lands on nav links behind the `v-show` overlay | `Q12/*` | Three Tab keydowns at t=1s of a delayed boot; `activeElement` stayed `BODY` for all three — nothing behind the overlay takes focus. | candidate: **pass**, with the note that `BODY` is nothing, not the boot surface: no focusable control exists while booting |
 
 P2 pile, held until the P0/P1 set is clean: second instance attaching (`_existing_base`); stale
 localStorage after a version change (`_storage_kwargs` sets `private_mode=False`).
+
+**Runner.** `audit/boot_proxy.py --port 8898 --mode fail` / `--port 8899 --mode delay --delay 8` — static assets pass
+through, `/api/*` is either 503'd or held. Warm cache hides the slow path completely (a second load left boot in
+1.5s), so Q11 must be run with the cache disabled or the browser restarted.
+
+**Q1/Q4 not yet run.** They need the CDP Network domain recording while the UI double-submits; the request-id
+evidence is the whole point of those cases, so they are not started rather than half-run.
 
 **Negative controls.** A case that cannot fail proves nothing. Q3 must show an error state; if it shows
 success, the interception is not happening. The pre-W1 bundle at 1540 px must overflow (2 px, 1 element);
