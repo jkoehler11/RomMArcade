@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
 
 permissions:
@@ -67,8 +67,13 @@ jobs:
   build:
     name: ${{ matrix.label }}
     needs: checks
-    # Packaging is expensive; it only runs for a release tag or by hand.
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    # Packaging is expensive, so tags and manual dispatches only. macOS is not
+    # shipped in 1.0 (no gate row, no Mac to run it): the leg stays buildable by
+    # hand but is skipped on a tag, so the release page never carries an
+    # untested .pkg. The matrix is expanded before this runs, hence matrix.os.
+    if: |
+      (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v'))
+      && (github.event_name == 'workflow_dispatch' || matrix.os != 'macos-15-intel')
     strategy:
       fail-fast: false
       matrix:
@@ -162,10 +167,13 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "RomMArcade $TAG" --generate-notes
           fi
-          # Release downloads are installers only; drop archives from older runs.
+          # Release downloads are installers plus their checksums. The old
+          # pattern deleted *.sha256, which is the one thing an unsigned Windows
+          # installer cannot do without: the first release would have been the
+          # last one with a verifiable download.
           for asset in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
             case "$asset" in
-              *.zip|*.tar|*.tar.gz|*.tgz|*.sha256)
+              *.zip|*.tar|*.tar.gz|*.tgz)
                 gh release delete-asset "$TAG" "$asset" --yes
                 ;;
             esac
