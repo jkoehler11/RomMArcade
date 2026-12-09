@@ -17,6 +17,11 @@ const toasts = useToasts()
 const typeFilter = ref('all')
 const statusFilter = ref<'all' | 'earned' | 'locked'>('all')
 const turningOn = ref(false)
+/** The Emulators page should open on this game's platform, not a default one. */
+const emulatorsRoute = computed(() => {
+  const slug = String(props.rom.mapping?.platform || props.rom.platform_fs_slug || props.rom.platform_slug || '')
+  return { path: '/emulators', query: slug ? { platform: slug } : {} }
+})
 
 const achievementsQuery = useQuery({
   queryKey: computed(() => keys.romAchievements(props.rom.id)),
@@ -172,7 +177,7 @@ function rowState(item: Achievement): string {
         <AppIcon v-else name="check" />
         {{ turningOn ? 'Turning on…' : 'Turn it on' }}
       </button>
-      <RouterLink v-if="gate.action === 'sign-in'" class="btn small" to="/emulators">Open Emulators</RouterLink>
+      <RouterLink v-if="gate.action === 'sign-in'" class="btn small" :to="emulatorsRoute">Open Emulators</RouterLink>
     </div>
 
     <p v-if="achievementsQuery.isPending.value" class="note">Reading achievements from RomM…</p>

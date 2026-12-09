@@ -551,6 +551,27 @@ a { color: inherit; text-decoration: none; }
 .platform-layout .chip-btn { display: inline-flex; align-items: center; gap: 6px; }
 .platform-filter-note { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 
+/* ---------- genre filter ---------- */
+/* The dropdown adds a pill; the pills say what is actually filtering the grid,
+   so a page never hides its state inside a closed control. */
+.genre-filter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 16px; }
+.genre-filter .pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.genre-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 5px 0 11px;
+  border: 1px solid rgba(57, 230, 255, .45); border-radius: 999px;
+  background: rgba(57, 230, 255, .1); color: var(--text);
+  font-family: var(--mono); font-size: 12px; letter-spacing: .04em; text-transform: uppercase;
+}
+.genre-pill .x {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 50%; background: rgba(255, 255, 255, .07);
+  color: var(--muted); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
+}
+.genre-pill .x:hover { background: rgba(255, 255, 255, .16); color: var(--text); }
+.genre-filter .note { margin: 0; }
+
 /* ---------- platforms by company ---------- */
 .company-block { margin-bottom: 30px; min-width: 0; }
 .company-head {

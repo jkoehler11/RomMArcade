@@ -75,6 +75,40 @@ GAMES = {
     "gc": ["Metroid Prime", "Luigi's Mansion", "F-Zero GX", "Paper Mario: The Thousand-Year Door"],
 }
 
+# Genres per game, so the genre shelves and the filter pills have something
+# real to group: a mock where every game is "Action" cannot show a row.
+GENRES = {
+    "nes": {
+        "1942": "Shooter", "Super Mario Bros. 3": "Platform", "Mega Man 2": "Platform",
+        "Contra": "Shooter", "Castlevania III": "Platform", "Kirby's Adventure": "Platform",
+        "Metroid": "Action", "Punch-Out!!": "Sports", "DuckTales": "Platform",
+        "Ninja Gaiden": "Action",
+    },
+    "snes": {
+        "Super Metroid": "Action", "Chrono Trigger": "Role-playing (RPG)",
+        "EarthBound": "Role-playing (RPG)", "Super Mario World": "Platform",
+        "Donkey Kong Country 2": "Platform", "Final Fantasy VI": "Role-playing (RPG)",
+        "ActRaiser": "Strategy", "Kirby Super Star": "Platform",
+    },
+    "gba": {
+        "Metroid Fusion": "Action", "Golden Sun": "Role-playing (RPG)",
+        "Advance Wars": "Strategy", "Fire Emblem": "Role-playing (RPG)",
+        "Castlevania: Aria of Sorrow": "Action", "Mother 3": "Role-playing (RPG)",
+    },
+    "n64": {
+        "Super Mario 64": "Platform", "The Legend of Zelda: Ocarina of Time": "Action",
+        "Banjo-Kazooie": "Platform", "Perfect Dark": "Shooter", "F-Zero X": "Racing",
+    },
+    "ps2": {
+        "Shadow of the Colossus": "Adventure", "Metal Gear Solid 3": "Adventure",
+        "Katamari Damacy": "Puzzle", "Okami": "Adventure", "Persona 3 FES": "Role-playing (RPG)",
+    },
+    "gc": {
+        "Metroid Prime": "Shooter", "Luigi's Mansion": "Adventure",
+        "F-Zero GX": "Racing", "Paper Mario: The Thousand-Year Door": "Role-playing (RPG)",
+    },
+}
+
 COLORS = [
     ("#39e6ff", "#0b1a2a"), ("#ff4fd8", "#1c0a18"), ("#ffc857", "#241c08"),
     ("#55f2a4", "#082018"), ("#8e9bff", "#11132b"), ("#ff7a59", "#24100a"),
@@ -139,7 +173,8 @@ def build_library():
                 "summary": "A mock entry so RomMArcade's library can be designed without touching a real server.",
                 "igdb_id": 9000 + rid,
                 "metadatum": {
-                    "genres": ["Action"], "player_count": "1",
+                    "genres": [GENRES.get(slug, {}).get(title, "Action")],
+                    "player_count": "1",
                     "companies": ["Mock Studio"], "developers": ["Mock Studio"],
                     "publishers": [], "franchises": ["Mock Series"],
                     "collections": ["Mock Collection"], "game_modes": ["Single player"],

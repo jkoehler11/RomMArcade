@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
-import { usePlatformsQuery, useInstallsQuery, useRomListQuery } from '@/composables/queries'
+import { usePlatformsQuery, useInstallsQuery, useGenreShelvesQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import type { Platform, Rom } from '@/api/types'
 import { plural } from '@/lib/format'
@@ -20,6 +20,9 @@ const downloads = useDownloadsStore()
 const platformsQuery = usePlatformsQuery()
 const installsQuery = useInstallsQuery()
 const recentQuery = useRomListQuery({ limit: 24, sort: 'newest' })
+// Netflix's shape, counted from this machine's play history: the rows answer
+// "more of what I play" rather than "the newest 24 imports".
+const shelvesQuery = useGenreShelvesQuery({ limit: 6, per: 18 })
 
 const playable = computed(() => status.emulationReady.value)
 
@@ -131,6 +134,21 @@ const isEmpty = computed(() => !loading.value && !recent.value.length && !instal
         <RouterLink class="btn small ghost" to="/emulators"><AppIcon name="settings" /> Emulators</RouterLink>
       </template>
       <PlatformCard v-for="platform in withGames" :key="platform.id" :platform="platform" />
+    </SectionRail>
+
+    <SectionRail
+      v-for="row in shelvesQuery.rows.value"
+      :key="`g-${row.genre}`"
+      :title="row.title"
+      :count="row.plays ? `${row.plays} played · ${row.total} games` : `${row.total} games`"
+      :all-href="`/genre/${encodeURIComponent(row.genre)}`"
+    >
+      <GameCard
+        v-for="rom in row.items"
+        :key="`g-${row.genre}-${rom.id}`"
+        :rom="withInstallJob(rom, downloads.jobs.value)"
+        :show-play="playable"
+      />
     </SectionRail>
 
     <SectionRail

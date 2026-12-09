@@ -169,6 +169,12 @@ export const api = {
     const query = queryString({ ...params, ...(options.fresh ? { fresh: 1 } : {}) })
     return request<import('./types').RomList>(`/api/roms?${query}`, { timeout: 60_000, ...options })
   },
+  /** The genre labels in the library (optionally one platform) and their counts. */
+  genres: (params: { platform?: string } = {}) =>
+    request<import('./types').GenreFacet>(`/api/genres?${queryString(params)}`),
+  /** Home rows of one genre each, ordered by what this machine plays. */
+  genreShelves: (params: { limit?: number; per?: number } = {}) =>
+    request<import('./types').GenreShelves>(`/api/genre-shelves?${queryString(params)}`),
   rom: (id: number, options: Options = {}) =>
     request<{ rom: import('./types').RomDetail }>(`/api/roms/${Number(id)}`, { timeout: 60_000, ...options }),
   romMedia: (id: number, fresh = false) =>
@@ -235,18 +241,26 @@ export const api = {
       `/api/roms/${Number(id)}/favorite`,
       { method: 'POST', body: { favorite } },
     ),
-  collectionRoms: (id: number, params: { sort?: string; smart?: boolean } = {}) =>
+  collectionRoms: (id: number, params: { sort?: string; smart?: boolean; genres?: string[] } = {}) =>
     request<import('./types').RomList>(
-      `/api/collections/${Number(id)}/roms?sort=${encodeURIComponent(params.sort || 'name')}${params.smart ? '&smart=1' : ''}`,
+      `/api/collections/${Number(id)}/roms?${queryString({
+        sort: params.sort || 'name',
+        smart: params.smart ? 1 : '',
+        genre: params.genres || [],
+      })}`,
     ),
   virtualCollections: (type = 'collection') =>
     request<{ collections: import('./types').VirtualCollection[] }>(
       `/api/collections/virtual?type=${encodeURIComponent(type)}`,
     ),
-  virtualCollectionRoms: (id: string, params: { sort?: string; type?: string } = {}) =>
+  virtualCollectionRoms: (id: string, params: { sort?: string; type?: string; genres?: string[] } = {}) =>
     request<import('./types').RomList>(
-      `/api/collections/virtual/roms?sort=${encodeURIComponent(params.sort || 'name')}`
-        + `&type=${encodeURIComponent(params.type || 'collection')}&id=${encodeURIComponent(id)}`,
+      `/api/collections/virtual/roms?${queryString({
+        sort: params.sort || 'name',
+        type: params.type || 'collection',
+        id,
+        genre: params.genres || [],
+      })}`,
     ),
   createCollection: (body: unknown) =>
     request<{ collection: import('./types').Collection }>('/api/collections', { method: 'POST', body }),

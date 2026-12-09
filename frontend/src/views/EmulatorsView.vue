@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useConfirm } from 'primevue/useconfirm'
 import Select from 'primevue/select'
@@ -26,11 +27,30 @@ const confirm = useConfirm()
 const queryClient = useQueryClient()
 const updates = useUpdatesStore()
 const platformsQuery = usePlatformsQuery()
+const route = useRoute()
+const router = useRouter()
 
 const gamePlatforms = computed(() => platformsQuery.platforms.value.filter((platform) => platform.is_game_platform !== false))
 const selected = ref('')
 const busy = ref('')
 const jobs = reactive<Record<string, EmulationJob>>({})
+const routeSlug = computed(() => String(route.query.platform || ''))
+/**
+ * The address wins: a game's "Manage emulator" link arrives as
+ * `/emulators?platform=psx`, and the page opens inspecting that platform
+ * instead of asking the person to find it again in the dropdown.  Watching
+ * rather than reading once keeps a second link click working while the page
+ * is already open, and a platform this library does not have falls back to
+ * the provider's own default.
+ */
+function adoptRoutePlatform(): void {
+  const slug = routeSlug.value.trim()
+  if (!slug) return
+  const found = gamePlatforms.value.find((platform) =>
+    (platform.fs_slug || platform.slug) === slug || platform.slug === slug)
+  if (found) selected.value = found.fs_slug || found.slug
+}
+watch([routeSlug, gamePlatforms], adoptRoutePlatform, { immediate: true })
 const platformSlug = computed(() => selected.value
   || gamePlatforms.value.find((platform) => platform.local?.path)?.fs_slug
   || gamePlatforms.value[0]?.fs_slug
@@ -123,6 +143,9 @@ const emulatorUpdates = computed(() => {
 
 function selectPlatform(value: string): void {
   selected.value = value
+  // Writing the choice back into the address keeps the page shareable and
+  // makes "back" return to the platform that was being inspected.
+  void router.replace({ query: { ...route.query, platform: value } })
 }
 
 async function setEnabled(value: boolean): Promise<void> {

@@ -2,12 +2,13 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useDownloadsStore } from '@/composables/useDownloads'
-import { useRomListQuery } from '@/composables/queries'
+import { useGenresQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useViewMode } from '@/lib/storage'
+import { useGenreKeys, useViewMode } from '@/lib/storage'
 import { withInstallJob } from '@/lib/rom'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
+import GenreFilter from '@/components/ui/GenreFilter.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
@@ -17,7 +18,12 @@ const status = useStatusStore()
 const downloads = useDownloadsStore()
 const query = computed(() => String(route.params.query || '').trim())
 const { mode, setMode } = useViewMode('search')
-const list = useRomListQuery(() => ({ search: query.value, limit: 150, sort: 'name' }), Boolean(query.value))
+const { genres, setGenres } = useGenreKeys('search')
+const genreFacet = useGenresQuery()
+const list = useRomListQuery(
+  () => ({ search: query.value, limit: 150, sort: 'name', genre: genres.value }),
+  Boolean(query.value),
+)
 
 const roms = computed(() => list.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))
 const playable = computed(() => status.emulationReady.value)
@@ -31,11 +37,27 @@ const playable = computed(() => status.emulationReady.value)
   </PageHeader>
 
   <PageSkeleton v-if="list.isPending.value" :cards="8" />
-  <GameGrid v-else-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
-  <EmptyState
-    v-else
-    glyph="search"
-    title="Nothing matched"
-    body="Try a shorter title, or search for the platform name."
-  />
+  <template v-else>
+    <GenreFilter
+      v-if="roms.length || genres.length"
+      :model-value="genres"
+      :options="genreFacet.options.value"
+      @update:model-value="setGenres"
+    />
+    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
+    <EmptyState
+      v-else-if="genres.length"
+      glyph="search"
+      title="No match carries those genres"
+      :body="`Nothing matching “${query}” is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+    >
+      <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
+    </EmptyState>
+    <EmptyState
+      v-else
+      glyph="search"
+      title="Nothing matched"
+      body="Try a shorter title, or search for the platform name."
+    />
+  </template>
 </template>

@@ -1715,6 +1715,9 @@ class App:
             # RomM stores favorites as collection membership, so the flag is
             # asked of the collections cache rather than the rom row.
             "favorite": int(rom.get("id") or 0) in self.favorite_ids(),
+            # Every shelf needs the genre labels, not only the detail page: the
+            # filter pills are built from them and the home rows group by them.
+            "genres": _rom_genres(rom),
         }
         if detail:
             metadatum = rom.get("metadatum")
@@ -1734,7 +1737,6 @@ class App:
             out.update(
                 {
                     "summary": rom.get("summary") or "",
-                    "genres": metadatum.get("genres") or [],
                     "players": metadatum.get("player_count") or "",
                     "release_year": _release_year(metadatum.get("first_release_date")),
                     "companies": metadatum.get("companies") or [],
@@ -2040,7 +2042,7 @@ class App:
         )
 
     def roms(self, platform_key: str | None, search: str, limit: int, offset: int, sort: str,
-             fresh: bool = False) -> dict[str, Any]:
+             fresh: bool = False, genres: list[str] | None = None) -> dict[str, Any]:
         if fresh:
             # A scan just registered a game: this list must not come from the cache
             # that was built before it ran, and the platform counts moved with it.
@@ -2063,6 +2065,11 @@ class App:
                 or str(rom.get("platform_slug") or "").lower() in slugs
                 or str(rom.get("platform_fs_slug") or "").lower() in slugs
             ]
+        wanted = _genre_keys(genres)
+        if wanted:
+            # Several genres are a union, like RomM's own filter: a game needs
+            # one of the selected labels, not all of them.
+            items = [rom for rom in items if wanted & _rom_genre_keys(rom)]
         term = (search or "").strip().casefold()
         if term:
             items = [
@@ -2090,6 +2097,129 @@ class App:
             "limit": limit,
             "offset": offset,
         }
+
+    def _shelf_roms(self, platform_key: str | None = None) -> list[dict[str, Any]]:
+        """The visible games, optionally narrowed to one platform.
+
+        `roms()` filters the same way for the grid; this is the shared start
+        for the genre reads, which need the whole set rather than one page.
+        """
+        hidden, allow = self.visibility_sets()
+        items = [
+            rom for rom in self.library_roms()
+            if not rom.get("hidden_sibling") and rom_platform_visible(rom, hidden, allow)
+        ]
+        key = str(platform_key or "").strip()
+        if key and key not in ("all", "*"):
+            platform = self.resolve_platform(key)
+            platform_id = int(platform.get("id") or 0)
+            slugs = {str(platform.get("slug") or "").lower(), str(platform.get("fs_slug") or "").lower()}
+            items = [
+                rom for rom in items
+                if int(rom.get("platform_id") or 0) == platform_id
+                or str(rom.get("platform_slug") or "").lower() in slugs
+                or str(rom.get("platform_fs_slug") or "").lower() in slugs
+            ]
+        return items
+
+    def genre_facet(self, platform_key: str | None = None) -> dict[str, Any]:
+        """The genre labels in the library, with how many games carry each.
+
+        The filter's dropdown is built from this: a label with no game behind
+        it is a dead end, and the count says what picking it will leave on
+        screen.  Labels are folded for counting so two spellings are one row,
+        and the spelling RomM gave first is the one shown.
+        """
+        counts: dict[str, int] = {}
+        spellings: dict[str, str] = {}
+        for rom in self._shelf_roms(platform_key):
+            for genre in _rom_genres(rom):
+                key = genre.casefold()
+                spellings.setdefault(key, genre)
+                counts[key] = counts.get(key, 0) + 1
+        rows = [
+            {"name": spellings[key], "count": count}
+            for key, count in sorted(counts.items(), key=lambda item: (-item[1], spellings[item[0]].casefold()))
+        ]
+        return {"genres": rows, "total": len(rows)}
+
+    def genre_shelves(self, limit: int = 6, per: int = 18) -> dict[str, Any]:
+        """Home rows of one genre each, ordered by what this machine plays.
+
+        Netflix's shape, not the library's: the genres are counted from play
+        history so a row answers "more of what I play", and a machine that has
+        played nothing yet falls back to the library's largest genres instead
+        of showing an empty shelf.  A genre with one or two games behind it is
+        skipped while there are larger ones left — a two-card row reads as a
+        bug — but the tail is used when it is all there is.
+        """
+        limit = max(1, min(12, int(limit or 6)))
+        per = max(1, min(50, int(per or 18)))
+        items = self._shelf_roms()
+        by_id = {int(rom["id"]): rom for rom in items if rom.get("id") is not None}
+        plays: dict[str, int] = {}
+        spellings: dict[str, str] = {}
+        freshness: dict[str, int] = {}
+        played = 0
+        for rank, entry in enumerate(self.state.history(300)):
+            rom = by_id.get(int(entry.get("rom_id") or 0))
+            if rom is None:
+                continue
+            played += 1
+            for genre in _rom_genres(rom):
+                key = genre.casefold()
+                spellings.setdefault(key, genre)
+                plays[key] = plays.get(key, 0) + 1
+                freshness.setdefault(key, rank)
+        counts: dict[str, int] = {}
+        for rom in items:
+            for genre in _rom_genres(rom):
+                key = genre.casefold()
+                spellings.setdefault(key, genre)
+                counts[key] = counts.get(key, 0) + 1
+        by_size = [key for key, _ in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+        if plays:
+            # Played genres lead, then the library's biggest ones top the shelf
+            # up to a full screen: one played genre should not shrink the home
+            # page to a single row.
+            ordered = sorted(plays, key=lambda key: (-plays[key], freshness.get(key, 10_000), key))
+            ordered += [key for key in by_size if key not in plays]
+            basis = "plays"
+        else:
+            ordered = by_size
+            basis = "library"
+        # One pass over the library rather than one per genre: a big library has
+        # a few hundred labels and every game is checked once.
+        by_genre: dict[str, list[dict[str, Any]]] = {}
+        for rom in items:
+            for key in _rom_genre_keys(rom):
+                by_genre.setdefault(key, []).append(rom)
+        rows: list[dict[str, Any]] = []
+        # Prefer rows with something to scroll; a library of tiny genres still
+        # gets shelves rather than nothing at all.
+        for minimum in (3, 1):
+            rows = []
+            for key in ordered:
+                found = by_genre.get(key) or []
+                if len(found) < minimum:
+                    continue
+                found.sort(
+                    key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or ""),
+                    reverse=True,
+                )
+                genre = spellings.get(key) or key
+                rows.append({
+                    "genre": genre,
+                    "title": f"{genre} games",
+                    "plays": plays.get(key, 0),
+                    "total": len(found),
+                    "items": [self.enrich_rom(rom) for rom in found[:per]],
+                })
+                if len(rows) >= limit:
+                    break
+            if rows:
+                break
+        return {"rows": rows, "basis": basis, "played": played}
 
     def _bios_context(self, platform_id: int) -> dict[str, Any]:
         root = self.emulation_bios_root()
@@ -2612,7 +2742,17 @@ class App:
             offset = _int(_q(query, "offset"), 0, 0, 10_000_000)
             sort = _q(query, "sort") or "name"
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
-            return 200, JSON, self.roms(platform, search, limit, offset, sort, fresh=fresh)
+            return 200, JSON, self.roms(platform, search, limit, offset, sort, fresh=fresh,
+                                        genres=_ql(query, "genre"))
+
+        if route == ("GET", "/api/genres"):
+            return 200, JSON, self.genre_facet(_q(query, "platform") or None)
+
+        if route == ("GET", "/api/genre-shelves"):
+            return 200, JSON, self.genre_shelves(
+                _int(_q(query, "limit"), 6, 1, 12),
+                _int(_q(query, "per"), 18, 1, 50),
+            )
 
         if route == ("GET", "/api/favorites"):
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
@@ -3176,6 +3316,14 @@ class App:
             hidden, allow = self.visibility_sets()
             installs = [e for e in self.game_installs() if platform_keys_visible((e.get("platform"),), hidden, allow)]
             history = [e for e in self.game_history(20) if platform_keys_visible((e.get("platform"),), hidden, allow)]
+            # The Installed page filters by genre without another round trip, and
+            # an install recorded before genres existed still gets one here.
+            genres = {
+                int(rom["id"]): _rom_genres(rom)
+                for rom in self.library_roms() if rom.get("id") is not None
+            }
+            for entry in installs:
+                entry["genres"] = genres.get(int(entry.get("rom_id") or 0), [])
             return 200, JSON, {"installs": installs, "history": history}
 
         if route == ("POST", "/api/installs/repair"):
@@ -4539,7 +4687,7 @@ class App:
                        if item["id"] == collection_id and bool(item["is_smart"]) == smart), None)
         if not wanted:
             raise HttpError(404, "No such collection.")
-        return self._collection_grid(wanted, sort)
+        return self._collection_grid(wanted, sort, _ql(query, "genre"))
 
     def virtual_collections(self, kind: str) -> dict[str, Any]:
         """RomM's metadata-derived groupings, one kind at a time.
@@ -4588,9 +4736,10 @@ class App:
         wanted = self._virtual_row(ident, kind)
         if not wanted:
             raise HttpError(404, "No such collection.")
-        return self._collection_grid(wanted, str(_q(query, "sort") or "name"))
+        return self._collection_grid(wanted, str(_q(query, "sort") or "name"), _ql(query, "genre"))
 
-    def _collection_grid(self, wanted: dict[str, Any], sort: str) -> dict[str, Any]:
+    def _collection_grid(self, wanted: dict[str, Any], sort: str,
+                         genres: list[str] | None = None) -> dict[str, Any]:
         """One collection's members, filtered against the library index."""
         members = set(wanted["rom_ids"])
         hidden, allow = self.visibility_sets()
@@ -4600,6 +4749,9 @@ class App:
             and not rom.get("hidden_sibling")
             and rom_platform_visible(rom, hidden, allow)
         ]
+        wanted_genres = _genre_keys(genres)
+        if wanted_genres:
+            items = [rom for rom in items if wanted_genres & _rom_genre_keys(rom)]
         order_by, order_dir = _sort_params(sort)
         if order_by == "name":
             items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=order_dir == "desc")
@@ -6432,6 +6584,34 @@ def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, 
     }
 
 
+def _rom_genres(rom: dict[str, Any]) -> list[str]:
+    """The genre names RomM scraped for a game, deduped, in RomM's order.
+
+    `metadatum.genres` is a list of strings on every build seen so far, but a
+    row shaped as `{name: …}` costs nothing to accept and one bad shape must
+    not take a whole shelf down.
+    """
+    metadatum = rom.get("metadatum")
+    if not isinstance(metadatum, dict):
+        return []
+    out: list[str] = []
+    for value in metadatum.get("genres") or []:
+        name = value.get("name") if isinstance(value, dict) else value
+        name = str(name or "").strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _rom_genre_keys(rom: dict[str, Any]) -> set[str]:
+    """Genre names folded for comparison, so `RPG` and `rpg` are one label."""
+    return {value.casefold() for value in _rom_genres(rom)}
+
+
+def _genre_keys(values: list[str] | None) -> set[str]:
+    return {str(value).strip().casefold() for value in values or [] if str(value).strip()}
+
+
 def _trim_rom(rom: dict[str, Any]) -> dict[str, Any]:
     """Keep the fields the shelf needs and drop nested file trees.
 
@@ -6760,6 +6940,17 @@ def _query_dict(query: dict[str, list[str]]) -> dict[str, Any]:
 def _q(query: dict[str, list[str]], key: str) -> str:
     values = query.get(key) or []
     return values[0].strip() if values else ""
+
+
+def _ql(query: dict[str, list[str]], key: str) -> list[str]:
+    """Every value of a repeated key, in the order the client sent them."""
+    out: list[str] = []
+    for value in query.get(key) or []:
+        for part in str(value).split(","):
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+    return out
 
 
 def _int(value: str, default: int, minimum: int, maximum: int) -> int:

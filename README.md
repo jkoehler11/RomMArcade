@@ -39,6 +39,11 @@ you have is the setup that plays.
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
   page that tells you exactly what will open the game. Long lists switch between cover art and a
   compact row layout from the grid/list control on any full listing.
+- **Shelves that follow what you play.** Below the platform rails, the library groups itself by
+  genre — fighting, role-playing, platformer — ordered by the genres this machine actually
+  launches, and topped up from the library when there is little history. Every list of games
+  (a platform, search, a collection, installed) carries an **Add genre** filter whose picks show
+  as pills. See [docs/genres.md](docs/genres.md).
 - **Everything RomM knows, on the game page.** Notes you can write, RetroAchievements with the
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
   the manual, the walkthrough, the screenshots, every version and every file. Genres, developers,
@@ -201,6 +206,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
 | [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
 | [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |
+| [Genres](docs/genres.md) | Home rails from what you play, the pill filter on every game list |
 | [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements sign-in and the filter row |
 | [The game page](docs/game-page.md) | Overview metadata, similar games, and applying patches |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |

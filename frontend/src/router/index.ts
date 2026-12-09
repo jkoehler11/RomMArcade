@@ -16,6 +16,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/collections', name: 'collections', component: () => import('@/views/CollectionsView.vue'), meta: { nav: 'collections' } },
   { path: '/collection/:id', name: 'collection', component: () => import('@/views/CollectionView.vue'), meta: { nav: 'collections' } },
   { path: '/all/:kind', name: 'all', component: () => import('@/views/AllView.vue'), meta: { nav: 'library' } },
+  { path: '/genre/:name', name: 'genre', component: () => import('@/views/GenreView.vue'), meta: { nav: 'library' } },
   { path: '/search/:query(.*)', name: 'search', component: () => import('@/views/SearchView.vue'), meta: { nav: 'library' } },
   { path: '/game/:id/:tab?/:sub?', name: 'game', component: () => import('@/views/GameView.vue'), meta: { nav: 'library' } },
   { path: '/jukebox', name: 'jukebox', component: () => import('@/views/JukeboxView.vue'), meta: { nav: 'jukebox' } },

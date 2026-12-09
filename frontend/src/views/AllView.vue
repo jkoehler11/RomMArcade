@@ -6,13 +6,14 @@ import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { Collection } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
-import { useInstallsQuery, useRomListQuery } from '@/composables/queries'
+import { useInstallsQuery, useGenresQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useViewMode } from '@/lib/storage'
-import { pseudoRomFromInstall, withInstallJob } from '@/lib/rom'
+import { useGenreKeys, useViewMode } from '@/lib/storage'
+import { genreOptionsFrom, matchesGenres, pseudoRomFromInstall, withInstallJob } from '@/lib/rom'
 import CollectionCard from '@/components/collection/CollectionCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
+import GenreFilter from '@/components/ui/GenreFilter.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
@@ -43,8 +44,13 @@ const { mode, setMode } = useViewMode(`all:${kind.value}`)
 const isContinue = computed(() => kind.value === 'continue')
 const virtualLabel = computed(() => VIRTUAL_KINDS[kind.value]?.label || '')
 const isVirtual = computed(() => Boolean(virtualLabel.value))
+const { genres, setGenres } = useGenreKeys(`all:${kind.value}`)
+const genreFacet = useGenresQuery()
 
-const recentQuery = useRomListQuery({ limit: 300, sort: 'newest' }, kind.value === 'recent')
+const recentQuery = useRomListQuery(
+  () => ({ limit: 300, sort: 'newest', genre: genres.value }),
+  kind.value === 'recent',
+)
 const playable = computed(() => status.emulationReady.value)
 
 const roms = computed(() => recentQuery.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))
@@ -60,6 +66,9 @@ const continueEntries = computed(() => {
 const continueRoms = computed(() =>
   continueEntries.value.map(({ install }) => withInstallJob(pseudoRomFromInstall(install!), downloads.jobs.value)),
 )
+// The games played on this machine already carry their genres, so this list
+// filters in place: it is a dozen rows at most, not a paged library.
+const continueShown = computed(() => continueRoms.value.filter((rom) => matchesGenres(rom, genres.value)))
 const playedAt = computed<Record<number, string>>(() =>
   Object.fromEntries(continueEntries.value.map(({ entry }) => [entry.rom_id, entry.played_at])),
 )
@@ -111,21 +120,49 @@ const sub = computed(() => {
   </template>
 
   <template v-else-if="isContinue">
-    <GameGrid
+    <GenreFilter
       v-if="continueRoms.length"
-      :roms="continueRoms"
+      :model-value="genres"
+      :options="genreOptionsFrom(continueRoms)"
+      @update:model-value="setGenres"
+    />
+    <GameGrid
+      v-if="continueShown.length"
+      :roms="continueShown"
       :mode="mode"
       :show-play="playable"
       eager
       :played-at="playedAt"
     />
+    <EmptyState
+      v-else-if="continueRoms.length"
+      glyph="clock"
+      title="Nothing here carries those genres"
+      :body="`None of the games played from this machine is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+    >
+      <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
+    </EmptyState>
     <EmptyState v-else glyph="clock" title="Nothing played yet" body="Games you launch from RomMArcade show up here.">
       <RouterLink class="btn primary" to="/">Browse the library</RouterLink>
     </EmptyState>
   </template>
 
   <template v-else>
+    <GenreFilter
+      v-if="total || genres.length"
+      :model-value="genres"
+      :options="genreFacet.options.value"
+      @update:model-value="setGenres"
+    />
     <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" />
+    <EmptyState
+      v-else-if="genres.length"
+      glyph="cart"
+      title="No games carry those genres"
+      :body="`This library has no game labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+    >
+      <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
+    </EmptyState>
     <EmptyState v-else glyph="cart" title="This library is empty" body="RomM has no games on this server yet.">
       <RouterLink class="btn primary" to="/">Browse the library</RouterLink>
     </EmptyState>

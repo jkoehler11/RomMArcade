@@ -173,7 +173,7 @@ watch(id, () => {
         text="Install it from the Emulators page, then rescan this game."
       >
         <template #action>
-          <RouterLink class="btn small" to="/emulators">Install an emulator</RouterLink>
+          <RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platformSlug } }">Install an emulator</RouterLink>
         </template>
       </Banner>
       <Banner

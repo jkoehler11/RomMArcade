@@ -309,6 +309,8 @@ export interface InstalledRom {
   cover?: string | boolean
   path?: string
   installed_at?: string
+  /** RomM's genre labels, resolved server-side from the library index. */
+  genres?: string[]
   [key: string]: unknown
 }
 
@@ -355,6 +357,35 @@ export interface Rom {
   release_type?: string
   /** Steam's app id for a Steam-matched game; `steam://rungameid/<id>` opens it. */
   steam_id?: number | null
+  /** RomM's genre labels: the filter pills and the home rows are built on these. */
+  genres?: string[]
+}
+
+/** One genre label with how many games in the library carry it. */
+export interface GenreCount {
+  name: string
+  count: number
+}
+
+export interface GenreFacet {
+  genres: GenreCount[]
+  total: number
+}
+
+/** One home row of games that share a genre. */
+export interface GenreShelf {
+  genre: string
+  title: string
+  plays: number
+  total: number
+  items: Rom[]
+}
+
+export interface GenreShelves {
+  rows: GenreShelf[]
+  /** `plays` when the rows follow this machine's history, `library` otherwise. */
+  basis: 'plays' | 'library'
+  played: number
 }
 
 export interface RomList {

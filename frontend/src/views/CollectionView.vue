@@ -6,14 +6,15 @@ import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { Collection } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
-import { useCollectionsQuery } from '@/composables/queries'
+import { useCollectionsQuery, useGenresQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useViewMode } from '@/lib/storage'
+import { useGenreKeys, useViewMode } from '@/lib/storage'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import CollectionDialog from '@/components/collection/CollectionDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
+import GenreFilter from '@/components/ui/GenreFilter.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
@@ -25,6 +26,8 @@ const downloads = useDownloadsStore()
 const collectionsQuery = useCollectionsQuery()
 const { mode, setMode } = useViewMode('collection')
 const dialogOpen = ref(false)
+const { genres, setGenres } = useGenreKeys('collection')
+const genreFacet = useGenresQuery()
 
 const id = computed(() => String(route.params.id || ''))
 const isVirtual = computed(() => route.query.virtual === '1')
@@ -36,10 +39,11 @@ const romsQuery = useQuery({
     smart: isSmart.value,
     virtual: isVirtual.value,
     type: virtualType.value,
+    genre: genres.value,
   })),
   queryFn: () => (isVirtual.value
-    ? api.virtualCollectionRoms(id.value, { type: virtualType.value })
-    : api.collectionRoms(Number(id.value), { smart: isSmart.value })),
+    ? api.virtualCollectionRoms(id.value, { type: virtualType.value, genres: genres.value })
+    : api.collectionRoms(Number(id.value), { smart: isSmart.value, genres: genres.value })),
   staleTime: 30_000,
 })
 
@@ -84,7 +88,21 @@ function deleted(): void {
       </template>
     </PageHeader>
 
+    <GenreFilter
+      v-if="roms.length || genres.length"
+      :model-value="genres"
+      :options="genreFacet.options.value"
+      @update:model-value="setGenres"
+    />
     <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
+    <EmptyState
+      v-else-if="genres.length"
+      glyph="grid"
+      title="Nothing here carries those genres"
+      :body="`No game in this collection is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+    >
+      <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
+    </EmptyState>
     <EmptyState
       v-else
       glyph="grid"
