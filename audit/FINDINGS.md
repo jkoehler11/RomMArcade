@@ -11,7 +11,7 @@ Commit audited: `ac9e7ea` (0.18.10). Evidence: `audit/shots/` (not committed, ~3
 
 | ID | Sev | Boundary (where it does **not** reproduce) | Repro | Evidence | Status |
 |----|-----|-------------------------------------------|-------|----------|--------|
-| B1 | P1 | **Chromium: viewport ≤ 1540 px (fits ≥ 1560). WebKitGTK: fails at 1000 and 1280 but FITS at 1540.** 1920 maximised unaffected in both. 1540 is therefore a Chromium-only edge, not a shared gate width. | `/#/` at 1000×640 → `document.querySelector('.topbar').scrollWidth` = 1514 vs `clientWidth` 990 (524 px off-screen). At 1440: 1532 vs 1430. | `shots/home-1440.png`, `shots/game-1440.png`, `shots/home-1000.png` | **Open** — W1 waits on James's yes |
+| B1 | P1 | **Chromium: viewport ≤ 1540 px (fits ≥ 1560). WebKitGTK: failed at 1000 and 1280, fitted at 1540.** 1920 maximised unaffected in both. 1540 is a Chromium-only edge, not a shared gate width. | `/#/` at 1000×640 → `document.querySelector('.topbar').scrollWidth` = 1514 vs `clientWidth` 990 (524 px off-screen). At 1440: 1532 vs 1430. | `shots/home-1440.png`, `shots/game-1440.png`, `shots/home-1000.png`, `evidence/w1min-1000.png` | **Fixed by W1-min** — 0 px overflow at 1000/1120/1280/1366/1440/1540/1560/1920 in Chromium and in WebKitGTK (990 client). W1 proper (Section menu) is post-launch |
 | B2 | P3 | Only reachable via `desktop.py` `fallback_to_browser` or `rommarcade serve` | Break the webview load → app opens in the system browser → resize to 760 → `getComputedStyle('.topnav').display === 'none'`, no replacement. `app.log` shows `window: the page never showed` when the fallback fires. | measured at 760 (`navDisplay: none`) | **Open**, low priority |
 | B3 | P1 | — | `/game/134` at 1000×640: tab row `rect.top` was 580–592 on a 640 px window → zero content below it. | `shots/game-1000.png` (before), `shots/after-game-1000.png` | **Fixed** in W3/W4 (470, 126 px visible) |
 | B5 | P2 | — | `JukeboxView.vue` and `SettingsView.vue` contain no `PageSkeleton`/`EmptyState` (source scan); slow server → blank panel, empty soundtrack → player bar over nothing. | `shots/settings-1440.png` | **Open** — W6 |
@@ -57,6 +57,29 @@ Two things follow, both of which change the gate:
 
 W3/W4 hold in WebKitGTK: tabTop 470/479 against Chromium's 470/482, content below the tabs 126 px at the
 floor. The fold fix is not a Chromium artefact.
+
+### B7 · The typecheck checked nothing — P1 · **Fixed**
+
+`vue-tsc --noEmit` against the root tsconfig checks zero files: it is `{"files": [], "references": [...]}`
+and without `-b` or `-p` tsc has nothing to do, so it exited 0 for as long as it has existed. Every
+"typecheck green" in this project's history — including four rounds of mine — was vacuous.
+
+The real check reports **95 errors**, two of which are genuine: `lib/saveArtifact.ts` declared
+`Record<string, unknown>`, which a typed interface like `SaveRow` cannot satisfy (TS's index-signature rule),
+so `saveArtifactDate(save)` never type-checked. Those two are fixed in this branch.
+
+Status: `npm run typecheck` now runs `vue-tsc -b --noEmit` behind `scripts/typecheck-ratchet.mjs`, which
+fails when the count exceeds `typecheck-baseline.txt` (95, at freeze) and cannot be raised to make a build
+pass. `npm run build` calls it. The remaining 93 are counted debt with a ratchet, not silence.
+Evidence: `audit/RELEASE.md` §Controls, control 1.
+
+### W1-min (shipped instead of W1)
+
+Not an IA change — six destinations, the search box and all three status controls stay. At ≤1560 px the
+status pills drop their labels (icon + `title` + `aria-label`), ≤1280 hides the brand wordmark, ≤1120 tightens
+nav padding, and the search box may shrink to 110 px. Measured after: 0 px overflow at every width from
+1000 to 1920 in Chromium, and 0 px at 990/1270/1910 client width in WebKitGTK. W1 (a labelled "Section ▾"
+menu) remains the better answer at 1000 px and stays post-launch.
 
 Not filed: **contrast**. Measured `--muted` 6.89:1, `--muted-2` 5.39:1, `--muted-2` on panel 5.04:1,
 primary label on cyan 12.76:1 — all pass. Do not open a contrast ticket against this app.

@@ -1,0 +1,109 @@
+# Release 0.19.0 — checklist
+
+Owner: @qa wrote the list, @pm signs B, @ux executes the build/evidence rows. Nothing here is optional
+because everything here is silent when wrong.
+
+**Provenance.** Record the exact commit and the run that gated it, and tag *that* SHA:
+
+```
+git rev-parse HEAD                     # -> TAG_SHA
+gh run list --branch <branch> --limit 3  # -> RUN_ID, must be green on TAG_SHA
+git tag -a v0.19.0 TAG_SHA -m "RomMArcade 0.19.0"
+```
+
+Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships.
+
+## A. Freeze
+
+- [ ] `main` frozen; work lands on `release/0.19.0`.
+- [ ] `git status --porcelain` empty on the tag commit.
+- [ ] Nothing tagged while `ui/declutter` exists on one disk only — push first. (Still true as of writing.)
+
+## B. Version identity — a hard block, verified by @pm, not the author
+
+- [ ] `pyproject.toml` == `rommarcade/__init__.py::__version__` == the version `/api/status` reports
+      == the release-notes title.
+- [ ] Strictly greater than the previous tag, or the updater never offers the build.
+- Enforced by `tests/test_version_identity.py` (identity always; the "greater than" test arms on
+  `ROMMARCADE_RELEASE=1`, which CI sets for tag refs only).
+
+## C. Pin
+
+- [ ] `emulibrary` at `v1.5.5` matches the bundled native cores.
+- [ ] `test_the_bundled_native_core_is_the_pinned_one` is **green, not skipped** — it has been red on `main`
+      before, and it is the only test that catches a shipped core older than the pin.
+
+## D. Build
+
+- [ ] Clean tree → `npm ci` → `npm run build` → `git diff --exit-code rommarcade/web`.
+- [ ] The artifact's `main-*.js` hash equals the committed one.
+- [ ] `packaging/build_desktop.py` produces `dist/RomMArcade/RomMArcade`.
+
+## E. Tests, on the commit that ships
+
+- [ ] python `unittest`: 658 passed, 9 skipped.
+- [ ] vitest: 132 passed / 23 files.
+- [ ] `npm run typecheck`: at or below the baseline in `frontend/typecheck-baseline.txt` (95 at freeze).
+- [ ] CI `checks` green **on that commit**, with the four controls on record (§Controls).
+
+## F. Smoke
+
+- [ ] Linux GTK 1000 / 1280 / 1920 — control: the pre-W1 bundle at 1000 clips the search field.
+- [ ] Win11 QEMU 1000 / 1280 / 1920 (virtio-gpu/llvmpipe): install → launch → uninstall.
+- [ ] Q1–Q12 closed with artefacts whose `bundle_hash` matches the tag.
+- [ ] Kiosk exercised on the VM only.
+
+## G. Updater — the one step that cannot be undone
+
+- [ ] Publish, then on the VM install **0.18.10** (the previous release, not the new one) and update.
+- [ ] PASS: Inno runs silent through `schtasks /it /rl HIGHEST`, the app reopens, `/api/status` reports 0.19.0.
+- [ ] The release page carries exactly two artifacts and no `.pkg`.
+
+## H. Public-facing
+
+- [ ] Notes state macOS out of 1.0 as a documented gap.
+- [ ] Known issues carried (B2 P3, the 95-error typecheck baseline, the 1000×640 window floor).
+- [ ] Required RomM token scope documented (`collections.write` for Play Next; what a read-only token sees).
+- [ ] Where to report.
+- [ ] Issue ledger mirrored 1:1 from `FINDINGS.md`.
+- [ ] Unsigned-Windows story decided: an unsigned Inno installer raises SmartScreen on first run. Accept and
+      say so, or sign. If unsigned, the `.sha256` assets are non-negotiable.
+
+## I. Rollback
+
+- [ ] There isn't one in the usual sense: the updater only moves forward, and a deleted release does not
+      un-update anyone. Rollback = publish a fixed patch tag.
+- [ ] Keep 0.18.10's assets for manual reinstall; `--clobber` can replace a bad build on the same tag when
+      the code is fine and only the build was wrong.
+- [ ] Archive tag + branch off the workstation to the NAS.
+
+## J. Evidence closure
+
+- [ ] Every `FINDINGS.md` row carries status + artefact path.
+- [ ] `REGRESSION.md` lists what was re-run after the last commit, with commands and results.
+
+---
+
+## Controls — the gate has to be provable
+
+A check that has never gone red is not a gate. Four controls, one per check, each failing **at its own
+step**. Run locally against `ui/declutter`; the Actions plumbing is unproven until the branch is pushed
+(no credential in this profile), so treat the CI column as "designed, not yet observed".
+
+| # | Control | Injected | Expected step | Observed |
+|---|---------|----------|---------------|----------|
+| 1 | typecheck | `src/__control.ts` = `const broken: number = "not a number"` | `npm run typecheck` | `typecheck: 96 errors, baseline is 95 — this change added 1.` + `src/__control.ts(1,7): error TS2322` — exit 1 |
+| 2 | python | `tests/test_zz_control.py` with `self.fail("control")` | `python -m unittest discover -s tests` | `Ran 659 tests ... FAILED (failures=1, skipped=9)` |
+| 3 | vitest | `tests/zzControl.spec.ts` with `expect(1).toBe(2)` | `npm test` | `AssertionError: expected 1 to be 2` — `Tests 1 failed (1)` |
+| 4 | bundle diff | one line appended to `rommarcade/web/index.html` | `git diff --exit-code -- rommarcade/web` | `CONTROL4 exit=1`, `1 file changed, 1 insertion(+)`; restored → exit 0 |
+
+**What control 1 found, which is the point of having controls at all:** `vue-tsc --noEmit` on this repo
+checks **nothing**. The root `tsconfig.json` is `{"files": [], "references": [...]}`, and without `-b` or
+`-p` tsc type-checks zero files — so every "typecheck green" quoted in this project, including by me for
+four rounds, was vacuous. The real project holds **95 type errors**, two of which were genuine
+(`saveArtifact.ts` declared `Record<string, unknown>`, which typed interfaces like `SaveRow` cannot satisfy).
+Both are fixed; the rest are now counted, not ignored.
+
+`npm run typecheck` therefore runs `scripts/typecheck-ratchet.mjs`: the count may not go up, and lowering
+`typecheck-baseline.txt` is the only way to make it smaller. `npm run build` calls it, so a bundle cannot be
+produced with new type errors in it.
