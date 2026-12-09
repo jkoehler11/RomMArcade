@@ -1719,6 +1719,30 @@ class IntegrationTests(unittest.TestCase):
             "tools_root": os.path.join(cls.emu, "tools"),
         }, create=True)
         cls.app.emulibrary.refresh()
+        # Precondition, asserted after the refresh so it fails once here rather
+        # than as twenty unrelated downstream failures. The resolver caches the
+        # environment-derived paths (EnvironmentCache) and only set_layout /
+        # refresh replace them, so a fixture whose HOME was overridden after the
+        # first resolve sees a tree it never wrote to - which is the shape of
+        # every CI failure in this file (platform_mapping('nes') -> core '').
+        cores = cls.app.emulibrary.cores("nes")
+        if not cores.get("installed"):
+            # Say where the resolver looked, not just that it found nothing:
+            # "cores present in the fixture but installed: []" means it resolved
+            # a different HOME, "dir empty" means the fixture never wrote them.
+            home = os.environ.get("HOME", "")
+            seen = {}
+            for rel in (".var/app/org.libretro.RetroArch/config/retroarch/cores",
+                        ".config/retroarch/cores"):
+                folder = os.path.join(home, *rel.split("/"))
+                seen[rel] = sorted(os.listdir(folder)) if os.path.isdir(folder) else "<missing>"
+            raise AssertionError(
+                f"fixture precondition: no nes core detected. HOME={home} "
+                f"PATH0={os.environ.get('PATH', '').split(os.pathsep)[0]} "
+                f"fixture_dirs={seen} cores={cores}"
+            )
+        assert (cls.app.emulibrary.platform_mapping("nes") or {}).get("core"), \
+            "fixture precondition: platform_mapping('nes') has no core"
         # The update gate must not depend on the host's flatpak inventory.
         cls.app.emulator_updates.for_emulator = lambda *_args, **_kwargs: None
         cls.httpd = Server(("127.0.0.1", 0), Handler, cls.app)
