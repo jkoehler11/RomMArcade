@@ -9,6 +9,8 @@ export const keys = {
   history: ['history'] as const,
   romsRoot: ['roms'] as const,
   roms: (params: Record<string, unknown>) => ['roms', params] as const,
+  genres: (platform = '') => ['genres', platform] as const,
+  genreShelves: (params: Record<string, unknown>) => ['genreShelves', params] as const,
   romRoot: ['rom'] as const,
   rom: (id: number) => ['rom', Number(id)] as const,
   romMedia: (id: number) => ['rom', Number(id), 'media'] as const,

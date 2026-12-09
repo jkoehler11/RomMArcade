@@ -44,6 +44,36 @@ export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>
   return { ...query, roms, total, params: resolved }
 }
 
+/**
+ * The genre labels a filter's dropdown offers: the library's, or one
+ * platform's when the page is a platform.  Counts ride along so a label that
+ * would leave an empty grid is visibly small before it is picked.
+ */
+export function useGenresQuery(platform: MaybeRefOrGetter<string> = '') {
+  const resolved = computed(() => String(typeof platform === 'function' ? platform() : unref(platform) || ''))
+  const query = useQuery({
+    queryKey: computed(() => keys.genres(resolved.value)),
+    queryFn: () => api.genres(resolved.value ? { platform: resolved.value } : {}),
+    staleTime: 60_000,
+  })
+  return { ...query, options: computed(() => query.data.value?.genres ?? []) }
+}
+
+/** The home screen's genre rows, ordered by what this machine plays. */
+export function useGenreShelvesQuery(params: { limit?: number; per?: number } = {}) {
+  const query = useQuery({
+    queryKey: keys.genreShelves(params),
+    queryFn: () => api.genreShelves(params),
+    staleTime: 60_000,
+  })
+  return {
+    ...query,
+    rows: computed(() => query.data.value?.rows ?? []),
+    basis: computed(() => query.data.value?.basis ?? 'library'),
+    played: computed(() => query.data.value?.played ?? 0),
+  }
+}
+
 export function useRomQuery(id: MaybeRefOrGetter<number>) {
   const resolved = computed(() => Number(typeof id === 'function' ? id() : unref(id)))
   const query = useQuery({

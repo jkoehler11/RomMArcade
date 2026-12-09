@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { useDownloadsStore } from '@/composables/useDownloads'
+import { useRomListQuery } from '@/composables/queries'
+import { useStatusStore } from '@/composables/useStatus'
+import { useViewMode } from '@/lib/storage'
+import { withInstallJob } from '@/lib/rom'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
+import GameGrid from '@/components/rom/GameGrid.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
+import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+import ViewToggle from '@/components/ui/ViewToggle.vue'
+
+/**
+ * One genre's games, the target of every genre row and pill.
+ *
+ * The genre is a path segment rather than a query so the link is stable to
+ * bookmark and to send: `/genre/Role-playing%20(RPG)` names the shelf itself,
+ * not a filter state that a later visit could land on half-cleared.
+ */
+const route = useRoute()
+const status = useStatusStore()
+const downloads = useDownloadsStore()
+const name = computed(() => String(route.params.name || '').trim())
+const { mode, setMode } = useViewMode('genre')
+const list = useRomListQuery(
+  () => ({ genre: [name.value], limit: 300, sort: 'newest' }),
+  computed(() => Boolean(name.value)),
+)
+
+const roms = computed(() => list.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))
+const playable = computed(() => status.emulationReady.value)
+</script>
+
+<template>
+  <PageHeader
+    eyebrow="Genre"
+    :title="name"
+    :sub="`${list.total.value} game${list.total.value === 1 ? '' : 's'} labelled ${name} in this library`"
+  >
+    <template #actions>
+      <ViewToggle v-if="roms.length" :model-value="mode" @update:model-value="setMode" />
+      <RouterLink class="btn ghost" to="/all/genres"><AppIcon name="grid" /> All genres</RouterLink>
+    </template>
+  </PageHeader>
+
+  <PageSkeleton v-if="list.isPending.value" :cards="12" />
+  <GameGrid v-else-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" />
+  <EmptyState
+    v-else
+    glyph="grid"
+    title="No games have this genre"
+    :body="`RomM has no game in this library labelled “${name}”. Genres come from the games' scraped metadata.`"
+  >
+    <RouterLink class="btn primary" to="/">Back to the library</RouterLink>
+  </EmptyState>
+</template>

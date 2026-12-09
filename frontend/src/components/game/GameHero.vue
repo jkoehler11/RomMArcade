@@ -73,6 +73,15 @@ const releaseLabel = computed(() => RELEASE_LABELS[String(props.rom.release_type
 /** A Steam-matched game can be opened in the Steam client instead of an emulator. */
 const steamLink = computed(() => (props.rom.steam_id ? `steam://rungameid/${props.rom.steam_id}` : ''))
 const activeTab = computed(() => String(route.params.tab || 'overview'))
+/**
+ * "Manage emulator" from a game opens the Emulators page already inspecting
+ * this game's platform, so the person lands on the emulator that runs it
+ * rather than on whichever platform the page would otherwise default to.
+ */
+const emulatorsRoute = computed(() => ({
+  path: '/emulators',
+  query: props.platformSlug ? { platform: props.platformSlug } : {},
+}))
 const rommUrl = computed(() => status.server.value.url
   ? `${status.server.value.url}/rom/${encodeURIComponent(String(props.rom.id))}`
   : '')
@@ -195,7 +204,7 @@ async function chooseEmulator(value: string): Promise<void> {
 
       <div class="game-actions">
         <template v-if="!emuOn">
-          <RouterLink class="btn" to="/emulators"><AppIcon name="settings" /> Turn on emulation</RouterLink>
+          <RouterLink class="btn" :to="emulatorsRoute"><AppIcon name="settings" /> Turn on emulation</RouterLink>
           <button v-if="state.installed" class="btn danger" type="button" @click="uninstall"><AppIcon name="trash" /> Uninstall</button>
         </template>
         <template v-else-if="state.installing">
@@ -221,7 +230,16 @@ async function chooseEmulator(value: string): Promise<void> {
         <template v-else-if="mapping.path">
           <button class="btn primary" type="button" @click="install(false)"><AppIcon name="download" /> Install game</button>
         </template>
-        <RouterLink v-else class="btn" to="/emulators"><AppIcon name="settings" /> Emulator settings</RouterLink>
+        <RouterLink v-else class="btn" :to="emulatorsRoute"><AppIcon name="settings" /> Manage emulator</RouterLink>
+
+        <RouterLink
+          v-if="emuOn && mapping.path"
+          class="btn ghost"
+          :to="emulatorsRoute"
+          title="Install, update and configure the emulator that runs this platform"
+        >
+          <AppIcon name="settings" :size="15" /> Manage emulator
+        </RouterLink>
 
         <button
           class="btn star"

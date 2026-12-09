@@ -3,15 +3,16 @@ import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Select from 'primevue/select'
 import { useDownloadsStore } from '@/composables/useDownloads'
-import { usePlatformsQuery, useRomListQuery } from '@/composables/queries'
+import { useGenresQuery, usePlatformsQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useSortKey, useViewMode } from '@/lib/storage'
+import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
 import BiosManagerDialog from '@/components/platform/BiosManagerDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
+import GenreFilter from '@/components/ui/GenreFilter.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
@@ -27,9 +28,16 @@ const platform = computed(() => platformsQuery.platforms.value.find((entry) =>
   (entry.fs_slug || entry.slug) === slug.value || entry.slug === slug.value))
 const { sort, setSort } = useSortKey(slug.value)
 const { mode, setMode } = useViewMode(`platform:${slug.value}`)
+const { genres, setGenres } = useGenreKeys(`platform:${slug.value}`)
+const genreFacet = useGenresQuery(() => platform.value?.fs_slug || slug.value)
 
 const romsQuery = useRomListQuery(
-  () => ({ platform: platform.value?.fs_slug || platform.value?.slug || slug.value, limit: 150, sort: sort.value }),
+  () => ({
+    platform: platform.value?.fs_slug || platform.value?.slug || slug.value,
+    limit: 150,
+    sort: sort.value,
+    genre: genres.value,
+  }),
   computed(() => Boolean(platform.value)),
 )
 
@@ -133,7 +141,7 @@ const sortOptions = [
       title="Emulation is off"
       text="Games are still browsable. Turn EmuLibrary back on to install and launch them."
     >
-      <template #action><RouterLink class="btn small" to="/emulators">Open emulator settings</RouterLink></template>
+      <template #action><RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platform.fs_slug || platform.slug } }">Open emulator settings</RouterLink></template>
     </Banner>
     <Banner
       v-else-if="!local.path"
@@ -141,7 +149,7 @@ const sortOptions = [
       title="No folder for this platform"
       :text="`EmuLibrary's catalogue does not map ${platform.fs_slug} to a folder, so this system cannot be installed here.`"
     >
-      <template #action><RouterLink class="btn small" to="/emulators">Emulator settings</RouterLink></template>
+      <template #action><RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platform.fs_slug || platform.slug } }">Emulator settings</RouterLink></template>
     </Banner>
     <Banner
       v-else-if="!local.exists"
@@ -149,7 +157,7 @@ const sortOptions = [
       title="The game folder is created on first install"
       :text="`${local.path} is not there yet. RomMArcade creates it when you install a game for ${platform.display_name || platform.fs_slug}.`"
     >
-      <template #action><RouterLink class="btn small" to="/emulators">Change folder</RouterLink></template>
+      <template #action><RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platform.fs_slug || platform.slug } }">Change folder</RouterLink></template>
     </Banner>
     <Banner
       v-else-if="!local.launcher"
@@ -157,17 +165,27 @@ const sortOptions = [
       title="No emulator for this platform"
       text="The game folder exists, but no installed emulator serves this system. Install one from the Emulators page."
     >
-      <template #action><RouterLink class="btn small" to="/emulators">Install an emulator</RouterLink></template>
+      <template #action><RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platform.fs_slug || platform.slug } }">Install an emulator</RouterLink></template>
     </Banner>
+
+    <GenreFilter
+      v-if="romsQuery.total.value || genres.length"
+      :model-value="genres"
+      :options="genreFacet.options.value"
+      @update:model-value="setGenres"
+    />
 
     <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" :grouped="sort === 'name'" />
     <EmptyState
       v-else
       glyph="cart"
-      title="No games here yet"
-      body="This platform exists in RomM but has no visible games on this server."
+      :title="genres.length ? 'No games carry these genres' : 'No games here yet'"
+      :body="genres.length
+        ? `This platform has no game labelled ${genres.join(', ')}. Remove a pill to see the rest.`
+        : 'This platform exists in RomM but has no visible games on this server.'"
     >
-      <button class="btn primary" type="button" @click="uploadOpen = true"><AppIcon name="upload" /> Upload game</button>
+      <button v-if="!genres.length" class="btn primary" type="button" @click="uploadOpen = true"><AppIcon name="upload" /> Upload game</button>
+      <button v-else class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
 
     <div v-if="romsQuery.total.value > roms.length" class="row" style="justify-content:center;margin-top:26px">

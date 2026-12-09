@@ -8,12 +8,13 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useInstallsQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
-import { useSortKey, useViewMode } from '@/lib/storage'
+import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { plural, timeAgo } from '@/lib/format'
-import { pseudoRomFromInstall, platformForSlug, withInstallJob } from '@/lib/rom'
+import { genreOptionsFrom, matchesGenres, pseudoRomFromInstall, platformForSlug, withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
+import GenreFilter from '@/components/ui/GenreFilter.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
@@ -26,6 +27,7 @@ const installsQuery = useInstallsQuery()
 const platformsQuery = usePlatformsQuery()
 const { mode, setMode } = useViewMode('installed')
 const { sort, setSort } = useSortKey('installed')
+const { genres, setGenres } = useGenreKeys('installed')
 const checking = ref(false)
 
 const sortOptions = [
@@ -46,6 +48,10 @@ const roms = computed(() => {
   if (sort.value !== 'name') return list
   return [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }))
 })
+// Every install is already on the page, so its genres filter in place and the
+// dropdown is built from what this machine actually holds.
+const shown = computed(() => roms.value.filter((rom) => matchesGenres(rom, genres.value)))
+const genreFacet = computed(() => genreOptionsFrom(roms.value))
 const history = computed(() => installsQuery.history.value.slice(0, 12))
 
 async function checkFiles(): Promise<void> {
@@ -97,7 +103,21 @@ async function checkFiles(): Promise<void> {
 
   <PageSkeleton v-if="installsQuery.isPending.value" :cards="10" />
   <template v-else>
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" eager :grouped="sort === 'name'" />
+    <GenreFilter
+      v-if="roms.length"
+      :model-value="genres"
+      :options="genreFacet"
+      @update:model-value="setGenres"
+    />
+    <GameGrid v-if="shown.length" :roms="shown" :mode="mode" :show-play="playable" eager :grouped="sort === 'name'" />
+    <EmptyState
+      v-else-if="roms.length"
+      glyph="download"
+      title="No install carries those genres"
+      :body="`Nothing on this machine is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+    >
+      <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
+    </EmptyState>
     <EmptyState
       v-else
       glyph="download"

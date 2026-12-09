@@ -4,6 +4,7 @@ import { useLocalStorage } from '@vueuse/core'
 export const STORAGE_KEYS = {
   sort: 'rommarcade.sort',
   view: 'rommarcade.view',
+  genres: 'rommarcade.genres',
   similarSource: 'rommarcade.similar.source',
   virtualKind: 'rommarcade.virtualKind',
   player: 'rommarcade.player',
@@ -30,6 +31,20 @@ export function useSortKey(key: string, fallback = 'name') {
     store.value = { ...store.value, [key]: next }
   }
   return { sort, setSort }
+}
+
+/**
+ * The genre pills a page keeps picked.  Like the layout and the sort, the
+ * choice belongs to the shelf and the browser: coming back to a platform
+ * should not silently show the whole library again.
+ */
+export function useGenreKeys(key: string) {
+  const store = useLocalStorage<Record<string, string[]>>(STORAGE_KEYS.genres, {})
+  const genres = computed<string[]>(() => store.value[key] ?? [])
+  function setGenres(next: string[]): void {
+    store.value = { ...store.value, [key]: next }
+  }
+  return { genres, setGenres }
 }
 
 export function useSimilarSource() {
