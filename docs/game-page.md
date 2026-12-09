@@ -38,6 +38,9 @@ The section has two sources behind one toggle:
 - **RomM** (default) asks the server's similarity index for games *in your library* that
   resemble this one. Each card shows the cover, name, platform and the first reason (for
   example `Shenmue`, `Sega AM2`, or `1990s`). Clicking a card opens that game's page.
+  RomM's index can name an entry the shelf refuses — a save or a stray file it scanned as a
+  game — so the card opens the playable file for that game instead; a row whose game has no
+  playable file is left out.
 - **IGDB** uses the similar-games list on the game's IGDB record. These are not necessarily
   in your library. Clicking one asks RomM whether the IGDB id belongs to a local game; if it
   does, you land on that game's page, otherwise the IGDB page opens in a new tab.

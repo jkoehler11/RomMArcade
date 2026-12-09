@@ -143,7 +143,7 @@ class _App:
     rom_patch = App.rom_patch
     _upload_body = staticmethod(App._upload_body)
 
-    def __init__(self, client, rom=None, mapping=None, upload=None):
+    def __init__(self, client, rom=None, mapping=None, upload=None, library=None):
         self.config = _Config()
         self.state = _State()
         self._client = client
@@ -154,6 +154,10 @@ class _App:
             self._rom = dict(self._rom, mapping={"dir": mapping})
         self._upload = upload
         self.upload_calls = []
+        self._library = library if library is not None else []
+
+    def library_roms(self):
+        return self._library
 
     def client(self, server=None):
         return self._client
@@ -264,6 +268,60 @@ class SimilarTests(unittest.TestCase):
         data = _App(client).rom_similar(415)
         self.assertTrue(data["unsupported"])
         self.assertEqual(data["items"], [])
+
+    def test_a_row_the_shelf_refused_opens_the_playable_sibling(self):
+        # RomM indexed a save file (940) as a game; the shelf only keeps the
+        # real ROM (752), so the card must point at the ROM.
+        client = _Client(similar=[{
+            "rom": {"id": 940, "name": "Banjo-Kazooie", "platform_slug": "n64",
+                    "platform_display_name": "Nintendo 64",
+                    "sibling_roms": [{"id": 752, "name": "Banjo-Kazooie"}]},
+            "score": 0.2763,
+            "reasons": [{"facet": "developer", "value": "Rare"}],
+        }])
+        library = [{"id": 752, "name": "Banjo-Kazooie", "platform_slug": "n64",
+                    "platform_display_name": "Nintendo 64",
+                    "path_cover_large": "/assets/romm/resources/roms/11/752/cover/big.png"}]
+        data = _App(client, library=library).rom_similar(685)
+        self.assertEqual([item["id"] for item in data["items"]], [752])
+        self.assertTrue(data["items"][0]["cover"])
+        self.assertEqual(data["items"][0]["score"], 0.2763)
+
+    def test_a_row_with_no_playable_sibling_is_dropped(self):
+        client = _Client(similar=[{
+            "rom": {"id": 940, "name": "Banjo-Kazooie", "platform_slug": "n64",
+                    "sibling_roms": [{"id": 147, "name": "Banjo-Kazooie"}]},
+            "score": 0.2,
+            "reasons": [],
+        }])
+        library = [{"id": 500, "name": "Conker's Bad Fur Day", "platform_slug": "n64"}]
+        data = _App(client, library=library).rom_similar(685)
+        self.assertEqual(data["items"], [])
+
+    def test_a_sibling_with_another_title_is_not_substituted(self):
+        client = _Client(similar=[{
+            "rom": {"id": 900, "name": "Super Mario RPG", "platform_slug": "snes",
+                    "sibling_roms": [{"id": 901, "name": "Super Mario All-Stars"}]},
+            "score": 0.2,
+            "reasons": [],
+        }])
+        library = [{"id": 901, "name": "Super Mario All-Stars", "platform_slug": "snes"}]
+        data = _App(client, library=library).rom_similar(10)
+        self.assertEqual(data["items"], [])
+
+    def test_two_rows_for_one_game_paint_one_card(self):
+        client = _Client(similar=[
+            {"rom": {"id": 940, "name": "Banjo-Kazooie", "platform_slug": "n64",
+                     "sibling_roms": [{"id": 752, "name": "Banjo-Kazooie"}]},
+             "score": 0.27, "reasons": []},
+            {"rom": {"id": 752, "name": "Banjo-Kazooie", "platform_slug": "n64"},
+             "score": 0.25, "reasons": []},
+        ])
+        library = [{"id": 752, "name": "Banjo-Kazooie", "platform_slug": "n64",
+                    "path_cover_large": "/b.png"}]
+        data = _App(client, library=library).rom_similar(685)
+        self.assertEqual([item["id"] for item in data["items"]], [752])
+        self.assertEqual(data["items"][0]["score"], 0.27)
 
     def test_igdb_lookup_returns_the_local_id_and_caches_it(self):
         client = _Client(igdb={"id": 414, "name": "Shenmue"})
