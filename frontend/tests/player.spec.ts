@@ -136,3 +136,45 @@ describe('what the OS is told', () => {
     expect(payload.loop).toBe('None')
   })
 })
+
+describe('the bar is only on screen where the listener left it', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      this.dispatchEvent(new Event('play'))
+      return Promise.resolve()
+    })
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+      this.dispatchEvent(new Event('pause'))
+    })
+    localStorage.clear()
+  })
+
+  it('keeps a closed bar closed after a reload, with the queue still there', async () => {
+    const player = reset()
+    player.closeBar()
+    expect(player.hasQueue.value).toBe(false)
+    await vi.waitFor(() => expect(localStorage.getItem('rommarcade.player.dismissed')).toBe('true'))
+    // A reload builds a new player out of what the page stored: the queue
+    // comes back, but the bar only comes back if it was open when it closed.
+    vi.resetModules()
+    const fresh = (await import('@/composables/usePlayer')).usePlayer()
+    expect(fresh.queue.value.map((track) => track.id)).toEqual([42])
+    expect(fresh.hasQueue.value).toBe(false)
+  })
+
+  it('comes back for a queue the listener starts after closing it', async () => {
+    const player = reset()
+    player.closeBar()
+    await player.playQueue([TRACK], 0, 'Crazy Taxi')
+    expect(player.dismissed.value).toBe(false)
+    expect(player.hasQueue.value).toBe(true)
+  })
+
+  it('comes back for a Play from the OS widget', () => {
+    const player = reset()
+    player.closeBar()
+    player.command('playpause')
+    expect(player.hasQueue.value).toBe(true)
+  })
+})
