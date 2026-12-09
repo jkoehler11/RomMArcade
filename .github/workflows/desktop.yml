@@ -4,13 +4,71 @@ on:
   workflow_dispatch:
   push:
     tags: ["v*"]
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
+  # Nothing gated the release before this job existed: a v* tag published
+  # binaries with no test, no typecheck and no proof the committed bundle
+  # matched the source it claimed to be built from.
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Python suite
+        run: python -m unittest discover -s tests
+
+      - name: Frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend unit tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      # The checkout ships prebuilt assets, so a stale bundle is invisible in
+      # review. This is the only check that catches it. Clean tree first, or
+      # the diff proves nothing.
+      - name: Committed bundle matches source
+        run: |
+          set -euo pipefail
+          dirty="$(git status --porcelain --untracked-files=no)"
+          if [ -n "$dirty" ]; then
+            echo "tree is dirty before the build, so a bundle diff cannot be read:" >&2
+            echo "$dirty" >&2
+            exit 1
+          fi
+          ( cd frontend && npm run build )
+          if ! git diff --exit-code -- rommarcade/web; then
+            echo "rommarcade/web does not match the source - rebuild and commit the bundle" >&2
+            exit 1
+          fi
+
   build:
     name: ${{ matrix.label }}
+    needs: checks
+    # Packaging is expensive; it only runs for a release tag or by hand.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
