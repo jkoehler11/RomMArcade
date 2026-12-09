@@ -1,0 +1,78 @@
+# Findings ledger
+
+IDs are the shared vocabulary: **B** = defect, **W** = design change. They never fork — @pm mirrors these
+rows 1:1 into GitHub issues, and nothing gets a second number.
+
+Commit audited: `ac9e7ea` (0.18.10). Evidence: `audit/shots/` (not committed, ~3 MB), measurements from
+`audit/measure.js` against `dev/mock_stack.py`. Judge: the run is only valid if the fixture title is
+`Metroid Prime` and the bar is visible (`not booted` rows are void, not passes).
+
+## Defects
+
+| ID | Sev | Boundary (where it does **not** reproduce) | Repro | Evidence | Status |
+|----|-----|-------------------------------------------|-------|----------|--------|
+| B1 | P1 | **Chromium: viewport ≤ 1540 px (fits ≥ 1560). WebKitGTK: fails at 1000 and 1280 but FITS at 1540.** 1920 maximised unaffected in both. 1540 is therefore a Chromium-only edge, not a shared gate width. | `/#/` at 1000×640 → `document.querySelector('.topbar').scrollWidth` = 1514 vs `clientWidth` 990 (524 px off-screen). At 1440: 1532 vs 1430. | `shots/home-1440.png`, `shots/game-1440.png`, `shots/home-1000.png` | **Open** — W1 waits on James's yes |
+| B2 | P3 | Only reachable via `desktop.py` `fallback_to_browser` or `rommarcade serve` | Break the webview load → app opens in the system browser → resize to 760 → `getComputedStyle('.topnav').display === 'none'`, no replacement. `app.log` shows `window: the page never showed` when the fallback fires. | measured at 760 (`navDisplay: none`) | **Open**, low priority |
+| B3 | P1 | — | `/game/134` at 1000×640: tab row `rect.top` was 580–592 on a 640 px window → zero content below it. | `shots/game-1000.png` (before), `shots/after-game-1000.png` | **Fixed** in W3/W4 (470, 126 px visible) |
+| B5 | P2 | — | `JukeboxView.vue` and `SettingsView.vue` contain no `PageSkeleton`/`EmptyState` (source scan); slow server → blank panel, empty soundtrack → player bar over nothing. | `shots/settings-1440.png` | **Open** — W6 |
+| B6 | P3 | — | `GameView.vue` tabs were `<button>` with no `role`/`aria-selected`; `App.vue` nav marked active by class only. | DOM dump in the round-2 reply | **Closed** by W4 — now guarded by `tests/a11yState.spec.ts` |
+
+### B1 in the shipping engine (WebKitGTK)
+
+Measured on `james-theliomira` (KWin Wayland, RX 6600/RADV) with `audit/gtk_probe.py`: a GTK window
+holding a `WebKit2.WebView` at an exact size, loading the app through an `ssh -R` tunnel to the mock stack,
+then `run_javascript` + `get_snapshot` — the webview renders itself, so the artefact does not depend on
+which window happened to be on top. Raw rows: `audit/evidence/webkitgtk.json`.
+
+| viewport | bar client | bar scroll | overflow | clipped children (**content loss first**) | tabTop | below tabs |
+|----------|-----------|-----------|----------|------------------------------------------|--------|-----------|
+| 1000×640 | 990 | 1422 | **432** | **searchbox**, update pill, server pill, refresh | 470 | 126 |
+| 1280×800 | 1270 | 1433 | **163** | server pill, refresh | 479 | 277 |
+| 1540×800 | 1530 | 1530 | **0** | none — *machine-specific, see below* | 482 | 274 |
+
+Chromium at the same widths, for contrast — same rule, different loss:
+
+| viewport | overflow | clipped |
+|----------|----------|---------|
+| 1000 | 524 | 13 elements including searchbox, update, server, refresh |
+| 1280 | 262 | 8: server, refresh and ancestors |
+| 1440 | 102 | 5: update, server, refresh |
+| 1540 | 2 | 1: refresh |
+
+Two things follow, both of which change the gate:
+
+1. **B1 is real in the shipped engine, and in the worst way at the window floor**: at 990 px of client width
+   WebKitGTK clips *the search field itself*, not just the status pills — Chromium 1000 kept search visible
+   and pushed only the pills off. `clientWidth` is 990 for a 1000 px window, i.e. this GTK build uses a
+   classic 10 px scrollbar, so the effective width is always 10 px less than the window.
+2. **1540 px is not a shared gate width.** Chromium overflows 2 px there; WebKitGTK fits with 0. A single
+   width list across engines would produce a false failure on one and a false pass on the other. Gate
+   WebKitGTK on 1000 and 1280 (both fail today) and 1920 (both pass); keep 1540 as the Chromium-only
+   negative control.
+
+   The GTK pass at 1540 is **machine-specific**, not a WebKitGTK property: it depends on that machine's
+   fontconfig resolution and GTK text metrics, which decide whether the searchbox's flex basis shrinks far
+   enough to fit. It is evidence that the boundary floats between engines; it is **not** a claim that
+   WebKitGTK is cleaner than Chromium, and it must not enter the gate or the release notes.
+
+W3/W4 hold in WebKitGTK: tabTop 470/479 against Chromium's 470/482, content below the tabs 126 px at the
+floor. The fold fix is not a Chromium artefact.
+
+Not filed: **contrast**. Measured `--muted` 6.89:1, `--muted-2` 5.39:1, `--muted-2` on panel 5.04:1,
+primary label on cyan 12.76:1 — all pass. Do not open a contrast ticket against this app.
+
+## Design changes
+
+| ID | Change | Screens | Effort | Mockup | Status |
+|----|--------|---------|--------|--------|--------|
+| W1 | Header: one status cluster, `Refresh` moves to the Library page header, six destinations behind a "Section ▾" menu < 1120 px | all | M | `mockups/shell.html` variant A | **Held** — needs James's yes (IA change). Acceptance: no clipped element 1000–1540, no regression at 1920, menu keyboard-reachable with visible focus + `aria-expanded` |
+| W2 | Game hero: one primary (`Install & play`), three secondaries (`Details`, `Favorite`, `⋯`); lifetime controls into the menu | `/game/:id` | M | `mockups/gamepage.html` | **Approved by @pm, awaiting James** — same PR |
+| W3 | Hero height: art 168–220 px, title clamp 24–40 px | `/game/:id` | S | same | **Landed** |
+| W4 | Sticky tab strip + ARIA (`tablist`/`tab`/`aria-selected`/`aria-controls`, `aria-current`) | `/game/:id`, all | S | same | **Landed**, guarded by `tests/a11yState.spec.ts` |
+| W5 | Kill the extra primaries: `/all/:kind` 3→1, `/platform/:slug` 2→1, home hero 2→1 | `/`, `/all`, `/platform` | S | — | Open |
+| W6 | States for Jukebox + Settings | `/jukebox`, `/settings` | S | — | Open |
+| W7 | ARIA on tabs and nav | all | S | — | **Landed** (== W4's second half) |
+| W8 | Home rails: cap at 3 before the first "See all" | `/` | S | — | Open |
+
+Post-launch, issued not built: **game-page tab merge** (Saves+States, Files+Media). @pm has ruled it out
+of 1.0 so it does not travel with W2.

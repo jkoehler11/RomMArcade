@@ -1,0 +1,46 @@
+# Behavioural cases — executor: @ux, judge: @qa
+
+Executor ≠ judge. Results below are **observations**, not verdicts; @qa rules pass/fail from the artefacts.
+Artefacts per case: `audit/evidence/<case-id>/` — `NN-step.png`, `console.log`, and for Q1/Q4
+`network.json` (CDP request ids and timings; the duplicate-POST question is only answerable there).
+
+Fixtures: mock at `:8791`, `/game/134` = **Metroid Prime**, `/platform/dreamcast` = the deliberately empty
+platform. Every step is fire-and-poll, never one awaited call over the harness's ~5 s evaluate limit.
+
+## Artefact contract
+
+Per case, `audit/evidence/<Qn>/`:
+
+- `result.json` — `{case, commit, bundle_hash, viewport, steps[], verdict_candidate, notes}`.
+  `bundle_hash` is mandatory: an artefact that cannot be tied to a build proves nothing.
+  `verdict_candidate` is the executor's observation, never a pass/fail — @qa rules.
+- `Qn-sK-<what>-<WxH>.png` — the **app viewport only**, not the desktop. On Wayland use
+  `WebKit2.WebView.get_snapshot()` or a viewport-clipped capture; a full-screen grab shows which window
+  was on top, not what the app drew.
+- `console.log` — full, with timestamps, not a tail.
+- Q1/Q4: `requests.json` from the CDP Network domain — `method, url, status, requestId, start, end`.
+  The duplicate POST is provable only here.
+- Q3: proof the mock was actually dead at the failure instant (process gone + connection refused).
+- Q11: the overlay's own hide/show timestamps.
+
+| Case | What it proves | Pass condition | Fail condition | Artefacts | Observed | Verdict |
+|------|---------------|----------------|----------------|-----------|----------|---------|
+| Q1 | install double-submit | one job in the tray **and** one install POST | two jobs, two folders, or a 500 | `Q1/01-02*.png`, `network.json` | | |
+| Q2 | resume across restart | SIGTERM at ~50 %, relaunch: same job id resumes, partial bytes kept | lost job or second copy | `Q2/*` | | |
+| Q3 | mock killed mid-transfer | error state with retry within 10 s, nav still responsive | spinner forever, unhandled rejection, crash | `Q3/*`, `console.log` | | |
+| Q4 | upload double-submit | one upload, one RomM entry | two | `Q4/*`, `network.json` | | |
+| Q5 | read-only token write | explicit "needs `collections.write`", no optimistic lie | star flips then reverts silently, or 500 | `Q5/*` | | |
+| Q6 | back/refresh | `/platform/nes` y≈800 → open game → Back returns to y≈800; F5 on `/game/134` stays put | 404, blank, or scroll reset | `Q6/*` | | |
+| Q7 | deeplink | running: window raises and navigates; stopped: exit 2 + "not answering" | silent no-op or traceback | `Q7/*` | | |
+| Q8 | kiosk escape | no nav, PIN gate on every change, no route out | any path to settings without the PIN | `Q8/*` | | |
+| Q9 | empty platform | `/platform/dreamcast` shows an explicit empty state with **Upload game** as the action | blank grid or dead end | `Q9/*` | | |
+| Q10 | long input | 300-char search: no horizontal overflow, "no results", no 500 | overflow or 500 | `Q10/*` | | |
+| Q11 | dead server at boot | overlay exits with an error and a retry | overlay forever (where the zero-width bar bites) | `Q11/*` | | |
+| Q12 | focus during boot | Tab while the overlay is up keeps focus in the boot surface | focus lands on nav links behind the `v-show` overlay | `Q12/*` | | |
+
+P2 pile, held until the P0/P1 set is clean: second instance attaching (`_existing_base`); stale
+localStorage after a version change (`_storage_kwargs` sets `private_mode=False`).
+
+**Negative controls.** A case that cannot fail proves nothing. Q3 must show an error state; if it shows
+success, the interception is not happening. The pre-W1 bundle at 1540 px must overflow (2 px, 1 element);
+if it reads clean, the harness is lying and the row is void.
