@@ -79,11 +79,14 @@ you have is the setup that plays.
 - **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
   emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.
 - **One-click installs.** Games land in the active provider's folder. Multi-file games become one
-  folder. Downloads show live progress and can start playing when they finish.
+  folder. The Activities tray shows live progress, and a game can start playing when it finishes.
+  Closing the app mid-install is safe: the queue is on disk, so the next launch continues it —
+  including the part of the file that already arrived — and an upload that was interrupted waits in
+  the tray as a reminder.
 - **Games in, without a browser.** Every platform page can **Upload game**: the file streams
   straight into RomM, RomM scans it, and the page waits for the game to appear. Nothing is
   buffered whole, so a full disc is fine, and closing the sheet leaves the upload running in the
-  Downloads tray. A platform RomM knows but has no games for is a
+  Activities tray. A platform RomM knows but has no games for is a
   **Without games** filter away on the Platforms page, so its first file goes in from here too.
   A system RomM does not have yet is one **Add platform** away: pick a supported platform from
   RomM's own catalogue or name a custom folder, and the new platform opens ready for its first

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 
 // The dialog is seven queries and three stores. Each tab answers from one of
@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 const state = vi.hoisted(() => ({
   pending: [] as string[],
   data: {} as Record<string, unknown>,
+  invalidated: [] as unknown[],
 }))
 
 vi.mock('@tanstack/vue-query', () => ({
@@ -22,7 +23,11 @@ vi.mock('@tanstack/vue-query', () => ({
       refetch: vi.fn(async () => {}),
     }
   },
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({
+    invalidateQueries: async ({ queryKey }: { queryKey: unknown }) => {
+      state.invalidated.push(queryKey)
+    },
+  }),
 }))
 
 vi.mock('@/composables/queries', () => ({
@@ -36,7 +41,7 @@ vi.mock('@/composables/useUpdates', () => ({
 
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
-vi.mock('@/api/client', () => ({ api: {} }))
+vi.mock('@/api/client', () => ({ api: { emulationCoreInstall: vi.fn(async () => ({})) } }))
 
 import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
 
@@ -134,5 +139,20 @@ describe('the platform emulator dialog', () => {
     const none = mountDialog(baseData({ input: { pads: [], reason: 'No pad is connected.', supported: false } }))
     const infoBox = none.findAll('.bios-banner.info').find((box) => box.text().includes('No pad'))
     expect(infoBox!.text()).toBe('No pad is connected.')
+  })
+
+  it('drops the cached game pages when a core is installed from here', async () => {
+    state.invalidated = []
+    const wrapper = mountDialog(baseData({
+      cores: { preferred: ['kronos'], missing: ['kronos'], installed: [], platform_core: '' },
+    }))
+    const install = wrapper.findAll('button').find((button) => button.text() === 'Install')
+    expect(install).toBeTruthy()
+    await install!.trigger('click')
+    await flushPromises()
+    // The game page answers "no core installed" from its own ['rom', id] entry,
+    // so installing the core here has to mark that entry stale too.
+    expect(state.invalidated).toContainEqual(['rom'])
+    expect(state.invalidated).toContainEqual(['platforms'])
   })
 })

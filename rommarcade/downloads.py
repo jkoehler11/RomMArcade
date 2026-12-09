@@ -8,6 +8,7 @@ response of a download open for the browser.
 from __future__ import annotations
 
 import copy
+import json
 import os
 import shutil
 import threading
@@ -42,6 +43,13 @@ def _free_bytes(path: str) -> int:
     return shutil.disk_usage(probe).free
 
 
+# A transfer that was still running when the app quit is written here, so the
+# next launch can pick it up instead of forgetting it.  Only unfinished work is
+# kept: a finished or failed job belongs to the history, not to a queue.
+QUEUE_SUFFIXES = (".part", ".download.zip", ".download.7z", ".download")
+QUEUE_STATES = ("queued", "downloading", "extracting")
+
+
 class DownloadManager:
     def __init__(
         self,
@@ -49,6 +57,7 @@ class DownloadManager:
         log_file: str,
         concurrency: int = 2,
         on_rom_installed: Callable[[int, str], None] | None = None,
+        queue_path: str = "",
     ):
         self._state = state
         self._log_file = log_file
@@ -58,6 +67,9 @@ class DownloadManager:
         self._cancels: dict[str, threading.Event] = {}
         self._pool = ThreadPoolExecutor(max_workers=max(1, int(concurrency or 2)), thread_name_prefix="rommarcade-dl")
         self._closed = False
+        # Where the unfinished queue survives a restart.  A browser session or a
+        # test may run without one, in which case the queue is memory-only.
+        self._queue_path = queue_path
 
     # -- public -----------------------------------------------------------
     def enqueue_rom(self, rom: dict[str, Any], mapping: dict[str, Any], client) -> dict[str, Any]:
@@ -107,18 +119,26 @@ class DownloadManager:
             target = bios_target(item, bios_root)
             if os.path.exists(target) and os.path.getsize(target) == int(item.get("file_size_bytes") or 0):
                 continue
-            job = self._new_job(
-                kind="bios",
-                name=item.get("file_name") or "firmware",
-                platform=str(platform.get("fs_slug") or platform.get("slug") or ""),
-                dest=target,
-                total=int(item.get("file_size_bytes") or 0),
-                firmware_id=int(item.get("id")),
-            )
-            job["payload"] = {"firmware": item}
-            self._submit(job, client)
-            created.append(self._public(job))
+            created.append(self._public(self.enqueue_firmware(platform, item, bios_root, client)))
         return created
+
+    def enqueue_firmware(self, platform: dict[str, Any] | str, item: dict[str, Any],
+                         bios_root: str, client) -> dict[str, Any]:
+        """Queue one BIOS file.  A restart resumes it through this method too."""
+        slug = (platform.get("fs_slug") or platform.get("slug") or "") if isinstance(platform, dict) else str(platform)
+        job = self._new_job(
+            kind="bios",
+            name=item.get("file_name") or "firmware",
+            platform=str(slug or ""),
+            dest=bios_target(item, bios_root),
+            total=int(item.get("file_size_bytes") or 0),
+            firmware_id=int(item.get("id") or 0),
+            platform_id=int(platform.get("id") or 0) if isinstance(platform, dict) else 0,
+            bios_root=str(bios_root or ""),
+        )
+        job["payload"] = {"firmware": item}
+        self._submit(job, client)
+        return job
 
     def list(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -170,6 +190,7 @@ class DownloadManager:
         with self._lock:
             self._jobs[job["id"]] = job
             self._cancels[job["id"]] = threading.Event()
+        self._persist()
         return job
 
     def _submit(self, job: dict[str, Any], client) -> None:
@@ -177,8 +198,13 @@ class DownloadManager:
         self._pool.submit(self._run, job, client, cancel)
 
     def _update(self, job: dict[str, Any], **fields) -> None:
+        status_moved = "status" in fields and fields["status"] != job.get("status")
         with self._lock:
             job.update(fields)
+        if status_moved:
+            # Progress changes arrive several times a second; only a state
+            # change is worth writing the queue for.
+            self._persist()
 
     def _run(self, job: dict[str, Any], client, cancel: threading.Event) -> None:
         payload = job.pop("payload", {})
@@ -212,17 +238,30 @@ class DownloadManager:
             content_type = (response.headers.get("Content-Type") or "").lower()
             is_zip = "zip" in content_type or file_name.lower().endswith(".zip")
             is_7z = media.is_7z(content_type, file_name)
+            # Which `.part` this branch writes, so an interrupted transfer can
+            # ask for the bytes it is missing instead of starting over.  Only a
+            # kept partial costs a second request.
             if is_multi_file(rom) and is_zip:
-                self._download_zip(job, response, rom, dest, cancel)
+                part = dest + ".download.zip.part"
+            elif is_zip or is_7z:
+                part = f"{dest}.download.{'zip' if is_zip else '7z'}.part"
+            else:
+                part = dest + ".part"
+            offset = _part_size(part)
+            if offset:
+                response.close()
+                response = client.open_content(int(rom["id"]), file_name, offset=offset)
+            if is_multi_file(rom) and is_zip:
+                self._download_zip(job, response, rom, dest, cancel, offset)
             elif is_zip or is_7z:
                 # A disc game can arrive as one archive (a cue plus its tracks).
                 # The emulator cannot mount a disc from inside an archive, so the
                 # install has to be the extracted folder, not the archive file.
                 dest = self._download_archive(
-                    job, response, rom, dest, cancel, "zip" if is_zip else "7z"
+                    job, response, rom, dest, cancel, "zip" if is_zip else "7z", offset
                 )
             else:
-                self._download_file(job, response, dest, cancel)
+                self._download_file(job, response, dest, cancel, offset)
         finally:
             response.close()
         size = int(rom.get("fs_size_bytes") or rom.get("size") or job.get("received") or 0)
@@ -246,15 +285,29 @@ class DownloadManager:
         self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or 0)
         self._log(f"bios {firmware.get('file_name')} -> {dest}")
 
-    def _download_file(self, job: dict[str, Any], response, dest: str, cancel: threading.Event) -> None:
-        header_total = int(response.headers.get("Content-Length") or 0)
+    def _download_file(self, job: dict[str, Any], response, dest: str, cancel: threading.Event,
+                       offset: int = 0) -> None:
+        """Write a response to `dest`, continuing a `.part` when it was kept.
+
+        `offset` is how many bytes the `.part` already holds.  A 206 answer
+        means the server sent the rest; a 200 means it ignored the Range, so the
+        file starts over rather than being written twice.
+        """
+        part = dest + ".part"
+        resumed = bool(offset) and getattr(response, "status", 0) == 206
+        length = int(response.headers.get("Content-Length") or 0)
+        if resumed:
+            header_total = _content_range_total(response.headers.get("Content-Range")) or (offset + length)
+            received = offset
+        else:
+            offset = 0
+            header_total = length
+            received = 0
         total = job.get("total") or header_total
         self._update(job, total=total)
-        part = dest + ".part"
-        received = 0
         started = _now()
         last_emit = started
-        with open(part, "wb") as handle:
+        with open(part, "ab" if resumed else "wb") as handle:
             while True:
                 if cancel.is_set():
                     raise _Canceled()
@@ -264,7 +317,7 @@ class DownloadManager:
                 handle.write(chunk)
                 received += len(chunk)
                 now = _now()
-                speed = received / max(0.001, now - started)
+                speed = max(0, received - offset) / max(0.001, now - started)
                 if now - last_emit > 0.15:
                     self._update(job, received=received, speed=speed)
                     last_emit = now
@@ -292,9 +345,10 @@ class DownloadManager:
         os.replace(part, dest)
         self._update(job, received=received, speed=0.0)
 
-    def _download_zip(self, job: dict[str, Any], response, rom: dict[str, Any], dest: str, cancel: threading.Event) -> None:
+    def _download_zip(self, job: dict[str, Any], response, rom: dict[str, Any], dest: str,
+                      cancel: threading.Event, offset: int = 0) -> None:
         archive = dest + ".download.zip"
-        self._download_file(job, response, archive, cancel)
+        self._download_file(job, response, archive, cancel, offset)
         self._update(job, status="extracting")
         staging = dest + ".extracting"
         if os.path.isdir(staging):
@@ -337,7 +391,7 @@ class DownloadManager:
 
     def _download_archive(
         self, job: dict[str, Any], response, rom: dict[str, Any], dest: str,
-        cancel: threading.Event, kind: str,
+        cancel: threading.Event, kind: str, offset: int = 0,
     ) -> str:
         """Install an archive; only a disc of several files is unpacked.
 
@@ -351,7 +405,7 @@ class DownloadManager:
         leaves a folder no arcade core can boot.
         """
         archive = f"{dest}.download.{kind}"
-        self._download_file(job, response, archive, cancel)
+        self._download_file(job, response, archive, cancel, offset)
         try:
             members = media.archive_members(archive)
         except media.MediaError as exc:
@@ -405,6 +459,101 @@ class DownloadManager:
                 except OSError:
                     pass
 
+    def _persist(self) -> None:
+        """Write the unfinished jobs where the next launch can find them.
+
+        The payload (a rom dict, a mapping) is not stored: it is stale by the
+        next launch.  The identifiers are, and the app re-reads them from RomM.
+        """
+        if not self._queue_path:
+            return
+        with self._lock:
+            pending = [
+                {
+                    key: job.get(key)
+                    for key in ("id", "kind", "name", "platform", "dest", "total",
+                                "status", "rom_id", "firmware_id", "platform_id",
+                                "bios_root")
+                }
+                for job in self._jobs.values()
+                if job.get("status") in QUEUE_STATES
+            ]
+        try:
+            os.makedirs(os.path.dirname(self._queue_path) or ".", exist_ok=True)
+            temp = self._queue_path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(pending, handle)
+            os.replace(temp, self._queue_path)
+        except OSError as exc:
+            self._log(f"could not save the transfer queue: {exc}")
+
+    def forget(self, job_id: str) -> None:
+        """Drop one job from the persisted queue (it can no longer be resumed)."""
+        if not job_id:
+            return
+        with self._lock:
+            self._jobs.pop(job_id, None)
+            self._cancels.pop(job_id, None)
+        if not self._queue_path:
+            return
+        try:
+            with open(self._queue_path, "r", encoding="utf-8") as handle:
+                rows = json.load(handle)
+        except (OSError, ValueError):
+            return
+        kept = [row for row in rows if str(row.get("id") or "") != job_id]
+        if len(kept) == len(rows):
+            return
+        try:
+            temp = self._queue_path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(kept, handle)
+            os.replace(temp, self._queue_path)
+        except OSError:
+            pass
+
+    def pending(self) -> list[dict[str, Any]]:
+        """The transfers a previous launch left unfinished."""
+        if not self._queue_path:
+            return []
+        try:
+            with open(self._queue_path, "r", encoding="utf-8") as handle:
+                rows = json.load(handle)
+        except (OSError, ValueError):
+            return []
+        return [row for row in rows if isinstance(row, dict) and row.get("kind")]
+
+    def resume(self, entry: dict[str, Any], client, mapping: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Re-queue one unfinished transfer from a previous launch.
+
+        A `.part` left beside the target is kept and continued with a Range
+        request when the server honours one, so a big disc does not start over.
+        """
+        kind = str(entry.get("kind") or "")
+        if kind == "rom":
+            rom_id = int(entry.get("rom_id") or 0)
+            if not rom_id or mapping is None:
+                raise InstallError("That install could not be resumed: the game is gone.")
+            job = self.enqueue_rom(client.rom(rom_id), mapping, client)
+        elif kind == "bios":
+            firmware_id = int(entry.get("firmware_id") or 0)
+            platform_id = int(entry.get("platform_id") or 0)
+            rows = client.firmware(platform_id) or []
+            item = next((row for row in rows if int(row.get("id") or 0) == firmware_id), None)
+            if item is None:
+                raise InstallError("That BIOS download could not be resumed: the file is gone.")
+            bios_root = str(entry.get("bios_root") or "")
+            job = self.enqueue_firmware(str(entry.get("platform") or ""), item, bios_root, client)
+        else:
+            raise InstallError(f"Unknown transfer kind: {kind!r}")
+        with self._lock:
+            stored = self._jobs.get(job["id"])
+            if stored is not None:
+                stored["resumed"] = True
+        job["resumed"] = True
+        self._log(f"resumed {kind} {entry.get('name')!r} from the previous session")
+        return job
+
     def _public(self, job: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
             out = {k: copy.deepcopy(v) for k, v in job.items() if k != "payload"}
@@ -420,6 +569,21 @@ class DownloadManager:
                 handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
         except OSError:
             pass
+
+
+def _part_size(path: str) -> int:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _content_range_total(value: str | None) -> int:
+    """The whole-file size from `bytes 100-199/200`."""
+    try:
+        return int(str(value or "").rsplit("/", 1)[1])
+    except (IndexError, ValueError):
+        return 0
 
 
 class _Canceled(Exception):

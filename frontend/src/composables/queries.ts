@@ -5,6 +5,15 @@ import { keys } from '@/api/keys'
 import type { Platform, Rom, RomList } from '@/api/types'
 
 /**
+ * How often an open list re-asks the service for new games.
+ *
+ * RomM registers an uploaded game in its own scan, which this app hears about
+ * only by asking: the server revalidates its cached library on a 30 s timer, so
+ * a minute here is enough to surface a fresh upload without polling RomM hard.
+ */
+const LIBRARY_POLL_MS = 60_000
+
+/**
  * Query wrappers are thin on purpose: they own the key and the unwrapping, and
  * leave every view free to decide what a loading skeleton looks like.  Views
  * that ask for the same shelf share one request through TanStack's cache.
@@ -15,6 +24,9 @@ export function usePlatformsQuery(all = false) {
     queryKey: all ? keys.platformsAll : keys.platforms,
     queryFn: () => (all ? api.platforms({ all: true }) : api.platforms()),
     staleTime: 60_000,
+    // A scan RomM ran on its own registers new games without telling anyone,
+    // so an open page asks again on a timer instead of only on navigation.
+    refetchInterval: LIBRARY_POLL_MS,
   })
   const platforms = computed<Platform[]>(() => query.data.value?.platforms ?? [])
   return { ...query, platforms }
@@ -38,6 +50,9 @@ export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>
     queryFn: () => api.roms(resolved.value),
     enabled,
     staleTime: 30_000,
+    // Same reason as the platform list: an upload scanned by RomM has to reach
+    // an open shelf without a reload.
+    refetchInterval: LIBRARY_POLL_MS,
   })
   const roms = computed<Rom[]>(() => query.data.value?.items ?? [])
   const total = computed(() => query.data.value?.total ?? 0)

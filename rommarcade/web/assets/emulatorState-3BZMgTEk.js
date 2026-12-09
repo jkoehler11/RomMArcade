@@ -1,0 +1,1 @@
+import{b as e}from"./app-BMjVWZaW.js";function t(e){let t=new Set(e?.preferred||[]);return(e?.installed||[]).filter(e=>t.has(e.name))}function n(t){t.invalidateQueries({queryKey:e.romRoot}),t.invalidateQueries({queryKey:e.platforms}),t.invalidateQueries({queryKey:e.emulation})}export{t as n,n as t};

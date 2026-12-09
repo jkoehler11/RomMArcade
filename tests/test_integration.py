@@ -2792,6 +2792,66 @@ class SaveManagementTests(unittest.TestCase):
         self.assertIsNone(payload["rom"]["steam_id"],
                           "RomM only sets steam_id for a Steam match")
 
+    def test_30_a_finished_emulator_job_refreshes_the_game_page(self):
+        # The game page embeds the platform mapping, and `rom_detail` caches it
+        # for two minutes.  Installing a core or uninstalling an emulator drops
+        # that cache in the handler that did it; an emulator install is a
+        # background job, so the job poll is the only place its completion is
+        # seen.  Without that, the page kept answering "no core installed" and
+        # offering Install until the entry expired.
+        # Settle any platform warm thread the setup started, so dropping the
+        # cache below cannot race a snapshot built before the core was removed.
+        self.app.platforms()
+        _, cores = self.call("/api/emulation/cores?platform=nes&emulator=retroarch")
+        self.assertTrue(cores["core_required"], cores)
+        core = cores["platform_core"] or (cores["preferred"] or [""])[0]
+        self.assertTrue(core, cores)
+        paths = [entry["path"] for entry in cores["installed"] if entry["name"] == core]
+        self.assertTrue(paths, cores)
+        backups = [(path, path + ".backup") for path in paths]
+        job = {"id": "job-refresh", "state": "installing", "emulator": "retroarch"}
+        original = self.app.emulibrary.job
+
+        def forget_mappings():
+            for key in [name for name in list(self.app._cache)
+                        if name == "platforms" or name.startswith("rom:")]:
+                self.app._cache_forget(key)
+
+        self.app.emulibrary.job = lambda job_id: dict(job, id=job_id)
+        try:
+            for path, backup in backups:
+                os.replace(path, backup)
+            forget_mappings()
+            status, missing = self.call("/api/roms/180")
+            self.assertEqual(status, 200, missing)
+            mapping = missing["rom"]["mapping"]
+            self.assertFalse(mapping["core_ready"], mapping)
+            self.assertIn(core, mapping["core_missing"])
+
+            # A job that is still installing changes nothing ...
+            _, running = self.call("/api/emulation/jobs/job-refresh")
+            self.assertEqual(running["job"]["state"], "installing")
+            _, still = self.call("/api/roms/180")
+            self.assertFalse(still["rom"]["mapping"]["core_ready"])
+
+            # ... and the installed core reaches the page on the poll that
+            # reports the job finished, not two minutes later.
+            for path, backup in backups:
+                os.replace(backup, path)
+            job["state"] = "succeeded"
+            _, done = self.call("/api/emulation/jobs/job-refresh")
+            self.assertEqual(done["job"]["state"], "succeeded")
+            _, fresh = self.call("/api/roms/180")
+            self.assertTrue(fresh["rom"]["mapping"]["core_ready"], fresh["rom"]["mapping"])
+            self.assertEqual(fresh["rom"]["mapping"]["core_missing"], [])
+            self.assertEqual(fresh["rom"]["mapping"]["core"], core)
+        finally:
+            self.app.emulibrary.job = original
+            for path, backup in backups:
+                if os.path.exists(backup):
+                    os.replace(backup, path)
+            forget_mappings()
+
 
 class LibraryIntegrationTests(unittest.TestCase):
     """A laptop with a RomM server but no EmuDeck: mirror the server's layout."""

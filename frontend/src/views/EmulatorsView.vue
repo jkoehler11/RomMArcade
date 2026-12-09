@@ -16,6 +16,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
+import { invalidateEmulatorState } from '@/lib/emulatorState'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -169,6 +170,9 @@ async function refreshAll(): Promise<void> {
     platformsQuery.refetch(),
     queryClient.invalidateQueries({ queryKey: keys.platforms }),
   ])
+  // Installing or removing an emulator moves `launcher_ready` on every game
+  // page for its platforms; the panel's own queries do not carry that.
+  invalidateEmulatorState(queryClient)
 }
 
 async function choose(row: Emulator): Promise<void> {
@@ -319,6 +323,7 @@ function installCore(core: string): void {
       await api.emulationCoreInstall({ platform: platformSlug.value, core, emulator: 'retroarch', allow_download: true })
       toasts.toast(`${core} core installed`, 'good')
       await coresQuery.refetch()
+      invalidateEmulatorState(queryClient)
     } catch (error) {
       toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
     } finally {
@@ -334,6 +339,7 @@ function removeCore(core: string): void {
       await api.emulationCoreUninstall({ platform: platformSlug.value, core, emulator: 'retroarch' })
       toasts.toast(`${core} core removed`, 'good')
       await coresQuery.refetch()
+      invalidateEmulatorState(queryClient)
     } catch (error) {
       toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
     } finally {

@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useInfiniteQuery } from '@tanstack/vue-query'
 import Select from 'primevue/select'
+import { api } from '@/api/client'
+import { keys } from '@/api/keys'
 import { useDownloadsStore } from '@/composables/useDownloads'
-import { useGenresQuery, usePlatformsQuery, useRomListQuery } from '@/composables/queries'
+import { useGenresQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
+import { nextRomOffset } from '@/lib/paging'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -20,6 +24,7 @@ import UploadGamesDialog from '@/components/platform/UploadGamesDialog.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
 
 const route = useRoute()
+const router = useRouter()
 const status = useStatusStore()
 const downloads = useDownloadsStore()
 const platformsQuery = usePlatformsQuery()
@@ -31,25 +36,65 @@ const { mode, setMode } = useViewMode(`platform:${slug.value}`)
 const { genres, setGenres } = useGenreKeys(`platform:${slug.value}`)
 const genreFacet = useGenresQuery(() => platform.value?.fs_slug || slug.value)
 
-const romsQuery = useRomListQuery(
-  () => ({
+/**
+ * The shelf pages instead of capping at one screenful.  "Load more" used to
+ * refetch the same 150 games, so a platform with more than that (SNES, Genesis,
+ * arcade sets) could never show them: the button looked dead because the answer
+ * was a page it already had.
+ */
+const PAGE_SIZE = 150
+const romsQuery = useInfiniteQuery({
+  queryKey: computed(() => keys.roms({
     platform: platform.value?.fs_slug || platform.value?.slug || slug.value,
-    limit: 150,
+    sort: sort.value,
+    genre: genres.value,
+  })),
+  queryFn: ({ pageParam }) => api.roms({
+    platform: platform.value?.fs_slug || platform.value?.slug || slug.value,
+    limit: PAGE_SIZE,
+    offset: pageParam,
     sort: sort.value,
     genre: genres.value,
   }),
-  computed(() => Boolean(platform.value)),
-)
+  initialPageParam: 0,
+  getNextPageParam: (_last, pages) => nextRomOffset(pages),
+  enabled: computed(() => Boolean(platform.value)),
+  staleTime: 30_000,
+  // A game RomM scanned after the page opened must reach the shelf without a
+  // reload; the server only probes its own cache every 30 s, so a minute is
+  // enough and still cheap.
+  refetchInterval: 60_000,
+})
 
 const uploadOpen = ref(false)
 const biosOpen = ref(false)
 const emulatorsOpen = ref(false)
+// The Activities tray hands an interrupted upload back here: "add the file
+// again" lands on the platform it belonged to, with the sheet already open.
+// The query is cleared when the sheet closes, not when it opens: this view is
+// keyed by the route, so replacing the address here would remount it and throw
+// the open sheet away.
+watch(() => route.query.upload, (wanted) => {
+  if (wanted) uploadOpen.value = true
+}, { immediate: true })
+
+function onUploadVisible(open: boolean): void {
+  uploadOpen.value = open
+  if (open || !route.query.upload) return
+  const query = { ...route.query }
+  delete query.upload
+  void router.replace({ query })
+}
 
 const playable = computed(() => status.emulationReady.value)
-const roms = computed(() => romsQuery.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))
+const roms = computed(() => (romsQuery.data.value?.pages || [])
+  .flatMap((page) => page.items || [])
+  .map((rom) => withInstallJob(rom, downloads.jobs.value)))
 const local = computed(() => platform.value?.local || {})
 const enabled = computed(() => local.value.enabled !== false)
-const gameCount = computed(() => Number(romsQuery.total.value ?? platform.value?.game_count ?? platform.value?.rom_count) || 0)
+const gameCount = computed(() => Number(
+  romsQuery.data.value?.pages?.[0]?.total ?? platform.value?.game_count ?? platform.value?.rom_count,
+) || 0)
 const mapped = computed(() => Boolean(enabled.value && local.value.path && local.value.launcher))
 // A platform that maps to a folder can hold BIOS files whether or not the
 // catalogue lists a required one: Dreamcast and Saturn ship optional sets, and a
@@ -169,7 +214,7 @@ const sortOptions = [
     </Banner>
 
     <GenreFilter
-      v-if="romsQuery.total.value || genres.length"
+      v-if="gameCount || genres.length"
       :model-value="genres"
       :options="genreFacet.options.value"
       @update:model-value="setGenres"
@@ -188,13 +233,19 @@ const sortOptions = [
       <button v-else class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
 
-    <div v-if="romsQuery.total.value > roms.length" class="row" style="justify-content:center;margin-top:26px">
-      <button class="btn" type="button" :disabled="romsQuery.isFetching.value" @click="romsQuery.refetch()">
-        Load more <AppIcon name="arrow" />
+    <div v-if="romsQuery.hasNextPage.value" class="row" style="justify-content:center;margin-top:26px">
+      <button
+        class="btn"
+        type="button"
+        :disabled="romsQuery.isFetchingNextPage.value"
+        @click="romsQuery.fetchNextPage()"
+      >
+        <template v-if="romsQuery.isFetchingNextPage.value">Loading…</template>
+        <template v-else>Load {{ Math.min(PAGE_SIZE, gameCount - roms.length) }} more <AppIcon name="arrow" /></template>
       </button>
     </div>
 
-    <UploadGamesDialog v-model:visible="uploadOpen" :platform="platform" />
+    <UploadGamesDialog :visible="uploadOpen" :platform="platform" @update:visible="onUploadVisible" />
     <BiosManagerDialog v-model:visible="biosOpen" :platform="platform" />
     <PlatformEmulatorsDialog v-model:visible="emulatorsOpen" :platform="platform" />
   </template>

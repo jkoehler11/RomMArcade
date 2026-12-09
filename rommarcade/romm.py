@@ -584,12 +584,20 @@ class RomMClient:
         quoted = urllib.parse.quote(str(file_name), safe="")
         return f"/api/firmware/{int(firmware_id)}/content/{quoted}"
 
-    def open_content(self, rom_id: int, file_name: str, file_ids: Iterable[int] | None = None):
+    def open_content(self, rom_id: int, file_name: str, file_ids: Iterable[int] | None = None,
+                     offset: int = 0):
+        """Open a game file's bytes, optionally from an offset.
+
+        An interrupted install leaves a `.part` on disk; asking for the tail
+        turns "start the 4 GB disc again" into "fetch what is missing" when the
+        server honours Range (a 206), and RomM does.
+        """
         params = None
         ids = list(file_ids or [])
         if ids:
             params = {"file_ids": ids}
-        return self.open(self.content_path(rom_id, file_name), params, timeout=90)
+        headers = {"Range": f"bytes={int(offset)}-"} if int(offset) > 0 else None
+        return self.open(self.content_path(rom_id, file_name), params, timeout=90, headers=headers)
 
     # -- saves and sync ---------------------------------------------------
     def register_device(self, payload: dict[str, Any]) -> dict[str, Any]:

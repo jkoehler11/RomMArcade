@@ -5,13 +5,26 @@ import { mount } from '@vue/test-utils'
 const state = vi.hoisted(() => ({
   jobs: null as unknown as { value: Record<string, unknown>[] },
   items: null as unknown as { value: Record<string, unknown>[] },
+  forgotten: [] as string[],
+  pushed: [] as unknown[],
 }))
 
 vi.mock('@/composables/useDownloads', () => ({
   useDownloadsStore: () => ({ jobs: state.jobs, cancel: () => {} }),
 }))
 vi.mock('@/composables/useUploads', () => ({
-  useUploadsStore: () => ({ items: state.items, dismiss: () => {}, cancel: () => {} }),
+  useUploadsStore: () => ({
+    items: state.items,
+    dismiss: () => {},
+    cancel: () => {},
+    forget: (item: { platform: string }) => {
+      state.forgotten.push(item.platform)
+      return item.platform
+    },
+  }),
+}))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: (target: unknown) => state.pushed.push(target) }),
 }))
 
 import DownloadTray from '@/components/layout/DownloadTray.vue'
@@ -62,6 +75,35 @@ describe('DownloadTray speed label', () => {
     await nextTick()
     expect(note()).not.toContain('10 MB/s')
     expect(note()).toContain('77 MB/s')
+    wrapper.unmount()
+  })
+
+  it('keeps an interrupted upload and offers the file again', async () => {
+    state.jobs.value = []
+    state.items.value = [
+      { id: 'up-1', name: 'Sonic.md', size: 40 * MB, sent: 12 * MB, percent: 30,
+        state: 'interrupted', platform: 'genesis', platformLabel: 'Sega Genesis',
+        message: 'Interrupted when the app closed', speed: 0 },
+    ]
+    state.forgotten = []
+    state.pushed = []
+    const wrapper = mountTray()
+    await nextTick()
+    const row = wrapper.get('.job.interrupted')
+    expect(row.text()).toContain('Interrupted')
+    expect(row.get('.note').text()).toContain('add the file again')
+    await row.get('button.btn').trigger('click')
+    expect(state.forgotten).toEqual(['genesis'])
+    // Back to the platform it belonged to, with the upload sheet open.
+    expect(state.pushed[0]).toEqual({ path: '/platform/genesis', query: { upload: '1' } })
+    wrapper.unmount()
+  })
+
+  it('is called the Activities tray', async () => {
+    const wrapper = mountTray()
+    await nextTick()
+    expect(wrapper.get('aside.tray').attributes('aria-label')).toBe('Activities')
+    expect(wrapper.get('.tray-head').text()).toContain('Activities')
     wrapper.unmount()
   })
 

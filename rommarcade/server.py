@@ -237,13 +237,20 @@ class App:
         self._platforms_lock = threading.Lock()
         self._library_lock = threading.Lock()
         self._cache: dict[str, tuple[float, Any]] = {}
+        # When the cached library last asked RomM how big its list is; see
+        # `_library_moved`.
+        self._library_probe_at = 0.0
         self.downloads = DownloadManager(
             self.state,
             self.log_file,
             int(cfg.get("downloads", {}).get("concurrency", 2)),
             on_rom_installed=self._rom_installed,
+            queue_path=os.path.join(data_dir(), "transfers.json"),
         )
         self._bios_done_seen: set[str] = set()
+        # Emulator install jobs that have reached a terminal state and already
+        # dropped the cached mapping answers; see `_note_emulation_job`.
+        self._emulation_done_seen: set[str] = set()
         self.started = _now()
         self._pairings: dict[str, dict[str, Any]] = {}
         self._device_identifier = self._load_device_identifier()
@@ -278,6 +285,9 @@ class App:
         # Start the expensive library scan before the first page asks for it, so
         # opening the app does not sit through RomM's slow platform list.
         self._warm_platforms()
+        # Installs this machine left unfinished when it last quit go back on the
+        # queue; a closed window must not silently drop a half-downloaded game.
+        self._resume_transfers()
 
     # -- helpers ----------------------------------------------------------
     def log(self, message: str) -> None:
@@ -287,6 +297,35 @@ class App:
                 handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
         except OSError:
             pass
+
+    def _resume_transfers(self) -> None:
+        """Re-queue the installs a previous session left unfinished.
+
+        The queue file holds identifiers, not payloads, so each entry is looked
+        up again: the game from RomM, the platform mapping from EmuLibrary.  An
+        entry whose game or file is gone is dropped instead of retried on every
+        launch.  Kept off the startup path: RomM may be slow or offline, and the
+        window should still open.
+        """
+        entries = self.downloads.pending()
+        if not entries:
+            return
+
+        def run() -> None:
+            for entry in entries:
+                try:
+                    mapping = None
+                    if entry.get("kind") == "rom":
+                        mapping = self.emulibrary.platform_mapping(
+                            str(entry.get("platform") or "")
+                        ) or None
+                    self.downloads.resume(entry, self.client(), mapping)
+                    self.log(f"resumed {entry.get('kind')} {entry.get('name')!r} after a restart")
+                except Exception as exc:  # noqa: BLE001 - one bad entry must not stop the rest
+                    self.log(f"could not resume {entry.get('name')!r}: {exc}")
+                    self.downloads.forget(str(entry.get("id") or ""))
+
+        threading.Thread(target=run, daemon=True, name="rommarcade-resume").start()
 
     def _load_device_identifier(self) -> str:
         path = os.path.join(data_dir(), "device_identifier")
@@ -834,18 +873,54 @@ class App:
         to the emulator provider, not to the game shelf.
         """
         cached = self._cache_get("library", LIBRARY_TTL)
-        if cached is not None:
+        if cached is not None and not self._library_moved():
             return cached
         with self._library_lock:
             cached = self._cache_get("library", LIBRARY_TTL)
-            if cached is not None:
+            if cached is not None and not self._library_moved():
                 return cached
             return self._build_library()
+
+    def _library_moved(self) -> bool:
+        """True when RomM's list no longer matches the cached library snapshot.
+
+        The snapshot lives for ten minutes, and a scan this app did not queue -
+        RomM's own web UI, another device, a watched folder - never tells it the
+        library changed, so an uploaded game stayed invisible while the counts
+        on the server had already moved.  Ask RomM how many entries it has (one
+        cheap request, throttled to `LIBRARY_PROBE_INTERVAL`) and rebuild when
+        the number no longer matches the one the snapshot was built from, so a
+        new game shows up in about a minute instead of after the TTL.
+        """
+        if self._cache_get("library", LIBRARY_TTL) is None:
+            return False
+        built_total = self._cache_get("library-total", LIBRARY_TTL)
+        if built_total is None:
+            return False
+        now = _now()
+        with self._lock:
+            if now - self._library_probe_at < LIBRARY_PROBE_INTERVAL:
+                return False
+            self._library_probe_at = now
+        try:
+            total = int(self.client().roms(limit=1).get("total") or 0)
+        except (RomMError, HttpError, OSError):
+            return False
+        if total == int(built_total):
+            return False
+        with self._lock:
+            self._cache.pop("library", None)
+            self._cache.pop("library-total", None)
+            # The platform rows carry the per-platform counts, so they moved too.
+            self._cache.pop("platforms", None)
+        self.log(f"library changed on RomM ({built_total} -> {total}); rebuilding")
+        return True
 
     def _build_library(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         try:
             offset = 0
+            total = 0
             while offset < MAX_LIBRARY:
                 data = self.client().roms(limit=500, offset=offset, with_files=True)
                 batch = data.get("items") or []
@@ -858,7 +933,28 @@ class App:
                     break
         except RomMError:
             return []
+        with self._lock:
+            self._library_probe_at = _now()
+        self._cache_set("library-total", total)
         return self._cache_set("library", collapse_sibling_roms(items))
+
+    def refresh_library(self) -> dict[str, Any]:
+        """Forget the library and platform lists, then answer with what is there.
+
+        The header's Refresh button only invalidated the browser's queries, so
+        it re-read the same ten-minute-old snapshot and an upload RomM had
+        already scanned stayed invisible.  Dropping the server-side caches is
+        what makes that button mean what it says; rebuilding here (rather than
+        leaving it to the next reader) also gives the toast a real count.
+        """
+        with self._lock:
+            self._cache.pop("library", None)
+            self._cache.pop("library-total", None)
+            self._cache.pop("platforms", None)
+            self._library_probe_at = 0.0
+        games = len(self.library_roms())
+        self._warm_platforms()
+        return {"ok": True, "games": games}
 
     def _game_ids(self) -> set[int]:
         return {int(rom["id"]) for rom in self.library_roms() if rom.get("id") is not None}
@@ -1500,20 +1596,46 @@ class App:
     def emulibrary_job(self, job_id: str) -> dict[str, Any]:
         self.require_emulibrary()
         try:
-            return self.emulibrary.job(job_id)
+            job = self.emulibrary.job(job_id)
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None
         except Exception as exc:  # noqa: BLE001
             raise HttpError(404, f"EmuLibrary install job not found: {exc}") from None
+        self._note_emulation_job(job)
+        return job
 
     def emulibrary_jobs(self, limit: int = 25) -> dict[str, Any]:
         self.require_emulibrary()
         try:
-            return self.emulibrary.jobs(limit=limit)
+            jobs = self.emulibrary.jobs(limit=limit)
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None
         except Exception as exc:  # noqa: BLE001
             raise HttpError(502, f"EmuLibrary could not list install jobs: {exc}") from None
+        for job in jobs if isinstance(jobs, list) else []:
+            if isinstance(job, dict):
+                self._note_emulation_job(job)
+        return jobs
+
+    def _note_emulation_job(self, job: dict[str, Any]) -> None:
+        """Drop cached mapping answers once an emulator job reaches a terminal state.
+
+        `rom_detail` caches the whole enriched game for two minutes, mapping
+        included, so a game page keeps answering "RetroArch is not installed"
+        (and offers Install) long after the emulator landed: an emulator install
+        is a background job and this poll is the only place its completion is
+        seen.  The mapping is the part that changed, not RomM's metadata, so
+        forget the mapping-bearing answers instead of the library.
+        """
+        state = str(job.get("state") or "")
+        job_id = str(job.get("id") or "")
+        if not job_id or state not in ("succeeded", "failed", "canceled"):
+            return
+        with self._lock:
+            if job_id in self._emulation_done_seen:
+                return
+            self._emulation_done_seen.add(job_id)
+        self._cache_forget_mappings()
 
     def emulibrary_snapshot(self) -> dict[str, Any]:
         return self.emulation_status()
@@ -3327,6 +3449,9 @@ class App:
 
         if route == ("POST", "/api/library"):
             return 200, JSON, self.save_library(body if isinstance(body, dict) else {})
+
+        if route == ("POST", "/api/library/refresh"):
+            return 200, JSON, self.refresh_library()
 
         if route == ("GET", "/api/installs"):
             hidden, allow = self.visibility_sets()
@@ -6171,6 +6296,10 @@ JSON = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-
 # TTL only means "ask RomM again when something happened", not "serve stale".
 LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
+# How often a cached library may ask RomM for its entry count, so a scan this
+# app did not queue (RomM's own UI, another device) is noticed while the TTL
+# still has minutes to run.
+LIBRARY_PROBE_INTERVAL = 30.0
 # How often the upload path checks the scan task it queued, before dropping the
 # library cache.  RomM registers the uploaded file during that scan.
 SCAN_WATCH_INTERVAL = 3.0
