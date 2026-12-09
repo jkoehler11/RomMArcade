@@ -21,6 +21,7 @@ import urllib.request
 MODE = "delay"
 DELAY = 8.0
 TARGET = "http://127.0.0.1:8791"
+LOG = ""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -30,6 +31,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def _serve(self, method: str):
+        if LOG:
+            with open(LOG, "a", encoding="utf-8") as handle:
+                handle.write(f"{time.time():.3f} {method} {self.path}\n")
         if not self.path.startswith("/api/"):
             self._proxy(method, None)
             return
@@ -92,14 +96,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    global MODE, DELAY, TARGET
+    global MODE, DELAY, TARGET, LOG
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8898)
     ap.add_argument("--target", type=int, default=8791)
     ap.add_argument("--mode", choices=["delay", "fail", "hang"], default="delay")
     ap.add_argument("--delay", type=float, default=8.0)
+    ap.add_argument("--log", default="")
     args = ap.parse_args()
     MODE, DELAY = args.mode, args.delay
+    LOG = args.log
     TARGET = f"http://127.0.0.1:{args.target}"
     http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 

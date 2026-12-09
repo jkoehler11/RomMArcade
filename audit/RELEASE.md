@@ -39,6 +39,24 @@ Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships
 - [ ] The artifact's `main-*.js` hash equals the committed one.
 - [ ] `packaging/build_desktop.py` produces `dist/RomMArcade/RomMArcade`.
 
+## Pipeline triggers (the arming line only exists if a tag reaches it)
+
+```yaml
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [main, "release/**"]
+  pull_request:
+```
+
+`tags: ["v*"]` sits under `push`, so a tag push does fire `checks`; `build` then has `needs: checks`
+and starts only for a tag or a manual dispatch. The armed version-identity step is
+`if: startsWith(github.ref, 'refs/tags/v')` with `ROMMARCADE_RELEASE=1`, and the checkout uses
+`fetch-depth: 0` so `git describe` can see the tags — without that, the test would skip at exactly the
+moment it has to run. **Not yet observed:** the chain tag -> checks (armed) -> needs -> matrix skips macOS
+-> checksums survive -> two artifacts has never executed. @pm's `v0.19.0-rc1` prerelease is the dry run.
+
 ## E. Tests, on the commit that ships
 
 - [ ] python `unittest`: 658 passed, 9 skipped — **named, because a skip is not a pass**:
@@ -50,6 +68,20 @@ Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships
 - [ ] vitest: 132 passed / 23 files.
 - [ ] `npm run typecheck`: at or below the baseline in `frontend/typecheck-baseline.txt` (36 at freeze).
 - [ ] CI `checks` green **on that commit**, with the four controls on record (§Controls).
+
+## Deadline calibration — the measurement that could not be made
+
+@qa's plan (scale installed games to 2000, cold scan) was attempted on the mock: 2000 extra directories in
+the EmuLibrary `saves/` tree. **`/api/status` did not move: 5–9 ms, against 5–6 ms before**, and `/api/installs`
+answered in 1.9 ms. The status payload carries `version`, `device`, `os` and `generated_at` — no per-game
+inventory — so on this build boot cost is not a function of library size, and the fixture cannot manufacture
+the case.
+
+Consequence, stated plainly: **10 s is a UX bound, not a capacity measurement.** There is no number for a
+healthy-but-slow 2000-install boot. Keeping the hard cut (an endless spinner is worse than a retry, and the
+4 s "still connecting" line now covers the silent part), and the measurement that would settle it is a timing
+log on a real machine with a big EmuLibrary, not a bigger fixture. If that number later comes back over 6 s,
+@pm's rule applies and the deadline goes to 20 s.
 
 ## F. Smoke
 
@@ -113,6 +145,29 @@ Both are fixed; the rest are now counted, not ignored.
 `typecheck-baseline.txt` is the only way to make it smaller. `npm run build` calls it — `npm run typecheck &&
 vite build` — so the ratchet runs **before** vite writes `rommarcade/web`; a failing ratchet cannot leave a
 rewritten bundle behind for the next diff run to trip over.
+
+### Provenance of the 95 -> 36 (the row @qa held)
+
+`git diff ac9e7ea..5e35d6f -- frontend/tsconfig.node.json`:
+
+```diff
+-    "lib": ["ES2023"],
++    "lib": ["ES2023", "DOM", "DOM.Iterable"],
++    "baseUrl": ".",
++    "paths": { "@/*": ["./src/*"] },
+```
+
+The checked set did **not** shrink — it grew. `vue-tsc -b --noEmit --listFiles` at each end:
+
+| | ac9e7ea | 5e35d6f |
+|---|---|---|
+| files listed (total) | 1475 | **1683** |
+| of which `frontend/src` | 105 | **175** |
+| of which `frontend/tests` | 23 | **24** (the added `a11yState.spec.ts`) |
+
+So all 23 spec files were already being checked at `ac9e7ea` — they were erroring. Fixing the project's
+lib/alias turned 57 of those errors off (59 were TS2307/TS2304; two of that class were real and are fixed),
+and `AllView` removed 2 more: 95 -> 38 -> 36, with **more** files under the check, not fewer.
 
 ### Triage of the 95 (as asked)
 

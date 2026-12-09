@@ -38,6 +38,25 @@ Per case, `audit/evidence/<Qn>/`:
 | Q11 | dead server at boot | overlay exits with an error and a retry | overlay forever (where the zero-width bar bites) | `Q11/*` | **Run twice.** Fail-mode (immediate 503): overlay leaves in <0.5s with "cannot reach its own service" + Try again — clean. Delay-mode (8s per `/api`, cold cache): **overlay holds 23s** — three chained 8s calls — then drops to a skeleton reading "Loading from RomM". No timeout, no "still working", no retry. | candidate: **fail on s2**, pass on s1 |
 | Q12 | focus during boot | Tab while the overlay is up keeps focus in the boot surface | focus lands on nav links behind the `v-show` overlay | `Q12/*` | Three Tab keydowns at t=1s of a delayed boot; `activeElement` stayed `BODY` for all three — nothing behind the overlay takes focus. | candidate: **pass**, with the note that `BODY` is nothing, not the boot surface: no focusable control exists while booting |
 
+### Q11b retry-race — has it run yet?
+
+Run against `boot_proxy.py --mode delay --delay 12` (so the first `/api/status` lands **after** the 10 s
+deadline). Timeline: error at **10.0 s** -> click **Try again** -> samples at **+1.5 / +2.5 / +3.5 / +7.5 /
++8.5 / +9.5 s** are byte-identical (boot overlay, "Loading from RomM", `spinner: 0`, one overlay), the second
+error arrives at **+10.5 s** and stays put at +10.5/+11.5/+12.5. Request log: **2x `/api/status`, 2x
+`/api/config`** — one re-issue per press, not four.
+
+Two facts that decide whether the window was ever real:
+
+1. **Retry is `location.reload()`** (`App.vue`, the fatal EmptyState's button). A reload tears the page down,
+   so the "late response overwrites the new state" race cannot happen in-page: the promise dies with the
+   context. That is a structural guarantee, not luck.
+2. **The deadline now aborts.** `withDeadline` owns an `AbortController` and calls `controller.abort()` at the
+   deadline; `api.status`/`api.config` accept a `signal` and pass it to `fetch`. Before this change the
+   request was merely abandoned and kept a connection for up to the wrapper's own 30 s.
+
+Runner: `--log FILE` on `boot_proxy.py` writes every request, which is how the re-issue count is taken.
+
 P2 pile, held until the P0/P1 set is clean: second instance attaching (`_existing_base`); stale
 localStorage after a version change (`_storage_kwargs` sets `private_mode=False`).
 
