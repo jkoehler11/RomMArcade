@@ -88,6 +88,23 @@ undefined on the ref, so the sub-heading on `/all/continue` rendered "undefined 
 machine". Found by triaging the typecheck remainder, not by looking at the screen - which is the argument for
 doing the triage.
 
+### B9 · Boot has no upper bound and no escape — P2 (P1 on a slow first run)
+
+Found by Q11 run twice. With `/api/*` answering 503 immediately the overlay leaves in **< 0.5 s** with
+"RomMArcade cannot reach its own service" and a **Try again** — correct. With each `/api/*` held for 8 s,
+the overlay holds for **23 s** (three chained 8 s calls) and then drops to a skeleton reading "Loading from
+RomM", with no timeout, no "still working", and no retry. A server that *hangs* rather than answers slowly
+never resolves at all. During the wait nothing is focusable: three Tabs keep `activeElement` on `BODY` (Q12
+passes the hypothesis that focus never lands behind the `v-show` overlay, but `BODY` is not the boot surface
+— there is simply no escape).
+
+Warm cache hides it entirely: a second load through the same 8 s proxy left boot in 1.5 s, which is why no
+Chromium smoke run ever caught it. Evidence: `audit/evidence/Q11/` (`result.json`, both snapshots),
+`audit/boot_proxy.py`.
+
+Fix (not in this branch): a boot deadline (~10 s) that swaps the overlay for the same error state the 503
+path already renders, and a "still connecting" line after ~4 s so the wait is not silent.
+
 ### W1-min (shipped instead of W1)
 
 Not an IA change — six destinations, the search box and all three status controls stay. At ≤1541 px the
