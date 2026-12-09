@@ -241,6 +241,16 @@ export const api = {
       `/api/roms/${Number(id)}/favorite`,
       { method: 'POST', body: { favorite } },
     ),
+  /** The Play Next queue: a RomM collection, created by the first queued game. */
+  playNext: (fresh = false) =>
+    request<import('./types').PlayNextQueue>(`/api/play-next${fresh ? '?fresh=1' : ''}`),
+  setPlayNext: (id: number, queued: boolean) =>
+    request<{
+      rom_id: number
+      queued: boolean
+      created: boolean
+      play_next: import('./types').PlayNextQueue
+    }>(`/api/roms/${Number(id)}/play-next`, { method: 'POST', body: { queued } }),
   collectionRoms: (id: number, params: { sort?: string; smart?: boolean; genres?: string[] } = {}) =>
     request<import('./types').RomList>(
       `/api/collections/${Number(id)}/roms?${queryString({

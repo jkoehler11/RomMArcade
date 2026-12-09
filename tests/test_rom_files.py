@@ -160,8 +160,10 @@ class _State:
 
 class _App:
     enrich_rom = App.enrich_rom
-    delete_rom_file = App.delete_rom_file
+    # Not what these tests are about; the flags read from the collections API.
     favorite_ids = staticmethod(lambda: set())
+    play_next_ids = staticmethod(lambda: set())
+    delete_rom_file = App.delete_rom_file
 
     def __init__(self, client, rom: dict):
         self.config = _Config()

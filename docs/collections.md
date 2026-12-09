@@ -29,6 +29,22 @@ with a tick box, and a name field at the bottom creates a new collection with th
 game already in it. Tick and untick as many as you like, then **Save** — the changes go
 out one collection at a time.
 
+## Play Next
+
+Every game page carries a **Play next** button beside the star. It writes into a normal
+RomM collection called **Play Next**, so the queue is the same list on every machine the
+account pairs, it shows up on RomM's own Collections page, and any client may reorder or
+edit it:
+
+- the first press **creates the collection** — description "Queued from RomMArcade" — and
+  puts the game in it; later presses just add;
+- the button turns cyan and reads **In Play Next**; pressing it again takes the game out
+  (and never creates the collection just to leave it empty);
+- the queue's page reads in the order games were **added**, not A–Z, because a queue
+  sorted by name is not a queue;
+- a **Play Next** collection owned by another account is ignored rather than written to,
+  and a read-only token is told it needs `collections.write`.
+
 ## Editing
 
 On a collection you own:

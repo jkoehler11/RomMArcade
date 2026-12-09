@@ -132,9 +132,10 @@ class _State:
 
 class _App:
     enrich_rom = App.enrich_rom
-    # The favorites set needs the collections API; these tests are about the
-    # metadata blocks, so an empty set is the honest stand-in.
+    # The favorites and Play Next sets need the collections API; these tests
+    # are about the metadata blocks, so empty sets are the honest stand-in.
     favorite_ids = staticmethod(lambda: set())
+    play_next_ids = staticmethod(lambda: set())
     rom_similar = App.rom_similar
     rom_by_igdb = App.rom_by_igdb
     patcher_capabilities = App.patcher_capabilities

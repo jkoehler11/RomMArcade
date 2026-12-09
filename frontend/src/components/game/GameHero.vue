@@ -55,6 +55,15 @@ const busy = computed(() => actions.isBusy(props.rom.id))
 const favorite = ref(Boolean(props.rom.favorite))
 const starBusy = ref(false)
 watch(() => props.rom.favorite, (value) => { favorite.value = Boolean(value) })
+/**
+ * Play Next is a RomM collection, not a flag: queuing a game puts it in it,
+ * and the queue is created on the first press.  Like the star, the button only
+ * flips once RomM has answered, so a failed write never leaves a game looking
+ * queued.
+ */
+const queued = ref(Boolean(props.rom.play_next))
+const queueBusy = ref(false)
+watch(() => props.rom.play_next, (value) => { queued.value = Boolean(value) })
 const company = computed(() => String(props.rom.platform_company || ''))
 const companyHref = computed(() => `/company/${encodeURIComponent(company.value)}`)
 const versions = computed(() => props.rom.versions || [])
@@ -101,6 +110,34 @@ async function toggleFavorite(): Promise<void> {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
   } finally {
     starBusy.value = false
+  }
+}
+
+async function togglePlayNext(): Promise<void> {
+  if (queueBusy.value) return
+  queueBusy.value = true
+  const next = !queued.value
+  try {
+    const result = await api.setPlayNext(props.rom.id, next)
+    queued.value = result.queued
+    if (next) {
+      toasts.toast(
+        result.created
+          ? `Play Next created; ${props.rom.name} is first in the queue`
+          : `${props.rom.name} added to Play Next`,
+        'good',
+        3500,
+      )
+    } else {
+      toasts.toast(`${props.rom.name} removed from Play Next`, 'good', 3500)
+    }
+    await queryClient.invalidateQueries({ queryKey: keys.rom(props.rom.id) })
+    await queryClient.invalidateQueries({ queryKey: keys.collections })
+    await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
+  } finally {
+    queueBusy.value = false
   }
 }
 
@@ -240,6 +277,20 @@ async function chooseEmulator(value: string): Promise<void> {
         >
           <AppIcon name="settings" :size="15" /> Manage emulator
         </RouterLink>
+
+        <button
+          class="btn queue"
+          :class="{ on: queued }"
+          type="button"
+          :disabled="queueBusy"
+          :aria-pressed="queued"
+          :title="queued ? 'Remove from Play Next' : 'Queue this game in the Play Next collection'"
+          @click="togglePlayNext"
+        >
+          <span v-if="queueBusy" class="spinner" />
+          <AppIcon v-else :name="queued ? 'check' : 'plus'" :size="15" />
+          {{ queued ? 'In Play Next' : 'Play next' }}
+        </button>
 
         <button
           class="btn star"

@@ -34,16 +34,33 @@ const isVirtual = computed(() => route.query.virtual === '1')
 const isSmart = computed(() => !isVirtual.value && route.query.smart === '1')
 const virtualType = computed(() => String(route.query.type || 'collection'))
 
+/**
+ * The Play Next queue reads in the order games were added: a queue sorted A-Z
+ * is not a queue.  The row is identified from the collections list, not from
+ * this query's own answer, so the sort cannot change under the request.
+ */
+const queueOrder = computed(() => {
+  const found = collectionsQuery.collections.value.find(
+    (entry) => !isVirtual.value && String(entry.id) === id.value,
+  )
+  return Boolean(found?.is_play_next)
+})
+
 const romsQuery = useQuery({
   queryKey: computed(() => keys.collectionRoms(id.value, {
     smart: isSmart.value,
     virtual: isVirtual.value,
     type: virtualType.value,
     genre: genres.value,
+    order: queueOrder.value ? 'added' : 'name',
   })),
   queryFn: () => (isVirtual.value
     ? api.virtualCollectionRoms(id.value, { type: virtualType.value, genres: genres.value })
-    : api.collectionRoms(Number(id.value), { smart: isSmart.value, genres: genres.value })),
+    : api.collectionRoms(Number(id.value), {
+      smart: isSmart.value,
+      genres: genres.value,
+      sort: queueOrder.value ? 'added' : 'name',
+    })),
   staleTime: 30_000,
 })
 
