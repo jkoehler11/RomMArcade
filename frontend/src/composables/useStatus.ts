@@ -18,19 +18,44 @@ export const useStatusStore = createGlobalState(() => {
   const ready = ref(false)
   const fatal = ref('')
 
+  /**
+   * Boot had no upper bound.  A server that answers 503 fails fast and the
+   * error state shows in half a second; a server that answers *slowly* held the
+   * boot overlay for as long as the chain of calls took - measured at 23s
+   * through an 8s-per-call backend - and one that hangs never resolves at all.
+   * There is no cancel in fetch here, so the race just stops waiting: the
+   * overlay leaves, the error state renders, and a retry starts clean.
+   */
+  const BOOT_DEADLINE_MS = 10_000
+
+  function withDeadline<T>(work: Promise<T>, label: string): Promise<T> {
+    return Promise.race([
+      work,
+      new Promise<T>((_resolve, reject) => {
+        setTimeout(
+          () => reject(new Error(`${label} did not answer within ${BOOT_DEADLINE_MS / 1000}s`)),
+          BOOT_DEADLINE_MS,
+        )
+      }),
+    ])
+  }
+
   async function load(): Promise<void> {
+    // Both calls go out together: they were sequential, so a slow server paid
+    // for each one in turn.
+    const statusCall = withDeadline(api.status(), 'The RomMArcade service')
+    const configCall = withDeadline(api.config(), 'The RomMArcade config')
+      .then((answer) => answer.config)
+      .catch(() => null)
     try {
-      status.value = await api.status()
+      status.value = await statusCall
     } catch (error) {
       fatal.value = error instanceof Error ? error.message : String(error)
       ready.value = true
+      void configCall
       return
     }
-    try {
-      config.value = (await api.config()).config
-    } catch {
-      config.value = null
-    }
+    config.value = await configCall
     ready.value = true
   }
 
