@@ -1,0 +1,17 @@
+{
+ "case": "Q12 focus during boot",
+ "executor": "@ux",
+ "judge": "@qa",
+ "commit": "c4cb0fe",
+ "bundle": "main-CUkQ40cf.js",
+ "bundle_sha256_16": "9c8936d00d5aaf20",
+ "viewport": "1280x800",
+ "steps": [
+  {
+   "s": 1,
+   "observed": "three Tab keydowns at t=1s of a delayed boot; document.activeElement stayed BODY every time \u2014 nothing behind the v-show overlay takes focus",
+   "verdict_candidate": "pass on the hypothesis; see note"
+  }
+ ],
+ "notes": "Pass is half the story: BODY is not the boot surface, it is nothing. There is no focusable control at all while booting, so a keyboard user has no escape hatch \u2014 which is the other half of Q11 s2."
+}

@@ -5,8 +5,25 @@ import { shortDate } from './format'
  * `filename` + `emulator_name` + `size_bytes` + `mtime` on one side, `name` +
  * `emulator` + `size` + `updated_at` on the other.  These helpers keep every
  * save list showing the same four facts instead of a row of blanks.
+ *
+ * The parameter is a shape, not `Record<string, unknown>`: the callers pass
+ * typed interfaces (`SaveRow`, `LocalSave`) and a type with an index signature
+ * would reject them — which is how two real type errors sat unnoticed behind a
+ * `vue-tsc --noEmit` that was checking zero files.
  */
-export type SaveArtifact = Record<string, unknown>
+export interface SaveArtifact {
+  filename?: unknown
+  name?: unknown
+  title_id?: unknown
+  path?: unknown
+  emulator_name?: unknown
+  emulator?: unknown
+  size_bytes?: unknown
+  size?: unknown
+  mtime?: unknown
+  modified_at?: unknown
+  updated_at?: unknown
+}
 
 export function saveArtifactName(row: SaveArtifact): string {
   const explicit = String(row.filename || row.name || row.title_id || '').trim()

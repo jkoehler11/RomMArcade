@@ -1,0 +1,57 @@
+{
+ "engine": "WebKitGTK 4.1 (WebKit2 4.1, GTK3), Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15",
+ "host": "james-theliomira (EndeavourOS, KWin Wayland session 2, RX 6600/RADV)",
+ "commit": "ui/declutter 1a6a9d9 (W3/W4/W7, W1 not landed)",
+ "method": "audit/gtk_probe.py: Gtk window + WebKit2.WebView at exact size, loads the app through an ssh -R tunnel to the mock stack, then run_javascript + get_snapshot (the webview renders itself, so nothing depends on which window is on top)",
+ "route": "/game/134 (Metroid Prime)",
+ "rows": [
+  {
+   "viewport": 1000,
+   "innerWidth": 1000,
+   "innerHeight": 640,
+   "bar_client": 990,
+   "bar_scroll": 1422,
+   "bar_overflow": 432,
+   "clipped": [
+    "searchbox",
+    "update-pill",
+    "server-pill",
+    "icon-btn"
+   ],
+   "doc_overflow": 432,
+   "tab_top": 470,
+   "content_below_tabs": 126,
+   "snapshot": "evidence/webkitgtk-1000.png"
+  },
+  {
+   "viewport": 1280,
+   "innerWidth": 1280,
+   "innerHeight": 800,
+   "bar_client": 1270,
+   "bar_scroll": 1433,
+   "bar_overflow": 163,
+   "clipped": [
+    "server-pill",
+    "icon-btn"
+   ],
+   "doc_overflow": 163,
+   "tab_top": 479,
+   "content_below_tabs": 277,
+   "snapshot": "evidence/webkitgtk-1280.png"
+  },
+  {
+   "viewport": 1540,
+   "innerWidth": 1540,
+   "innerHeight": 800,
+   "bar_client": 1530,
+   "bar_scroll": 1530,
+   "bar_overflow": 0,
+   "clipped": [],
+   "doc_overflow": 0,
+   "tab_top": 482,
+   "content_below_tabs": 274,
+   "snapshot": null
+  }
+ ],
+ "conclusion": "B1 reproduces in the shipping engine at 1000 and 1280. At 1540 WebKitGTK FITS (0 px) while Chromium overflows 2 px, so 1540 is not a shared gate width - it is Chromium-specific. W3/W4 hold in WebKitGTK (tabTop 470/479 vs Chromium 470/482)."
+}

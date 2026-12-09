@@ -96,7 +96,10 @@ export function queryString(params: Record<string, unknown> = {}): string {
 type Options = Omit<RequestOptions, 'body' | 'method'>
 
 export const api = {
-  status: () => request<import('./types').Status>('/api/status'),
+  // signal lets boot cancel a request it has stopped waiting for - a stale
+  // answer arriving after the deadline must not hold a connection open.
+  status: (options?: import('./client').RequestOptions) =>
+    request<import('./types').Status>('/api/status', options),
   update: () => request<{ update: import('./types').UpdateInfo }>('/api/update'),
   checkUpdate: (force = true) =>
     request<{ update: import('./types').UpdateInfo }>('/api/update/check', {
@@ -116,7 +119,8 @@ export const api = {
       body: { version },
     }),
 
-  config: () => request<import('./types').ConfigResponse>('/api/config'),
+  config: (options?: import('./client').RequestOptions) =>
+    request<import('./types').ConfigResponse>('/api/config', options),
   saveConfig: (body: unknown) => request<import('./types').ConfigResponse>('/api/config', { method: 'PUT', body }),
   highscoreStatus: () =>
     request<import('./types').HighScoreStatus>('/api/highscores/status', { timeout: 30_000 }),

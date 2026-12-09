@@ -16,11 +16,12 @@ function open(): void {
     :class="updates.classes.value"
     type="button"
     :title="updates.title.value"
+    :aria-label="updates.title.value"
     :disabled="updates.checking.value"
     @click="open"
   >
     <span v-if="!updates.glyph.value" class="spinner" aria-hidden="true" />
     <AppIcon v-else :name="updates.glyph.value" :size="15" />
-    <span>{{ updates.label.value }}</span>
+    <span class="label">{{ updates.label.value }}</span>
   </button>
 </template>

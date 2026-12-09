@@ -1,0 +1,28 @@
+{
+  "note": "The layout gate. audit/measure.js reads these defaults inline; this file is the pinned copy a human or CI script compares against. If a mock-stack edit changes /game/134's title, the run is invalid and tabTop/y-values stop being comparable across batches.",
+  "gatedWidths": [1920, 1440, 1366, 1280, 1000, 860, 760],
+  "height": 640,
+  "routes": [
+    { "hash": "/", "name": "library" },
+    { "hash": "/platforms", "name": "platforms" },
+    { "hash": "/installed", "name": "installed" },
+    { "hash": "/collections", "name": "collections" },
+    { "hash": "/jukebox", "name": "jukebox" },
+    { "hash": "/emulators", "name": "emulators" },
+    { "hash": "/settings", "name": "settings" },
+    { "hash": "/game/134", "name": "game", "expectTitle": "Metroid Prime" }
+  ],
+  "thresholds": {
+    "barOverflow": 0,
+    "docOverflow": 0,
+    "contentBelowTabs": ">= 120"
+  },
+  "widthsThatMustPass": "1920 (maximised first paint on a 27in display) — a fix that only works below 1440 is not a fix",
+  "measured": {
+    "date": "2026-12-09",
+    "commit": "ac9e7ea + ux/w3-w4-w7 (uncommitted)",
+    "headerOverflowBoundary": "fails at viewport <= 1540px, fits at >= 1560px (content needs 1532px of bar)",
+    "gameTabTopAt1000x640": { "before": 580, "after": 470 },
+    "contentBelowTabsAt1000x640": { "before": 48, "after": 126 }
+  }
+}

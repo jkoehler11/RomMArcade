@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -51,6 +51,16 @@ const activeNav = computed(() => {
 })
 
 const booted = computed(() => status.ready.value && !status.kioskCabinet.value)
+
+// A boot that says nothing for eight seconds looks like a crash. After four,
+// say what is happening; the deadline lives in useStatus (10s to the error state).
+const bootSlow = ref(false)
+let slowTimer: number | undefined
+watch(booted, (done) => {
+  if (!done) return
+  if (slowTimer !== undefined) window.clearTimeout(slowTimer)
+  bootSlow.value = false
+})
 
 async function handleDeeplink(target: DeeplinkTarget): Promise<void> {
   if (target.rom) {
@@ -114,6 +124,9 @@ useEventListener(document, 'keydown', (event: KeyboardEvent) => {
 })
 
 onMounted(async () => {
+  slowTimer = window.setTimeout(() => {
+    if (!booted.value) bootSlow.value = true
+  }, 4000)
   await status.load()
   status.applyDisplayMode()
   if (status.fatal.value) return
@@ -138,6 +151,7 @@ onMounted(async () => {
   <div class="boot" :class="{ done: booted }" aria-hidden="true">
     <div class="boot-mark"><span>RomM</span><span>Arcade</span></div>
     <div class="boot-bar"><i /></div>
+    <p v-if="bootSlow" class="boot-note">Still connecting to your RomM server…</p>
   </div>
 
   <header v-show="booted" class="topbar">
@@ -151,6 +165,7 @@ onMounted(async () => {
         :key="item.key"
         :to="item.to"
         :class="{ active: activeNav === item.key }"
+        :aria-current="activeNav === item.key ? 'page' : undefined"
       >
         {{ item.label }}
       </RouterLink>

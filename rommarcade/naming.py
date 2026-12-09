@@ -19,7 +19,16 @@ ADDENDA_CATEGORIES = {"patch", "update"}
 
 
 class InstallError(RuntimeError):
-    """An install step worth showing to the user as-is."""
+    """An install step worth showing to the user as-is.
+
+    ``payload`` rides along to the JSON body so a refusal can name what it
+    collided with (an active job id, the rom that owns the destination) instead
+    of only a sentence.
+    """
+
+    def __init__(self, message: str, payload: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.payload = payload or {}
 
 
 def _game_files(rom: dict[str, Any]) -> list[dict[str, Any]]:

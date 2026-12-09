@@ -2673,7 +2673,9 @@ class App:
         except ConfigError as exc:
             return 400, {"Content-Type": "application/json"}, {"error": str(exc)}
         except InstallError as exc:
-            return 409, {"Content-Type": "application/json"}, {"error": str(exc)}
+            body = {"error": str(exc)}
+            body.update(getattr(exc, "payload", None) or {})
+            return 409, {"Content-Type": "application/json"}, body
         except RomMError as exc:
             status = 401 if exc.auth_failed else 502
             return status, {"Content-Type": "application/json"}, {"error": str(exc), "romm_status": exc.status}
