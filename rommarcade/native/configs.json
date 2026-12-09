@@ -1510,6 +1510,111 @@
         "vulkan",
         "windows-desktop"
       ]
+    },
+    {
+      "id": "cfg_pcsx2-first-run",
+      "slug": "pcsx2-first-run",
+      "name": "PCSX2 \u2014 first run (skip the setup wizard)",
+      "emulator": "pcsx2",
+      "platforms": [
+        "ps2"
+      ],
+      "os": {
+        "families": [
+          "windows"
+        ],
+        "distros": [
+          "windows"
+        ],
+        "versions": [
+          "11"
+        ]
+      },
+      "device": "windows-desktop",
+      "settings": {
+        "files": [
+          {
+            "target": "pcsx2-ini",
+            "settings": {
+              "UI": {
+                "SetupWizardIncomplete": "false",
+                "SetupWizardIncompleteVersion": "1"
+              },
+              "EmuCore/GS": {
+                "upscale_multiplier": "3",
+                "AspectRatio": "Auto 4:3/3:2",
+                "VsyncEnable": "0",
+                "FrameLimitEnable": "true"
+              }
+            }
+          }
+        ]
+      },
+      "description": "A fresh PCSX2 opens its Setup Wizard instead of the game, and the Play button then reports an emulator that is running but showing nothing. This marks the wizard complete and points the BIOS folder at the library, so a first launch goes straight to the game.",
+      "author": "emulibrary",
+      "license": "CC0-1.0",
+      "tested": false,
+      "emulator_version": null,
+      "tags": [
+        "first-run",
+        "setup",
+        "wizard",
+        "windows-desktop"
+      ],
+      "status": "builtin",
+      "provenance": {
+        "source": "emulibrary curated catalogue",
+        "method": "curated from documented configuration keys",
+        "checked": "2026-11-30"
+      },
+      "notes": [
+        "Applied only when PCSX2 has no configuration yet, or still has SetupWizardIncomplete set.",
+        "Leaves the graphics API on Automatic: forcing Vulkan here makes a fresh install fail with \"Failed to initialize GS\" on a machine without Vulkan. The balanced profiles choose a renderer explicitly.",
+        "Every change is backed up."
+      ]
+    },
+    {
+      "id": "cfg_dolphin-first-run",
+      "slug": "dolphin-first-run",
+      "name": "Dolphin \u2014 first run (open the disc image, not a warning)",
+      "emulator": "dolphin",
+      "platforms": [
+        "gc",
+        "wii"
+      ],
+      "os": {
+        "families": [
+          "windows"
+        ],
+        "distros": [
+          "windows"
+        ],
+        "versions": [
+          "11"
+        ]
+      },
+      "device": "windows-desktop",
+      "settings": {
+        "files": [
+          {
+            "target": "dolphin-main",
+            "settings": {
+              "Interface": {
+                "SkipNKitWarning": "True"
+              },
+              "Analytics": {
+                "Enabled": "False",
+                "PermissionAsked": "True"
+              }
+            }
+          }
+        ]
+      },
+      "description": "Two dialogs stand between Play and a GameCube or Wii game: the NKit warning for NKit disc images and the usage-statistics question on a fresh install. Both are answered here, before the first launch.",
+      "author": "emulibrary",
+      "tags": [
+        "first-run"
+      ]
     }
   ]
 }

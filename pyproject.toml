@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rommarcade"
-version = "0.18.5"
+version = "0.18.6"
 description = "An EmuLibrary arcade front-end for RomM libraries"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "jkoehler11" }]
 dependencies = [
-  "emulibrary @ git+https://github.com/jkoehler11/emulibrary.git@v1.5.4",
+  "emulibrary @ git+https://github.com/jkoehler11/emulibrary.git@v1.5.5",
 ]
 
 [project.optional-dependencies]
