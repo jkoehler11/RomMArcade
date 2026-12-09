@@ -1169,6 +1169,27 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   .tabs { flex-direction: row; position: static; overflow-x: auto; }
   .tab { white-space: nowrap; }
 }
+/* ---------- W1-min: keep the shell inside the window ----------
+   Not an IA change: the six destinations, the search box and all three status
+   controls stay exactly where they are. What gives way first is text that has
+   an icon standing next to it, then the brand wordmark, then nav padding.
+   Measured need at the 1000px window floor was 524px of overflow. */
+@media (max-width: 1560px) {
+  .topbar { gap: 14px; }
+  .searchbox { width: auto; flex: 1 1 140px; min-width: 110px; max-width: 340px; }
+  .update-pill, .server-pill {
+    width: 36px; padding: 0; justify-content: center; gap: 0; flex: none;
+  }
+  .update-pill .label, .server-pill span { display: none; }
+  .server-pill { max-width: none; }
+}
+@media (max-width: 1280px) {
+  .brand-text { display: none; }
+  .topnav a { padding: 8px 10px; font-size: 14.5px; }
+}
+@media (max-width: 1120px) {
+  .topnav a { padding: 8px 8px; font-size: 14px; }
+}
 @media (max-width: 860px) {
   .topnav { display: none; }
   .topbar { gap: 12px; }

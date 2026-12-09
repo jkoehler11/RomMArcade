@@ -21,7 +21,7 @@ const title = computed(() => {
 </script>
 
 <template>
-  <RouterLink class="server-pill" :class="tone" to="/settings/server" :title="title">
+  <RouterLink class="server-pill" :class="tone" to="/settings/server" :title="title" :aria-label="title">
     <i class="dot" />
     <span>{{ label }}</span>
   </RouterLink>
