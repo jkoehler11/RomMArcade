@@ -60,7 +60,7 @@ refusal rather than hiding the control.
 ## Closing the sheet does not cancel it
 
 An upload is a background transfer, not a modal task. **Close** (or Escape, or a click
-outside the sheet) hides the queue and its progress moves to the **Downloads tray** in
+outside the sheet) hides the queue and its progress moves to the **Activities tray** in
 the bottom-right, next to installs. The file keeps uploading, the scan is still
 followed, and the shelf still refreshes when it finishes. The tray row shows bytes,
 speed and the target platform; **×** cancels that file, and a finished or failed row

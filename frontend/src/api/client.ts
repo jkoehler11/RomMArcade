@@ -169,6 +169,13 @@ export const api = {
     const query = queryString({ ...params, ...(options.fresh ? { fresh: 1 } : {}) })
     return request<import('./types').RomList>(`/api/roms?${query}`, { timeout: 60_000, ...options })
   },
+  /**
+   * Drop the server's library snapshot and rebuild it from RomM.  The header's
+   * Refresh button needs this: invalidating the browser's queries alone re-read
+   * the same ten-minute-old answer.
+   */
+  libraryRefresh: () =>
+    request<{ ok: boolean; games: number }>('/api/library/refresh', { method: 'POST', timeout: 120_000 }),
   /** The genre labels in the library (optionally one platform) and their counts. */
   genres: (params: { platform?: string } = {}) =>
     request<import('./types').GenreFacet>(`/api/genres?${queryString(params)}`),

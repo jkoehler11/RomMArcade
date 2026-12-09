@@ -65,6 +65,14 @@ describe('DownloadTray speed label', () => {
     wrapper.unmount()
   })
 
+  it('is called the Activities tray', async () => {
+    const wrapper = mountTray()
+    await nextTick()
+    expect(wrapper.get('aside.tray').attributes('aria-label')).toBe('Activities')
+    expect(wrapper.get('.tray-head').text()).toContain('Activities')
+    wrapper.unmount()
+  })
+
   it('shows an upload rate the same way', async () => {
     state.jobs.value = []
     state.items.value = [

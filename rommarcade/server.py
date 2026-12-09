@@ -237,6 +237,9 @@ class App:
         self._platforms_lock = threading.Lock()
         self._library_lock = threading.Lock()
         self._cache: dict[str, tuple[float, Any]] = {}
+        # When the cached library last asked RomM how big its list is; see
+        # `_library_moved`.
+        self._library_probe_at = 0.0
         self.downloads = DownloadManager(
             self.state,
             self.log_file,
@@ -837,18 +840,54 @@ class App:
         to the emulator provider, not to the game shelf.
         """
         cached = self._cache_get("library", LIBRARY_TTL)
-        if cached is not None:
+        if cached is not None and not self._library_moved():
             return cached
         with self._library_lock:
             cached = self._cache_get("library", LIBRARY_TTL)
-            if cached is not None:
+            if cached is not None and not self._library_moved():
                 return cached
             return self._build_library()
+
+    def _library_moved(self) -> bool:
+        """True when RomM's list no longer matches the cached library snapshot.
+
+        The snapshot lives for ten minutes, and a scan this app did not queue -
+        RomM's own web UI, another device, a watched folder - never tells it the
+        library changed, so an uploaded game stayed invisible while the counts
+        on the server had already moved.  Ask RomM how many entries it has (one
+        cheap request, throttled to `LIBRARY_PROBE_INTERVAL`) and rebuild when
+        the number no longer matches the one the snapshot was built from, so a
+        new game shows up in about a minute instead of after the TTL.
+        """
+        if self._cache_get("library", LIBRARY_TTL) is None:
+            return False
+        built_total = self._cache_get("library-total", LIBRARY_TTL)
+        if built_total is None:
+            return False
+        now = _now()
+        with self._lock:
+            if now - self._library_probe_at < LIBRARY_PROBE_INTERVAL:
+                return False
+            self._library_probe_at = now
+        try:
+            total = int(self.client().roms(limit=1).get("total") or 0)
+        except (RomMError, HttpError, OSError):
+            return False
+        if total == int(built_total):
+            return False
+        with self._lock:
+            self._cache.pop("library", None)
+            self._cache.pop("library-total", None)
+            # The platform rows carry the per-platform counts, so they moved too.
+            self._cache.pop("platforms", None)
+        self.log(f"library changed on RomM ({built_total} -> {total}); rebuilding")
+        return True
 
     def _build_library(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         try:
             offset = 0
+            total = 0
             while offset < MAX_LIBRARY:
                 data = self.client().roms(limit=500, offset=offset, with_files=True)
                 batch = data.get("items") or []
@@ -861,7 +900,28 @@ class App:
                     break
         except RomMError:
             return []
+        with self._lock:
+            self._library_probe_at = _now()
+        self._cache_set("library-total", total)
         return self._cache_set("library", collapse_sibling_roms(items))
+
+    def refresh_library(self) -> dict[str, Any]:
+        """Forget the library and platform lists, then answer with what is there.
+
+        The header's Refresh button only invalidated the browser's queries, so
+        it re-read the same ten-minute-old snapshot and an upload RomM had
+        already scanned stayed invisible.  Dropping the server-side caches is
+        what makes that button mean what it says; rebuilding here (rather than
+        leaving it to the next reader) also gives the toast a real count.
+        """
+        with self._lock:
+            self._cache.pop("library", None)
+            self._cache.pop("library-total", None)
+            self._cache.pop("platforms", None)
+            self._library_probe_at = 0.0
+        games = len(self.library_roms())
+        self._warm_platforms()
+        return {"ok": True, "games": games}
 
     def _game_ids(self) -> set[int]:
         return {int(rom["id"]) for rom in self.library_roms() if rom.get("id") is not None}
@@ -3356,6 +3416,9 @@ class App:
 
         if route == ("POST", "/api/library"):
             return 200, JSON, self.save_library(body if isinstance(body, dict) else {})
+
+        if route == ("POST", "/api/library/refresh"):
+            return 200, JSON, self.refresh_library()
 
         if route == ("GET", "/api/installs"):
             hidden, allow = self.visibility_sets()
@@ -6200,6 +6263,10 @@ JSON = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-
 # TTL only means "ask RomM again when something happened", not "serve stale".
 LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
+# How often a cached library may ask RomM for its entry count, so a scan this
+# app did not queue (RomM's own UI, another device) is noticed while the TTL
+# still has minutes to run.
+LIBRARY_PROBE_INTERVAL = 30.0
 # How often the upload path checks the scan task it queued, before dropping the
 # library cache.  RomM registers the uploaded file during that scan.
 SCAN_WATCH_INTERVAL = 3.0

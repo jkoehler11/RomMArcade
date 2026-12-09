@@ -90,7 +90,7 @@ async function start(): Promise<void> {
       <p class="note">
         The file lands in RomM's folder for this platform and RomM scans it straight away. A .zip
         stays a single game: RomM reads inside it, and it is unpacked when you install. Close this
-        sheet and the transfer keeps going in Downloads.
+        sheet and the transfer keeps going in Activities.
       </p>
 
       <label
@@ -146,7 +146,7 @@ async function start(): Promise<void> {
       <p v-if="progress" class="note">{{ progress }}</p>
 
       <div class="row end" style="margin-top:6px">
-        <button class="btn ghost" type="button" title="Close; uploads keep running in Downloads" @click="emit('update:visible', false)">
+        <button class="btn ghost" type="button" title="Close; uploads keep running in Activities" @click="emit('update:visible', false)">
           Close
         </button>
         <button class="btn primary" type="button" :disabled="!canStart" @click="start">

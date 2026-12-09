@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -30,6 +30,9 @@ const toasts = useToasts()
 const queryClient = useQueryClient()
 const route = useRoute()
 const router = useRouter()
+// A library rebuild reads every page from RomM, so the header button stays
+// busy instead of being clicked twice.
+const refreshing = ref(false)
 
 const nav = [
   { key: 'library', label: 'Library', to: '/' },
@@ -68,9 +71,22 @@ async function handleDeeplink(target: DeeplinkTarget): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  await queryClient.invalidateQueries()
-  await status.refreshStatus()
-  toasts.toast('Library refreshed', 'good')
+  refreshing.value = true
+  try {
+    // The server caches the library for ten minutes, so dropping the browser's
+    // queries alone re-read the old snapshot.  Ask it to rebuild first.
+    const result = await api.libraryRefresh()
+    await queryClient.invalidateQueries()
+    await status.refreshStatus()
+    toasts.toast(
+      typeof result.games === 'number' ? `Library refreshed · ${result.games} games` : 'Library refreshed',
+      'good',
+    )
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
+  } finally {
+    refreshing.value = false
+  }
 }
 
 async function toggleFullscreen(): Promise<void> {
@@ -142,7 +158,15 @@ onMounted(async () => {
     <SearchBox />
     <UpdatePill />
     <ServerPill />
-    <button class="icon-btn" type="button" title="Refresh library" aria-label="Refresh library" @click="refresh">
+    <button
+      class="icon-btn"
+      type="button"
+      :disabled="refreshing"
+      :class="{ busy: refreshing }"
+      :title="refreshing ? 'Reading the library from RomM…' : 'Refresh library'"
+      aria-label="Refresh library"
+      @click="refresh"
+    >
       <AppIcon name="refresh" />
     </button>
   </header>

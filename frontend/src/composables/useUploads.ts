@@ -40,7 +40,7 @@ const run = Date.now().toString(36)
 
 /**
  * Uploads are background transfers, not modal tasks: closing the sheet hands
- * the rows to the Downloads tray and the transfer keeps going.  The queue is
+ * the rows to the Activities tray and the transfer keeps going.  The queue is
  * therefore owned here, above both surfaces, and the sheet only draws it.
  */
 export const useUploadsStore = createGlobalState(() => {

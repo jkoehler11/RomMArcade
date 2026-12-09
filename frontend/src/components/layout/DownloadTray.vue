@@ -169,10 +169,10 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
 </script>
 
 <template>
-  <aside v-if="visible && !minimized" class="tray" aria-label="Downloads">
+  <aside v-if="visible && !minimized" class="tray" aria-label="Activities">
     <div class="tray-head">
       <AppIcon name="download" :size="16" />
-      Downloads
+      Activities
       <!-- One chip per state: a single chip had to be shortened to fit and then
            stopped saying what the panel is there to answer. -->
       <span v-for="row in breakdown" :key="row.status" class="count">{{ row.count }} {{ row.status }}</span>
@@ -180,7 +180,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
         class="icon-btn small"
         type="button"
         :title="count ? 'Minimize; transfers keep running' : 'Hide these transfers'"
-        :aria-label="count ? 'Minimize the downloads panel' : 'Hide these transfers'"
+        :aria-label="count ? 'Minimize the activities panel' : 'Hide these transfers'"
         @click="close"
       >
         <AppIcon :name="count ? 'minus' : 'close'" :size="15" />
@@ -264,12 +264,12 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
     class="tray-pill"
     :class="{ live: count > 0 }"
     type="button"
-    title="Show the downloads panel"
-    aria-label="Show the downloads panel"
+    title="Show the activities panel"
+    aria-label="Show the activities panel"
     @click="minimized = false"
   >
     <AppIcon name="download" :size="15" />
-    <span class="pill-label">{{ count ? summary : 'Downloads' }}</span>
+    <span class="pill-label">{{ count ? summary : 'Activities' }}</span>
     <span v-if="count" class="pill-dot" aria-hidden="true" />
   </button>
 </template>
