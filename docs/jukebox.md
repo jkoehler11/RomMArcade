@@ -32,8 +32,9 @@ knows, and can fix the tags before RomM ever sees them.
 
 The header counts tracks, games and total minutes. The search box filters titles,
 artists and albums. Playing from a list builds a queue; the player bar stays at the
-bottom of the window across pages, and the queue, position and volume are remembered
-per browser.
+bottom of the window across pages, and the queue, position, volume and whether the
+bar is open are remembered per browser — close it and it stays closed on the next
+start, even though the queue is still there to reopen from the Jukebox page.
 
 ## Playback and the operating system
 

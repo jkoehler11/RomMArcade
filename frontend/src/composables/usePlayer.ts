@@ -17,11 +17,14 @@ export const usePlayer = createGlobalState(() => {
   const volume = useLocalStorage<number>('rommarcade.player.volume', 0.85)
   const shuffle = useLocalStorage<boolean>('rommarcade.player.shuffle', false)
   const repeat = useLocalStorage<RepeatMode>('rommarcade.player.repeat', 'off')
-  const label = ref('')
+  // The queue outlives a reload, so "the listener closed the bar" has to as
+  // well: kept in memory it reset to false on every start and put the bar back
+  // for a queue nobody had on screen when they quit.
+  const label = useLocalStorage<string>('rommarcade.player.label', '')
+  const dismissed = useLocalStorage<boolean>('rommarcade.player.dismissed', false)
   const playing = ref(false)
   const position = ref(0)
   const duration = ref(0)
-  const dismissed = ref(false)
   const ready = ref(false)
 
   let audio: HTMLAudioElement | null = null
