@@ -377,6 +377,77 @@ class UpdateServiceTests(unittest.TestCase):
                     self.assertEqual(handle.read(), "old")
 
 
+class WindowsInstallerTests(unittest.TestCase):
+    """The silent setup must reopen the app itself: nothing else does."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-win-update-")
+        self.service = UpdateService(
+            state_path=os.path.join(self.tmp, "update-state.json"),
+            download_dir=os.path.join(self.tmp, "updates"),
+        )
+        self.calls: list[list[str]] = []
+        self.timers: list[tuple[float, object]] = []
+
+        def popen(argv, **kwargs):  # noqa: ANN001, ANN003, ANN202 - test double
+            self.calls.append(list(argv))
+            return mock.Mock()
+
+        def timer(interval, callback):  # noqa: ANN001, ANN202 - test double
+            self.timers.append((interval, callback))
+            return mock.Mock()
+
+        self.patches = [
+            mock.patch.object(updates_mod, "platform_key", lambda: "win32"),
+            mock.patch.object(updates_mod.subprocess, "Popen", popen),
+            mock.patch.object(updates_mod.threading, "Timer", timer),
+            mock.patch.object(sys, "frozen", True, create=True),
+            mock.patch.object(sys, "executable", r"C:\Users\james\AppData\Local\Programs\RomMArcade\RomMArcade.exe"),
+        ]
+        for entry in self.patches:
+            entry.start()
+
+    def tearDown(self):
+        for entry in reversed(self.patches):
+            entry.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_the_setup_runs_from_a_helper_that_starts_the_app_again(self):
+        setup = os.path.join(self.tmp, "RomMArcade-9.9.9-windows-x64-setup.exe")
+        open(setup, "wb").close()
+
+        message = self.service._install_windows(setup)
+
+        self.assertIn("reopens", message)
+        self.assertEqual(len(self.calls), 1)
+        runner = self.calls[0]
+        self.assertEqual(runner[:2], ["cmd", "/c"], "a .cmd helper needs cmd.exe")
+        script_path = runner[2]
+        self.assertTrue(script_path.endswith(".cmd"))
+        self.assertTrue(os.path.isfile(script_path))
+        with open(script_path, encoding="utf-8") as handle:
+            script = handle.read()
+
+        lines = [line for line in script.splitlines() if line.strip() and not line.startswith("@") and not line.startswith("rem")]
+        self.assertTrue(lines[0].startswith('start "" /wait "'), "the app waits for the setup")
+        self.assertIn(setup, lines[0])
+        self.assertIn("/SILENT", lines[0])
+        self.assertNotIn("/RESTARTAPPLICATIONS", script, "Setup never closed the app, so it cannot restart it")
+        self.assertEqual(lines[1], 'start "" "' + sys.executable + '"', "the app is started after the setup exits")
+        self.assertTrue(any(line.strip().startswith("del ") for line in script.splitlines()), "the helper removes itself")
+
+        self.assertEqual(len(self.timers), 1, "the running copy still quits so the exe unlocks")
+
+    def test_a_source_checkout_just_runs_the_setup(self):
+        setup = os.path.join(self.tmp, "setup.exe")
+        open(setup, "wb").close()
+        with mock.patch.object(sys, "frozen", False, create=True):
+            self.service._install_windows(setup)
+
+        self.assertEqual(self.calls[0][0], setup)
+        self.assertIn("/SILENT", self.calls[0])
+
+
 class UpdateApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

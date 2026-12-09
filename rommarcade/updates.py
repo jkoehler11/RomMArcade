@@ -598,12 +598,25 @@ class UpdateService:
         return "The installer is open. Finish it there, then reopen RomMArcade."
 
     def _install_windows(self, download: str) -> str:
+        """Run the silent per-user setup, then bring RomMArcade back.
+
+        Nothing else reopens the app after an update.  The installer's own
+        "Launch RomMArcade" entry is post-install and skipped in silent mode,
+        and `/RESTARTAPPLICATIONS` only restarts an application the setup
+        closed itself — this process quits first so the files unlock, so by the
+        time Setup reaches the executable there is nothing to restart.  A small
+        cmd helper therefore waits for Setup to exit (whatever it answered) and
+        starts the freshly installed executable.
+        """
+        argv = [download, "/SILENT", "/CLOSEAPPLICATIONS"]
         try:
-            subprocess.Popen(
-                [download, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
-                close_fds=True,
-                cwd=os.path.dirname(download) or None,
-            )
+            if platform_key() == "win32" and getattr(sys, "frozen", False):
+                script = _windows_restart_script(download, sys.executable)
+                subprocess.Popen(["cmd", "/c", script], close_fds=True,
+                                 cwd=os.path.dirname(download) or None)
+                self._log("the setup will reopen RomMArcade when it finishes")
+            else:
+                subprocess.Popen(argv, close_fds=True, cwd=os.path.dirname(download) or None)
         except OSError as exc:
             raise UpdateError(f"The setup program could not be started: {exc}") from exc
         self._job_update(status="restarting", message="RomMArcade is restarting\u2026")
@@ -649,6 +662,35 @@ class UpdateService:
             self._log("restarting into " + " ".join(argv))
         except OSError as exc:
             self._log(f"could not schedule the restart: {exc}")
+
+
+def _windows_restart_script(setup: str, exe: str) -> str:
+    """Write the cmd helper that reinstalls silently and starts the app again.
+
+    `start /wait` blocks until Setup exits, so the app is only started on the
+    new build; `&`-free line order keeps the restart unconditional — an update
+    that failed still leaves a working copy behind, and the person asked for the
+    app back, not for the installer's exit code.  The script deletes itself and
+    lives in the temp folder so a failed run leaves nothing behind.
+    """
+    folder = tempfile.gettempdir()
+    path = os.path.join(folder, f"rommarcade-update-{os.getpid()}.cmd")
+    lines = [
+        "@echo off",
+        "rem Written by RomMArcade: finish the silent update, then reopen the app.",
+        f'start "" /wait {_cmd_quote(setup)} /SILENT /CLOSEAPPLICATIONS',
+        f'start "" {_cmd_quote(exe)}',
+        'del "%~f0" >nul 2>&1',
+        "",
+    ]
+    with open(path, "w", encoding="utf-8", newline="\r\n") as handle:
+        handle.write("\n".join(lines))
+    return path
+
+
+def _cmd_quote(value: str) -> str:
+    """Quote one path for a cmd.exe command line, doubling any quote inside."""
+    return '"' + str(value).replace('"', '""') + '"'
 
 
 def _unlink(path: str) -> None:

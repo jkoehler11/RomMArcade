@@ -119,7 +119,7 @@ describe('DownloadTray close', () => {
     await wrapper.get('.tray-head .icon-btn').trigger('click')
     await nextTick()
     expect(wrapper.find('.tray').exists()).toBe(false)
-    expect(wrapper.get('.tray-pill').text()).toContain('1 transfer')
+    expect(wrapper.get('.tray-pill').text()).toContain('1 uploading')
 
     // The transfer is still drawn by the store; only the panel is folded away.
     expect(state.items.value).toHaveLength(1)
@@ -141,7 +141,62 @@ describe('DownloadTray close', () => {
     await nextTick()
     await wrapper.get('.tray-head .icon-btn').trigger('click')
     await nextTick()
-    expect(wrapper.get('.tray-pill').text()).toContain('2 transfers')
+    expect(wrapper.get('.tray-pill').text()).toContain('1 processing · 1 scanning')
+    wrapper.unmount()
+  })
+
+  it('spells out what is moving, by state, in pipeline order', async () => {
+    state.jobs.value = [
+      { id: 'job-1', name: 'Game', status: 'downloading', progress: 0.2, received: MB, total: 5 * MB, speed: MB },
+      { id: 'job-2', name: 'Other', status: 'queued', progress: 0, received: 0, total: MB, speed: 0 },
+    ]
+    state.items.value = [
+      { id: 'up-1', name: 'ROM', state: 'queued', percent: 0, sent: 0, size: MB, speed: 0 },
+      { id: 'up-2', name: 'ROM 2', state: 'scanning', percent: 100, sent: MB, size: MB, speed: 0 },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+
+    // One chip per state, running work first and waiting work last; the two
+    // queued rows share the last chip.
+    const chips = () => wrapper.findAll('.tray-head .count').map((chip) => chip.text())
+    expect(chips()).toEqual(['1 downloading', '1 scanning', '2 queued'])
+
+    await wrapper.get('.tray-head .icon-btn').trigger('click')
+    await nextTick()
+    expect(wrapper.get('.tray-pill').text()).toContain('1 downloading · 1 scanning · 2 queued')
+    wrapper.unmount()
+  })
+
+  it('names the extracting row once', async () => {
+    state.jobs.value = [
+      { id: 'job-1', name: 'Game', status: 'extracting', progress: 0.99, received: MB, total: MB, speed: 0 },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+    expect(wrapper.get('.job .note').text()).toBe('Extracting the archive')
+    wrapper.unmount()
+  })
+
+  it('draws a minus while it would minimize and a cross when it would dismiss', async () => {
+    state.jobs.value = [
+      { id: 'job-1', name: 'Game', status: 'downloading', progress: 0.2, received: MB, total: 5 * MB, speed: MB },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+
+    const glyph = () => wrapper.get('.tray-head .icon-btn svg path').attributes('d')
+    expect(glyph()).toBe('M4 11h16v2H4z')
+    expect(wrapper.get('.tray-head .icon-btn').attributes('title')).toContain('Minimize')
+
+    // With nothing running the same press hides the rows outright, so the
+    // control goes back to the cross that says so.
+    state.jobs.value = [
+      { id: 'job-1', name: 'Game', status: 'done', progress: 1, received: 5 * MB, total: 5 * MB, speed: 0 },
+    ]
+    await nextTick()
+    expect(glyph()).not.toBe('M4 11h16v2H4z')
+    expect(wrapper.get('.tray-head .icon-btn').attributes('title')).toContain('Hide')
     wrapper.unmount()
   })
 

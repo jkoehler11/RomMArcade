@@ -72,13 +72,30 @@ onMounted(() => {
 onBeforeUnmount(() => window.clearInterval(sampler))
 
 const visible = computed(() => rows.value.length + uploadRows.value.length > 0)
-const activeDownloads = computed(() =>
-  rows.value.filter((job) => ['queued', 'downloading', 'extracting'].includes(job.status)).length,
-)
-const activeUploads = computed(() =>
-  uploadRows.value.filter((item) => ['queued', 'uploading', 'processing', 'scanning'].includes(item.state)).length,
-)
-const count = computed(() => activeDownloads.value + activeUploads.value)
+/**
+ * What is moving, one line per state, in pipeline order: running work first,
+ * waiting work last.  A bare total said "2 transfers" whether both were
+ * downloading or one was queued behind it, which is the question the pill is
+ * there to answer.
+ */
+const STATUS_ORDER = ['downloading', 'uploading', 'extracting', 'processing', 'scanning', 'queued'] as const
+const ACTIVE_DOWNLOAD = ['queued', 'downloading', 'extracting']
+const ACTIVE_UPLOAD = ['queued', 'uploading', 'processing', 'scanning']
+const breakdown = computed(() => {
+  const counts = new Map<string, number>()
+  const bump = (status: string): void => { counts.set(status, (counts.get(status) || 0) + 1) }
+  for (const job of rows.value) {
+    if (ACTIVE_DOWNLOAD.includes(job.status)) bump(job.status)
+  }
+  for (const item of uploadRows.value) {
+    if (ACTIVE_UPLOAD.includes(item.state)) bump(item.state)
+  }
+  return STATUS_ORDER
+    .filter((status) => counts.has(status))
+    .map((status) => ({ status, count: counts.get(status) || 0 }))
+})
+const count = computed(() => breakdown.value.reduce((total, row) => total + row.count, 0))
+const summary = computed(() => breakdown.value.map((row) => `${row.count} ${row.status}`).join(' · '))
 
 function hide(keys: string[]): void {
   // Only a transfer that still exists needs a remembered id.  Keeping keys for
@@ -156,7 +173,9 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
     <div class="tray-head">
       <AppIcon name="download" :size="16" />
       Downloads
-      <span v-if="count" class="count">{{ count }}</span>
+      <!-- One chip per state: a single chip had to be shortened to fit and then
+           stopped saying what the panel is there to answer. -->
+      <span v-for="row in breakdown" :key="row.status" class="count">{{ row.count }} {{ row.status }}</span>
       <button
         class="icon-btn small"
         type="button"
@@ -164,7 +183,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
         :aria-label="count ? 'Minimize the downloads panel' : 'Hide these transfers'"
         @click="close"
       >
-        <AppIcon name="close" :size="15" />
+        <AppIcon :name="count ? 'minus' : 'close'" :size="15" />
       </button>
     </div>
     <div class="jobs">
@@ -199,7 +218,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
           </button>
         </div>
         <div class="bar"><i :style="{ width: `${job.status === 'downloading' ? Math.max(2, Number(job.progress || 0) * 100) : job.status === 'done' ? 100 : 0}%` }" /></div>
-        <div class="note">{{ job.status === 'extracting' ? 'Extracting' : '' }}{{ downloadNote(job) }}</div>
+        <div class="note">{{ downloadNote(job) }}</div>
       </div>
 
       <div
@@ -250,7 +269,7 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
     @click="minimized = false"
   >
     <AppIcon name="download" :size="15" />
-    <span class="pill-label">{{ count ? (count === 1 ? '1 transfer' : `${count} transfers`) : 'Downloads' }}</span>
+    <span class="pill-label">{{ count ? summary : 'Downloads' }}</span>
     <span v-if="count" class="pill-dot" aria-hidden="true" />
   </button>
 </template>
