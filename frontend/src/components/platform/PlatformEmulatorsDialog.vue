@@ -17,6 +17,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
+import { invalidateEmulatorState } from '@/lib/emulatorState'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
 import BiosManagerDialog from './BiosManagerDialog.vue'
@@ -130,6 +131,9 @@ async function refreshAll(): Promise<void> {
     queryClient.invalidateQueries({ queryKey: keys.platforms }),
     queryClient.invalidateQueries({ queryKey: keys.emulation }),
   ])
+  // A launcher, a core or an emulator version just changed: the game pages
+  // hold their own copy of the mapping and must not keep the old answer.
+  invalidateEmulatorState(queryClient)
 }
 
 async function choose(row: Emulator): Promise<void> {
@@ -216,7 +220,7 @@ async function installCore(core: string): Promise<void> {
     await api.emulationCoreInstall({ platform: slug.value, core, emulator: 'retroarch', allow_download: true })
     toasts.toast(`${core} core installed`, 'good')
     await coresQuery.refetch()
-    await queryClient.invalidateQueries({ queryKey: keys.platforms })
+    invalidateEmulatorState(queryClient)
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   } finally {
@@ -230,6 +234,7 @@ async function removeCore(core: string): Promise<void> {
     await api.emulationCoreUninstall({ platform: slug.value, core, emulator: 'retroarch' })
     toasts.toast(`${core} core removed`, 'good')
     await coresQuery.refetch()
+    invalidateEmulatorState(queryClient)
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   } finally {

@@ -244,6 +244,9 @@ class App:
             on_rom_installed=self._rom_installed,
         )
         self._bios_done_seen: set[str] = set()
+        # Emulator install jobs that have reached a terminal state and already
+        # dropped the cached mapping answers; see `_note_emulation_job`.
+        self._emulation_done_seen: set[str] = set()
         self.started = _now()
         self._pairings: dict[str, dict[str, Any]] = {}
         self._device_identifier = self._load_device_identifier()
@@ -1500,20 +1503,46 @@ class App:
     def emulibrary_job(self, job_id: str) -> dict[str, Any]:
         self.require_emulibrary()
         try:
-            return self.emulibrary.job(job_id)
+            job = self.emulibrary.job(job_id)
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None
         except Exception as exc:  # noqa: BLE001
             raise HttpError(404, f"EmuLibrary install job not found: {exc}") from None
+        self._note_emulation_job(job)
+        return job
 
     def emulibrary_jobs(self, limit: int = 25) -> dict[str, Any]:
         self.require_emulibrary()
         try:
-            return self.emulibrary.jobs(limit=limit)
+            jobs = self.emulibrary.jobs(limit=limit)
         except EmuLibraryUnavailable as exc:
             raise HttpError(409, str(exc)) from None
         except Exception as exc:  # noqa: BLE001
             raise HttpError(502, f"EmuLibrary could not list install jobs: {exc}") from None
+        for job in jobs if isinstance(jobs, list) else []:
+            if isinstance(job, dict):
+                self._note_emulation_job(job)
+        return jobs
+
+    def _note_emulation_job(self, job: dict[str, Any]) -> None:
+        """Drop cached mapping answers once an emulator job reaches a terminal state.
+
+        `rom_detail` caches the whole enriched game for two minutes, mapping
+        included, so a game page keeps answering "RetroArch is not installed"
+        (and offers Install) long after the emulator landed: an emulator install
+        is a background job and this poll is the only place its completion is
+        seen.  The mapping is the part that changed, not RomM's metadata, so
+        forget the mapping-bearing answers instead of the library.
+        """
+        state = str(job.get("state") or "")
+        job_id = str(job.get("id") or "")
+        if not job_id or state not in ("succeeded", "failed", "canceled"):
+            return
+        with self._lock:
+            if job_id in self._emulation_done_seen:
+                return
+            self._emulation_done_seen.add(job_id)
+        self._cache_forget_mappings()
 
     def emulibrary_snapshot(self) -> dict[str, Any]:
         return self.emulation_status()
