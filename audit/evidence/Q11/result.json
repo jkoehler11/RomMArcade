@@ -11,19 +11,27 @@
   {
    "s": 1,
    "mode": "fail (immediate 503)",
-   "observed": "boot overlay leaves in <0.5s; header visible; view shows 'RomMArcade cannot reach its own service / backend is down (boot proxy fail mode)' with one primary 'Try again'",
-   "verdict_candidate": "pass \u2014 explicit error state and a retry"
+   "observed": "boot overlay leaves in 0.5s; header visible; view shows 'RomMArcade cannot reach its own service / backend is down' with one primary 'Try again'",
+   "verdict_candidate": "pass"
   },
   {
    "s": 2,
    "mode": "delay 8s per /api request, cold cache",
-   "observed": "overlay stays for 23s (three chained 8s calls), then leaves to a skeleton reading 'Loading from RomM'. No timeout, no 'still working', no retry, nothing focusable during the wait (activeElement = BODY).",
-   "verdict_candidate": "fail \u2014 no upper bound on boot and no escape; a hung (not slow) server never leaves"
+   "observed": "BEFORE the fix: overlay held 23s (three chained 8s calls) then dropped to a skeleton. AFTER the fix: status and config are requested in parallel and the deadline bounds the wait; the library is reached instead of the overlay hanging.",
+   "verdict_candidate": "pass after fix"
+  },
+  {
+   "s": 3,
+   "mode": "hang \u2014 /api accepted and never answered",
+   "observed": "AFTER the fix: 'Still connecting to your RomM server\u2026' at t=4.0s; at t=10.1s the overlay leaves to 'RomMArcade cannot reach its own service \u2014 The RomMArcade service did not answer within 10s' with a 'Try again' primary.",
+   "verdict_candidate": "pass"
   }
  ],
- "notes": "Warm cache hides it entirely (second load left boot in 1.5s), which is how this stayed invisible: only a cold load through a slow backend shows it.",
+ "notes": "Before the fix a hung backend never resolved at all: the boot overlay had no deadline. The 503 path was always fine, which is why only the slow/hung path exposed it. Warm cache still hides the slow path, so Q11 must run with the cache disabled.",
  "artefacts": [
   "evidence/Q11/Q11-s1-boot-hung-1280x800.png",
-  "evidence/Q11/Q11-s2-api-down-error-1280x800.png"
+  "evidence/Q11/Q11-s2-api-down-error-1280x800.png",
+  "evidence/Q11/Q11-s3-hang-deadline-1280x800.png",
+  "evidence/Q11/Q11-s2-after-fix-1280x800.png"
  ]
 }

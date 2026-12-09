@@ -5,6 +5,7 @@
 
 delay: every /api/ request is held for --delay seconds, then forwarded.
 fail:  every /api/ request answers 503 immediately.
+hang:  every /api/ request is accepted and never answered.
 
 Static assets pass straight through, so the app boots and the shell renders -
 which is exactly the state Q11 is about: the page is up, the API is not.
@@ -31,6 +32,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _serve(self, method: str):
         if not self.path.startswith("/api/"):
             self._proxy(method, None)
+            return
+        if MODE == "hang":
+            # Accept the request and never answer it: the case a timeout exists
+            # for. ThreadingHTTPServer keeps the static assets flowing.
+            time.sleep(3600)
             return
         if MODE == "fail":
             body = b'{"error":"backend is down (boot_proxy fail mode)"}'
@@ -90,7 +96,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8898)
     ap.add_argument("--target", type=int, default=8791)
-    ap.add_argument("--mode", choices=["delay", "fail"], default="delay")
+    ap.add_argument("--mode", choices=["delay", "fail", "hang"], default="delay")
     ap.add_argument("--delay", type=float, default=8.0)
     args = ap.parse_args()
     MODE, DELAY = args.mode, args.delay

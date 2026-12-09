@@ -88,7 +88,7 @@ undefined on the ref, so the sub-heading on `/all/continue` rendered "undefined 
 machine". Found by triaging the typecheck remainder, not by looking at the screen - which is the argument for
 doing the triage.
 
-### B9 · Boot has no upper bound and no escape — P2 (P1 on a slow first run)
+### B9 · Boot has no upper bound and no escape — P2 · **Fixed**
 
 Found by Q11 run twice. With `/api/*` answering 503 immediately the overlay leaves in **< 0.5 s** with
 "RomMArcade cannot reach its own service" and a **Try again** — correct. With each `/api/*` held for 8 s,
@@ -102,8 +102,11 @@ Warm cache hides it entirely: a second load through the same 8 s proxy left boot
 Chromium smoke run ever caught it. Evidence: `audit/evidence/Q11/` (`result.json`, both snapshots),
 `audit/boot_proxy.py`.
 
-Fix (not in this branch): a boot deadline (~10 s) that swaps the overlay for the same error state the 503
-path already renders, and a "still connecting" line after ~4 s so the wait is not silent.
+Fixed in this branch: `useStatus.load()` requests status and config **in parallel** (they were sequential, so a
+slow server was paid for twice) under a **10 s deadline**, and after 4 s the overlay says "Still connecting to
+your RomM server…". Verified against a hanging backend (`boot_proxy.py --mode hang`): the note appears at
+**t=4.0 s**, the overlay leaves at **t=10.1 s** with "The RomMArcade service did not answer within 10s" and a
+**Try again**. Evidence: `audit/evidence/Q11/`, `Q11-s3-hang-deadline-1280x800.png`.
 
 ### W1-min (shipped instead of W1)
 
