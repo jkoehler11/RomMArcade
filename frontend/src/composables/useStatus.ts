@@ -28,23 +28,34 @@ export const useStatusStore = createGlobalState(() => {
    */
   const BOOT_DEADLINE_MS = 10_000
 
-  function withDeadline<T>(work: Promise<T>, label: string): Promise<T> {
-    return Promise.race([
-      work,
-      new Promise<T>((_resolve, reject) => {
-        setTimeout(
-          () => reject(new Error(`${label} did not answer within ${BOOT_DEADLINE_MS / 1000}s`)),
-          BOOT_DEADLINE_MS,
-        )
-      }),
-    ])
+  function withDeadline<T>(start: (signal: AbortSignal) => Promise<T>, label: string): Promise<T> {
+    const controller = new AbortController()
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        // Abort, do not merely stop waiting: the fetch wrapper takes a signal,
+        // so the deadline can cancel the request instead of leaving it to
+        // resolve into a caller that has already given up.
+        controller.abort()
+        reject(new Error(`${label} did not answer within ${BOOT_DEADLINE_MS / 1000}s`))
+      }, BOOT_DEADLINE_MS)
+      start(controller.signal).then(
+        (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      )
+    })
   }
 
   async function load(): Promise<void> {
     // Both calls go out together: they were sequential, so a slow server paid
     // for each one in turn.
-    const statusCall = withDeadline(api.status(), 'The RomMArcade service')
-    const configCall = withDeadline(api.config(), 'The RomMArcade config')
+    const statusCall = withDeadline((signal) => api.status({ signal }), 'The RomMArcade service')
+    const configCall = withDeadline((signal) => api.config({ signal }), 'The RomMArcade config')
       .then((answer) => answer.config)
       .catch(() => null)
     try {
