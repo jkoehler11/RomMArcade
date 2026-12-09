@@ -89,6 +89,9 @@ WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 # settings offer them.
 VIRTUAL_KINDS = ("collection", "franchise", "genre", "mode", "company",
                  "publisher", "developer", "all")
+# The queue a game page's Play Next button writes to.  It is a normal RomM
+# collection under this name, created the first time something is queued.
+PLAY_NEXT_NAME = "Play Next"
 MAX_BODY = 2 * 1024 * 1024
 # A single uploaded game: large enough for a PS4/PS5 dump (Gran Turismo 7 is
 # 85 GB), still a bound so a wrong file cannot stream forever. RomM assembles
@@ -1637,6 +1640,7 @@ class App:
                 # metadata, so refresh them even on a cached detail.
                 cached["installed"] = self.state.install_for(int(rom_id))
                 cached["favorite"] = int(rom_id) in self.favorite_ids()
+                cached["play_next"] = int(rom_id) in self.play_next_ids()
                 cached.update(self._highscore_fields(cached))
                 return cached
         rom = self.client().rom(int(rom_id))
@@ -1712,9 +1716,11 @@ class App:
             "mapping": _public_mapping(mapping, True),
             "version_count": int(rom.get("version_count") or 1),
             "versions": rom.get("versions") or [],
-            # RomM stores favorites as collection membership, so the flag is
-            # asked of the collections cache rather than the rom row.
+            # RomM stores favorites and the Play Next queue as collection
+            # membership, so both flags come from the collections cache rather
+            # than from the rom row.
             "favorite": int(rom.get("id") or 0) in self.favorite_ids(),
+            "play_next": int(rom.get("id") or 0) in self.play_next_ids(),
             # Every shelf needs the genre labels, not only the detail page: the
             # filter pills are built from them and the home rows group by them.
             "genres": _rom_genres(rom),
@@ -2763,6 +2769,16 @@ class App:
             favorite = (body or {}).get("favorite") if isinstance(body, dict) else None
             return 200, JSON, self.set_favorite(int(match.group(1)),
                                                True if favorite is None else bool(favorite))
+
+        if route == ("GET", "/api/play-next"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.play_next(fresh=fresh)
+
+        match = re.fullmatch(r"/api/roms/(\d+)/play-next", path)
+        if match and method == "POST":
+            queued = (body or {}).get("queued") if isinstance(body, dict) else None
+            return 200, JSON, self.set_play_next(int(match.group(1)),
+                                                 True if queued is None else bool(queued))
 
         match = re.fullmatch(r"/api/roms/(\d+)/saves", path)
         if method == "GET" and match:
@@ -4662,6 +4678,11 @@ class App:
             "is_public": bool(row.get("is_public")),
             "is_smart": bool(smart or row.get("is_smart")),
             "is_virtual": bool(virtual or row.get("is_virtual")),
+            # The Play Next queue reads in the order things were added, not
+            # A-Z: a queue sorted by name is not a queue.
+            "is_play_next": (not smart and not virtual
+                             and str(row.get("name") or "").strip().casefold()
+                             == PLAY_NEXT_NAME.casefold()),
             "owner": str(row.get("owner_username") or ""),
             "created_at": str(row.get("created_at") or ""),
             "updated_at": str(row.get("updated_at") or ""),
@@ -4752,6 +4773,17 @@ class App:
         wanted_genres = _genre_keys(genres)
         if wanted_genres:
             items = [rom for rom in items if wanted_genres & _rom_genre_keys(rom)]
+        if sort == "added":
+            # The order the collection was built in, which is the only order a
+            # queue or a hand-made list means.  RomM keeps the ids in that order.
+            order = {int(value): index for index, value in enumerate(wanted["rom_ids"])}
+            items.sort(key=lambda rom: order.get(int(rom.get("id") or 0), len(order)))
+            return {
+                "items": [self.enrich_rom(rom) for rom in items],
+                "total": len(items),
+                "name": wanted["name"],
+                "collection": wanted,
+            }
         order_by, order_dir = _sort_params(sort)
         if order_by == "name":
             items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=order_dir == "desc")
@@ -4950,6 +4982,127 @@ class App:
             # A shelf must still paint when collections cannot be read; the
             # stars then simply read as not-favorite until RomM answers again.
             return set()
+
+    # -- play next ---------------------------------------------------------
+    def play_next(self, fresh: bool = False) -> dict[str, Any]:
+        """The caller's Play Next queue, a plain collection RomM stores.
+
+        Keeping the queue in RomM rather than in this app's own state means it
+        is the same list on every machine the account pairs, and it shows up on
+        RomM's own Collections page.  A collection of the same name owned by
+        someone else is ignored; the row is matched on the owner like Favorites
+        is, with the single-candidate fallback for a token that cannot read
+        `/api/users/me`.
+        """
+        key = f"playnext:{self._music_server()}"
+        if not fresh:
+            cached = self._cache_get(key, 40)
+            if cached is not None:
+                return cached
+        snapshot = self.collections_snapshot(fresh=fresh)
+        rows = [
+            row for row in snapshot.get("collections") or []
+            if not row.get("is_smart") and not row.get("is_virtual")
+            and str(row.get("name") or "").strip().casefold() == PLAY_NEXT_NAME.casefold()
+        ]
+        me = self._me()
+        me_id = int(me.get("id") or 0)
+        me_name = str(me.get("username") or "")
+        row = next(
+            (item for item in rows
+             if (me_id and int(item.get("user_id") or 0) == me_id)
+             or (me_name and str(item.get("owner") or "") == me_name)),
+            None,
+        )
+        # Only guess when the token cannot say who it is.  With a known owner,
+        # another account's public collection of that name is not this queue,
+        # and adding games to it would write into someone else's list.
+        if row is None and len(rows) == 1 and not me_id and not me_name:
+            row = rows[0]
+        data = {
+            "id": int(row.get("id") or 0) if row else 0,
+            "name": str(row.get("name") or PLAY_NEXT_NAME) if row else PLAY_NEXT_NAME,
+            "count": int(row.get("count") or 0) if row else 0,
+            "ids": [int(value) for value in (row.get("rom_ids") or [])] if row else [],
+            "can_write": bool(snapshot.get("can_write")),
+        }
+        return self._cache_set(key, data)
+
+    def play_next_ids(self) -> set[int]:
+        try:
+            return set(self.play_next().get("ids") or [])
+        except (HttpError, RomMError):
+            return set()
+
+    def set_play_next(self, rom_id: int, queued: bool = True) -> dict[str, Any]:
+        """Put one game in the Play Next queue, creating the queue if needed."""
+        client = self.client()
+        current = self.play_next(fresh=True)
+        if not current.get("can_write"):
+            raise HttpError(
+                403,
+                "This RomM token cannot change collections. Play Next needs the "
+                "collections.write scope: pair RomMArcade again, or use a token "
+                "that has it.",
+            )
+        collection_id = int(current.get("id") or 0)
+        created_now = False
+        if not collection_id and not queued:
+            # Nothing to take out of: creating the queue just to leave it empty
+            # would put a stray collection on the person's RomM.
+            return {"rom_id": int(rom_id), "queued": False, "created": False,
+                    "play_next": current}
+        if not collection_id:
+            try:
+                created = client.create_collection(
+                    PLAY_NEXT_NAME,
+                    description="Queued from RomMArcade",
+                )
+            except RomMError as exc:
+                # Another account's collection owns the name, or the list moved
+                # under us.  Re-read once: an existing queue is the answer, and
+                # a real refusal gets its own sentence.
+                current = self.play_next(fresh=True)
+                collection_id = int(current.get("id") or 0)
+                if not collection_id:
+                    if exc.status == 409:
+                        raise HttpError(
+                            409,
+                            "RomM already has a collection named Play Next that this "
+                            "account cannot change. Rename it in RomM, then try again.",
+                        ) from None
+                    raise HttpError(exc.status or 502, str(exc)) from None
+            else:
+                collection_id = int(created.get("id") or 0)
+                created_now = True
+                if not collection_id:
+                    raise HttpError(502, "RomM did not return the new Play Next collection.")
+        try:
+            if queued:
+                client.add_collection_roms(collection_id, [int(rom_id)])
+            else:
+                client.remove_collection_roms(collection_id, [int(rom_id)])
+        except RomMError as exc:
+            if exc.status == 403:
+                raise HttpError(
+                    403,
+                    "RomM refused the change: this token needs collections.write.",
+                ) from None
+            raise HttpError(exc.status or 502, str(exc)) from None
+        self._cache_forget(f"playnext:{self._music_server()}")
+        self._cache_forget(f"collections:{self._music_server()}")
+        self._forget_rom(int(rom_id))
+        after = self.play_next(fresh=True)
+        self.log(
+            f"play next rom {rom_id} -> {bool(queued)}"
+            + (" (queue created)" if created_now else "")
+        )
+        return {
+            "rom_id": int(rom_id),
+            "queued": bool(queued),
+            "created": created_now,
+            "play_next": after,
+        }
 
     def set_favorite(self, rom_id: int, favorite: bool) -> dict[str, Any]:
         """Star or unstar one game by moving it in or out of Favorites."""

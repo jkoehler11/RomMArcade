@@ -453,6 +453,11 @@ a { color: inherit; text-decoration: none; }
 .btn.star { color: var(--muted); }
 .btn.star.on { color: var(--amber); border-color: rgba(255, 200, 87, .45); background: rgba(255, 200, 87, .10); }
 .btn.star:disabled { opacity: .6; }
+/* Play Next is a queue, not a favourite: cyan while queued, so the two
+   collection-backed buttons never read as the same state. */
+.btn.queue { color: var(--muted); }
+.btn.queue.on { color: var(--cyan); border-color: rgba(57, 230, 255, .45); background: rgba(57, 230, 255, .10); }
+.btn.queue:disabled { opacity: .6; }
 .game-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
 .game-summary { color: #b9c1dd; font-size: 15px; line-height: 1.65; max-width: 720px; margin: 0 0 24px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 24px; }

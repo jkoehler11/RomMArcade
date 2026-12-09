@@ -351,6 +351,8 @@ export interface Rom {
   version_of?: number
   /** Membership of the RomM favorites collection, not a rom column. */
   favorite?: boolean
+  /** Whether the game is in this account's Play Next queue (a RomM collection). */
+  play_next?: boolean
   /** RomM 5.5's parsed version from the file name, when there is one. */
   version?: string
   /** RomM's release type for the game file: `hack`, `translation`, `prototype`… */
@@ -359,6 +361,15 @@ export interface Rom {
   steam_id?: number | null
   /** RomM's genre labels: the filter pills and the home rows are built on these. */
   genres?: string[]
+}
+
+/** The Play Next queue: a plain RomM collection the game page's button writes. */
+export interface PlayNextQueue {
+  id: number
+  name: string
+  count: number
+  ids: number[]
+  can_write: boolean
 }
 
 /** One genre label with how many games in the library carry it. */
@@ -540,6 +551,8 @@ export interface Collection {
   is_favorite?: boolean
   is_smart?: boolean
   is_virtual?: boolean
+  /** This row is the Play Next queue, so it reads in the order games were added. */
+  is_play_next?: boolean
   is_private?: boolean
   is_public?: boolean
   cover?: string | null

@@ -199,6 +199,51 @@ def build_library():
 
 ROMS = build_library()
 
+# RomM keeps Favorites and the Play Next queue as collections, so the mock needs
+# them for the star and the game page's Play Next button to answer at all.
+COLLECTIONS = [
+    {
+        "id": 1, "name": "Favorites", "description": "Starred games",
+        "rom_ids": [100], "is_favorite": True, "is_public": False,
+        "is_smart": False, "is_virtual": False,
+        "owner_username": "james", "user_id": 1,
+        "created_at": "2026-01-01T10:00:00Z", "updated_at": "2026-01-01T10:00:00Z",
+    },
+    {
+        "id": 2, "name": "Co-op night", "description": "Two pads, one couch",
+        "rom_ids": [101, 104], "is_favorite": False, "is_public": True,
+        "is_smart": False, "is_virtual": False,
+        "owner_username": "james", "user_id": 1,
+        "created_at": "2026-01-02T10:00:00Z", "updated_at": "2026-01-02T10:00:00Z",
+    },
+]
+
+
+def collection_row(row):
+    """A collection as RomM lists it, with the count the app reads."""
+    out = {key: value for key, value in row.items() if key != "rom_ids"}
+    out["rom_ids"] = list(row["rom_ids"])
+    out["rom_count"] = len(row["rom_ids"])
+    return out
+
+
+def multipart_fields(raw, content_type):
+    """The text fields of a multipart/form-data body, which is what RomM uses."""
+    match = re.search(r"boundary=([^;]+)", content_type or "")
+    if not match:
+        return {}
+    boundary = match.group(1).strip().strip('"')
+    fields = {}
+    for part in raw.split(f"--{boundary}".encode()):
+        if b"\r\n\r\n" not in part:
+            continue
+        head, body = part.split(b"\r\n\r\n", 1)
+        name = re.search(rb'name="([^"]+)"', head)
+        if not name:
+            continue
+        fields[name.group(1).decode()] = body.rstrip(b"\r\n").decode("utf-8", "replace")
+    return fields
+
 
 def platform_logo_svg(slug, label):
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="240" height="90" viewBox="0 0 240 90">
@@ -301,6 +346,10 @@ class MockRomM(BaseHTTPRequestHandler):
                 for pid, name, slug, display, family, _count in SUPPORTED_PLATFORMS
                 if slug not in used
             ])
+        if path == "/api/collections":
+            return self._json([collection_row(row) for row in COLLECTIONS])
+        if path in ("/api/collections/smart", "/api/collections/virtual"):
+            return self._json([])
         if path == "/api/firmware":
             if (query.get("platform_id") or [""])[0] == "21":
                 return self._json([
@@ -388,7 +437,43 @@ class MockRomM(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        body = json.loads(self.rfile.read(length) or b"{}")
+        raw = self.rfile.read(length) or b"{}"
+        content_type = self.headers.get("Content-Type") or ""
+        if content_type.startswith("multipart/form-data"):
+            body = multipart_fields(raw, content_type)
+        else:
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                body = {}
+        if path == "/api/collections":
+            name = str(body.get("name") or "").strip()
+            if not name:
+                return self._json({"detail": "A collection needs a name."}, 422)
+            if any(row["name"].casefold() == name.casefold() for row in COLLECTIONS):
+                return self._json({"detail": "A collection with this name already exists."}, 409)
+            flags = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            row = {
+                "id": max((item["id"] for item in COLLECTIONS), default=0) + 1,
+                "name": name, "description": str(body.get("description") or ""),
+                "rom_ids": [],
+                "is_favorite": (flags.get("is_favorite") or ["false"])[0] == "true",
+                "is_public": (flags.get("is_public") or ["false"])[0] == "true",
+                "is_smart": False, "is_virtual": False,
+                "owner_username": "james", "user_id": 1,
+                "created_at": "2026-12-08T10:00:00Z", "updated_at": "2026-12-08T10:00:00Z",
+            }
+            COLLECTIONS.append(row)
+            return self._json(collection_row(row), 201)
+        match = re.fullmatch(r"/api/collections/(\d+)/roms", path)
+        if match:
+            row = next((item for item in COLLECTIONS if item["id"] == int(match.group(1))), None)
+            if row is None:
+                return self._json({"detail": "No such collection."}, 404)
+            for value in body.get("rom_ids") or []:
+                if int(value) not in row["rom_ids"]:
+                    row["rom_ids"].append(int(value))
+            return self._json(collection_row(row))
         if path == "/api/roms/delete":
             # The whole-game route the Files tab uses for a game's last ROM.
             ids = [int(value) for value in body.get("roms") or []]
@@ -428,6 +513,19 @@ class MockRomM(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._json({"detail": "Not authenticated"}, 401)
+        match = re.fullmatch(r"/api/collections/(\d+)/roms", path)
+        if match:
+            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                body = {}
+            row = next((item for item in COLLECTIONS if item["id"] == int(match.group(1))), None)
+            if row is None:
+                return self._json({"detail": "No such collection."}, 404)
+            drop = {int(value) for value in body.get("rom_ids") or []}
+            row["rom_ids"] = [value for value in row["rom_ids"] if value not in drop]
+            return self._json(collection_row(row))
         match = re.fullmatch(r"/api/roms/(\d+)/files/(\d+)", path)
         if not match:
             return self._json({"detail": "not found"}, 404)

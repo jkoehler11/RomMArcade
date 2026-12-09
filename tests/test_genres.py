@@ -76,6 +76,9 @@ class _App:
     def favorite_ids(self):
         return set()
 
+    def play_next_ids(self):
+        return set()
+
     def log(self, message):
         pass
 
