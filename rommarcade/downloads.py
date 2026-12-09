@@ -86,12 +86,34 @@ class DownloadManager:
         return None
 
     def active_install_at(self, dest: str) -> dict[str, Any] | None:
-        """The in-flight job writing this path, whoever it belongs to."""
+        """The *in-flight* ROM install writing this path, whoever it owns.
+
+        In-flight only: a job that finished an hour ago is not here, which is
+        why `installed_owner_of()` exists right below it.  Patch output, BIOS
+        writes and uploads never appear in this queue and are not guarded.
+        """
         with self._lock:
             for job in self._jobs.values():
                 if job.get("kind") == "rom" and job.get("dest") == dest \
                         and job.get("status") in self.ACTIVE_STATUSES:
                     return job
+        return None
+
+    def installed_owner_of(self, dest: str, rom_id: int) -> dict[str, Any] | None:
+        """The finished install that already occupies this path, if it is another rom.
+
+        StateStore.installs() is a method; the queue is also driven by test
+        doubles that keep a plain dict on `.installs`, so both are read here.
+        """
+        target = os.path.normpath(dest)
+        source = getattr(self._state, "installs", ())
+        entries = source() if callable(source) else source
+        if isinstance(entries, dict):
+            entries = list(entries.values())
+        for entry in entries or []:
+            path = os.path.normpath(str(entry.get("path") or ""))
+            if path == target and int(entry.get("rom_id") or 0) != rom_id:
+                return entry
         return None
 
     def enqueue_rom(self, rom: dict[str, Any], mapping: dict[str, Any], client) -> dict[str, Any]:
@@ -127,6 +149,24 @@ class DownloadManager:
                         "dest": target,
                         "active_job_id": blocker.get("id"),
                         "active_rom_id": int(blocker.get("rom_id") or 0),
+                    },
+                )
+            # The active-job guard above cannot see a job that finished an hour
+            # ago: its file is on disk and this download would os.replace() over
+            # it.  Sequential is the likelier shape in normal use - two RomM
+            # entries, one file name - and it survives a restart.
+            finished = self.installed_owner_of(target, rom_id)
+            if finished is not None:
+                raise InstallError(
+                    f"{rom.get('name') or 'This game'} would overwrite "
+                    f"{finished.get('name') or 'another game'}, which is already installed "
+                    "under the same file name. Rename one of them in RomM, or remove that "
+                    "install first.",
+                    payload={
+                        "dest_conflict": True,
+                        "dest": target,
+                        "existing_rom_id": int(finished.get("rom_id") or 0),
+                        "existing_name": finished.get("name") or "",
                     },
                 )
             existing = self._state.install_for(rom_id)

@@ -157,6 +157,35 @@ class ConcurrentInstallTests(unittest.TestCase):
         self.assertEqual(len(self.jobs.list()), 1, "no second job may be enqueued")
         self.assertEqual(len(self.client.calls), 1, "no second writer may start")
 
+    def test_installing_another_rom_over_a_finished_one_is_refused(self) -> None:
+        # The sequential shape of the same collision, and the likelier one: rom
+        # 134 finished an hour ago, its file is on disk, rom 191 resolves to the
+        # same path, and nothing in the queue is active to notice.  Without this
+        # guard the download ends in os.replace() over the base game.
+        target = os.path.join(self.tmp, "roms", "ngc", "Metroid Prime.iso")
+        with open(target, "wb") as handle:
+            handle.write(b"base game bytes")
+        self.store.record_install(ROM, target, 16, "gc")
+
+        hack = dict(ROM, id=191, name="Metroid Prime (Hack)")
+        with self.assertRaises(InstallError) as caught:
+            self.jobs.enqueue_rom(hack, self.mapping, self.client)
+
+        payload = caught.exception.payload
+        self.assertTrue(payload.get("dest_conflict"), payload)
+        self.assertEqual(payload.get("existing_rom_id"), 134)
+        self.assertEqual(payload.get("existing_name"), "Metroid Prime")
+        self.assertEqual(payload.get("dest"), target)
+        self.assertEqual(self.jobs.list(), [], "no job may be queued for the collision")
+        self.assertEqual(len(self.client.calls), 0, "no writer may start")
+        with open(target, "rb") as handle:
+            self.assertEqual(handle.read(), b"base game bytes", "the base game must be untouched")
+
+        # Re-installing the rom that owns the file still answers already-<rom>.
+        same = self.jobs.enqueue_rom(ROM, self.mapping, self.client)
+        self.assertEqual(same["id"], "already-134")
+        self.assertTrue(same.get("already"))
+
     def test_a_finished_install_still_dedupes_by_file(self) -> None:
         # The old path: the file is on disk, so the answer is already-<rom>.
         target = os.path.join(self.tmp, "roms", "ngc", "Metroid Prime.iso")
