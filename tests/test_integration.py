@@ -29,6 +29,29 @@ import sys
 
 sys.path.insert(0, ROOT)
 
+
+def pin_xdg_config_home(home: str) -> str | None:
+    """Point XDG_CONFIG_HOME at the fixture's home, returning the old value.
+
+    EmuLibrary resolves RetroArch's config-derived directories (cores, saves,
+    states) from XDG_CONFIG_HOME when it is set and only falls back to
+    ``$HOME/.config`` when it is not. GitHub's runner exports it, so a fixture
+    that overrides HOME alone still resolves the runner's real config directory:
+    the files are present under the fixture HOME and ``cores()['installed']`` is
+    empty. Pin it to the fixture and restore it in tearDownClass.
+    """
+    previous = os.environ.get("XDG_CONFIG_HOME")
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(home, ".config")
+    return previous
+
+
+def restore_xdg_config_home(previous: str | None) -> None:
+    if previous is None:
+        os.environ.pop("XDG_CONFIG_HOME", None)
+    else:
+        os.environ["XDG_CONFIG_HOME"] = previous
+
+
 from rommarcade import config as config_mod
 from rommarcade.cheevos import AccountStore
 from rommarcade.config import ConfigStore, normalize_url
@@ -1097,6 +1120,7 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
         os.makedirs(os.environ["HOME"], exist_ok=True)
+        cls._old_xdg_config_home = pin_xdg_config_home(os.environ["HOME"])
         cls.bindir = os.path.join(cls.tmp, "bin")
         os.makedirs(cls.bindir, exist_ok=True)
         emulator = os.path.join(cls.bindir, "dolphin-emu")
@@ -1126,6 +1150,7 @@ class EmuLibraryIntegrationTests(unittest.TestCase):
         else:
             os.environ["EMULIBRARY_PATH"] = cls._old_path
         os.environ["PATH"] = getattr(cls, "_old_path_env", "")
+        restore_xdg_config_home(getattr(cls, "_old_xdg_config_home", None))
         os.environ.pop("ROMARCADE_HOME", None)
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
@@ -1684,6 +1709,7 @@ class IntegrationTests(unittest.TestCase):
 
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
+        cls._old_xdg_config_home = pin_xdg_config_home(os.environ["HOME"])
         for cores in (".var/app/org.libretro.RetroArch/config/retroarch/cores",
                       ".config/retroarch/cores"):
             folder = os.path.join(os.environ["HOME"], *cores.split("/"))
@@ -1738,6 +1764,7 @@ class IntegrationTests(unittest.TestCase):
                 seen[rel] = sorted(os.listdir(folder)) if os.path.isdir(folder) else "<missing>"
             raise AssertionError(
                 f"fixture precondition: no nes core detected. HOME={home} "
+                f"XDG_CONFIG_HOME={os.environ.get('XDG_CONFIG_HOME', '')} "
                 f"PATH0={os.environ.get('PATH', '').split(os.pathsep)[0]} "
                 f"fixture_dirs={seen} cores={cores}"
             )
@@ -1761,6 +1788,7 @@ class IntegrationTests(unittest.TestCase):
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
+        restore_xdg_config_home(getattr(cls, "_old_xdg_config_home", None))
         os.environ.pop("ROMARCADE_HOME", None)
 
     def call(self, path, method="GET", body=None):
@@ -2292,6 +2320,7 @@ class SaveManagementTests(unittest.TestCase):
 
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
+        cls._old_xdg_config_home = pin_xdg_config_home(os.environ["HOME"])
         for cores in (".var/app/org.libretro.RetroArch/config/retroarch/cores",
                       ".config/retroarch/cores"):
             folder = os.path.join(os.environ["HOME"], *cores.split("/"))
@@ -2360,6 +2389,7 @@ class SaveManagementTests(unittest.TestCase):
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
+        restore_xdg_config_home(getattr(cls, "_old_xdg_config_home", None))
         os.environ.pop("ROMARCADE_HOME", None)
 
     def setUp(self):
@@ -2891,6 +2921,7 @@ class LibraryIntegrationTests(unittest.TestCase):
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
         os.makedirs(os.environ["HOME"], exist_ok=True)
+        cls._old_xdg_config_home = pin_xdg_config_home(os.environ["HOME"])
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
@@ -2911,6 +2942,7 @@ class LibraryIntegrationTests(unittest.TestCase):
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
+        restore_xdg_config_home(getattr(cls, "_old_xdg_config_home", None))
         os.environ.pop("ROMARCADE_HOME", None)
         if cls.previous_home is None:
             os.environ.pop("HOME", None)
@@ -3016,6 +3048,7 @@ class MediaTests(unittest.TestCase):
         os.environ["ROMARCADE_HOME"] = os.path.join(cls.tmp, "home")
         os.environ["HOME"] = os.path.join(cls.tmp, "user")
         os.makedirs(os.environ["HOME"], exist_ok=True)
+        cls._old_xdg_config_home = pin_xdg_config_home(os.environ["HOME"])
 
         cls.store = ConfigStore()
         cls.store.add_server(f"http://127.0.0.1:{cls.fake.server_address[1]}", {"mode": "token", "token": TOKEN})
@@ -3035,6 +3068,7 @@ class MediaTests(unittest.TestCase):
         cls.fake.shutdown()
         cls.fake.server_close()
         shutil.rmtree(cls.tmp, ignore_errors=True)
+        restore_xdg_config_home(getattr(cls, "_old_xdg_config_home", None))
         os.environ.pop("ROMARCADE_HOME", None)
 
     def setUp(self):
