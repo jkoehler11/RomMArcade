@@ -171,6 +171,15 @@ watch([loading, failState], ([busy, state]) => {
 /** The skeleton is for the first draw; a retry updates in place. */
 const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.length)
 
+/**
+ * With a failed read and nothing to feature, the hero's "no games yet, connect
+ * a server" panel contradicts the banner directly above it, which has just
+ * said the games exist but could not be read (#87).  Keep the hero when there
+ * is a real game to show; drop it otherwise and let the banner carry the
+ * caveat.  A genuinely empty library still gets the empty hero.
+ */
+const showHero = computed(() => Boolean(featured.value) || !shownFailure.value.failed.length)
+
 const isEmpty = computed(() => !loading.value && !shownFailure.value.failed.length
   && !recentQuery.stale.value && !recent.value.length && !installs.value.length)
 
@@ -215,7 +224,7 @@ function retryFailed(): void {
         </template>
       </Banner>
     </div>
-    <HeroBanner :rom="featured" :local-count="installs.length" />
+    <HeroBanner v-if="showHero" :rom="featured" :local-count="installs.length" />
 
     <SectionRail
       v-if="continueEntries.length"

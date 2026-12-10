@@ -112,6 +112,8 @@ describe('Library read states', () => {
     expect(wrapper.find('.empty').exists()).toBe(false)
     // The failure is announced, not shouted over the rows.
     expect(wrapper.find('[aria-live="polite"]').exists()).toBe(true)
+    // #87: and the hero does not claim "no games yet, connect a server" over it.
+    expect(wrapper.find('hero-banner-stub').exists()).toBe(false)
   })
 
   it('retries only the query that failed', async () => {
@@ -171,6 +173,24 @@ describe('Library read states', () => {
     expect(wrapper.find('.bios-banner').exists()).toBe(false)
   })
 
+  it('keeps the hero when a failure still leaves a real game to feature', () => {
+    // qa's case 3: the rom list failed mid-session but a local install can
+    // still be featured, so the hero shows that game rather than disappearing.
+    qs.platforms = makeQuery([
+      { id: 6, fs_slug: 'n64', name: 'Nintendo 64', game_count: 12, is_game_platform: true },
+    ])
+    qs.installs = makeQuery([
+      { rom_id: 7, name: 'Perfect Dark', platform: 'n64', size: 1024, cover: '' },
+    ])
+    qs.roms = makeQuery([], { error: new Error('Bad Gateway') })
+
+    const wrapper = mountView()
+
+    expect(wrapper.text()).toContain("Some of this page didn't load.")
+    expect(wrapper.find('hero-banner-stub').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('NO GAMES YET')
+  })
+
   it('keeps the true-empty state when every query answered', () => {
     const wrapper = mountView()
 
@@ -179,5 +199,7 @@ describe('Library read states', () => {
     expect(wrapper.text()).toContain('Add games in RomM, then refresh.')
     expect(wrapper.text()).not.toContain("didn't load")
     expect(wrapper.get('.empty').classes()).not.toContain('bad')
+    // A genuinely empty library still gets the empty hero.
+    expect(wrapper.find('hero-banner-stub').exists()).toBe(true)
   })
 })
