@@ -5,6 +5,7 @@ import { mount } from '@vue/test-utils'
 const state = vi.hoisted(() => ({
   installs: null as unknown as { value: Record<string, unknown>[] },
   history: null as unknown as { value: Record<string, unknown>[] },
+  platforms: null as unknown as { value: Record<string, unknown>[] },
 }))
 
 vi.mock('@/composables/queries', () => ({
@@ -14,7 +15,7 @@ vi.mock('@/composables/queries', () => ({
     isPending: ref(false),
     refetch: async () => {},
   }),
-  usePlatformsQuery: () => ({ platforms: ref([]), refetch: async () => {} }),
+  usePlatformsQuery: () => ({ platforms: state.platforms, refetch: async () => {} }),
 }))
 vi.mock('@/composables/useDownloads', () => ({
   useDownloadsStore: () => ({ jobs: ref([]) }),
@@ -63,6 +64,10 @@ describe('InstalledView', () => {
       { rom_id: 3, name: '1080 Snowboarding', platform: 'n64', installed_at: '2026-12-06T10:00:00Z' },
     ])
     state.history = ref([])
+    state.platforms = ref([
+      { id: 1, slug: 'arcade', fs_slug: 'arcade', display_name: 'Arcade' },
+      { id: 2, slug: 'n64', fs_slug: 'n64', display_name: 'Nintendo 64' },
+    ])
   })
 
   it('sections the A–Z order under letters, # last', async () => {
@@ -80,5 +85,35 @@ describe('InstalledView', () => {
 
     expect(wrapper.findAll('.letter-head')).toHaveLength(0)
     expect(wrapper.findAll('.game-card').map((card) => card.attributes('data-rom'))).toEqual(['1', '2', '3'])
+  })
+
+  it('sections platform order under platform names, in the order the sort made', async () => {
+    const wrapper = mountView()
+    await nextTick()
+
+    wrapper.getComponent({ name: 'Select' }).vm.$emit('update:model-value', 'platform')
+    await nextTick()
+
+    expect(wrapper.findAll('.platform-head .platform-mark').map((head) => head.text()))
+      .toEqual(['Arcade', 'Nintendo 64'])
+    expect(wrapper.findAll('.platform-head .count').map((count) => count.text()))
+      .toEqual(['2 games', '1 game'])
+    // Inside a platform the name decides: After Burner II before Zaxxon.
+    expect(wrapper.findAll('.game-card').map((card) => card.attributes('data-rom'))).toEqual(['2', '1', '3'])
+  })
+
+  it('puts an install whose platform the catalogue does not list in the last bucket', async () => {
+    state.platforms = ref([])
+    const wrapper = mountView()
+    await nextTick()
+
+    wrapper.getComponent({ name: 'Select' }).vm.$emit('update:model-value', 'platform')
+    await nextTick()
+
+    // No platform row to resolve a display name from, so each install shows the
+    // slug it was installed under, and nothing is dropped.
+    expect(wrapper.findAll('.platform-head .platform-mark').map((head) => head.text()))
+      .toEqual(['arcade', 'n64'])
+    expect(wrapper.findAll('.game-card')).toHaveLength(3)
   })
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import Select from 'primevue/select'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
@@ -8,7 +9,7 @@ import type { Collection } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useCollectionsQuery, useGenresQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useGenreKeys, useViewMode } from '@/lib/storage'
+import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import CollectionDialog from '@/components/collection/CollectionDialog.vue'
@@ -25,6 +26,13 @@ const status = useStatusStore()
 const downloads = useDownloadsStore()
 const collectionsQuery = useCollectionsQuery()
 const { mode, setMode } = useViewMode('collection')
+const { sort, setSort } = useSortKey('collection', 'name')
+
+const sortOptions = [
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest first', value: 'newest' },
+  { label: 'Platform A–Z', value: 'platform' },
+]
 const dialogOpen = ref(false)
 const { genres, setGenres } = useGenreKeys('collection')
 const genreFacet = useGenresQuery()
@@ -46,20 +54,24 @@ const queueOrder = computed(() => {
   return Boolean(found?.is_play_next)
 })
 
+// The queue keeps the order it was built in; every other collection uses the
+// shelf's picked sort, which the server applies so a paged read keeps it.
+const order = computed(() => (queueOrder.value ? 'added' : sort.value))
+
 const romsQuery = useQuery({
   queryKey: computed(() => keys.collectionRoms(id.value, {
     smart: isSmart.value,
     virtual: isVirtual.value,
     type: virtualType.value,
     genre: genres.value,
-    order: queueOrder.value ? 'added' : 'name',
+    order: order.value,
   })),
   queryFn: () => (isVirtual.value
-    ? api.virtualCollectionRoms(id.value, { type: virtualType.value, genres: genres.value })
+    ? api.virtualCollectionRoms(id.value, { type: virtualType.value, genres: genres.value, sort: order.value })
     : api.collectionRoms(Number(id.value), {
       smart: isSmart.value,
       genres: genres.value,
-      sort: queueOrder.value ? 'added' : 'name',
+      sort: order.value,
     })),
   staleTime: 30_000,
 })
@@ -101,6 +113,16 @@ function deleted(): void {
           <AppIcon name="pencil" /> Rename
         </button>
         <ViewToggle :model-value="mode" @update:model-value="setMode" />
+        <Select
+          v-if="roms.length && !queueOrder"
+          :model-value="sort"
+          :options="sortOptions"
+          option-label="label"
+          option-value="value"
+          aria-label="Sort games"
+          style="width:180px"
+          @update:model-value="setSort"
+        />
         <RouterLink class="btn ghost" to="/collections">All collections</RouterLink>
       </template>
     </PageHeader>
@@ -111,7 +133,13 @@ function deleted(): void {
       :options="genreFacet.options.value"
       @update:model-value="setGenres"
     />
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
+    <GameGrid
+      v-if="roms.length"
+      :roms="roms"
+      :mode="mode"
+      :show-play="playable"
+      :grouping="order === 'platform' ? 'platform' : order === 'name' ? 'letter' : 'none'"
+    />
     <EmptyState
       v-else-if="genres.length"
       glyph="grid"

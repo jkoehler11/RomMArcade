@@ -11,6 +11,7 @@ import { useToasts } from '@/composables/useToasts'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { plural, timeAgo } from '@/lib/format'
 import { genreOptionsFrom, matchesGenres, pseudoRomFromInstall, platformForSlug, withInstallJob } from '@/lib/rom'
+import { platformOf } from '@/lib/platformGroups'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
@@ -33,6 +34,7 @@ const checking = ref(false)
 const sortOptions = [
   { label: 'Name A–Z', value: 'name' },
   { label: 'Newest installed', value: 'newest' },
+  { label: 'Platform A–Z', value: 'platform' },
 ]
 
 const playable = computed(() => status.emulationReady.value)
@@ -44,7 +46,19 @@ const roms = computed(() => {
     ),
   )
   // The service hands installs back newest first; the A–Z view wants the name
-  // order the grid sections by letter.
+  // order the grid sections by letter, and the platform view the order the
+  // server would have produced, made here because this list is local.
+  if (sort.value === 'platform') {
+    return [...list].sort((a, b) => {
+      const left = platformOf(a)
+      const right = platformOf(b)
+      if (Boolean(left) !== Boolean(right)) return left ? -1 : 1
+      const byPlatform = left && right
+        ? left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
+        : 0
+      return byPlatform || String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' })
+    })
+  }
   if (sort.value !== 'name') return list
   return [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }))
 })
@@ -90,7 +104,7 @@ async function checkFiles(): Promise<void> {
         option-label="label"
         option-value="value"
         aria-label="Sort installed games"
-        style="width:170px"
+        style="width:180px"
         @update:model-value="setSort"
       />
       <button class="btn" type="button" :disabled="checking" @click="checkFiles">
@@ -109,7 +123,14 @@ async function checkFiles(): Promise<void> {
       :options="genreFacet"
       @update:model-value="setGenres"
     />
-    <GameGrid v-if="shown.length" :roms="shown" :mode="mode" :show-play="playable" eager :grouped="sort === 'name'" />
+    <GameGrid
+      v-if="shown.length"
+      :roms="shown"
+      :mode="mode"
+      :show-play="playable"
+      eager
+      :grouping="sort === 'name' ? 'letter' : sort === 'platform' ? 'platform' : 'none'"
+    />
     <EmptyState
       v-else-if="roms.length"
       glyph="download"

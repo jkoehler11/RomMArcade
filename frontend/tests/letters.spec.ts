@@ -47,11 +47,11 @@ describe('groupByLetter', () => {
 })
 
 describe('GameGrid', () => {
-  function mountGrid(grouped: boolean) {
+  function mountGrid(grouping: 'none' | 'letter' | 'platform') {
     return mount(GameGrid, {
       props: {
         roms: [rom('Sonic'), rom('After Burner'), rom('1080 Snowboarding')],
-        grouped,
+        grouping,
         showPlay: false,
       },
       global: {
@@ -64,16 +64,44 @@ describe('GameGrid', () => {
   }
 
   it('draws one flat grid unless it is asked to group', () => {
-    const wrapper = mountGrid(false)
+    const wrapper = mountGrid('none')
     expect(wrapper.findAll('.letter-head')).toHaveLength(0)
     expect(wrapper.findAll('.card')).toHaveLength(3)
   })
 
   it('heads each letter with the letter and its count', () => {
-    const wrapper = mountGrid(true)
+    const wrapper = mountGrid('letter')
     expect(wrapper.findAll('.letter-head .letter-mark').map((head) => head.text()))
       .toEqual(['A', 'S', '#'])
     expect(wrapper.findAll('.letter-head .count')[0].text()).toBe('1 game')
     expect(wrapper.findAll('.card')).toHaveLength(3)
+  })
+
+  it('heads each platform with its name in list mode too, and links it', () => {
+    const wrapper = mount(GameGrid, {
+      props: {
+        roms: [
+          { id: 1, name: 'Sonic', platform_name: 'Genesis', platform_fs_slug: 'genesis' } as Rom,
+          { id: 2, name: 'Pong', platform_name: 'Arcade' } as Rom,
+          { id: 3, name: 'Mystery', platform_name: '' } as Rom,
+        ],
+        grouping: 'platform',
+        mode: 'list',
+        showPlay: false,
+      },
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+          GameCard: { props: ['rom'], template: '<div class="card">{{ rom.name }}</div>' },
+          GameRow: { props: ['rom'], template: '<div class="row">{{ rom.name }}</div>' },
+        },
+      },
+    })
+    expect(wrapper.findAll('.platform-head .platform-mark').map((head) => head.text()))
+      .toEqual(['Genesis', 'Arcade', 'Other platforms'])
+    // Only a heading that knows its slug links anywhere.
+    expect(wrapper.findAll('.platform-head a.platform-mark').map((link) => link.attributes('href')))
+      .toEqual(['/platform/genesis'])
+    expect(wrapper.findAll('.row')).toHaveLength(3)
   })
 })

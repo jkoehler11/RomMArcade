@@ -2280,16 +2280,7 @@ class App:
                 or term in str(rom.get("platform_display_name") or "").casefold()
                 or term in str(rom.get("platform_fs_slug") or "").casefold()
             ]
-        order_by, order_dir = _sort_params(sort)
-        if order_by == "name":
-            items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=order_dir == "desc")
-        elif order_by == "size":
-            items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=order_dir == "desc")
-        else:
-            items.sort(
-                key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or rom.get("id") or ""),
-                reverse=order_dir == "desc",
-            )
+        _sort_roms(items, sort)
         total = len(items)
         page = items[offset : offset + limit]
         stale = bool(getattr(self, "_library_stale", ""))
@@ -5019,14 +5010,7 @@ class App:
                 "name": wanted["name"],
                 "collection": wanted,
             }
-        order_by, order_dir = _sort_params(sort)
-        if order_by == "name":
-            items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=order_dir == "desc")
-        elif order_by == "size":
-            items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=order_dir == "desc")
-        else:
-            items.sort(key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or ""),
-                       reverse=order_dir == "desc")
+        _sort_roms(items, sort)
         return {
             "items": [self.enrich_rom(rom) for rom in items],
             "total": len(items),
@@ -7430,8 +7414,44 @@ def _sort_params(sort: str) -> tuple[str | None, str]:
         "oldest": ("added", "asc"),
         "size": ("size", "desc"),
         "size_asc": ("size", "asc"),
+        "platform": ("platform", "asc"),
     }
     return table.get((sort or "").lower(), ("name", "asc"))
+
+
+def _platform_name(rom: dict[str, Any]) -> str:
+    """The platform's display name, whichever of the two shapes the row has."""
+    return str(rom.get("platform_display_name") or rom.get("platform_name") or "").strip()
+
+
+def _sort_roms(items: list[dict[str, Any]], sort: str) -> None:
+    """Order one page of games with the vocabulary the whole app shares.
+
+    One function for both call sites on purpose: the library list and a
+    collection's rows were copies of the same three-way branch, and a page
+    fetched at `offset=50` has to start exactly where page one stopped.  A copy
+    that drifted would repeat or skip a game at the seam.
+    """
+    order_by, order_dir = _sort_params(sort)
+    desc = order_dir == "desc"
+    if order_by == "platform":
+        # Platform A-Z, then the game's name inside it. Two stable passes: the
+        # second reorders whole platforms and leaves the name order the first
+        # one produced untouched inside each. A game with no platform name gets
+        # its own bucket at the end, never at the front where an empty string
+        # would otherwise sort it.
+        items.sort(key=lambda rom: str(rom.get("name") or "").casefold())
+        items.sort(key=lambda rom: (not _platform_name(rom), _platform_name(rom).casefold()))
+        return
+    if order_by == "name":
+        items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=desc)
+    elif order_by == "size":
+        items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=desc)
+    else:
+        items.sort(
+            key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or rom.get("id") or ""),
+            reverse=desc,
+        )
 
 
 def _same_url(left: str, right: str) -> bool:

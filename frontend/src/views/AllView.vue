@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import Select from 'primevue/select'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
@@ -8,8 +9,9 @@ import type { Collection } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useInstallsQuery, useGenresQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useGenreKeys, useViewMode } from '@/lib/storage'
+import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { genreOptionsFrom, matchesGenres, pseudoRomFromInstall, withInstallJob } from '@/lib/rom'
+import { plural } from '@/lib/format'
 import CollectionCard from '@/components/collection/CollectionCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
@@ -40,6 +42,15 @@ const downloads = useDownloadsStore()
 const installsQuery = useInstallsQuery()
 const kind = computed(() => String(route.params.kind || 'recent'))
 const { mode, setMode } = useViewMode(`all:${kind.value}`)
+// Recently added used to be nailed to `newest`; the shelf now remembers what
+// was picked, and newest stays the default so the page opens the way it did.
+const { sort, setSort } = useSortKey(`all:${kind.value}`, 'newest')
+
+const sortOptions = [
+  { label: 'Newest first', value: 'newest' },
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Platform A–Z', value: 'platform' },
+]
 
 const isContinue = computed(() => kind.value === 'continue')
 const virtualLabel = computed(() => VIRTUAL_KINDS[kind.value]?.label || '')
@@ -48,13 +59,16 @@ const { genres, setGenres } = useGenreKeys(`all:${kind.value}`)
 const genreFacet = useGenresQuery()
 
 const recentQuery = useRomListQuery(
-  () => ({ limit: 300, sort: 'newest', genre: genres.value }),
+  () => ({ limit: 300, sort: sort.value, genre: genres.value }),
   kind.value === 'recent',
 )
 const playable = computed(() => status.emulationReady.value)
 
 const roms = computed(() => recentQuery.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))
 const total = computed(() => recentQuery.total.value)
+// This shelf stops at 300 games. Saying so beats a grid that quietly claims to
+// be the whole library, which platform rows made obvious by never ending.
+const truncated = computed(() => total.value > roms.value.length)
 
 const continueEntries = computed(() => {
   const byRom = new Map(installsQuery.installs.value.map((entry) => [Number(entry.rom_id), entry]))
@@ -109,6 +123,16 @@ const sub = computed(() => {
   <PageHeader eyebrow="Library" :title="title" :sub="sub">
     <template #actions>
       <ViewToggle v-if="!isVirtual" :model-value="mode" @update:model-value="setMode" />
+      <Select
+        v-if="!isVirtual && !isContinue && roms.length"
+        :model-value="sort"
+        :options="sortOptions"
+        option-label="label"
+        option-value="value"
+        aria-label="Sort games"
+        style="width:180px"
+        @update:model-value="setSort"
+      />
       <RouterLink class="btn ghost" to="/">Back to library</RouterLink>
     </template>
   </PageHeader>
@@ -159,7 +183,16 @@ const sub = computed(() => {
       :options="genreFacet.options.value"
       @update:model-value="setGenres"
     />
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" />
+    <p v-if="truncated" class="hint">
+      Showing the newest {{ roms.length }} of {{ plural(total, 'game') }}. Open a platform to see the rest.
+    </p>
+    <GameGrid
+      v-if="roms.length"
+      :roms="roms"
+      :mode="mode"
+      :show-play="playable"
+      :grouping="sort === 'platform' ? 'platform' : 'none'"
+    />
     <EmptyState
       v-else-if="genres.length"
       glyph="cart"

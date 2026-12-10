@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import Select from 'primevue/select'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useViewMode } from '@/lib/storage'
+import { useSortKey, useViewMode } from '@/lib/storage'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -25,8 +26,16 @@ const status = useStatusStore()
 const downloads = useDownloadsStore()
 const name = computed(() => String(route.params.name || '').trim())
 const { mode, setMode } = useViewMode('genre')
+const { sort, setSort } = useSortKey('genre', 'newest')
+
+const sortOptions = [
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest first', value: 'newest' },
+  { label: 'Platform A–Z', value: 'platform' },
+]
+
 const list = useRomListQuery(
-  () => ({ genre: [name.value], limit: 300, sort: 'newest' }),
+  () => ({ genre: [name.value], limit: 300, sort: sort.value }),
   computed(() => Boolean(name.value)),
 )
 
@@ -42,12 +51,28 @@ const playable = computed(() => status.emulationReady.value)
   >
     <template #actions>
       <ViewToggle v-if="roms.length" :model-value="mode" @update:model-value="setMode" />
+      <Select
+        v-if="roms.length"
+        :model-value="sort"
+        :options="sortOptions"
+        option-label="label"
+        option-value="value"
+        aria-label="Sort games"
+        style="width:180px"
+        @update:model-value="setSort"
+      />
       <RouterLink class="btn ghost" to="/all/genres"><AppIcon name="grid" /> All genres</RouterLink>
     </template>
   </PageHeader>
 
   <PageSkeleton v-if="list.isPending.value" :cards="12" />
-  <GameGrid v-else-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" />
+  <GameGrid
+    v-else-if="roms.length"
+    :roms="roms"
+    :mode="mode"
+    :show-play="playable"
+    :grouping="sort === 'platform' ? 'platform' : 'none'"
+  />
   <EmptyState
     v-else
     glyph="grid"

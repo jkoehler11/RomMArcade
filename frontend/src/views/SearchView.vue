@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
+import Select from 'primevue/select'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useGenresQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
-import { useGenreKeys, useViewMode } from '@/lib/storage'
+import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { withInstallJob } from '@/lib/rom'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
@@ -19,9 +20,17 @@ const downloads = useDownloadsStore()
 const query = computed(() => String(route.params.query || '').trim())
 const { mode, setMode } = useViewMode('search')
 const { genres, setGenres } = useGenreKeys('search')
+const { sort, setSort } = useSortKey('search', 'name')
+
+const sortOptions = [
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest first', value: 'newest' },
+  { label: 'Platform A–Z', value: 'platform' },
+]
+
 const genreFacet = useGenresQuery()
 const list = useRomListQuery(
-  () => ({ search: query.value, limit: 150, sort: 'name', genre: genres.value }),
+  () => ({ search: query.value, limit: 150, sort: sort.value, genre: genres.value }),
   Boolean(query.value),
 )
 
@@ -33,6 +42,16 @@ const playable = computed(() => status.emulationReady.value)
   <PageHeader eyebrow="Search" :title="`&quot;${query}&quot;`" :sub="`${list.total.value} match${list.total.value === 1 ? '' : 'es'} in this RomM library`">
     <template #actions>
       <ViewToggle :model-value="mode" @update:model-value="setMode" />
+      <Select
+        v-if="roms.length"
+        :model-value="sort"
+        :options="sortOptions"
+        option-label="label"
+        option-value="value"
+        aria-label="Sort games"
+        style="width:180px"
+        @update:model-value="setSort"
+      />
     </template>
   </PageHeader>
 
@@ -44,7 +63,13 @@ const playable = computed(() => status.emulationReady.value)
       :options="genreFacet.options.value"
       @update:model-value="setGenres"
     />
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="playable" grouped />
+    <GameGrid
+      v-if="roms.length"
+      :roms="roms"
+      :mode="mode"
+      :show-play="playable"
+      :grouping="sort === 'name' ? 'letter' : sort === 'platform' ? 'platform' : 'none'"
+    />
     <EmptyState
       v-else-if="genres.length"
       glyph="search"
