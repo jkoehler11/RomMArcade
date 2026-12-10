@@ -233,12 +233,20 @@ jobs:
             echo "No installer artifacts found" >&2
             exit 1
           fi
+          # The build identity, from the commit this tag points at. Two forms of
+          # one value, because two readers need it: the BUILD asset is what
+          # rommarcade/updates.py prefers (a body can be edited later, an asset
+          # cannot), and the sentence is what a person reads on the page.
+          # 7 characters is the length the stamp inside the binary prints, so
+          # `--version` and the release page name the same commit the same way.
+          short="${GITHUB_SHA:0:7}"
+          printf '%s\n' "$short" > BUILD
           find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' \) -print0 \
             | sort -z | xargs -0 sha256sum \
             | sed -E 's#^([0-9a-f]{64})  .*/([^/]+)$#\1  \2#' > SHA256SUMS
           test -s SHA256SUMS
           cat SHA256SUMS
-          files="$files SHA256SUMS"
+          files="$files SHA256SUMS BUILD"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             # --verify-tag: without it gh silently CREATES the tag from the
             # default branch's latest state when it is missing, which would
@@ -252,6 +260,14 @@ jobs:
             esac
             gh release create "$TAG" --title "RomMArcade $TAG" --generate-notes \
               --verify-tag --target "$GITHUB_SHA" "${extra[@]}"
+          fi
+          # The human-readable half of the same identity, written before the
+          # upload so a failed publish leaves nothing claiming to be released.
+          # Idempotent: a re-run must not stack two sentences, and a body that
+          # already names a commit is left alone rather than overwritten.
+          if ! gh release view "$TAG" --json body --jq .body | grep -qi 'built from commit'; then
+            existing_body="$(gh release view "$TAG" --json body --jq .body)"
+            gh release edit "$TAG" --notes "$(printf 'This release was built from commit `%s`.\n\n%s' "$short" "$existing_body")"
           fi
           # Release downloads are installers plus their checksums. The old
           # pattern deleted *.sha256, which is the one thing an unsigned Windows

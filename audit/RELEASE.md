@@ -44,6 +44,11 @@ Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships
       download. **Verify after publish**, not at build time: `gh release download <tag> -D flat && cd flat &&
       sha256sum -c SHA256SUMS` — that is the only run that exercises the flat-name assumption the release
       notes tell users to rely on.
+- [ ] The release carries a **`BUILD`** asset holding nothing but the 7-character commit, and its notes open
+      with the same commit in the "built from commit" sentence (#108). Both are written by the publish job from
+      `${GITHUB_SHA:0:7}`; `python3 -m unittest tests.test_update_builds` reads the workflow and fails if either
+      write moves. Verify after publish: `gh release download <tag> --pattern BUILD -D flat && cat flat/BUILD`
+      matches the sha in `--version`.
 
 ## Pipeline triggers (the arming line only exists if a tag reaches it)
 

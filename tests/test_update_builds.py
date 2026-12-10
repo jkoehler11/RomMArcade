@@ -8,10 +8,13 @@ turns "same version, different build" into an update instead of a green badge.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
 import unittest
+import urllib.request
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -19,6 +22,7 @@ if ROOT not in sys.path:
 
 from rommarcade.updates import (  # noqa: E402
     UpdateService,
+    build_key,
     compare_release,
     release_build,
 )
@@ -73,6 +77,88 @@ class CompareRelease(unittest.TestCase):
         self.assertTrue(compare_release("0.19.0", "", "0.19.1", "")["available"])
 
 
+#: The two builds of 0.20.0 that really shipped: rc1's, and the final tag's.
+RC1_BUILD = "aaae71d"
+FINAL_BUILD = "047cc79"
+FINAL_SHA = "047cc793cf8ec7b6df5b8b1aa4a49e0a6f9d3ad2"
+
+
+def _workflow() -> str:
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, ".github", "workflows", "desktop.yml"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+class PublishJobIdentity(unittest.TestCase):
+    """The publish job and the binary have to name the same commit the same way."""
+
+    def test_the_job_writes_both_identities_from_one_value(self) -> None:
+        job = _workflow()
+        self.assertIn('short="${GITHUB_SHA:0:7}"', job)
+        self.assertIn("> BUILD", job)
+        self.assertIn('files="$files SHA256SUMS BUILD"', job)
+        self.assertIn("built from commit `%s`", job)
+
+    def test_both_identities_read_back_as_the_same_short_sha(self) -> None:
+        short = FINAL_SHA[:7]
+        asset = short + "\n"
+        body = f"This release was built from commit `{short}`.\n\nsha256sum -c SHA256SUMS\n"
+        self.assertEqual(release_build(body, asset), short)
+        self.assertEqual(release_build(body), short)
+        self.assertEqual(release_build("", asset), short)
+        self.assertEqual(build_key(FINAL_SHA), short)
+
+
+class TwoBuildsOfOneVersion(unittest.TestCase):
+    def test_a_full_sha_and_its_short_stamp_are_one_build(self) -> None:
+        state = compare_release("0.20.0", FINAL_BUILD, "0.20.0", FINAL_SHA)
+        self.assertFalse(state["rebuild"], "40 vs 7 characters of one commit is not a rebuild")
+        self.assertFalse(state["available"])
+        self.assertEqual(build_key(FINAL_SHA), build_key(FINAL_BUILD))
+
+    def test_two_builds_of_one_version_are_a_rebuild(self) -> None:
+        state = compare_release("0.20.0", RC1_BUILD, "0.20.0", FINAL_BUILD)
+        self.assertTrue(state["rebuild"])
+        self.assertTrue(state["available"])
+        self.assertFalse(state["newer"])
+
+    def test_a_release_body_with_no_sentence_still_compares_by_version(self) -> None:
+        self.assertFalse(compare_release("0.20.0", FINAL_BUILD, "0.20.0", release_build("Notes only."))["available"])
+        self.assertTrue(compare_release("0.19.1", "261342c", "0.20.0", "")["available"])
+
+
+class BuildAsset(unittest.TestCase):
+    def test_the_asset_wins_when_the_notes_disagree(self) -> None:
+        notes = "This release was built from commit `deadbee`."
+        self.assertEqual(release_build(notes, FINAL_BUILD), FINAL_BUILD)
+
+    def test_an_unreadable_asset_falls_back_to_the_sentence(self) -> None:
+        notes = f"This release was built from commit `{FINAL_BUILD}`."
+        self.assertEqual(release_build(notes, "not a sha"), FINAL_BUILD)
+        self.assertEqual(release_build(notes, ""), FINAL_BUILD)
+
+    def test_the_reinstall_note_never_prints_a_full_sha(self) -> None:
+        service = _Service(current="0.20.0", build=RC1_BUILD)
+        info = service.publish("0.20.0", FINAL_SHA)
+        self.assertTrue(info["rebuild"])
+        self.assertIn(FINAL_BUILD, info["install_note"])
+        self.assertNotIn(FINAL_SHA, info["install_note"])
+
+
+class _Response:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self, size: int = -1) -> bytes:
+        return self._body if size is None or size < 0 else self._body[:size]
+
+    def __enter__(self) -> "_Response":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+
 class _Service(UpdateService):
     def __init__(self, **kwargs) -> None:
         self.tmp = tempfile.mkdtemp(prefix="update-builds-")
@@ -113,6 +199,91 @@ class Snapshot(unittest.TestCase):
         service = _Service(current="0.19.0", build="")
         info = service.publish("0.19.0", "")
         self.assertFalse(info["available"])
+
+
+class IdentityFallbackLog(unittest.TestCase):
+    """A release with no identity is a version-only answer, and it must say so."""
+
+    def _check(self, payload: dict, **service_kwargs) -> list[str]:
+        lines: list[str] = []
+        service = _Service(log=lines.append, **service_kwargs)
+
+        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+            return _Response(json.dumps(payload).encode())
+
+        with mock.patch("rommarcade.updates.urllib.request.urlopen", fake_urlopen):
+            service.check(force=True)
+        return lines
+
+    def test_a_release_and_a_copy_with_no_build_log_once_per_check(self) -> None:
+        lines = self._check(
+            {"tag_name": "v0.19.0", "body": "Notes with no sentence.", "assets": []},
+            current="0.19.0",
+            build="",
+        )
+        fallback = [line for line in lines if "compares versions only" in line]
+        self.assertEqual(len(fallback), 1, lines)
+
+    def test_the_identity_is_read_from_the_asset_when_the_body_has_none(self) -> None:
+        lines: list[str] = []
+        service = _Service(log=lines.append, current="0.20.0", build=RC1_BUILD)
+        payload = {
+            "tag_name": "v0.20.0",
+            "body": "Notes with no sentence.",
+            "assets": [{"name": "BUILD", "browser_download_url": "https://example.invalid/BUILD"}],
+        }
+
+        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+            url = getattr(request, "full_url", str(request))
+            if url.endswith("/BUILD"):
+                return _Response((FINAL_BUILD + "\n").encode())
+            return _Response(json.dumps(payload).encode())
+
+        with mock.patch("rommarcade.updates.urllib.request.urlopen", fake_urlopen):
+            info = service.check(force=True)
+        self.assertEqual(info["build"], FINAL_BUILD)
+        self.assertTrue(info["rebuild"])
+        self.assertFalse([line for line in lines if "compares versions only" in line], lines)
+
+    def test_a_body_that_disagrees_with_the_asset_is_logged_and_the_asset_wins(self) -> None:
+        lines: list[str] = []
+        service = _Service(log=lines.append, current="0.20.0", build=RC1_BUILD)
+        payload = {
+            "tag_name": "v0.20.0",
+            "body": "This release was built from commit `deadbee`.",
+            "assets": [{"name": "BUILD", "browser_download_url": "https://example.invalid/BUILD"}],
+        }
+
+        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+            url = getattr(request, "full_url", str(request))
+            if url.endswith("/BUILD"):
+                return _Response((FINAL_BUILD + "\n").encode())
+            return _Response(json.dumps(payload).encode())
+
+        with mock.patch("rommarcade.updates.urllib.request.urlopen", fake_urlopen):
+            info = service.check(force=True)
+        self.assertEqual(info["build"], FINAL_BUILD)
+        self.assertTrue([line for line in lines if "asset says" in line], lines)
+
+
+@unittest.skipUnless(os.environ.get("ROMARCADE_LIVE_RELEASE") == "1",
+                     "set ROMARCADE_LIVE_RELEASE=1 to check the published release page")
+class LiveReleaseIdentity(unittest.TestCase):
+    """The real v0.20.0 page, once someone can reach it.
+
+    Env-gated because it asserts the page rather than the code: a checkout with
+    no network, or a release page not yet edited, is not a failure of this
+    module.
+    """
+
+    def test_the_published_body_names_the_tag_commit(self) -> None:
+        request = urllib.request.Request(
+            "https://api.github.com/repos/jkoehler11/RomMArcade/releases/tags/v0.20.0",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "RomMArcade-tests"},
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            payload = json.loads(response.read() or b"{}")
+        self.assertEqual(release_build(payload.get("body") or ""), FINAL_BUILD)
 
 
 if __name__ == "__main__":

@@ -98,6 +98,25 @@ The About pane says why instead of failing quietly:
 - **GitHub rate-limited the check** — an unauthenticated check can be throttled; it
   tries again later.
 
+## Two builds of one version
+
+`0.20.0` was published twice: an `rc1` and the final build. A version comparison alone cannot see
+that, so every release also names the commit it was built from, in two places on the release page:
+
+- the `BUILD` asset, holding nothing but the short commit (`047cc79`);
+- the first line of the notes, ``This release was built from commit `047cc79`.`` — the same value,
+  written for people to read.
+
+The code prefers the asset, because a body can be edited after publishing and an asset cannot
+change without a re-upload. If the two ever disagree, the asset wins and `app.log` says which
+value it ignored. A release cut before either existed compares by version only, exactly as it
+always did — and that fallback logs one line per check, so "a rebuild never arrives" can be told
+apart from "the publisher wrote nothing".
+
+A full 40-character commit and the 7-character stamp `--version` prints are the same build: the
+comparison cuts both to seven characters before comparing them, so a published sha cannot make
+every up-to-date copy look like a rebuild of itself.
+
 ## Checking without the app
 
 ```bash
