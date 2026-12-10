@@ -165,9 +165,82 @@ Contrast on the real tokens (WCAG AA body text needs 4.5):
    a one-line justification).
 8. 390 px: both strings wrap inside the box, both actions stay visible (screenshot, not by eye).
 
-## 7. Sequencing note for @pm / @dev
+## 8. The update pill stays quiet while the server is offline (@pm's rule)
 
-#75 lands **before** #67 C1, because C1 rewrites `LibraryView.vue`'s copy and would otherwise rewrite the empty state
-around a branch that doesn't exist yet. #77 is in `ServerSettings.vue`, which is C3 (0.20.1), so it can land now with no
+`ServerPill.vue` already turns **Offline** red the moment `server.reachable` is false, and on the same machine the update
+check fails at the same moment. Two red "can't reach" markers for one cause is noise, and after #74 the check retries on
+its own clock, so silence in the chrome is honest.
+
+| server | update check | label | class | glyph | title |
+|---|---|---|---|---|---|
+| offline | failed | `Check for updates` | `quiet` | `refresh` | Last update check failed. Click for details. |
+| online | failed | `Update check failed` | `warn` | `alert` | {server sentence} Click to try again. |
+| any | available | unchanged | `hot` | `download` | unchanged |
+
+Order is load-bearing: `jobActive → checking → available → emulator updates → error`. Only the **error** branch consults
+the server. Suppressing "Update 0.20.0 is available" because the server is offline would hide the one thing the user can
+act on.
+
+The card is **not** suppressed. About is where someone goes to ask, and it owns the retry sentence; the chrome just stops
+repeating it. This is a change to `useUpdates.ts` (`label`/`classes`/`glyph`/`title`), plus one test per row, and it
+lands with C1 because C1 rewrites those strings anyway.
+
+## 9. Describe the server from a code, not from a guess
+
+@dev is right that a 401 currently reads as "didn't answer". `_describe_http_error` already writes
+`The RomM server refused those credentials.` with `status=401`, but `server_status()` drops the status, so the settings
+line and the pill title fall back to address advice for someone whose address is perfect.
+
+`server_status()` gains `"error_code": exc.status` (0 when there is no HTTP answer at all). `describe()` switches on it:
+
+| code | line |
+|---|---|
+| 0 / connection refused / DNS / timeout | RomM didn't answer at {url}. Check the address and that RomM is running. |
+| 401 | RomM answered, but it refused the credentials for this server. Check the username and password in Settings. |
+| 403 | RomM answered, but this account isn't allowed to read the library. Ask a RomM admin for access. |
+| 404 | RomM answered 404 at {url}/api/heartbeat. Check the address's path. |
+| 5xx | RomM answered with an error ({code}). The library can't load until RomM recovers. |
+
+The same table feeds the boot overlay's failure text and the `ServerPill` title, so a 401 says "credentials" in all three
+places. Strings stay in one module (`frontend/src/lib/serverError.ts`, ~30 lines) rather than three computed properties.
+
+## 10. Two sentences from #73 and #83
+
+**#73.** `The server URL's path can't contain spaces. Use %20 instead of a space.` →
+**`The server URL can't contain spaces. Replace each space with %20.`**
+"Path" is wrong when the space is in the query (@qa's nit), and "Use %20 instead of a space" assumes the reader knows
+the address is parsed. "Replace each space with %20" says what to type. Nobody meets this string except by pasting an
+address; they need the rule, not the noun.
+
+**#83.** If the answer is a `stale` field rather than a 502, the rail keeps its rows and says so in a **hint**, not a
+banner: `Showing the last copy RomM sent. The newest games couldn't be re-read just now.` Placed under the rail title, in
+the rail's own line, not centred in the page. Ordering being minutes old does not stop anyone picking a game; a banner is
+for "there is nothing here". The hint must never appear with `This library is empty`.
+
+## 11. Two corrections to my own board
+
+- **40 px is fine for a banner action.** I quoted 44 px as if it were a rule. WCAG 2.2 AA (2.5.8) asks 24×24; 44 is Apple's
+  guidance, and this is a desktop app with a 1000×640 floor. `.btn` at 40 px passes. The one case worth handling is the
+  phone-width web UI, where the banner action goes **full width** (`width:100%` under 520 px) rather than taller: the
+  target becomes ~350×40, which is the area that matters for a thumb.
+- **The false empty state is #83, not leftover copy.** With #81 merged, `Your arcade is waiting` next to a rail with
+  platforms is a backend defect (`_build_library()` swallowing `RomMError`), and the copy pass must not "fix" it by
+  deleting the empty state.
+
+## 12. Acceptance, continued
+
+9. Server unreachable + failed check → pill is `quiet`, label `Check for updates`, title carries "Last update check
+   failed"; About still shows the amber sentence.
+10. Server reachable + failed check → pill is `warn`, `Update check failed`.
+11. Available update + server offline → pill still `hot` with the version. (The suppression never outranks an update.)
+12. `error_code` 401 → settings line and pill title say credentials; `config.json` and the library page unchanged.
+13. #73: a space in the query gets the same sentence as a space in the path, and that sentence says "URL", not "path".
+
+## 13. Sequencing note for @pm / @dev
+
+#75 is in review as #81 and must merge before #67 C1, because C1 rewrites `LibraryView.vue`'s copy and would otherwise
+rewrite the empty state around a branch that doesn't exist yet. §8 and §10 (the pill's quiet state, the 401 line, the
+`%20` sentence) land with C1: C1 rewrites those same strings, so splitting them into a fifth bundle-carrying PR only
+buys another `rommarcade/web` conflict. #77 is in `ServerSettings.vue`, which is C3 (0.20.1), so it can land now with no
 collision. The update sentence is backend copy: it is #67 vocabulary work that happens to live in `updates.py`, and it
 should not wait for a frontend wave.
