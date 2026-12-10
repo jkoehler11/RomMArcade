@@ -1,0 +1,20 @@
+{
+ "issue": "0.19.1 post-tag row — About read from the published AppImage",
+ "asset": {
+  "name": "RomMArcade-0.19.1-linux-x86_64.AppImage",
+  "sha256": "094fc6953d41ec5968eca619f4c7416c0be546d8cb1f0cddfd5d691608c4dced",
+  "source": "gh release download v0.19.1 (extracted with --appimage-extract; this container has no FUSE)",
+  "tag_commit": "261342c (git rev-parse --short v0.19.1^{})"
+ },
+ "method": "ROMARCADE_HOME=<scratch> ./squashfs-root/AppRun serve --port 8925 on the published asset, configured against the mock RomM on :8791; Chromium device metrics 1000x640; the update check ran live against api.github.com (fresh state, releases/latest → v0.19.1).",
+ "rows": [
+  {
+   "capture": "evidence/about-published-0.19.1-1000.png",
+   "update_card": "Version 0.19.1 (261342c) on this machine · latest release 0.19.1. / UP TO DATE",
+   "about_facts": ["VERSION 0.19.1 (261342c)", "SERVER http://127.0.0.1:8791", "EMULATORS EmuLibrary 1.5.5", "DATA ~/.local/share/rommarcade"],
+   "api_status": {"product": "RomMArcade", "version": "0.19.1", "build": "261342c"},
+   "doc_overflow": 0
+  }
+ ],
+ "closes": "the last reader @pm left open on the 0.19.1 row: About was verified on a pre-tag build, not on the downloaded asset. The asset's own card, its API and the tag commit now all name 261342c."
+}
