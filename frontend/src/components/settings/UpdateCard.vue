@@ -68,10 +68,13 @@ function reload(): void {
         <template #action>
           <div class="row">
             <a class="btn small" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes <AppIcon name="external" /></a>
-            <button class="btn small" type="button" @click="reload"><AppIcon name="refresh" /> Reload</button>
+            <button v-if="!job.restart_required" class="btn small" type="button" @click="reload"><AppIcon name="refresh" /> Reload</button>
           </div>
         </template>
       </Banner>
+      <p v-if="job.restart_required" class="hint">
+        RomMArcade can't restart itself here, so this page is still the old build. Start it again the same way you started it.
+      </p>
     </template>
 
     <template v-else-if="job?.status === 'error'">

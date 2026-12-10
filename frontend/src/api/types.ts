@@ -81,6 +81,8 @@ export interface UpdateJob {
   error?: string
   phase?: string
   state?: string
+  /** The file was replaced but this process cannot reopen itself. */
+  restart_required?: boolean
 }
 
 export interface UpdateInfo {

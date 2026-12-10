@@ -68,6 +68,18 @@ describe('the app update card', () => {
     expect(box.findAll('button').map((button) => button.text())).toContain('Reload')
   })
 
+  it('drops Reload and says how to restart when the app cannot restart itself', () => {
+    const message = 'The update is installed. This process is still running the old build. Restart the RomMArcade service to run the new one.'
+    const wrapper = card({ job: { status: 'done', message, restart_required: true } as UpdateInfo['job'] })
+
+    const box = wrapper.find('.bios-banner')
+    expect(box.classes('ok')).toBe(true)
+    expect(box.findAll('button').map((button) => button.text())).not.toContain('Reload')
+    expect(wrapper.text()).toContain(
+      "RomMArcade can't restart itself here, so this page is still the old build. Start it again the same way you started it.",
+    )
+  })
+
   it('reports a failed install in a red box with a retry', () => {
     const wrapper = card({ job: { status: 'error', error: 'The download was cut off.' } as UpdateInfo['job'] })
     const box = wrapper.find('.bios-banner')

@@ -579,6 +579,7 @@ class UpdateService:
             raise UpdateError("A game download is still running. Finish or cancel it, then install the update.")
         asset = dict(release.get("asset") or {})
         version = str(release.get("version") or "")
+        plan = install_plan(kind=self._kind or None)
         with self._lock:
             self._job = {
                 "status": "downloading",
@@ -590,8 +591,12 @@ class UpdateService:
                 "error": "",
                 "started_at": time.time(),
                 "finished_at": 0.0,
+                # The same decision `_hand_over` reads, not a second copy of it:
+                # the card must not offer a Reload on a launch path where this
+                # process stays in front of the person (source checkout,
+                # macOS's separate installer, serve, the browser fallback).
+                "restart_required": self._handover(plan["kind"]) != self.REOPEN,
             }
-        plan = install_plan(kind=self._kind or None)
         thread = threading.Thread(target=self._run, args=(release, plan), name="rommarcade-update", daemon=True)
         thread.start()
         self._log(f"downloading RomMArcade {version} from {asset.get('url')}")
@@ -708,7 +713,7 @@ class UpdateService:
         finally:
             if os.path.exists(staged):
                 _unlink(staged)
-        return self._hand_over([target])
+        return self._hand_over("appimage", [target])
 
     def _install_bundle(self, root: str, download: str) -> str:
         with tempfile.TemporaryDirectory(prefix="rommarcade-update-") as temp:
@@ -725,7 +730,7 @@ class UpdateService:
                 os.rename(backup, root)
                 raise
         self._prune_backups(root, keep=backup)
-        return self._hand_over([os.path.join(root, "RomMArcade")])
+        return self._hand_over("bundle", [os.path.join(root, "RomMArcade")])
 
     def _extract_bundle(self, download: str, temp: str) -> str:
         """Unpack the release AppImage into a plain folder without FUSE."""
@@ -821,25 +826,56 @@ class UpdateService:
                 subprocess.Popen(argv, close_fds=True, cwd=os.path.dirname(download) or None)
         except OSError as exc:
             raise UpdateError(f"The setup program could not be started: {exc}") from exc
+        if self._handover("windows") != self.REOPEN:
+            # `serve` on Windows has no window to close, and nothing reopens it:
+            # claiming "restarting" parked the job there for ever.
+            return ("The setup is running. This process is still running the old build. "
+                    "Restart RomMArcade to run the new one.")
         self._job_update(status="restarting", message="RomMArcade is restarting\u2026")
         threading.Timer(2.5, self._on_exit).start()
         return "The setup is running; RomMArcade reopens when it finishes."
 
-    def _hand_over(self, argv: list[str]) -> str:
+    #: How an installed update reaches the person.  One decision, two readers:
+    #: `_hand_over` words it and `install()` records it on the job, so the card
+    #: cannot offer a Reload that reloads the old process.
+    RELAUNCH = "relaunch"  # an unfrozen checkout: the files are new, this process is not
+    RESTART = "restart"    # no window to close and nothing to start the new copy
+    REOPEN = "reopen"      # a window quits and comes back on the new build
+
+    def _handover(self, kind: str) -> str:
+        """Whether this process can put the new build in front of the person.
+
+        Only a window that can quit and be restarted comes back by itself.
+        Everything else leaves the running process on the old build: a source
+        checkout (the file is replaced, nothing is relaunched), macOS (the
+        installer finishes outside this process), and `serve` or the browser
+        fallback (no shell to quit).  Asking in one place is the point - the
+        job's `restart_required` and the sentence it ends on have to agree.
+        """
+        if not getattr(sys, "frozen", False):
+            return self.RELAUNCH
+        if kind == "macos":
+            return self.RESTART
+        if not self._can_exit():
+            return self.RESTART
+        return self.REOPEN
+
+    def _hand_over(self, kind: str, argv: list[str]) -> str:
         """Start the new copy once this process is gone, then ask the shell to quit.
 
-        Returns the sentence the job ends on.  The three cases are different
-        outcomes, not one outcome with a caveat: a source checkout is not
+        Returns the sentence the job ends on.  The three outcomes are different
+        results, not one result with a caveat: a source checkout is not
         replaced by a relaunch, a headless service keeps running the old code
         until someone restarts it, and only a window can close itself and come
         back.  Saying "reopening" in either of the first two left the job at
         `restarting` for ever, because the waiter script blocks on a pid that
         never exits.
         """
-        if not getattr(sys, "frozen", False):
+        outcome = self._handover(kind)
+        if outcome == self.RELAUNCH:
             self._log("update staged in place; a source checkout is not relaunched")
             return "The update is installed. Relaunch RomMArcade to run it."
-        if not self._can_exit():
+        if outcome == self.RESTART:
             self._log(
                 "update installed; this copy keeps serving until the service is "
                 "restarted, so nothing was relaunched"
