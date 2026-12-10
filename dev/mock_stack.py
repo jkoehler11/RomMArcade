@@ -74,6 +74,10 @@ ADDED_PLATFORMS = []
 # two sessions racing for one name, exactly one writes; the loser gets 409 and
 # creates no row. A platform upload never creates a ROM row - the scan does.
 LIBRARY = ""
+
+# RomM reports whether it could confirm the patch it wrote; the app's warn state
+# only appears when this is false, so a render pass needs a way to ask for it.
+PATCH_VALIDATED = True
 UPLOAD_SESSIONS: dict[str, dict] = {}
 UPLOAD_LOCK = threading.Lock()
 _UPLOAD_SEQ = itertools.count(1)
@@ -467,7 +471,7 @@ class MockRomM(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Content-Disposition", 'attachment; filename="Mock (patched).ips"')
-            self.send_header("X-Patch-Validated", "true")
+            self.send_header("X-Patch-Validated", "true" if PATCH_VALIDATED else "false")
             self.end_headers()
             self.wfile.write(data)
             return
@@ -687,9 +691,14 @@ def main():
     # drive the fake directly instead of guessing which port is which.
     parser.add_argument("--fake-port", type=int, default=0)
     parser.add_argument("--keep", action="store_true")
+    # The patcher's warn state (amber card: "Patched, but the checksum didn't
+    # match") is only reachable through this header, so a render pass that has
+    # to see it would otherwise have to edit this file.
+    parser.add_argument("--patch-unvalidated", action="store_true")
     args = parser.parse_args()
 
-    global LIBRARY
+    global LIBRARY, PATCH_VALIDATED
+    PATCH_VALIDATED = not args.patch_unvalidated
     tmp = tempfile.mkdtemp(prefix="rommarcade-mock-")
     # RomM's own library, where an upload lands and what the scan walks. Kept
     # apart from EmuLibrary, which is the client's machine.
