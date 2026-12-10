@@ -263,6 +263,9 @@ class App:
         # When the cached library last asked RomM how big its list is; see
         # `_library_moved`.
         self._library_probe_at = 0.0
+        # Non-empty when a rebuild failed and the previous snapshot is being
+        # served; `/api/roms` reports it so the shelf can say it is behind.
+        self._library_stale = ""
         self.downloads = DownloadManager(
             self.state,
             self.log_file,
@@ -956,6 +959,17 @@ class App:
         self.log(f"library changed on RomM ({built_total} -> {total}); rebuilding")
         return True
 
+    def _last_library_copy(self) -> list[dict[str, Any]]:
+        """The last snapshot, whatever its age; [] when there is none.
+
+        `_cache_get` hides an entry once the TTL passes, but a copy older than
+        the TTL is exactly what a failed rebuild has to fall back on.
+        """
+        with self._lock:
+            entry = self._cache.get("library")
+            value = entry[1] if entry else None
+        return list(value) if isinstance(value, list) else []
+
     def _build_library(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         try:
@@ -971,10 +985,21 @@ class App:
                 total = int(data.get("total") or 0)
                 if total and offset >= total:
                     break
-        except RomMError:
-            return []
+        except RomMError as exc:
+            # The read failed.  Answering an empty list made "RomM would not
+            # answer" look like "the library is empty" (and cached that lie for
+            # ten minutes).  A previous copy is served and marked stale; with no
+            # copy there is genuinely nothing to show, so the error surfaces.
+            previous = self._last_library_copy()
+            if not previous:
+                raise
+            with self._lock:
+                self._library_stale = str(exc)
+            self.log(f"library: serving the last copy, RomM did not answer: {exc}")
+            return previous
         with self._lock:
             self._library_probe_at = _now()
+            self._library_stale = ""
         self._cache_set("library-total", total)
         return self._cache_set("library", collapse_sibling_roms(items))
 
@@ -2259,11 +2284,16 @@ class App:
             )
         total = len(items)
         page = items[offset : offset + limit]
+        stale = bool(getattr(self, "_library_stale", ""))
         return {
             "items": [self.enrich_rom(rom) for rom in page],
             "total": total,
             "limit": limit,
             "offset": offset,
+            # True when these rows are the last copy RomM sent and its rom list
+            # could not be re-read; the shelf says so instead of claiming the
+            # library is empty.
+            "stale": stale,
         }
 
     def _shelf_roms(self, platform_key: str | None = None) -> list[dict[str, Any]]:

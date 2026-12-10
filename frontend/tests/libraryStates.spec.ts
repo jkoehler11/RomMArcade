@@ -51,6 +51,7 @@ function makeQuery(
     params: ref({}),
     isLoading: ref(pending),
     isSuccess: ref(!error && !pending),
+    stale: ref(false),
   }
 }
 
@@ -58,7 +59,6 @@ function mountView() {
   return mount(LibraryView, {
     global: {
       stubs: {
-        SectionRail: true,
         HeroBanner: true,
         PlatformCard: true,
         GameCard: true,
@@ -149,6 +149,26 @@ describe('Library read states', () => {
     ]
     await nextTick()
     expect(wrapper.text()).not.toContain("Your library didn't load")
+  })
+
+  it('says the rail is the last copy RomM sent, instead of claiming an empty library', () => {
+    qs.platforms = makeQuery([
+      { id: 1, fs_slug: 'nes', name: 'NES', game_count: 12, is_game_platform: true },
+    ])
+    qs.roms = makeQuery([
+      {
+        id: 7, name: 'Sonic', platform_slug: 'genesis', platform_fs_slug: 'genesis',
+        files: [{ file_name: 'Sonic.bin', is_top_level: true, category: 'game' }],
+      },
+    ])
+    ;(qs.roms as unknown as ReturnType<typeof makeQuery>).stale.value = true
+
+    const wrapper = mountView()
+
+    expect(wrapper.text()).toContain("Showing the last copy RomM sent. The newest games couldn't be re-read just now.")
+    expect(wrapper.text()).not.toContain('This library is empty')
+    // A rail hint, not a page banner: there is something to play.
+    expect(wrapper.find('.bios-banner').exists()).toBe(false)
   })
 
   it('keeps the true-empty state when every query answered', () => {

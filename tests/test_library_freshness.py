@@ -57,7 +57,9 @@ class _App:
     library_roms = App.library_roms
     _library_moved = App._library_moved
     _build_library = App._build_library
+    _last_library_copy = App._last_library_copy
     refresh_library = App.refresh_library
+    roms = App.roms
     _cache_get = App._cache_get
     _cache_set = App._cache_set
     _cache_forget = App._cache_forget
@@ -67,11 +69,18 @@ class _App:
         self._library_lock = threading.Lock()
         self._cache: dict[str, tuple[float, object]] = {}
         self._library_probe_at = 0.0
+        self._library_stale = ""
         self._warm_calls = 0
         self._client = _Client(roms)
 
     def client(self, server=None, url=None, auth=None, timeout=25.0):
         return self._client
+
+    def visibility_sets(self):
+        return set(), set()
+
+    def enrich_rom(self, rom):
+        return rom
 
     def _warm_platforms(self):
         self._warm_calls += 1
@@ -124,7 +133,7 @@ class LibraryFreshnessTests(unittest.TestCase):
         app = _App([game(1)])
         app.library_roms()
 
-        def boom(**kwargs):
+        def boom(limit=60, offset=0, with_files=False, **kwargs):
             raise server_module.RomMError("offline")
 
         app._client.roms = boom
@@ -149,6 +158,61 @@ class LibraryFreshnessTests(unittest.TestCase):
         app._library_probe_at = 0.0
         app.library_roms()
         self.assertIsNone(app._cache_get("platforms", 300), "counts must not survive the rebuild")
+
+    def _expire(self, app) -> None:
+        for key in ("library", "library-total"):
+            when, value = app._cache[key]
+            app._cache[key] = (when - server_module.LIBRARY_TTL - 1, value)
+
+    def test_a_failed_rebuild_serves_the_last_copy_and_marks_it_stale(self):
+        # #83: answering [] made "RomM would not answer" look like "the
+        # library is empty", and the page asserted it.
+        app = _App([game(1), game(2)])
+        app.library_roms()
+
+        def boom(limit=60, offset=0, with_files=False, **kwargs):
+            raise server_module.RomMError("No RomM server answered at http://romm.")
+
+        app._client.roms = boom
+        self._expire(app)
+
+        result = app.roms(None, "", 60, 0, "name")
+
+        self.assertTrue(result["stale"])
+        self.assertEqual([rom["id"] for rom in result["items"]], [1, 2], "the last copy is still usable")
+        self.assertEqual(result["total"], 2)
+        self.assertIn("No RomM server answered", app._library_stale)
+
+    def test_a_failed_first_read_is_an_error_not_an_empty_library(self):
+        app = _App([game(1)])
+
+        def boom(limit=60, offset=0, with_files=False, **kwargs):
+            raise server_module.RomMError("No RomM server answered at http://romm.")
+
+        app._client.roms = boom
+
+        with self.assertRaises(server_module.RomMError):
+            app.roms(None, "", 60, 0, "name")
+        self.assertEqual(app._library_stale, "")
+        self.assertIsNone(app._cache_get("library", server_module.LIBRARY_TTL))
+
+    def test_a_successful_rebuild_clears_the_stale_mark(self):
+        app = _App([game(1)])
+        app.library_roms()
+        good = app._client.roms
+
+        def boom(limit=60, offset=0, with_files=False, **kwargs):
+            raise server_module.RomMError("offline")
+
+        app._client.roms = boom
+        self._expire(app)
+        self.assertTrue(app.roms(None, "", 60, 0, "name")["stale"])
+
+        app._client.roms = good
+        self._expire(app)
+        result = app.roms(None, "", 60, 0, "name")
+        self.assertFalse(result["stale"])
+        self.assertEqual(app._library_stale, "")
 
 
 class GenesisMdRomTests(unittest.TestCase):
