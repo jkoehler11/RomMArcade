@@ -7,8 +7,9 @@
 #
 # Two modes:
 #   -Mode pass   the installer must put the app on the user PATH, resolve by
-#                name in a fresh process, identify itself, survive a reinstall
-#                with a single entry, and clean up on uninstall.
+#                name in a fresh process, register the App Paths key, identify
+#                itself, survive a reinstall with a single entry, and on
+#                uninstall remove the executable, the entry and the key.
 #   -Mode fail   the negative control: everything except the PATH lines must
 #                still hold, and the PATH lines must NOT. A published installer
 #                that never added itself to PATH is what makes the positive run
@@ -77,6 +78,15 @@ function Split-Entries {
     return @($Value -split ';' | Where-Object { $_.Trim() -ne '' })
 }
 
+$appPathsKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\$AppName.exe"
+
+function Get-AppPathsValue {
+    $item = Get-Item -LiteralPath $appPathsKey -ErrorAction SilentlyContinue
+    if (-not $item) { return $null }
+    if ($item.GetValueNames() -notcontains '') { return $null }
+    return [string]$item.GetValue('')
+}
+
 function Normalize {
     param([string]$Entry)
     return ($Entry.Trim().Trim('"') -replace '[\\/]+$', '').ToLowerInvariant()
@@ -94,7 +104,11 @@ function Count-Entry {
 # without the rebuild this would fail for a correct installer as well.
 function Resolve-InFreshProcess {
     param([string]$MachinePath, [string]$UserPath)
-    $joined = (@($MachinePath, $UserPath) | Where-Object { $_ }) -join ';'
+    # Expand on the way in only: the values are read unexpanded so the raw
+    # registry state is what gets compared, but a child needs '%VAR%' resolved
+    # or those entries are dead to it.
+    $expanded = [Environment]::ExpandEnvironmentVariables((@($MachinePath, $UserPath) | Where-Object { $_ }) -join ';')
+    $joined = $expanded
     $file = Join-Path ([System.IO.Path]::GetTempPath()) ("resolve-" + [guid]::NewGuid().ToString('N') + ".ps1")
     $body = @"
 `$env:Path = '$($joined -replace "'", "''")'
@@ -186,10 +200,16 @@ try {
     $machinePath = Get-RawPath $machineKey
     $resolved = Resolve-InFreshProcess -MachinePath $machinePath -UserPath $userPath
     $sameExe = ($resolved -ne '') -and ((Normalize $resolved) -eq (Normalize $exePath))
+    # App Paths is what answers ShellExecute (Run dialog, Start-Process) whether
+    # or not PATH has the directory. Asserting it here is what keeps the two
+    # claims apart: a name that resolves in the Run dialog must also resolve in
+    # a shell, and line 5 must remove both.
+    $appPaths = Get-AppPathsValue
+    $appPathsOk = ($null -ne $appPaths) -and ((Normalize $appPaths) -eq (Normalize $exePath))
     if ($Mode -eq 'pass') {
-        Report '2/5 fresh shell' $sameExe "resolved='$resolved' expected='$exePath' (Get-Command, not Start-Process: App Paths answers ShellExecute independently, so a Start-Process check stays green even if the PATH write regresses)"
+        Report '2/5 fresh shell' ($sameExe -and $appPathsOk) "resolved='$resolved' expected='$exePath' app-paths='$appPaths' (Get-Command, not Start-Process: App Paths answers ShellExecute independently, so a Start-Process check stays green even if the PATH write regresses)"
     } else {
-        Report '2/5 fresh shell (control: must not resolve)' ($resolved -eq '') "resolved='$resolved'"
+        Report '2/5 fresh shell (control: must not resolve)' (($resolved -eq '') -and ($null -eq $appPaths)) "resolved='$resolved' app-paths='$appPaths'"
     }
 
     # --- line 3: the installed build names version and commit ----------------
@@ -286,8 +306,9 @@ try {
             Note "uninstall restored every entry but re-serialised the value (empty pieces dropped by design): before='$($snapshot.Value)' after='$after'"
         }
     }
-    Report '5/5 uninstall' ($dirGone -and $countAfter -eq 0 -and $pathRestored) `
-        "dir gone=$dirGone entries=$countAfter value-matches-pre-install=$pathRestored; raw='$after'"
+    $appPathsGone = $null -eq (Get-AppPathsValue)
+    Report '5/5 uninstall' ($dirGone -and $countAfter -eq 0 -and $pathRestored -and $appPathsGone) `
+        "dir gone=$dirGone entries=$countAfter value-matches-pre-install=$pathRestored app-paths-key-gone=$appPathsGone; raw='$after'"
 } finally {
     if (Test-Path -LiteralPath $snapshotPath) {
         Restore-UserPath (Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json)

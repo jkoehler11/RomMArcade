@@ -111,8 +111,9 @@ the files a branch touches; `npm run lint:copy` reports the whole tree. Run the 
 A built installer is only proven by running it. `.github/workflows/windows-install.yml` takes a
 `desktop.yml` run id, downloads that run's `RomMArcade-windows-x64` artifact, installs it silently,
 and asserts five things: the user `Path` naming the install directory once, a fresh process
-resolving `RomMArcade` by name, `--version` naming the version **and** the commit the run was built
-from, a reinstall leaving one entry, and an uninstall restoring the previous `Path`. The same
+resolving `RomMArcade` by name *and* the `App Paths` key naming the same exe, `--version` naming the
+version **and** the commit the run was built from, a reinstall leaving one entry, and an uninstall
+removing the executable, the entry and the key while restoring the previous `Path`. The same
 dispatch also installs the published `v0.19.1` as a negative control, which must fail the two PATH
 lines — otherwise the script, not the installer, is what passed.
 
