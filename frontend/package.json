@@ -13,6 +13,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "typecheck": "node scripts/typecheck-ratchet.mjs",
+    "lint:copy": "node scripts/copy-lint.mjs",
+    "lint:copy:changed": "node scripts/copy-lint.mjs --changed origin/main",
     "typecheck:raw": "vue-tsc -b --noEmit"
   },
   "dependencies": {
