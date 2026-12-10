@@ -4696,8 +4696,19 @@ class App:
         except HttpError:
             raise
         except OSError as exc:
+            # `http.client` describes the socket, not the situation: "Remote end
+            # closed connection without response" tells a person nothing they can
+            # act on, and it was the whole visible error. The sentence says what
+            # happened and what to do; the cause rides in the payload, where a
+            # bug report can carry it without it becoming UI copy.
             client.upload_cancel(upload_id)
-            raise HttpError(400, f"The upload was interrupted: {exc}") from None
+            raise HttpError(
+                400,
+                "The connection to RomM dropped before the file finished uploading. "
+                "Nothing was saved - try again.",
+                stage="chunk", chunks_sent=sent, chunks_total=chunks,
+                cause=type(exc).__name__,
+            ) from None
         try:
             client.upload_complete(upload_id)
         except RomMError as exc:
