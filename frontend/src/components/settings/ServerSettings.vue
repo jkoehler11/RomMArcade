@@ -6,10 +6,11 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { api, ApiError } from '@/api/client'
-import type { PairStart } from '@/api/types'
+import type { PairStart, ServerAuth } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { hostOf } from '@/lib/format'
+import { describeServer, type ServerNote } from '@/lib/serverError'
 import AppIcon from '../ui/AppIcon.vue'
 
 const status = useStatusStore()
@@ -21,7 +22,7 @@ const config = computed(() => status.config.value)
 const server = computed(() => status.server.value)
 const servers = computed(() => config.value?.servers || [])
 const active = computed(() => servers.value.find((entry) => entry.id === config.value?.active_server))
-const auth = computed(() => active.value?.auth || {})
+const auth = computed<ServerAuth>(() => active.value?.auth ?? { mode: 'none' })
 
 const url = ref(server.value.url || '')
 const name = ref(server.value.name || '')
@@ -32,10 +33,11 @@ const token = ref('')
 const username = ref(auth.value.mode === 'password' ? auth.value.username || '' : '')
 const password = ref('')
 const testing = ref(false)
-const statusLine = ref(server.value.reachable
-  ? `Reachable · RomM ${server.value.version || ''}`
-  : server.value.error || '')
-const statusTone = ref(server.value.reachable ? 'good' : server.value.error ? 'bad' : '')
+const testNote = ref<ServerNote | null>(null)
+// The line describes the server on disk now; a Test result outranks it until
+// `save()` clears the note before re-reading.
+const statusLine = computed(() => testNote.value?.text ?? describeServer(server.value).text)
+const statusTone = computed(() => testNote.value?.tone ?? describeServer(server.value).tone)
 
 const pairOpen = ref(false)
 const pair = ref<PairStart | null>(null)
@@ -56,15 +58,15 @@ async function refresh(): Promise<void> {
 
 async function test(): Promise<void> {
   testing.value = true
-  statusLine.value = 'Testing…'
-  statusTone.value = ''
+  testNote.value = { text: 'Testing…', tone: '' }
   try {
     const result = await api.testServer({ url: url.value.trim() })
-    statusLine.value = `Reachable · RomM ${result.version || ''}${result.user ? ` · ${result.user.username}` : ''}`
-    statusTone.value = 'good'
+    testNote.value = {
+      text: `Reachable · RomM ${result.version || ''}${result.user ? ` · ${result.user.username}` : ''}`,
+      tone: 'good',
+    }
   } catch (error) {
-    statusLine.value = error instanceof Error ? error.message : String(error)
-    statusTone.value = 'bad'
+    testNote.value = { text: error instanceof Error ? error.message : String(error), tone: 'bad' }
   } finally {
     testing.value = false
   }
@@ -79,6 +81,7 @@ async function save(): Promise<void> {
   try {
     if (mode.value === 'pair') {
       await api.saveConfig({ server: { url: cleanUrl, name: name.value.trim() } })
+      testNote.value = null
       await status.load()
       await startPairing()
       return
@@ -91,6 +94,9 @@ async function save(): Promise<void> {
     await api.saveConfig(body)
     token.value = ''
     password.value = ''
+    // Cleared before the re-read so the line describes the server now on disk,
+    // not the test result for the address that just got replaced.
+    testNote.value = null
     await refresh()
     toasts.toast('Server saved', 'good')
   } catch (error) {
@@ -195,7 +201,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
           </button>
         </div>
       </div>
-      <p v-else class="hint" style="margin-bottom:14px">No server yet.</p>
+      <p v-else class="hint" style="margin-bottom:14px">No server yet. Add the address of your RomM server below.</p>
 
       <div class="divider" />
 
@@ -234,7 +240,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
         </template>
       </div>
 
-      <p class="hint" :class="statusTone">{{ statusLine }}</p>
+      <p class="hint server-status" :class="statusTone">{{ statusLine }}</p>
 
       <div class="row end" style="margin-top:16px">
         <button class="btn" type="button" :disabled="testing" @click="test">

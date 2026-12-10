@@ -2680,6 +2680,11 @@ class App:
             "user": None,
             "platforms": None,
             "error": "",
+            # HTTP status when RomM answered with a refusal (401/403/404/5xx);
+            # 0 when nothing answered at all.  The settings line, the boot state
+            # and the server pill all word the failure from this, so a bad token
+            # stops reading as a bad address.
+            "error_code": 0,
         }
         try:
             probe = self.client(server, timeout=8.0).probe()
@@ -2693,6 +2698,7 @@ class App:
             )
         except RomMError as exc:
             info["error"] = str(exc)
+            info["error_code"] = int(getattr(exc, "status", 0) or 0)
         except ConfigError as exc:
             # The stored profile itself cannot be used (a hand-edited or
             # pre-guard `config.json` with a space in the host).  That is a dead
