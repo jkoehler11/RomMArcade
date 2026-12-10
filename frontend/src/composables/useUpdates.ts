@@ -64,8 +64,9 @@ export const useUpdatesStore = createGlobalState(() => {
 
   function announce(): void {
     const current = info.value
-    if (!current?.available || current.dismissed || announced.value === current.latest) return
-    announced.value = current.latest || ''
+    const identity = current?.identity || current?.latest || ''
+    if (!current?.available || current.dismissed || current.stale || current.checking || announced.value === identity) return
+    announced.value = identity
     toast(`RomMArcade ${current.latest} is available — Settings, About installs it`, 'info', 9000)
   }
 
@@ -132,7 +133,9 @@ export const useUpdatesStore = createGlobalState(() => {
   async function dismiss(dismissed: boolean): Promise<void> {
     const current = info.value
     try {
-      const result = await api.dismissUpdate(dismissed ? current?.latest || '' : '')
+      // Keyed on the build, not the version: dismissing one build must not hide
+      // the next one of the same version.
+      const result = await api.dismissUpdate(dismissed ? current?.identity || current?.latest || '' : '')
       apply(result.update)
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), 'bad')

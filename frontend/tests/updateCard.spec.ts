@@ -93,6 +93,41 @@ describe('the app update card', () => {
     expect(wrapper.text()).not.toContain('Up to date')
   })
 
+  it('says "Checking…" instead of a verdict while the answer is being replaced', () => {
+    // #68's window: the cached answer is about another binary and the new one is
+    // in flight.  No verdict belongs on screen for that 200–2000 ms.
+    const wrapper = card({
+      current: '0.19.1',
+      current_build: 'def5678',
+      latest: '0.19.1',
+      build: 'abc1234',
+      available: true,
+      rebuild: true,
+      checking: true,
+    })
+    expect(wrapper.find('.chip').text()).toBe('Checking…')
+    expect(wrapper.text()).not.toContain('Up to date')
+    expect(wrapper.text()).not.toContain('Newer build')
+  })
+
+  it('shows "Not checked yet" rather than a verdict from another binary', () => {
+    const wrapper = card({
+      current: '0.19.1',
+      latest: '0.19.0',
+      ahead: true,
+      stale: true,
+      available: false,
+    })
+    expect(wrapper.find('.chip').text()).toBe('Not checked yet')
+    expect(wrapper.text()).not.toContain('Ahead of GitHub')
+    expect(wrapper.text()).not.toContain('Up to date')
+  })
+
+  it('names a genuinely newer local build without the accusation', () => {
+    const wrapper = card({ current: '0.19.2', latest: '0.19.1', ahead: true, available: false })
+    expect(wrapper.find('.chip').text()).toBe('This build is newer than the latest release')
+  })
+
   it('stays green when the version and the build both match', () => {
     const wrapper = card({
       current: '0.19.1',

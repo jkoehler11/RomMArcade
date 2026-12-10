@@ -79,6 +79,12 @@ export interface UpdateInfo {
   /** Commit the latest release says it was built from. */
   build?: string
   latest?: string
+  /** `version (build)` of the published release — the dismissal key. */
+  identity?: string
+  /** The cached answer was computed for another binary; no verdict may be shown. */
+  stale?: boolean
+  /** A check is in flight right now; no verdict may be shown either. */
+  checking?: boolean
   available?: boolean
   /** Same version, different build — an update that means "reinstall this build". */
   rebuild?: boolean

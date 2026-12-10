@@ -17,9 +17,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from unittest import mock  # noqa: E402
+
+from rommarcade import updates  # noqa: E402
 from rommarcade.updates import (  # noqa: E402
     UpdateService,
     compare_release,
+    pick_asset,
     release_build,
 )
 
@@ -71,6 +75,56 @@ class CompareRelease(unittest.TestCase):
         self.assertFalse(compare_release("0.19.0", "", "0.19.0", "abc1234")["available"],
                          "a checkout cannot claim a build it does not have")
         self.assertTrue(compare_release("0.19.0", "", "0.19.1", "")["available"])
+        # @qa's two rows: every developer and every pre-stamp install.
+        self.assertFalse(compare_release("0.19.1", "", "0.19.1", "261342c")["available"],
+                         "a checkout on the released version must never be nagged to reinstall")
+        self.assertTrue(compare_release("0.19.0", "", "0.19.1", "261342c")["available"])
+
+
+class BuildAsset(unittest.TestCase):
+    """The machine answer is `BUILD`; the note sentence is the fallback."""
+
+    def test_the_asset_wins_over_the_sentence(self) -> None:
+        service = _Service(current="0.19.1", build="abc1234")
+        with mock.patch.object(updates, "fetch_build_asset", return_value="aaaa111"):
+            build, source = service._resolve_build(
+                "0.19.1", "This release was built from commit `261342c`.", [{"name": "BUILD"}]
+            )
+        self.assertEqual((build, source), ("aaaa111", "asset"),
+                         "a reworded or stale sentence must not override the published BUILD asset")
+
+    def test_the_sentence_is_used_when_there_is_no_asset(self) -> None:
+        service = _Service(current="0.19.1", build="abc1234")
+        build, source = service._resolve_build("0.19.1", "This release was built from commit `261342c`.", [])
+        self.assertEqual((build, source), ("261342c", "notes"))
+
+    def test_a_release_with_neither_says_so_in_the_log(self) -> None:
+        lines: list[str] = []
+        service = UpdateService(current="0.19.1", build="abc1234", log=lines.append,
+                                state_path=os.path.join(tempfile.mkdtemp(), "s.json"), kind="source")
+        build, source = service._resolve_build("0.18.9", "Fixes and polish.", [])
+        self.assertEqual((build, source), ("", "none"))
+        self.assertTrue(any("has no build identity" in line for line in lines), lines)
+
+    def test_an_unreadable_asset_falls_back_and_says_so(self) -> None:
+        lines: list[str] = []
+        service = UpdateService(current="0.19.1", build="abc1234", log=lines.append,
+                                state_path=os.path.join(tempfile.mkdtemp(), "s.json"), kind="source")
+        with mock.patch.object(updates, "fetch_build_asset", return_value=""):
+            build, source = service._resolve_build(
+                "0.19.1", "This release was built from commit `261342c`.", [{"name": "BUILD"}]
+            )
+        self.assertEqual((build, source), ("261342c", "notes"))
+        self.assertTrue(any("BUILD asset is unreadable" in line for line in lines), lines)
+
+    def test_an_unknown_platform_never_picks_a_text_asset(self) -> None:
+        assets = [
+            {"name": "BUILD", "browser_download_url": "https://example.invalid/BUILD"},
+            {"name": "SHA256SUMS", "browser_download_url": "https://example.invalid/SHA256SUMS"},
+            {"name": "RomMArcade-0.19.1-linux-x86_64.AppImage", "browser_download_url": "https://example.invalid/app"},
+        ]
+        self.assertIsNone(pick_asset(assets, "steamdeck"),
+                          "a platform key we do not know must install nothing, not whatever is first")
 
 
 class _Service(UpdateService):
@@ -80,12 +134,16 @@ class _Service(UpdateService):
                          download_dir=os.path.join(self.tmp, "updates"), kind="source", **kwargs)
 
     def publish(self, version: str, build: str) -> dict:
-        self._state["release"] = {
-            "version": version,
-            "build": build,
-            "name": f"RomMArcade {version}",
-            "asset": {"name": "RomMArcade-linux.AppImage", "size": 1, "url": "https://example.invalid/app"},
-        }
+        self._state.update({
+            "checked_version": self._current,
+            "checked_build": self._build,
+            "release": {
+                "version": version,
+                "build": build,
+                "name": f"RomMArcade {version}",
+                "asset": {"name": "RomMArcade-linux.AppImage", "size": 1, "url": "https://example.invalid/app"},
+            },
+        })
         return self.snapshot()
 
 

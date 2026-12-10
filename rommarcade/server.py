@@ -2852,8 +2852,11 @@ class App:
 
         if route == ("POST", "/api/update/dismiss"):
             data = body or {}
+            # The identity is `version (build)`; `version` stays accepted for an
+            # old UI that still sends one.
+            identity = data.get("identity") if isinstance(data, dict) else None
             version = data.get("version") if isinstance(data, dict) else None
-            return 200, JSON, {"update": self.updates.dismiss(str(version or ""))}
+            return 200, JSON, {"update": self.updates.dismiss(str(identity or version or ""))}
 
         if route == ("GET", "/api/config"):
             return 200, JSON, {"config": self.config.masked(), "status": self.server_status()}

@@ -198,6 +198,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The build identity is computed here, from the tag being published: a
+      # file carried from a build leg could survive a --clobber re-upload and
+      # then name a commit the asset was not built from.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           path: release
@@ -223,7 +230,14 @@ jobs:
             | sed -E 's#^([0-9a-f]{64})  .*/([^/]+)$#\1  \2#' > SHA256SUMS
           test -s SHA256SUMS
           cat SHA256SUMS
-          files="$files SHA256SUMS"
+          # The same command the release checklist compares against
+          # (`git rev-parse --short vX^{}`): --short can emit more than seven
+          # characters when seven is ambiguous, so a substring would disagree.
+          BUILD_SHA="$(git rev-parse --short "$GITHUB_SHA")"
+          test -n "$BUILD_SHA"
+          printf '%s\n' "$BUILD_SHA" > BUILD
+          echo "BUILD $BUILD_SHA"
+          files="$files SHA256SUMS BUILD"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             # --verify-tag: without it gh silently CREATES the tag from the
             # default branch's latest state when it is missing, which would

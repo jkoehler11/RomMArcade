@@ -28,6 +28,25 @@ const shownBuild = computed(() => (
   shownVersion.value === (status.status.value?.version || '') ? status.status.value?.build || '' : ''
 ))
 const shownVersionLine = computed(() => versionLine(shownVersion.value, shownBuild.value))
+
+/**
+ * One state, one chip.  A verdict computed for another binary (`stale`) or one
+ * being replaced right now (`checking`) is not a verdict — those two win over
+ * `available` and `ahead`, which is why this is a function with an explicit
+ * order rather than a chain of ternaries that the next state would be read
+ * wrong in.
+ */
+const chip = computed<{ text: string; tone: string }>(() => {
+  if (updates.jobActive.value) return { text: 'Installing…', tone: 'warn' }
+  const current = info.value
+  if (current?.checking) return { text: 'Checking…', tone: '' }
+  if (current?.stale) return { text: 'Not checked yet', tone: '' }
+  if (!current?.latest) return { text: 'Not checked yet', tone: '' }
+  if (current.rebuild) return { text: 'Newer build', tone: 'warn' }
+  if (current.available) return { text: 'Update available', tone: 'warn' }
+  if (current.ahead) return { text: 'This build is newer than the latest release', tone: '' }
+  return { text: 'Up to date', tone: 'ok' }
+})
 const pct = computed(() => Math.max(0, Math.min(100, Math.round(Number(job.value?.progress || 0) * 100))))
 function reload(): void {
   location.reload()
@@ -43,11 +62,8 @@ function reload(): void {
           Version {{ shownVersionLine }} on this machine{{ info?.latest ? ` · latest release ${info.latest}` : '' }}.
         </p>
       </div>
-      <span
-        class="chip"
-        :class="info?.available ? 'warn' : info?.ahead ? '' : info?.latest ? 'ok' : ''"
-      >
-        {{ info?.rebuild ? 'Newer build' : info?.available ? 'Update available' : info?.ahead ? 'Ahead of GitHub' : info?.latest ? 'Up to date' : 'Not checked yet' }}
+      <span class="chip" :class="chip.tone" :data-state="chip.text">
+        {{ chip.text }}
       </span>
     </div>
 
@@ -85,7 +101,7 @@ function reload(): void {
       </Banner>
     </template>
 
-    <template v-else-if="info?.available">
+    <template v-else-if="info?.available && !info.stale && !info.checking">
       <pre class="update-notes">{{ info.notes || 'This release has no notes.' }}</pre>
       <div class="row" style="margin-top:14px">
         <button class="btn primary" type="button" :disabled="!info.can_install" @click="updates.install()">

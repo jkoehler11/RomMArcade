@@ -75,9 +75,29 @@ BUILT_FROM = re.compile(r"built from commit\s+`?([0-9a-f]{7,40})`?", re.I)
 
 
 def release_build(notes: str) -> str:
-    """The commit a release says it was built from, or "" when it says nothing."""
+    """The commit a release's notes claim it was built from, or "" if silent."""
     match = BUILT_FROM.search(notes or "")
     return match.group(1).lower() if match else ""
+
+
+def fetch_build_asset(url: str) -> str:
+    """The one-line `BUILD` asset a release publishes, or "" if it cannot be read.
+
+    The publish job generates it from the tag it is releasing, so this is the
+    machine answer; the note sentence is the human one.  A failure here must
+    never fail the update check — the caller falls back and logs.
+    """
+    if not url:
+        return ""
+    request = urllib.request.Request(
+        url, headers={"Accept": "text/plain", "User-Agent": USER_AGENT}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            body = response.read(4096).decode("utf-8", "replace").strip()
+    except (urllib.error.URLError, OSError, ValueError):
+        return ""
+    return body.lower() if re.fullmatch(r"[0-9a-fA-F]{7,40}", body) else ""
 
 
 def compare_release(current: str, current_build: str, latest: str, latest_build: str) -> dict[str, bool]:
@@ -118,6 +138,11 @@ def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, versio
         if not asset.get("browser_download_url") and not asset.get("url"):
             continue
         matches.append(asset)
+    # An unknown platform has no suffix and no words, and the old fallthrough
+    # returned whatever GitHub listed first — which now includes BUILD and
+    # SHA256SUMS.  A platform we cannot name is not a platform we can install on.
+    if not suffix and not words:
+        return None
     if len(matches) > 1 and version:
         named = [asset for asset in matches if str(version).lstrip("vV") in str(asset.get("name") or "")]
         if named:
@@ -240,22 +265,49 @@ class UpdateService:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._job: dict[str, Any] | None = None
+        self._checking = False
         self._state = self._load()
 
     # -- persisted state --------------------------------------------------
+    def _blank(self) -> dict[str, Any]:
+        return {
+            "checked_at": 0.0,
+            "checked_version": "",
+            "checked_build": "",
+            "release": None,
+            "error": "",
+            "dismissed": "",
+        }
+
     def _load(self) -> dict[str, Any]:
         try:
             with open(self._state_path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
         except (OSError, json.JSONDecodeError):
-            return {"checked_at": 0.0, "release": None, "error": "", "dismissed": ""}
+            return self._blank()
         if not isinstance(data, dict):
-            return {"checked_at": 0.0, "release": None, "error": "", "dismissed": ""}
-        data.setdefault("checked_at", 0.0)
-        data.setdefault("release", None)
-        data.setdefault("error", "")
-        data.setdefault("dismissed", "")
+            return self._blank()
+        for key, default in self._blank().items():
+            data.setdefault(key, default)
         return data
+
+    def _stale(self) -> bool:
+        """True when the cached answer was computed for a different binary.
+
+        The state used to record only when it was computed, never what it
+        described, so the first launch after an in-place update compared the new
+        binary against the old answer — "Ahead of GitHub" for an upgrade, or a
+        cached "Up to date" for a replaced build of the same version.  A
+        mismatch on either half means the answer is about something else (#68).
+        """
+        with self._lock:
+            release = self._state.get("release") or {}
+            if not release.get("version"):
+                return False
+            return (
+                str(self._state.get("checked_version") or "") != self._current
+                or str(self._state.get("checked_build") or "") != self._build
+            )
 
     def _save(self) -> None:
         try:
@@ -280,8 +332,14 @@ class UpdateService:
         plan = install_plan(kind=self._kind or None)
         asset = release.get("asset") or None
         state = compare_release(self._current, self._build, latest, latest_build)
+        stale = self._stale()
+        if stale:
+            # Nothing below may be presented as a verdict about *this* binary:
+            # the answer was computed for another one (#68).
+            state = {"newer": False, "same_version": False, "rebuild": False, "available": False, "ahead": False}
         available = state["available"]
         can_install = bool(plan["can_install"] and available and asset)
+        identity = f"{latest} ({latest_build})" if latest_build else latest
         note = plan["note"]
         if available and not asset:
             note = f"The {release.get('name') or latest} release has no build for this platform yet."
@@ -292,10 +350,17 @@ class UpdateService:
             "current_build": self._build,
             "build": latest_build,
             "latest": latest,
+            "identity": identity,
+            # `stale` is the card's reason not to trust `available`/`ahead` yet:
+            # the answer was computed for another binary (#68).  `checking` says
+            # the answer is being replaced right now, so neither verdict belongs
+            # on screen until it lands.
+            "stale": stale,
+            "checking": bool(self._checking),
             "available": available,
             "rebuild": state["rebuild"],
             "ahead": state["ahead"],
-            "dismissed": bool(latest) and dismissed == latest,
+            "dismissed": bool(latest) and bool(identity) and dismissed == identity,
             "checked_at": _iso(checked_at),
             "error": error,
             "url": release.get("url") or RELEASES_PAGE,
@@ -308,10 +373,15 @@ class UpdateService:
             "job": job,
         }
 
-    def dismiss(self, version: str = "") -> dict[str, Any]:
-        """Hide the notice for one version; an empty version brings it back."""
+    def dismiss(self, identity: str = "") -> dict[str, Any]:
+        """Hide the notice for one build; empty brings it back.
+
+        Keyed on `(version, build)` — the identity in the snapshot — so a
+        dismissal of one build does not swallow the next rebuild of the same
+        version.
+        """
         with self._lock:
-            self._state["dismissed"] = str(version or "")
+            self._state["dismissed"] = str(identity or "")
             self._save()
         return self.snapshot()
 
@@ -319,8 +389,19 @@ class UpdateService:
     def check(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
             checked = float(self._state.get("checked_at") or 0.0)
-        if not force and time.time() - checked < CHECK_TTL:
+        # A cached answer only stands while it describes this binary; otherwise
+        # the TTL is irrelevant and the check runs now (#68).
+        if not force and not self._stale() and time.time() - checked < CHECK_TTL:
             return self.snapshot()
+        with self._lock:
+            self._checking = True
+        try:
+            return self._fetch_release()
+        finally:
+            with self._lock:
+                self._checking = False
+
+    def _fetch_release(self) -> dict[str, Any]:
         request = urllib.request.Request(
             self._api,
             headers={
@@ -349,9 +430,11 @@ class UpdateService:
         version = str(payload.get("tag_name") or "").strip().lstrip("vV")
         assets = payload.get("assets") or []
         chosen = pick_asset(assets, version=version)
+        build, source = self._resolve_build(version, payload.get("body") or "", assets)
         release = {
             "version": version,
-            "build": release_build(payload.get("body") or ""),
+            "build": build,
+            "build_source": source,
             "tag": payload.get("tag_name") or "",
             "name": payload.get("name") or payload.get("tag_name") or version,
             "notes": clean_notes(payload.get("body") or ""),
@@ -367,7 +450,13 @@ class UpdateService:
                 "digest": chosen.get("digest") or "",
             }
         with self._lock:
-            self._state.update({"checked_at": time.time(), "release": release, "error": ""})
+            self._state.update({
+                "checked_at": time.time(),
+                "checked_version": self._current,
+                "checked_build": self._build,
+                "release": release,
+                "error": "",
+            })
             self._save()
         self._log(
             f"update check: this copy is {self._current}"
@@ -379,10 +468,39 @@ class UpdateService:
         )
         return self.snapshot()
 
+    def _resolve_build(self, version: str, body: str, assets: list[dict[str, Any]]) -> tuple[str, str]:
+        """The release's build identity, from the machine answer first.
+
+        `BUILD` is generated by the publish job from the tag, so it cannot drift
+        from the asset; the note sentence is prose a person edits, and is only a
+        fallback.  A release with neither is compared by version and says so in
+        the log — silently degrading is the failure this whole feature exists to
+        prevent.
+        """
+        asset = next(
+            (item for item in assets or [] if str(item.get("name") or "") == "BUILD"),
+            None,
+        )
+        if asset is not None:
+            build = fetch_build_asset(str(asset.get("browser_download_url") or ""))
+            if build:
+                return build, "asset"
+            self._log(f"release {version}: BUILD asset is unreadable — falling back to the release notes")
+        build = release_build(body)
+        if build:
+            return build, "notes"
+        self._log(f"release {version} has no build identity — comparing versions only")
+        return "", "none"
+
     def _remember(self, error: str) -> None:
         with self._lock:
             self._state["checked_at"] = time.time()
             self._state["error"] = error
+            # A failed check cannot vouch for the old answer either: if that
+            # answer was about another binary, drop it rather than keep showing
+            # a verdict the failure just disproved.
+            if self._stale():
+                self._state["release"] = None
             self._save()
         self._log("update check failed: " + error)
 
