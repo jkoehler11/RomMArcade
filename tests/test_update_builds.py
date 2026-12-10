@@ -14,6 +14,8 @@ import re
 import sys
 import tempfile
 import unittest
+import urllib.error
+from collections.abc import Mapping
 import urllib.request
 from unittest import mock
 
@@ -299,24 +301,181 @@ class IdentityFallbackLog(unittest.TestCase):
         self.assertTrue([line for line in lines if "asset says" in line], lines)
 
 
-@unittest.skipUnless(os.environ.get("ROMARCADE_LIVE_RELEASE") == "1",
-                     "set ROMARCADE_LIVE_RELEASE=1 to check the published release page")
-class LiveReleaseIdentity(unittest.TestCase):
-    """The real v0.20.0 page, once someone can reach it.
+#: The repository the live row reads, so the row can be pointed at a fork.
+LIVE_REPO = os.environ.get("ROMARCADE_LIVE_REPO") or "jkoehler11/RomMArcade"
 
-    Env-gated because it asserts the page rather than the code: a checkout with
-    no network, or a release page not yet edited, is not a failure of this
-    module.
+#: The tag the live row asserts.  A tag, not a version constant: this row checks
+#: a release page against the commit its tag points at, so gating a new release
+#: is a new value of this variable, never an edit inside a patch release.
+LIVE_TAG = os.environ.get("ROMARCADE_LIVE_TAG") or "v0.20.0"
+
+
+def _api(path: str) -> dict:
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{LIVE_REPO}{path}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "RomMArcade-tests"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        # A tag that has not been published yet is the likeliest cause, and the
+        # person running this before a tag needs to read that rather than a
+        # traceback: the row is meant to gate a release, not to be the failure.
+        raise AssertionError(
+            f"GET {path} answered {exc.code}: is {LIVE_TAG} published yet?"
+        ) from exc
+
+
+def tag_commit(tag: str) -> str:
+    """The commit `tag` points at, peeling the annotated tag object.
+
+    `refs/tags/v0.20.0` names a *tag object* — `a1ba4c3`, whose sha is not a
+    commit — and the build stamp is the commit (`047cc79`).  A page that named
+    the tag object would be naming something that never existed as a build, so
+    the peel is part of the assertion rather than a detail of the fetch.
+    """
+    ref = _api(f"/git/ref/tags/{tag}")
+    target = ref.get("object") or {}
+    if target.get("type") == "tag":
+        peeled = _api(f"/git/tags/{target.get('sha')}")
+        target = peeled.get("object") or {}
+    return str(target.get("sha") or "")
+
+
+def page_identity(body: str, asset: str = "") -> str:
+    """What a release page claims, resolved the way the app resolves it.
+
+    `release_build()` prefers the `BUILD` asset and falls back to the sentence,
+    and every consumer compares `build_key()` of the result.  Reading the page
+    through the same path is the point: a row that re-implemented the order
+    would certify a rule nobody ships.
+    """
+    return build_key(release_build(body, asset))
+
+
+class LiveRowLogic(unittest.TestCase):
+    """The live row's logic, without the network.
+
+    The row itself is env-gated, so CI never runs it.  These pin the two things
+    it depends on, which is what makes the gated run worth trusting when some-
+    one finally does run it: an annotated tag peels to its commit, and a page
+    with a `BUILD` asset is read through the asset rather than the sentence.
     """
 
-    def test_the_published_body_names_the_tag_commit(self) -> None:
-        request = urllib.request.Request(
-            "https://api.github.com/repos/jkoehler11/RomMArcade/releases/tags/v0.20.0",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "RomMArcade-tests"},
+    def test_an_annotated_tag_is_peeled_to_its_commit(self) -> None:
+        tag_object = "a" * 40
+
+        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+            url = getattr(request, "full_url", str(request))
+            if url.endswith(f"/git/tags/{tag_object}"):
+                return _Response(json.dumps({"object": {"type": "commit", "sha": FINAL_SHA}}).encode())
+            return _Response(json.dumps({"object": {"type": "tag", "sha": tag_object}}).encode())
+
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            self.assertEqual(tag_commit("v0.20.0"), FINAL_SHA)
+
+    def test_a_lightweight_tag_is_already_a_commit(self) -> None:
+        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+            return _Response(json.dumps({"object": {"type": "commit", "sha": FINAL_SHA}}).encode())
+
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            self.assertEqual(tag_commit("v0.20.0"), FINAL_SHA)
+
+    def test_the_asset_wins_over_a_disagreeing_sentence(self) -> None:
+        self.assertEqual(
+            page_identity("This release was built from commit `deadbee`.", FINAL_BUILD + "\n"),
+            FINAL_BUILD,
         )
-        with urllib.request.urlopen(request, timeout=20) as response:
-            payload = json.loads(response.read() or b"{}")
-        self.assertEqual(release_build(payload.get("body") or ""), FINAL_BUILD)
+
+    def test_a_half_armed_row_fails_instead_of_skipping(self) -> None:
+        # Two variables do two jobs, and setting only the selector used to print
+        # `OK (skipped=1)` — a pass in every state, including a tag that does not
+        # exist. Someone pasting the tag half of the command must be told.
+        with self.assertRaises(AssertionError) as caught:
+            live_gate({"ROMARCADE_LIVE_TAG": "v0.20.0"})
+        self.assertIn("ROMARCADE_LIVE_RELEASE is not 1", str(caught.exception))
+        with self.assertRaises(AssertionError):
+            live_gate({"ROMARCADE_LIVE_REPO": "someone/fork"})
+
+    def test_an_unarmed_row_with_no_selector_still_skips(self) -> None:
+        with self.assertRaises(unittest.SkipTest):
+            live_gate({})
+
+    def test_an_armed_row_arms(self) -> None:
+        self.assertIsNone(live_gate({"ROMARCADE_LIVE_RELEASE": "1"}))
+        self.assertIsNone(live_gate({"ROMARCADE_LIVE_RELEASE": "1", "ROMARCADE_LIVE_TAG": "v0.20.1"}))
+
+    def test_a_page_that_names_the_wrong_commit_is_not_the_tag_commit(self) -> None:
+        # The negative control for the row: a page naming any other commit must
+        # not compare equal to the tag's, or the row is decorative.
+        self.assertNotEqual(page_identity("This release was built from commit `deadbee`."), FINAL_BUILD)
+        self.assertNotEqual(page_identity("No identity at all."), FINAL_BUILD)
+
+
+def live_gate(env: Mapping[str, str] | None = None) -> None:
+    """Arm the live row, or refuse a half-armed one.
+
+    Two variables do two jobs: `ROMARCADE_LIVE_RELEASE=1` arms the row, and
+    `ROMARCADE_LIVE_TAG` selects the release. Setting only the selector used to
+    skip — `OK (skipped=1)` — which reads as a pass in every state, the
+    unpublished tag included. A half-set command is a mistake rather than an
+    absence of intent, so it fails with the missing half named.
+    """
+    source: Mapping[str, str] = os.environ if env is None else env
+    selector = source.get("ROMARCADE_LIVE_TAG") or source.get("ROMARCADE_LIVE_REPO")
+    if source.get("ROMARCADE_LIVE_RELEASE") == "1":
+        return
+    if selector:
+        raise AssertionError(
+            "ROMARCADE_LIVE_TAG is set but ROMARCADE_LIVE_RELEASE is not 1: a half-armed "
+            "row would skip and read as a pass. Set both, on one line."
+        )
+    raise unittest.SkipTest("set ROMARCADE_LIVE_RELEASE=1 to check the published release page")
+
+
+class LiveReleaseIdentity(unittest.TestCase):
+    """One release page, against the commit its own tag points at.
+
+    `ROMARCADE_LIVE_TAG` chooses the release (`v0.20.0` by default), so gating
+    the next one is `ROMARCADE_LIVE_TAG=v0.20.1 ...` and not an edit here.  No
+    assertion in this class is a constant.
+
+    A release that ships a `BUILD` asset must have that asset *readable*: the
+    app's `_published_build()` falls back to the sentence when the fetch fails,
+    so without the explicit check a broken asset would leave this row green over
+    the identity every client reads first.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        live_gate()
+
+    def test_the_page_names_the_commit_its_tag_points_at(self) -> None:
+        commit = tag_commit(LIVE_TAG)
+        self.assertRegex(commit, r"^[0-9a-f]{40}$", f"{LIVE_TAG}: the tag names no commit")
+        release = _api(f"/releases/tags/{LIVE_TAG}")
+        assets = release.get("assets") or []
+        body = str(release.get("body") or "")
+        ships_asset = any(
+            str(asset.get("name") or "").strip().upper() == "BUILD" for asset in assets
+        )
+        service = UpdateService(log=lambda _line: None)
+        asset = service._published_build(assets).strip()
+        if ships_asset:
+            self.assertTrue(asset, f"{LIVE_TAG} ships a BUILD asset the app could not read")
+        identity = page_identity(body, asset)
+        self.assertEqual(
+            identity,
+            commit[:7],
+            f"{LIVE_TAG}: the page names {identity or '(no build)'}, its tag is {commit[:7]}",
+        )
+        if ships_asset:
+            self.assertEqual(
+                page_identity(body),
+                commit[:7],
+                "the notes sentence disagrees with the BUILD asset",
+            )
 
 
 if __name__ == "__main__":
