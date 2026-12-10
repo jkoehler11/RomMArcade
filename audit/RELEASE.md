@@ -38,14 +38,15 @@ correct and a mismatch would have written an identity naming a tag object that i
 | 4 | Typecheck | `npm run typecheck` | silent. There is no baseline file: #48 took the count to 0 and `vue-tsc -b --noEmit` now fails on any new error | silent — `02033a4`, @dev |
 | 5 | Copy lint | `cd frontend && node scripts/copy-lint.mjs && node scripts/copy-lint.mjs --self-test` | `0 findings`; self-test prints `5 fixtures, 4 expected hits, null glyph allowed`. #107 runs the whole tree on a push to `main`; a PR lints only its changed files | `0 findings in 107 files` — `3f20b45`, @qa |
 | 6 | Bundle is source | `npm run build && git diff --exit-code rommarcade/web` | no diff. A stale committed bundle is invisible in review, so this is the only row that catches it | byte-identical — `aea8f98`, @pm |
-| 7 | Live identity row | `ROMARCADE_LIVE_RELEASE=1 python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | `ok`, and the sha it reads off the page equals the sha `--version` prints | ok in 0.285 s — `3f20b45`, @qa |
+| 7 | Live identity row | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=<tag> python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | `ok`, and the identity the page gives (the `BUILD` asset first, the sentence as fallback) equals the commit `<tag>` points at, peeled. A release that ships a `BUILD` asset the app cannot read fails the row | `ok` on `v0.20.0` and `v0.20.0-rc1`; named `404 … is v0.20.1 published yet?` when pointed at the unpublished tag — @qa |
 | 8 | CI | `gh run list --commit TAG_SHA` | `checks` green on that exact commit | — |
 
-Two limits on row 7, both real:
+Two things to know about row 7:
 
-- It is pinned to `v0.20.0` and `047cc79` as constants, so it proves the parser against *that* page. It
-  cannot gate a release it does not name; the release-agnostic version peels the tag
-  (`/git/ref/tags/<tag>` → `/git/tags/<sha>`) and compares that to the body and the `BUILD` asset.
+- It is **release-agnostic**: `ROMARCADE_LIVE_TAG` picks the release and the expectation is the commit
+  that tag points at (peeled through `/git/tags/<sha>` when the tag is annotated, because a tag object
+  is not a build). Gating 0.20.1 is `ROMARCADE_LIVE_TAG=v0.20.1 …`, not an edit to the test — which is
+  the difference between a gate and a regression test for the last release.
 - It stays **out of `checks`** on purpose: unauthenticated calls from shared runner IPs hit 60/hour, so
   as a standing gate it would be flaky, and a flaky gate gets silenced.
 
