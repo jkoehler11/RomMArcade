@@ -23,6 +23,8 @@ export interface ServerStatus {
   user?: RomMServerUser | null
   platforms?: number | null
   error?: string
+  /** HTTP status when RomM answered with a refusal; 0 when nothing answered. */
+  error_code?: number
 }
 
 export interface EmulationStatus {

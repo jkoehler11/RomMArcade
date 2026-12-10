@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { hostOf } from '@/lib/format'
+import { describeServer } from '@/lib/serverError'
 
 const store = useStatusStore()
 const tone = computed(() => {
@@ -16,7 +17,10 @@ const label = computed(() => {
 })
 const title = computed(() => {
   if (!store.server.value.configured) return 'Connect a RomM server'
-  return `${store.server.value.url}${store.server.value.reachable ? '' : ` — ${store.server.value.error || 'unreachable'}`}`
+  if (store.server.value.reachable) return String(store.server.value.url || '')
+  // The same sentence Settings uses: a refused token must not read as a bad
+  // address in the pill either.
+  return describeServer(store.server.value).text
 })
 </script>
 

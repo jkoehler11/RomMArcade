@@ -75,6 +75,21 @@ class ReachabilityCache(unittest.TestCase):
         self.assertTrue(second["reachable"], "retry read the cached failure")
         self.assertEqual(FakeClient.calls, ["dead", "dead"])
 
+    def test_an_http_refusal_keeps_its_status(self):
+        # The settings line words a 401 from this code; without it a refused
+        # token read as a bad address.
+        from rommarcade.romm import RomMError
+
+        FakeClient.answers = {"locked": RomMError("The RomM server refused those credentials.", 401)}
+        self.use("locked")
+        info = self.app.server_status()
+        self.assertFalse(info["reachable"])
+        self.assertEqual(info["error_code"], 401)
+
+        FakeClient.answers = {"dead": RomMError("No RomM server answered at http://dead.")}
+        self.use("dead")
+        self.assertEqual(self.app.server_status()["error_code"], 0)
+
     def test_switching_server_does_not_reuse_the_previous_answer(self):
         from rommarcade.romm import RomMError
 

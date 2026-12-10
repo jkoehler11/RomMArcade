@@ -6,10 +6,11 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { api, ApiError } from '@/api/client'
-import type { PairStart, ServerAuth, ServerStatus } from '@/api/types'
+import type { PairStart, ServerAuth } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { hostOf } from '@/lib/format'
+import { describeServer, type ServerNote } from '@/lib/serverError'
 import AppIcon from '../ui/AppIcon.vue'
 
 const status = useStatusStore()
@@ -32,32 +33,11 @@ const token = ref('')
 const username = ref(auth.value.mode === 'password' ? auth.value.username || '' : '')
 const password = ref('')
 const testing = ref(false)
-type StatusNote = { text: string; tone: '' | 'good' | 'bad' }
-
-/**
- * The line under the form describes the server on disk *now*.  It used to be a
- * ref seeded at mount, so after a save it kept describing the address that had
- * just been replaced.  A test result is the only thing that outranks it, and
- * `save()` clears that before it re-reads.
- */
-function describe(entry: ServerStatus): StatusNote {
-  if (!entry.configured) return { text: '', tone: '' }
-  if (entry.reachable) {
-    const user = entry.user?.username ? ` · ${entry.user.username}` : ''
-    return { text: `Reachable · RomM ${entry.version || ''}${user}`, tone: 'good' }
-  }
-  // `entry.error` is a server-side string and can carry a hostname and an
-  // exception; Settings is where a person goes when it is broken, so the
-  // sentence is ours and the machine text stays in the log.
-  return {
-    text: `RomM didn't answer at ${entry.url || 'the server URL'}. Check the address and that RomM is running.`,
-    tone: 'bad',
-  }
-}
-
-const testNote = ref<StatusNote | null>(null)
-const statusLine = computed(() => testNote.value?.text ?? describe(server.value).text)
-const statusTone = computed(() => testNote.value?.tone ?? describe(server.value).tone)
+const testNote = ref<ServerNote | null>(null)
+// The line describes the server on disk now; a Test result outranks it until
+// `save()` clears the note before re-reading.
+const statusLine = computed(() => testNote.value?.text ?? describeServer(server.value).text)
+const statusTone = computed(() => testNote.value?.tone ?? describeServer(server.value).tone)
 
 const pairOpen = ref(false)
 const pair = ref<PairStart | null>(null)

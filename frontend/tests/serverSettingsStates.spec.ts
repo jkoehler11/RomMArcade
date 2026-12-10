@@ -100,6 +100,21 @@ describe('Server settings status line', () => {
     expect(wrapper.get('.server-status').classes()).toContain('bad')
   })
 
+  it('says credentials, not address, when RomM answered 401', () => {
+    state.server = ref({
+      ...UNREACHABLE,
+      error: 'The RomM server refused those credentials.',
+      error_code: 401,
+    })
+
+    const wrapper = mountView()
+
+    const line = statusText(wrapper)
+    expect(line).toContain('refused the credentials')
+    expect(line).not.toContain('Check the address')
+    expect(wrapper.get('.server-status').classes()).toContain('bad')
+  })
+
   it('re-describes the server after a save, without a reload', async () => {
     const wrapper = mountView()
     expect(wrapper.get('.server-status').classes()).toContain('bad')
