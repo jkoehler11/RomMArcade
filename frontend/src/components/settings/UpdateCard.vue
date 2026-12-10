@@ -15,6 +15,13 @@ const info = computed(() => updates.info.value)
 const job = computed(() => info.value?.job ?? null)
 
 const actionLabel = computed(() => {
+  // A rebuild is the same version built again: "Install update" reads as a
+  // different release, and on Windows "Run installer" does not tell that cohort
+  // they already have this version.  The label names the build being offered,
+  // not "this build" — the chip above already says NEWER BUILD, and the one
+  // thing the user is not being asked for is the copy they are running.  Said
+  // before the platform branches because it is the more specific fact.
+  if (info.value?.rebuild) return 'Install the newer build'
   if (info.value?.install_kind === 'macos') return 'Download installer'
   if (info.value?.install_kind === 'windows') return 'Run installer'
   return 'Install update'
@@ -40,7 +47,7 @@ function reload(): void {
       <div class="grow">
         <h3>{{ props.heading }}</h3>
         <p class="sub">
-          Version {{ shownVersionLine }} on this machine{{ info?.latest ? ` · latest release ${info.latest}` : '' }}.
+          Version {{ shownVersionLine }} on this machine{{ info?.latest ? ` · latest release ${versionLine(info.latest, info.build)}` : '' }}.
         </p>
       </div>
       <span

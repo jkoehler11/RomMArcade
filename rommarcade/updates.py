@@ -407,7 +407,10 @@ class UpdateService:
         if available and not asset:
             note = f"The {release.get('name') or latest} release has no build for this platform yet."
         elif state["rebuild"]:
-            note = f"Same version, newer build — reinstall to get {build_key(latest_build)}."
+            # The chip above the button already says "Newer build", and the
+            # version line already carries both builds, so the hint's only
+            # unique job is the cause: why the version did not change.
+            note = f"The {latest} release was built again after this copy."
         return {
             "current": self._current,
             "current_build": self._build,
