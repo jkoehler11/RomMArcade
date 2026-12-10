@@ -360,6 +360,11 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         # an app that does nothing. The service is up either way, so open the same
         # UI in the browser and keep serving until this process is stopped.
         app.log(f"window: the page never showed; serving {base} for the browser")
+        # There is no window to close and nothing to start the new copy: the
+        # loop below runs until the process is stopped.  The hook set before
+        # the window opened would make an update believe it can hand over, so
+        # the job would park at "Restarting…" while the file is already new.
+        app.exit_hook = None
         print(f"{PRODUCT}: the window did not appear — opening {base} in your browser.")
         try:
             webbrowser.open(base)
