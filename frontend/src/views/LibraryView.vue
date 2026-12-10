@@ -172,7 +172,11 @@ watch([loading, failState], ([busy, state]) => {
 const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.length)
 
 const isEmpty = computed(() => !loading.value && !shownFailure.value.failed.length
-  && !recent.value.length && !installs.value.length)
+  && !recentQuery.stale.value && !recent.value.length && !installs.value.length)
+
+// The rail's own line when RomM could not re-read its rom list: minutes-old
+// ordering does not stop anyone picking a game, so this is a hint, not a banner.
+const staleHint = "Showing the last copy RomM sent. The newest games couldn't be re-read just now."
 
 /** Retry only what failed; a row that answered is not asked again. */
 function retryFailed(): void {
@@ -260,6 +264,7 @@ function retryFailed(): void {
       v-if="recent.length"
       title="Recently added"
       :count="`${recentQuery.total.value} in library`"
+      :hint="recentQuery.stale.value ? staleHint : ''"
       all-href="/all/recent"
     >
       <GameCard

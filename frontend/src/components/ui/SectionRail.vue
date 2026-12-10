@@ -10,8 +10,15 @@ import AppIcon from './AppIcon.vue'
  * cards are fluid: it changes with the window, not with a breakpoint list.
  */
 const props = withDefaults(
-  defineProps<{ title: string; count?: string | number; allHref?: string; rows?: number }>(),
-  { count: '', allHref: '', rows: 2 },
+  defineProps<{
+    title: string
+    count?: string | number
+    allHref?: string
+    rows?: number
+    /** One line under the title: the rail's own caveat, not a page banner. */
+    hint?: string
+  }>(),
+  { count: '', allHref: '', rows: 2, hint: '' },
 )
 
 const track = ref<HTMLElement | null>(null)
@@ -59,6 +66,7 @@ onBeforeUnmount(() => {
         </RouterLink>
       </div>
     </div>
+    <p v-if="hint" class="rail-hint hint">{{ hint }}</p>
     <div ref="track" class="rail-track">
       <slot />
     </div>

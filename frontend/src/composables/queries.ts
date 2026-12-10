@@ -56,7 +56,10 @@ export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>
   })
   const roms = computed<Rom[]>(() => query.data.value?.items ?? [])
   const total = computed(() => query.data.value?.total ?? 0)
-  return { ...query, roms, total, params: resolved }
+  // Rows from the last copy RomM sent, because its rom list could not be
+  // re-read.  The shelf says so instead of claiming the library is empty.
+  const stale = computed(() => Boolean(query.data.value?.stale))
+  return { ...query, roms, total, stale, params: resolved }
 }
 
 /**

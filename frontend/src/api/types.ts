@@ -428,6 +428,8 @@ export interface RomList {
   offset: number
   collection?: Collection
   name?: string
+  /** These rows are the last copy RomM sent; its rom list could not be re-read. */
+  stale?: boolean
 }
 
 export interface RomDetail extends Rom {
