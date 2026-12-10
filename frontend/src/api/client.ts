@@ -133,7 +133,7 @@ export const api = {
   servers: () => request<{ servers: import('./types').ServerProfile[] }>('/api/servers'),
   addServer: (body: unknown) => request<{ servers: import('./types').ServerProfile[] }>('/api/servers', { method: 'POST', body }),
   activateServer: (id: string) =>
-    request<{ servers: import('./types').ServerProfile[]; status?: import('./types').ServerStatus }>(
+    request<{ server: import('./types').ServerProfile; status?: import('./types').ServerStatus }>(
       `/api/servers/${encodeURIComponent(id)}/activate`,
       { method: 'POST' },
     ),

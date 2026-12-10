@@ -39,7 +39,16 @@ export interface EmulationHost {
   generated_at?: string
   os?: Record<string, unknown>
   device?: { id?: string; label?: string; os_family?: string; detected?: boolean }
-  catalog?: { schema?: number; updated?: string; platforms?: number; emulators?: number }
+  catalog?: {
+    schema?: number
+    updated?: string
+    platforms?: number
+    emulators?: number
+    bios_groups?: number
+    devices?: number
+    os_families?: number
+    builtin_configs?: number
+  }
   emudeck?: { detected?: boolean; active_root?: string | null; warnings?: string[] }
   layout?: EmulationLayout
   warnings?: string[]
