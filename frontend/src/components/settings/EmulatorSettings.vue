@@ -24,7 +24,7 @@ const platformsQuery = usePlatformsQuery()
 const displays = ref<DisplayRow[]>([])
 const currentDisplay = ref('')
 const displayOptions = computed(() => [
-  { label: 'Automatic — the emulator decides', value: 'auto' },
+  { label: 'Automatic (the emulator decides)', value: 'auto' },
   ...displays.value.map((entry) => ({
     label: `${entry.label || entry.name}${entry.primary ? ' · primary' : ''}${entry.width ? ` · ${entry.width}×${entry.height}` : ''}`,
     value: entry.name,

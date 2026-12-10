@@ -82,7 +82,7 @@ export const usePlayer = createGlobalState(() => {
     })
     element.addEventListener('ended', () => advance(1, true))
     element.addEventListener('error', () => {
-      if (current.value) toast(`Could not play “${current.value.title}”. The file may be gone from RomM.`, 'bad')
+      if (current.value) toast(`Couldn't play "${current.value.title}". The file may be gone from RomM.`, 'bad')
       playing.value = false
       publish(true)
     })

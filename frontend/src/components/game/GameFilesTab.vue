@@ -109,7 +109,7 @@ async function remove(fileId: number, last: boolean): Promise<void> {
         class="icon-btn danger"
         type="button"
         :disabled="busy === Number(file.id)"
-        :title="file.last_rom ? 'Remove the game — this is its only ROM' : `Remove ${file.file_name || 'this file'}`"
+        :title="file.last_rom ? 'Remove the game: this is its only ROM' : `Remove ${file.file_name || 'this file'}`"
         :aria-label="file.last_rom ? `Remove the game ${rom.name}` : `Remove ${file.file_name || 'this file'}`"
         @click="removeFile(file)"
       >

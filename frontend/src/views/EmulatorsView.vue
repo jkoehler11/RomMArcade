@@ -157,7 +157,7 @@ async function setEnabled(value: boolean): Promise<void> {
     await status.refreshStatus()
     await queryClient.invalidateQueries({ queryKey: keys.emulation })
     await queryClient.invalidateQueries({ queryKey: keys.platforms })
-    toasts.toast(value ? 'Emulator management is on' : 'Emulator management is off — browsing only', 'good')
+    toasts.toast(value ? 'Emulator management is on' : 'Emulator management is off. You can still browse.', 'good')
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   }
@@ -283,7 +283,7 @@ function signIn(emulator = ''): void {
       const errors = Number((result as Record<string, unknown>).errors ?? 0)
       const who = result.account?.username || cheevosUser.value.trim()
       if (errors) toasts.toast(`${who} signed in to ${written} emulator${written === 1 ? '' : 's'}; ${errors} could not be written`, 'bad', 7000)
-      else toasts.toast(`${who} signed in${emulator ? '' : ` to ${written} emulator${written === 1 ? '' : 's'}`} — restart an open emulator to pick it up`, 'good', 6500)
+      else toasts.toast(`${who} signed in${emulator ? '' : ` to ${written} emulator${written === 1 ? '' : 's'}`}. Restart an open emulator to pick it up`, 'good', 6500)
       cheevosPassword.value = ''
       await cheevosQuery.refetch()
       await refreshAll()
@@ -525,7 +525,7 @@ watch(accounts, hydrateCheevos, { immediate: true })
           </div>
           <div class="field">
             <label for="cheevosPassword">Password</label>
-            <InputText id="cheevosPassword" v-model="cheevosPassword" type="password" :placeholder="storedAccount.token_set ? '•••••••• token saved — leave blank to reuse' : 'RetroAchievements password'" autocomplete="current-password" />
+            <InputText id="cheevosPassword" v-model="cheevosPassword" type="password" :placeholder="storedAccount.token_set ? '•••••••• token saved, leave blank to reuse' : 'RetroAchievements password'" autocomplete="current-password" />
           </div>
           <div class="field">
             <label>Hardcore</label>

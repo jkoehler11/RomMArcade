@@ -252,7 +252,7 @@ function restoreSnapshot(channel: SaveChannel, snapshot: SaveSnapshot): void {
     icon: 'pi pi-history',
     acceptLabel: 'Restore',
     rejectLabel: 'Cancel',
-    accept: () => void snapshotAct(channel, snapshot, 'restore', 'Snapshot restored as the channel’s current save'),
+    accept: () => void snapshotAct(channel, snapshot, 'restore', 'Snapshot restored as the channel\'s current save'),
   })
 }
 
@@ -262,7 +262,7 @@ function togglePin(channel: SaveChannel, snapshot: SaveSnapshot): void {
     channel,
     snapshot,
     pinning ? 'pin' : 'unpin',
-    pinning ? 'Pinned — this snapshot is kept past the channel limit' : 'Unpinned',
+    pinning ? 'Pinned. RomM keeps it even past the channel limit.' : 'Unpinned',
   )
 }
 
@@ -414,7 +414,7 @@ function downloadHref(snapshot: SaveSnapshot): string {
                     class="btn small primary"
                     type="button"
                     :disabled="snap.id === channel.current_snapshot_id || busy === `snap-restore-${snap.id}`"
-                    :title="snap.id === channel.current_snapshot_id ? 'This snapshot is already the current save' : 'Make this snapshot the channel’s current save'"
+                    :title="snap.id === channel.current_snapshot_id ? 'This snapshot is already the current save' : 'Make this snapshot the channel\'s current save'"
                     @click="restoreSnapshot(channel, snap)"
                   >
                     Restore
@@ -441,7 +441,7 @@ function downloadHref(snapshot: SaveSnapshot): string {
                   <button class="icon-btn" type="button" title="Fork this snapshot into a new channel" @click="startFork(channel, snap)">
                     <AppIcon name="plus" :size="14" />
                   </button>
-                  <a class="icon-btn" :href="downloadHref(snap)" title="Download this snapshot's save — converted for this emulator when RomM can"><AppIcon name="download" :size="14" /></a>
+                  <a class="icon-btn" :href="downloadHref(snap)" title="Download this snapshot's save, converted for this emulator when RomM can"><AppIcon name="download" :size="14" /></a>
                 </div>
               </div>
               <p v-if="!historyOf(channel)!.snapshots.length" class="note">This channel holds no snapshots yet.</p>

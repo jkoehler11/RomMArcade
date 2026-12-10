@@ -278,7 +278,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         <div v-for="entry in statuses" :key="entry.name" class="bios-row">
           <div class="grow">
             <div class="bios-name">{{ entry.name }}</div>
-            <div v-if="entry.status === 'invalid'" class="note">{{ entry.actual_size || 0 }} bytes — expected {{ entry.size || 0 }}</div>
+            <div v-if="entry.status === 'invalid'" class="note">{{ entry.actual_size || 0 }} bytes, expected {{ entry.size || 0 }}</div>
             <div v-else-if="(entry.status === 'alias' || entry.status === 'misplaced') && entry.found" class="note">Found {{ entry.found }}</div>
           </div>
           <span class="chip" :class="entry.status === 'present' ? 'ok' : ''">{{ STATUS_LABEL[entry.status] || entry.status }}</span>
@@ -332,8 +332,8 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
             <div class="bios-name">{{ entry.name }}</div>
             <div class="note">
               {{ ['present', 'alias', 'misplaced'].includes(entry.status)
-                ? 'On this machine — upload it so RomM has a copy.'
-                : `Missing here too — expected at ${entry.path || "the emulator's BIOS folder"}.` }}
+                ? 'On this machine. Upload it so RomM has a copy.'
+                : `Missing here too. RomM expects it at ${entry.path || "the emulator's BIOS folder"}.` }}
             </div>
           </div>
           <button

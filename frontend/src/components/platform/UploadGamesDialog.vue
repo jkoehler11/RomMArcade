@@ -62,7 +62,7 @@ async function start(): Promise<void> {
       progress.value = `${done} of ${total} uploaded${failed ? `, ${failed} failed` : ''}`
     })
     if (result.uploaded) {
-      progress.value = `${result.uploaded} uploaded — RomM is scanning ${label.value}.`
+      progress.value = `${result.uploaded} uploaded. RomM is scanning ${label.value}.`
       await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
       await queryClient.invalidateQueries({ queryKey: keys.platforms })
       emit('uploaded')
@@ -101,7 +101,7 @@ async function start(): Promise<void> {
         @drop.prevent="onDrop"
       >
         <AppIcon name="upload" :size="20" />
-        <span>Choose files, or drop them here — they go into RomM's {{ label }} folder.</span>
+        <span>Choose files, or drop them here. They go into RomM's {{ label }} folder.</span>
         <input ref="picker" type="file" multiple class="hidden" :accept="ACCEPT" @change="onPick">
       </label>
 

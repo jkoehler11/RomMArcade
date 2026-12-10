@@ -207,11 +207,11 @@ function rowState(item: Achievement): string {
             <div class="ach-total">{{ data.hardcore.toLocaleString() }}</div>
             <div class="ach-label">hardcore</div>
           </div>
-          <div v-if="data.types.progression" class="ach-score" title="Achievements RetroAchievements marks as progression — worth doing first">
+          <div v-if="data.types.progression" class="ach-score" title="These count as progression in RetroAchievements. Do them first.">
             <div class="ach-total">{{ data.types.progression }}</div>
             <div class="ach-label">progression</div>
           </div>
-          <div v-if="data.types.missable" class="ach-score" title="Achievements that can be missed for good — do not save these for later">
+          <div v-if="data.types.missable" class="ach-score" title="Missable. Skip one and it's gone for good, so do these before you finish.">
             <div class="ach-total warn">{{ data.types.missable }}</div>
             <div class="ach-label">missable</div>
           </div>

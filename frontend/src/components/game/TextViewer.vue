@@ -15,7 +15,7 @@ async function load(): Promise<void> {
     const body = await response.text()
     text.value = body.trim()
       ? body.length > 900_000
-        ? `${body.slice(0, 900_000)}\n\n… truncated here — download the file to read the rest.`
+        ? `${body.slice(0, 900_000)}\n\n… truncated here. Download the file to read the rest.`
         : body
       : 'This file is empty.'
   } catch (err) {

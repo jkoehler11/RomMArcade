@@ -180,7 +180,7 @@ watch(id, () => {
         v-if="missingCore"
         tone="warn"
         :title="`${launcherName} has no ${platformName} core installed`"
-        :text="`${coreNames ? `Missing ${coreNames}.` : 'This platform needs a libretro core.'} The emulator is installed but cannot start this game until the core is there — install it from the platform's emulator panel.`"
+        :text="`${coreNames ? `Missing ${coreNames}.` : 'This platform needs a libretro core.'} The emulator is installed but cannot start this game until the core is there. Install it from the platform's emulator panel.`"
       >
         <template #action>
           <RouterLink class="btn small" :to="`/platform/${platformSlug}`">Open the platform</RouterLink>

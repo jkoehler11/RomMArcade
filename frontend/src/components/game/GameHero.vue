@@ -323,7 +323,7 @@ async function chooseEmulator(value: string): Promise<void> {
       <div class="play-via">
         <AppIcon name="cart" :size="15" />
         <template v-if="!emuOn">
-          Emulator management is off — browsing only
+          Emulator management is off. You can still browse.
         </template>
         <span v-else-if="mapping.launcher" class="play-via-line">
           Launches through EmuLibrary ·

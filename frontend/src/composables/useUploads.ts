@@ -356,7 +356,7 @@ export const useUploadsStore = createGlobalState(() => {
       const first = queue.find((item) => item.state === 'error')
       toast(
         failed
-          ? `${failed} upload${failed === 1 ? '' : 's'} failed${first?.message ? ` — ${first.message}` : ''}`
+          ? `${failed} upload${failed === 1 ? '' : 's'} failed${first?.message ? `: ${first.message}` : ''}`
           : 'Upload canceled.',
         failed ? 'bad' : 'info',
         9000,

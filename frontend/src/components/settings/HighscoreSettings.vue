@@ -73,7 +73,7 @@ async function recheck(): Promise<void> {
           <p class="sub">
             Arcade games keep their high-score table inside the memory they save.
             RomMArcade reads it with <b>hi2txt</b>, the tool that knows how each
-            machine lays its table out — nothing is transcribed or guessed.
+            machine lays its table out. Nothing is transcribed or guessed.
           </p>
         </div>
         <label class="plat-toggle">
