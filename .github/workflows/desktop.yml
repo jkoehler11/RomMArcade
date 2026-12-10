@@ -67,11 +67,21 @@ jobs:
         working-directory: frontend
         run: node scripts/copy-lint.mjs --self-test
 
-      - name: Copy lint on changed files
+      # On a pull request the base ref is known, so only the touched files are
+      # checked. On a push there is no base: `origin/main` is this commit, so
+      # the changed-files form compares the tree against itself and reports
+      # nothing. A push therefore gets the whole tree, which is cheap at 0
+      # findings and is the only form that can fail on a regression.
+      - name: Copy lint
         working-directory: frontend
         env:
-          BASE_REF: ${{ github.base_ref || 'main' }}
-        run: node scripts/copy-lint.mjs --changed "origin/$BASE_REF"
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            node scripts/copy-lint.mjs --changed "origin/$BASE_REF"
+          else
+            node scripts/copy-lint.mjs
+          fi
 
       # The checkout ships prebuilt assets, so a stale bundle is invisible in
       # review. This is the only check that catches it. Clean tree first, or
