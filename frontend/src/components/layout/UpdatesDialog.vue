@@ -26,10 +26,11 @@ const system = computed(() => updates.emulatorUpdates.value?.system || [])
 function groupByReason(list: EmulatorUpdateRow[], fallback: string): { reason: string; names: string[] }[] {
   const groups: { reason: string; names: string[] }[] = []
   for (const row of list) {
-    const reason = row.reason || fallback
+    const reason = String(row.reason || fallback)
+    const label = String(row.name || row.emulator)
     const group = groups.find((entry) => entry.reason === reason)
-    if (group) group.names.push(row.name || row.emulator)
-    else groups.push({ reason, names: [row.name || row.emulator] })
+    if (group) group.names.push(label)
+    else groups.push({ reason, names: [label] })
   }
   return groups
 }
@@ -153,7 +154,7 @@ async function checkNow(): Promise<void> {
           v-else-if="!checked"
           tone="info"
           compact
-          text="Not checked yet — the first look at your emulators takes a moment."
+          text="Not checked yet. The first look at your emulators takes a moment."
         />
         <Banner v-else-if="error && !rows.length" tone="bad" compact :text="error" />
         <Banner
@@ -168,7 +169,7 @@ async function checkNow(): Promise<void> {
           v-if="error && rows.length"
           tone="bad"
           compact
-          :text="`${error} — the list below is what was found before it.`"
+          :text="`${error} The list below is what was found before it.`"
         />
 
         <div v-for="row in rows" :key="row.emulator" class="update-row">
@@ -212,12 +213,12 @@ async function checkNow(): Promise<void> {
 
         <Banner v-if="manualGroups.length" tone="warn" compact title="Updated outside RomMArcade">
           <div v-for="group in manualGroups" :key="group.reason" class="s">
-            {{ group.names.join(', ') }} — {{ group.reason }}
+            {{ group.names.join(', ') }}: {{ group.reason }}
           </div>
         </Banner>
         <Banner v-if="systemGroups.length" tone="warn" compact title="System installs">
           <div v-for="group in systemGroups" :key="group.reason" class="s">
-            {{ group.names.join(', ') }} — {{ group.reason }}
+            {{ group.names.join(', ') }}: {{ group.reason }}
           </div>
         </Banner>
       </section>

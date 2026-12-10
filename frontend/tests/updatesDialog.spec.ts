@@ -96,7 +96,7 @@ describe('the updates dialog', () => {
     const boxes = wrapper.findAll('.bios-banner.compact')
     expect(boxes).toHaveLength(1)
     expect(boxes[0]!.classes('bad')).toBe(true)
-    expect(boxes[0]!.text()).toContain('the list below is what was found before it')
+    expect(boxes[0]!.text()).toContain('The list below is what was found before it')
     expect(wrapper.findAll('.update-row')).toHaveLength(1)
   })
 
@@ -114,8 +114,8 @@ describe('the updates dialog', () => {
     expect(box.find('b').text()).toBe('System installs')
     const lines = box.findAll('.s').map((line) => line.text())
     expect(lines).toEqual([
-      `RetroArch, Dolphin — ${reason}`,
-      'PCSX2 — the distribution owns the update',
+      `RetroArch, Dolphin: ${reason}`,
+      'PCSX2: the distribution owns the update',
     ])
   })
 })

@@ -8,6 +8,7 @@ const { PLATFORM, DATA } = vi.hoisted(() => ({
   PLATFORM: {
     id: 12,
     name: 'gba',
+    slug: 'gba',
     fs_slug: 'gba',
     display_name: 'Game Boy Advance',
     local: {

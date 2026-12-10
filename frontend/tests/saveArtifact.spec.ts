@@ -30,6 +30,6 @@ describe('save artefact fields', () => {
 
   it('says the date is unknown instead of leaving the description blank', () => {
     expect(saveArtifactDate({ filename: 'save.bin' })).toBe('Date unknown')
-    expect(saveArtifactName({ id: 'sv1' })).toBe('Save')
+    expect(saveArtifactName({})).toBe('Save')
   })
 })

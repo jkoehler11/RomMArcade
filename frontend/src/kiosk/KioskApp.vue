@@ -24,7 +24,7 @@ const unlockedAt = Date.now()
 
 const platformsQuery = useQuery({
   queryKey: ['kiosk', 'platforms'],
-  queryFn: () => api.platforms(false),
+  queryFn: () => api.platforms(),
   staleTime: 30_000,
 })
 const romsQuery = useQuery({
@@ -80,7 +80,7 @@ async function launch(rom: Rom): Promise<void> {
 // A failure can carry the whole launcher output, argv included. A player wants
 // the verdict, not the command: keep the first sentence, and only that.
 function firstLine(text: string, limit = 180): string {
-  const line = String(text || '').split('\n')[0].replace(/\s+/g, ' ').trim()
+  const line = (String(text || '').split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()
   const stop = line.indexOf('. ')
   const verdict = stop > 20 ? line.slice(0, stop + 1) : line
   return verdict.length > limit ? `${verdict.slice(0, limit - 1)}…` : verdict
@@ -96,7 +96,8 @@ function items(): HTMLElement[] {
 
 function focusFirst(): void {
   const list = items()
-  if (list.length) list[0].focus({ preventScroll: true })
+  const first = list[0]
+  if (first) first.focus({ preventScroll: true })
 }
 
 function move(direction: 'left' | 'right' | 'up' | 'down'): void {
@@ -104,7 +105,9 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): void {
   if (!list.length) return
   const index = list.indexOf(document.activeElement as HTMLElement)
   if (index < 0) return focusFirst()
-  const from = list[index].getBoundingClientRect()
+  const anchor = list[index]
+  if (!anchor) return focusFirst()
+  const from = anchor.getBoundingClientRect()
   const origin = { x: from.left + from.width / 2, y: from.top + from.height / 2 }
   let best = -1
   let bestScore = Infinity
@@ -122,7 +125,8 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): void {
       best = i
     }
   })
-  if (best >= 0) list[best].focus({ preventScroll: false })
+  const next = best >= 0 ? list[best] : undefined
+  if (next) next.focus({ preventScroll: false })
 }
 
 const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
@@ -256,10 +260,10 @@ onMounted(async () => {
     const id = route.value.romId
     go('')
     try {
-      const detail = await api.rom(id, true)
+      const detail = await api.rom(id)
       const rom = detail.rom
       if (!rom) throw new Error(`ROM ${id} is not on this cabinet`)
-      if (!rom.installed) throw new Error(`${rom.name} is not installed — an operator can install it from the library.`)
+      if (!rom.installed) throw new Error(`${rom.name} is not installed. An operator can install it from the library.`)
       await launch(rom)
     } catch (error) {
       toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 7000)

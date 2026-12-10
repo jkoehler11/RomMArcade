@@ -151,6 +151,7 @@ onMounted(() => {
   if (typeof ResizeObserver === 'function' && stage.value) {
     observer = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1]
+      if (!entry) return
       const width = entry.contentBoxSize?.[0]?.inlineSize ?? entry.contentRect.width
       // Only a width change needs a repaint. The packed height of the canvas
       // feeds back through this same observer, and re-rendering on it is what

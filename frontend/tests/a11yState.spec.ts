@@ -113,7 +113,7 @@ describe('GameView tab state', () => {
     const tabs = wrapper.findAll('[role="tab"]')
     expect(tabs.length).toBeGreaterThan(2)
     for (const tab of tabs) {
-      const id = tab.attributes('id')
+      const id = tab.attributes('id') ?? ''
       expect(id).toMatch(/^tab-/)
       expect(tab.attributes('aria-controls')).toBe(`panel-${id.replace('tab-', '')}`)
     }
