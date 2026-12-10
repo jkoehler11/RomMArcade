@@ -111,12 +111,12 @@ def normalize_url(raw: str) -> str:
     # `RomMClient` did not turn it into "server unreachable" and the route 500'd.
     # Refuse it here, where the answer is a sentence the person can act on.
     if any(ch.isspace() for ch in parts.netloc):
-        raise ConfigError("The server URL can't contain spaces. Remove them and try again.")
+        raise ConfigError("The server URL can't contain spaces. Replace each space with %20.")
     # A path is concatenated onto the base URL as-is (`RomMClient.url` quotes the
     # path it is given, not the base), so a raw space there fails at request time
     # with the same untyped error.  `%20` is the working spelling.
     if any(ch.isspace() for ch in parts.path + parts.query):
-        raise ConfigError("The server URL's path can't contain spaces. Use %20 instead of a space.")
+        raise ConfigError("The server URL can't contain spaces. Replace each space with %20.")
     path = parts.path.rstrip("/")
     if path.lower().endswith("/api"):
         path = path[:-4].rstrip("/")

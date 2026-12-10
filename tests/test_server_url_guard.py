@@ -65,6 +65,16 @@ class NormalizedUrlTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             normalize_url("http://nas:8080/?a=b c")
 
+    def test_one_sentence_for_a_space_anywhere(self):
+        # "Path" was wrong when the space sat in the query, and "use %20" asked
+        # the reader to know how an address is parsed.  One rule, one sentence.
+        expected = "The server URL can't contain spaces. Replace each space with %20."
+        for raw in ("http://my nas:8080", "http://127.0.0.1:9/ro mm", "http://nas:8080/?a=b c"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ConfigError) as caught:
+                    normalize_url(raw)
+                self.assertEqual(str(caught.exception), expected)
+
 
 class StoredProfileTests(unittest.TestCase):
     def setUp(self):
