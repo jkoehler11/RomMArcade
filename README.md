@@ -154,6 +154,10 @@ Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/r
 | **macOS** | Open the `.pkg`. The build is unsigned, so right-click → **Open** the first time. |
 | **Windows** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 
+On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the
+install can run `rommarcade --version`, `rommarcade serve` and the rest; uninstalling takes the entry
+back off again.
+
 On Arch Linux, the Linux runtime dependencies are:
 
 ```bash
