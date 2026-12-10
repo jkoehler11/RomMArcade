@@ -7,6 +7,7 @@ client never assumes that: the cover proxy uses the same auth headers.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shutil
@@ -113,6 +114,11 @@ class RomMClient:
             raise RomMError(f"No RomM server answered at {self.base_url} ({reason}).") from None
         except (TimeoutError, socket.timeout):
             raise RomMError(f"The RomM server at {self.base_url} timed out.") from None
+        except http.client.InvalidURL as exc:
+            # A malformed port or host reaches `urlopen` as InvalidURL, which is
+            # an HTTPException, not an OSError.  Untyped, it escaped every
+            # handler and turned /api/status into a 500 on every boot.
+            raise RomMError(f"No RomM server answered at {self.base_url} ({exc}).") from None
 
     def json(
         self,

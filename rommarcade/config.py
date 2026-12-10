@@ -85,6 +85,10 @@ def normalize_url(raw: str) -> str:
     text = (raw or "").strip()
     if not text:
         raise ConfigError("A RomM server URL is required.")
+    # `urlsplit` silently deletes tabs and newlines rather than rejecting them,
+    # which would paste `http://my` and `nas:8080` into one host name.
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        raise ConfigError("The server URL can't contain control characters.")
     if not re.match(r"^[a-z][a-z0-9+.-]*://", text, re.IGNORECASE):
         host_part = text.split("/", 1)[0]
         local = (
@@ -93,11 +97,21 @@ def normalize_url(raw: str) -> str:
             or host_part.endswith(".local")
         )
         text = ("http://" if local else "https://") + text
-    parts = urlsplit(text)
+    try:
+        parts = urlsplit(text)
+        parts.port  # reading it is what validates a malformed or non-numeric port
+    except ValueError:
+        raise ConfigError("The server URL is not a valid web address.") from None
     if parts.scheme.lower() not in ("http", "https"):
         raise ConfigError("The server URL must start with http:// or https://.")
     if not parts.netloc:
         raise ConfigError("The server URL is missing a host name.")
+    # Python 3.14's `urlsplit` accepts a space in the host, and the failure only
+    # surfaces later as `http.client.InvalidURL` — which is not an OSError, so
+    # `RomMClient` did not turn it into "server unreachable" and the route 500'd.
+    # Refuse it here, where the answer is a sentence the person can act on.
+    if any(ch.isspace() for ch in parts.netloc):
+        raise ConfigError("The server URL can't contain spaces. Remove them and try again.")
     path = parts.path.rstrip("/")
     if path.lower().endswith("/api"):
         path = path[:-4].rstrip("/")

@@ -2678,6 +2678,12 @@ class App:
             )
         except RomMError as exc:
             info["error"] = str(exc)
+        except ConfigError as exc:
+            # The stored profile itself cannot be used (a hand-edited or
+            # pre-guard `config.json` with a space in the host).  That is a dead
+            # server from here — report it like a refused connection, so the
+            # boot call answers 200 and Settings stays reachable to fix it.
+            info["error"] = str(exc)
         # A failure is never cached: the boot overlay's "Try again" has no other
         # way to re-probe, and a dead server that answers again must stop
         # reading as dead the moment someone retries.
@@ -5943,7 +5949,9 @@ class App:
             return cached
         try:
             block = self.client().heartbeat().get("ROM_PATCHER") or {}
-        except RomMError:
+        except (RomMError, ConfigError):
+            # A stored URL this build cannot use is an unreachable server for
+            # every consumer, not a route-killing error: /api/status asks here.
             block = {}
         extensions = sorted({
             str(value) for value in block.get("SUPPORTED_EXTENSIONS") or [] if str(value)
