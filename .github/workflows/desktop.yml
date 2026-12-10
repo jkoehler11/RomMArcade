@@ -61,6 +61,18 @@ jobs:
         working-directory: frontend
         run: npm run typecheck
 
+      # The mechanical half of docs/voice.md. The self-test runs first: a lint
+      # that has never been seen to fail is decoration.
+      - name: Copy lint rules can fail
+        working-directory: frontend
+        run: node scripts/copy-lint.mjs --self-test
+
+      - name: Copy lint on changed files
+        working-directory: frontend
+        env:
+          BASE_REF: ${{ github.base_ref || 'main' }}
+        run: node scripts/copy-lint.mjs --changed "origin/$BASE_REF"
+
       # The checkout ships prebuilt assets, so a stale bundle is invisible in
       # review. This is the only check that catches it. Clean tree first, or
       # the diff proves nothing.

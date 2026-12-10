@@ -113,7 +113,7 @@ async function checkFiles(): Promise<void> {
     <EmptyState
       v-else-if="roms.length"
       glyph="download"
-      title="No install carries those genres"
+      title="No install has those genres"
       :body="`Nothing on this machine is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
     >
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>

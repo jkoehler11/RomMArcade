@@ -100,6 +100,12 @@ the cabinet view and the scroll-restore fix were checked:
 python3 dev/mock_stack.py --port 8791
 ```
 
+## Copy
+
+Every string a user reads is governed by `docs/voice.md`: the eight rules, the three-part error formula, the banned
+phrases. `frontend/scripts/copy-lint.mjs` enforces the mechanical half (banned sentences, em dashes, curly quotes) on
+the files a branch touches; `npm run lint:copy` reports the whole tree. Run the self-test after changing a rule.
+
 ## Layout
 
 ```text

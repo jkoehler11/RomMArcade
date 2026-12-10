@@ -3,7 +3,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 </script>
 
 <template>
-  <EmptyState glyph="alert" title="That page does not exist" body="The address is not a shelf in this app.">
+  <EmptyState glyph="alert" title="That page doesn't exist" body="Check the address, or search the library from the bar at the top.">
     <RouterLink class="btn primary" to="/">Back to the library</RouterLink>
   </EmptyState>
 </template>

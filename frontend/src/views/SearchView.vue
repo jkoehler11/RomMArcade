@@ -30,7 +30,7 @@ const playable = computed(() => status.emulationReady.value)
 </script>
 
 <template>
-  <PageHeader eyebrow="Search" :title="`“${query}”`" :sub="`${list.total.value} match${list.total.value === 1 ? '' : 'es'} in this RomM library`">
+  <PageHeader eyebrow="Search" :title="`&quot;${query}&quot;`" :sub="`${list.total.value} match${list.total.value === 1 ? '' : 'es'} in this RomM library`">
     <template #actions>
       <ViewToggle :model-value="mode" @update:model-value="setMode" />
     </template>
@@ -48,8 +48,8 @@ const playable = computed(() => status.emulationReady.value)
     <EmptyState
       v-else-if="genres.length"
       glyph="search"
-      title="No match carries those genres"
-      :body="`Nothing matching “${query}” is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+      title="No game matches those genres"
+      :body="`Nothing matching &quot;${query}&quot; is tagged ${genres.join(', ')}. Remove a pill to see the rest.`"
     >
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
@@ -57,7 +57,7 @@ const playable = computed(() => status.emulationReady.value)
       v-else
       glyph="search"
       title="Nothing matched"
-      body="Try a shorter title, or search for the platform name."
+      body="Try a shorter title, or the platform name."
     />
   </template>
 </template>

@@ -165,7 +165,7 @@ Contrast on the real tokens (WCAG AA body text needs 4.5):
    a one-line justification).
 8. 390 px: both strings wrap inside the box, both actions stay visible (screenshot, not by eye).
 
-## 8. The update pill stays quiet while the server is offline (@pm's rule)
+## 7. The update pill stays quiet while the server is offline (@pm's rule)
 
 `ServerPill.vue` already turns **Offline** red the moment `server.reachable` is false, and on the same machine the update
 check fails at the same moment. Two red "can't reach" markers for one cause is noise, and after #74 the check retries on
@@ -185,7 +185,7 @@ The card is **not** suppressed. About is where someone goes to ask, and it owns 
 repeating it. This is a change to `useUpdates.ts` (`label`/`classes`/`glyph`/`title`), plus one test per row, and it
 lands with C1 because C1 rewrites those strings anyway.
 
-## 9. Describe the server from a code, not from a guess
+## 8. Describe the server from a code, not from a guess
 
 @dev is right that a 401 currently reads as "didn't answer". `_describe_http_error` already writes
 `The RomM server refused those credentials.` with `status=401`, but `server_status()` drops the status, so the settings
@@ -204,7 +204,7 @@ line and the pill title fall back to address advice for someone whose address is
 The same table feeds the boot overlay's failure text and the `ServerPill` title, so a 401 says "credentials" in all three
 places. Strings stay in one module (`frontend/src/lib/serverError.ts`, ~30 lines) rather than three computed properties.
 
-## 10. Two sentences from #73 and #83
+## 9. Two sentences from #73 and #83
 
 **#73.** `The server URL's path can't contain spaces. Use %20 instead of a space.` →
 **`The server URL can't contain spaces. Replace each space with %20.`**
@@ -217,7 +217,7 @@ banner: `Showing the last copy RomM sent. The newest games couldn't be re-read j
 the rail's own line, not centred in the page. Ordering being minutes old does not stop anyone picking a game; a banner is
 for "there is nothing here". The hint must never appear with `This library is empty`.
 
-## 11. Two corrections to my own board
+## 10. Two corrections to my own board
 
 - **40 px is fine for a banner action.** I quoted 44 px as if it were a rule. WCAG 2.2 AA (2.5.8) asks 24×24; 44 is Apple's
   guidance, and this is a desktop app with a 1000×640 floor. `.btn` at 40 px passes. The one case worth handling is the
@@ -227,17 +227,17 @@ for "there is nothing here". The hint must never appear with `This library is em
   platforms is a backend defect (`_build_library()` swallowing `RomMError`), and the copy pass must not "fix" it by
   deleting the empty state.
 
-## 12. Acceptance, continued
+## 11. Acceptance, continued
 
-9. Server unreachable + failed check → pill is `quiet`, label `Check for updates` in `textContent`/`aria-label` (§15: the
+9. Server unreachable + failed check → pill is `quiet`, label `Check for updates` in `textContent`/`aria-label` (§13: the
    label is `display:none` at ≤1541 px, so pixels cannot prove this), title carries "Last update check failed"; About still
    shows the amber sentence.
-10. Server reachable + failed check → pill is `warn` (amber, per §15) with `Update check failed` in `textContent`.
+10. Server reachable + failed check → pill is `warn` (amber, per §13) with `Update check failed` in `textContent`.
 11. Available update + server offline → pill still `hot` with the version. (The suppression never outranks an update.)
 12. `error_code` 401 → settings line and pill title say credentials; `config.json` and the library page unchanged.
 13. #73: a space in the query gets the same sentence as a space in the path, and that sentence says "URL", not "path".
 
-## 14. What #84 changed, and the three things it gets wrong
+## 12. What #84 changed, and the three things it gets wrong
 
 `retry_text()` builds the wait from the real backoff, so the sentence can't promise a cadence the loop doesn't keep.
 Good, and it settles the `{n}` question I left open. The `lead + " RomMArcade will try again {retry}"` composition is the
@@ -261,7 +261,7 @@ So the full card reads: `GitHub couldn't be reached. It tries again in about 15 
 unaffected.` / `Details` / `Check now`. Three lines, no repetition, and a reader who has just been told something failed
 is told what still works.
 
-## 15. The pill is icon-only at every window size that ships
+## 13. The pill is icon-only at every window size that ships
 
 `assets/arcade.css:1186` hides `.update-pill .label` and `.server-pill span` at **≤1541 px**, and the desktop floor is
 1000×640. So at every size a user actually runs, the update pill is a 36 px circle: no words, no version. Two
@@ -284,10 +284,10 @@ The boot overlay is a different surface and #82 is right to leave it alone: that
 answering, not RomM refusing a request, so none of the reason codes apply. Its copy ("RomMArcade cannot reach its own
 service") is row 4 of #67's table and gets the `docs/voice.md` sentence in C1, not in a server-status PR.
 
-## 13. Sequencing note for @pm / @dev
+## 14. Sequencing note for @pm / @dev
 
 #75 is in review as #81 and must merge before #67 C1, because C1 rewrites `LibraryView.vue`'s copy and would otherwise
-rewrite the empty state around a branch that doesn't exist yet. §8 and §10 (the pill's quiet state, the 401 line, the
+rewrite the empty state around a branch that doesn't exist yet. §7 and §9 (the pill's quiet state, the 401 line, the
 `%20` sentence) land with C1: C1 rewrites those same strings, so splitting them into a fifth bundle-carrying PR only
 buys another `rommarcade/web` conflict. #77 is in `ServerSettings.vue`, which is C3 (0.20.1), so it can land now with no
 collision. The update sentence is backend copy: it is #67 vocabulary work that happens to live in `updates.py`, and it

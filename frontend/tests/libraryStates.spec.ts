@@ -175,7 +175,8 @@ describe('Library read states', () => {
     const wrapper = mountView()
 
     expect(wrapper.text()).toContain('This library is empty')
-    expect(wrapper.text()).toContain('Add games to RomM, then refresh.')
+    // Copy pass (C1): "in RomM" replaces "to RomM"; still the claim, still the action.
+    expect(wrapper.text()).toContain('Add games in RomM, then refresh.')
     expect(wrapper.text()).not.toContain("didn't load")
     expect(wrapper.get('.empty').classes()).not.toContain('bad')
   })

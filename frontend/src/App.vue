@@ -190,8 +190,9 @@ onMounted(async () => {
     <EmptyState
       v-if="status.fatal.value"
       glyph="alert"
-      title="RomMArcade cannot reach its own service"
-      :body="status.fatal.value"
+      title="RomMArcade can't start"
+      body="The service behind this window isn't answering. Restart RomMArcade. If it still fails, open the log from the tray menu."
+      :detail="status.fatal.value"
     >
       <button class="btn primary" type="button" @click="reload">Try again</button>
     </EmptyState>
