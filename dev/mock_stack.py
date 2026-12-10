@@ -48,6 +48,149 @@ EMPTY_PLATFORMS = [
     (11, "Dreamcast", "dreamcast", "Sega Dreamcast", 0),
 ]
 
+# --- the About card's fixtures -------------------------------------------
+#
+# The About card's whole state rides `/api/status.update`, which is
+# `UpdateService.snapshot()` (rommarcade/server.py:2881); `/api/update`, its
+# check, install and dismiss routes all call the same object.  These fixtures are
+# that method's return shape verbatim, so a screenshot shows what the app really
+# renders rather than what a mock author imagined.
+#
+# `install_note` for the rebuild state is a second copy of the sentence in
+# rommarcade/updates.py (the snapshot's rebuild branch).  #105 changes that
+# sentence; change this one in the same commit or the card will show copy the
+# app cannot produce.
+UPDATE_STATES = ("unchecked", "up-to-date", "available", "rebuild", "ahead", "error")
+
+RELEASE_URL = "https://github.com/jkoehler11/RomMArcade/releases/tag/v0.20.0"
+RELEASE_APPIMAGE = "RomMArcade-0.20.0-linux-x86_64.AppImage"
+RELEASE_APPIMAGE_BYTES = 24635896
+REBUILD_NOTE = "Same version, newer build — reinstall to get 047cc79."
+
+#: Copied from `gh release view v0.20.0 --json body -q .body` (the identity
+#: sentence #108 added is the first line, and the card renders it), so the notes
+#: preview and the expandable notes are the real page and not fixture English.
+NOTES_0_20_0 = """This release was built from commit `047cc79`.
+
+## What's Changed
+* fix(updates): build-aware "Up to date", and a state that records what it describes (#62, #68)
+* fix(updates): tie a saved release answer to the build that asked (#68)
+* fix(updates): a failed check gets its own retry clock
+* fix(library): a failed read is not an empty library
+* fix(types): zero typecheck errors, and the ratchet deleted (#48)
+* ci(release): install the published Windows asset and name the build (#92)
+* fix(installer): a Windows install puts rommarcade on the user PATH (#98)
+* copy(c2-c4): the 38 ruled edits, and two strings the dashes hid (#102)
+* feat(sort): sort by platform, and one heading per platform (#99)
+* test(windows): verify a built installer by running it (#100)
+
+**Full Changelog**: https://github.com/jkoehler11/RomMArcade/compare/v0.19.1...v0.20.0"""
+
+
+def update_fixture(state: str) -> dict:
+    """One About-card state, in `UpdateService.snapshot()` shape."""
+    if state not in UPDATE_STATES:
+        raise SystemExit(f"unknown updates state {state!r}; pick one of {', '.join(UPDATE_STATES)}")
+    fixture: dict = {
+        "current": "0.20.0",
+        "current_build": "047cc79",
+        "build": "",
+        "latest": "",
+        "available": False,
+        "rebuild": False,
+        "ahead": False,
+        "dismissed": False,
+        "checked_at": "",
+        "error": "",
+        "error_detail": "",
+        "url": RELEASE_URL,
+        "published_at": "",
+        "notes": "",
+        "asset": None,
+        "install_kind": "appimage",
+        "can_install": False,
+        # What `install_plan()` says for a published AppImage: there is a file to
+        # replace, whatever the release says.
+        "install_note": "Replaces this AppImage and reopens RomMArcade.",
+        "job": None,
+    }
+    release = {
+        "latest": "0.20.0",
+        "build": "047cc79",
+        "checked_at": "2026-12-10T20:17:00Z",
+        "published_at": "2026-12-10T20:16:00Z",
+        "notes": NOTES_0_20_0,
+        "asset": {"name": RELEASE_APPIMAGE, "size": RELEASE_APPIMAGE_BYTES},
+    }
+    if state == "up-to-date":
+        fixture.update(release)
+    elif state == "available":
+        fixture.update(release, current="0.19.1", current_build="261342c",
+                       available=True, can_install=True)
+    elif state == "rebuild":
+        fixture.update(release, current_build="aaae71d", available=True, rebuild=True,
+                       can_install=True, install_note=REBUILD_NOTE)
+    elif state == "ahead":
+        fixture.update(current="0.20.0", current_build="047cc79", latest="0.19.1",
+                       checked_at="2026-12-10T20:17:00Z", ahead=True)
+    elif state == "error":
+        # The two strings `UpdateService._remember()` really writes, not a
+        # paraphrase: the card prints `error` and shows `error_detail` behind
+        # Details.  The retry clause is appended where the wait is decided, so it
+        # is part of the sentence rather than something the card adds.
+        fixture.update(error="GitHub couldn't be reached. It tries again in about 15 minutes.",
+                       error_detail="URLError(ConnectionRefusedError(111, 'Connection refused'))")
+    return fixture
+
+
+class MockUpdates:
+    """Stands in for `UpdateService` so the four update routes answer locally.
+
+    A real `UpdateService` in this harness would ask GitHub and render the
+    offline error card, which is why the rebuild state has never been
+    screenshot-able.  `check()` returns the fixture instead of checking, and
+    `dismiss()` flips the flag in memory the way `snapshot()` reads it, so
+    "Remind me later" is a live button here.
+
+    The state is read from a file on every call, so a render pass can change it
+    without restarting the mock: `echo available > "$MOCK_UPDATES"` and reload.
+    """
+
+    def __init__(self, state_path: str, state: str = "unchecked") -> None:
+        self._path = state_path
+        self._dismissed = ""
+        if not os.path.exists(self._path):
+            with open(self._path, "w") as handle:
+                handle.write(state)
+
+    def _state_name(self) -> str:
+        try:
+            with open(self._path) as handle:
+                name = handle.read().strip()
+        except OSError:
+            return "unchecked"
+        return name if name in UPDATE_STATES else "unchecked"
+
+    def snapshot(self) -> dict:
+        fixture = update_fixture(self._state_name())
+        latest = str(fixture.get("latest") or "")
+        # `dismissed` is `bool(latest) and dismissed == latest` (updates.py), so
+        # a dismissal belongs to one version and cannot leak to the next.
+        fixture["dismissed"] = bool(latest) and self._dismissed == latest
+        return fixture
+
+    def check(self, force: bool = False) -> dict:  # noqa: ARG002 - the card sends force
+        return self.snapshot()
+
+    def install(self) -> dict:
+        return self.snapshot()
+
+    def dismiss(self, version: str = "") -> dict:
+        latest = str(self.snapshot().get("latest") or "")
+        self._dismissed = latest if version and latest else ""
+        return self.snapshot()
+
+
 # RomM's supported catalogue, including platforms this mock library does not
 # have. The picker removes the ones in PLATFORMS + EMPTY_PLATFORMS, so these
 # stay selectable and the sheet can be exercised without a real server.
@@ -695,6 +838,11 @@ def main():
     # match") is only reachable through this header, so a render pass that has
     # to see it would otherwise have to edit this file.
     parser.add_argument("--patch-unvalidated", action="store_true")
+    # The About card only ever rendered its error state here, because a real
+    # UpdateService asks GitHub.  This swaps in a stub of the four update routes
+    # (state file so a render pass can change it without a restart).
+    parser.add_argument("--updates", choices=UPDATE_STATES, default="",
+                        help="serve /api/status.update from a fixture instead of asking GitHub")
     args = parser.parse_args()
 
     global LIBRARY, PATCH_VALIDATED
@@ -739,6 +887,10 @@ def main():
     store.add_server(f"http://127.0.0.1:{fake_port}", {"mode": "token", "token": TOKEN}, "Mock RomM")
     store.update({"web": {"port": args.port}})
     app = App(store)
+    updates_state = ""
+    if args.updates:
+        updates_state = os.path.join(tmp, "updates-state")
+        app.updates = MockUpdates(updates_state, args.updates)
     app.emulibrary.set_layout({
         "preset": "custom", "root": emu,
         "roms_root": os.path.join(emu, "roms"),
@@ -750,6 +902,8 @@ def main():
     httpd = Server(("127.0.0.1", args.port), Handler, app)
     print(f"RomMArcade mock stack on http://127.0.0.1:{args.port}  (RomM {fake_port}, EmuLibrary {emu})")
     print(f"MOCK_ROMM_PORT={fake_port}", flush=True)
+    if updates_state:
+        print(f"MOCK_UPDATES={updates_state}", flush=True)
     print("Ctrl-C to stop.")
     try:
         httpd.serve_forever()
