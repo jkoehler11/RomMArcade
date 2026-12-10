@@ -220,7 +220,7 @@ const sortOptions = [
       @update:model-value="setGenres"
     />
 
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" :grouped="sort === 'name'" />
+    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" :grouping="sort === 'name' ? 'letter' : 'none'" />
     <EmptyState
       v-else
       glyph="cart"
