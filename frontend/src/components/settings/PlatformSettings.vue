@@ -93,7 +93,7 @@ async function hideHeavy(): Promise<void> {
         v-if="platformsQuery.isSuccess.value && !platforms.length"
         glyph="grid"
         title="No platforms yet"
-        body="RomM has not reported a platform. Add one there with a game in it, then check again — hiding is only ever applied to platforms this library knows."
+        body="RomM has not reported a platform. Add one there with a game in it, then check again. Hiding only applies to platforms this library knows."
         data-testid="platforms-empty"
       >
         <button class="btn" type="button" @click="platformsQuery.refetch()">Check again</button>

@@ -74,7 +74,7 @@ const hint = computed(() => {
   if (!slug.value.trim()) return 'Lowercase letters, numbers and dashes. RomM has no metadata or emulator support for a custom platform.'
   if (duplicate.value) return 'RomM already has a platform with that folder name. Pick another.'
   if (!slugValid.value) return 'Use lowercase letters, numbers and dashes, like my-homebrew-console.'
-  return `RomM will show it as “${customShown.value}”. A custom platform has no metadata or emulator support.`
+  return `RomM will show it as "${customShown.value}". A custom platform has no metadata or emulator support.`
 })
 
 const hintTone = computed(() => {
@@ -127,7 +127,7 @@ async function submit(): Promise<void> {
     const platform = result.platform || ({ slug: payload.fs_slug } as Platform)
     const label = platform.display_name || platform.name || payload.fs_slug
     emit('update:visible', false)
-    toast(`${label} added — upload its first game`, 'good', 5000)
+    toast(`${label} added. Upload its first game.`, 'good', 5000)
     emit('added', platform)
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'That platform could not be added.'

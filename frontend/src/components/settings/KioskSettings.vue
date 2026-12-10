@@ -69,7 +69,7 @@ async function submitPin(pin: string): Promise<void> {
       await api.kioskEnable(pin)
       await status.refreshStatus()
       pinOpen.value = false
-      toasts.toast('Kiosk mode is on — the Exit button needs the PIN', 'good')
+      toasts.toast('Kiosk mode is on. The Exit button needs the PIN.', 'good')
       window.location.assign('/kiosk')
     } else if (pinMode.value === 'disable') {
       await api.kioskDisable(pin)
@@ -116,8 +116,8 @@ async function togglePlatform(slug: string, value: boolean): Promise<void> {
         <span class="chip" :class="enabled ? 'ok' : ''">{{ enabled ? 'On' : 'Off' }}</span>
       </div>
       <p class="hint">
-        Kiosk mode is a front-door lock for a cabinet: the PIN turns it off and exits it. It is not a
-        security boundary — anyone with this computer's files can still edit the config.
+        Kiosk mode is a front-door lock for a cabinet: the PIN turns it off and exits it. It's not a
+        security boundary: anyone with this computer's files can still edit the config.
       </p>
       <div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap">
         <template v-if="!enabled">

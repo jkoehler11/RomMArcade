@@ -165,7 +165,7 @@ function resumeUpload(item: (typeof uploads.items.value)[number]): void {
 function uploadNote(item: (typeof uploads.items.value)[number]): string {
   if (item.state === 'interrupted') {
     const size = fmtBytes(item.size)
-    return `${fmtBytes(item.sent || 0)} of ${size} sent when the app closed — add the file again`
+    return `${fmtBytes(item.sent || 0)} of ${size} sent when the app closed. Add the file again.`
   }
   if (item.state === 'uploading') {
     const speed = shownSpeeds[`u:${item.id}`] || 0

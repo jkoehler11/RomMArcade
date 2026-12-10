@@ -225,7 +225,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
         </div>
         <div v-else-if="mode === 'token'" class="field span">
           <label for="srvToken">Client token</label>
-          <InputText id="srvToken" v-model="token" type="password" :placeholder="auth.has_secret ? '•••••••• stored — leave blank to keep' : 'rmm_…'" autocomplete="off" />
+          <InputText id="srvToken" v-model="token" type="password" :placeholder="auth.has_secret ? '•••••••• stored, leave blank to keep' : 'rmm_…'" autocomplete="off" />
           <div class="hint">A token from RomM, Client tokens. Leave the masked value untouched to keep the stored one.</div>
         </div>
         <template v-else>
@@ -235,7 +235,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
           </div>
           <div class="field">
             <label for="srvPass">Password</label>
-            <InputText id="srvPass" v-model="password" type="password" :placeholder="auth.has_secret ? '•••••••• stored — leave blank to keep' : ''" autocomplete="current-password" />
+            <InputText id="srvPass" v-model="password" type="password" :placeholder="auth.has_secret ? '•••••••• stored, leave blank to keep' : ''" autocomplete="current-password" />
           </div>
         </template>
       </div>

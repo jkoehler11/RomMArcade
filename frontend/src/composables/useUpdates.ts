@@ -2,6 +2,7 @@ import { createGlobalState } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
 import type { EmulationJob, EmulatorUpdates, UpdateInfo } from '@/api/types'
+import { sinceLabel } from '@/lib/format'
 import { useStatusStore } from '@/composables/useStatus'
 import { toast } from '@/composables/useToasts'
 
@@ -66,7 +67,7 @@ export const useUpdatesStore = createGlobalState(() => {
     const current = info.value
     if (!current?.available || current.dismissed || announced.value === current.latest) return
     announced.value = current.latest || ''
-    toast(`RomMArcade ${current.latest} is available — Settings, About installs it`, 'info', 9000)
+    toast(`RomMArcade ${current.latest} is available. Install it from Settings, About.`, 'info', 9000)
   }
 
   function apply(next: UpdateInfo): void {
@@ -223,10 +224,13 @@ export const useUpdatesStore = createGlobalState(() => {
     if (current?.available && !current.dismissed) {
       return `RomMArcade ${current.latest} is available`
         + (emulatorCount.value ? `, and ${emulatorCount.value} emulator update${emulatorCount.value === 1 ? '' : 's'}` : '')
-        + ' — click to review them'
+        + '. Click to review them.'
     }
-    if (current?.error || error.value) return `${current?.error || error.value} — click to try again`
-    if (current?.checked_at) return `RomMArcade ${current.current || ''} is the newest release — checked ${current.checked_at}. Click to check again.`
+    if (current?.error || error.value) {
+      const msg = String(current?.error || error.value).replace(/\.$/, '')
+      return `${msg}. Click to try again.`
+    }
+    if (current?.checked_at) return `RomMArcade ${current.current || ''} is the newest release. Checked ${sinceLabel(current.checked_at)}. Click to check again.`
     return 'Ask GitHub for the newest release'
   })
 

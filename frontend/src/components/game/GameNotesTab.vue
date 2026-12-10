@@ -70,7 +70,7 @@ async function save(): Promise<void> {
 function remove(note: Note): void {
   confirm.require({
     message: 'The note is removed from RomM for everyone who can see it. This cannot be undone.',
-    header: `Delete “${note.title}”?`,
+    header: `Delete "${note.title}"?`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Delete note',
     rejectLabel: 'Cancel',

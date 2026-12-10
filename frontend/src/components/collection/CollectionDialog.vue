@@ -49,7 +49,7 @@ async function save(): Promise<void> {
 function remove(): void {
   if (!props.item) return
   confirm.require({
-    message: `Delete “${props.item.name}”? The games stay in your library.`,
+    message: `Delete "${props.item.name}"? The games stay in your library.`,
     header: 'Delete collection',
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Delete',

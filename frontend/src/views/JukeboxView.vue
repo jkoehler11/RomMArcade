@@ -88,7 +88,7 @@ const tracksQuery = useQuery({
 
 const tracks = computed<Track[]>(() => tracksQuery.data.value?.items || [])
 const trackLabel = computed(() => term.value
-  ? `Search “${term.value}”`
+  ? `Search "${term.value}"`
   : facet.value === 'favorites'
     ? 'Starred'
     : selection.value?.name || '')

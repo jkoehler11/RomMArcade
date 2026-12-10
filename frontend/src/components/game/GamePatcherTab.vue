@@ -153,7 +153,7 @@ async function copyPath(): Promise<void> {
         <div class="patch-done" :class="{ warn: result.validated === false }">
           <AppIcon :name="result.validated === false ? 'alert' : 'check'" />
           <div class="txt">
-            <div class="t">{{ result.validated === false ? 'Patch applied — the patch checksum did not match' : 'Patch applied' }}</div>
+            <div class="t">{{ result.validated === false ? 'Patched, but the checksum didn\'t match. Test the ROM before you play it.' : 'Patch applied' }}</div>
             <div class="p mono">{{ result.file }}</div>
             <div class="sub">{{ fmtBytes(Number(result.bytes) || 0) }}<template v-if="result.patch"> · {{ result.patch }}</template></div>
           </div>

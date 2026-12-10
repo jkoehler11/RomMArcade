@@ -91,7 +91,7 @@ describe('DownloadTray speed label', () => {
     await nextTick()
     const row = wrapper.get('.job.interrupted')
     expect(row.text()).toContain('Interrupted')
-    expect(row.get('.note').text()).toContain('add the file again')
+    expect(row.get('.note').text()).toContain('Add the file again')
     await row.get('button.btn').trigger('click')
     expect(state.forgotten).toEqual(['genesis'])
     // Back to the platform it belonged to, with the upload sheet open.
