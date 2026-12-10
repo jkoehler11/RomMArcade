@@ -1,0 +1,13 @@
+{
+  "file": "settings-401-b6e54cb.png",
+  "engine": "Chromium via CDP (browser harness)",
+  "binary": "source checkout at b6e54cb, python3 -m rommarcade serve",
+  "version": "0.19.1",
+  "build": "read from GET /api/status (\"\" in a source checkout)",
+  "tree": "b6e54cb (origin/main: #81, #82, #85 merged)",
+  "port": 8841,
+  "size": "1440x900",
+  "captured": "2026-12-10T10:2xZ",
+  "method": "capture_screenshot() at deviceScaleFactor 1",
+  "shows": "fake RomM answering 401: line names the credentials, error_code 401"
+}
