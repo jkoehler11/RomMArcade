@@ -34,6 +34,11 @@ REPO = "jkoehler11/RomMArcade"
 DEFAULT_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases"
 CHECK_TTL = 6 * 60 * 60
+#: How long a *failed* check waits before the next try.  Doubles per
+#: consecutive failure, capped at CHECK_TTL: the background loop polls every
+#: 30 minutes, so an offline boot retries on the very next tick instead of six
+#: hours later, while a machine that stays offline settles at the normal pace.
+RETRY_TTL = 15 * 60
 MAX_NOTES = 1600
 CHUNK = 256 * 1024
 ASSET_SUFFIX = {"linux": ".appimage", "darwin": ".pkg", "win32": ".exe"}
@@ -218,6 +223,8 @@ def _empty_state() -> dict[str, Any]:
         "dismissed": "",
         "checked_version": "",
         "checked_build": "",
+        "failed_at": 0.0,
+        "failures": 0,
     }
 
 
@@ -268,6 +275,8 @@ class UpdateService:
         data.setdefault("dismissed", "")
         data.setdefault("checked_version", "")
         data.setdefault("checked_build", "")
+        data.setdefault("failed_at", 0.0)
+        data.setdefault("failures", 0)
         return data
 
     def _save(self) -> None:
@@ -292,6 +301,20 @@ class UpdateService:
             str(self._state.get("checked_version") or "") == self._current
             and str(self._state.get("checked_build") or "") == self._build
         )
+
+    def _retry_wait(self) -> float:
+        """Seconds before asking GitHub again after a failed check.
+
+        `checked_at` means "when we last got an answer".  A failure is not an
+        answer, so it cannot start the six-hour clock; stamping it there made
+        one offline boot silence every later poll until the TTL expired.
+        """
+        try:
+            base = float(os.environ.get("ROMMARCADE_UPDATE_RETRY_DELAY") or RETRY_TTL)
+        except ValueError:
+            base = float(RETRY_TTL)
+        failures = max(1, int(self._state.get("failures") or 0))
+        return min(base * (2 ** (failures - 1)), float(CHECK_TTL))
 
     # -- public view ------------------------------------------------------
     def snapshot(self) -> dict[str, Any]:
@@ -354,11 +377,26 @@ class UpdateService:
     # -- checking ---------------------------------------------------------
     def check(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
-            checked = float(self._state.get("checked_at") or 0.0)
-            matches = self._answer_matches()
-        # A saved answer only counts while it was this build that asked.
-        if not force and matches and time.time() - checked < CHECK_TTL:
-            return self.snapshot()
+            now = time.time()
+            # A usable answer is one we have, that this exact build asked for,
+            # and that is inside the TTL.  `release is None` means the failure
+            # path dropped a previous build's answer, so an old `checked_at`
+            # cannot make it look answered.
+            answered = (
+                self._state.get("release") is not None
+                and self._answer_matches()
+                and now - float(self._state.get("checked_at") or 0.0) < CHECK_TTL
+            )
+            failed_at = float(self._state.get("failed_at") or 0.0)
+            retry_wait = self._retry_wait()
+        if not force:
+            if answered:
+                return self.snapshot()
+            # The failure's own short clock, not the answer's six hours.  An
+            # offline boot retries on the next 30-minute tick; repeated
+            # failures back off to the normal cadence.
+            if failed_at and now - failed_at < retry_wait:
+                return self.snapshot()
         request = urllib.request.Request(
             self._api,
             headers={
@@ -411,6 +449,8 @@ class UpdateService:
                 "checked_build": self._build,
                 "release": release,
                 "error": "",
+                "failed_at": 0.0,
+                "failures": 0,
             })
             self._save()
         self._log(
@@ -432,12 +472,20 @@ class UpdateService:
                 # would bring the old answer back as "Ahead of GitHub" through
                 # the one path a fresh install is most likely to take.
                 self._state["release"] = None
-            self._state["checked_at"] = time.time()
+                self._state["checked_at"] = 0.0
+            # `checked_at` stays "the last answer".  A failure gets its own
+            # clock so one offline boot cannot postpone the next try for six
+            # hours; the count drives the backoff and nothing else.
+            self._state["failed_at"] = time.time()
+            self._state["failures"] = int(self._state.get("failures") or 0) + 1
             self._state["checked_version"] = self._current
             self._state["checked_build"] = self._build
             self._state["error"] = error
             self._save()
-        self._log("update check failed: " + error)
+            attempt = int(self._state["failures"])
+            wait = self._retry_wait()
+        wait_text = f"{int(wait)} s" if wait < 60 else f"{int(wait // 60)} min"
+        self._log(f"update check failed (attempt {attempt}, next try in {wait_text}): " + error)
 
     def start(self) -> None:
         """Check shortly after boot, then once in a while, in the background."""

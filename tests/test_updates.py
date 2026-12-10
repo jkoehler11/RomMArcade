@@ -43,12 +43,20 @@ class FakeGitHub(BaseHTTPRequestHandler):
     asset_bytes = ASSET_BYTES
     hits = 0
     no_length = False
+    #: Non-zero makes every request answer with that HTTP status, so a test can
+    #: watch a failing check without stopping the listener.
+    fail_with = 0
 
     def log_message(self, format, *args):  # noqa: A002 - matches the base class
         pass
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         type(self).hits += 1
+        if type(self).fail_with:
+            self.send_response(int(type(self).fail_with))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path.split("?")[0].rstrip("/").endswith("/releases/latest"):
             body = json.dumps(type(self).release).encode()
             self.send_response(200)
@@ -178,6 +186,7 @@ class UpdateServiceTests(unittest.TestCase):
         FakeGitHub.release = json.loads(json.dumps(self.release))
         FakeGitHub.asset_bytes = ASSET_BYTES
         FakeGitHub.no_length = False
+        FakeGitHub.fail_with = 0
         FakeGitHub.hits = 0
         self.logs: list[str] = []
 
@@ -337,6 +346,76 @@ class UpdateServiceTests(unittest.TestCase):
         snapshot = service.check()
         self.assertIn("GitHub", snapshot["error"])
         self.assertFalse(snapshot["available"])
+
+    def test_a_failed_check_does_not_start_the_six_hour_clock(self):
+        # One offline boot used to stamp `checked_at` and silence every later
+        # poll: the 30-minute loop kept reading the failure as an answer.
+        FakeGitHub.fail_with = 500
+        service = self.service()
+        path = os.path.join(self.home, "update-state.json")
+
+        first = service.check()
+        self.assertIn("500", first["error"])
+        self.assertEqual(first["checked_at"], "", "a failure is not an answer")
+        self.assertEqual(FakeGitHub.hits, 1)
+
+        # Inside the failure's own short window the poll reuses the error.
+        service.check()
+        self.assertEqual(FakeGitHub.hits, 1)
+
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_RETRY_DELAY": "0.2"}):
+            time.sleep(0.25)
+            service.check()
+        self.assertEqual(FakeGitHub.hits, 2, "the retry must ask GitHub, not read a six-hour cache")
+        with open(path, "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        self.assertEqual(saved["checked_at"], 0.0, "a failure must not move the answer's clock")
+        self.assertEqual(saved["failures"], 2)
+        self.assertGreater(saved["failed_at"], 0)
+
+        # A recovered network clears the failure bookkeeping and answers.
+        FakeGitHub.fail_with = 0
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_RETRY_DELAY": "0"}):
+            recovered = service.check()
+        self.assertEqual(recovered["error"], "")
+        self.assertTrue(recovered["available"])
+        with open(path, "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        self.assertEqual(saved["failures"], 0)
+        self.assertEqual(saved["failed_at"], 0.0)
+        self.assertGreater(saved["checked_at"], 0)
+
+    def test_repeated_failures_back_off_to_the_normal_cadence(self):
+        service = self.service()
+        self.assertEqual(service._retry_wait(), float(updates_mod.RETRY_TTL))
+        self.assertLessEqual(updates_mod.RETRY_TTL, 1800,
+                             "the background loop's tick must be able to retry")
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_RETRY_DELAY": "60"}):
+            waits = []
+            for failures in (1, 2, 3, 4):
+                service._state["failures"] = failures
+                waits.append(service._retry_wait())
+            service._state["failures"] = 40
+            self.assertEqual(service._retry_wait(), float(updates_mod.CHECK_TTL))
+        self.assertEqual(waits, [60.0, 120.0, 240.0, 480.0])
+        self.assertGreater(waits[0], 0.0)
+
+    def test_a_failed_recheck_keeps_the_last_good_answer(self):
+        service = self.service()
+        self.assertTrue(service.check()["available"])
+        path = os.path.join(self.home, "update-state.json")
+        with open(path, "r", encoding="utf-8") as handle:
+            before = json.load(handle)
+
+        FakeGitHub.fail_with = 500
+        failed = service.check(force=True)
+        self.assertIn("500", failed["error"])
+        self.assertTrue(failed["available"], "the last answer still describes this build")
+        with open(path, "r", encoding="utf-8") as handle:
+            after = json.load(handle)
+        self.assertEqual(after["checked_at"], before["checked_at"],
+                         "an error must not move the answer's clock")
+        self.assertEqual(after["failures"], 1)
 
     def test_install_refuses_a_source_checkout(self):
         service = self.service(kind="source")
