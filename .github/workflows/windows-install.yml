@@ -1,0 +1,176 @@
+name: windows-install
+
+# Runs a Windows installer and checks what it did to the machine.
+#
+# Standalone on purpose: `desktop.yml` is the release path, and executing an
+# installer must never be a way for a tag to fail or a release to hang. Taking
+# the subject from a run id also means this can verify *any* build - a tip from
+# `workflow_dispatch`, a run from a branch, or the run that produced a tag - so
+# the same file makes the published-asset check cheap after a tag.
+#
+# The dispatch proves both directions at once:
+#   verify-tip     an installer built from the named run must satisfy all 5 lines
+#   control        a published installer (v0.19.1 has no [Registry] and no
+#                  [Code] section at all) must FAIL the two PATH lines and pass
+#                  everything else
+# A green run therefore means "the script can tell the two apart", not just
+# "the script ran".
+#
+# Inputs never reach a shell through expression interpolation: `validate` checks
+# them as literals and every later step reads them from `env:`, so a run id
+# cannot smuggle an argument into `gh`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: 'desktop.yml run id whose RomMArcade-windows-x64 artifact is the subject'
+        required: true
+        type: string
+      expect-version:
+        description: 'version the installed build must report'
+        required: true
+        default: '0.20.0'
+        type: string
+      control-tag:
+        description: 'published tag used as the negative control'
+        required: true
+        default: 'v0.19.1'
+        type: string
+      control-version:
+        description: 'version the control installer must report'
+        required: true
+        default: '0.19.1'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  validate:
+    name: validate dispatch inputs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: The inputs are literals we understand
+        env:
+          RUN_ID: ${{ inputs.run-id }}
+          EXPECT_VERSION: ${{ inputs.expect-version }}
+          CONTROL_TAG: ${{ inputs.control-tag }}
+          CONTROL_VERSION: ${{ inputs.control-version }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "run-id must be digits only, got '$RUN_ID'" >&2; exit 1; }
+          for version in "$EXPECT_VERSION" "$CONTROL_VERSION"; do
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.]+)?$ ]] \
+              || { echo "not a version like 0.20.0: '$version'" >&2; exit 1; }
+          done
+          [[ "$CONTROL_TAG" =~ ^[A-Za-z0-9._-]{1,100}$ ]] \
+            || { echo "control-tag has unexpected characters: '$CONTROL_TAG'" >&2; exit 1; }
+          echo "run-id=$RUN_ID expect-version=$EXPECT_VERSION control=$CONTROL_TAG ($CONTROL_VERSION)"
+
+  verify-tip:
+    name: tip installer - expect all 5 lines to PASS
+    needs: validate
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the commit the subject run was built from
+        id: subject
+        shell: pwsh
+        env:
+          RUN_ID: ${{ inputs.run-id }}
+        run: |
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ([string]$run.id -ne $env:RUN_ID) { throw "asked for run $($env:RUN_ID), the API answered $($run.id)" }
+          if ($run.status -ne 'completed') { throw "run $($run.id) is $($run.status), artifacts may be incomplete" }
+          $sha = [string]$run.head_sha
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw "run reports no usable head_sha: '$sha'" }
+          # The stamp is `git rev-parse --short HEAD`: 7 characters by default.
+          "sha7=$($sha.Substring(0,7))" >> $env:GITHUB_OUTPUT
+          Write-Output "subject run $($run.id) head_sha=$sha ($($run.head_branch))"
+
+      - name: Download the installer artifact
+        shell: pwsh
+        env:
+          RUN_ID: ${{ inputs.run-id }}
+        run: |
+          gh run download "$env:RUN_ID" --repo "$env:GITHUB_REPOSITORY" --name RomMArcade-windows-x64 --dir dl
+          Get-ChildItem -Recurse dl | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Install, assert, uninstall
+        shell: pwsh
+        env:
+          EXPECT_VERSION: ${{ inputs.expect-version }}
+          EXPECT_SHA: ${{ steps.subject.outputs.sha7 }}
+        run: |
+          ./packaging/ci/verify_windows_install.ps1 `
+            -InstallerDir dl `
+            -Mode pass `
+            -ExpectVersion $env:EXPECT_VERSION `
+            -ExpectSha $env:EXPECT_SHA
+
+      - name: Restore the user PATH
+        if: always()
+        shell: pwsh
+        run: ./packaging/ci/verify_windows_install.ps1 -RestoreOnly
+
+      - name: Keep the run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-install-log
+          path: |
+            ${{ runner.temp }}/rommarcade-install.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  control:
+    name: published ${{ inputs.control-tag }} - expect the PATH lines to FAIL
+    needs: validate
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the published installer
+        shell: pwsh
+        env:
+          CONTROL_TAG: ${{ inputs.control-tag }}
+        run: |
+          New-Item -ItemType Directory -Force -Path ctl | Out-Null
+          gh release download "$env:CONTROL_TAG" --repo "$env:GITHUB_REPOSITORY" --pattern 'RomMArcade-*-windows-x64-setup.exe' --dir ctl
+          Get-ChildItem ctl | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Assert the control misses the PATH lines
+        shell: pwsh
+        env:
+          CONTROL_VERSION: ${{ inputs.control-version }}
+        run: |
+          # -Mode fail inverts only the two PATH lines. The identity line still
+          # has to hold, because an installer that never ran would otherwise
+          # "pass" the control by doing nothing at all.
+          ./packaging/ci/verify_windows_install.ps1 `
+            -InstallerDir ctl `
+            -Mode fail `
+            -ExpectVersion $env:CONTROL_VERSION
+
+      - name: Restore the user PATH
+        if: always()
+        shell: pwsh
+        run: ./packaging/ci/verify_windows_install.ps1 -RestoreOnly
+
+      # The control's own log is the evidence that its installer ran at all,
+      # which is the only reason line 3 is kept in -Mode fail.
+      - name: Keep the run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-install-log-control
+          path: |
+            ${{ runner.temp }}/rommarcade-install.log
+          if-no-files-found: warn
+          retention-days: 14

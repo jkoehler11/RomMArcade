@@ -106,6 +106,20 @@ Every string a user reads is governed by `docs/voice.md`: the eight rules, the t
 phrases. `frontend/scripts/copy-lint.mjs` enforces the mechanical half (banned sentences, em dashes, curly quotes) on
 the files a branch touches; `npm run lint:copy` reports the whole tree. Run the self-test after changing a rule.
 
+## Windows installer
+
+A built installer is only proven by running it. `.github/workflows/windows-install.yml` takes a
+`desktop.yml` run id, downloads that run's `RomMArcade-windows-x64` artifact, installs it silently,
+and asserts five things: the user `Path` naming the install directory once, a fresh process
+resolving `RomMArcade` by name *and* the `App Paths` key naming the same exe, `--version` naming the
+version **and** the commit the run was built from, a reinstall leaving one entry, and an uninstall
+removing the executable, the entry and the key while restoring the previous `Path`. The same
+dispatch also installs the published `v0.19.1` as a negative control, which must fail the two PATH
+lines — otherwise the script, not the installer, is what passed.
+
+It is deliberately separate from `desktop.yml`: publishing a tag must never be able to hang on an
+installer, and a job that takes its subject from a run id can verify any build.
+
 ## Layout
 
 ```text
