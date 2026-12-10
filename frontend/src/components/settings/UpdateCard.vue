@@ -96,7 +96,11 @@ function reload(): void {
     </template>
 
     <template v-else-if="info?.available">
-      <pre class="update-notes">{{ info.notes || 'This release has no notes.' }}</pre>
+      <!-- No placeholder: an empty body can mean the release notes held nothing
+           but the identity line, which the formatter now drops, so the card
+           cannot tell "no notes" from "nothing but the stamp" and should say
+           neither. -->
+      <pre v-if="info.notes" class="update-notes">{{ info.notes }}</pre>
       <div class="row" style="margin-top:14px">
         <button class="btn primary" type="button" :disabled="!info.can_install" @click="updates.install()">
           <AppIcon name="download" /> {{ actionLabel }}
