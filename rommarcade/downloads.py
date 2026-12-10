@@ -111,15 +111,18 @@ class DownloadManager:
         if isinstance(entries, dict):
             entries = list(entries.values())
         for entry in entries or []:
+            path = os.path.normpath(str(entry.get("path") or ""))
             owner = int(entry.get("rom_id") or 0)
             # A row with no owner is not a rival install: `record_install()`
             # always writes a positive id, so this only comes from a damaged or
             # hand-edited state file.  Coercing it to 0 made it claim whatever
             # path it named and refuse every later install there, naming a rom
-            # that does not exist (#43).
+            # that does not exist (#43).  It is named in the log all the same:
+            # the install that follows may replace a file this app cannot
+            # attribute, and a user who loses that file needs the row.
             if owner <= 0:
+                self._log(f"ignoring install record with no rom_id ({owner}) at {path}")
                 continue
-            path = os.path.normpath(str(entry.get("path") or ""))
             if path == target and owner != rom_id:
                 return entry
         return None

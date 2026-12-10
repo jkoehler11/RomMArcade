@@ -232,6 +232,10 @@ class ConcurrentInstallTests(unittest.TestCase):
         finally:
             jobs.shutdown()
         self.assertEqual(job["rom_id"], 191, f"an unowned row blocked a normal install: {job}")
+        with open(os.path.join(self.tmp, "dl-orphan.log"), encoding="utf-8") as handle:
+            log = handle.read()
+        self.assertIn("ignoring install record with no rom_id (0)", log, "the skipped row must be named in the log")
+        self.assertIn(target, log, "the log line must name the path a user could lose")
 
 
 if __name__ == "__main__":
