@@ -3,7 +3,11 @@
     python3 boot_proxy.py --port 8898 --target 8791 --mode delay --delay 8
     python3 boot_proxy.py --port 8898 --target 8791 --mode fail
 
-delay: every /api/ request is held for --delay seconds, then forwarded.
+delay: every /api/ request is held for --delay seconds, then forwarded - or,
+with --only, only the paths under those prefixes. `--only /api/music` is what a
+view skeleton needs: delaying /api/status as well holds the app in its boot
+overlay, so the frame you photograph is the overlay and the skeleton is never on
+screen. The overlay is the wrong subject.
 fail:  every /api/ request answers 503 immediately.
 hang:  every /api/ request is accepted and never answered.
 
@@ -19,6 +23,7 @@ import urllib.error
 import urllib.request
 
 MODE = "delay"
+ONLY: tuple[str, ...] = ()
 DELAY = 8.0
 TARGET = "http://127.0.0.1:8791"
 LOG = ""
@@ -35,6 +40,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with open(LOG, "a", encoding="utf-8") as handle:
                 handle.write(f"{time.time():.3f} {method} {self.path}\n")
         if not self.path.startswith("/api/"):
+            self._proxy(method, None)
+            return
+        if ONLY and not any(self.path.startswith(prefix) for prefix in ONLY):
+            # Everything else answers normally: the shell has booted, so a
+            # skeleton (or its absence) is what the next frame shows.
             self._proxy(method, None)
             return
         if MODE == "hang":
@@ -96,15 +106,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    global MODE, DELAY, TARGET, LOG
+    global MODE, DELAY, TARGET, LOG, ONLY
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8898)
     ap.add_argument("--target", type=int, default=8791)
     ap.add_argument("--mode", choices=["delay", "fail", "hang"], default="delay")
     ap.add_argument("--delay", type=float, default=8.0)
+    ap.add_argument("--only", default="",
+                    help="comma-separated path prefixes to hold; empty holds every /api/ call")
     ap.add_argument("--log", default="")
     args = ap.parse_args()
     MODE, DELAY = args.mode, args.delay
+    ONLY = tuple(part.strip() for part in args.only.split(",") if part.strip())
     LOG = args.log
     TARGET = f"http://127.0.0.1:{args.target}"
     http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
