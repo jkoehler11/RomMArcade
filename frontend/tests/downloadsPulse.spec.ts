@@ -1,0 +1,64 @@
+/**
+ * #76: an idle Library page re-fetched `/api/platforms`, `/api/installs` and
+ * `/api/roms` every 5 s.  The install pulse invalidated those keys on *every*
+ * empty answer once it had been primed, so the queries' own 60 s
+ * `refetchInterval` never got to matter.  Only the pulse that empties a
+ * non-empty queue means "the install finished".
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const pulse = vi.hoisted(() => ({
+  jobs: [] as Record<string, unknown>[],
+  calls: 0,
+}))
+const invalidated = vi.hoisted(() => ({ keys: [] as unknown[][] }))
+
+vi.mock('@tanstack/vue-query', () => ({
+  useQueryClient: () => ({
+    invalidateQueries: (arg: { queryKey: unknown[] }) => {
+      invalidated.keys.push(arg.queryKey)
+    },
+  }),
+}))
+vi.mock('@/api/client', () => ({
+  api: {
+    pulse: async () => {
+      pulse.calls += 1
+      return { downloads: pulse.jobs }
+    },
+  },
+}))
+vi.mock('@/composables/useToasts', () => ({ toast: () => {} }))
+
+import { useDownloadsStore } from '@/composables/useDownloads'
+
+describe('the install pulse', () => {
+  beforeEach(() => {
+    pulse.jobs = []
+    pulse.calls = 0
+    invalidated.keys = []
+  })
+
+  it('invalidates the library when the queue empties, not on every idle pulse', async () => {
+    const store = useDownloadsStore()
+
+    // A finished job arrives; its completion invalidates the library once.
+    pulse.jobs = [{ id: 'job-1', name: 'Game', status: 'done' }]
+    await store.pollPulse()
+    const afterDone = invalidated.keys.length
+    expect(afterDone).toBe(4)
+
+    // The queue is now empty: that transition invalidates once more.
+    pulse.jobs = []
+    await store.pollPulse()
+    const afterEmptying = invalidated.keys.length
+    expect(afterEmptying).toBe(afterDone + 4)
+
+    // A tray that stays empty is the normal state.  Further pulses must not
+    // touch the library: that is what the queries' 60 s timer is for.
+    await store.pollPulse()
+    await store.pollPulse()
+    expect(invalidated.keys.length).toBe(afterEmptying)
+    expect(pulse.calls).toBe(4)
+  })
+})
