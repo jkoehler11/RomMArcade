@@ -1,0 +1,179 @@
+{
+ "home": "/home/james",
+ "emulators": {
+  "retroarch": {
+   "config": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg",
+   "exists": true,
+   "keys": {
+    "savefile_directory": "/home/james/Emulation/saves/retroarch/saves",
+    "savestate_directory": "/home/james/Emulation/saves/retroarch/states",
+    "system_directory": "/home/james/Emulation/bios",
+    "libretro_directory": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch/cores",
+    "libretro_info_path": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch/info",
+    "core_updater_buildbot_url": null,
+    "core_updater_buildbot_cores_url": "https://buildbot.libretro.com/nightly/linux/x86_64/latest/",
+    "video_driver": "vulkan",
+    "menu_driver": "ozone",
+    "config_save_on_exit": "false",
+    "rgui_browser_directory": "/home/james/Emulation/roms",
+    "screenshot_directory": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch/screenshots",
+    "playlist_directory": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch/playlists",
+    "thumbnails_directory": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch/thumbnails"
+   },
+   "cores_installed": 95,
+   "cores_sample": [
+    "81_libretro.so",
+    "a5200_libretro.so",
+    "arduous_libretro.so",
+    "atari800_libretro.so",
+    "blastem_libretro.so",
+    "bluemsx_libretro.so",
+    "bsnes_hd_beta_libretro.so",
+    "bsnes_libretro.so"
+   ],
+   "cores_dir_exists": true,
+   "cfg_dir": "/home/james/.var/app/org.libretro.RetroArch/config/retroarch",
+   "savefiles_in_cfg_dir": [
+    ".rommarcade",
+    "4Mbit_cart.brm",
+    "Banjo-Kazooie (U) [!].srm",
+    "Breath of Fire (USA).srm",
+    "Chrono Trigger (USA) (En,Fr).srm",
+    "Chrono Trigger (USA).srm",
+    "Citra",
+    "Conker's Bad Fur Day.srm",
+    "Destiny_of_an_Emperor_2_-_The_Story_of_Zhuge_Liang_(Tr).srm",
+    "Donkey Kong (198x).srm"
+   ],
+   "states_in_cfg_dir": [
+    "Legend of Zelda, The.state",
+    "Legend of Zelda, The.state.png"
+   ]
+  },
+  "dolphin": {
+   "config": "/home/james/.var/app/org.DolphinEmu.dolphin-emu/config/dolphin-emu/Dolphin.ini",
+   "exists": true,
+   "keys": {},
+   "general": {
+    "RecursiveISOPaths": "True",
+    "ISOPath0": "/home/james/Emulation/roms/gc",
+    "ISOPaths": "2",
+    "ISOPath1": "/home/james/Emulation/roms/wii"
+   },
+   "dirs": {
+    "GC": true,
+    "StateSaves": true,
+    "Wii": true,
+    "ScreenShots": true,
+    "Load": true
+   }
+  },
+  "pcsx2": {
+   "config": "/home/james/.config/PCSX2/inis/PCSX2.ini",
+   "exists": true,
+   "folders": {
+    "Covers": "/home/james/Emulation/storage/pcsx2/covers",
+    "SaveStates": "sstates",
+    "Bios": "/home/james/Emulation/bios",
+    "Snapshots": "/home/james/Emulation/storage/pcsx2/snaps",
+    "MemoryCards": "/home/james/Emulation/saves/pcsx2/saves",
+    "Logs": "logs",
+    "Cheats": "cheats",
+    "Patches": "patches",
+    "UserResources": "resources",
+    "Cache": "/home/james/Emulation/storage/pcsx2/cache",
+    "Textures": "/home/james/Emulation/storage/pcsx2/textures",
+    "InputProfiles": "inputprofiles",
+    "Videos": "videos",
+    "DebuggerLayouts": "debuggerlayouts",
+    "DebuggerSettings": "debuggersettings"
+   }
+  },
+  "duckstation": {
+   "config": "/home/james/.local/share/duckstation/settings.ini",
+   "exists": true,
+   "keys": {
+    "CompressSaveStates": "true",
+    "CreateSaveStateBackups": "true",
+    "LoadDevicesFromSaveStates": "false",
+    "SaveStateOnExit": "false"
+   }
+  },
+  "ppsspp": {
+   "config": "/home/james/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SYSTEM/ppsspp.ini",
+   "exists": true,
+   "keys": {}
+  },
+  "cemu": {
+   "config": "/home/james/.config/Cemu/settings.xml",
+   "exists": true,
+   "entry": []
+  },
+  "azahar": {
+   "config": "/home/james/.config/azahar-emu/qt-config.ini",
+   "exists": true,
+   "keys": {
+    "async_fs_operations": "true",
+    "async_fs_operations\\default": "true",
+    "compress_cia_installs": "false",
+    "compress_cia_installs\\default": "true",
+    "nand_directory": "/home/james/Emulation/storage/azahar/nand/",
+    "nand_directory\\default": "false",
+    "sdmc_directory": "/home/james/Emulation/storage/azahar/sdmc/",
+    "sdmc_directory\\default": "false",
+    "use_custom_storage": "true",
+    "use_custom_storage\\default": "false",
+    "use_virtual_sd": "true",
+    "use_virtual_sd\\default": "true"
+   }
+  },
+  "rpcs3": {
+   "config": "/home/james/.var/app/net.rpcs3.RPCS3/config/rpcs3/config.yml",
+   "exists": true,
+   "paths": {}
+  },
+  "flycast": {
+   "config": "/home/james/.var/app/org.flycast.Flycast/config/flycast/emu.cfg",
+   "exists": true,
+   "keys": {}
+  },
+  "xemu": {
+   "config": "/home/james/.var/app/app.xemu.xemu/config/xemu/xemu.toml",
+   "exists": false,
+   "paths": []
+  },
+  "ryujinx": {
+   "config": "/home/james/.config/Ryujinx/Config.json",
+   "exists": true,
+   "paths": {
+    "GameDirs": null,
+    "SdCardSaveDir": null,
+    "SdCardDir": null,
+    "VirtualFileSystem": null
+   }
+  },
+  "mame": {
+   "config": "/home/james/.mame/mame.ini",
+   "exists": true,
+   "keys": {
+    "homepath": ".",
+    "rompath": "$HOME/.mame/roms;/home/james/Projects/arcade/roms/mame;/home/james/Projects/arcade/bios;/home/james/Emulation/bios",
+    "hashpath": "$HOME/.mame/hash;/usr/lib/mame/hash",
+    "samplepath": "$HOME/.mame/samples",
+    "artpath": "$HOME/.mame/artwork;/usr/lib/mame/artwork",
+    "nvram_directory": "$HOME/.mame/nvram",
+    "state_directory": "$HOME/.mame/sta"
+   }
+  },
+  "shadps5": {
+   "config": "/home/james/.local/share/shadPS4/config.json",
+   "exists": true,
+   "paths": {}
+  },
+  "rpcs4": {
+   "config": "/home/james/.local/share/rpcs4/config.json",
+   "exists": false,
+   "paths": {}
+  }
+ }
+}

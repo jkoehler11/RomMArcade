@@ -1,0 +1,312 @@
+{
+  "bad_url": "http://my nas:8080",
+  "ran_at": "2026-12-10T06:20:13Z",
+  "results": {
+    "main-control": {
+      "put_status": 500,
+      "put_body": {
+        "error": "RomMArcade hit an internal error: URL can't contain control characters. 'my nas' (found at least ' ')"
+      },
+      "config_bytes_changed": true,
+      "config_after": {
+        "active_server": "srv1",
+        "downloads": {
+          "concurrency": 2
+        },
+        "emulation": {
+          "enabled": true,
+          "platform_emulators": {}
+        },
+        "hardware": {
+          "tier": "auto"
+        },
+        "highscores": {
+          "decoder": "",
+          "definitions": "",
+          "enabled": true,
+          "hiscore_dat": "",
+          "java": ""
+        },
+        "kiosk": {
+          "enabled": false,
+          "failed_attempts": 0,
+          "idle_seconds": 120,
+          "locked_until": 0,
+          "pin_hash": "",
+          "pin_salt": "",
+          "pin_set_at": "",
+          "platforms": [],
+          "unlock_minutes": 10
+        },
+        "launch": {
+          "detach": true,
+          "display": "",
+          "fullscreen": {},
+          "keep_open": false
+        },
+        "library": {
+          "bios_root": "",
+          "mode": "",
+          "root": ""
+        },
+        "platforms": {
+          "hidden": []
+        },
+        "save_sync": {
+          "conflicts": "block",
+          "devices": {},
+          "enabled": true,
+          "play_gate": true,
+          "states_enabled": true
+        },
+        "servers": [
+          {
+            "added_at": 0,
+            "auth": {
+              "mode": "none"
+            },
+            "id": "srv1",
+            "name": "Dead RomM",
+            "url": "http://my nas:8080"
+          }
+        ],
+        "ui": {
+          "sort": "name",
+          "theme": "arcade",
+          "view": "grid"
+        },
+        "version": 1,
+        "web": {
+          "bind": "0.0.0.0",
+          "port": 8790,
+          "window": {}
+        }
+      },
+      "status": [
+        500,
+        {
+          "error": "RomMArcade hit an internal error: URL can't contain control characters. 'my nas' (found at least ' ')"
+        }
+      ],
+      "get_config": [
+        500,
+        {
+          "error": "RomMArcade hit an internal error: URL can't contain control characters. 'my nas' (found at least ' ')"
+        }
+      ],
+      "test_server": [
+        500,
+        {
+          "error": "RomMArcade hit an internal error: URL can't contain control characters. 'my nas' (found at least ' ')"
+        }
+      ]
+    },
+    "pr73": {
+      "put_status": 400,
+      "put_body": {
+        "error": "The server URL can't contain spaces. Remove them and try again."
+      },
+      "config_bytes_changed": false,
+      "config_after": {
+        "servers": [
+          {
+            "id": "srv1",
+            "url": "http://127.0.0.1:9",
+            "auth": {
+              "mode": "none"
+            },
+            "name": "Dead RomM",
+            "added_at": 0
+          }
+        ],
+        "active_server": "srv1"
+      },
+      "status": [
+        200,
+        {
+          "product": "RomMArcade",
+          "version": "0.19.1",
+          "build": "",
+          "tagline": "Your RomM library, in an arcade shell.",
+          "rom_upload_limit": 549755813888,
+          "configured": true,
+          "server": {
+            "configured": true,
+            "id": "srv1",
+            "name": "Dead RomM",
+            "url": "http://127.0.0.1:9",
+            "reachable": false,
+            "version": "",
+            "user": null,
+            "platforms": null,
+            "error": "No RomM server answered at http://127.0.0.1:9 ([Errno 111] Connection refused)."
+          },
+          "emulation": {
+            "enabled": true,
+            "provider": "unavailable",
+            "reason": "EmuLibraryUnavailable: emulibrary is not installed; set EMULIBRARY_PATH to the checkout",
+            "emulibrary": {
+              "available": false,
+              "version": null,
+              "error": "EmuLibraryUnavailable: emulibrary is not installed; set EMULIBRARY_PATH to the checkout"
+            }
+          },
+          "emulator_updates": {
+            "checked": false,
+            "count": 0,
+            "checked_at": ""
+          },
+          "patcher": {
+            "extensions": []
+          },
+          "web_port": 8790,
+          "device_identifier": "rommarcade-76a11f16887d428ea3265f6f35ec36c9",
+          "save_sync": {
+            "enabled": false,
+            "play_gate": true,
+            "conflicts": "block",
+            "last": {},
+            "provider": "unavailable",
+            "supported": false,
+            "reason": "EmuLibraryUnavailable: emulibrary is not installed; set EMULIBRARY_PATH to the checkout"
+          },
+          "update": {
+            "current": "0.19.1",
+            "current_build": "",
+            "build": "261342c",
+            "latest": "0.19.1",
+            "available": false,
+            "rebuild": false,
+            "ahead": false,
+            "dismissed": false,
+            "checked_at": "2026-12-10T06:20:03Z",
+            "error": "",
+            "url": "https://github.com/jkoehler11/RomMArcade/releases/tag/v0.19.1",
+            "published_at": "2026-12-10T04:13:21Z",
+            "notes": "RomMArcade 0.19.1\n\nPatch release. Five fixes from the first week of 0.19.0 being in public hands, plus a build stamp so a bug report can identify itself.\n\nFixed\n\n\u2022 \"Try again\" actually retries. A failed reachability probe is no longer cached, so the boot overlay's retry re-probes immediately instead of replaying the same failure for twenty seconds, and switching servers no longer shows the previous server's name.\n\u2022 The Jukebox no longer claims your library is empty while it is still loading. Loading, empty and error are now three separate states, and the empty sentence appears only after a successful answer with zero items. Settings \u2192 Platforms had the same false-empty and is fixed too.\n\u2022 Try again waits for one request, not four. A user-initiated retry no longer inherits the query client's automatic retry fan-out; the first, automatic load keeps its backoff, so a flaky server still recovers on its own.\n\u2022 A dropped upload says what happened: \"The connection to RomM dropped before the file finished uploading. Nothing was saved - try again.\" instead of a message about a socket.\n\u2022 An install record with no owner no longer blocks later installs at that path, and the skip is logged with the row and path so a lost file has something to point at.\n\nAdded\n\n\u2022 --version works in the packaged build. It answered unrecognized arguments in 0.19.0 because the desktop entry prefixed app to every argument. It now prints RomMArcade 0.19.1 (commit) for a CI build and RomMArcade 0.19.1 from a source checkout.\n\u2022 Build identity: the commit a binary was built from is baked in at packaging time, so\u2026",
+            "asset": {
+              "name": "RomMArcade-0.19.1-linux-x86_64.AppImage",
+              "size": 24623608
+            },
+            "install_kind": "source",
+            "can_install": false,
+            "install_note": "This copy runs from a source checkout. Update it with git pull, or install a release build.",
+            "job": null
+          },
+          "kiosk": {
+            "enabled": false,
+            "forced": false,
+            "has_pin": false,
+            "locked_until": 0.0,
+            "unlock_minutes": 10,
+            "idle_seconds": 120,
+            "platforms": [],
+            "authorized": true
+          },
+          "hardware": {
+            "tier": "desktop",
+            "detected": "desktop",
+            "label": "desktop"
+          },
+          "started": 1796883591.4135494,
+          "downloads": 0
+        }
+      ],
+      "get_config": [
+        200,
+        {
+          "config": {
+            "version": 1,
+            "active_server": "srv1",
+            "servers": [
+              {
+                "id": "srv1",
+                "url": "http://127.0.0.1:9",
+                "auth": {
+                  "mode": "none",
+                  "has_secret": false
+                },
+                "name": "Dead RomM",
+                "added_at": 0
+              }
+            ],
+            "web": {
+              "port": 8790,
+              "bind": "0.0.0.0",
+              "window": {}
+            },
+            "emulation": {
+              "enabled": true,
+              "platform_emulators": {}
+            },
+            "library": {
+              "mode": "",
+              "root": "",
+              "bios_root": ""
+            },
+            "ui": {
+              "theme": "arcade",
+              "sort": "name",
+              "view": "grid"
+            },
+            "launch": {
+              "detach": true,
+              "keep_open": false,
+              "display": "",
+              "fullscreen": {}
+            },
+            "downloads": {
+              "concurrency": 2
+            },
+            "save_sync": {
+              "enabled": true,
+              "play_gate": true,
+              "conflicts": "block",
+              "states_enabled": true,
+              "devices": {}
+            },
+            "highscores": {
+              "enabled": true,
+              "decoder": "",
+              "definitions": "",
+              "java": "",
+              "hiscore_dat": ""
+            },
+            "kiosk": {
+              "enabled": false,
+              "failed_attempts": 0,
+              "locked_until": 0,
+              "unlock_minutes": 10,
+              "idle_seconds": 120,
+              "platforms": [],
+              "has_pin": false
+            },
+            "platforms": {
+              "hidden": []
+            },
+            "hardware": {
+              "tier": "auto"
+            }
+          },
+          "status": {
+            "configured": true,
+            "id": "srv1",
+            "name": "Dead RomM",
+            "url": "http://127.0.0.1:9",
+            "reachable": false,
+            "version": "",
+            "user": null,
+            "platforms": null,
+            "error": "No RomM server answered at http://127.0.0.1:9 ([Errno 111] Connection refused)."
+          }
+        }
+      ],
+      "test_server": [
+        400,
+        {
+          "error": "The server URL can't contain spaces. Remove them and try again."
+        }
+      ]
+    }
+  }
+}
