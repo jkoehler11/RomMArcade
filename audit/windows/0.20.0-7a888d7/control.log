@@ -1,0 +1,154 @@
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	﻿2026-12-10T18:43:56.7348019Z Current runner version: '2.338.2'
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7389239Z ##[group]Runner Image Provisioner
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7390052Z Hosted Compute Agent
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7390382Z Version: 20261111.635
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7390723Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7391141Z Build Date: 2026-11-11T01:49:01Z
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7391542Z Worker ID: {d37bc9d0-3d17-495d-b61d-c62e4100d06d}
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7391964Z Region: centralus
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7392269Z Cloud: Azure
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7392558Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7393318Z ##[group]Operating System
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7393667Z Microsoft Windows Server 2022
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7394005Z 10.0.20348
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7394300Z Datacenter
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7394586Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7394888Z ##[group]Runner Image
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7395231Z Image: windows-2022
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7395540Z Version: 20261129.381.1
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7396134Z Included Software: https://github.com/actions/runner-images/blob/win22/20261129.381/images/windows/Windows2022-Readme.md
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7397328Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261129.381
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7397875Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7398533Z ##[group]GITHUB_TOKEN Permissions
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7399753Z Actions: read
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7400070Z Contents: read
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7400377Z Metadata: read
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7400683Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7402034Z Secret source: Actions
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7402533Z Cache mode: write
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7403044Z Prepare workflow directory
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7897571Z Prepare all required actions
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:56.7947536Z Getting action download info
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:57.1297255Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+published v0.19.1 - expect the PATH lines to FAIL	Set up job	2026-12-10T18:43:57.2950061Z Complete job name: published v0.19.1 - expect the PATH lines to FAIL
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	﻿2026-12-10T18:43:57.4321556Z ##[group]Run actions/checkout@v4
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4322374Z with:
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4322633Z   repository: jkoehler11/RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4324875Z   token: ***
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4325112Z   ssh-strict: true
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4325363Z   ssh-user: git
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4325698Z   persist-credentials: true
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4325974Z   clean: true
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4326228Z   sparse-checkout-cone-mode: true
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4326534Z   fetch-depth: 1
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4326780Z   fetch-tags: false
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4327037Z   show-progress: true
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4327301Z   lfs: false
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4327554Z   submodules: false
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4327818Z   set-safe-directory: true
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4328109Z   allow-unsafe-pr-checkout: false
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4328521Z env:
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4330704Z   GH_TOKEN: ***
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.4330959Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.5400849Z Syncing repository: jkoehler11/RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.5402399Z ##[group]Getting Git version info
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.5402971Z Working directory is 'D:\a\RomMArcade\RomMArcade'
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.5851398Z [command]"C:\Program Files\Git\bin\git.exe" version
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9144634Z git version 2.56.1.windows.1
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9178266Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9190403Z Temporarily overriding HOME='D:\a\_temp\3ac367f2-0ed8-484e-8e66-f53cdf326987' before making global git config changes
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9191179Z Adding repository directory to the temporary git global config as a safe directory
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9197831Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\RomMArcade\RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9776805Z Deleting the contents of 'D:\a\RomMArcade\RomMArcade'
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9780257Z ##[group]Initializing the repository
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:57.9786972Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\RomMArcade\RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.0446157Z Initialized empty Git repository in D:/a/RomMArcade/RomMArcade/.git/
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.0479798Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/jkoehler11/RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1020809Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1021409Z ##[group]Disabling automatic garbage collection
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1027284Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1248339Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1248929Z ##[group]Setting up auth
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1257789Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:58.1485034Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:59.4102046Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:59.4337300Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:59.9631935Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:43:59.9889658Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:00.4328026Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:00.4578190Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:00.4578691Z ##[group]Fetching the repository
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:00.4587366Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +5e42805696b24904dd99c699b8a55812598d31c8:refs/remotes/origin/qa/smoke-win
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0211600Z From https://github.com/jkoehler11/RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0212222Z  * [new ref]         5e42805696b24904dd99c699b8a55812598d31c8 -> origin/qa/smoke-win
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0242554Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0243064Z ##[group]Determining the checkout info
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0244358Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0252835Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0702593Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0945679Z ##[group]Checking out the ref
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.0953166Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B qa/smoke-win refs/remotes/origin/qa/smoke-win
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.2585054Z Switched to a new branch 'qa/smoke-win'
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.2641403Z branch 'qa/smoke-win' set up to track 'origin/qa/smoke-win'.
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.2687012Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.3046581Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+published v0.19.1 - expect the PATH lines to FAIL	Run actions/checkout@v4	2026-12-10T18:44:02.3273214Z 5e42805696b24904dd99c699b8a55812598d31c8
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	﻿2026-12-10T18:44:02.3608378Z ##[group]Run New-Item -ItemType Directory -Force -Path ctl | Out-Null
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3608887Z ^[[36;1mNew-Item -ItemType Directory -Force -Path ctl | Out-Null^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3609233Z ^[[36;1mgh release download 'v0.19.1' --pattern 'RomMArcade-*-windows-x64-setup.exe' --dir ctl^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3609588Z ^[[36;1mGet-ChildItem ctl | Select-Object Name, Length | Format-Table -AutoSize^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3741657Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3741973Z env:
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3743850Z   GH_TOKEN: ***
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:02.3744030Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:07.2869934Z 
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:07.2881635Z ^[[32;1mName                                   ^[[0m^[[32;1m   Length^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:07.2882155Z ^[[32;1m----                                   ^[[0m ^[[32;1m  ------^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:07.2883494Z RomMArcade-0.19.1-windows-x64-setup.exe 15534689
+published v0.19.1 - expect the PATH lines to FAIL	Download the published installer	2026-12-10T18:44:07.2884175Z 
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	﻿2026-12-10T18:44:07.3359088Z ##[group]Run # -Mode fail inverts only the two PATH lines. The identity line still
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3359506Z ^[[36;1m# -Mode fail inverts only the two PATH lines. The identity line still^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3359779Z ^[[36;1m# has to hold, because an installer that never ran would otherwise^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3360010Z ^[[36;1m# "pass" the control by doing nothing at all.^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3360208Z ^[[36;1m./packaging/ci/verify_windows_install.ps1 `^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3360391Z ^[[36;1m  -InstallerDir ctl `^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3360531Z ^[[36;1m  -Mode fail `^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3360662Z ^[[36;1m  -ExpectVersion '0.19.1'^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3385671Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3385879Z env:
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3387328Z   GH_TOKEN: ***
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.3387467Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.6632936Z before: user Path = %USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:07.7078542Z subject: RomMArcade-0.19.1-windows-x64-setup.exe (15534689 bytes) sha256=3D52598DCF8E70B0D0FDEE6940CAF07E8436F1D2A7770A37DD9EA5FDCC138C19
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:10.5449243Z PASS 0/5 install :: exit=0 exe=True log=D:\a\_temp\rommarcade-install.log
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:10.5635182Z PASS 1/5 user Path (control: must be absent) :: entries naming 'C:\Users\runneradmin\AppData\Local\Programs\RomMArcade' = 0; raw='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;'
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:10.9457093Z PASS 2/5 fresh shell (control: must not resolve) :: resolved=''
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:11.4063561Z identity: --version exit=0 stdout='RomMArcade 0.19.1 (261342c)'
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:11.4107902Z PASS 3/5 build identity :: source=--version version='0.19.1' expected='0.19.1' commit='261342c' expected-commit=''
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:12.5591413Z PASS 4/5 reinstall (control) :: exit=0 entries after reinstall = 0
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:13.8204852Z PASS 5/5 uninstall :: dir gone=True entries=0 value-matches-pre-install=True; raw='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;'
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:13.8273817Z restore: HKCU\Environment\Path written back as ExpandString
+published v0.19.1 - expect the PATH lines to FAIL	Assert the control misses the PATH lines	2026-12-10T18:44:13.8290995Z RESULT fail: all 6 checks passed
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	﻿2026-12-10T18:44:13.8811543Z ##[group]Run ./packaging/ci/verify_windows_install.ps1 -RestoreOnly
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	2026-12-10T18:44:13.8811902Z ^[[36;1m./packaging/ci/verify_windows_install.ps1 -RestoreOnly^[[0m
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	2026-12-10T18:44:13.8910860Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	2026-12-10T18:44:13.8911224Z env:
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	2026-12-10T18:44:13.8913092Z   GH_TOKEN: ***
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	2026-12-10T18:44:13.8913221Z ##[endgroup]
+published v0.19.1 - expect the PATH lines to FAIL	Restore the user PATH	2026-12-10T18:44:14.1452780Z restore: no snapshot, nothing to do
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	﻿2026-12-10T18:44:14.1914637Z Post job cleanup.
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3028642Z [command]"C:\Program Files\Git\bin\git.exe" version
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3238755Z git version 2.56.1.windows.1
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3287407Z Temporarily overriding HOME='D:\a\_temp\c799e733-8b8f-4407-a96e-454bb55ef05e' before making global git config changes
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3287986Z Adding repository directory to the temporary git global config as a safe directory
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3295517Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\RomMArcade\RomMArcade
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3541677Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.3785058Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.8259882Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.8464604Z http.https://github.com/.extraheader
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.8494231Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:14.8760697Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:15.3186248Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+published v0.19.1 - expect the PATH lines to FAIL	Post Run actions/checkout@v4	2026-12-10T18:44:15.3481071Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+published v0.19.1 - expect the PATH lines to FAIL	Complete job	﻿2026-12-10T18:44:15.7481640Z Cleaning up orphan processes
+published v0.19.1 - expect the PATH lines to FAIL	Complete job	2026-12-10T18:44:15.7706654Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
