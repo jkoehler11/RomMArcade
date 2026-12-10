@@ -210,6 +210,17 @@ def _iso(stamp: float | None) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(stamp)))
 
 
+def _empty_state() -> dict[str, Any]:
+    return {
+        "checked_at": 0.0,
+        "release": None,
+        "error": "",
+        "dismissed": "",
+        "checked_version": "",
+        "checked_build": "",
+    }
+
+
 class UpdateService:
     """Cached GitHub release poll plus one install job at a time."""
 
@@ -248,13 +259,15 @@ class UpdateService:
             with open(self._state_path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
         except (OSError, json.JSONDecodeError):
-            return {"checked_at": 0.0, "release": None, "error": "", "dismissed": ""}
+            return _empty_state()
         if not isinstance(data, dict):
-            return {"checked_at": 0.0, "release": None, "error": "", "dismissed": ""}
+            return _empty_state()
         data.setdefault("checked_at", 0.0)
         data.setdefault("release", None)
         data.setdefault("error", "")
         data.setdefault("dismissed", "")
+        data.setdefault("checked_version", "")
+        data.setdefault("checked_build", "")
         return data
 
     def _save(self) -> None:
@@ -267,6 +280,19 @@ class UpdateService:
         except OSError as exc:
             self._log(f"could not save the update check: {exc}")
 
+    def _answer_matches(self) -> bool:
+        """Whether the saved answer came from this exact build.
+
+        Replaying an answer against a different binary is what called a
+        just-updated copy "Ahead of GitHub": the answer belonged to the build it
+        replaced.  A second build of the same version is the same mistake one
+        level down, so the commit counts too.
+        """
+        return (
+            str(self._state.get("checked_version") or "") == self._current
+            and str(self._state.get("checked_build") or "") == self._build
+        )
+
     # -- public view ------------------------------------------------------
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
@@ -275,6 +301,16 @@ class UpdateService:
             dismissed = str(self._state.get("dismissed") or "")
             checked_at = float(self._state.get("checked_at") or 0.0)
             error = str(self._state.get("error") or "")
+            matches = self._answer_matches()
+        # An answer only describes the build that asked for it.  After an
+        # in-place update the saved release is the previous build's answer, and
+        # comparing it to this build would call a just-updated copy "Ahead of
+        # GitHub" until the TTL expired.  A mismatch means the question is
+        # unanswered, not that this build is ahead.
+        if not matches:
+            release = {}
+            checked_at = 0.0
+            error = ""
         latest = str(release.get("version") or "")
         latest_build = str(release.get("build") or "")
         plan = install_plan(kind=self._kind or None)
@@ -319,7 +355,9 @@ class UpdateService:
     def check(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
             checked = float(self._state.get("checked_at") or 0.0)
-        if not force and time.time() - checked < CHECK_TTL:
+            matches = self._answer_matches()
+        # A saved answer only counts while it was this build that asked.
+        if not force and matches and time.time() - checked < CHECK_TTL:
             return self.snapshot()
         request = urllib.request.Request(
             self._api,
@@ -367,7 +405,13 @@ class UpdateService:
                 "digest": chosen.get("digest") or "",
             }
         with self._lock:
-            self._state.update({"checked_at": time.time(), "release": release, "error": ""})
+            self._state.update({
+                "checked_at": time.time(),
+                "checked_version": self._current,
+                "checked_build": self._build,
+                "release": release,
+                "error": "",
+            })
             self._save()
         self._log(
             f"update check: this copy is {self._current}"
@@ -381,7 +425,16 @@ class UpdateService:
 
     def _remember(self, error: str) -> None:
         with self._lock:
+            if not self._answer_matches():
+                # The saved release belongs to the build this one replaced.  A
+                # failed check knows nothing about *this* build, so it must not
+                # adopt that answer by stamping this build's name on it — that
+                # would bring the old answer back as "Ahead of GitHub" through
+                # the one path a fresh install is most likely to take.
+                self._state["release"] = None
             self._state["checked_at"] = time.time()
+            self._state["checked_version"] = self._current
+            self._state["checked_build"] = self._build
             self._state["error"] = error
             self._save()
         self._log("update check failed: " + error)

@@ -80,6 +80,9 @@ class _Service(UpdateService):
                          download_dir=os.path.join(self.tmp, "updates"), kind="source", **kwargs)
 
     def publish(self, version: str, build: str) -> dict:
+        # What check() would have written: the release, plus the build that asked.
+        self._state["checked_version"] = self._current
+        self._state["checked_build"] = self._build
         self._state["release"] = {
             "version": version,
             "build": build,

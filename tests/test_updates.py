@@ -224,6 +224,97 @@ class UpdateServiceTests(unittest.TestCase):
         service.check(force=True)
         self.assertEqual(FakeGitHub.hits, 2)
 
+    def test_a_previous_builds_answer_is_never_reused(self):
+        # A launch right after an in-place update (or a replaced AppImage that
+        # keeps its state dir) finds the old build's answer on disk.  Comparing
+        # it against the new binary called a just-updated copy "Ahead of
+        # GitHub"; the saved answer is now tied to the build that asked for it.
+        release = {
+            "version": "0.19.0",
+            "tag": "v0.19.0",
+            "name": "RomMArcade 0.19.0",
+            "notes": "",
+            "url": self.release["html_url"],
+            "published_at": "2026-12-01T10:00:00Z",
+            "asset": None,
+        }
+        answer = {
+            "checked_at": time.time(),
+            "release": release,
+            "error": "",
+            "dismissed": "",
+        }
+        cases = (
+            # A version deployed over the one that asked.
+            ("recorded by another version", dict(answer, checked_version="0.19.0"), "0.19.1", ""),
+            # A rebuild of the same version, which is how 0.19.1 nearly shipped twice.
+            ("recorded by another build", dict(answer, checked_version="0.19.1",
+                                               checked_build="abc1234"), "0.19.1", "def5678"),
+            # A state file from before the answer named its build.
+            ("saved before the build was recorded", dict(answer, checked_version="0.19.1"), "0.19.1", "def5678"),
+        )
+        for label, state, current, build in cases:
+            with self.subTest(label):
+                home = tempfile.mkdtemp(dir=self.tmp, prefix="home-")
+                path = os.path.join(home, "update-state.json")
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(state, handle)
+                FakeGitHub.hits = 0
+                service = RecordingUpdates(
+                    log=self.logs.append,
+                    api_url=self.base + "/repos/jkoehler11/RomMArcade/releases/latest",
+                    current=current,
+                    build=build,
+                    state_path=path,
+                    download_dir=os.path.join(home, "updates"),
+                )
+
+                before = service.snapshot()
+                self.assertEqual(before["latest"], "", "the stale release must not be drawn")
+                self.assertFalse(before["ahead"], "a previous answer must not call this copy ahead")
+                self.assertEqual(before["checked_at"], "")
+
+                after = service.check()
+                self.assertEqual(FakeGitHub.hits, 1, "a stale answer must not satisfy the cache")
+                self.assertEqual(after["latest"], "9.9.9")
+                self.assertTrue(after["available"])
+                with open(path, "r", encoding="utf-8") as handle:
+                    saved = json.load(handle)
+                self.assertEqual(saved["checked_version"], current)
+                self.assertEqual(saved["checked_build"], build)
+
+    def test_a_failed_check_never_adopts_a_previous_builds_answer(self):
+        # Offline at boot on a freshly updated copy: the saved release is the
+        # old build's, and a failed check must not stamp this build's name on
+        # it — that would resurrect "Ahead of GitHub" through the failure path.
+        home = tempfile.mkdtemp(dir=self.tmp, prefix="home-")
+        path = os.path.join(home, "update-state.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({
+                "checked_at": time.time(),
+                "checked_version": "0.19.0",
+                "checked_build": "abc1234",
+                "release": {"version": "0.19.0", "name": "RomMArcade 0.19.0", "asset": None},
+                "error": "",
+                "dismissed": "",
+            }, handle)
+        service = RecordingUpdates(
+            log=self.logs.append,
+            api_url="http://127.0.0.1:9/releases/latest",
+            current="0.19.1",
+            build="def5678",
+            state_path=path,
+            download_dir=os.path.join(home, "updates"),
+        )
+        snapshot = service.check()
+        self.assertIn("GitHub", snapshot["error"])
+        self.assertEqual(snapshot["latest"], "", "a failed check learns nothing about this build")
+        self.assertFalse(snapshot["ahead"])
+        with open(path, "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        self.assertIsNone(saved["release"])
+        self.assertEqual(saved["checked_build"], "def5678")
+
     def test_a_newer_local_build_is_not_an_update(self):
         service = self.service(current="9.9.9")
         snapshot = service.check()
