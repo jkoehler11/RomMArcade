@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+from collections.abc import Mapping
 import urllib.request
 from unittest import mock
 
@@ -387,6 +388,24 @@ class LiveRowLogic(unittest.TestCase):
             FINAL_BUILD,
         )
 
+    def test_a_half_armed_row_fails_instead_of_skipping(self) -> None:
+        # Two variables do two jobs, and setting only the selector used to print
+        # `OK (skipped=1)` — a pass in every state, including a tag that does not
+        # exist. Someone pasting the tag half of the command must be told.
+        with self.assertRaises(AssertionError) as caught:
+            live_gate({"ROMARCADE_LIVE_TAG": "v0.20.0"})
+        self.assertIn("ROMARCADE_LIVE_RELEASE is not 1", str(caught.exception))
+        with self.assertRaises(AssertionError):
+            live_gate({"ROMARCADE_LIVE_REPO": "someone/fork"})
+
+    def test_an_unarmed_row_with_no_selector_still_skips(self) -> None:
+        with self.assertRaises(unittest.SkipTest):
+            live_gate({})
+
+    def test_an_armed_row_arms(self) -> None:
+        self.assertIsNone(live_gate({"ROMARCADE_LIVE_RELEASE": "1"}))
+        self.assertIsNone(live_gate({"ROMARCADE_LIVE_RELEASE": "1", "ROMARCADE_LIVE_TAG": "v0.20.1"}))
+
     def test_a_page_that_names_the_wrong_commit_is_not_the_tag_commit(self) -> None:
         # The negative control for the row: a page naming any other commit must
         # not compare equal to the tag's, or the row is decorative.
@@ -394,8 +413,27 @@ class LiveRowLogic(unittest.TestCase):
         self.assertNotEqual(page_identity("No identity at all."), FINAL_BUILD)
 
 
-@unittest.skipUnless(os.environ.get("ROMARCADE_LIVE_RELEASE") == "1",
-                     "set ROMARCADE_LIVE_RELEASE=1 to check the published release page")
+def live_gate(env: Mapping[str, str] | None = None) -> None:
+    """Arm the live row, or refuse a half-armed one.
+
+    Two variables do two jobs: `ROMARCADE_LIVE_RELEASE=1` arms the row, and
+    `ROMARCADE_LIVE_TAG` selects the release. Setting only the selector used to
+    skip — `OK (skipped=1)` — which reads as a pass in every state, the
+    unpublished tag included. A half-set command is a mistake rather than an
+    absence of intent, so it fails with the missing half named.
+    """
+    source: Mapping[str, str] = os.environ if env is None else env
+    selector = source.get("ROMARCADE_LIVE_TAG") or source.get("ROMARCADE_LIVE_REPO")
+    if source.get("ROMARCADE_LIVE_RELEASE") == "1":
+        return
+    if selector:
+        raise AssertionError(
+            "ROMARCADE_LIVE_TAG is set but ROMARCADE_LIVE_RELEASE is not 1: a half-armed "
+            "row would skip and read as a pass. Set both, on one line."
+        )
+    raise unittest.SkipTest("set ROMARCADE_LIVE_RELEASE=1 to check the published release page")
+
+
 class LiveReleaseIdentity(unittest.TestCase):
     """One release page, against the commit its own tag points at.
 
@@ -408,6 +446,10 @@ class LiveReleaseIdentity(unittest.TestCase):
     so without the explicit check a broken asset would leave this row green over
     the identity every client reads first.
     """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        live_gate()
 
     def test_the_page_names_the_commit_its_tag_points_at(self) -> None:
         commit = tag_commit(LIVE_TAG)
