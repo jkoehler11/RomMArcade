@@ -137,12 +137,12 @@ describe('the app update card', () => {
     )
   })
 
-  it('offers a reinstall rather than an install or a platform runner on a rebuild', () => {
+  it('offers the newer build rather than a fresh install or a platform runner', () => {
     const mac = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'macos' })
-    expect(mac.findAll('button').map((button) => button.text())).toContain('Reinstall this build')
+    expect(mac.findAll('button').map((button) => button.text())).toContain('Install the newer build')
     const win = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'windows' })
     const labels = win.findAll('button').map((button) => button.text())
-    expect(labels).toContain('Reinstall this build')
+    expect(labels).toContain('Install the newer build')
     expect(labels).not.toContain('Run installer')
   })
 
