@@ -23,8 +23,8 @@ with the same window title; `spectacle -a` captured it and the numbers looked pe
 |---|---|---|---|
 | `webkitgtk-1000.png`, `-1280.png` | **before** W1-min: header overflow, search field clipped at 1000 | WebKitGTK 4.1 (very narrow, 990 client) | `0.18.10` tree at `5e35d6f` |
 | `w1min-1000.png`, `-1920.png` | **after** W1-min: header complete, status pills icon-only at the floor | **WebKitGTK 4.1** via `audit/gtk_probe.py` | `0.18.10` tree + W1-min |
-| `art-1000/1280/1920.png` | the packaged 0.19.0 artifact's own bundle, rendered at 990/1270/1910 client | WebKitGTK via `gtk_probe.py` against the AppImage's own service on :8894 | `0.19.0-rc2` AppImage |
-| `appimage/win-1000/1280/1920.png` | the packaged artifact in its **pywebview GTK window**, in a nested compositor | WebKitGTK in pywebview | `0.19.0-rc2` AppImage (`appimage/provenance.json`) |
+| `art-1000/1280/1920.png` | the published 0.19.0 artifact's own bundle, rendered at 990/1270/1910 client | WebKitGTK via `gtk_probe.py` against the AppImage's own service | `v0.19.0` AppImage `dab4fecb…` |
+| `appimage/win-1000/1280/1920.png` | the published artifact in its **pywebview GTK window**, in a nested compositor | WebKitGTK in pywebview | `v0.19.0` AppImage `dab4fecb…` (`appimage/provenance.json`) |
 | `Q11/` | boot cases: 503, 8 s delay, hang; before and after the deadline | Chromium | `ui/declutter` |
 
 The `art-*` and `appimage/*` rows are the same binary; the first is the bundle measured, the second is the
@@ -36,8 +36,11 @@ window photographed. The before/after pair for B1 in **Chromium** is `w1min-*`-a
 `appimage/provenance.json` carries both sets: `bundle_render` (`art-*`, client-exact `get_snapshot()`) and
 `window` (`win-*`, the pywebview window in a nested compositor), under one `artifact_sha256`.
 
-That sha pins **rc2**. PyInstaller and AppImage embed timestamps, so the final `v0.19.0` rebuild will not be
-bit-identical. Before the AppImage row is claimed for the tag:
+That sha pins the **published `v0.19.0` asset** (`dab4fecb…`). It did not transfer from rc2 (`f5f6be0a…`):
+PyInstaller and AppImage embed timestamps, so the rebuild differs, and every image here was re-captured from
+the published binary rather than reused. `superseded` in `provenance.json` records the rc2 sha and the reason.
+
+Before claiming an AppImage row for a *different* build:
 
 ```bash
 audit/evidence/appimage/verify_artifact.sh <downloaded-final-AppImage>
