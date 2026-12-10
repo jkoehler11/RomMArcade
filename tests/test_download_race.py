@@ -12,6 +12,7 @@ Run this before the fix and it fails with five distinct job ids.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -195,6 +196,46 @@ class ConcurrentInstallTests(unittest.TestCase):
         job = self.jobs.enqueue_rom(ROM, self.mapping, self.client)
         self.assertEqual(job["id"], "already-134")
         self.assertTrue(job.get("already"))
+
+
+    def test_an_install_record_with_no_owner_does_not_claim_the_path(self) -> None:
+        # A state file written by hand (or damaged) can hold an install row with
+        # no rom_id.  The ownership guard coerced that to 0, which never equals a
+        # real rom id, so the row looked like another game's install and refused
+        # every later install at that path - with no rom to name and no way out
+        # in the UI.  The row owns nothing, so it must not block.
+        target = os.path.join(self.tmp, "roms", "ngc", "Metroid Prime.iso")
+        with open(target, "wb") as handle:
+            handle.write(b"orphan bytes")
+        state_path = os.path.join(self.tmp, "state.json")
+        with open(state_path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "installs": {
+                        "0": {"rom_id": 0, "name": "", "path": target, "size": 12},
+                    },
+                    "history": [],
+                },
+                handle,
+            )
+        store = StateStore(state_path)
+        self.assertEqual(len(store.installs()), 1, "the corrupt row must load, or the test proves nothing")
+        jobs = DownloadManager(
+            store,
+            log_file=os.path.join(self.tmp, "dl-orphan.log"),
+            concurrency=1,
+            queue_path="",
+        )
+        try:
+            hack = dict(ROM, id=191, name="Metroid Prime (Hack)")
+            job = jobs.enqueue_rom(hack, self.mapping, self.client)
+        finally:
+            jobs.shutdown()
+        self.assertEqual(job["rom_id"], 191, f"an unowned row blocked a normal install: {job}")
+        with open(os.path.join(self.tmp, "dl-orphan.log"), encoding="utf-8") as handle:
+            log = handle.read()
+        self.assertIn("ignoring install record with no rom_id (0)", log, "the skipped row must be named in the log")
+        self.assertIn(target, log, "the log line must name the path a user could lose")
 
 
 if __name__ == "__main__":
