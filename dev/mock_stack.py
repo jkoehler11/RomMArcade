@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -65,6 +66,18 @@ SUPPORTED_PLATFORMS = [
     (36, "WonderSwan", "wonderswan", "WonderSwan", "Bandai", 0),
 ]
 ADDED_PLATFORMS = []
+
+# Chunked uploads, modelled on the deployed server rather than on the client's
+# hopes. ROMulus v0.1.5 (byte-identical to upstream on this path) refuses a name
+# only when the file is already in the platform folder, stages chunks per
+# session, and claims the destination at /complete with O_CREAT|O_EXCL. So of
+# two sessions racing for one name, exactly one writes; the loser gets 409 and
+# creates no row. A platform upload never creates a ROM row - the scan does.
+LIBRARY = ""
+UPLOAD_SESSIONS: dict[str, dict] = {}
+UPLOAD_LOCK = threading.Lock()
+_UPLOAD_SEQ = itertools.count(1)
+PLATFORM_SLUGS = {pid: slug for pid, _n, slug, _d, _c in PLATFORMS + EMPTY_PLATFORMS}
 
 GAMES = {
     "nes": ["1942", "Super Mario Bros. 3", "Mega Man 2", "Contra", "Castlevania III", "Kirby's Adventure", "Metroid", "Punch-Out!!", "DuckTales", "Ninja Gaiden"],
@@ -413,16 +426,37 @@ class MockRomM(BaseHTTPRequestHandler):
         path = urllib.parse.urlsplit(self.path).path
         length = int(self.headers.get("Content-Length") or 0)
         if path == "/api/roms/upload/start":
-            # RomM refuses a name that is already in the platform folder, and
-            # that refusal is what the client's pre-flight upload check reads.
+            # A name is refused only when the file is already in the platform
+            # folder, in upstream's exact words - the client's already-present
+            # probe string-matches on "already exists", so a paraphrase here
+            # would test the app against our wording instead of the server's.
+            platform_id = int(self.headers.get("x-upload-platform") or 0)
             name = str(self.headers.get("x-upload-filename") or "")
-            if name in MOCK_EXISTING_NAMES:
-                return self._json(
-                    {"detail": "A game with this file name already exists in the platform folder."}, 400)
-            return self._json({"upload_id": "mock-upload", "file_name": name})
+            size = int(self.headers.get("x-upload-total-size") or 0)
+            total_chunks = int(self.headers.get("x-upload-total-chunks") or 0)
+            slug = PLATFORM_SLUGS.get(platform_id, "gc")
+            dest = os.path.join(LIBRARY, slug, os.path.basename(name))
+            # MOCK_EXISTING_NAMES stands in for a file already in every platform
+            # folder without materialising one (a real file would be picked up
+            # by the scan and change every fixture total).
+            if name in MOCK_EXISTING_NAMES or os.path.exists(dest):
+                return self._json({"detail": f"File {name} already exists"}, 400)
+            with UPLOAD_LOCK:
+                upload_id = f"mock-upload-{next(_UPLOAD_SEQ)}"
+                UPLOAD_SESSIONS[upload_id] = {
+                    "platform": platform_id, "slug": slug, "name": name,
+                    "size": size, "chunks": total_chunks, "data": {},
+                }
+            return self._json({"upload_id": upload_id, "file_name": name})
+        complete = re.fullmatch(r"/api/roms/upload/([^/]+)/complete", path)
+        if complete:
+            return self._upload_complete(complete.group(1))
         if re.fullmatch(r"/api/roms/upload/[^/]+/cancel", path):
+            with UPLOAD_LOCK:
+                UPLOAD_SESSIONS.pop(path.split("/")[4], None)
             return self._json({})
         if path == "/api/tasks/scan":
+            self._scan_library()
             return self._json({"task_id": MOCK_SCAN_TASK})
         if re.fullmatch(r"/api/roms/\d+/patch", path):
             # Consume the multipart body so the connection stays usable, then
@@ -542,10 +576,95 @@ class MockRomM(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def _upload_complete(self, upload_id: str) -> None:
+        """Assemble the staged chunks, then claim the destination exactly once.
+
+        `claim_destination()` upstream is `os.open(..., O_CREAT|O_EXCL)`: the
+        first session to get there writes the file, every other session gets a
+        conflict and leaves no bytes behind. The ROM row is not created here -
+        only the scan after it.
+        """
+        with UPLOAD_LOCK:
+            session = UPLOAD_SESSIONS.pop(upload_id, None)
+        if session is None:
+            return self._json({"detail": "no such upload"}, 404)
+        folder = os.path.join(LIBRARY, session["slug"])
+        dest = os.path.join(folder, os.path.basename(session["name"]))
+        os.makedirs(folder, exist_ok=True)
+        try:
+            handle = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            return self._json({"detail": f"File {session['name']} already exists"}, 409)
+        with os.fdopen(handle, "wb") as out:
+            for index in sorted(session["data"]):
+                out.write(session["data"][index])
+        return self._json({"status": "completed", "file_name": session["name"]})
+
+    def _scan_library(self) -> int:
+        """Walk the platform folders and give every unknown file a ROM row.
+
+        This is the only path that creates a row for an upload, which is why the
+        concurrent case can never produce two games: the loser never writes a
+        file, so there is nothing for the scan to find.
+        """
+        added = 0
+        for platform_id, slug in PLATFORM_SLUGS.items():
+            folder = os.path.join(LIBRARY, slug)
+            if not os.path.isdir(folder):
+                continue
+            for file_name in sorted(os.listdir(folder)):
+                known = any(
+                    int(row.get("platform_id") or 0) == platform_id
+                    and any(f.get("file_name") == file_name for f in row.get("files") or ())
+                    for row in ROMS
+                )
+                if known:
+                    continue
+                rid = 500 + len(ROMS)
+                size = os.path.getsize(os.path.join(folder, file_name))
+                display = next((d for pid, _n, s, d, _c in PLATFORMS + EMPTY_PLATFORMS
+                                if pid == platform_id), slug)
+                ROMS.append({
+                    "id": rid, "name": os.path.splitext(file_name)[0],
+                    "platform_id": platform_id, "platform_slug": slug,
+                    "platform_fs_slug": slug, "platform_display_name": display,
+                    "fs_size_bytes": size, "has_multiple_files": False,
+                    "hasheous_metadata": {}, "summary": "",
+                    "path_cover_large": "", "path_cover_small": "",
+                    "metadatum": {"genres": [], "player_count": "1", "companies": [],
+                                  "developers": [], "publishers": [], "franchises": [],
+                                  "collections": [], "game_modes": [], "age_ratings": []},
+                    "igdb_metadata": {}, "hltb_metadata": {},
+                    "files": [{"id": rid * 10 + 1, "file_name": file_name,
+                               "file_size_bytes": size, "is_top_level": True,
+                               "category": "game"}],
+                    "_color": COLORS[rid % len(COLORS)],
+                })
+                added += 1
+        return added
+
     def do_PUT(self):
         path = urllib.parse.urlsplit(self.path).path
         length = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(length) or b"{}")
+        chunk = re.fullmatch(r"/api/roms/upload/([^/]+)", path)
+        if chunk:
+            index = int(self.headers.get("x-chunk-index") or 0)
+            data = self.rfile.read(length) if length else b""
+            with UPLOAD_LOCK:
+                session = UPLOAD_SESSIONS.get(chunk.group(1))
+                if session is not None:
+                    session["data"][index] = data
+            if session is None:
+                return self._json({"detail": "no such upload"}, 404)
+            return self._json({})
+        # Only the platform-rename route speaks JSON. Parsing every PUT body
+        # eagerly is what killed binary uploads: a chunk is not JSON, and the
+        # handler died before looking at the path.
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            body = {}
         prefix = "/api/platforms/"
         if path.startswith(prefix):
             try:
@@ -564,10 +683,19 @@ class MockRomM(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8791)
+    # The fake RomM normally takes an ephemeral port; pinning it lets a test
+    # drive the fake directly instead of guessing which port is which.
+    parser.add_argument("--fake-port", type=int, default=0)
     parser.add_argument("--keep", action="store_true")
     args = parser.parse_args()
 
+    global LIBRARY
     tmp = tempfile.mkdtemp(prefix="rommarcade-mock-")
+    # RomM's own library, where an upload lands and what the scan walks. Kept
+    # apart from EmuLibrary, which is the client's machine.
+    LIBRARY = os.path.join(tmp, "romm-library")
+    for _pid, _name, _slug, _display, _count in PLATFORMS + EMPTY_PLATFORMS:
+        os.makedirs(os.path.join(LIBRARY, _slug), exist_ok=True)
     home = os.path.join(tmp, "user")
     emu = os.path.join(tmp, "EmuLibrary")
     for sub in ("roms", "bios", "saves", "states", "tools", "bin"):
@@ -591,7 +719,7 @@ def main():
     os.environ["ROMARCADE_HOME"] = os.path.join(tmp, "state")
     os.environ["HOME"] = home
 
-    fake = ThreadingHTTPServer(("127.0.0.1", 0), MockRomM)
+    fake = ThreadingHTTPServer(("127.0.0.1", args.fake_port), MockRomM)
     fake_port = fake.server_address[1]
     threading.Thread(target=fake.serve_forever, daemon=True).start()
 
@@ -612,6 +740,7 @@ def main():
     }, create=True)
     httpd = Server(("127.0.0.1", args.port), Handler, app)
     print(f"RomMArcade mock stack on http://127.0.0.1:{args.port}  (RomM {fake_port}, EmuLibrary {emu})")
+    print(f"MOCK_ROMM_PORT={fake_port}", flush=True)
     print("Ctrl-C to stop.")
     try:
         httpd.serve_forever()
