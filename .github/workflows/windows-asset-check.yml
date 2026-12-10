@@ -1,0 +1,173 @@
+name: windows asset check
+
+# Run it by hand against a published release:
+#   gh workflow run "windows asset check" -f tag=v0.20.0
+# It is dispatch-only: it installs software, and it must never run as part of
+# publishing a tag.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to install (e.g. v0.20.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    # SmartScreen cannot be observed here: a runner is unattended, and the
+    # prompt needs the Mark of the Web that a browser adds to the download. The
+    # release notes keep that disclosure; this job must not imply otherwise.
+    name: install and version only (SmartScreen not observable on a runner)
+    runs-on: windows-2022
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tag is fetched by name below; a shallow clone is enough to have
+          # a repository to fetch into.
+          fetch-depth: 1
+
+      - name: Resolve the tag to its commit
+        id: tag
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # `inputs.tag` is a string and `GITHUB_SHA` is the branch this
+          # dispatch ran from: neither is the tagged commit. Fetch the tag and
+          # read the commit it points at, following annotated tags.
+          git fetch --depth=1 origin "refs/tags/$env:TAG"
+          $sha = (git rev-parse --short=7 "FETCH_HEAD^{commit}").Trim()
+          if ($sha -notmatch '^[0-9a-f]{7}$') { throw "could not resolve $env:TAG to a 7-character commit: '$sha'" }
+          $version = $env:TAG -replace '^v', '' -replace '-.*$', ''
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "expected=RomMArcade $version ($sha)" >> $env:GITHUB_OUTPUT
+          Write-Host "tag $env:TAG -> version $version, build $sha"
+
+      - name: Download the published installer and its checksums
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release | Out-Null
+          # The asset name carries the version, not the tag: v0.20.0-rc1 ships
+          # RomMArcade-0.20.0-windows-x64-setup.exe. Match the shape.
+          gh release download $env:TAG --pattern "*windows*x64*setup.exe" --dir release
+          gh release download $env:TAG --pattern "SHA256SUMS" --dir release
+          $exe = Get-ChildItem release -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw "no installer asset on $env:TAG" }
+          Write-Host "downloaded $($exe.Name) ($($exe.Length) bytes)"
+
+      - name: The download matches the release's own SHA256SUMS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-ChildItem release -Filter *.exe | Select-Object -First 1
+          $line = Get-Content release/SHA256SUMS |
+            Where-Object { $_ -match [regex]::Escape($exe.Name) } |
+            Select-Object -First 1
+          if (-not $line) { throw "$($exe.Name) is not named in SHA256SUMS" }
+          $expected = ($line -split '\s+')[0].ToLower()
+          $actual = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "sha256 mismatch: the page says $expected, the download is $actual" }
+          Write-Host "sha256 matches SHA256SUMS: $actual"
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-ChildItem release -Filter *.exe | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' `
+            -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\RomMArcade\RomMArcade.exe'
+          if (-not (Test-Path $app)) { throw "the installer did not create $app" }
+          Write-Host "installed to $app"
+
+      - name: The installed app prints the whole version line
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\RomMArcade\RomMArcade.exe'
+          $expected = "${{ steps.tag.outputs.expected }}"
+          # The global flag, not `app --version`: that form is a known error and
+          # would fail here for the wrong reason.
+          $line = (& $app --version 2>&1 | Out-String).Trim()
+          if (-not $line) {
+            $why = @(
+              'The installed exe printed nothing for --version.',
+              '',
+              'This is a windowed PyInstaller build (console=False), so on Windows',
+              'sys.stdout may be a null stream and print() goes nowhere. The release',
+              'notes tell people to quote this line in a bug report, so empty output',
+              'is a real defect, not a rig problem: check packaging before changing',
+              'this step.'
+            ) -join "`n"
+            throw $why
+          }
+          if ($line -cne $expected) {
+            throw "version line is '$line'; expected exactly '$expected'"
+          }
+          Write-Host "version line: $line"
+
+      - name: The installed build stamp answers over its own API
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Independent of stdout: the same stamp the window shows in About and
+          # that the updater compares. This assertion still holds if the print
+          # path is ever broken again.
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\RomMArcade\RomMArcade.exe'
+          $version = "${{ steps.tag.outputs.version }}"
+          $sha = "${{ steps.tag.outputs.sha }}"
+          $proc = Start-Process -FilePath $app `
+            -ArgumentList 'serve', '--host', '127.0.0.1', '--port', '8796' -PassThru
+          try {
+            $status = $null
+            for ($i = 0; $i -lt 40; $i++) {
+              try { $status = Invoke-RestMethod 'http://127.0.0.1:8796/api/status' -TimeoutSec 2; break }
+              catch { Start-Sleep -Milliseconds 750 }
+            }
+            if (-not $status) { throw "the installed app did not answer /api/status within 30 s" }
+            if ($status.version -ne $version -or $status.build -ne $sha) {
+              throw "status says $($status.version) ($($status.build)); expected $version ($sha)"
+            }
+            Write-Host "status: $($status.version) ($($status.build))"
+          } finally {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: The installed app is unsigned, as the notes say
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\RomMArcade\RomMArcade.exe'
+          $sig = Get-AuthenticodeSignature $app
+          Write-Host "signature status: $($sig.Status)"
+          if ($sig.Status -ne 'NotSigned') {
+            throw "the installed exe is $($sig.Status). If this build is now signed, the release notes and this job change together."
+          }
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          $rows = @(
+            '| item | value |',
+            '|---|---|',
+            "| tag | ``${{ inputs.tag }}`` |",
+            "| expected line | ``${{ steps.tag.outputs.expected }}`` |",
+            '| sha256 | compared against the release own SHA256SUMS |',
+            '| signature | expected NotSigned |',
+            '| SmartScreen | not observable on a runner; disclosed in the notes |'
+          )
+          $rows -join "`n" >> $env:GITHUB_STEP_SUMMARY
