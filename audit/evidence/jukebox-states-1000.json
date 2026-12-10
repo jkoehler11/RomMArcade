@@ -1,0 +1,51 @@
+{
+ "issue": "#46 — Jukebox and Settings have no skeleton or empty state",
+ "build": {
+  "version": "/api/status 0.18.10 (source build, not the 0.19.0 AppImage)",
+  "commit": "fix/46-jukebox-settings-states, build at capture time",
+  "bundle": "rommarcade/web/assets/main-DylXBkTR.js, main-CfaL8MTs.css, JukeboxView-BU04uz9q.js, SettingsView-DMQErDGl.js",
+  "served_by": "python3 serve_frame.py --port 8904 --web <checkout>/rommarcade/web (scratch helper), /api/ proxied to the mock stack already running on :8791; pid of the helper is in the shell history, not stable across rows",
+  "viewport": "1000x640 (desktop.py min_size), Chromium device-metrics override, deviceScaleFactor 1"
+ },
+ "method": "Every row is a real load of the committed bundle. (1) --hold /api/music --delay 25: /api/status answered in 16 ms, so the shell and the Jukebox toolbar rendered while the view's own request was open. (2) On release the mock stack (which has no /api/music route) answered 404, which is the error frame; it is a real failure, not a shaped one. (3) --empty-music answers /api/music with tracks:0, games:[], playlists:[] — the fixture's zero-item answer. (4) --hold /api/platforms --delay 25 is the Settings half. Skeleton count is document.querySelectorAll('.jukebox-card.is-skeleton').length / ('.skel.row').length; text is the panel's innerText; overflow is audit/measure.js's own numbers.",
+ "rows": [
+  {
+   "state": "loading (request open)",
+   "capture": "evidence/jukebox-loading-during-delay-1000.png",
+   "skeleton_cards": 8,
+   "aria_busy": "true",
+   "empty_claim_in_text": false,
+   "panel_text": "Games Albums Artists Platforms Playlists Starred Loading soundtracks from RomM",
+   "bar_overflow": 0,
+   "doc_overflow": 0
+  },
+  {
+   "state": "error (held request answered 404 on release, 25011 ms)",
+   "capture": "evidence/jukebox-error-after-hold-1000.png",
+   "skeleton_cards": 0,
+   "panel_text": "The jukebox could not be read / The RomM server has no such item. / Try again",
+   "empty_claim_in_text": false,
+   "resource_timing": {"/api/music": "25011 ms", "/api/status": "16 ms"}
+  },
+  {
+   "state": "empty (200 with tracks:0, games:[])",
+   "capture": "evidence/jukebox-empty-after-answer-1000.png",
+   "skeleton_cards": 0,
+   "panel_text": "No soundtrack yet / Add a soundtrack/ folder next to a game in RomM, then check again. The folder's tracks show up here. / Check again",
+   "action": "Check again (refetches /api/music)",
+   "bar_overflow": 0,
+   "doc_overflow": 0
+  },
+  {
+   "state": "Settings > Platforms, loading (/api/platforms held)",
+   "capture": "evidence/settings-platforms-loading-1000.png",
+   "skeleton_rows": 6,
+   "empty_claim_in_text": false,
+   "zero_count_claim_in_text": false,
+   "panel_text": "Platforms on this device / Reading platforms from RomM… / Hiding a platform removes it from every shelf here…",
+   "doc_overflow": 0
+  }
+ ],
+ "measure": "audit/measure.js, 1000x640, /jukebox: barOverflow 0, clippedInBar 0, docOverflow 0, barVisible true, navDisplay flex.",
+ "not_measured": "Settings with zero cores or zero platforms: dev/mock_stack.py writes six fake *_libretro.so into its HOME, so 'no cores detected' cannot be produced from the standard fixture, and the Platforms empty state is exercised by tests/settingsStates.spec.ts only. The PR says so instead of implying a frame."
+}

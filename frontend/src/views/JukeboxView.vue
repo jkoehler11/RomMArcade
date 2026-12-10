@@ -7,6 +7,7 @@ import type { FacetRow, MusicGame, Track } from '@/api/types'
 import { useToasts } from '@/composables/useToasts'
 import { fmtMinutes } from '@/lib/format'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import TrackList from '@/components/jukebox/TrackList.vue'
 
 const queryClient = useQueryClient()
@@ -82,12 +83,39 @@ const total = computed(() => Number(tracksQuery.data.value?.total || tracks.valu
 
 const games = computed<MusicGame[]>(() => home.value?.games || [])
 const playlists = computed(() => home.value?.playlists || [])
+
+/**
+ * "No claim while a request is open" has two shapes, and the second is the one
+ * @ux caught on a 6 s `/api/music`: the first load (`isPending`) and a refetch
+ * that has nothing on screen yet (`isFetching` with zero games).  With content
+ * already on screen a refetch keeps it — stale-while-revalidate — but an empty
+ * panel must not keep saying "no soundtrack" while its replacement is in
+ * flight.
+ */
+const showLoading = computed(() =>
+  homeQuery.isPending.value || (homeQuery.isFetching.value && !games.value.length),
+)
 const facetRows = computed<FacetRow[]>(() => facetQuery.data.value?.items || [])
+
+/**
+ * One place for "the jukebox could not be read".  The service answers 200 with
+ * an `error` string when the music index is unavailable, and the query itself
+ * rejects when the request dies, so both have to reach the same frame: the
+ * empty states below may only speak after `homeQuery.isSuccess`.
+ */
+const homeFailure = computed(() => {
+  if (homeQuery.isError.value) {
+    const error = homeQuery.error.value
+    return error instanceof Error ? error.message : 'The music library did not answer.'
+  }
+  return home.value?.error || ''
+})
 
 const stats = computed(() => {
   const h = home.value
+  if (homeFailure.value) return 'The jukebox could not be read'
   if (!h) return 'Reading the jukebox…'
-  if (!h.tracks) return h.error || 'No soundtrack files found yet'
+  if (!h.tracks) return 'No soundtrack files found yet'
   const duration = h.duration ? ` · ${Math.round(h.duration / 60)} minutes of music` : ''
   return `${h.tracks} track${h.tracks === 1 ? '' : 's'} across ${h.games_total} game${h.games_total === 1 ? '' : 's'}${duration}`
 })
@@ -177,21 +205,50 @@ function refresh(): void {
       <input v-model="search" class="input jukebox-search" type="search" placeholder="Search titles, artists, albums" @input="setSearch">
     </div>
 
-    <p v-if="homeQuery.isPending.value" class="note">Reading the jukebox…</p>
+    <div v-if="showLoading" class="jukebox-grid" aria-busy="true" data-testid="jukebox-loading">
+      <div v-for="n in 8" :key="n" class="jukebox-card is-skeleton" aria-hidden="true">
+        <div class="jukebox-card-art skel" />
+        <div class="jukebox-card-text">
+          <div class="skel line" style="width:72%;height:14px" />
+          <div class="skel line" style="width:46%;height:11px;margin-top:6px" />
+        </div>
+      </div>
+      <span class="visually-hidden">Loading soundtracks from RomM</span>
+    </div>
+
+    <EmptyState
+      v-else-if="homeFailure"
+      glyph="music"
+      title="The jukebox could not be read"
+      :body="homeFailure"
+      data-testid="jukebox-error"
+    >
+      <button class="btn" type="button" @click="refresh">Try again</button>
+    </EmptyState>
 
     <template v-else>
-      <div v-if="facet === 'games'" class="jukebox-grid">
-        <button v-for="game in games" :key="game.rom_id" class="jukebox-card" type="button" @click="chooseGame(game)">
-          <div class="jukebox-card-art" :class="{ empty: !game.cover }">
-            <img v-if="game.cover" :src="game.cover" alt="" loading="lazy">
-            <AppIcon v-else name="cart" :size="18" />
-          </div>
-          <div class="jukebox-card-text">
-            <div class="jukebox-card-title">{{ game.name }}</div>
-            <div class="jukebox-card-sub">{{ game.platform || 'Soundtrack' }} · {{ game.count || 0 }} tracks</div>
-          </div>
-        </button>
-        <p v-if="!games.length" class="note">No game has a soundtrack yet. Add a soundtrack/ folder next to a game in RomM.</p>
+      <div v-if="facet === 'games'">
+        <div v-if="games.length" class="jukebox-grid">
+          <button v-for="game in games" :key="game.rom_id" class="jukebox-card" type="button" @click="chooseGame(game)">
+            <div class="jukebox-card-art" :class="{ empty: !game.cover }">
+              <img v-if="game.cover" :src="game.cover" alt="" loading="lazy">
+              <AppIcon v-else name="cart" :size="18" />
+            </div>
+            <div class="jukebox-card-text">
+              <div class="jukebox-card-title">{{ game.name }}</div>
+              <div class="jukebox-card-sub">{{ game.platform || 'Soundtrack' }} · {{ game.count || 0 }} tracks</div>
+            </div>
+          </button>
+        </div>
+        <EmptyState
+          v-else
+          glyph="music"
+          title="No soundtrack yet"
+          body="Add a soundtrack/ folder next to a game in RomM, then check again. The folder's tracks show up here."
+          data-testid="jukebox-empty"
+        >
+          <button class="btn" type="button" @click="refresh">Check again</button>
+        </EmptyState>
       </div>
 
       <div v-else-if="facet === 'playlists'" class="jukebox-grid">
@@ -207,6 +264,10 @@ function refresh(): void {
 
       <div v-else-if="facet === 'favorites'" class="note">
         Your starred tracks are below. Star a track from any list to add it.
+      </div>
+
+      <div v-else-if="facetQuery.isError.value" class="note">
+        {{ facetQuery.error.value instanceof Error ? facetQuery.error.value.message : 'That list could not be read.' }}
       </div>
 
       <div v-else-if="facetQuery.isPending.value" class="note">Reading…</div>
