@@ -67,9 +67,13 @@ RELEASE_APPIMAGE = "RomMArcade-0.20.0-linux-x86_64.AppImage"
 RELEASE_APPIMAGE_BYTES = 24635896
 REBUILD_NOTE = "The 0.20.0 release was built again after this copy."
 
-#: Copied from `gh release view v0.20.0 --json body -q .body` (the identity
-#: sentence #108 added is the first line, and the card renders it), so the notes
-#: preview and the expandable notes are the real page and not fixture English.
+#: Copied from `gh release view v0.20.0 --json body -q .body`, unedited: this is
+#: the API's own answer, and the fixture has to photograph what the API returns
+#: rather than what a mock author imagines.  It goes through the app's own
+#: `clean_notes()` when the fixture is built, because that is what
+#: `UpdateService` stores and serves (`updates.py`); carrying a pre-cleaned copy
+#: here is how every screenshot of this card came to show markdown the app never
+#: renders.
 NOTES_0_20_0 = """This release was built from commit `047cc79`.
 
 ## What's Changed
@@ -85,6 +89,17 @@ NOTES_0_20_0 = """This release was built from commit `047cc79`.
 * test(windows): verify a built installer by running it (#100)
 
 **Full Changelog**: https://github.com/jkoehler11/RomMArcade/compare/v0.19.1...v0.20.0"""
+
+
+def _clean_notes(body: str) -> str:
+    """The app's own formatter, imported here so this module stays stdlib-only.
+
+    `update_fixture()` is called by tests that load this file directly, so the
+    import is lazy: nothing above needs rommarcade to be importable.
+    """
+    from rommarcade.updates import clean_notes
+
+    return clean_notes(body)
 
 
 def update_fixture(state: str) -> dict:
@@ -119,7 +134,10 @@ def update_fixture(state: str) -> dict:
         "build": "047cc79",
         "checked_at": "2026-12-10T20:17:00Z",
         "published_at": "2026-12-10T20:16:00Z",
-        "notes": NOTES_0_20_0,
+        # The real service stores `clean_notes(body)`, not the body: this is the
+        # third fixture string to drift from the real path, so it is obtained
+        # from the function instead of being a copy of its output.
+        "notes": _clean_notes(NOTES_0_20_0),
         "asset": {"name": RELEASE_APPIMAGE, "size": RELEASE_APPIMAGE_BYTES},
     }
     if state == "up-to-date":

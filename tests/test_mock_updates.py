@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from rommarcade.updates import UpdateService  # noqa: E402
+from rommarcade.updates import UpdateService, clean_notes  # noqa: E402
 
 
 def _mock_stack():
@@ -115,10 +115,19 @@ class FixtureStates(unittest.TestCase):
         self.assertEqual(MOCK.update_fixture("error")["error"], real["error"])
         self.assertEqual(MOCK.update_fixture("error")["error_detail"], real["error_detail"])
 
-    def test_the_notes_are_the_published_body_including_the_identity_line(self) -> None:
-        notes = MOCK.update_fixture("up-to-date")["notes"]
-        self.assertTrue(notes.startswith("This release was built from commit `047cc79`."))
-        self.assertIn("Full Changelog", notes)
+    def test_the_notes_are_what_the_service_serves_not_what_the_body_says(self) -> None:
+        # Obtained from the app's own formatter, not copied: `UpdateService`
+        # stores `clean_notes(body)`, so a fixture carrying the raw body
+        # photographs a card the app cannot render.  That is what every
+        # screenshot of this card showed until now.
+        served = MOCK.update_fixture("rebuild")["notes"]
+        self.assertEqual(served, clean_notes(MOCK.NOTES_0_20_0))
+        self.assertNotIn("##", served)
+        self.assertNotIn("* ", served)
+        self.assertNotIn("`", served)
+        # And it is not the raw constant, in case someone cleans the constant
+        # instead of the fixture.
+        self.assertNotEqual(served, MOCK.NOTES_0_20_0)
 
 
 class StubBehaviour(unittest.TestCase):
