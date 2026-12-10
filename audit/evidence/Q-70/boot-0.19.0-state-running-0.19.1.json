@@ -1,0 +1,43 @@
+{
+  "ran_at": "2026-12-10T06:34:06Z",
+  "update_api": "http://127.0.0.1:9/latest (refused)",
+  "snapshot": {
+    "update": {
+      "current": "0.19.1",
+      "current_build": "",
+      "build": "",
+      "latest": "",
+      "available": false,
+      "rebuild": false,
+      "ahead": false,
+      "dismissed": false,
+      "checked_at": "",
+      "error": "",
+      "url": "https://github.com/jkoehler11/RomMArcade/releases",
+      "published_at": "",
+      "notes": "",
+      "asset": null,
+      "install_kind": "source",
+      "can_install": false,
+      "install_note": "This copy runs from a source checkout. Update it with git pull, or install a release build.",
+      "job": null
+    }
+  },
+  "state": {
+    "checked_at": 1796884312.3772671,
+    "checked_build": "261342c",
+    "checked_version": "0.19.0",
+    "dismissed": "",
+    "error": "",
+    "release": {
+      "asset": null,
+      "build": "",
+      "name": "RomMArcade 0.19.1",
+      "notes": "",
+      "published_at": "2026-12-09T00:00:00Z",
+      "tag": "v0.19.1",
+      "url": "https://github.com/jkoehler11/RomMArcade/releases/tag/v0.19.1",
+      "version": "0.19.1"
+    }
+  }
+}

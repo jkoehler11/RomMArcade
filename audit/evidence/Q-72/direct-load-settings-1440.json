@@ -1,0 +1,13 @@
+{
+  "file": "direct-load-settings-1440.png",
+  "engine": "Chromium 143 via CDP (browser harness)",
+  "binary": "source checkout, python3 -m rommarcade serve",
+  "version": "0.19.1",
+  "build": "read from GET /api/status (build \"\" in a source checkout)",
+  "tree": "fix/72-server-url-space c744edd",
+  "port": 8802,
+  "size": "1440x900",
+  "captured": "2026-12-10T06:2xZ",
+  "method": "capture_screenshot() (full viewport, deviceScaleFactor 1)",
+  "note": "captures are of the web UI in Chromium, not the pywebview window"
+}
