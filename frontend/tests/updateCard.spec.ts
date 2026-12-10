@@ -75,4 +75,33 @@ describe('the app update card', () => {
     expect(box.text()).toContain('The download was cut off.')
     expect(box.findAll('button').map((button) => button.text())).toContain('Try again')
   })
+
+  it('calls an older build of the same version a newer build, not "up to date"', () => {
+    // #62: two builds of one version both said 0.19.1, and the card called the
+    // older one current.  The provider marks it `rebuild`; the card must not.
+    const wrapper = card({
+      current: '0.19.1',
+      current_build: 'abc1234',
+      latest: '0.19.1',
+      build: 'def5678',
+      available: true,
+      rebuild: true,
+      install_note: 'Same version, newer build — reinstall to get def5678.',
+    })
+    expect(wrapper.find('.chip').text()).toBe('Newer build')
+    expect(wrapper.text()).toContain('Same version, newer build — reinstall to get def5678.')
+    expect(wrapper.text()).not.toContain('Up to date')
+  })
+
+  it('stays green when the version and the build both match', () => {
+    const wrapper = card({
+      current: '0.19.1',
+      current_build: 'abc1234',
+      latest: '0.19.1',
+      build: 'abc1234',
+      available: false,
+      rebuild: false,
+    })
+    expect(wrapper.find('.chip').text()).toBe('Up to date')
+  })
 })

@@ -28,7 +28,10 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # frontend/package.json declares >=22.12.0.  On 20 every `npm ci` warns
+          # EBADENGINE, and vitest's failure reporter raises on `Map.groupBy`
+          # (ES2024) instead of printing the assertion — a red run nobody can read.
+          node-version: "22.12"
 
       - name: Install the package
         run: |

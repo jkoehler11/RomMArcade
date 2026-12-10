@@ -74,8 +74,14 @@ export interface UpdateJob {
 
 export interface UpdateInfo {
   current?: string
+  /** Commit this copy was built from; empty in a checkout or a pre-0.19.1 bundle. */
+  current_build?: string
+  /** Commit the latest release says it was built from. */
+  build?: string
   latest?: string
   available?: boolean
+  /** Same version, different build — an update that means "reinstall this build". */
+  rebuild?: boolean
   ahead?: boolean
   dismissed?: boolean
   checked_at?: string

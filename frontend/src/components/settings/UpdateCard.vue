@@ -47,7 +47,7 @@ function reload(): void {
         class="chip"
         :class="info?.available ? 'warn' : info?.ahead ? '' : info?.latest ? 'ok' : ''"
       >
-        {{ info?.available ? 'Update available' : info?.ahead ? 'Ahead of GitHub' : info?.latest ? 'Up to date' : 'Not checked yet' }}
+        {{ info?.rebuild ? 'Newer build' : info?.available ? 'Update available' : info?.ahead ? 'Ahead of GitHub' : info?.latest ? 'Up to date' : 'Not checked yet' }}
       </span>
     </div>
 

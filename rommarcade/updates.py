@@ -27,6 +27,7 @@ import urllib.request
 from typing import Any, Callable
 
 from . import PRODUCT, USER_AGENT, __version__
+from ._build import COMMIT
 from .config import data_dir
 
 REPO = "jkoehler11/RomMArcade"
@@ -62,6 +63,43 @@ def version_key(value: str) -> tuple[int, ...]:
 
 def is_newer(candidate: str, current: str) -> bool:
     return version_key(candidate) > version_key(current)
+
+
+#: The release notes carry the commit the asset was built from, in one sentence:
+#: "This release was built from commit `261342c`."  That is the only published
+#: identity a packaged app can compare itself against — the AppImage cannot be
+#: asked for its stamp over HTTP, and the checksums in SHA256SUMS name files,
+#: not builds.  Releases from before 0.19.1 have no sentence and stay
+#: version-only.
+BUILT_FROM = re.compile(r"built from commit\s+`?([0-9a-f]{7,40})`?", re.I)
+
+
+def release_build(notes: str) -> str:
+    """The commit a release says it was built from, or "" when it says nothing."""
+    match = BUILT_FROM.search(notes or "")
+    return match.group(1).lower() if match else ""
+
+
+def compare_release(current: str, current_build: str, latest: str, latest_build: str) -> dict[str, bool]:
+    """What this copy is, relative to the published release.
+
+    A version comparison alone cannot see two builds of one version — the pair
+    this project shipped twice by accident.  When both sides name a build, an
+    equal version with a different build is an update (a reinstall), not "up to
+    date".  When either side has no build, the answer falls back to the version,
+    which is what every release before 0.19.1 requires.
+    """
+    latest_version = str(latest or "").strip()
+    newer = bool(latest_version) and is_newer(latest_version, current)
+    same_version = bool(latest_version) and version_key(latest_version) == version_key(current)
+    rebuild = bool(same_version and current_build and latest_build and current_build != latest_build)
+    return {
+        "newer": newer,
+        "same_version": same_version,
+        "rebuild": rebuild,
+        "available": newer or rebuild,
+        "ahead": bool(latest_version) and is_newer(current, latest_version),
+    }
 
 
 def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, version: str = "") -> dict[str, Any] | None:
@@ -180,6 +218,7 @@ class UpdateService:
         log: Callable[[str], None] | None = None,
         api_url: str | None = None,
         current: str | None = None,
+        build: str | None = None,
         state_path: str | None = None,
         download_dir: str | None = None,
         kind: str | None = None,
@@ -189,6 +228,9 @@ class UpdateService:
         self._log = log or (lambda message: None)
         self._api = api_url or os.environ.get("ROMMARCADE_UPDATE_API") or DEFAULT_API
         self._current = str(current or __version__)
+        #: The commit this copy was built from; "" in a source checkout or a
+        #: pre-0.19.1 bundle, which makes every comparison fall back to version.
+        self._build = str(build if build is not None else COMMIT)
         self._state_path = state_path or os.path.join(data_dir(), "update-state.json")
         self._download_dir = download_dir or os.path.join(data_dir(), "updates")
         self._kind = kind or ""
@@ -234,18 +276,25 @@ class UpdateService:
             checked_at = float(self._state.get("checked_at") or 0.0)
             error = str(self._state.get("error") or "")
         latest = str(release.get("version") or "")
+        latest_build = str(release.get("build") or "")
         plan = install_plan(kind=self._kind or None)
         asset = release.get("asset") or None
-        available = bool(latest) and is_newer(latest, self._current)
+        state = compare_release(self._current, self._build, latest, latest_build)
+        available = state["available"]
         can_install = bool(plan["can_install"] and available and asset)
         note = plan["note"]
         if available and not asset:
             note = f"The {release.get('name') or latest} release has no build for this platform yet."
+        elif state["rebuild"]:
+            note = f"Same version, newer build — reinstall to get {latest_build}."
         return {
             "current": self._current,
+            "current_build": self._build,
+            "build": latest_build,
             "latest": latest,
             "available": available,
-            "ahead": bool(latest) and is_newer(self._current, latest),
+            "rebuild": state["rebuild"],
+            "ahead": state["ahead"],
             "dismissed": bool(latest) and dismissed == latest,
             "checked_at": _iso(checked_at),
             "error": error,
@@ -302,6 +351,7 @@ class UpdateService:
         chosen = pick_asset(assets, version=version)
         release = {
             "version": version,
+            "build": release_build(payload.get("body") or ""),
             "tag": payload.get("tag_name") or "",
             "name": payload.get("name") or payload.get("tag_name") or version,
             "notes": clean_notes(payload.get("body") or ""),
@@ -320,8 +370,12 @@ class UpdateService:
             self._state.update({"checked_at": time.time(), "release": release, "error": ""})
             self._save()
         self._log(
-            f"update check: this copy is {self._current}, latest release is {version}"
-            + ("" if not is_newer(version, self._current) else " (an update is available)")
+            f"update check: this copy is {self._current}"
+            + (f" ({self._build})" if self._build else "")
+            + f", latest release is {version}"
+            + (f" ({release['build']})" if release.get("build") else "")
+            + ("" if not compare_release(self._current, self._build, version, release["build"])["available"]
+               else " (an update is available)")
         )
         return self.snapshot()
 
