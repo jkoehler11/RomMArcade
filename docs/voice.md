@@ -39,7 +39,7 @@ strings.
 | Every platform RomM reports already has games on this server. | Every platform RomM reports already has games. To add a platform, put a game for it in RomM. | A clause stack hides the one fact that matters. |
 | RomMArcade cannot reach its own service | RomMArcade can't start: the service behind this window isn't answering. Restart RomMArcade. If it still fails, open the log from the tray menu. | "Its own service" is an internal fact, and the user needs a door. |
 | Make one from a game page — open a game and use "Add to collection" — or… | Open a game and use Add to collection. | Three clauses for one click, with the two AI tells on top. |
-| Patch applied — the patch checksum did not match | The patch wasn't applied. The file's checksum doesn't match the one in the patch, so the ROM is unchanged. Get a fresh copy of the patch and try again. | "Patch applied" is the opposite of the truth. |
+| Patch applied — the patch checksum did not match | Patched, but the checksum didn't match. Test the ROM before you play it. | The file is written; RomM just couldn't confirm it matches the patch, so "wasn't applied" would be the new lie. |
 | Could not reach GitHub to check for updates: `<urlopen error [Errno 111] Connection refused>` | RomMArcade couldn't reach GitHub, so there's no update answer yet. Nothing is wrong with your install. Check your connection; RomMArcade tries again in 15 minutes. | A Python repr is a log line, not an error. Keep it behind Details. |
 
 ## The error formula
@@ -72,6 +72,9 @@ flags half the settings page and teaches nobody anything.
 ## Mechanical tells (lint, character-level)
 
 - em dash in prose (`—`), curly quotes (`“ ” ‘ ’`), `!` in copy (not in code).
+- A lone em dash standing in for a missing value (`return '—'`, `x || '—'`, `>—<`) is a glyph, not a
+  sentence, and the lint allows it. It says nothing aloud, though, so a null value a screen reader
+  meets needs a real accessible name.
 - `…` used as a pause inside a sentence.
 - `title=` / `aria-label=` values follow the same rules: they are read aloud to someone who cannot see the button.
 

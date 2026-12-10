@@ -53,6 +53,17 @@ const TELLS = [
 
 const EXT = new Set(['.vue', '.ts', '.js'])
 
+// A lone em dash is this app's "no value" glyph, not prose: a table cell with
+// nothing in it, a missing install path. Prose is where an em dash joins two
+// clauses. Strip only the exact standalone forms so the rule keeps firing on
+// `Patch applied — retry` and on `>— back</div>`.
+const NULL_VALUE = /(?:return\s+|=>\s*|[=|,:?(]\s*)['"`]\u2014['"`](?=\s*(?:[)\]};,<]|$))/g
+const NULL_NODE = />\s*\u2014\s*</g
+
+function withoutNullGlyph(line) {
+  return line.replace(NULL_VALUE, '$1X').replace(NULL_NODE, '><')
+}
+
 /** Remove comments so a rule never fires on the notes we write for each other. */
 function stripComments(text) {
   return text
@@ -86,7 +97,8 @@ export function lintText(raw, file) {
     }
     for (const tell of TELLS) {
       tell.re.lastIndex = 0
-      if (tell.re.test(line)) {
+      const subject = tell.name === 'em dash' ? withoutNullGlyph(line) : line
+      if (tell.re.test(subject)) {
         findings.push({ file, line: i + 1, rule: 'tell', detail: tell.name, fix: tell.fix })
       }
     }
@@ -98,17 +110,32 @@ function selfTest() {
   const good = `<template><p>Your library didn't load. Try again.</p></template>\n`
   const bad = `<template><p>Something went wrong — please try again later.</p></template>\n`
   const ignored = `<template><p>Something went wrong.</p><!-- copy-lint-ignore: quoted from {@link X} --></template>\n`
+  // The null glyph is a value, not a sentence: it must pass in both shapes and
+  // must not become a blanket licence for a prose em dash.
+  const glyph = [
+    `const label = fmtPlaytime(total) || '—'`,
+    `if (!total) return '—'`,
+    `<div class="v">{{ rom.target || '—' }}</div>`,
+    `<div class="state-shot empty">—</div>`,
+  ]
+  const glyphProse = `<p>— back to the library</p>\n`
   const failures = []
   if (lintText(good, 'good.vue').length) failures.push('the positive fixture was flagged')
   const badHits = lintText(bad, 'bad.vue')
   if (!badHits.some((h) => h.rule === 'phrase')) failures.push('the banned phrase was not flagged')
   if (!badHits.some((h) => h.detail === 'em dash')) failures.push('the em dash was not flagged')
   if (lintText(ignored, 'ignored.vue').length) failures.push('copy-lint-ignore did not suppress the line')
+  for (const line of glyph) {
+    if (lintText(`${line}\n`, 'glyph.vue').length) failures.push(`the null glyph was flagged: ${line}`)
+  }
+  if (!lintText(glyphProse, 'glyphprose.vue').some((h) => h.detail === 'em dash')) {
+    failures.push('a prose em dash next to a tag was not flagged')
+  }
   if (failures.length) {
     console.error('copy-lint self-test FAILED: ' + failures.join('; '))
     process.exit(1)
   }
-  console.log(`copy-lint self-test ok: 3 fixtures, ${badHits.length} expected hits`)
+  console.log(`copy-lint self-test ok: 5 fixtures, ${badHits.length} expected hits, null glyph allowed`)
 }
 
 const args = process.argv.slice(2)
