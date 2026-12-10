@@ -5,7 +5,7 @@
  * true-empty case, which must stay byte-identical.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
 const qs = vi.hoisted(() => ({
@@ -126,6 +126,29 @@ describe('Library read states', () => {
     expect(qs.roms.refetch).toHaveBeenCalledTimes(1)
     expect(qs.platforms.refetch).not.toHaveBeenCalled()
     expect(qs.installs.refetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the error on screen while a retry runs, instead of flashing the skeleton', async () => {
+    qs.platforms = makeQuery([], { error: new Error('dead') })
+    const wrapper = mountView()
+    expect(wrapper.find('.empty').exists()).toBe(true)
+    const platforms = qs.platforms as unknown as ReturnType<typeof makeQuery>
+
+    // A dataless query goes back to `pending` while TanStack retries it; that
+    // used to replace the whole page with the skeleton for the retry's length.
+    platforms.isError.value = false
+    platforms.isPending.value = true
+    await nextTick()
+    expect(wrapper.find('.empty').exists()).toBe(true)
+    expect(wrapper.text()).toContain("Your library didn't load")
+
+    // The retry succeeds: the error block gives way to the rows.
+    platforms.isPending.value = false
+    platforms.platforms.value = [
+      { id: 1, fs_slug: 'nes', name: 'NES', game_count: 3, is_game_platform: true },
+    ]
+    await nextTick()
+    expect(wrapper.text()).not.toContain("Your library didn't load")
   })
 
   it('keeps the true-empty state when every query answered', () => {

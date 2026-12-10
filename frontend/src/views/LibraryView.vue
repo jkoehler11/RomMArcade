@@ -156,7 +156,22 @@ const hasRows = computed(() => Boolean(
   withGames.value.length || recent.value.length || installs.value.length || shelvesQuery.rows.value.length,
 ))
 
-const isEmpty = computed(() => !loading.value && !failState.value.failed.length
+/**
+ * What the page is showing about a failure.  A refetch of a query with no data
+ * goes back to `isPending`, so deriving this from the live flags alone blanked
+ * the page behind the skeleton for the length of the retries — every 60 s on a
+ * dead server.  Keep the last failure until something actually succeeds.
+ */
+const shownFailure = ref(failState.value)
+watch([loading, failState], ([busy, state]) => {
+  if (state.failed.length) shownFailure.value = state
+  else if (!busy) shownFailure.value = state
+}, { immediate: true })
+
+/** The skeleton is for the first draw; a retry updates in place. */
+const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.length)
+
+const isEmpty = computed(() => !loading.value && !shownFailure.value.failed.length
   && !recent.value.length && !installs.value.length)
 
 /** Retry only what failed; a row that answered is not asked again. */
@@ -169,14 +184,14 @@ function retryFailed(): void {
 </script>
 
 <template>
-  <PageSkeleton v-if="loading" :cards="10" />
+  <PageSkeleton v-if="showSkeleton" :cards="10" />
   <EmptyState
-    v-else-if="failState.failed.length && !hasRows"
+    v-else-if="shownFailure.failed.length && !hasRows"
     glyph="alert"
     tone="bad"
     title="Your library didn't load"
     body="RomM answered with an error, so there are no rows to show. Your games are still on the server."
-    :detail="failState.detail"
+    :detail="shownFailure.detail"
   >
     <div class="row">
       <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Try again</button>
@@ -184,12 +199,12 @@ function retryFailed(): void {
     </div>
   </EmptyState>
   <template v-else>
-    <div v-if="failState.failed.length" aria-live="polite">
+    <div v-if="shownFailure.failed.length" aria-live="polite">
       <Banner
         tone="bad"
         title="Some of this page didn't load."
-        :text="failState.text"
-        :detail="failState.detail"
+        :text="shownFailure.text"
+        :detail="shownFailure.detail"
       >
         <template #action>
           <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Try again</button>
