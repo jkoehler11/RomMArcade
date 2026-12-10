@@ -229,12 +229,60 @@ for "there is nothing here". The hint must never appear with `This library is em
 
 ## 12. Acceptance, continued
 
-9. Server unreachable + failed check → pill is `quiet`, label `Check for updates`, title carries "Last update check
-   failed"; About still shows the amber sentence.
-10. Server reachable + failed check → pill is `warn`, `Update check failed`.
+9. Server unreachable + failed check → pill is `quiet`, label `Check for updates` in `textContent`/`aria-label` (§15: the
+   label is `display:none` at ≤1541 px, so pixels cannot prove this), title carries "Last update check failed"; About still
+   shows the amber sentence.
+10. Server reachable + failed check → pill is `warn` (amber, per §15) with `Update check failed` in `textContent`.
 11. Available update + server offline → pill still `hot` with the version. (The suppression never outranks an update.)
 12. `error_code` 401 → settings line and pill title say credentials; `config.json` and the library page unchanged.
 13. #73: a space in the query gets the same sentence as a space in the path, and that sentence says "URL", not "path".
+
+## 14. What #84 changed, and the three things it gets wrong
+
+`retry_text()` builds the wait from the real backoff, so the sentence can't promise a cadence the loop doesn't keep.
+Good, and it settles the `{n}` question I left open. The `lead + " RomMArcade will try again {retry}"` composition is the
+right shape. Five rulings:
+
+| #84's string | ruling |
+|---|---|
+| `GitHub couldn't be reached for the update check.` | **Trim.** The card is the update card; "for the update check" carries nothing. → `GitHub couldn't be reached.` |
+| `RomMArcade will try again in about 15 minutes.` | **Third person about the app, in the sentence right after the failure.** → `It tries again in about 15 minutes.` |
+| `GitHub has no published RomMArcade release to compare against.` | **Attribute the claim.** The app has not verified that no release exists; GitHub answered 404. → `GitHub says RomMArcade has no published releases.` |
+| `GitHub is limiting how often the release list can be checked.` | **Keep, one word.** `GitHub is limiting how often RomMArcade can check for releases.` Naming the app is more specific than "the release list". |
+| `GitHub answered the update check with an error (HTTP {code}).` | **Keep.** The status code is the only fact here, and the retry clause makes it actionable. |
+
+The reassurance ("your install is fine") does **not** belong in any of these sentences: it is the same clause four times,
+and boilerplate inside a variable string is how copy drifts. It goes once, in the card, as a constant `hint` under the
+banner whenever `error` is set:
+
+> Your library and settings are unaffected.
+
+So the full card reads: `GitHub couldn't be reached. It tries again in about 15 minutes.` / `Your library and settings are
+unaffected.` / `Details` / `Check now`. Three lines, no repetition, and a reader who has just been told something failed
+is told what still works.
+
+## 15. The pill is icon-only at every window size that ships
+
+`assets/arcade.css:1186` hides `.update-pill .label` and `.server-pill span` at **≤1541 px**, and the desktop floor is
+1000×640. So at every size a user actually runs, the update pill is a 36 px circle: no words, no version. Two
+consequences:
+
+- **Acceptance items 9/10 must be asserted on `textContent` and `aria-label`**, not on pixels, or a correct build looks
+  like a failure. @qa is right. Screenshots prove the tone and the glyph and nothing else.
+- **The glyph now carries the message.** `refresh` (quiet) vs `alert` (failed) vs `download` (available) must differ in
+  *shape*, not just colour, because colour is the only other cue a colour-blind user gets. The three are already
+  distinct; the rule is that C1 must not touch the glyph set.
+
+And one real defect the class name hides: `.update-pill.warn` is `var(--red)` (`#ff5f78`), the same red as the offline
+server pill. Everywhere else in the app `.warn` is amber (`.chip.warn`, `Banner tone="warn"`). Making the failed check
+amber is therefore a **colour fix, not a new class**: `.update-pill.warn` → `color: var(--amber); border-color:
+rgba(255,200,87,.3); background: rgba(255,200,87,.06)`. `hot` already owns that tint for "update available", so the two
+ambers must stay distinguishable: `hot` keeps its pulse and its `download` glyph, `warn` gets the `alert` triangle and no
+animation.
+
+The boot overlay is a different surface and #82 is right to leave it alone: that failure is RomMArcade's own service not
+answering, not RomM refusing a request, so none of the reason codes apply. Its copy ("RomMArcade cannot reach its own
+service") is row 4 of #67's table and gets the `docs/voice.md` sentence in C1, not in a server-status PR.
 
 ## 13. Sequencing note for @pm / @dev
 

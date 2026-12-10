@@ -50,6 +50,17 @@ cd frontend && npm test                        # the UI helpers, Vitest
 cd frontend && npm run typecheck               # vue-tsc
 ```
 
+The service suite needs **EmuLibrary on the path**, or a handful of catalogue tests fail with
+`catalogue knows no save folder` and look like a broken checkout:
+
+```bash
+EMULIBRARY_PATH=/path/to/emulibrary python3 -m unittest discover -s tests -v
+```
+
+Locally that is `EMULIBRARY_PATH=/opt/data/workspace/emulibrary`, or `pip install -e` that checkout into the
+venv. With it set, the same tree that reports 22 failures reports none; CI pins the package, which is why the
+same code is green there and red here.
+
 | Suite | What it holds |
 |---|---|
 | `tests.test_integration` | A fake RomM server, a throwaway EmuLibrary tree and a laptop-style game-folder setup: pairing, browsing, the games-only filter, cover caching, installs (single and multi-file), the mirrored folder layout, BIOS, launching, save sync, platform creation, the per-platform emulator choice and the deep-link queue end to end. No network. 119 tests. |

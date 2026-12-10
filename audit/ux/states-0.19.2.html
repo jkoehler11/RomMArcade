@@ -222,14 +222,14 @@ td:first-child{color:var(--text);white-space:nowrap;font-weight:600}
           <h3>About</h3>
           <p class="sub">Version 0.19.1 (261342c) on this machine.</p>
         </div>
-        <span class="chip warn">Check failed</span>
+        <span class="chip warn">Update check failed</span>
       </div>
       <div class="bios-banner" style="margin-bottom:0">
         <svg class="icon" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
         <div class="txt">
-          <div>RomMArcade couldn't reach GitHub, so there's no answer about updates yet. Your install is fine.</div>
-          <div class="hint" style="color:#c9b489;margin-top:4px">It tries again in 15 minutes.</div>
-          <details><summary>Details</summary><p class="raw">Could not reach GitHub to check for updates: &lt;urlopen error [Errno 111] Connection refused&gt;</p></details>
+          <div>GitHub couldn't be reached. It tries again in about 15 minutes.</div>
+          <div class="hint" style="margin-top:4px">Your library and settings are unaffected.</div>
+          <details><summary>Details</summary><p class="raw">URLError(ConnectionRefusedError(111, 'Connection refused'))</p></details>
         </div>
         <div class="row">
           <button class="btn small" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg> Check now</button>
@@ -250,7 +250,7 @@ td:first-child{color:var(--text);white-space:nowrap;font-weight:600}
         <div>
           <p class="label-tag good">proposed</p>
           <button class="update-pill warn" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="M12 2 1 21h22L12 2zm1 14h-2v2h2v-2zm0-6h-2v4h2v-4z"/></svg><span>Update check failed</span></button>
-          <p class="mono" style="margin-top:8px;max-width:300px">title: RomMArcade couldn't reach GitHub. Click to try again.</p>
+          <p class="mono" style="margin-top:8px;max-width:300px">title: GitHub couldn't be reached. It tries again in about 15 minutes. Click to try again.</p>
         </div>
       </div>
       <p class="hint" style="margin-top:14px">“Update check failed” rather than “Check failed”: the pill sits next to
@@ -279,13 +279,13 @@ td:first-child{color:var(--text);white-space:nowrap;font-weight:600}
       <div class="card" style="padding:16px">
         <div class="card-head" style="margin-bottom:14px">
           <div class="grow"><h3>About</h3><p class="sub">Version 0.19.1 (261342c)</p></div>
-          <span class="chip warn">Check failed</span>
+          <span class="chip warn">Update check failed</span>
         </div>
         <div class="bios-banner" style="margin-bottom:0;padding:12px">
           <div class="txt" style="font-size:14px">
-            <div>RomMArcade couldn't reach GitHub, so there's no answer about updates yet. Your install is fine.</div>
-            <div class="hint" style="color:#c9b489;margin-top:4px">It tries again in 15 minutes.</div>
-            <details><summary>Details</summary><p class="raw">urllib: &lt;urlopen error [Errno 111] Connection refused&gt;</p></details>
+            <div>GitHub couldn't be reached. It tries again in about 15 minutes.</div>
+            <div class="hint" style="margin-top:4px">Your library and settings are unaffected.</div>
+            <details><summary>Details</summary><p class="raw">URLError(ConnectionRefusedError(111, 'Connection refused'))</p></details>
           </div>
           <button class="btn small" type="button">Check now</button>
         </div>
@@ -327,7 +327,12 @@ td:first-child{color:var(--text);white-space:nowrap;font-weight:600}
         <p class="mono" style="margin-top:8px">amber returns only when nothing else is shouting</p>
       </div>
     </div>
-    <p class="hint" style="margin-top:16px">Order matters: an available update outranks the suppression.
+    <p class="hint" style="margin-top:16px">At ≤1541 px <span class="mono">arcade.css:1186</span> hides
+      <span class="mono">.update-pill .label</span>, so at the 1000×640 floor the pill is a 36 px circle and the glyph is the
+      message: <span class="mono">refresh</span> (quiet) vs <span class="mono">alert</span> (failed) vs
+      <span class="mono">download</span> (available) must differ in shape, not only in colour. Test the label from
+      <span class="mono">textContent</span>, not from a screenshot.</p>
+    <p class="hint" style="margin-top:8px">Order matters: an available update outranks the suppression.
       <span class="mono">jobActive → checking → available → emulator updates</span> all render as today; only the
       <b>error</b> branch consults the server. Suppressing “Update 0.20.0 is available” because the server is offline
       would hide the one thing the user can act on.</p>
