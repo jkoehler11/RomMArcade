@@ -94,7 +94,10 @@ export interface UpdateInfo {
   ahead?: boolean
   dismissed?: boolean
   checked_at?: string
+  /** One sentence for the person; never a traceback or an errno. */
   error?: string
+  /** The machine's own words, for the Details disclosure only. */
+  error_detail?: string
   url?: string
   published_at?: string
   notes?: string

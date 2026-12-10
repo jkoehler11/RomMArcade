@@ -84,6 +84,17 @@ class KioskTests(unittest.TestCase):
         except urllib.error.HTTPError as exc:
             return exc.code, json.loads(exc.read() or b"{}"), exc.headers
 
+    def post_bytes(self, path, data, cookie=None):
+        headers = {"Content-Type": "application/octet-stream"}
+        if cookie:
+            headers["Cookie"] = cookie
+        request = urllib.request.Request(self.base + path, data=data, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return response.status, json.loads(response.read() or b"{}"), response.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}"), exc.headers
+
     def get_text(self, path):
         with urllib.request.urlopen(self.base + path, timeout=20) as response:
             return response.status, response.read().decode("utf-8", "replace")
@@ -183,6 +194,44 @@ class KioskTests(unittest.TestCase):
             status, payload, _ = self.call(path, method, body)
             self.assertEqual(status, 403, (path, payload))
             self.assertTrue(payload.get("kiosk"))
+
+    def test_streamed_uploads_are_refused_without_the_pin(self):
+        """The two routes the handler streams run before `dispatch()`.
+
+        A game upload and a BIOS upload are relayed straight to RomM without a
+        JSON body, so the gate in `_api` never saw them: a cabinet could put a
+        game in the library and queue a scan.  The refusal must come before the
+        body is read, and the socket must close, or the browser keeps pushing a
+        few hundred megabytes into a connection nobody is reading.
+        """
+        self.enable_kiosk()
+        body = b"NES\x1a" + b"\x00" * 4092
+        status, payload, headers = self.post_bytes(
+            "/api/platforms/nes/upload?name=cabinet-1796881614.nes", body
+        )
+        self.assertEqual(status, 403, payload)
+        self.assertTrue(payload.get("kiosk"), payload)
+        self.assertEqual(
+            (headers.get("Connection") or "").lower(), "close",
+            "the body is still on the wire; the answer has to end the connection",
+        )
+
+        status, payload, headers = self.post_bytes(
+            "/api/firmware/upload-stream?platform_id=15&name=scph1001.bin", body
+        )
+        self.assertEqual(status, 403, payload)
+        self.assertTrue(payload.get("kiosk"), payload)
+        self.assertEqual((headers.get("Connection") or "").lower(), "close")
+
+    def test_a_streamed_upload_gets_through_once_the_pin_is_in(self):
+        """The gate, not the route: the same request succeeds when unlocked."""
+        self.enable_kiosk()
+        cookie = self.unlock()
+        body = b"NES\x1a" + b"\x00" * 4092
+        status, payload, _ = self.post_bytes(
+            "/api/platforms/nes/upload?name=cabinet-1796881614.nes", body, cookie=cookie
+        )
+        self.assertNotEqual(status, 403, payload)
 
     def test_launching_is_still_allowed(self):
         self.enable_kiosk()

@@ -467,6 +467,21 @@ class App:
             return True
         return False
 
+    def refuse_kiosk_write(self, method: str, path: str, headers: Any) -> None:
+        """The kiosk gate, for a route that never reaches `_api`.
+
+        The game and BIOS uploads are relayed by the `Handler` before
+        `dispatch()` because their bodies are files, so the check in `_api`
+        never sees them.  Same predicate and same answer here, or a cabinet can
+        put a game in the library while every other write is refused.
+        """
+        if method.upper() not in ("POST", "PUT", "DELETE"):
+            return
+        route = (method.upper(), path.rstrip("/") or "/")
+        if route in KIOSK_ALLOWED_WRITES or path.startswith("/api/kiosk/"):
+            return
+        self._require_operator(headers)
+
     def _require_operator(self, headers: Any) -> None:
         if not self.writes_allowed(_operator_token(headers)):
             raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True)
@@ -2737,11 +2752,7 @@ class App:
         # Kiosk: one gate in front of every mutating route.  The page hides the
         # controls too, but a hidden control is not a lock, and `curl` is not
         # JavaScript -- so the refusal lives here.
-        if method.upper() in ("POST", "PUT", "DELETE"):
-            if route in KIOSK_ALLOWED_WRITES or path.startswith("/api/kiosk/"):
-                pass
-            elif not self.writes_allowed(_operator_token(headers)):
-                raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True)
+        self.refuse_kiosk_write(method, path, headers)
 
         if route == ("GET", "/api/kiosk"):
             return 200, JSON, {"kiosk": self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))}
@@ -6456,11 +6467,15 @@ class Handler(BaseHTTPRequestHandler):
             length = 0
         # A game upload is not JSON and can be a whole disc: stream it.
         if method == "POST" and re.fullmatch(r"/api/platforms/[^/]+/upload", parsed.path):
+            if not self._stream_write_allowed(method, parsed.path):
+                return
             self._receive_rom_upload(parsed, query, length)
             return
         # A BIOS file can be 206 MB (PS3) or ~460 MB (PS4) of binary: the browser
         # streams it and this relays it to RomM without base64 or a JSON body.
         if method == "POST" and parsed.path == "/api/firmware/upload-stream":
+            if not self._stream_write_allowed(method, parsed.path):
+                return
             self._receive_firmware_upload(query, length)
             return
         limit = MAX_BODY
@@ -6486,6 +6501,27 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # dispatch already catches, this is a last resort
             status, headers, payload = 500, {"Content-Type": "application/json"}, {"error": str(exc)}
         self._send(status, headers, payload, head=method == "HEAD")
+
+    def _stream_write_allowed(self, method: str, path: str) -> bool:
+        """Ask the kiosk gate before a streamed upload reads one byte.
+
+        Returns False after answering 403 itself.  The body is still on the
+        wire, so the connection closes with the answer: otherwise the browser
+        keeps pushing a game or a 460 MB BIOS into a socket nobody reads, and
+        the refusal looks like a hang.
+        """
+        app = getattr(self.server, "app")
+        try:
+            app.refuse_kiosk_write(method, path, self.headers)
+        except HttpError as exc:
+            self.close_connection = True
+            self._send(
+                exc.status or 403,
+                {"Content-Type": "application/json", "Connection": "close"},
+                exc.payload(),
+            )
+            return False
+        return True
 
     def _receive_rom_upload(self, parsed: Any, query: dict[str, Any], length: int) -> None:
         """Relay a game file from the browser straight into RomM."""
