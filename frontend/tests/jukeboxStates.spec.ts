@@ -36,13 +36,23 @@ function deferred<T>() {
 let queryClient: QueryClient
 
 function mountView() {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } })
+  queryClient = new QueryClient({
+    // The app's own policy (src/api/queryClient.ts) is one retry; the delay is
+    // what makes the tests slow, not the count.
+    defaultOptions: { queries: { retry: 1, retryDelay: 0, staleTime: 0 } },
+  })
   return mount(JukeboxView, {
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
       stubs: { TrackList: true },
     },
   })
+}
+
+/** Let promises and zero-delay retries land. */
+async function settle(ms = 20): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms))
+  await flushPromises()
 }
 
 const EMPTY_HOME = { tracks: 0, duration: 0, games: [], games_total: 0, playlists: [] }
@@ -109,11 +119,42 @@ describe('JukeboxView states', () => {
     expect(wrapper.text()).toMatch(/No (game has a )?soundtrack yet/)
   })
 
+  it('spends one attempt per endpoint on a click, not a retry fan-out', async () => {
+    // @ux measured four requests for one click on "Try again": this is where
+    // that stops.  The first load may retry; a person who already re-asked
+    // gets one attempt each.
+    apiMock.musicHome.mockRejectedValue(new Error('backend is down'))
+    const wrapper = mountView()
+    await settle()
+    expect(wrapper.find('[data-testid="jukebox-error"]').exists()).toBe(true)
+
+    const homeBefore = apiMock.musicHome.mock.calls.length
+    const facetBefore = apiMock.musicFacet.mock.calls.length
+    await wrapper.find('[data-testid="jukebox-error"] button').trigger('click')
+    await settle()
+
+    expect(apiMock.musicHome.mock.calls.length - homeBefore, 'home: one click, one attempt').toBe(1)
+    expect(apiMock.musicFacet.mock.calls.length - facetBefore, 'facet: one click, one attempt').toBe(1)
+  })
+
+  it('keeps the initial-load retry, so a flaky server needs no click', async () => {
+    apiMock.musicHome
+      .mockRejectedValueOnce(new Error('one dropped request'))
+      .mockResolvedValueOnce(EMPTY_HOME)
+
+    const wrapper = mountView()
+    await settle()
+
+    expect(apiMock.musicHome).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-testid="jukebox-error"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="jukebox-empty"]').exists()).toBe(true)
+  })
+
   it('shows a failed read as its own frame, not as an empty library', async () => {
     apiMock.musicHome.mockRejectedValue(new Error('music index is being rebuilt'))
 
     const wrapper = mountView()
-    await flushPromises()
+    await settle()
 
     const error = wrapper.find('[data-testid="jukebox-error"]')
     expect(error.exists()).toBe(true)

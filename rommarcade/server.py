@@ -33,6 +33,7 @@ except ImportError:  # pragma: no cover - the app still runs, just plainer
     PIL_AVAILABLE = False
 
 from . import CLIENT_ID, PRODUCT, PRODUCT_TAGLINE, REQUESTED_SCOPES, USER_AGENT, __version__
+from ._build import COMMIT
 from . import kiosk as kiosk_policy
 from . import launching
 from .config import (
@@ -84,6 +85,16 @@ from .state import StateStore, ensure_dirs
 from .updates import UpdateError, UpdateService
 
 WEB_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+def version_fields() -> dict[str, str]:
+    """Identity as `/api/status` answers it: `version` stays the bare number.
+
+    `build` is the CI stamp from `_build.py`, empty in a source checkout.  It is
+    a separate key on purpose — appending the commit to `version` would change
+    the string the updater compares and RomM sees in `USER_AGENT`.
+    """
+    return {"product": PRODUCT, "version": __version__, "build": COMMIT}
 
 # The kinds of metadata-derived collection RomM can build, in the order its own
 # settings offer them.
@@ -2804,8 +2815,7 @@ class App:
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
             return 200, JSON, {
-                "product": PRODUCT,
-                "version": __version__,
+                **version_fields(),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,
                 "configured": bool(self.active_server()),
