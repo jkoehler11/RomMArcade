@@ -81,7 +81,8 @@ when the count exceeds `typecheck-baseline.txt` (**36** at freeze) and cannot be
 `npm run build` is `npm run typecheck && vite build`, so the ratchet runs before vite writes the bundle.
 **Closed with #48:** the count reached 0, the ratchet script and its baseline file are deleted, and
 `npm run typecheck` is the plain `vue-tsc -b --noEmit` that now fails on any new error.
-Evidence: `audit/RELEASE.md` section Controls and section Triage.
+Evidence: `audit/RELEASE-0.19.0.md` section Controls and section Triage (the 0.19.0 record; today's
+gate is `audit/RELEASE.md`).
 
 ### B8 - "Continue playing" said "undefined games played" - P2 - **Fixed**
 

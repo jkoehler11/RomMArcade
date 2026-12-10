@@ -1,218 +1,95 @@
-# Release 0.19.0 — checklist
+# Release checklist
 
-Owner: @qa wrote the list, @pm signs B, @ux executes the build/evidence rows. Nothing here is optional
-because everything here is silent when wrong.
+The gate for a RomMArcade release, split at the one boundary that matters: **rows that can run on the
+commit** and **rows that can only run on the published files**. A row belongs to exactly one phase.
 
-**Provenance.** Record the exact commit and the run that gated it, and tag *that* SHA:
+Supersedes the 0.19.0 record, which is kept unchanged at [`audit/RELEASE-0.19.0.md`](RELEASE-0.19.0.md)
+because its numbers (658 tests, a typecheck ratchet with a baseline file) were true of that release and
+would be read as instructions today. This file carries no numbers that a merge has already invalidated.
+Issue: #110.
 
-```
-git rev-parse HEAD                     # -> TAG_SHA
-gh run list --branch <branch> --limit 3  # -> RUN_ID, must be green on TAG_SHA
-git tag -a v0.19.0 TAG_SHA -m "RomMArcade 0.19.0"
-```
-
-Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships.
-
-## A. Freeze
-
-- [ ] `main` frozen; work lands on `release/0.19.0`.
-- [ ] `git status --porcelain` empty on the tag commit.
-- [ ] Nothing tagged while `ui/declutter` exists on one disk only — push first. (Still true as of writing.)
-
-## B. Version identity — a hard block, verified by @pm, not the author
-
-- [ ] `pyproject.toml` == `rommarcade/__init__.py::__version__` == the version `/api/status` reports
-      == the release-notes title.
-- [ ] Strictly greater than the previous tag, or the updater never offers the build.
-- Enforced by `tests/test_version_identity.py` (identity always; the "greater than" test arms on
-  `ROMMARCADE_RELEASE=1`, which CI sets for tag refs only).
-
-## C. Pin
-
-- [ ] `emulibrary` at `v1.5.5` matches the bundled native cores.
-- [ ] `test_the_bundled_native_core_is_the_pinned_one` is **green, not skipped** — it has been red on `main`
-      before, and it is the only test that catches a shipped core older than the pin.
-
-## D. Build
-
-- [ ] Clean tree → `npm ci` → `npm run build` → `git diff --exit-code rommarcade/web`.
-- [ ] The artifact's `main-*.js` hash equals the committed one.
-- [ ] `packaging/build_desktop.py` produces `dist/RomMArcade/RomMArcade`.
-- [ ] The release carries **`SHA256SUMS`** next to the artifacts, with **bare** names (no `release/<dir>/`
-      prefix) — `find … -print0 | sort -z | xargs -0 sha256sum | sed 's#…/##'` in the publish step. Verified
-      locally against a nested layout including a filename with a space, and `sha256sum -c` passes on a flat
-      download. **Verify after publish**, not at build time: `gh release download <tag> -D flat && cd flat &&
-      sha256sum -c SHA256SUMS` — that is the only run that exercises the flat-name assumption the release
-      notes tell users to rely on.
-- [ ] The release carries a **`BUILD`** asset holding nothing but the 7-character commit, and its notes open
-      with the same commit in the "built from commit" sentence (#108). Both are written by the publish job from
-      `${GITHUB_SHA:0:7}`; `python3 -m unittest tests.test_update_builds` reads the workflow and fails if either
-      write moves. Verify after publish: `gh release download <tag> --pattern BUILD -D flat && cat flat/BUILD`
-      matches the sha in `--version`.
-- [ ] **Before** tagging: `ROMARCADE_LIVE_RELEASE=1 python3 -m unittest tests.test_update_builds.LiveReleaseIdentity`
-      is green, and its output is pasted into the release PR. That row reads the real release page, which is the
-      only place the publish job's two writes are proved together. It is deliberately not in `checks`:
-      unauthenticated GitHub calls from shared runner IPs are capped at 60/hour, so putting it in CI would make a
-      real gate flaky. A person running it and pasting the output is the cheapest honest gate.
-
-## Pipeline triggers (the arming line only exists if a tag reaches it)
-
-```yaml
-on:
-  workflow_dispatch:
-  push:
-    tags: ["v*"]
-    branches: [main, "release/**"]
-  pull_request:
-```
-
-The publish step now creates the release with **`--verify-tag --target "$GITHUB_SHA"`**: without
-`--verify-tag`, `gh release create` silently *creates* the tag from the default branch's latest state when it
-is missing, which would publish a release whose tag is not the commit CI gated. `--prerelease` is applied
-whenever the tag carries a suffix (`v0.19.0-rc1`), so 0.18.10 installs are never offered an rc.
-
-`tags: ["v*"]` sits under `push`, so a tag push does fire `checks`; `build` then has `needs: checks`
-and starts only for a tag or a manual dispatch. The armed version-identity step is
-`if: startsWith(github.ref, 'refs/tags/v')` with `ROMMARCADE_RELEASE=1`, and the checkout uses
-`fetch-depth: 0` so `git describe` can see the tags — without that, the test would skip at exactly the
-moment it has to run. **Not yet observed:** the chain tag -> checks (armed) -> needs -> matrix skips macOS
--> checksums survive -> two artifacts has never executed. @pm's `v0.19.0-rc1` prerelease is the dry run.
-
-## E. Tests, on the commit that ships
-
-- [ ] python `unittest`: 658 passed, 9 skipped — **named, because a skip is not a pass**:
-      `test_first_run_config` ×3 and `test_play_fallback` ×2 skip on `emulibrary is not on PYTHONPATH` (they run in
-      CI, which installs it — so the local count is *below* CI's, not above), `test_media` ×2 on `7z is not
-      installed`, `test_procflags` ×1 on `Windows-only`, and the release-armed version test ×1.
-      The one to watch at tag time is `test_the_bundled_native_core_is_the_pinned_one` (section C): it is **not**
-      in this list locally because `emulibrary` is absent — i.e. **it skips here and must be seen green in CI**.
-- [ ] vitest: 132 passed / 23 files.
-- [ ] `npm run typecheck`: **zero** errors. The ratchet and `frontend/typecheck-baseline.txt` are gone (#48);
-      a non-zero count now fails outright instead of being compared to a stored number.
-- [ ] CI `checks` green **on that commit**, with the four controls on record (§Controls).
-
-**Environment caveat for the python row** (@qa, clean container): the suite is not hermetic — 13 failures and
-8 errors without the bundled core, `hi2txt`, an emulator binary and a 1 GiB disk reserve; six skip guards exist
-in the whole tree, so those tests fail rather than skip. A GitHub runner resembles that container except for
-disk (runners have GBs free, so the `PATCH_DISK_RESERVE` tests should pass there). Expect `checks` to be red on
-its first run for that reason, and decide before tuning: build the core in `checks`, or give the dependent
-tests an explicit environment skip with a reason. Do not make the row green by deleting the guards' targets.
-
-## Deadline calibration — the measurement that could not be made
-
-@qa's plan (scale installed games to 2000, cold scan) was attempted on the mock: 2000 extra directories in
-the EmuLibrary `saves/` tree. **`/api/status` did not move: 5–9 ms, against 5–6 ms before**, and `/api/installs`
-answered in 1.9 ms. The status payload carries `version`, `device`, `os` and `generated_at` — no per-game
-inventory — so on this build boot cost is not a function of library size, and the fixture cannot manufacture
-the case.
-
-Consequence, stated plainly: **10 s is a UX bound, not a capacity measurement.** There is no number for a
-healthy-but-slow 2000-install boot. Keeping the hard cut (an endless spinner is worse than a retry, and the
-4 s "still connecting" line now covers the silent part), and the measurement that would settle it is a timing
-log on a real machine with a big EmuLibrary, not a bigger fixture. If that number later comes back over 6 s,
-@pm's rule applies and the deadline goes to 20 s.
-
-## F. Smoke
-
-- [ ] Linux GTK 1000 / 1280 / 1920 — control: the pre-W1 bundle at 1000 clips the search field.
-- [ ] Win11 QEMU 1000 / 1280 / 1920 (virtio-gpu/llvmpipe): install → launch → uninstall.
-- [ ] Q1–Q12 closed with artefacts whose `bundle_hash` matches the tag.
-- [ ] Kiosk exercised on the VM only.
-
-## G. Updater — the one step that cannot be undone
-
-- [ ] Publish, then on the VM install **0.18.10** (the previous release, not the new one) and update.
-- [ ] PASS: Inno runs silent through `schtasks /it /rl HIGHEST`, the app reopens, `/api/status` reports 0.19.0.
-- [ ] The release page carries exactly two artifacts and no `.pkg`.
-
-## H. Public-facing
-
-- [ ] Notes state macOS out of 1.0 as a documented gap.
-- [ ] Known issues carried (B2 P3, the 95-error typecheck baseline, the 1000×640 window floor).
-- [ ] Required RomM token scope documented (`collections.write` for Play Next; what a read-only token sees).
-- [ ] Where to report.
-- [ ] Issue ledger mirrored 1:1 from `FINDINGS.md`.
-- [ ] Unsigned-Windows story decided: an unsigned Inno installer raises SmartScreen on first run. Accept and
-      say so, or sign. If unsigned, the `.sha256` assets are non-negotiable.
-
-## I. Rollback
-
-- [ ] There isn't one in the usual sense: the updater only moves forward, and a deleted release does not
-      un-update anyone. Rollback = publish a fixed patch tag.
-- [ ] Keep 0.18.10's assets for manual reinstall; `--clobber` can replace a bad build on the same tag when
-      the code is fine and only the build was wrong.
-- [ ] Archive tag + branch off the workstation to the NAS.
-
-## J. Evidence closure
-
-- [ ] Every `FINDINGS.md` row carries status + artefact path.
-- [ ] `REGRESSION.md` lists what was re-run after the last commit, with commands and results.
+Every row below names when it was last observed and by whom. **A row with no observation is designed,
+not proven** — say so rather than ticking it.
 
 ---
 
-## Controls — the gate has to be provable
+## 1. Provenance: tag the sha CI gated
 
-A check that has never gone red is not a gate. Four controls, one per check, each failing **at its own
-step**. Run locally against `ui/declutter`; the Actions plumbing is unproven until the branch is pushed
-(no credential in this profile), so treat the CI column as "designed, not yet observed".
-
-| # | Control | Injected | Expected step | Observed |
-|---|---------|----------|---------------|----------|
-| 1 | typecheck | `src/__control.ts` = `const broken: number = "not a number"` | `npm run typecheck` (= `node scripts/typecheck-ratchet.mjs`, which runs `npx vue-tsc -b --noEmit` **before** vite touches `rommarcade/web` — it is `npm run typecheck && vite build`, not a postbuild hook) | `typecheck: 96 errors, baseline is 95 — this change added 1.` + `src/__control.ts(1,7): error TS2322` — exit 1 |
-| 2 | python | `tests/test_zz_control.py` with `self.fail("control")` | `python -m unittest discover -s tests` (the exact job step) | `Ran 659 tests ... FAILED (failures=1, skipped=9)` |
-| 3 | vitest | `tests/zzControl.spec.ts` with `expect(1).toBe(2)` | `npm test` → `vitest run`, run from `frontend/` as the job does | `AssertionError: expected 1 to be 2` — `Tests 1 failed (1)` |
-| 4 | bundle diff | one line appended to `rommarcade/web/index.html` | the job's two lines: `git status --porcelain --untracked-files=no` (empty) then `git diff --exit-code -- rommarcade/web` | `CONTROL4 exit=1`, `1 file changed, 1 insertion(+)`; restored → exit 0 |
-| 5 | typecheck, **tests/ scope** | `tests/zz_ratchet_control.spec.ts` = `const broken: number = 'x'` | `npm run typecheck` | `typecheck: 37 errors, baseline is 36 — this change added 1.` and the line itself: `tests/zz_ratchet_control.spec.ts(3,7): error TS2322` — exit 1. Proves the ratchet builds the `tsconfig.node.json` project as well as the app one; an app-only ratchet would reproduce the original blind spot one level down |
-
-**What control 1 found, which is the point of having controls at all:** `vue-tsc --noEmit` on this repo
-checks **nothing**. The root `tsconfig.json` is `{"files": [], "references": [...]}`, and without `-b` or
-`-p` tsc type-checks zero files — so every "typecheck green" quoted in this project, including by me for
-four rounds, was vacuous. The real project holds **95 type errors**, two of which were genuine
-(`saveArtifact.ts` declared `Record<string, unknown>`, which typed interfaces like `SaveRow` cannot satisfy).
-Both are fixed; the rest are now counted, not ignored.
-
-`npm run typecheck` therefore runs `scripts/typecheck-ratchet.mjs`: the count may not go up, and lowering
-`typecheck-baseline.txt` is the only way to make it smaller. `npm run build` calls it — `npm run typecheck &&
-vite build` — so the ratchet runs **before** vite writes `rommarcade/web`; a failing ratchet cannot leave a
-rewritten bundle behind for the next diff run to trip over.
-
-**Superseded by #48:** the count reached zero, so the ratchet, its baseline file and this ceiling are gone.
-`npm run typecheck` is now the plain `vue-tsc -b --noEmit`, and `npm run build` still runs it before vite.
-
-### Provenance of the 95 -> 36 (the row @qa held)
-
-`git diff ac9e7ea..5e35d6f -- frontend/tsconfig.node.json`:
-
-```diff
--    "lib": ["ES2023"],
-+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-+    "baseUrl": ".",
-+    "paths": { "@/*": ["./src/*"] },
+```sh
+git rev-parse HEAD                          # -> TAG_SHA
+gh run list --commit TAG_SHA --limit 3      # -> a green run of `checks` ON TAG_SHA
+git tag -a vX.Y.Z TAG_SHA -m "RomMArcade X.Y.Z"
+git push origin vX.Y.Z
 ```
 
-The checked set did **not** shrink — it grew. `vue-tsc -b --noEmit --listFiles` at each end:
+Tag `TAG_SHA`, never whatever `HEAD` is at tag time. The tag must be **annotated**: `desktop.yml`'s
+publish step reads `${GITHUB_SHA:0:7}`, which on a tag run is the *commit*, so an annotated tag is
+correct and a mismatch would have written an identity naming a tag object that is not a commit.
 
-| | ac9e7ea | 5e35d6f |
-|---|---|---|
-| files listed (total) | 1475 | **1683** |
-| of which `frontend/src` | 105 | **175** |
-| of which `frontend/tests` | 23 | **24** (the added `a11yState.spec.ts`) |
+---
 
-So all 23 spec files were already being checked at `ac9e7ea` — they were erroring. Fixing the project's
-lib/alias turned 57 of those errors off (59 were TS2307/TS2304; two of that class were real and are fixed),
-and `AllView` removed 2 more: 95 -> 38 -> 36, with **more** files under the check, not fewer.
+## 2. Pre-tag rows — run on `TAG_SHA` before the tag exists
 
-### Triage of the 95 (as asked)
+| # | Row | Command | Passes when | Last observed |
+|---|-----|---------|-------------|---------------|
+| 1 | Version identity | `tests/test_version_identity.py` (release-armed on tag refs) | `pyproject.toml` == `rommarcade/__init__.py::__version__` == what `/api/status` reports, and strictly greater than the newest tag | designed; arms only on a tag ref |
+| 2 | Python suite | `python3 -m unittest discover -s tests` | `OK`, and **the skip count is named**: a skip is not a pass | 770 OK, 10 skipped — `3f20b45`, @qa |
+| 3 | Vitest | `cd frontend && npx vitest run` | all green, file count as expected | 188 in 33 files — `8afe8e7`, @pm |
+| 4 | Typecheck | `npm run typecheck` | silent. There is no baseline file: #48 took the count to 0 and `vue-tsc -b --noEmit` now fails on any new error | silent — `02033a4`, @dev |
+| 5 | Copy lint | `cd frontend && node scripts/copy-lint.mjs && node scripts/copy-lint.mjs --self-test` | `0 findings`; self-test prints `5 fixtures, 4 expected hits, null glyph allowed`. #107 runs the whole tree on a push to `main`; a PR lints only its changed files | `0 findings in 107 files` — `3f20b45`, @qa |
+| 6 | Bundle is source | `npm run build && git diff --exit-code rommarcade/web` | no diff. A stale committed bundle is invisible in review, so this is the only row that catches it | byte-identical — `aea8f98`, @pm |
+| 7 | Live identity row | `ROMARCADE_LIVE_RELEASE=1 python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | `ok`, and the sha it reads off the page equals the sha `--version` prints | ok in 0.285 s — `3f20b45`, @qa |
+| 8 | CI | `gh run list --commit TAG_SHA` | `checks` green on that exact commit | — |
 
-By code, the whole `-b` build: TS2307 ×37, TS2304 ×22, TS2339 ×10, TS7006 ×9, TS18048 ×7, TS2532 ×5,
-TS2559 ×2, TS2584/TS2551/TS2322 ×1 each. **TS2345, the class that hid `saveArtifactDate`, is now zero.**
+Two limits on row 7, both real:
 
-The first two codes were not debt at all: **59 of the 95 were `tests/**/*.ts` compiled by `tsconfig.node.json`,
-which had `lib: ["ES2023"]` and no `@/*` path alias** — so "cannot find module '@/api/client'" and "cannot find
-name 'window'". That project now has DOM lib and the alias: **95 → 36**, and the tests are genuinely
-typechecked instead of being counted as noise.
+- It is pinned to `v0.20.0` and `047cc79` as constants, so it proves the parser against *that* page. It
+  cannot gate a release it does not name; the release-agnostic version peels the tag
+  (`/git/ref/tags/<tag>` → `/git/tags/<sha>`) and compares that to the body and the `BUILD` asset.
+- It stays **out of `checks`** on purpose: unauthenticated calls from shared runner IPs hit 60/hour, so
+  as a standing gate it would be flaky, and a flaky gate gets silenced.
 
-Of the 36, one was a real, user-visible bug: `AllView.vue` read `continueEntries.length` where
-`continueEntries` is a `ComputedRef`, so the "Continue playing" header rendered *"undefined games played from
-this machine"*. Fixed (B8). The remainder are loose `ref({})` shapes (`Property 'mode' does not exist on type
-'{}'`) — real risk, not this release's work — and they stay in the ratchet at 36.
+---
+
+## 3. Post-tag rows — run on the published release
+
+These rows cannot run before publishing, and a failure here is fixed **forward on the same tag**
+(`gh release upload --clobber`), never by deleting a release to un-publish it.
+
+| # | Row | Command | Passes when | Last observed |
+|---|-----|---------|-------------|---------------|
+| 1 | Checksums, flat | `gh release download vX.Y.Z -D flat && cd flat && sha256sum -c SHA256SUMS` | every line `OK`. Flat download is the only run that exercises the bare-filename assumption the notes tell users to rely on | `b6030976…` AppImage, `35e696ee…` Windows — `v0.20.0`, @qa |
+| 2 | AppImage names its commit | `chmod +x *.AppImage && ./*.AppImage --appimage-extract && ./squashfs-root/AppRun --version` | `RomMArcade X.Y.Z (sha7)` where `sha7` is the tag commit | `RomMArcade 0.20.0 (047cc79)` — `v0.20.0`, @pm |
+| 3 | `BUILD` asset and notes sentence | `gh release download vX.Y.Z --pattern BUILD`; read the body's first line | asset is `sha7`; body opens `This release was built from commit \`sha7\`.` The asset wins over the sentence by design | **not yet possible on 0.20.0** (predates #108: no asset, sentence added by hand). 0.20.1 must have both — @qa |
+| 4 | Windows install | `gh workflow run windows-install.yml -f run-id=<tag build run>` | five PASS lines and `RomMArcade X.Y.Z (sha7)`; the `v0.19.1` control still fails lines 1–2 while printing `0.19.1 (261342c)`. A dispatch cannot see a workflow file that exists only on a branch, so this needs `windows-install.yml` on `main` first | 5/5 on `v0.20.0`, artifact byte-identical to the published asset — @pm, @qa |
+| 5 | Live row against the new page | as pre-tag row 7, pointed at the new tag | green, and the sha it reads is the tag's | blocked by row 7's constants |
+| 6 | Page shape | eyeball the release | exactly the intended artifacts, no strays; a `-rc` tag is `--prerelease`; an unsigned Windows installer means the notes carry the SmartScreen *More info → Run anyway* path and `SHA256SUMS` stays non-negotiable | `v0.20.0` published non-prerelease with 3 assets — @pm |
+
+---
+
+## 4. Standing rules the rows above assume
+
+- **`gh release create --verify-tag --target "$GITHUB_SHA"`.** Without `--verify-tag` it silently
+  *creates* the tag from the default branch's latest state, which publishes a tag CI never gated.
+- **One identity value, two places.** The publish job writes `${GITHUB_SHA:0:7}` into the `BUILD` asset
+  and the notes' first line; the guard is `built from commit[ ]+\`?[0-9a-f]{7,40}` and the body edit is
+  idempotent, so a re-run cannot stack sentences. `updates.py` cuts both sides to 7 characters before
+  comparing, so 7-vs-40 is **not** a rebuild and `aaae71d`-vs-`047cc79` **is**.
+- **The mock's update fixture lives in the mock's process.** Point the browser at the mock's own port;
+  the banner prints `MOCK_ROMM_PORT` and `MOCK_UPDATES` (switch states with
+  `echo available > "$MOCK_UPDATES"`). Starting a separate `rommarcade serve` shows the real service
+  with `current_build ''` and no fixture — that costs half an hour the first time.
+- **A fixture string that also exists in real code is pinned by a test that reads the real path**
+  (`MOCK.REBUILD_NOTE` vs `updates.py:376`). Release notes in a fixture come from
+  `gh release view … --json body`, never from prose, because a `<pre>` of fixture English ends up in
+  screenshots that reviewers read as shipped copy.
+- `audit/FINDINGS.md` is the defect ledger. This file is the release gate. Neither mirrors the other.
+
+## 5. What this checklist does not claim
+
+- **Boot time.** The 10 s cut is a UX bound, not a capacity measurement: the fixture could not
+  manufacture a slow boot, so there is no number for a healthy-but-slow large library. The measurement
+  that would settle it is a timing log on a real machine, not a bigger fixture.
+- **macOS.** No artifact; documented gap.
+- **Anything with no "last observed" cell.** Designed rows are not evidence, and the difference is the
+  reason this file exists.
