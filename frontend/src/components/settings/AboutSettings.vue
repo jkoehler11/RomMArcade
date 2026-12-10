@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import Dialog from 'primevue/dialog'
 import { api } from '@/api/client'
+import { versionLine } from '@/lib/format'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import UpdateCard from './UpdateCard.vue'
@@ -40,7 +41,7 @@ async function showLog(): Promise<void> {
         </div>
       </div>
       <div class="facts">
-        <div class="fact"><div class="k">Version</div><div class="v">{{ status.status.value?.version || '—' }}<span v-if="status.status.value?.build" class="mono muted"> ({{ status.status.value.build }})</span></div></div>
+        <div class="fact"><div class="k">Version</div><div class="v">{{ versionLine(status.status.value?.version, status.status.value?.build) }}</div></div>
         <div class="fact"><div class="k">Server</div><div class="v mono">{{ status.status.value?.server?.url || 'Not configured' }}</div></div>
         <div class="fact"><div class="k">Emulators</div><div class="v">{{ status.status.value?.emulation?.emulibrary?.version ? `EmuLibrary ${status.status.value.emulation.emulibrary.version}` : 'EmuLibrary unavailable' }}</div></div>
         <div class="fact"><div class="k">Data</div><div class="v mono">~/.local/share/rommarcade</div></div>

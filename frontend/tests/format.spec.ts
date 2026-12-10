@@ -10,6 +10,7 @@ import {
   plural,
   sinceLabel,
   timeAgo,
+  versionLine,
 } from '@/lib/format'
 
 describe('fmtBytes', () => {
@@ -93,6 +94,20 @@ describe('play time and plurals', () => {
   it('formats speed only when there is one', () => {
     expect(fmtSpeed(0)).toBe('')
     expect(fmtSpeed(1024)).toBe('1 KB/s')
+  })
+})
+
+describe('version line', () => {
+  it('puts the build stamp in parentheses only when there is one', () => {
+    expect(versionLine('0.19.1', 'abc1234')).toBe('0.19.1 (abc1234)')
+    expect(versionLine('0.19.1', '')).toBe('0.19.1')
+    expect(versionLine('0.19.1', null)).toBe('0.19.1')
+  })
+
+  it('never prints empty parentheses, and falls back to a dash without a version', () => {
+    expect(versionLine('0.19.1')).not.toContain('(')
+    expect(versionLine('', 'abc1234')).toBe('—')
+    expect(versionLine(undefined)).toBe('—')
   })
 })
 

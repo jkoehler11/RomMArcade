@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { useUpdatesStore } from '@/composables/useUpdates'
-import { fmtBytes, timeAgo } from '@/lib/format'
+import { fmtBytes, timeAgo, versionLine } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
 
@@ -20,6 +20,14 @@ const actionLabel = computed(() => {
   return 'Install update'
 })
 const releaseUrl = computed(() => info.value?.url || 'https://github.com/jkoehler11/RomMArcade/releases')
+// The running build is `status`; only when the card is naming that same version
+// does the stamp belong beside it.  Rendered through the same helper About uses,
+// so one panel cannot show one value in two formats.
+const shownVersion = computed(() => info.value?.current || status.status.value?.version || '')
+const shownBuild = computed(() => (
+  shownVersion.value === (status.status.value?.version || '') ? status.status.value?.build || '' : ''
+))
+const shownVersionLine = computed(() => versionLine(shownVersion.value, shownBuild.value))
 const pct = computed(() => Math.max(0, Math.min(100, Math.round(Number(job.value?.progress || 0) * 100))))
 function reload(): void {
   location.reload()
@@ -32,7 +40,7 @@ function reload(): void {
       <div class="grow">
         <h3>{{ props.heading }}</h3>
         <p class="sub">
-          Version {{ info?.current || status.status.value?.version || '—' }} on this machine{{ info?.latest ? ` · latest release ${info.latest}` : '' }}.
+          Version {{ shownVersionLine }} on this machine{{ info?.latest ? ` · latest release ${info.latest}` : '' }}.
         </p>
       </div>
       <span

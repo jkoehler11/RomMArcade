@@ -1,17 +1,19 @@
 {
  "issue": "#44 follow-up — the build stamp, read by both the CLI and About",
  "build": {
-  "binary": "dist/RomMArcade (PyInstaller one-file built from this branch, stamped with packaging/stamp_build.py)",
-  "version": "/api/status version 0.19.0, build 312fad3",
-  "served_by": "ROMARCADE_HOME=<scratch>/aboutcfg ./dist/RomMArcade serve --port 8921, configured against the mock RomM on :8791 so the About tab is reachable",
+  "binary": "source checkout served by .venv/bin/python -m rommarcade serve, with rommarcade/_build.py stamped by packaging/stamp_build.py (0039723). The frozen-binary rows for --version and /api/status were captured the same way on dist/RomMArcade and are quoted in the PR.",
+  "version": "/api/status version 0.19.0, build 0039723",
+  "served_by": "ROMARCADE_HOME=<scratch>/aboutcfg python -m rommarcade serve --port 8923, configured against the mock RomM on :8791 so the About tab is reachable",
   "viewport": "1000x640 Chromium device metrics"
  },
  "rows": [
   {
-   "claim": "About names the build listening next to the version",
+   "claim": "one panel, one version string — UpdateCard and About agree, and the stamp is visible in both",
    "capture": "evidence/about-build-stamp-1000.png",
-   "facts": ["VERSION 0.19.0 (312fad3)", "SERVER http://127.0.0.1:8791", "EMULATORS EmuLibrary unavailable", "DATA ~/.local/share/rommarcade"],
-   "doc_overflow": 0
+   "update_card": "Version 0.19.0 (0039723) on this machine · latest release 0.19.0. / UP TO DATE",
+   "about_facts": ["VERSION 0.19.0 (0039723)", "SERVER http://127.0.0.1:8791", "EMULATORS EmuLibrary 1.5.5", "DATA ~/.local/share/rommarcade"],
+   "doc_overflow": 0,
+   "also_shows": "the defect filed as #62: a stamped build of 0.19.0 gets a green UP TO DATE, because the updater compares versions and not builds"
   },
   {
    "claim": "one click on Try again is one attempt per endpoint, not four",
