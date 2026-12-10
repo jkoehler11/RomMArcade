@@ -78,3 +78,20 @@ the Chromium negative control. Also note `clientWidth` is 10 px below `innerWidt
 - Adding a route? Add it to `ROUTES` in `measure.js` **and** to `fixture.json`. A route nobody
   measured inherits nothing.
 - The height stays 640. 900 is the default window and hides the whole class of bug this gate exists for.
+
+## Photographing a view skeleton (not the boot overlay)
+
+`audit/boot_proxy.py --mode delay` holds **every** `/api/` call, including `/api/status`, so the app never
+leaves its boot overlay and the frame shows the overlay instead of the view. Hold only that view's data:
+
+```bash
+python3 dev/mock_stack.py --port 8901 --fake-port 8902 &
+python3 audit/boot_proxy.py --port 8903 --target 8901 --mode delay --delay 6 --only /api/music
+# open http://127.0.0.1:8903/#/jukebox and confirm with
+# performance.getEntriesByType('resource') that the request is still open
+# before believing the frame.
+```
+
+`evidence/jukebox-empty-while-loading-1000.png` is what that produced: during a 6050 ms `/api/music` the
+content panel already read *"No game has a soundtrack yet…"*. Loading and empty are one render path there,
+so the empty state is a false statement for as long as the request takes.

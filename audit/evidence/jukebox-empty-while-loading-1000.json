@@ -1,0 +1,31 @@
+{
+ "file": "jukebox-empty-while-loading-1000.png",
+ "claim": "the Jukebox renders the ZERO-ITEM EMPTY STATE while /api/music is still in flight - a false statement, not a missing skeleton",
+ "build": {
+  "app": "RomMArcade 0.19.0",
+  "source": "main 495537f",
+  "version_from": "/api/status on the fixture's own port 8901"
+ },
+ "fixture": {
+  "mock": "dev/mock_stack.py --port 8901 --fake-port 8902",
+  "proxy": "audit/boot_proxy.py --port 8903 --target 8901 --mode delay --delay 6 --only /api/music"
+ },
+ "viewport": "1000x640, device scale 1, Chromium",
+ "evidence": {
+  "resource_timing": [
+   {
+    "url": "/api/music",
+    "duration_ms": 6050
+   },
+   {
+    "url": "/api/music (reload)",
+    "duration_ms": 6010
+   }
+  ],
+  "dom_at_1s_into_a_6s_request": "No game has a soundtrack yet. Add a soundtrack/ folder next to a game in RomM.",
+  "skeleton_nodes": 0,
+  "shell": "nav + Jukebox sub-tabs rendered; only the content panel is wrong"
+ },
+ "why_only": "with every /api/ call held, /api/status is held too and the app never leaves its boot overlay - the frame would be the overlay, not the view.",
+ "for_issue": "#46 is not 'add a skeleton'. The loading and empty states are the same render path: the empty state is shown before the answer arrives."
+}
