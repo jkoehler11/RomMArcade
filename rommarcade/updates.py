@@ -215,6 +215,25 @@ def _iso(stamp: float | None) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(stamp)))
 
 
+def retry_text(seconds: float) -> str:
+    """How long the updater will wait, in words a person reads.
+
+    The sentence and the clock have to agree: the log and the card both promise
+    the wait `_retry_wait()` actually scheduled, so neither can drift into
+    "later" or a made-up number.
+    """
+    seconds = max(0.0, float(seconds))
+    if seconds < 90:
+        return "in less than two minutes"
+    minutes = int(round(seconds / 60))
+    if minutes < 60:
+        return f"in about {minutes} minutes"
+    if minutes < 120:
+        return "in about 1 hour"
+    hours = int(round(seconds / 3600))
+    return f"in about {hours} hour" + ("" if hours == 1 else "s")
+
+
 def _empty_state() -> dict[str, Any]:
     return {
         "checked_at": 0.0,
@@ -225,6 +244,7 @@ def _empty_state() -> dict[str, Any]:
         "checked_build": "",
         "failed_at": 0.0,
         "failures": 0,
+        "error_detail": "",
     }
 
 
@@ -277,6 +297,7 @@ class UpdateService:
         data.setdefault("checked_build", "")
         data.setdefault("failed_at", 0.0)
         data.setdefault("failures", 0)
+        data.setdefault("error_detail", "")
         return data
 
     def _save(self) -> None:
@@ -324,6 +345,7 @@ class UpdateService:
             dismissed = str(self._state.get("dismissed") or "")
             checked_at = float(self._state.get("checked_at") or 0.0)
             error = str(self._state.get("error") or "")
+            error_detail = str(self._state.get("error_detail") or "")
             matches = self._answer_matches()
         # An answer only describes the build that asked for it.  After an
         # in-place update the saved release is the previous build's answer, and
@@ -334,6 +356,7 @@ class UpdateService:
             release = {}
             checked_at = 0.0
             error = ""
+            error_detail = ""
         latest = str(release.get("version") or "")
         latest_build = str(release.get("build") or "")
         plan = install_plan(kind=self._kind or None)
@@ -357,6 +380,7 @@ class UpdateService:
             "dismissed": bool(latest) and dismissed == latest,
             "checked_at": _iso(checked_at),
             "error": error,
+            "error_detail": error_detail,
             "url": release.get("url") or RELEASES_PAGE,
             "published_at": release.get("published_at") or "",
             "notes": release.get("notes") or "",
@@ -409,18 +433,25 @@ class UpdateService:
             with urllib.request.urlopen(request, timeout=20) as response:
                 payload = json.loads(response.read() or b"{}")
         except urllib.error.HTTPError as exc:
-            message = f"GitHub answered {exc.code} for the release check."
             if exc.code == 404:
-                message = "GitHub has no published RomMArcade release to compare against."
+                message = "GitHub says RomMArcade has no published releases."
             elif exc.code in (403, 429):
-                message = "GitHub rate-limited the update check. RomMArcade will try again later."
-            self._remember(error=message)
+                message = "GitHub is limiting how often RomMArcade can check for releases."
+            else:
+                message = f"GitHub answered the update check with an error (HTTP {exc.code})."
+            self._remember(error=message, detail=repr(exc))
             return self.snapshot()
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            self._remember(error=f"Could not reach GitHub to check for updates: {exc}")
+            self._remember(
+                error="GitHub couldn't be reached.",
+                detail=repr(exc),
+            )
             return self.snapshot()
         if not isinstance(payload, dict) or not payload.get("tag_name"):
-            self._remember(error="GitHub returned no release information.")
+            self._remember(
+                error="GitHub answered, but not with a release RomMArcade could read.",
+                detail="",
+            )
             return self.snapshot()
         version = str(payload.get("tag_name") or "").strip().lstrip("vV")
         assets = payload.get("assets") or []
@@ -449,6 +480,7 @@ class UpdateService:
                 "checked_build": self._build,
                 "release": release,
                 "error": "",
+                "error_detail": "",
                 "failed_at": 0.0,
                 "failures": 0,
             })
@@ -463,7 +495,15 @@ class UpdateService:
         )
         return self.snapshot()
 
-    def _remember(self, error: str) -> None:
+    def _remember(self, error: str, detail: str = "") -> None:
+        """Keep one sentence for the person, and the raw text for Details.
+
+        `error` is what the About card and the pill show, so it never carries a
+        traceback, an errno or a URL; `error_detail` is the machine's own words,
+        shown only behind Details.  The retry clause is appended here because
+        this is where the wait is decided — a sentence that says "later" while
+        the clock says fifteen minutes is the kind of copy that goes stale.
+        """
         with self._lock:
             if not self._answer_matches():
                 # The saved release belongs to the build this one replaced.  A
@@ -480,12 +520,16 @@ class UpdateService:
             self._state["failures"] = int(self._state.get("failures") or 0) + 1
             self._state["checked_version"] = self._current
             self._state["checked_build"] = self._build
-            self._state["error"] = error
-            self._save()
+            self._state["error_detail"] = detail
             attempt = int(self._state["failures"])
             wait = self._retry_wait()
-        wait_text = f"{int(wait)} s" if wait < 60 else f"{int(wait // 60)} min"
-        self._log(f"update check failed (attempt {attempt}, next try in {wait_text}): " + error)
+            lead = error.strip()
+            if not lead.endswith((".", "!", "?")):
+                lead += "."
+            sentence = f"{lead} It tries again {retry_text(wait)}."
+            self._state["error"] = sentence
+            self._save()
+        self._log(f"update check failed (attempt {attempt}, {retry_text(wait)}): " + (detail or error))
 
     def start(self) -> None:
         """Check shortly after boot, then once in a while, in the background."""

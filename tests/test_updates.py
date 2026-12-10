@@ -28,6 +28,7 @@ from rommarcade.updates import (
     install_plan,
     is_newer,
     pick_asset,
+    retry_text,
     version_key,
 )
 
@@ -323,6 +324,52 @@ class UpdateServiceTests(unittest.TestCase):
             saved = json.load(handle)
         self.assertIsNone(saved["release"])
         self.assertEqual(saved["checked_build"], "def5678")
+
+    def test_a_failed_check_reads_as_a_sentence_with_the_wait_it_scheduled(self):
+        """The card shows the plan, not the exception.
+
+        Before this, a dead port put `<urlopen error [Errno 111] ...>` in the
+        About card and the pill's accessible name; a screen reader read the
+        errno aloud and the sentence the app was making never got written.
+        """
+        service = RecordingUpdates(
+            log=self.logs.append,
+            api_url="http://127.0.0.1:9/releases/latest",
+            current="0.2.6",
+            state_path=os.path.join(self.home, "update-state.json"),
+            download_dir=os.path.join(self.home, "updates"),
+        )
+        snapshot = service.check()
+        self.assertEqual(
+            snapshot["error"],
+            "GitHub couldn't be reached. It tries again in about 15 minutes.",
+        )
+        self.assertIn("Connection refused", snapshot["error_detail"])
+        for machine in ("urlopen", "Errno", "URLError", "Traceback"):
+            self.assertNotIn(machine, snapshot["error"])
+
+        # A successful check clears both halves, so Details cannot outlive it.
+        good = self.service(current="0.2.6").check(force=True)
+        self.assertEqual(good["error"], "")
+        self.assertEqual(good["error_detail"], "")
+
+    def test_an_http_error_keeps_the_traceback_out_of_the_sentence(self):
+        FakeGitHub.fail_with = 500
+        snapshot = self.service().check()
+        self.assertIn("HTTP 500", snapshot["error"])
+        self.assertIn("It tries again", snapshot["error"])
+        self.assertNotIn("HTTPError", snapshot["error"])
+        self.assertIn("HTTPError", snapshot["error_detail"])
+
+    def test_the_wait_in_the_sentence_is_the_wait_that_was_scheduled(self):
+        for seconds, expected in (
+            (30, "in less than two minutes"),
+            (15 * 60, "in about 15 minutes"),
+            (60 * 60, "in about 1 hour"),
+            (6 * 60 * 60, "in about 6 hours"),
+        ):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(retry_text(seconds), expected)
 
     def test_a_newer_local_build_is_not_an_update(self):
         service = self.service(current="9.9.9")
