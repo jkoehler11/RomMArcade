@@ -42,7 +42,7 @@ export class SpeedMeter {
     this.samples.push({ at: when, loaded: bytes })
     const floor = when - this.windowMs
     // Keep one sample at or before the window's edge so the span covers it.
-    while (this.samples.length > 1 && this.samples[1].at <= floor) this.samples.shift()
+    while (this.samples.length > 1 && (this.samples[1]?.at ?? Infinity) <= floor) this.samples.shift()
     return this.rate()
   }
 
@@ -50,6 +50,7 @@ export class SpeedMeter {
     if (this.samples.length < 2) return 0
     const first = this.samples[0]
     const last = this.samples[this.samples.length - 1]
+    if (!first || !last) return 0
     const span = last.at - first.at
     if (span < this.settleMs) return 0
     return Math.max(0, ((last.loaded - first.loaded) * 1000) / span)

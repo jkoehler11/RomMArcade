@@ -363,7 +363,7 @@ export interface Rom {
   cover_small?: string | boolean | null
   file_name?: string
   target?: string
-  installed?: InstalledRom | null
+  installed?: boolean | InstalledRom | null
   installing?: boolean
   install_job?: InstallJob | null
   mapping?: PlatformMapping | null
@@ -1111,6 +1111,8 @@ export interface EmulatorUpdates {
   manual: EmulatorUpdateRow[]
   system: EmulatorUpdateRow[]
   checked_at?: string
+  /** How many updates the last check found; the server sends it with the lists. */
+  count?: number
   error?: string
 }
 

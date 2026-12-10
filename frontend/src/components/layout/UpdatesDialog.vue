@@ -26,10 +26,11 @@ const system = computed(() => updates.emulatorUpdates.value?.system || [])
 function groupByReason(list: EmulatorUpdateRow[], fallback: string): { reason: string; names: string[] }[] {
   const groups: { reason: string; names: string[] }[] = []
   for (const row of list) {
-    const reason = row.reason || fallback
+    const reason = String(row.reason || fallback)
+    const label = String(row.name || row.emulator)
     const group = groups.find((entry) => entry.reason === reason)
-    if (group) group.names.push(row.name || row.emulator)
-    else groups.push({ reason, names: [row.name || row.emulator] })
+    if (group) group.names.push(label)
+    else groups.push({ reason, names: [label] })
   }
   return groups
 }

@@ -45,7 +45,7 @@ vi.mock('@/api/client', () => ({ api: { emulationCoreInstall: vi.fn(async () => 
 
 import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
 
-const PLATFORM = { id: 12, name: 'gba', fs_slug: 'gba', display_name: 'Game Boy Advance' }
+const PLATFORM = { id: 12, name: 'gba', slug: 'gba', fs_slug: 'gba', display_name: 'Game Boy Advance' }
 
 const DialogStub = {
   name: 'Dialog',
