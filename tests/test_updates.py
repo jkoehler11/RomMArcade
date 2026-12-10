@@ -197,7 +197,7 @@ class HandOver(unittest.TestCase):
     def test_a_headless_service_says_restart_rather_than_reopening(self):
         service = self.service(can_exit=False)
         with mock.patch.object(updates_mod.sys, "frozen", True, create=True):
-            message = service._hand_over(["/tmp/RomMArcade.AppImage"])
+            message = service._hand_over("appimage", ["/tmp/RomMArcade.AppImage"])
         self.assertEqual(service.relaunched, [], "nothing can hand over, so nothing is started")
         self.assertEqual(
             message,
@@ -226,7 +226,7 @@ class HandOver(unittest.TestCase):
                         "message": "", "error": "", "started_at": 0.0, "finished_at": 0.0}
         with mock.patch.object(updates_mod.sys, "frozen", True, create=True), \
                 mock.patch.object(updates_mod.threading, "Timer") as timer:
-            message = service._hand_over(["/tmp/RomMArcade.AppImage"])
+            message = service._hand_over("appimage", ["/tmp/RomMArcade.AppImage"])
         self.assertEqual(service.relaunched, [["/tmp/RomMArcade.AppImage"]])
         self.assertEqual(message, "RomMArcade is reopening.")
         self.assertEqual(service.snapshot()["job"]["status"], "restarting")
@@ -235,9 +235,26 @@ class HandOver(unittest.TestCase):
     def test_a_source_checkout_asks_for_a_relaunch_it_does_not_perform(self):
         service = self.service(can_exit=True)
         with mock.patch.object(updates_mod.sys, "frozen", False, create=True):
-            message = service._hand_over(["/tmp/RomMArcade.AppImage"])
+            message = service._hand_over("appimage", ["/tmp/RomMArcade.AppImage"])
         self.assertEqual(service.relaunched, [])
         self.assertIn("Relaunch RomMArcade", message)
+
+    def test_a_source_checkout_is_flagged_for_a_restart_even_though_it_could_exit(self):
+        # The third launch path: an unfrozen copy pointed at an installed
+        # layout.  `can_exit()` answers true there, so a flag derived from it
+        # offered a Reload that reloaded the old process - the same hole as
+        # the headless service, one launch path over.
+        service = self.service(can_exit=True)
+        with mock.patch.object(updates_mod.sys, "frozen", False, create=True):
+            self.assertEqual(service._handover("appimage"), service.RELAUNCH)
+            self.assertNotEqual(service._handover("appimage"), service.REOPEN)
+
+    def test_macos_finishes_in_an_installer_and_never_reopens(self):
+        # `open` starts a .pkg; the swap happens there, not in this process.
+        service = self.service(can_exit=True)
+        with mock.patch.object(updates_mod.sys, "frozen", True, create=True):
+            self.assertEqual(service._handover("macos"), service.RESTART)
+            self.assertEqual(service._handover("appimage"), service.REOPEN)
 
 
 class UpdateServiceTests(unittest.TestCase):
@@ -560,6 +577,46 @@ class UpdateServiceTests(unittest.TestCase):
             service.install()
         self.assertEqual(service.snapshot()["job"], None)
 
+    def test_a_headless_install_tells_the_card_it_needs_a_restart(self):
+        root = self.bundle_root()
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}), \
+                mock.patch.object(sys, "frozen", True, create=True):
+            service = self.service(kind="bundle", can_exit=lambda: False)
+            service.check()
+            snapshot = service.install()
+            self.assertTrue(snapshot["job"]["restart_required"],
+                            "the card must not offer a Reload that reloads the old process")
+            job = self.wait_for_job(service)
+        self.assertEqual(job["status"], "done", "a headless job ends, it does not restart for ever")
+        self.assertTrue(job["restart_required"])
+
+    def test_an_unfrozen_checkout_install_is_flagged_for_a_restart(self):
+        # The flag comes from the same decision `_hand_over` reads, not from
+        # `can_exit()` alone: here that answers true and the install still
+        # never relaunches anything.
+        root = self.bundle_root()
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}), \
+                mock.patch.object(sys, "frozen", False, create=True):
+            service = self.service(kind="bundle")
+            service.check()
+            snapshot = service.install()
+            self.assertTrue(snapshot["job"]["restart_required"])
+            job = self.wait_for_job(service)
+        self.assertEqual(job["status"], "done", job)
+        self.assertTrue(job["restart_required"])
+
+    def test_a_macos_install_is_flagged_for_a_restart(self):
+        # The installer finishes outside this process, so a Reload would only
+        # reload the old build.
+        with mock.patch.object(sys, "frozen", True, create=True):
+            service = self.service(kind="macos")
+            service.check()
+            snapshot = service.install()
+            self.assertTrue(snapshot["job"]["restart_required"])
+            job = self.wait_for_job(service)
+        self.assertEqual(job["status"], "done", job)
+        self.assertTrue(job["restart_required"])
+
     def test_install_refuses_while_a_download_runs(self):
         root = self.bundle_root()
         with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
@@ -571,11 +628,14 @@ class UpdateServiceTests(unittest.TestCase):
 
     def test_install_downloads_verifies_and_applies(self):
         root = self.bundle_root()
-        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
+        with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}), \
+                mock.patch.object(sys, "frozen", True, create=True):
             service = self.service(kind="bundle")
             service.check()
             snapshot = service.install()
             self.assertEqual(snapshot["job"]["status"], "downloading")
+            self.assertFalse(snapshot["job"].get("restart_required", False),
+                             "a window reopens itself, so the card keeps Reload")
             job = self.wait_for_job(service)
         self.assertEqual(job["status"], "done", job)
         self.assertEqual([kind for kind, _ in service.applied], ["bundle"])
