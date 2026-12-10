@@ -12,10 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "node scripts/typecheck-ratchet.mjs",
+    "typecheck": "vue-tsc -b --noEmit",
     "lint:copy": "node scripts/copy-lint.mjs",
-    "lint:copy:changed": "node scripts/copy-lint.mjs --changed origin/main",
-    "typecheck:raw": "vue-tsc -b --noEmit"
+    "lint:copy:changed": "node scripts/copy-lint.mjs --changed origin/main"
   },
   "dependencies": {
     "@primeuix/themes": "2.0.3",

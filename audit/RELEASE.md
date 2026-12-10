@@ -77,7 +77,8 @@ moment it has to run. **Not yet observed:** the chain tag -> checks (armed) -> n
       The one to watch at tag time is `test_the_bundled_native_core_is_the_pinned_one` (section C): it is **not**
       in this list locally because `emulibrary` is absent — i.e. **it skips here and must be seen green in CI**.
 - [ ] vitest: 132 passed / 23 files.
-- [ ] `npm run typecheck`: at or below the baseline in `frontend/typecheck-baseline.txt` (36 at freeze).
+- [ ] `npm run typecheck`: **zero** errors. The ratchet and `frontend/typecheck-baseline.txt` are gone (#48);
+      a non-zero count now fails outright instead of being compared to a stored number.
 - [ ] CI `checks` green **on that commit**, with the four controls on record (§Controls).
 
 **Environment caveat for the python row** (@qa, clean container): the suite is not hermetic — 13 failures and
@@ -164,6 +165,9 @@ Both are fixed; the rest are now counted, not ignored.
 `typecheck-baseline.txt` is the only way to make it smaller. `npm run build` calls it — `npm run typecheck &&
 vite build` — so the ratchet runs **before** vite writes `rommarcade/web`; a failing ratchet cannot leave a
 rewritten bundle behind for the next diff run to trip over.
+
+**Superseded by #48:** the count reached zero, so the ratchet, its baseline file and this ceiling are gone.
+`npm run typecheck` is now the plain `vue-tsc -b --noEmit`, and `npm run build` still runs it before vite.
 
 ### Provenance of the 95 -> 36 (the row @qa held)
 
