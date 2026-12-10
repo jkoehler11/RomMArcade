@@ -31,6 +31,21 @@ The `art-*` and `appimage/*` rows are the same binary; the first is the bundle m
 window photographed. The before/after pair for B1 in **Chromium** is `w1min-*`-adjacent and lives in
 `audit/shots/` (untracked by design, ~3 MB).
 
+## The two AppImage sets, and the rebuild rule
+
+`appimage/provenance.json` carries both sets: `bundle_render` (`art-*`, client-exact `get_snapshot()`) and
+`window` (`win-*`, the pywebview window in a nested compositor), under one `artifact_sha256`.
+
+That sha pins **rc2**. PyInstaller and AppImage embed timestamps, so the final `v0.19.0` rebuild will not be
+bit-identical. Before the AppImage row is claimed for the tag:
+
+```bash
+audit/evidence/appimage/verify_artifact.sh <downloaded-final-AppImage>
+```
+
+`OK` means the pixels belong to that binary; `MISMATCH` means they belong to rc2 and the row needs one fresh
+capture (`capture_window.sh` + `gtk_probe.py`, about five minutes). A filename is not provenance.
+
 ## Reproducing
 
 - Chromium numbers: `audit/measure.js` against `dev/mock_stack.py`.

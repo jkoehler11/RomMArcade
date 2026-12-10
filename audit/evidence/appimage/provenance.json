@@ -25,5 +25,59 @@
  "why_nested": "the workstation's own desktop has an older RomMArcade (pid 195036, port 8790, /api/status 0.18.9) running with the same window title, so an active-window grab there is unattributable. A first attempt did exactly that and was discarded.",
  "identity_check": "curl 127.0.0.1:<port>/api/status returned version 0.19.0 in the same session as each capture",
  "content": "mock library via ROMARCADE_HOME=/tmp/appimg-state (Final Fantasy VI hero, Platforms 6) - proves config isolation survives packaging",
- "limits": "proves the packaged bundle + pywebview/GTK window at three sizes. Does not exercise the updater or a real RomM write path."
+ "limits": "proves the packaged bundle + pywebview/GTK window at three sizes. Does not exercise the updater or a real RomM write path.",
+ "sets": {
+  "bundle_render": {
+   "method": "the packaged binary's own service (--no-reuse --port 8894) rendered in WebKitGTK via audit/gtk_probe.py; get_snapshot() output, client area exact",
+   "captures": [
+    {
+     "file": "art-1000.png",
+     "window_requested": "1000x640",
+     "image": "990x640",
+     "client": 990,
+     "bar_overflow": 0,
+     "clipped": 0
+    },
+    {
+     "file": "art-1280.png",
+     "window_requested": "1280x800",
+     "image": "1270x800",
+     "client": 1270,
+     "bar_overflow": 0,
+     "clipped": 0
+    },
+    {
+     "file": "art-1920.png",
+     "window_requested": "1920x1080",
+     "image": "1910x1080",
+     "client": 1910,
+     "bar_overflow": 0,
+     "clipped": 0
+    }
+   ]
+  },
+  "window": {
+   "method": "nested kwin_wayland --virtual 2200x1300 + spectacle -a on the only window; see capture_window.sh",
+   "captures": [
+    {
+     "file": "win-1000.png",
+     "window_requested": "1000x640",
+     "image": "1130x806",
+     "note": "+130x166 is shadow/border, client is the requested size"
+    },
+    {
+     "file": "win-1280.png",
+     "window_requested": "1280x800",
+     "image": "1410x966"
+    },
+    {
+     "file": "win-1920.png",
+     "window_requested": "1920x1080",
+     "image": "2050x1246"
+    }
+   ]
+  }
+ },
+ "reproduce": "audit/evidence/appimage/capture_window.sh <AppImage> <w> <h> <out.png> <state-dir>; audit/gtk_probe.py for the client-exact set",
+ "final_artifact_rule": "PyInstaller and AppImage embed timestamps, so the v0.19.0 rebuild will not be bit-identical to rc2. Run verify_artifact.sh against the final asset: on MISMATCH these captures belong to rc2 and the rows need a fresh capture from the final binary. Never transfer the claim on the filename alone."
 }
