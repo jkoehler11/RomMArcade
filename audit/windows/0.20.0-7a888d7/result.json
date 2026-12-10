@@ -1,9 +1,9 @@
 {
   "case": "windows-install-0.20.0",
   "harness": ".github/workflows/windows-install.yml + packaging/ci/verify_windows_install.ps1",
-  "harness_commit": "d1be2c8",
-  "evidence_run": 48619647594,
-  "evidence_run_url": "https://github.com/jkoehler11/RomMArcade/actions/runs/48619647594",
+  "harness_commit": "6b8a943 (App Paths both ways, validated inputs, control log)",
+  "evidence_run": 48634374807,
+  "evidence_run_url": "https://github.com/jkoehler11/RomMArcade/actions/runs/48634374807",
   "note": "evidence run executed on branch qa/smoke-win (throwaway copy of the harness); branch deleted after the run, workflow file lands via #103",
   "subject": {
     "run": 48617181266,
@@ -22,20 +22,24 @@
   },
   "jobs": {
     "tip": {
-      "id": 149414108464,
+      "id": 149466693167,
       "conclusion": "success",
       "result_line": "RESULT pass: all 6 checks passed",
       "identity": "RomMArcade 0.20.0 (7a888d7)",
       "path_entries": 1,
-      "resolved": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\RomMArcade\\RomMArcade.exe"
+      "resolved": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\RomMArcade\\RomMArcade.exe",
+      "app_paths": "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\RomMArcade\\RomMArcade.exe",
+      "app_paths_key_gone_after_uninstall": true
     },
     "control": {
-      "id": 149414107696,
+      "id": 149466693085,
       "conclusion": "success",
       "result_line": "RESULT fail: all 6 checks passed",
       "identity": "RomMArcade 0.19.1 (261342c)",
       "path_entries": 0,
-      "resolved": ""
+      "resolved": "",
+      "app_paths": null,
+      "app_paths_key_gone_after_uninstall": true
     }
   },
   "verdict": "PASS",
@@ -45,5 +49,23 @@
   "not_verified": [
     "installer signature (unsigned by decision)",
     "behaviour on Windows 11 client specifically; runner is Windows Server 2022 10.0.20348"
-  ]
+  ],
+  "earlier_runs": [
+    {
+      "run": 48619647594,
+      "note": "first execution, before App Paths was asserted; both jobs green then too"
+    }
+  ],
+  "artifacts": [
+    "windows-install-log",
+    "windows-install-log-control"
+  ],
+  "checks": {
+    "0 install": "exit 0, exe present, both jobs",
+    "1 user Path": "tip 1 entry / control 0",
+    "2 fresh shell + App Paths": "tip resolves to the installed exe and App Paths names it / control resolves '' and App Paths absent",
+    "3 build identity": "tip 0.20.0 (7a888d7) / control 0.19.1 (261342c)",
+    "4 reinstall": "tip 1 / control 0",
+    "5 uninstall": "exe, entry and App Paths key gone in both; prior Path restored"
+  }
 }

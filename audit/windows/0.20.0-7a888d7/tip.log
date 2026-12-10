@@ -1,194 +1,199 @@
-tip installer - expect all 5 lines to PASS	Set up job	﻿2026-12-10T18:43:57.3924050Z Current runner version: '2.338.2'
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3963103Z ##[group]Runner Image Provisioner
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3963743Z Hosted Compute Agent
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3964154Z Version: 20261111.635
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3964594Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3965115Z Build Date: 2026-11-11T01:49:01Z
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3965629Z Worker ID: {257cf271-61b3-421d-a03e-f97ce4c4d453}
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3966157Z Region: westus2
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3966537Z Cloud: Azure
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3966924Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3967837Z ##[group]Operating System
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3968283Z Microsoft Windows Server 2022
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3968715Z 10.0.20348
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3969070Z Datacenter
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3969407Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3969792Z ##[group]Runner Image
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3970211Z Image: windows-2022
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3970618Z Version: 20261129.381.1
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3971390Z Included Software: https://github.com/actions/runner-images/blob/win22/20261129.381/images/windows/Windows2022-Readme.md
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3973134Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261129.381
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3973835Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3974684Z ##[group]GITHUB_TOKEN Permissions
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3976081Z Actions: read
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3976509Z Contents: read
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3976900Z Metadata: read
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3977301Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3978882Z Secret source: Actions
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3979534Z Cache mode: write
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.3980123Z Prepare workflow directory
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.4379234Z Prepare all required actions
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.4455404Z Getting action download info
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:57.9246663Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:58.2073731Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
-tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T18:43:58.7816986Z Complete job name: tip installer - expect all 5 lines to PASS
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	﻿2026-12-10T18:43:58.9490519Z ##[group]Run actions/checkout@v4
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9491799Z with:
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9492449Z   repository: jkoehler11/RomMArcade
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9499002Z   token: ***
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9499627Z   ssh-strict: true
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9500271Z   ssh-user: git
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9500921Z   persist-credentials: true
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9501642Z   clean: true
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9502297Z   sparse-checkout-cone-mode: true
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9503071Z   fetch-depth: 1
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9503707Z   fetch-tags: false
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9504352Z   show-progress: true
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9505026Z   lfs: false
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9505629Z   submodules: false
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9506291Z   set-safe-directory: true
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9507041Z   allow-unsafe-pr-checkout: false
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9507972Z env:
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9514126Z   GH_TOKEN: ***
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:58.9514775Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.0654352Z Syncing repository: jkoehler11/RomMArcade
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.0656432Z ##[group]Getting Git version info
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.0657354Z Working directory is 'D:\a\RomMArcade\RomMArcade'
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.1344125Z [command]"C:\Program Files\Git\bin\git.exe" version
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.4288875Z git version 2.56.1.windows.1
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.4318441Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.4334179Z Temporarily overriding HOME='D:\a\_temp\c848865f-5be3-454b-ba76-c7a83cee9e2a' before making global git config changes
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.4336098Z Adding repository directory to the temporary git global config as a safe directory
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.4342584Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\RomMArcade\RomMArcade
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.4999725Z Deleting the contents of 'D:\a\RomMArcade\RomMArcade'
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.5004046Z ##[group]Initializing the repository
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.5011582Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\RomMArcade\RomMArcade
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.5709284Z Initialized empty Git repository in D:/a/RomMArcade/RomMArcade/.git/
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.5741066Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/jkoehler11/RomMArcade
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6314341Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6315956Z ##[group]Disabling automatic garbage collection
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6321606Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6573638Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6574762Z ##[group]Setting up auth
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6583783Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:43:59.6821743Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:00.9379587Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:00.9617885Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:01.3780944Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:01.4031833Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:01.8182090Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:01.8452735Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:01.8453564Z ##[group]Fetching the repository
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:01.8463811Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +5e42805696b24904dd99c699b8a55812598d31c8:refs/remotes/origin/qa/smoke-win
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1360090Z From https://github.com/jkoehler11/RomMArcade
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1360787Z  * [new ref]         5e42805696b24904dd99c699b8a55812598d31c8 -> origin/qa/smoke-win
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1384699Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1385205Z ##[group]Determining the checkout info
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1387073Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1395067Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.1785800Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.2028418Z ##[group]Checking out the ref
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.2039263Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B qa/smoke-win refs/remotes/origin/qa/smoke-win
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.3849743Z Switched to a new branch 'qa/smoke-win'
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.3901322Z branch 'qa/smoke-win' set up to track 'origin/qa/smoke-win'.
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.3937644Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.4276240Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
-tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T18:44:03.4489449Z 5e42805696b24904dd99c699b8a55812598d31c8
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	﻿2026-12-10T18:44:03.4793841Z ##[group]Run $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/48617181266" | ConvertFrom-Json
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4794537Z ^[[36;1m$run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/48617181266" | ConvertFrom-Json^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4795067Z ^[[36;1mif ($run.status -ne 'completed') { throw "run $($run.id) is $($run.status), artifacts may be incomplete" }^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4795446Z ^[[36;1m$sha = $run.head_sha^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4795688Z ^[[36;1mif (-not $sha) { throw 'the run reports no head_sha' }^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4796029Z ^[[36;1m# The stamp is `git rev-parse --short HEAD`: 7 characters by default.^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4796392Z ^[[36;1mWrite-Output ("sha7=" + $sha.Substring(0, 7)) >> $env:GITHUB_OUTPUT^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4797428Z ^[[36;1mWrite-Output "subject run $($run.id) head_sha=$sha ($($run.head_branch))"^[[0m
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4905095Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4905406Z env:
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4907757Z   GH_TOKEN: ***
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:03.4907925Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T18:44:07.5510708Z subject run 48617181266 head_sha=7a888d76d7be13cf155ec6b3917f87f33ff86045 (main)
-tip installer - expect all 5 lines to PASS	Download the installer artifact	﻿2026-12-10T18:44:07.6127465Z ##[group]Run gh run download 48617181266 --name RomMArcade-windows-x64 --dir dl
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:07.6127975Z ^[[36;1mgh run download 48617181266 --name RomMArcade-windows-x64 --dir dl^[[0m
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:07.6128396Z ^[[36;1mGet-ChildItem -Recurse dl | Select-Object FullName, Length | Format-Table -AutoSize^[[0m
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:07.6157354Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:07.6157626Z env:
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:07.6159952Z   GH_TOKEN: ***
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:07.6160138Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:09.6434778Z 
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:09.6447042Z ^[[32;1mFullName                                                             ^[[0m^[[32;1m   Length^[[0m
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:09.6447670Z ^[[32;1m--------                                                             ^[[0m ^[[32;1m  ------^[[0m
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:09.6448103Z D:\a\RomMArcade\RomMArcade\dl\RomMArcade-0.20.0-windows-x64-setup.exe 15540048
-tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T18:44:09.6450357Z 
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	﻿2026-12-10T18:44:09.6884491Z ##[group]Run ./packaging/ci/verify_windows_install.ps1 `
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6884899Z ^[[36;1m./packaging/ci/verify_windows_install.ps1 `^[[0m
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6885148Z ^[[36;1m  -InstallerDir dl `^[[0m
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6885341Z ^[[36;1m  -Mode pass `^[[0m
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6885523Z ^[[36;1m  -ExpectVersion '0.20.0' `^[[0m
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6885726Z ^[[36;1m  -ExpectSha '7a888d7'^[[0m
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6915406Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6915704Z env:
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6918127Z   GH_TOKEN: ***
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:09.6918295Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:10.0239263Z before: user Path = %USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:10.0672258Z subject: RomMArcade-0.20.0-windows-x64-setup.exe (15540048 bytes) sha256=DE202207DBC50EC18779E2A163C43635A952B68F9B1D426A1BFA25CACE7FECAC
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:13.7805493Z PASS 0/5 install :: exit=0 exe=True log=D:\a\_temp\rommarcade-install.log
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:13.7999687Z PASS 1/5 user Path :: entries naming 'C:\Users\runneradmin\AppData\Local\Programs\RomMArcade' = 1; raw='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;C:\Users\runneradmin\AppData\Local\Programs\RomMArcade'
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:14.0881916Z PASS 2/5 fresh shell :: resolved='C:\Users\runneradmin\AppData\Local\Programs\RomMArcade\RomMArcade.exe' expected='C:\Users\runneradmin\AppData\Local\Programs\RomMArcade\RomMArcade.exe' (Get-Command, not Start-Process: App Paths answers ShellExecute independently, so a Start-Process check stays green even if the PATH write regresses)
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:14.4964210Z identity: --version exit=0 stdout='RomMArcade 0.20.0 (7a888d7)'
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:14.5014558Z PASS 3/5 build identity :: source=--version version='0.20.0' expected='0.20.0' commit='7a888d7' expected-commit='7a888d7'
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:15.9816682Z PASS 4/5 reinstall :: exit=0 entries after reinstall = 1
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:17.2269069Z NOTE uninstall restored every entry but re-serialised the value (empty pieces dropped by design): before='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;' after='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps'
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:17.2295599Z ##[warning]uninstall restored every entry but re-serialised the value (empty pieces dropped by design): before='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;' after='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps'
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:17.2305216Z PASS 5/5 uninstall :: dir gone=True entries=0 value-matches-pre-install=True; raw='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps'
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:17.2357399Z restore: HKCU\Environment\Path written back as ExpandString
-tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T18:44:17.2376740Z RESULT pass: all 6 checks passed
-tip installer - expect all 5 lines to PASS	Restore the user PATH	﻿2026-12-10T18:44:17.2905222Z ##[group]Run ./packaging/ci/verify_windows_install.ps1 -RestoreOnly
-tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T18:44:17.2905703Z ^[[36;1m./packaging/ci/verify_windows_install.ps1 -RestoreOnly^[[0m
-tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T18:44:17.2936662Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
-tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T18:44:17.2936954Z env:
-tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T18:44:17.2939265Z   GH_TOKEN: ***
-tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T18:44:17.2939435Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T18:44:17.5966857Z restore: no snapshot, nothing to do
-tip installer - expect all 5 lines to PASS	Keep the run log	﻿2026-12-10T18:44:17.6473269Z ##[group]Run actions/upload-artifact@v4
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6473589Z with:
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6473764Z   name: windows-install-log
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6474001Z   path: D:\a\_temp/rommarcade-install.log
+tip installer - expect all 5 lines to PASS	Set up job	﻿2026-12-10T19:58:18.6590019Z Current runner version: '2.338.2'
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6631679Z ##[group]Runner Image Provisioner
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6632212Z Hosted Compute Agent
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6632550Z Version: 20261111.635
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6632901Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6633317Z Build Date: 2026-11-11T01:49:01Z
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6633696Z Worker ID: {cea064e0-6ed3-4446-80d1-b7094fd5958c}
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6634091Z Region: centralus
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6634404Z Cloud: Azure
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6634700Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6635474Z ##[group]Operating System
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6635822Z Microsoft Windows Server 2022
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6636150Z 10.0.20348
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6636452Z Datacenter
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6636743Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6637071Z ##[group]Runner Image
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6637429Z Image: windows-2022
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6637738Z Version: 20261129.381.1
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6638330Z Included Software: https://github.com/actions/runner-images/blob/win22/20261129.381/images/windows/Windows2022-Readme.md
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6639639Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261129.381
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6640175Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6640861Z ##[group]GITHUB_TOKEN Permissions
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6641995Z Actions: read
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6642303Z Contents: read
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6642629Z Metadata: read
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6642928Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6644300Z Secret source: Actions
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6644784Z Cache mode: write
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.6645244Z Prepare workflow directory
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.7002893Z Prepare all required actions
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:18.7057782Z Getting action download info
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:19.0532989Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:19.1388430Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+tip installer - expect all 5 lines to PASS	Set up job	2026-12-10T19:58:19.3869620Z Complete job name: tip installer - expect all 5 lines to PASS
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	﻿2026-12-10T19:58:19.5167812Z ##[group]Run actions/checkout@v4
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5168605Z with:
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5168852Z   repository: jkoehler11/RomMArcade
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5171240Z   token: ***
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5171466Z   ssh-strict: true
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5171701Z   ssh-user: git
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5171947Z   persist-credentials: true
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5172218Z   clean: true
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5172459Z   sparse-checkout-cone-mode: true
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5172739Z   fetch-depth: 1
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5172974Z   fetch-tags: false
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5173217Z   show-progress: true
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5173473Z   lfs: false
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5173691Z   submodules: false
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5173935Z   set-safe-directory: true
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5174213Z   allow-unsafe-pr-checkout: false
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5174592Z env:
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5176898Z   GH_TOKEN: ***
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.5177146Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.6219778Z Syncing repository: jkoehler11/RomMArcade
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.6221795Z ##[group]Getting Git version info
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.6222181Z Working directory is 'D:\a\RomMArcade\RomMArcade'
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:19.6711028Z [command]"C:\Program Files\Git\bin\git.exe" version
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0031511Z git version 2.56.1.windows.1
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0061691Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0075800Z Temporarily overriding HOME='D:\a\_temp\1c166057-96aa-4412-82b4-83a86959e4be' before making global git config changes
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0076605Z Adding repository directory to the temporary git global config as a safe directory
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0083547Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\RomMArcade\RomMArcade
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0772209Z Deleting the contents of 'D:\a\RomMArcade\RomMArcade'
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0775769Z ##[group]Initializing the repository
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.0782630Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\RomMArcade\RomMArcade
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.1734287Z Initialized empty Git repository in D:/a/RomMArcade/RomMArcade/.git/
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.1766968Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/jkoehler11/RomMArcade
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2372947Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2374033Z ##[group]Disabling automatic garbage collection
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2379576Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2613838Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2614848Z ##[group]Setting up auth
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2623015Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:20.2858294Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:21.6574241Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:21.6822399Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:22.0487451Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:22.0741049Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:22.4842842Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:22.5084748Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:22.5085314Z ##[group]Fetching the repository
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:22.5095023Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +5c6417c6d66737c31f1a2c0b460110147e08795e:refs/remotes/origin/qa/smoke-win2
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2244624Z From https://github.com/jkoehler11/RomMArcade
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2245317Z  * [new ref]         5c6417c6d66737c31f1a2c0b460110147e08795e -> origin/qa/smoke-win2
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2273655Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2274097Z ##[group]Determining the checkout info
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2276030Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2285870Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2706890Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2961193Z ##[group]Checking out the ref
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.2970440Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B qa/smoke-win2 refs/remotes/origin/qa/smoke-win2
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.4591332Z Switched to a new branch 'qa/smoke-win2'
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.4648898Z branch 'qa/smoke-win2' set up to track 'origin/qa/smoke-win2'.
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.4695565Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.5117024Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+tip installer - expect all 5 lines to PASS	Run actions/checkout@v4	2026-12-10T19:58:24.5372651Z 5c6417c6d66737c31f1a2c0b460110147e08795e
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	﻿2026-12-10T19:58:24.5687794Z ##[group]Run $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5688402Z ^[[36;1m$run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5689901Z ^[[36;1mif ([string]$run.id -ne $env:RUN_ID) { throw "asked for run $($env:RUN_ID), the API answered $($run.id)" }^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5690504Z ^[[36;1mif ($run.status -ne 'completed') { throw "run $($run.id) is $($run.status), artifacts may be incomplete" }^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5690801Z ^[[36;1m$sha = [string]$run.head_sha^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5691049Z ^[[36;1mif ($sha -notmatch '^[0-9a-f]{40}$') { throw "run reports no usable head_sha: '$sha'" }^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5693577Z ^[[36;1m# The stamp is `git rev-parse --short HEAD`: 7 characters by default.^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5693869Z ^[[36;1m"sha7=$($sha.Substring(0,7))" >> $env:GITHUB_OUTPUT^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5694180Z ^[[36;1mWrite-Output "subject run $($run.id) head_sha=$sha ($($run.head_branch))"^[[0m
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5915128Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5915484Z env:
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5918868Z   GH_TOKEN: ***
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5918997Z   RUN_ID: 48617181266
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:24.5919125Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Resolve the commit the subject run was built from	2026-12-10T19:58:29.3628264Z subject run 48617181266 head_sha=7a888d76d7be13cf155ec6b3917f87f33ff86045 (main)
+tip installer - expect all 5 lines to PASS	Download the installer artifact	﻿2026-12-10T19:58:29.4240583Z ##[group]Run gh run download "$env:RUN_ID" --repo "$env:GITHUB_REPOSITORY" --name RomMArcade-windows-x64 --dir dl
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4241089Z ^[[36;1mgh run download "$env:RUN_ID" --repo "$env:GITHUB_REPOSITORY" --name RomMArcade-windows-x64 --dir dl^[[0m
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4241486Z ^[[36;1mGet-ChildItem -Recurse dl | Select-Object FullName, Length | Format-Table -AutoSize^[[0m
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4323369Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4323608Z env:
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4325318Z   GH_TOKEN: ***
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4325445Z   RUN_ID: 48617181266
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:29.4325569Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:31.1689325Z 
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:31.1700938Z ^[[32;1mFullName                                                             ^[[0m^[[32;1m   Length^[[0m
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:31.1701452Z ^[[32;1m--------                                                             ^[[0m ^[[32;1m  ------^[[0m
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:31.1701870Z D:\a\RomMArcade\RomMArcade\dl\RomMArcade-0.20.0-windows-x64-setup.exe 15540048
+tip installer - expect all 5 lines to PASS	Download the installer artifact	2026-12-10T19:58:31.1703757Z 
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	﻿2026-12-10T19:58:31.2138677Z ##[group]Run ./packaging/ci/verify_windows_install.ps1 `
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2138998Z ^[[36;1m./packaging/ci/verify_windows_install.ps1 `^[[0m
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2139204Z ^[[36;1m  -InstallerDir dl `^[[0m
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2139353Z ^[[36;1m  -Mode pass `^[[0m
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2139507Z ^[[36;1m  -ExpectVersion $env:EXPECT_VERSION `^[[0m
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2139691Z ^[[36;1m  -ExpectSha $env:EXPECT_SHA^[[0m
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2164742Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2164950Z env:
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2166696Z   GH_TOKEN: ***
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2166825Z   EXPECT_VERSION: 0.20.0
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2166965Z   EXPECT_SHA: 7a888d7
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.2167087Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.5112882Z before: user Path = %USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:31.5541033Z subject: RomMArcade-0.20.0-windows-x64-setup.exe (15540048 bytes) sha256=DE202207DBC50EC18779E2A163C43635A952B68F9B1D426A1BFA25CACE7FECAC
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:34.9273082Z PASS 0/5 install :: exit=0 exe=True log=D:\a\_temp\rommarcade-install.log
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:34.9453744Z PASS 1/5 user Path :: entries naming 'C:\Users\runneradmin\AppData\Local\Programs\RomMArcade' = 1; raw='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;C:\Users\runneradmin\AppData\Local\Programs\RomMArcade'
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:35.2456589Z PASS 2/5 fresh shell :: resolved='C:\Users\runneradmin\AppData\Local\Programs\RomMArcade\RomMArcade.exe' expected='C:\Users\runneradmin\AppData\Local\Programs\RomMArcade\RomMArcade.exe' app-paths='C:\Users\runneradmin\AppData\Local\Programs\RomMArcade\RomMArcade.exe' (Get-Command, not Start-Process: App Paths answers ShellExecute independently, so a Start-Process check stays green even if the PATH write regresses)
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:35.6447179Z identity: --version exit=0 stdout='RomMArcade 0.20.0 (7a888d7)'
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:35.6497356Z PASS 3/5 build identity :: source=--version version='0.20.0' expected='0.20.0' commit='7a888d7' expected-commit='7a888d7'
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:36.9402061Z PASS 4/5 reinstall :: exit=0 entries after reinstall = 1
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:38.2046620Z NOTE uninstall restored every entry but re-serialised the value (empty pieces dropped by design): before='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;' after='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps'
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:38.2067389Z ##[warning]uninstall restored every entry but re-serialised the value (empty pieces dropped by design): before='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;' after='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps'
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:38.2120447Z PASS 5/5 uninstall :: dir gone=True entries=0 value-matches-pre-install=True app-paths-key-gone=True; raw='%USERPROFILE%\.dotnet\tools;%USERPROFILE%\.cargo\bin;%USERPROFILE%\AppData\Local\Microsoft\WindowsApps'
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:38.2200632Z restore: HKCU\Environment\Path written back as ExpandString
+tip installer - expect all 5 lines to PASS	Install, assert, uninstall	2026-12-10T19:58:38.2218776Z RESULT pass: all 6 checks passed
+tip installer - expect all 5 lines to PASS	Restore the user PATH	﻿2026-12-10T19:58:38.2790224Z ##[group]Run ./packaging/ci/verify_windows_install.ps1 -RestoreOnly
+tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T19:58:38.2790648Z ^[[36;1m./packaging/ci/verify_windows_install.ps1 -RestoreOnly^[[0m
+tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T19:58:38.2816391Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T19:58:38.2816611Z env:
+tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T19:58:38.2818349Z   GH_TOKEN: ***
+tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T19:58:38.2818531Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Restore the user PATH	2026-12-10T19:58:38.5672546Z restore: no snapshot, nothing to do
+tip installer - expect all 5 lines to PASS	Keep the run log	﻿2026-12-10T19:58:38.6157377Z ##[group]Run actions/upload-artifact@v4
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6157631Z with:
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6157779Z   name: windows-install-log
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6157980Z   path: D:\a\_temp/rommarcade-install.log
 tip installer - expect all 5 lines to PASS	Keep the run log	
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6474324Z   if-no-files-found: warn
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6474551Z   retention-days: 14
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6474818Z   compression-level: 6
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6475057Z   overwrite: false
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6475346Z   include-hidden-files: false
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6475637Z env:
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6479710Z   GH_TOKEN: ***
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.6479973Z ##[endgroup]
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.8194632Z (node:6576) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.8195233Z (Use `node --trace-deprecation ...` to show where the warning was created)
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.8245109Z With the provided path, there will be 1 file uploaded
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.8249211Z Artifact name is valid!
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:17.8251416Z Root directory input is valid!
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:18.2132270Z Beginning upload of artifact content to blob storage
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:18.2312121Z (node:6576) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:18.5340402Z Uploaded bytes 4481
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:18.6257970Z Finished uploading artifact content to blob storage!
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:18.6259208Z SHA256 digest of uploaded artifact zip is c43857fa4c4845497c9ce513ae8c337d68b02e83785bdf39cd57cfb02b3a0325
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:18.6261147Z Finalizing artifact upload
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:19.0105192Z Artifact windows-install-log.zip successfully finalized. Artifact ID 16440895185
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:19.0106537Z Artifact windows-install-log has been successfully uploaded! Final size is 4481 bytes. Artifact ID is 16440895185
-tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T18:44:19.0116467Z Artifact download URL: https://github.com/jkoehler11/RomMArcade/actions/runs/48619647594/artifacts/16440895185
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	﻿2026-12-10T18:44:19.0385646Z Post job cleanup.
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.1660673Z [command]"C:\Program Files\Git\bin\git.exe" version
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.1883355Z git version 2.56.1.windows.1
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.1929488Z Temporarily overriding HOME='D:\a\_temp\b3cf2fed-7fba-4ef8-96bc-7aa4816ce42c' before making global git config changes
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.1930142Z Adding repository directory to the temporary git global config as a safe directory
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.1938351Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\RomMArcade\RomMArcade
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.2182502Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.2435274Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.6597351Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.6813142Z http.https://github.com/.extraheader
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.6844456Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:19.7085257Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:20.1137871Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
-tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T18:44:20.1372510Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
-tip installer - expect all 5 lines to PASS	Complete job	﻿2026-12-10T18:44:20.6000317Z Cleaning up orphan processes
-tip installer - expect all 5 lines to PASS	Complete job	2026-12-10T18:44:20.6080089Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6158154Z   if-no-files-found: warn
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6158302Z   retention-days: 14
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6158430Z   compression-level: 6
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6158558Z   overwrite: false
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6158703Z   include-hidden-files: false
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6158837Z env:
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6160420Z   GH_TOKEN: ***
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.6160542Z ##[endgroup]
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.7540285Z (node:3060) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.7540760Z (Use `node --trace-deprecation ...` to show where the warning was created)
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.7578799Z With the provided path, there will be 1 file uploaded
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.7582559Z Artifact name is valid!
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:38.7583920Z Root directory input is valid!
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.0556068Z Beginning upload of artifact content to blob storage
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.0717249Z (node:3060) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.1907938Z Uploaded bytes 4329
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.2303980Z Finished uploading artifact content to blob storage!
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.2304737Z SHA256 digest of uploaded artifact zip is 3958fc23df7042cfecaf37e9cb8465d123400c606a3fee2471fdfd6966e43480
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.2306379Z Finalizing artifact upload
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.5633467Z Artifact windows-install-log.zip successfully finalized. Artifact ID 16450802904
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.5634383Z Artifact windows-install-log has been successfully uploaded! Final size is 4329 bytes. Artifact ID is 16450802904
+tip installer - expect all 5 lines to PASS	Keep the run log	2026-12-10T19:58:39.5643687Z Artifact download URL: https://github.com/jkoehler11/RomMArcade/actions/runs/48634374807/artifacts/16450802904
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	﻿2026-12-10T19:58:39.5924257Z Post job cleanup.
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7128876Z [command]"C:\Program Files\Git\bin\git.exe" version
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7371576Z git version 2.56.1.windows.1
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7415483Z Temporarily overriding HOME='D:\a\_temp\101d74d6-6609-4278-afe8-e86b5fef1c4c' before making global git config changes
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7423901Z Adding repository directory to the temporary git global config as a safe directory
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7424406Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\RomMArcade\RomMArcade
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7679121Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:39.7917919Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:40.1963957Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:40.2176579Z http.https://github.com/.extraheader
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:40.2208314Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:40.2464910Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:40.6645227Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+tip installer - expect all 5 lines to PASS	Post Run actions/checkout@v4	2026-12-10T19:58:40.6926910Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+tip installer - expect all 5 lines to PASS	Complete job	﻿2026-12-10T19:58:41.0722805Z Cleaning up orphan processes
+tip installer - expect all 5 lines to PASS	Complete job	2026-12-10T19:58:41.0798331Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
