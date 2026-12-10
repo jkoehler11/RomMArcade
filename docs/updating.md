@@ -63,7 +63,7 @@ What it does depends on how this copy was installed:
 | Platform | Install kind | What happens |
 | --- | --- | --- |
 | Linux | **AppImage** | the new AppImage is downloaded over the one you are running, and the app restarts into it |
-| macOS | app bundle or `.pkg` | the installer is downloaded and opened; finish it there, then open RomMArcade again |
+| macOS | `.pkg` | **no release ships a `.pkg`**, so About says the release has no build for this platform and shows no install button. When one exists, it is downloaded and opened; finish it there, then open RomMArcade again |
 | Windows | `-setup.exe` install | it downloads the installer, runs it silently, and the app reopens on the new build |
 | anywhere | running from source | no install button; it links to the release page |
 
@@ -80,8 +80,8 @@ already the new build. If a service manager supervises the process, restart it
 after an update (or let its restart policy do it); nothing is lost by waiting,
 because the swap is already complete.
 
-The same ending is used wherever this process cannot come back by itself: a macOS
-install that finishes in the installer, and the browser fallback the desktop uses
+The same ending is used wherever this process cannot come back by itself: a macOS `.pkg` install
+that finishes in the installer (when a release ships one), and the browser fallback the desktop uses
 when no window appears. The card drops its **Reload** button in those cases, since
 a page reload would only reload the old build, and says to start RomMArcade again
 the same way it was started.
