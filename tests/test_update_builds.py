@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from rommarcade.updates import (  # noqa: E402
+    BUILT_FROM,
     UpdateService,
     build_key,
     compare_release,
@@ -98,6 +100,37 @@ class PublishJobIdentity(unittest.TestCase):
         self.assertIn("> BUILD", job)
         self.assertIn('files="$files SHA256SUMS BUILD"', job)
         self.assertIn("built from commit `%s`", job)
+
+    def test_the_guard_matches_the_shape_the_parser_reads(self) -> None:
+        """`--generate-notes` builds the body from PR titles.
+
+        A plain text guard would skip the write on a body that merely mentions
+        the phrase — a PR called `fix(docs): explain "built from commit" ...`
+        lands in the notes — and the sentence would vanish silently. The guard
+        has to match what `release_build()` parses, so the two are compared on
+        both shapes rather than trusted to agree.
+        """
+        found = re.search(r"identity='([^']+)'", _workflow())
+        self.assertIsNotNone(found, "the publish step no longer declares an identity guard")
+        guard = found.group(1)
+        sentence = f"This release was built from commit `{FINAL_BUILD}`.\n\nnotes"
+        self.assertTrue(re.search(guard, sentence, re.I), "the guard must accept a real sentence")
+        self.assertTrue(BUILT_FROM.search(sentence))
+        prose = 'fix(docs): explain "built from commit" in the update notes'
+        self.assertIsNone(re.search(guard, prose, re.I), "prose mentioning the phrase is not an identity")
+        self.assertIsNone(BUILT_FROM.search(prose))
+        for sample in (sentence, prose, "built from commit", FINAL_SHA,
+                       f"built from commit {FINAL_SHA}", "no identity here"):
+            self.assertEqual(
+                bool(re.search(guard, sample, re.I)),
+                bool(BUILT_FROM.search(sample)),
+                f"guard and parser disagree on {sample!r}",
+            )
+
+    def test_the_skip_branch_says_so(self) -> None:
+        job = _workflow()
+        self.assertIn("already names a commit; leaving its notes alone", job)
+        self.assertIn("notes now name commit", job)
 
     def test_both_identities_read_back_as_the_same_short_sha(self) -> None:
         short = FINAL_SHA[:7]

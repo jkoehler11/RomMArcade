@@ -239,6 +239,9 @@ jobs:
           # cannot), and the sentence is what a person reads on the page.
           # 7 characters is the length the stamp inside the binary prints, so
           # `--version` and the release page name the same commit the same way.
+          # GITHUB_SHA on a tag run is the COMMIT the tag points at, not the tag
+          # object: for an annotated tag those differ, and the tag object's sha
+          # would name a commit that does not exist.
           short="${GITHUB_SHA:0:7}"
           printf '%s\n' "$short" > BUILD
           find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' \) -print0 \
@@ -263,11 +266,20 @@ jobs:
           fi
           # The human-readable half of the same identity, written before the
           # upload so a failed publish leaves nothing claiming to be released.
+          # The guard is the SHAPE `release_build()` parses, not the words: a
+          # `--generate-notes` body is built from PR titles, so a PR called
+          # `fix(docs): explain "built from commit" ...` would satisfy a plain
+          # text match and silently suppress the sentence. The workflow-reading
+          # test asserts this pattern and BUILT_FROM agree on both shapes.
           # Idempotent: a re-run must not stack two sentences, and a body that
-          # already names a commit is left alone rather than overwritten.
-          if ! gh release view "$TAG" --json body --jq .body | grep -qi 'built from commit'; then
+          # already names a real commit is left alone rather than overwritten.
+          identity='built from commit[ ]+`?[0-9a-f]{7,40}'
+          if gh release view "$TAG" --json body --jq .body | grep -qEi "$identity"; then
+            echo "release $TAG already names a commit; leaving its notes alone"
+          else
             existing_body="$(gh release view "$TAG" --json body --jq .body)"
             gh release edit "$TAG" --notes "$(printf 'This release was built from commit `%s`.\n\n%s' "$short" "$existing_body")"
+            echo "release $TAG notes now name commit $short"
           fi
           # Release downloads are installers plus their checksums. The old
           # pattern deleted *.sha256, which is the one thing an unsigned Windows

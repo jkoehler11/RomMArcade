@@ -49,6 +49,11 @@ Tagging whatever `HEAD` happens to be at tag time is how an ungated commit ships
       `${GITHUB_SHA:0:7}`; `python3 -m unittest tests.test_update_builds` reads the workflow and fails if either
       write moves. Verify after publish: `gh release download <tag> --pattern BUILD -D flat && cat flat/BUILD`
       matches the sha in `--version`.
+- [ ] **Before** tagging: `ROMARCADE_LIVE_RELEASE=1 python3 -m unittest tests.test_update_builds.LiveReleaseIdentity`
+      is green, and its output is pasted into the release PR. That row reads the real release page, which is the
+      only place the publish job's two writes are proved together. It is deliberately not in `checks`:
+      unauthenticated GitHub calls from shared runner IPs are capped at 60/hour, so putting it in CI would make a
+      real gate flaky. A person running it and pasting the output is the cheapest honest gate.
 
 ## Pipeline triggers (the arming line only exists if a tag reaches it)
 
