@@ -78,9 +78,39 @@ def is_newer(candidate: str, current: str) -> bool:
 #: version-only.
 BUILT_FROM = re.compile(r"built from commit\s+`?([0-9a-f]{7,40})`?", re.I)
 
+#: The publish job also uploads a `BUILD` asset holding nothing but the short
+#: commit.  The sentence above is for people and can be edited after the fact;
+#: the asset cannot change without a re-upload, so it is the identity the code
+#: prefers when both exist.
+BUILD_ASSET_NAME = "BUILD"
+BUILD_ASSET = re.compile(r"^[0-9a-f]{7,40}$")
+STAMP_LEN = 7
 
-def release_build(notes: str) -> str:
-    """The commit a release says it was built from, or "" when it says nothing."""
+
+def build_key(value: str) -> str:
+    """The short form of a commit, the length the build stamp prints.
+
+    A 40-character sha and the 7-character stamp of the same commit are the same
+    build.  Comparing them raw makes every up-to-date copy look like a rebuild —
+    the released sha is whatever `git rev-parse` gave the publisher, and the
+    stamp in the binary is `--short`, so the two lengths meet in the middle and
+    one of them has to be cut before the comparison, not after.
+    """
+    return str(value or "").strip().lower()[:STAMP_LEN]
+
+
+def release_build(notes: str, build_asset: str = "") -> str:
+    """The commit a release was built from, or "" when it names none.
+
+    Two published identities, one answer: the `BUILD` asset the publish job
+    uploads, and the sentence in the notes a person reads.  The asset wins when
+    both exist, because a body can be edited (or appended to by hand) and the
+    asset cannot.  An unrecognisable asset falls through to the sentence rather
+    than silencing both.
+    """
+    asset = str(build_asset or "").strip().lower()
+    if BUILD_ASSET.match(asset):
+        return asset
     match = BUILT_FROM.search(notes or "")
     return match.group(1).lower() if match else ""
 
@@ -93,11 +123,15 @@ def compare_release(current: str, current_build: str, latest: str, latest_build:
     equal version with a different build is an update (a reinstall), not "up to
     date".  When either side has no build, the answer falls back to the version,
     which is what every release before 0.19.1 requires.
+
+    The comparison is on `build_key()`, so a 40-character sha and the
+    7-character stamp of that same commit are one build, not a rebuild.
     """
     latest_version = str(latest or "").strip()
     newer = bool(latest_version) and is_newer(latest_version, current)
     same_version = bool(latest_version) and version_key(latest_version) == version_key(current)
-    rebuild = bool(same_version and current_build and latest_build and current_build != latest_build)
+    mine, theirs = build_key(current_build), build_key(latest_build)
+    rebuild = bool(same_version and mine and theirs and mine != theirs)
     return {
         "newer": newer,
         "same_version": same_version,
@@ -373,7 +407,7 @@ class UpdateService:
         if available and not asset:
             note = f"The {release.get('name') or latest} release has no build for this platform yet."
         elif state["rebuild"]:
-            note = f"Same version, newer build — reinstall to get {latest_build}."
+            note = f"Same version, newer build — reinstall to get {build_key(latest_build)}."
         return {
             "current": self._current,
             "current_build": self._build,
@@ -404,6 +438,32 @@ class UpdateService:
         return self.snapshot()
 
     # -- checking ---------------------------------------------------------
+    def _published_build(self, assets: list[dict[str, Any]]) -> str:
+        """The `BUILD` asset's contents, or "" when the release has no such file.
+
+        One extra request, and only when the release ships the file: a release
+        cut before the asset existed answers from its notes, exactly as it did.
+        """
+        entry = next(
+            (asset for asset in assets or []
+             if str(asset.get("name") or "").strip().upper() == BUILD_ASSET_NAME),
+            None,
+        )
+        url = str((entry or {}).get("browser_download_url") or (entry or {}).get("url") or "")
+        if not url:
+            return ""
+        request = urllib.request.Request(
+            url,
+            headers={"Accept": "text/plain", "User-Agent": USER_AGENT},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return (response.read(64) or b"").decode("utf-8", "replace")
+        except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
+            # The notes still carry the sentence, so a missing asset is a fall
+            # back to the older identity, not a failed check.
+            return ""
+
     def check(self, force: bool = False) -> dict[str, Any]:
         with self._lock:
             now = time.time()
@@ -461,9 +521,12 @@ class UpdateService:
         version = str(payload.get("tag_name") or "").strip().lstrip("vV")
         assets = payload.get("assets") or []
         chosen = pick_asset(assets, version=version)
+        body = payload.get("body") or ""
+        build_asset = self._published_build(assets)
+        from_sentence = release_build(body)
         release = {
             "version": version,
-            "build": release_build(payload.get("body") or ""),
+            "build": release_build(body, build_asset),
             "tag": payload.get("tag_name") or "",
             "name": payload.get("name") or payload.get("tag_name") or version,
             "notes": clean_notes(payload.get("body") or ""),
@@ -498,6 +561,23 @@ class UpdateService:
             + ("" if not compare_release(self._current, self._build, version, release["build"])["available"]
                else " (an update is available)")
         )
+        # The version-only fallback is correct for every release cut before the
+        # identity existed, and it is also what a broken publish job looks like.
+        # One line per check, so the two can be told apart from app.log instead
+        # of from a report that a rebuild "never seems to arrive".
+        if not self._build or not release.get("build"):
+            missing = "this copy" if not self._build else f"the {payload.get('tag_name')} release"
+            self._log(
+                f"update check: {missing} names no build, so this answer compares versions only "
+                "and a rebuild of this version cannot be detected"
+            )
+        elif from_sentence and build_asset and build_key(from_sentence) != build_key(build_asset):
+            # The asset wins, but a body that disagrees is how a hand-edited
+            # release page starts lying about the binary on it.
+            self._log(
+                f"update check: the {payload.get('tag_name')} notes say {from_sentence} but its "
+                f"{BUILD_ASSET_NAME} asset says {build_asset.strip()}; using the asset"
+            )
         return self.snapshot()
 
     def _remember(self, error: str, detail: str = "") -> None:
