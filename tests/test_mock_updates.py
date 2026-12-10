@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from rommarcade.updates import UpdateService  # noqa: E402
+from rommarcade.updates import UpdateService, clean_notes  # noqa: E402
 
 
 def _mock_stack():
@@ -115,10 +115,33 @@ class FixtureStates(unittest.TestCase):
         self.assertEqual(MOCK.update_fixture("error")["error"], real["error"])
         self.assertEqual(MOCK.update_fixture("error")["error_detail"], real["error_detail"])
 
-    def test_the_notes_are_the_published_body_including_the_identity_line(self) -> None:
-        notes = MOCK.update_fixture("up-to-date")["notes"]
-        self.assertTrue(notes.startswith("This release was built from commit `047cc79`."))
-        self.assertIn("Full Changelog", notes)
+    def test_the_notes_are_what_the_service_serves_not_what_the_body_says(self) -> None:
+        # Obtained from the app's own formatter over the committed fixture file
+        # rather than copied: `UpdateService` stores `clean_notes(body)`, so a
+        # fixture carrying the raw body photographs a card the app cannot
+        # render.  The file is the input; the function is the expectation.
+        body = MOCK.release_body("0.20.0")
+        served = MOCK.update_fixture("rebuild")["notes"]
+        self.assertEqual(served, clean_notes(body))
+        self.assertNotIn("##", served)
+        self.assertNotIn("* ", served)
+        self.assertNotIn("`", served)
+        self.assertNotIn(" by @", served)
+        self.assertNotEqual(served, body)
+
+    def test_the_fixture_body_is_the_published_bytes_not_prose(self) -> None:
+        # A hand-written body is how this fixture came to carry ten bullets and
+        # zero attribution tails, which left the third rule uncovered and
+        # unrenderable.  These are the facts the real page has.
+        body = MOCK.release_body("0.20.0")
+        self.assertEqual(len(body.rstrip()), 3812)
+        self.assertEqual(body.count(" by @"), 27)
+        self.assertEqual(
+            [line for line in body.split("\n") if line.startswith("* ")].__len__(), 27,
+        )
+        # And it is long enough to truncate, which is the only state that
+        # exercises MAX_NOTES.
+        self.assertGreater(len(clean_notes(body)), 1500)
 
 
 class StubBehaviour(unittest.TestCase):

@@ -260,8 +260,23 @@ def clean_notes(body: str) -> str:
         lines.append(line.strip())
     text = "\n".join(lines).strip()
     if len(text) > MAX_NOTES:
-        text = text[:MAX_NOTES].rstrip() + "\u2026"
+        text = _truncate_notes(text)
     return text
+
+
+def _truncate_notes(text: str) -> str:
+    """Cut to the last whole line that fits, and never end on a bullet marker.
+
+    A byte cut lands mid-bullet: the real `v0.20.0` body is 3813 characters, and
+    cutting at `MAX_NOTES` left the block ending on `\u2022\u2026` — a marker
+    and an ellipsis with no text.  The ellipsis is its own line so it reads as
+    "there is more", and a cut that would strand a `\u2022` drops it instead.
+    """
+    cut = text.rfind("\n", 0, MAX_NOTES)
+    head = text[:cut].rstrip() if cut > 0 else text[:MAX_NOTES].rstrip()
+    if head.endswith("\u2022"):
+        head = head[:-1].rstrip()
+    return f"{head}\n\u2026"
 
 
 def _iso(stamp: float | None) -> str:

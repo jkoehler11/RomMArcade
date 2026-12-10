@@ -67,24 +67,26 @@ RELEASE_APPIMAGE = "RomMArcade-0.20.0-linux-x86_64.AppImage"
 RELEASE_APPIMAGE_BYTES = 24635896
 REBUILD_NOTE = "The 0.20.0 release was built again after this copy."
 
-#: Copied from `gh release view v0.20.0 --json body -q .body` (the identity
-#: sentence #108 added is the first line, and the card renders it), so the notes
-#: preview and the expandable notes are the real page and not fixture English.
-NOTES_0_20_0 = """This release was built from commit `047cc79`.
+#: The release page's own bytes, committed rather than retyped.  A hand-written
+#: body is how this fixture came to carry ten bullets and zero ` by @user in
+#: <url>` tails, so the rule that strips those tails had no fixture covering it
+#: and could not appear in a screenshot.  `dev/fixtures/` is the input; the
+#: card renders `clean_notes()` of it.
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 
-## What's Changed
-* fix(updates): build-aware "Up to date", and a state that records what it describes (#62, #68)
-* fix(updates): tie a saved release answer to the build that asked (#68)
-* fix(updates): a failed check gets its own retry clock
-* fix(library): a failed read is not an empty library
-* fix(types): zero typecheck errors, and the ratchet deleted (#48)
-* ci(release): install the published Windows asset and name the build (#92)
-* fix(installer): a Windows install puts rommarcade on the user PATH (#98)
-* copy(c2-c4): the 38 ruled edits, and two strings the dashes hid (#102)
-* feat(sort): sort by platform, and one heading per platform (#99)
-* test(windows): verify a built installer by running it (#100)
 
-**Full Changelog**: https://github.com/jkoehler11/RomMArcade/compare/v0.19.1...v0.20.0"""
+def release_body(version: str) -> str:
+    """A published release body, by version — the file is the fixture."""
+    with open(os.path.join(FIXTURE_DIR, f"release-{version}.md"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _served_notes(version: str) -> str:
+    """What `/api/status` returns, which is `clean_notes()` of the body."""
+    from rommarcade.updates import clean_notes
+
+    return clean_notes(release_body(version))
+
 
 
 def update_fixture(state: str) -> dict:
@@ -119,7 +121,7 @@ def update_fixture(state: str) -> dict:
         "build": "047cc79",
         "checked_at": "2026-12-10T20:17:00Z",
         "published_at": "2026-12-10T20:16:00Z",
-        "notes": NOTES_0_20_0,
+        "notes": _served_notes("0.20.0"),
         "asset": {"name": RELEASE_APPIMAGE, "size": RELEASE_APPIMAGE_BYTES},
     }
     if state == "up-to-date":

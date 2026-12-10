@@ -24,6 +24,7 @@ from rommarcade.server import App, Handler, Server
 from rommarcade.updates import (
     UpdateError,
     UpdateService,
+    MAX_NOTES,
     clean_notes,
     install_plan,
     is_newer,
@@ -35,6 +36,42 @@ from rommarcade.updates import (
 ASSET_NAME = "RomMArcade-9.9.9-linux-x86_64.AppImage"
 ASSET_BYTES = (b"FAKE-APPIMAGE\n" * 400)[:4096]
 
+
+#: `gh release view v0.20.0 --json body -q .body`, unedited: 27 bullets, every
+#: one carrying the ` by @user in <url>` tail, and long enough to hit MAX_NOTES.
+REAL_0200_BODY = """This release was built from commit `047cc79`.
+
+## What's Changed
+* chore(ci): pin Node to the floor the frontend declares (#50) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/65
+* fix(updates): build-aware "Up to date", and a state that records what it describes (#62, #68) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/64
+* docs(evidence): About on the published 0.19.1 asset by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/66
+* fix(updates): tie a saved release answer to the build that asked (#68) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/69
+* fix(updates): a failed check gets its own retry clock by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/74
+* docs(evidence): the OS sweep, and the real-machine checks behind #72 and #70 by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/78
+* fix(kiosk): gate the streamed uploads; humanise the failed update check (#71, #79 item 6) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/84
+* fix(config): a space in the host is refused, not saved by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/73
+* docs(ux): the voice standard, and the states for #75, #77 and the update error by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/79
+* fix(library): stop re-reading the library on every idle install pulse by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/80
+* fix(library): a failed read is not an empty library by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/81
+* fix(settings): the server status line follows the server on disk by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/82
+* fix(library): a failed ROM read is a stale shelf, not an empty library by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/85
+* docs(evidence): #75, #77 and #85 on b6e54cb by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/88
+* copy: say the thing, name the next click (C1) + a copy lint that can fail (C0) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/86
+* fix(types): zero typecheck errors, and the ratchet deleted (#48) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/89
+* fix(library): the failed-read page does not also say the arcade is empty by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/90
+* chore(release): 0.20.0 by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/91
+* ci(release): install the published Windows asset and name the build (#92) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/93
+* fix(updates): a headless install ends "done", not "restarting" for ever by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/95
+* fix(updates): the About card offers Reload only where a reload changes something by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/97
+* fix(installer): a Windows install puts rommarcade on the user PATH by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/98
+* copy(lint): the null glyph is not prose, and 38 ruled edits for #67 by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/101
+* copy(c2-c4): the 38 ruled edits, and two strings the dashes hid by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/102
+* dev(mock): --patch-unvalidated reaches the patcher's warn state by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/104
+* feat(sort): sort by platform, and one heading per platform (#99) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/106
+* test(windows): verify a built installer by running it (#100) by @jkoehler11 in https://github.com/jkoehler11/RomMArcade/pull/103
+
+
+**Full Changelog**: https://github.com/jkoehler11/RomMArcade/compare/v0.19.1...v0.20.0"""
 
 #: `gh release view v0.20.1 --json body -q .body`, unedited.
 REAL_0201_BODY = """This release was built from commit `6dbc698`.
@@ -192,6 +229,23 @@ class UpdateUnitTests(unittest.TestCase):
     def test_a_bullet_with_a_link_of_its_own_is_left_alone(self):
         body = "## What's Changed\n* docs: the plan lives at https://example.com/plan\n"
         self.assertIn("https://example.com/plan", clean_notes(body))
+
+    def test_a_long_body_truncates_on_a_line_boundary_never_mid_bullet(self):
+        """The real v0.20.0 body hits MAX_NOTES, and a byte cut ended on a bare marker.
+
+        Copied from the published page: 27 bullets, every one carrying the
+        ` by @user in <url>` tail this module strips.
+        """
+        notes = clean_notes(REAL_0200_BODY)
+        self.assertLessEqual(len(notes), MAX_NOTES + 2, "the cut is at a line, plus one ellipsis line")
+        self.assertGreater(len(notes), MAX_NOTES - 120, "the cut keeps the last whole line that fits")
+        self.assertFalse(notes.rstrip().endswith("\u2022"), "a dangling bullet marker is not an ending")
+        self.assertEqual(notes.split("\n")[-1], "\u2026", "the ellipsis is its own line")
+        self.assertNotIn("\u2022\u2026", notes)
+        # The rules ran before the cut, so nothing left behind carries furniture.
+        self.assertNotIn(" by @", notes)
+        self.assertNotIn("https://", notes)
+        self.assertFalse([line for line in notes.split("\n") if line.startswith("Full Changelog")])
 
     def test_notes_are_flattened(self):
         notes = clean_notes(
