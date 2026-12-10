@@ -151,6 +151,95 @@ class UpdateUnitTests(unittest.TestCase):
             self.assertTrue(install_plan(kind="windows")["can_install"])
 
 
+class FakeDownloadUpdates(UpdateService):
+    """The real install path, with a download that is just a temp file."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.relaunched: list[list[str]] = []
+
+    def _download(self, asset):  # noqa: ANN001, ANN201 - test double
+        os.makedirs(self._download_dir, exist_ok=True)
+        path = os.path.join(self._download_dir, "fake.AppImage")
+        with open(path, "wb") as handle:
+            handle.write(b"fake")
+        return path
+
+    def _relaunch(self, argv):  # noqa: ANN001, ANN201 - test double
+        self.relaunched.append(list(argv))
+
+
+class HandOver(unittest.TestCase):
+    """Where an installed update leaves the process.
+
+    Three outcomes, and they used to share one sentence: a window closes and
+    reopens, a source checkout has nothing to relaunch, and a headless service
+    has no shell to quit and nothing to start the new copy.  Saying "reopening"
+    in the last case parked the job at `restarting` for ever, because the waiter
+    script blocks on a pid that never exits.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-handover-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.logs: list[str] = []
+
+    def service(self, can_exit=True, **kwargs):
+        return FakeDownloadUpdates(
+            log=self.logs.append,
+            current="0.2.6",
+            state_path=os.path.join(self.tmp, "state.json"),
+            download_dir=os.path.join(self.tmp, "updates"),
+            can_exit=(lambda: can_exit),
+            **kwargs,
+        )
+
+    def test_a_headless_service_says_restart_rather_than_reopening(self):
+        service = self.service(can_exit=False)
+        with mock.patch.object(updates_mod.sys, "frozen", True, create=True):
+            message = service._hand_over(["/tmp/RomMArcade.AppImage"])
+        self.assertEqual(service.relaunched, [], "nothing can hand over, so nothing is started")
+        self.assertEqual(
+            message,
+            "The update is installed. This process is still running the old build. "
+            "Restart the RomMArcade service to run the new one.",
+        )
+        self.assertTrue(any("keeps serving" in line for line in self.logs), self.logs)
+
+    def test_a_headless_job_ends_done_instead_of_restarting_for_ever(self):
+        target = os.path.join(self.tmp, "RomMArcade.AppImage")
+        service = self.service(can_exit=False)
+        service._job = {"status": "installing", "version": "9.9.9", "progress": 1.0,
+                        "message": "", "error": "", "started_at": 0.0, "finished_at": 0.0}
+        with mock.patch.object(updates_mod.sys, "frozen", True, create=True):
+            service._run({"version": "9.9.9", "asset": {}},
+                         {"kind": "appimage", "target": target})
+        job = service.snapshot()["job"]
+        self.assertEqual(job["status"], "done", "a headless job must reach a terminal state")
+        self.assertIn("still running the old build", job["message"])
+        self.assertIn("Restart the RomMArcade service", job["message"])
+        self.assertTrue(os.path.isfile(target), "the AppImage was still replaced")
+
+    def test_a_window_still_reopens(self):
+        service = self.service(can_exit=True)
+        service._job = {"status": "installing", "version": "9.9.9", "progress": 1.0,
+                        "message": "", "error": "", "started_at": 0.0, "finished_at": 0.0}
+        with mock.patch.object(updates_mod.sys, "frozen", True, create=True), \
+                mock.patch.object(updates_mod.threading, "Timer") as timer:
+            message = service._hand_over(["/tmp/RomMArcade.AppImage"])
+        self.assertEqual(service.relaunched, [["/tmp/RomMArcade.AppImage"]])
+        self.assertEqual(message, "RomMArcade is reopening.")
+        self.assertEqual(service.snapshot()["job"]["status"], "restarting")
+        timer.assert_called_once()
+
+    def test_a_source_checkout_asks_for_a_relaunch_it_does_not_perform(self):
+        service = self.service(can_exit=True)
+        with mock.patch.object(updates_mod.sys, "frozen", False, create=True):
+            message = service._hand_over(["/tmp/RomMArcade.AppImage"])
+        self.assertEqual(service.relaunched, [])
+        self.assertIn("Relaunch RomMArcade", message)
+
+
 class UpdateServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -578,7 +667,9 @@ class UpdateServiceTests(unittest.TestCase):
         service = self.service(kind="bundle")
         with mock.patch.object(service, "_extract_bundle", lambda download, temp: tree):
             message = service._install_bundle(root, os.path.join(tree, "RomMArcade"))
-        self.assertIn("replaced", message)
+        # Not a frozen process here, so the hand-over offers a relaunch rather
+        # than pretending the window is coming back.
+        self.assertIn("Relaunch RomMArcade", message)
         self.assertTrue(os.path.isfile(os.path.join(root, "RomMArcade")))
         self.assertFalse(os.path.exists(os.path.join(root, "marker")))
         with open(os.path.join(root, "RomMArcade")) as handle:
