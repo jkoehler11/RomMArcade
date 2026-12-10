@@ -266,7 +266,9 @@ class App:
         self.started = _now()
         self._pairings: dict[str, dict[str, Any]] = {}
         self._device_identifier = self._load_device_identifier()
-        self._reachability: tuple[float, dict[str, Any]] | None = None
+        # (when, server id, payload): keyed by server so switching cannot show
+        # the previous server's name, and only successful probes are kept.
+        self._reachability: tuple[float, str, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
         self.emulibrary = EmuLibraryService(self.config, self.log)
         self.emulator_updates = EmulatorUpdates(self.emulibrary, self.log, data_dir=data_dir())
@@ -2634,8 +2636,14 @@ class App:
         server = self.active_server()
         if not server:
             return {"configured": False}
-        if not fresh and self._reachability and _now() - self._reachability[0] < 20:
-            return self._reachability[1]
+        server_id = str(server.get("id") or "")
+        if (
+            not fresh
+            and self._reachability
+            and self._reachability[1] == server_id
+            and _now() - self._reachability[0] < 20
+        ):
+            return self._reachability[2]
         info: dict[str, Any] = {
             "configured": True,
             "id": server.get("id"),
@@ -2659,7 +2667,13 @@ class App:
             )
         except RomMError as exc:
             info["error"] = str(exc)
-        self._reachability = (_now(), info)
+        # A failure is never cached: the boot overlay's "Try again" has no other
+        # way to re-probe, and a dead server that answers again must stop
+        # reading as dead the moment someone retries.
+        if info["reachable"]:
+            self._reachability = (_now(), server_id, info)
+        else:
+            self._reachability = None
         return info
 
     # -- dispatch ---------------------------------------------------------
