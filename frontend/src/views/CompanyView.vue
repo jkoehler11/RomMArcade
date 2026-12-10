@@ -44,7 +44,7 @@ const games = computed(() =>
       :title="name"
       :sub="systems.length
         ? `${systems.length} system${systems.length === 1 ? '' : 's'} · ${games} game${games === 1 ? '' : 's'} in this library`
-        : 'No systems from this company are in the library'"
+        : 'No platform from this company is in the library'"
     >
       <template #actions>
         <RouterLink class="btn ghost" to="/platforms"><AppIcon name="grid" /> All platforms</RouterLink>
@@ -58,8 +58,8 @@ const games = computed(() =>
     <EmptyState
       v-else
       glyph="grid"
-      title="No systems here"
-      :body="`RomM has no platform from ${name} in this library.`"
+      title="No platforms here"
+      :body="`RomM lists no platform from ${name} in this library.`"
     >
       <RouterLink class="btn" to="/platforms">All platforms</RouterLink>
     </EmptyState>

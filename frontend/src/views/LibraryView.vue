@@ -295,7 +295,7 @@ function retryFailed(): void {
       v-if="isEmpty"
       glyph="cart"
       title="This library is empty"
-      body="RomM has no games on this server yet, or the account cannot see any. Add games to RomM, then refresh."
+      body="RomM has no games on this server, or this account can't see any. Add games in RomM, then refresh."
     >
       <button class="btn" type="button" @click="recentQuery.refetch(); platformsQuery.refetch(); installsQuery.refetch()">
         <AppIcon name="refresh" /> Refresh

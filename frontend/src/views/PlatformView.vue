@@ -208,7 +208,7 @@ const sortOptions = [
       v-else-if="!local.launcher"
       tone="warn"
       title="No emulator for this platform"
-      text="The game folder exists, but no installed emulator serves this system. Install one from the Emulators page."
+      text="The game folder exists, but no emulator is set up for this platform. Install one on the Emulators page."
     >
       <template #action><RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platform.fs_slug || platform.slug } }">Install an emulator</RouterLink></template>
     </Banner>
@@ -224,9 +224,9 @@ const sortOptions = [
     <EmptyState
       v-else
       glyph="cart"
-      :title="genres.length ? 'No games carry these genres' : 'No games here yet'"
+      :title="genres.length ? 'No game has those genres' : 'No games here yet'"
       :body="genres.length
-        ? `This platform has no game labelled ${genres.join(', ')}. Remove a pill to see the rest.`
+        ? `This platform has no game tagged ${genres.join(', ')}. Remove a pill to see the rest.`
         : 'This platform exists in RomM but has no visible games on this server.'"
     >
       <button v-if="!genres.length" class="btn primary" type="button" @click="uploadOpen = true"><AppIcon name="upload" /> Upload game</button>

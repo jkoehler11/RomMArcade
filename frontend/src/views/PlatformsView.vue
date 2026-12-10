@@ -136,7 +136,7 @@ async function added(created: Platform): Promise<void> {
       v-else-if="filter === 'empty'"
       glyph="grid"
       title="No empty platforms"
-      body="Every platform RomM reports already has games on this server."
+      body="Every platform RomM knows already has at least one game. Use Add platform to create one it doesn't list."
     >
       <button class="btn" type="button" @click="addButton"><AppIcon name="plus" /> Add platform</button>
     </EmptyState>
@@ -146,8 +146,8 @@ async function added(created: Platform): Promise<void> {
       glyph="grid"
       title="No platforms with games"
       :body="withoutGames.length
-        ? `RomM knows ${withoutGames.length} platform${withoutGames.length === 1 ? '' : 's'} without games. Switch to Without games to reach one and upload its first ROM.`
-        : 'RomM has not reported any platforms with games on this server. Add one to start a shelf.'"
+        ? `RomM knows ${withoutGames.length} platform${withoutGames.length === 1 ? '' : 's'} with no games. Open Without games to pick one and upload its first ROM.`
+        : 'RomM reports no platform with games on this server. Create one to start a shelf.'"
     >
       <button class="btn" type="button" @click="addButton"><AppIcon name="plus" /> Add platform</button>
     </EmptyState>

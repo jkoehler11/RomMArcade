@@ -115,7 +115,7 @@ function deleted(): void {
     <EmptyState
       v-else-if="genres.length"
       glyph="grid"
-      title="Nothing here carries those genres"
+      title="No game here has those genres"
       :body="`No game in this collection is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
     >
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
@@ -126,7 +126,7 @@ function deleted(): void {
       :title="isVirtual ? 'Nothing in this grouping' : 'Nothing in here yet'"
       :body="isVirtual
         ? 'RomM builds these from a game\'s metadata, so this one fills in as metadata arrives.'
-        : 'Open a game and use “Add to collection” to put it in this collection.'"
+        : 'Open a game and use Add to collection to put it in this collection.'"
     />
 
     <CollectionDialog v-model:visible="dialogOpen" :item="item" @deleted="deleted" @saved="collectionsQuery.refetch()" />

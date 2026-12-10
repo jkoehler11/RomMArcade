@@ -119,7 +119,7 @@ const sub = computed(() => {
     <div v-if="virtualRows.length" class="collection-grid">
       <CollectionCard v-for="item in virtualRows" :key="item.id" :item="item" />
     </div>
-    <EmptyState v-else glyph="grid" title="Nothing generated yet" body="RomM builds these shelves from the games' own metadata.">
+    <EmptyState v-else glyph="grid" title="Nothing generated yet" body="RomM builds these from each game's metadata. They fill in as metadata arrives.">
       <RouterLink class="btn primary" to="/collections">All collections</RouterLink>
     </EmptyState>
   </template>
@@ -142,7 +142,7 @@ const sub = computed(() => {
     <EmptyState
       v-else-if="continueRoms.length"
       glyph="clock"
-      title="Nothing here carries those genres"
+      title="No game you've played has those genres"
       :body="`None of the games played from this machine is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
     >
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
@@ -163,12 +163,12 @@ const sub = computed(() => {
     <EmptyState
       v-else-if="genres.length"
       glyph="cart"
-      title="No games carry those genres"
+      title="No game has those genres"
       :body="`This library has no game labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
     >
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
-    <EmptyState v-else glyph="cart" title="This library is empty" body="RomM has no games on this server yet.">
+    <EmptyState v-else glyph="cart" title="This library is empty" body="RomM has no games on this server yet. Add them in RomM, then reload this page.">
       <RouterLink class="btn primary" to="/">Browse the library</RouterLink>
     </EmptyState>
   </template>
