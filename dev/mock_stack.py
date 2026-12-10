@@ -843,6 +843,11 @@ def main():
     # (state file so a render pass can change it without a restart).
     parser.add_argument("--updates", choices=UPDATE_STATES, default="",
                         help="serve /api/status.update from a fixture instead of asking GitHub")
+    # The About card's "on this machine" line reads the build stamp, and a
+    # checkout has none — so the rebuild card would render without the
+    # duplicate the fix removes.  This stands in for a published build.
+    parser.add_argument("--build", default="", metavar="SHA7",
+                        help="pretend this checkout was built from SHA7 (the stamp --version prints)")
     args = parser.parse_args()
 
     global LIBRARY, PATCH_VALIDATED
@@ -880,6 +885,15 @@ def main():
     fake_port = fake.server_address[1]
     threading.Thread(target=fake.serve_forever, daemon=True).start()
 
+    if args.build:
+        # Both modules read COMMIT at different moments: server.py when it
+        # answers /api/status, updates.py when the service is constructed.
+        import rommarcade.server as server_module
+        import rommarcade.updates as updates_module
+
+        server_module.COMMIT = args.build
+        updates_module.COMMIT = args.build
+
     from rommarcade.config import ConfigStore
     from rommarcade.server import App, Server, Handler
 
@@ -901,6 +915,9 @@ def main():
     }, create=True)
     httpd = Server(("127.0.0.1", args.port), Handler, app)
     print(f"RomMArcade mock stack on http://127.0.0.1:{args.port}  (RomM {fake_port}, EmuLibrary {emu})")
+    # The fixture lives in this process, on this port: a separate `rommarcade
+    # serve` against the same config would show the real service and none of it.
+    print(f"open http://127.0.0.1:{args.port}/#/settings/about for the About card")
     print(f"MOCK_ROMM_PORT={fake_port}", flush=True)
     if updates_state:
         print(f"MOCK_UPDATES={updates_state}", flush=True)
