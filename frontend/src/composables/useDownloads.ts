@@ -36,6 +36,7 @@ export const useDownloadsStore = createGlobalState(() => {
   }
 
   function apply(next: InstallJob[]): void {
+    const hadJobs = jobs.value.length > 0
     jobs.value = next
     for (const job of next) {
       const key = `${job.id}:${job.status}`
@@ -53,7 +54,10 @@ export const useDownloadsStore = createGlobalState(() => {
         toast(`${job.name || 'Install'} cancelled`, 'info')
       }
     }
-    if (primed.value && !next.length) invalidateAfterInstall()
+    // Only the pulse that empties the queue means "the install finished"; an
+    // idle tray is the normal state, and invalidating the library on every
+    // 5 s pulse threw away the 60 s refetch timer that is meant to do this.
+    if (primed.value && hadJobs && !next.length) invalidateAfterInstall()
   }
 
   async function pollPulse(onDeeplink?: (target: DeeplinkTarget) => void): Promise<void> {
