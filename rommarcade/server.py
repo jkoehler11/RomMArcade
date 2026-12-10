@@ -309,7 +309,15 @@ class App:
         # Set by the desktop shell: how to bring its window forward when a
         # deep link lands.
         self.focus_hook: Any = None
-        self.updates = UpdateService(log=self.log, busy=self.downloads_busy, on_exit=self.request_exit)
+        self.updates = UpdateService(
+            log=self.log,
+            busy=self.downloads_busy,
+            on_exit=self.request_exit,
+            # A window can close itself for the new copy; a headless service has
+            # nothing to restart it, so the job must end honestly instead of
+            # parking at "restarting" for ever.
+            can_exit=lambda: self.exit_hook is not None,
+        )
         # Start the expensive library scan before the first page asks for it, so
         # opening the app does not sit through RomM's slow platform list.
         self._warm_platforms()

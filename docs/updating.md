@@ -71,6 +71,16 @@ What it does depends on how this copy was installed:
 Progress is a real job: downloading with byte counts, then installing, then
 restarting. If the window has to close for the swap, the app reopens by itself.
 
+### A headless service is updated, but it is not restarted for you
+
+`rommarcade serve` has no window to close and nothing to start the new copy, so
+an update replaces the file and stops there: the job ends with
+"The update is installed. Restart the RomMArcade service to run it." The running
+process keeps serving the old code until you restart it, and the file on disk is
+already the new build. If a service manager supervises the process, restart it
+after an update (or let its restart policy do it); nothing is lost by waiting,
+because the swap is already complete.
+
 ## When it cannot install
 
 The About pane says why instead of failing quietly:

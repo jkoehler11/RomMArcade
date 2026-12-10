@@ -166,22 +166,40 @@ class DesktopShellTests(unittest.TestCase):
             def open(url):
                 opened.append(url)
 
+        class RecordingApp(desktop.App):
+            """Keeps the instance so the fallback's state can be read."""
+
+            made: list = []
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                RecordingApp.made.append(self)
+
         real_browser, real_sleep = desktop.webbrowser, desktop.time.sleep
-        real_bridge = desktop.App.start_media_bridge
+        real_bridge, real_app = desktop.App.start_media_bridge, desktop.App
         desktop.webbrowser = FakeBrowser
         # The media bridge waits on a D-Bus name with time.sleep; patching the
         # global sleep would fire inside it instead of in the window loop.
         desktop.App.start_media_bridge = lambda self: None
         desktop.time.sleep = lambda seconds: (_ for _ in ()).throw(KeyboardInterrupt)
+        RecordingApp.made = []
+        desktop.App = RecordingApp
         try:
             port = _free_port()
             code = desktop.run(port=port, reuse=False)
         finally:
             desktop.webbrowser, desktop.time.sleep = real_browser, real_sleep
             desktop.App.start_media_bridge = real_bridge
+            desktop.App = real_app
         self.assertEqual(code, 0)
         self.assertEqual(len(opened), 1, "the UI must be reachable somewhere")
         self.assertIn(str(port), opened[0])
+        # The fallback loops until the process is stopped: there is no window to
+        # close, so an update must not think it can hand over.  Without this the
+        # job parks at "Restarting…" while the file on disk is already new.
+        app = RecordingApp.made[0]
+        self.assertIsNone(app.exit_hook)
+        self.assertFalse(app.updates._can_exit())
 
     def test_window_maximizes_on_a_first_run(self):
         self.assertEqual(self._run(), 0)

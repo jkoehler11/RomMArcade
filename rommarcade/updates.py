@@ -262,6 +262,7 @@ class UpdateService:
         kind: str | None = None,
         busy: Callable[[], bool] | None = None,
         on_exit: Callable[[], None] | None = None,
+        can_exit: Callable[[], bool] | None = None,
     ) -> None:
         self._log = log or (lambda message: None)
         self._api = api_url or os.environ.get("ROMMARCADE_UPDATE_API") or DEFAULT_API
@@ -274,6 +275,10 @@ class UpdateService:
         self._kind = kind or ""
         self._busy = busy
         self._on_exit = on_exit or (lambda: None)
+        # Whether this process can hand over to the new copy at all.  A desktop
+        # window can close itself; a headless `serve` has no shell to quit and
+        # nothing to start the replacement, so it must not pretend it restarted.
+        self._can_exit = can_exit or (lambda: True)
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -703,8 +708,7 @@ class UpdateService:
         finally:
             if os.path.exists(staged):
                 _unlink(staged)
-        self._hand_over([target])
-        return "The AppImage was replaced and RomMArcade is reopening."
+        return self._hand_over([target])
 
     def _install_bundle(self, root: str, download: str) -> str:
         with tempfile.TemporaryDirectory(prefix="rommarcade-update-") as temp:
@@ -721,8 +725,7 @@ class UpdateService:
                 os.rename(backup, root)
                 raise
         self._prune_backups(root, keep=backup)
-        self._hand_over([os.path.join(root, "RomMArcade")])
-        return "The install folder was replaced and RomMArcade is reopening."
+        return self._hand_over([os.path.join(root, "RomMArcade")])
 
     def _extract_bundle(self, download: str, temp: str) -> str:
         """Unpack the release AppImage into a plain folder without FUSE."""
@@ -822,14 +825,31 @@ class UpdateService:
         threading.Timer(2.5, self._on_exit).start()
         return "The setup is running; RomMArcade reopens when it finishes."
 
-    def _hand_over(self, argv: list[str]) -> None:
-        """Start the new copy once this process is gone, then ask the shell to quit."""
+    def _hand_over(self, argv: list[str]) -> str:
+        """Start the new copy once this process is gone, then ask the shell to quit.
+
+        Returns the sentence the job ends on.  The three cases are different
+        outcomes, not one outcome with a caveat: a source checkout is not
+        replaced by a relaunch, a headless service keeps running the old code
+        until someone restarts it, and only a window can close itself and come
+        back.  Saying "reopening" in either of the first two left the job at
+        `restarting` for ever, because the waiter script blocks on a pid that
+        never exits.
+        """
         if not getattr(sys, "frozen", False):
             self._log("update staged in place; a source checkout is not relaunched")
-            return
+            return "The update is installed. Relaunch RomMArcade to run it."
+        if not self._can_exit():
+            self._log(
+                "update installed; this copy keeps serving until the service is "
+                "restarted, so nothing was relaunched"
+            )
+            return ("The update is installed. This process is still running the old build. "
+                    "Restart the RomMArcade service to run the new one.")
         self._relaunch(argv)
         self._job_update(status="restarting", message="RomMArcade is restarting\u2026")
         threading.Timer(1.0, self._on_exit).start()
+        return "RomMArcade is reopening."
 
     def _relaunch(self, argv: list[str]) -> None:
         env = {
