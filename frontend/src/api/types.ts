@@ -117,6 +117,8 @@ export interface KioskStatus {
 export interface Status {
   product: string
   version: string
+  /** CI stamp of the packaged build (`abc1234`); absent or empty in a checkout. */
+  build?: string
   tagline?: string
   configured: boolean
   server: ServerStatus

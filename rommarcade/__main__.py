@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 
 from . import PRODUCT, PRODUCT_TAGLINE, __version__
+from ._build import COMMIT
 from .config import ConfigStore, config_dir, data_dir, normalize_url
 from .deeplink import parse_deeplink
 from .server import run
@@ -190,14 +191,24 @@ def cmd_where(args: argparse.Namespace) -> int:  # noqa: ARG001
     return 0
 
 
+def version_line() -> str:
+    """The one line that names a build: `RomMArcade 0.19.1 (abc1234)`.
+
+    The version comes first and `__version__` is never appended to, so the
+    updater's comparison and the `USER_AGENT` RomM sees are untouched.  A
+    source checkout has no stamp and prints the bare version.
+    """
+    return f"{PRODUCT} {__version__}" + (f" ({COMMIT})" if COMMIT else "")
+
+
 def cmd_version(args: argparse.Namespace) -> int:  # noqa: ARG001
-    print(f"{PRODUCT} {__version__}")
+    print(version_line())
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rommarcade", description=f"{PRODUCT} — {PRODUCT_TAGLINE}")
-    parser.add_argument("--version", action="version", version=f"{PRODUCT} {__version__}")
+    parser.add_argument("--version", action="version", version=version_line())
     sub = parser.add_subparsers(dest="command")
 
     app_cmd = sub.add_parser("app", aliases=["desktop"], help="open RomMArcade in a native desktop window")

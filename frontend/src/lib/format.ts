@@ -102,3 +102,18 @@ export function fmtMinutes(seconds: number | null | undefined): string {
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : pluralForm}`
 }
+
+/**
+ * `0.19.1 (abc1234)` — the one version line every panel renders.
+ *
+ * Two builds of one version are indistinguishable by number, so the build stamp
+ * is the part that names the binary.  A checkout has no stamp and gets the bare
+ * number with no parentheses.  About and UpdateCard share this so one panel
+ * cannot show the same value in two formats.
+ */
+export function versionLine(version: string | null | undefined, build?: string | null): string {
+  const number = String(version || '').trim()
+  if (!number) return '—'
+  const stamp = String(build || '').trim()
+  return stamp ? `${number} (${stamp})` : number
+}

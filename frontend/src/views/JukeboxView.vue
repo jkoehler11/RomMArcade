@@ -35,10 +35,21 @@ const selection = ref<Selection | null>(null)
 const search = ref('')
 const term = ref('')
 
+/**
+ * A click on Refresh / Try again is one attempt per query.  TanStack's retry
+ * would answer a user who has already decided to retry with a second (or
+ * fourth) timeout on a slow server — @ux measured four requests for one click.
+ * The first load keeps its single retry: a NAS that drops one request should
+ * recover without anybody clicking anything.
+ */
+const manualRefresh = ref(false)
+const retryPolicy = (failureCount: number): boolean => (manualRefresh.value ? false : failureCount < 1)
+
 const homeQuery = useQuery({
   queryKey: ['music', 'home'],
   queryFn: () => api.musicHome(false),
   staleTime: 45_000,
+  retry: retryPolicy,
 })
 const home = computed(() => homeQuery.data.value)
 
@@ -47,6 +58,7 @@ const facetQuery = useQuery({
   queryFn: () => api.musicFacet(facet.value, { limit: 200, order_by: 'value' }),
   enabled: computed(() => ['albums', 'artists', 'platforms'].includes(facet.value)),
   staleTime: 60_000,
+  retry: retryPolicy,
 })
 
 const tracksQuery = useQuery({
@@ -71,6 +83,7 @@ const tracksQuery = useQuery({
   },
   enabled: computed(() => Boolean(term.value) || facet.value === 'favorites' || Boolean(selection.value)),
   staleTime: 30_000,
+  retry: retryPolicy,
 })
 
 const tracks = computed<Track[]>(() => tracksQuery.data.value?.items || [])
@@ -172,10 +185,13 @@ async function remove(track: Track): Promise<void> {
   }
 }
 
-function refresh(): void {
-  void homeQuery.refetch()
-  void facetQuery.refetch()
-  void tracksQuery.refetch()
+async function refresh(): Promise<void> {
+  manualRefresh.value = true
+  try {
+    await Promise.all([homeQuery.refetch(), facetQuery.refetch(), tracksQuery.refetch()])
+  } finally {
+    manualRefresh.value = false
+  }
 }
 </script>
 

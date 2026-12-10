@@ -21,6 +21,11 @@ python -m pip install -e ".[build]"
 python packaging/build_desktop.py
 ```
 
+Local builds print the bare version. To see what a packaged app shows for a stamped build, run
+`python packaging/stamp_build.py` before `build_desktop.py`; it rewrites the tracked
+`rommarcade/_build.py`, so restore it afterwards (`git checkout -- rommarcade/_build.py`) — a
+committed sha would make every later build claim that commit, and the stamp test fails on it.
+
 Linux also needs WebKitGTK and PyGObject from the distribution, for example on Arch:
 
 ```bash
