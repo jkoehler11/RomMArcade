@@ -55,6 +55,16 @@ class NormalizedUrlTests(unittest.TestCase):
     def test_an_encoded_space_is_still_a_url(self):
         self.assertEqual(normalize_url("http://nas:8080/rom%20m"), "http://nas:8080/rom%20m")
 
+    def test_a_raw_space_in_the_path_is_refused(self):
+        # The base URL is used as-is; only a path this app builds is quoted.
+        with self.assertRaises(ConfigError) as caught:
+            normalize_url("http://127.0.0.1:9/ro mm")
+        self.assertIn("%20", str(caught.exception))
+
+    def test_a_raw_space_in_the_query_is_refused(self):
+        with self.assertRaises(ConfigError):
+            normalize_url("http://nas:8080/?a=b c")
+
 
 class StoredProfileTests(unittest.TestCase):
     def setUp(self):
