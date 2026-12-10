@@ -633,6 +633,8 @@ a { color: inherit; text-decoration: none; }
 .jukebox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
 .jukebox-card { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .jukebox-card:hover { border-color: rgba(57, 230, 255, .3); }
+/* A placeholder, not a target: no hover glow and no click while the real cards load. */
+.jukebox-card.is-skeleton { pointer-events: none; }
 .jukebox-card-art { flex: none; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; background: rgba(0, 0, 0, .35); }
 .jukebox-card-art img { width: 100%; height: 100%; object-fit: cover; }
 .jukebox-card-art.empty { display: grid; place-items: center; border: 1px dashed var(--line); color: var(--muted-2); }

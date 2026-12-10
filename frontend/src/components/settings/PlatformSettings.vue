@@ -8,6 +8,7 @@ import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import AppIcon from '../ui/AppIcon.vue'
+import EmptyState from '../ui/EmptyState.vue'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -54,7 +55,10 @@ async function hideHeavy(): Promise<void> {
       <div class="card-head">
         <div class="grow">
           <h3>Platforms on this device</h3>
-          <p class="sub">{{ hidden.size }} hidden · {{ platforms.length - hidden.size }} shown on {{ hardware.label || hardware.tier || 'this device' }}.</p>
+          <p class="sub">
+            <template v-if="platformsQuery.isPending.value">Reading platforms from RomM…</template>
+            <template v-else>{{ hidden.size }} hidden · {{ platforms.length - hidden.size }} shown on {{ hardware.label || hardware.tier || 'this device' }}.</template>
+          </p>
         </div>
         <button v-if="heavy.length" class="btn small" type="button" @click="hideHeavy">
           <AppIcon name="download" /> Hide {{ heavy.length }} that look too heavy
@@ -64,7 +68,11 @@ async function hideHeavy(): Promise<void> {
         Hiding a platform removes it from every shelf here, including search and Continue playing.
         Nothing is deleted, and the games are still in RomM.
       </p>
-      <p v-if="platformsQuery.isError.value" class="note">Kiosk mode is on. Enter the PIN from the Kiosk tab to change what this cabinet shows.</p>
+      <div v-if="platformsQuery.isPending.value" class="plat-list" style="margin-top:14px" aria-busy="true">
+        <div v-for="n in 6" :key="n" class="skel row" />
+        <span class="visually-hidden">Loading platforms from RomM</span>
+      </div>
+      <p v-else-if="platformsQuery.isError.value" class="note">Kiosk mode is on. Enter the PIN from the Kiosk tab to change what this cabinet shows.</p>
       <div v-else class="plat-list" style="margin-top:14px">
         <div v-for="platform in platforms" :key="platform.id" class="plat-row" :class="{ 'hidden-now': hidden.has(platform.fs_slug || platform.slug) }">
           <div class="grow">
@@ -81,7 +89,15 @@ async function hideHeavy(): Promise<void> {
           </label>
         </div>
       </div>
-      <p v-if="!platforms.length && !platformsQuery.isError.value" class="note">No platforms yet.</p>
+      <EmptyState
+        v-if="platformsQuery.isSuccess.value && !platforms.length"
+        glyph="grid"
+        title="No platforms yet"
+        body="RomM has not reported a platform. Add one there with a game in it, then check again — hiding is only ever applied to platforms this library knows."
+        data-testid="platforms-empty"
+      >
+        <button class="btn" type="button" @click="platformsQuery.refetch()">Check again</button>
+      </EmptyState>
     </div>
 
     <div class="card" style="margin-top:16px">
