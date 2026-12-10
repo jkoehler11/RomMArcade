@@ -156,7 +156,10 @@ try {
     $installer = $installers[0]
     Write-Host "subject: $($installer.Name) ($($installer.Length) bytes) sha256=$((Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash)"
 
-    $installLog = Join-Path ([System.IO.Path]::GetTempPath()) 'rommarcade-install.log'
+    # RUNNER_TEMP is where the workflow uploads from; the user temp is only a
+    # fallback so the script still works when run by hand.
+    $logDir = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
+    $installLog = Join-Path $logDir 'rommarcade-install.log'
     $install = Start-Process -FilePath $installer.FullName `
         -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/LOG=$installLog" `
         -Wait -PassThru
@@ -270,7 +273,19 @@ try {
     $dirGone = -not (Test-Path -LiteralPath $installDir)
     $after = Get-RawPath $envKey
     $countAfter = Count-Entry $after $installDir
-    $pathRestored = if ($null -eq $snapshot.Value) { $null -eq $after } else { $after -eq $snapshot.Value }
+    if ($null -eq $snapshot.Value) {
+        $pathRestored = $null -eq $after
+    } else {
+        # Entries, not bytes: AddToUserPath re-serialises the whole value and
+        # drops empty pieces (';;' and a trailing ';', which the runner's own
+        # Path has), so a raw-string comparison fails on a correct installer.
+        $beforeEntries = @(Split-Entries $snapshot.Value | ForEach-Object { Normalize $_ })
+        $afterEntries = @(Split-Entries $after | ForEach-Object { Normalize $_ })
+        $pathRestored = (($beforeEntries -join ';') -eq ($afterEntries -join ';'))
+        if ($pathRestored -and $after -ne $snapshot.Value) {
+            Note "uninstall restored every entry but re-serialised the value (empty pieces dropped by design): before='$($snapshot.Value)' after='$after'"
+        }
+    }
     Report '5/5 uninstall' ($dirGone -and $countAfter -eq 0 -and $pathRestored) `
         "dir gone=$dirGone entries=$countAfter value-matches-pre-install=$pathRestored; raw='$after'"
 } finally {
