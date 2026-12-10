@@ -1,0 +1,25 @@
+{
+ "issue": "#44 follow-up — the build stamp, read by both the CLI and About",
+ "build": {
+  "binary": "dist/RomMArcade (PyInstaller one-file built from this branch, stamped with packaging/stamp_build.py)",
+  "version": "/api/status version 0.19.0, build 312fad3",
+  "served_by": "ROMARCADE_HOME=<scratch>/aboutcfg ./dist/RomMArcade serve --port 8921, configured against the mock RomM on :8791 so the About tab is reachable",
+  "viewport": "1000x640 Chromium device metrics"
+ },
+ "rows": [
+  {
+   "claim": "About names the build listening next to the version",
+   "capture": "evidence/about-build-stamp-1000.png",
+   "facts": ["VERSION 0.19.0 (312fad3)", "SERVER http://127.0.0.1:8791", "EMULATORS EmuLibrary unavailable", "DATA ~/.local/share/rommarcade"],
+   "doc_overflow": 0
+  },
+  {
+   "claim": "one click on Try again is one attempt per endpoint, not four",
+   "method": "serve_frame.py --hold /api/music --fail /api/music --delay 6 (each attempt answered 503 after 6 s), fetch() instrumented in the page, resource timing read after the click",
+   "before_click": "initial load: /api/music 6004 ms, /api/music/facets/games 6007 ms — the first-load retry is visible as the second pair",
+   "after_one_click": "2 requests, one per endpoint, at +0 ms and +1 ms; durations 6002 ms and 6003 ms; no further attempts; the error frame returned at ~6.2 s, i.e. one timeout",
+   "note": "An earlier run showed +4 because the harness timed out on an async click and the click was then issued a second time; the instrumented run above is one click."
+  }
+ ],
+ "not_claimed": "The height delta between skeleton and populated content is unmeasured: the mock library has no soundtracks, so the loading frame resolves to the empty state (per @pm, PR text only)."
+}
