@@ -65,7 +65,7 @@ UPDATE_STATES = ("unchecked", "up-to-date", "available", "rebuild", "ahead", "er
 RELEASE_URL = "https://github.com/jkoehler11/RomMArcade/releases/tag/v0.20.0"
 RELEASE_APPIMAGE = "RomMArcade-0.20.0-linux-x86_64.AppImage"
 RELEASE_APPIMAGE_BYTES = 24635896
-REBUILD_NOTE = "Same version, newer build — reinstall to get 047cc79."
+REBUILD_NOTE = "The 0.20.0 release was built again after this copy."
 
 #: Copied from `gh release view v0.20.0 --json body -q .body` (the identity
 #: sentence #108 added is the first line, and the card renders it), so the notes

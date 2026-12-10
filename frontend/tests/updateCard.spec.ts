@@ -5,7 +5,7 @@ import type { UpdateInfo } from '@/api/types'
 
 // The card reads the update store and the status snapshot. Only the snapshot
 // the card is handed matters, so both answer with the smallest shape.
-const state = vi.hoisted(() => ({ info: null as UpdateInfo | null }))
+const state = vi.hoisted(() => ({ info: null as UpdateInfo | null, status: null as unknown as { value: Record<string, unknown> } }))
 
 vi.mock('@/composables/useUpdates', () => ({
   useUpdatesStore: () => ({
@@ -19,12 +19,13 @@ vi.mock('@/composables/useUpdates', () => ({
 }))
 
 vi.mock('@/composables/useStatus', () => ({
-  useStatusStore: () => ({ status: ref({ version: '0.17.0' }) }),
+  useStatusStore: () => ({ status: state.status }),
 }))
 
 import UpdateCard from '@/components/settings/UpdateCard.vue'
 
-function card(overrides: Partial<UpdateInfo> = {}) {
+function card(overrides: Partial<UpdateInfo> = {}, status: Record<string, unknown> = { version: '0.17.0' }) {
+  state.status = ref(status)
   state.info = {
     current: '0.17.0',
     latest: '0.17.0',
@@ -38,6 +39,7 @@ function card(overrides: Partial<UpdateInfo> = {}) {
 
 describe('the app update card', () => {
   it('names itself after the app when the dialog asks for that', () => {
+    state.status = ref({ version: '0.17.0' })
     state.info = { current: '0.17.0', latest: '0.17.0', available: false } as UpdateInfo
     const wrapper = mount(UpdateCard, { props: { heading: 'RomMArcade' } })
     expect(wrapper.find('h3').text()).toBe('RomMArcade')
@@ -98,11 +100,50 @@ describe('the app update card', () => {
       build: 'def5678',
       available: true,
       rebuild: true,
-      install_note: 'Same version, newer build — reinstall to get def5678.',
+      install_note: 'The 0.19.1 release was built again after this copy.',
     })
     expect(wrapper.find('.chip').text()).toBe('Newer build')
-    expect(wrapper.text()).toContain('Same version, newer build — reinstall to get def5678.')
+    expect(wrapper.text()).toContain('The 0.19.1 release was built again after this copy.')
     expect(wrapper.text()).not.toContain('Up to date')
+  })
+
+  it('names the build being offered, not only the version both sides share', () => {
+    // The rebuild state's version line is the only place the target build
+    // appears once the hint stops printing a hash (#105).
+    const wrapper = card({
+      current: '0.20.0',
+      current_build: 'aaae71d',
+      latest: '0.20.0',
+      build: '047cc79',
+      available: true,
+      rebuild: true,
+      install_note: 'The 0.20.0 release was built again after this copy.',
+    })
+    expect(wrapper.find('.card-head .sub').text()).toBe(
+      'Version 0.20.0 on this machine · latest release 0.20.0 (047cc79).',
+    )
+    // And with the running stamp present, the same line names both builds — the
+    // shape the rc1 cohort sees, where the duplicate is visible.
+    const stamped = card({
+      current: '0.20.0',
+      current_build: 'aaae71d',
+      latest: '0.20.0',
+      build: '047cc79',
+      available: true,
+      rebuild: true,
+    }, { version: '0.20.0', build: 'aaae71d' })
+    expect(stamped.find('.card-head .sub').text()).toBe(
+      'Version 0.20.0 (aaae71d) on this machine · latest release 0.20.0 (047cc79).',
+    )
+  })
+
+  it('offers a reinstall rather than an install or a platform runner on a rebuild', () => {
+    const mac = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'macos' })
+    expect(mac.findAll('button').map((button) => button.text())).toContain('Reinstall this build')
+    const win = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'windows' })
+    const labels = win.findAll('button').map((button) => button.text())
+    expect(labels).toContain('Reinstall this build')
+    expect(labels).not.toContain('Run installer')
   })
 
   it('stays green when the version and the build both match', () => {
