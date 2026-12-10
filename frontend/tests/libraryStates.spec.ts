@@ -1,0 +1,162 @@
+/**
+ * #75: the Library page had no error state, so a failed `/api/platforms` read
+ * rendered "This library is empty" — a fact the app never established.  Three
+ * branches: error with nothing to show, error with rows still useful, and the
+ * true-empty case, which must stay byte-identical.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
+import { mount, RouterLinkStub } from '@vue/test-utils'
+
+const qs = vi.hoisted(() => ({
+  platforms: null as unknown as Record<string, unknown>,
+  installs: null as unknown as Record<string, unknown>,
+  roms: null as unknown as Record<string, unknown>,
+  shelves: null as unknown as Record<string, unknown>,
+}))
+
+vi.mock('@/composables/queries', () => ({
+  usePlatformsQuery: () => qs.platforms,
+  useInstallsQuery: () => qs.installs,
+  useRomListQuery: () => qs.roms,
+  useGenreShelvesQuery: () => qs.shelves,
+}))
+vi.mock('@/composables/useStatus', () => ({
+  useStatusStore: () => ({ emulationReady: ref(true), status: ref(null) }),
+}))
+vi.mock('@/composables/useDownloads', () => ({
+  useDownloadsStore: () => ({ jobs: ref([]) }),
+}))
+
+import LibraryView from '@/views/LibraryView.vue'
+
+/** Every shape the view reads, from one query object. */
+function makeQuery(
+  rows: Record<string, unknown>[] = [],
+  { error = null as Error | null, pending = false } = {},
+) {
+  return {
+    isPending: ref(pending),
+    isError: ref(Boolean(error)),
+    error: ref(error),
+    refetch: vi.fn(),
+    platforms: ref(rows),
+    roms: ref(rows),
+    installs: ref(rows),
+    history: ref([]),
+    total: ref(rows.length),
+    rows: ref(rows),
+    basis: ref('library'),
+    played: ref(0),
+    params: ref({}),
+    isLoading: ref(pending),
+    isSuccess: ref(!error && !pending),
+  }
+}
+
+function mountView() {
+  return mount(LibraryView, {
+    global: {
+      stubs: {
+        SectionRail: true,
+        HeroBanner: true,
+        PlatformCard: true,
+        GameCard: true,
+        PageSkeleton: true,
+        RouterLink: RouterLinkStub,
+      },
+    },
+  })
+}
+
+describe('Library read states', () => {
+  beforeEach(() => {
+    qs.platforms = makeQuery()
+    qs.installs = makeQuery()
+    qs.roms = makeQuery()
+    qs.shelves = makeQuery()
+  })
+
+  it('does not claim an empty library when the platform read failed', async () => {
+    qs.platforms = makeQuery([], { error: new Error('the RomM server at http://nas:7676 timed out.') })
+
+    const wrapper = mountView()
+
+    expect(wrapper.find('.empty').text()).toContain("Your library didn't load")
+    expect(wrapper.text()).not.toContain('This library is empty')
+    expect(wrapper.text()).not.toContain('NO GAMES YET')
+    const body = wrapper.get('.empty p')
+    expect(body.text()).toContain('RomM answered with an error')
+    expect(body.attributes('role')).toBe('status')
+    // The server's own words are one click down, not the sentence.
+    expect(wrapper.get('details .raw').text()).toContain('GET /api/platforms · the RomM server at http://nas:7676 timed out.')
+
+    await wrapper.get('.empty button.btn').trigger('click')
+    expect(qs.platforms.refetch).toHaveBeenCalledTimes(1)
+    expect(qs.installs.refetch).not.toHaveBeenCalled()
+    expect(qs.roms.refetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the rows and names the missing one when only the newest games failed', () => {
+    qs.platforms = makeQuery([
+      { id: 1, fs_slug: 'nes', name: 'NES', game_count: 12, is_game_platform: true },
+    ])
+    qs.roms = makeQuery([], { error: new Error('RomM answered with something that was not JSON.') })
+
+    const wrapper = mountView()
+
+    expect(wrapper.text()).toContain("Some of this page didn't load.")
+    expect(wrapper.text()).toContain(
+      "Platforms and installed games are here. The newest games didn't come back, so that row is missing.",
+    )
+    expect(wrapper.find('.empty').exists()).toBe(false)
+    // The failure is announced, not shouted over the rows.
+    expect(wrapper.find('[aria-live="polite"]').exists()).toBe(true)
+  })
+
+  it('retries only the query that failed', async () => {
+    qs.platforms = makeQuery([
+      { id: 1, fs_slug: 'nes', name: 'NES', game_count: 12, is_game_platform: true },
+    ])
+    qs.roms = makeQuery([], { error: new Error('no JSON') })
+
+    const wrapper = mountView()
+    await wrapper.get('.bios-banner button.btn').trigger('click')
+
+    expect(qs.roms.refetch).toHaveBeenCalledTimes(1)
+    expect(qs.platforms.refetch).not.toHaveBeenCalled()
+    expect(qs.installs.refetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps the error on screen while a retry runs, instead of flashing the skeleton', async () => {
+    qs.platforms = makeQuery([], { error: new Error('dead') })
+    const wrapper = mountView()
+    expect(wrapper.find('.empty').exists()).toBe(true)
+    const platforms = qs.platforms as unknown as ReturnType<typeof makeQuery>
+
+    // A dataless query goes back to `pending` while TanStack retries it; that
+    // used to replace the whole page with the skeleton for the retry's length.
+    platforms.isError.value = false
+    platforms.isPending.value = true
+    await nextTick()
+    expect(wrapper.find('.empty').exists()).toBe(true)
+    expect(wrapper.text()).toContain("Your library didn't load")
+
+    // The retry succeeds: the error block gives way to the rows.
+    platforms.isPending.value = false
+    platforms.platforms.value = [
+      { id: 1, fs_slug: 'nes', name: 'NES', game_count: 3, is_game_platform: true },
+    ]
+    await nextTick()
+    expect(wrapper.text()).not.toContain("Your library didn't load")
+  })
+
+  it('keeps the true-empty state when every query answered', () => {
+    const wrapper = mountView()
+
+    expect(wrapper.text()).toContain('This library is empty')
+    expect(wrapper.text()).toContain('Add games to RomM, then refresh.')
+    expect(wrapper.text()).not.toContain("didn't load")
+    expect(wrapper.get('.empty').classes()).not.toContain('bad')
+  })
+})

@@ -8,6 +8,7 @@ import { plural } from '@/lib/format'
 import { randomIndex } from '@/lib/random'
 import { pseudoRomFromInstall, withInstallJob, platformForSlug } from '@/lib/rom'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import Banner from '@/components/ui/Banner.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import PlatformCard from '@/components/ui/PlatformCard.vue'
 import SectionRail from '@/components/ui/SectionRail.vue'
@@ -100,12 +101,116 @@ const loading = computed(() =>
   || (featuredNeedsFetch.value && featuredQuery.isPending.value),
 )
 
-const isEmpty = computed(() => !loading.value && !recent.value.length && !installs.value.length)
+function reason(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return error ? String(error) : 'no answer'
+}
+
+function joinWords(words: string[]): string {
+  if (words.length <= 1) return words[0] ?? ''
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`
+}
+
+function sentenceCase(text: string): string {
+  const first = text.charAt(0)
+  return first ? first.toUpperCase() + text.slice(1) : text
+}
+
+/**
+ * A failed read is not an empty library.  The three queries answer separately,
+ * so the page names the part that is missing and keeps the rest; only when none
+ * of them returned anything is the page replaced by the error block.
+ */
+const failState = computed(() => {
+  const parts = [
+    {
+      failed: platformsQuery.isError.value, here: 'Platforms', missing: 'the platform list',
+      route: 'GET /api/platforms', message: reason(platformsQuery.error.value),
+    },
+    {
+      failed: installsQuery.isError.value, here: 'installed games', missing: 'your installed games',
+      route: 'GET /api/installs', message: reason(installsQuery.error.value),
+    },
+    {
+      failed: recentQuery.isError.value, here: 'the newest games', missing: 'the newest games',
+      route: 'GET /api/roms?limit=24&sort=newest', message: reason(recentQuery.error.value),
+    },
+  ]
+  const failed = parts.filter((part) => part.failed)
+  const here = parts.filter((part) => !part.failed).map((part) => part.here)
+  const missing = failed.map((part) => part.missing)
+  const hereText = here.length
+    ? `${sentenceCase(joinWords(here))} ${here.length === 1 ? 'is' : 'are'} here. `
+    : ''
+  return {
+    failed,
+    detail: failed.map((part) => `${part.route} · ${part.message}`).join('\n'),
+    text: failed.length
+      ? `${hereText}${sentenceCase(joinWords(missing))} didn't come back, so `
+        + `${missing.length === 1 ? 'that row is' : 'those rows are'} missing.`
+      : '',
+  }
+})
+
+const hasRows = computed(() => Boolean(
+  withGames.value.length || recent.value.length || installs.value.length || shelvesQuery.rows.value.length,
+))
+
+/**
+ * What the page is showing about a failure.  A refetch of a query with no data
+ * goes back to `isPending`, so deriving this from the live flags alone blanked
+ * the page behind the skeleton for the length of the retries — every 60 s on a
+ * dead server.  Keep the last failure until something actually succeeds.
+ */
+const shownFailure = ref(failState.value)
+watch([loading, failState], ([busy, state]) => {
+  if (state.failed.length) shownFailure.value = state
+  else if (!busy) shownFailure.value = state
+}, { immediate: true })
+
+/** The skeleton is for the first draw; a retry updates in place. */
+const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.length)
+
+const isEmpty = computed(() => !loading.value && !shownFailure.value.failed.length
+  && !recent.value.length && !installs.value.length)
+
+/** Retry only what failed; a row that answered is not asked again. */
+function retryFailed(): void {
+  if (platformsQuery.isError.value) void platformsQuery.refetch()
+  if (installsQuery.isError.value) void installsQuery.refetch()
+  if (recentQuery.isError.value) void recentQuery.refetch()
+  if (shelvesQuery.isError.value) void shelvesQuery.refetch()
+}
 </script>
 
 <template>
-  <PageSkeleton v-if="loading" :cards="10" />
+  <PageSkeleton v-if="showSkeleton" :cards="10" />
+  <EmptyState
+    v-else-if="shownFailure.failed.length && !hasRows"
+    glyph="alert"
+    tone="bad"
+    title="Your library didn't load"
+    body="RomM answered with an error, so there are no rows to show. Your games are still on the server."
+    :detail="shownFailure.detail"
+  >
+    <div class="row">
+      <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Try again</button>
+      <RouterLink class="btn ghost" to="/settings/server"><AppIcon name="server" /> Server settings</RouterLink>
+    </div>
+  </EmptyState>
   <template v-else>
+    <div v-if="shownFailure.failed.length" aria-live="polite">
+      <Banner
+        tone="bad"
+        title="Some of this page didn't load."
+        :text="shownFailure.text"
+        :detail="shownFailure.detail"
+      >
+        <template #action>
+          <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Try again</button>
+        </template>
+      </Banner>
+    </div>
     <HeroBanner :rom="featured" :local-count="installs.length" />
 
     <SectionRail
@@ -185,7 +290,7 @@ const isEmpty = computed(() => !loading.value && !recent.value.length && !instal
       v-if="isEmpty"
       glyph="cart"
       title="This library is empty"
-      body="RomM has no games on this server yet, or the account cannot see any. Add games to RomM and refresh."
+      body="RomM has no games on this server yet, or the account cannot see any. Add games to RomM, then refresh."
     >
       <button class="btn" type="button" @click="recentQuery.refetch(); platformsQuery.refetch(); installsQuery.refetch()">
         <AppIcon name="refresh" /> Refresh
