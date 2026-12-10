@@ -263,7 +263,7 @@ onMounted(async () => {
       const detail = await api.rom(id)
       const rom = detail.rom
       if (!rom) throw new Error(`ROM ${id} is not on this cabinet`)
-      if (!rom.installed) throw new Error(`${rom.name} is not installed — an operator can install it from the library.`)
+      if (!rom.installed) throw new Error(`${rom.name} is not installed. An operator can install it from the library.`)
       await launch(rom)
     } catch (error) {
       toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 7000)
