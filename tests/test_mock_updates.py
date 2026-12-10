@@ -1,0 +1,157 @@
+"""The mock's About-card fixtures have to be the app's own shape, not a sketch.
+
+`dev/mock_stack.py --updates <state>` exists so the rebuild card can be
+screenshotted without live GitHub.  A fixture that drifts from
+`UpdateService.snapshot()` would photograph a card the app cannot render, which
+is the failure mode a mock is supposed to remove — so the keys, the rebuild
+sentence and the error text are all compared against the real service here.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+import urllib.error
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from rommarcade.updates import UpdateService  # noqa: E402
+
+
+def _mock_stack():
+    path = os.path.join(ROOT, "dev", "mock_stack.py")
+    spec = importlib.util.spec_from_file_location("mock_stack_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+MOCK = _mock_stack()
+
+
+def _service(current: str, build: str) -> UpdateService:
+    tmp = tempfile.mkdtemp(prefix="mock-updates-")
+    return UpdateService(current=current, build=build, kind="appimage",
+                         state_path=os.path.join(tmp, "state.json"),
+                         download_dir=os.path.join(tmp, "updates"))
+
+
+def _published(service: UpdateService, version: str, build: str) -> dict:
+    """The snapshot the real service returns for that release."""
+    service._state["checked_version"] = service._current
+    service._state["checked_build"] = service._build
+    service._state["release"] = {
+        "version": version,
+        "build": build,
+        "name": f"RomMArcade {version}",
+        "asset": {"name": MOCK.RELEASE_APPIMAGE, "size": MOCK.RELEASE_APPIMAGE_BYTES,
+                  "url": "https://example.invalid/app"},
+    }
+    return service.snapshot()
+
+
+class FixtureShape(unittest.TestCase):
+    def test_every_state_carries_the_keys_the_app_returns(self) -> None:
+        real = set(_published(_service("0.19.1", "261342c"), "0.19.1", "261342c").keys())
+        for state in MOCK.UPDATE_STATES:
+            with self.subTest(state=state):
+                fixture = MOCK.update_fixture(state)
+                self.assertEqual(set(fixture.keys()), real,
+                                 f"{state} does not match UpdateService.snapshot()'s keys")
+
+    def test_an_unknown_state_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            MOCK.update_fixture("nonsense")
+
+
+class FixtureStates(unittest.TestCase):
+    def test_rebuild_is_the_rc1_pair_against_the_final_build(self) -> None:
+        fixture = MOCK.update_fixture("rebuild")
+        self.assertEqual((fixture["current"], fixture["current_build"]), ("0.20.0", "aaae71d"))
+        self.assertEqual((fixture["latest"], fixture["build"]), ("0.20.0", "047cc79"))
+        self.assertTrue(fixture["rebuild"] and fixture["available"] and fixture["can_install"])
+
+    def test_the_rebuild_sentence_is_the_one_the_app_writes(self) -> None:
+        # The mock repeats updates.py's rebuild branch; #105 changes both. This
+        # is the test that fails when only one of them moves.
+        real = _published(_service("0.20.0", "aaae71d"), "0.20.0", "047cc79")
+        self.assertTrue(real["rebuild"])
+        self.assertEqual(MOCK.update_fixture("rebuild")["install_note"], real["install_note"])
+
+    def test_available_ahead_up_to_date_and_error_disagree_where_they_must(self) -> None:
+        available = MOCK.update_fixture("available")
+        self.assertTrue(available["available"])
+        self.assertFalse(available["rebuild"])
+        self.assertEqual(available["current"], "0.19.1")
+
+        ahead = MOCK.update_fixture("ahead")
+        self.assertTrue(ahead["ahead"])
+        self.assertFalse(ahead["available"])
+        self.assertIsNone(ahead["asset"])
+        self.assertFalse(ahead["can_install"])
+
+        current = MOCK.update_fixture("up-to-date")
+        self.assertFalse(current["available"] or current["rebuild"] or current["ahead"])
+        self.assertEqual(current["build"], current["current_build"])
+
+        unchecked = MOCK.update_fixture("unchecked")
+        self.assertEqual((unchecked["latest"], unchecked["checked_at"], unchecked["error"]), ("", "", ""))
+
+    def test_the_error_state_is_the_string_the_service_really_writes(self) -> None:
+        service = _service("0.20.0", "047cc79")
+
+        def refuse(request, timeout=None):  # noqa: ARG001
+            raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+        with mock.patch("rommarcade.updates.urllib.request.urlopen", refuse):
+            real = service.check(force=True)
+        self.assertEqual(MOCK.update_fixture("error")["error"], real["error"])
+        self.assertEqual(MOCK.update_fixture("error")["error_detail"], real["error_detail"])
+
+    def test_the_notes_are_the_published_body_including_the_identity_line(self) -> None:
+        notes = MOCK.update_fixture("up-to-date")["notes"]
+        self.assertTrue(notes.startswith("This release was built from commit `047cc79`."))
+        self.assertIn("Full Changelog", notes)
+
+
+class StubBehaviour(unittest.TestCase):
+    def _stub(self, state: str):
+        tmp = tempfile.mkdtemp(prefix="mock-updates-state-")
+        path = os.path.join(tmp, "updates-state")
+        return MOCK.MockUpdates(path, state), path
+
+    def test_check_returns_the_fixture_instead_of_asking_github(self) -> None:
+        stub, _ = self._stub("rebuild")
+        with mock.patch("rommarcade.updates.urllib.request.urlopen") as fetch:
+            info = stub.check(force=True)
+            fetch.assert_not_called()
+        self.assertTrue(info["rebuild"])
+        self.assertEqual(info["error"], "")
+
+    def test_dismiss_follows_the_versions_the_way_snapshot_reads_it(self) -> None:
+        stub, _ = self._stub("rebuild")
+        self.assertFalse(stub.snapshot()["dismissed"])
+        self.assertTrue(stub.dismiss("0.20.0")["dismissed"])
+        self.assertTrue(stub.snapshot()["dismissed"])
+        self.assertFalse(stub.dismiss("")["dismissed"])
+
+    def test_the_state_file_switches_without_a_restart(self) -> None:
+        stub, path = self._stub("rebuild")
+        self.assertTrue(stub.snapshot()["rebuild"])
+        with open(path, "w") as handle:
+            handle.write("error")
+        self.assertEqual(stub.snapshot()["error"], "GitHub couldn't be reached. It tries again in about 15 minutes.")
+        with open(path, "w") as handle:
+            handle.write("not-a-state")
+        self.assertEqual(stub.snapshot()["latest"], "", "an unreadable state falls back to unchecked")
+
+
+if __name__ == "__main__":
+    unittest.main()
