@@ -150,10 +150,15 @@ Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/r
 Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
 Silicon, where the macOS build is Intel-only.
 
+The two Linux AppImages are not built on the same base, so they do not have the same floor: **x86-64 is
+built on Ubuntu 24.04 (glibc 2.39)**, **aarch64 on Ubuntu 22.04 (glibc 2.35)**. On an older
+distribution the aarch64 build is the one more likely to start, and a "cannot execute" error is usually
+glibc rather than a broken download.
+
 | Platform | Install |
 | --- | --- |
-| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs WebKitGTK 4.1 and PyGObject. |
-| **Linux, aarch64** | The `-aarch64.AppImage`, same steps and the same WebKitGTK 4.1 / PyGObject requirement. Built on Ubuntu 22.04, so it needs no glibc newer than 2.35. |
+| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.39 or newer** (Ubuntu 24.04, Debian 13), WebKitGTK 4.1 and PyGObject. |
+| **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1 and PyGObject. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 | **macOS** | No `.pkg` ships with a release. The macOS build is run by hand and is Intel-only, so an Apple Silicon Mac needs Rosetta 2, or build it from source. |
 
