@@ -114,7 +114,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          # 22.04 for both Linux legs, for the same reason twice: a 24.04 build
+          # is glibc 2.39, so the x86_64 AppImage refuses to start on Debian 12
+          # (2.36) and Ubuntu 22.04 (2.35) — while this is the artifact most
+          # users download.  The floor a user reads is the one measured off the
+          # payload (audit/RELEASE.md row 11), never the base image's, so the
+          # published v0.20.3 payload is what README states (2.38) until the
+          # next payload is measured and row 11's cell moves with it.
+          # 22.04's package names differ from 24.04's for PyGObject and the
+          # girepository headers; `arm64-run.yml` already installs the same set
+          # on the aarch64 leg, so the x86 leg's step is exercised by that leg.
+          - os: ubuntu-22.04
             label: Linux x86_64
             artifact: RomMArcade-linux-x86_64
           # 22.04 on purpose: the arm64 AppImage has to run on Raspberry Pi OS
