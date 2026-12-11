@@ -706,7 +706,10 @@ class UpdateService:
         if not snapshot["available"]:
             raise UpdateError("This copy is already on the latest release.")
         if not snapshot["asset"]:
-            raise UpdateError(snapshot["state_note"] or "That release has no build for this platform.")
+            # `snapshot()` sets `state_note` whenever a release is available with
+            # no asset, so this is never empty and needs no second wording: one
+            # fact, one sentence, the same one the card shows.
+            raise UpdateError(snapshot["state_note"])
         if not snapshot["can_install"]:
             raise UpdateError(snapshot["install_note"] or "This copy cannot update itself.")
         if self._busy and self._busy():
