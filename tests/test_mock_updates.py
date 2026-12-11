@@ -331,31 +331,35 @@ class RebuildNeedsTheFlag(unittest.TestCase):
 class AnUnpublishedVersion(unittest.TestCase):
     """The bump commit, before a tag: recorded, and not a release."""
 
+    # A version that is always unpublished, so these rows keep testing the
+    # semantics after every real release has a build.
+    UNPUBLISHED = "9.9.9"
+
+    def _table_with(self, version: str) -> dict:
+        return {**MOCK.RELEASES, version: []}
+
     def test_it_is_not_newer_than_the_release_before_it(self) -> None:
         # If `_newer_than` counted a buildless version, `--updates available`
         # would reach `_builds(newer)[-1]` on an empty list and die.
-        newest_published = MOCK._published()[-1]
-        for version, builds in MOCK.RELEASES.items():
-            if builds:
-                continue
-            self.assertNotEqual(MOCK._newer_than(MOCK._older_than(version)), version)
-            self.assertEqual(MOCK._older_than(version), newest_published)
-            self.assertEqual(MOCK._builds(version), [])
-            self.assertEqual(MOCK._app_build(version), "", "no published stamp to print")
+        with mock.patch.object(MOCK, "RELEASES", self._table_with(self.UNPUBLISHED)):
+            newest_published = MOCK._published()[-1]
+            self.assertNotIn(self.UNPUBLISHED, MOCK._published())
+            self.assertEqual(MOCK._newer_than(MOCK._older_than(self.UNPUBLISHED)), "")
+            self.assertEqual(MOCK._older_than(self.UNPUBLISHED), newest_published)
+            self.assertEqual(MOCK._builds(self.UNPUBLISHED), [])
+            self.assertEqual(MOCK._app_build(self.UNPUBLISHED), "", "no published stamp to print")
 
     def test_up_to_date_degrades_rather_than_naming_a_release_that_does_not_exist(self) -> None:
-        for version, builds in MOCK.RELEASES.items():
-            if builds:
-                continue
-            with self.subTest(version=version):
-                out = io.StringIO()
-                with mock.patch("sys.stderr", out), mock.patch.object(MOCK, "SPOOF_VERSION", version), \
-                        mock.patch.object(MOCK, "SPOOF_BUILD", ""):
-                    fixture = MOCK.update_fixture("up-to-date")
-                self.assertIn("does not exist yet", out.getvalue())
-                self.assertTrue(fixture["ahead"] or fixture["current"] != version or not fixture["build"])
-                self.assertIn(fixture["latest"], MOCK._published(),
-                              "the card must name a release that exists")
+        version = self.UNPUBLISHED
+        out = io.StringIO()
+        with mock.patch.object(MOCK, "RELEASES", self._table_with(version)), \
+                mock.patch("sys.stderr", out), mock.patch.object(MOCK, "SPOOF_VERSION", version), \
+                mock.patch.object(MOCK, "SPOOF_BUILD", ""):
+            fixture = MOCK.update_fixture("up-to-date")
+            self.assertIn("does not exist yet", out.getvalue())
+            self.assertTrue(fixture["ahead"], "an unpublished build is ahead of the newest release")
+            self.assertIn(fixture["latest"], MOCK._published(),
+                          "the card must name a release that exists")
 
 
 class TheNotesBound(unittest.TestCase):
@@ -408,12 +412,10 @@ class TheTableIsChecked(unittest.TestCase):
         # The bump commit: known, recorded, and not published.  A body would be a
         # release note for a release nobody has cut, so the absence is the claim.
         for version, builds in MOCK.RELEASES.items():
-            if builds:
-                continue
-            with self.subTest(version=version):
-                path = os.path.join(MOCK.FIXTURE_DIR, f"release-{version}.md")
-                self.assertFalse(os.path.exists(path),
-                                 f"{version} has no published build, so it must not have a body")
+            if not builds:
+                self.assertFalse(
+                    os.path.exists(os.path.join(MOCK.FIXTURE_DIR, f"release-{version}.md")),
+                    f"{version} has no published build, so it must not have a body")
 
     def test_every_recorded_release_has_a_body_that_names_its_newest_build(self) -> None:
         for version, builds in MOCK.RELEASES.items():
