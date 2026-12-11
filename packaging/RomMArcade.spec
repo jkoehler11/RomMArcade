@@ -16,6 +16,31 @@ ICON_ICO = os.path.join(ROOT, "packaging", "rommarcade.ico")
 ICON_ICNS = os.path.join(ROOT, "packaging", "rommarcade.icns")
 
 native_dir = os.path.join(ROOT, "rommarcade", "native")
+
+
+def native_entries(root):
+    """Every file under ``rommarcade/native``, as (source, destination) pairs.
+
+    The core is committed once per CPU under ``native/<platform>-<machine>/``,
+    so the walk has to recurse: a flat ``listdir`` dropped the whole
+    per-architecture directory from the bundle, and the arm64 AppImage shipped
+    without a core. The destination keeps the directory's shape, and this spec
+    does not filter by architecture -- it carries every core it is given and
+    the loader picks the one whose ELF machine matches the host, which is what
+    lets one spec recipe build both artifacts.
+    """
+    entries = []
+    for dirpath, _dirnames, filenames in os.walk(root):
+        relative = os.path.relpath(dirpath, root)
+        destination = "rommarcade/native"
+        if relative != os.curdir:
+            destination = destination + "/" + relative.replace(os.sep, "/")
+        for entry in sorted(filenames):
+            entries.append((os.path.join(dirpath, entry), destination))
+    return entries
+
+
+native_files = native_entries(native_dir) if os.path.isdir(native_dir) else []
 datas = collect_data_files(
     "rommarcade",
     includes=[
@@ -33,11 +58,13 @@ import emulibrary  # noqa: F401
 
 datas += collect_data_files("emulibrary", includes=["data/*.json"])
 hiddenimports += collect_submodules("emulibrary.core")
-if os.path.isdir(native_dir):
-    for entry in sorted(os.listdir(native_dir)):
-        path = os.path.join(native_dir, entry)
-        if os.path.isfile(path) and not entry.endswith((".so", ".dylib", ".dll")):
-            datas.append((path, "rommarcade/native"))
+# The JSON catalogue and friends, at whatever depth the tree puts them. The
+# shared libraries are binaries and are handed to Analysis below instead.
+datas += [
+    (path, destination)
+    for path, destination in native_files
+    if not path.endswith((".so", ".dylib", ".dll"))
+]
 excludes = ["tkinter", "unittest", "tests"]
 if sys.platform.startswith("linux"):
     hiddenimports += [
@@ -53,12 +80,11 @@ if sys.platform.startswith("linux"):
     # to be installed on the build machine.
     excludes += ["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy"]
 
-native_binaries = []
-if os.path.isdir(native_dir):
-    for entry in sorted(os.listdir(native_dir)):
-        path = os.path.join(native_dir, entry)
-        if os.path.isfile(path) and entry.endswith((".so", ".dylib", ".dll")):
-            native_binaries.append((path, "rommarcade/native"))
+native_binaries = [
+    (path, destination)
+    for path, destination in native_files
+    if path.endswith((".so", ".dylib", ".dll"))
+]
 
 a = Analysis(
     [ENTRY],
