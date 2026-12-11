@@ -117,6 +117,12 @@ jobs:
           - os: ubuntu-24.04
             label: Linux x86_64
             artifact: RomMArcade-linux-x86_64
+          # 22.04 on purpose: the arm64 AppImage has to run on Raspberry Pi OS
+          # Bookworm, which is glibc 2.36, and a 24.04 build is glibc 2.39 — it
+          # would build here and die on the Pi at start.  22.04 is glibc 2.35.
+          - os: ubuntu-22.04-arm
+            label: Linux aarch64
+            artifact: RomMArcade-linux-aarch64
           - os: windows-2022
             label: Windows x64
             artifact: RomMArcade-windows-x64
