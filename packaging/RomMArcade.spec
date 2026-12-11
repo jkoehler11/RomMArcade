@@ -17,30 +17,15 @@ ICON_ICNS = os.path.join(ROOT, "packaging", "rommarcade.icns")
 
 native_dir = os.path.join(ROOT, "rommarcade", "native")
 
+# One payload carries one CPU's core.  `rommarcade/native_staging.py` stages it
+# under `native/` and `native/linux-<machine>/`, and drops the other machine's
+# file: the recursive walk this replaced shipped both cores in both artifacts,
+# and the foreign one was what a whole-payload glibc scan read (2.38 for a
+# payload the Pi runs at 2.35, #168).
+sys.path.insert(0, ROOT)
+from rommarcade.native_staging import stage_entries  # noqa: E402
 
-def native_entries(root):
-    """Every file under ``rommarcade/native``, as (source, destination) pairs.
-
-    The core is committed once per CPU under ``native/<platform>-<machine>/``,
-    so the walk has to recurse: a flat ``listdir`` dropped the whole
-    per-architecture directory from the bundle, and the arm64 AppImage shipped
-    without a core. The destination keeps the directory's shape, and this spec
-    does not filter by architecture -- it carries every core it is given and
-    the loader picks the one whose ELF machine matches the host, which is what
-    lets one spec recipe build both artifacts.
-    """
-    entries = []
-    for dirpath, _dirnames, filenames in os.walk(root):
-        relative = os.path.relpath(dirpath, root)
-        destination = "rommarcade/native"
-        if relative != os.curdir:
-            destination = destination + "/" + relative.replace(os.sep, "/")
-        for entry in sorted(filenames):
-            entries.append((os.path.join(dirpath, entry), destination))
-    return entries
-
-
-native_files = native_entries(native_dir) if os.path.isdir(native_dir) else []
+native_files = stage_entries(native_dir) if os.path.isdir(native_dir) else []
 datas = collect_data_files(
     "rommarcade",
     includes=[
