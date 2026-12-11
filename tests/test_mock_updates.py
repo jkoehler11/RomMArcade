@@ -274,6 +274,20 @@ class RebuildNeedsTheFlag(unittest.TestCase):
         self.assertIn("compare_release() makes that", message)
         self.assertIn("--build aaae71d", message, "the refusal names the build the state needs")
 
+    def test_a_full_sha_is_the_same_build_as_its_stamp(self) -> None:
+        # `git rev-parse HEAD` prints 40 characters and a recipe is exactly where
+        # someone pastes it; build_key() is what the app compares by.
+        full = "047cc793cf8ec7b6df5b8b1aa4a49e0a6f9d3ad2"
+        self.assertEqual(MOCK.normalise_build(full), "047cc79")
+        self.assertEqual(MOCK.version_of_build(MOCK.normalise_build(full)), "0.20.0")
+        with as_release("0.20.0", "aaae71d"):
+            MOCK.check_armed("available", full)  # no raise
+
+    def test_an_uppercase_sha_is_the_same_build(self) -> None:
+        with as_release("0.20.0", "aaae71d"):
+            MOCK.check_armed("rebuild", "AAAE71D")  # no raise
+        self.assertEqual(MOCK.normalise_build("AAAE71D"), "aaae71d")
+
     def test_an_unknown_build_refuses_by_name(self) -> None:
         with self.assertRaises(SystemExit) as caught:
             MOCK.check_armed("", "deadbee")

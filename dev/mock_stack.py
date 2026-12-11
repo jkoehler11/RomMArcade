@@ -99,6 +99,19 @@ SPOOF_VERSION = ""
 SPOOF_BUILD = ""
 
 
+def normalise_build(value: str) -> str:
+    """The short lowercase form `build_key()` compares by.
+
+    `git rev-parse HEAD` prints 40 characters and a person may paste it in caps;
+    both are the same build to every real reader, so both have to be the same
+    build to the fixture too.  Asking the app's own function rather than slicing
+    here keeps the two from disagreeing about what "the same build" means.
+    """
+    from rommarcade.updates import build_key
+
+    return build_key(value)
+
+
 def version_of_build(sha: str) -> str:
     """The release a commit belongs to, or "" when no release shipped it."""
     wanted = str(sha or "").strip().lower()
@@ -166,6 +179,7 @@ def check_armed(state: str, build: str) -> None:
     states somebody thought of; this one decides for the next state, and it
     asks the app's own function rather than restating what it computes.
     """
+    build = normalise_build(build)
     if not state and not build:
         return
     if state == "rebuild" and not build:
@@ -1034,9 +1048,9 @@ def main():
     # `--build` names a commit, and the version follows from it: aiming the
     # fixture at a build its version never had is how `0.20.1 (aaae71d)` got
     # rendered.  `--version` stays for a checkout with no build at all.
-    if args.build and version_of_build(args.build):
-        SPOOF_VERSION = version_of_build(args.build)
-        SPOOF_BUILD = args.build
+    if args.build and version_of_build(normalise_build(args.build)):
+        SPOOF_VERSION = version_of_build(normalise_build(args.build))
+        SPOOF_BUILD = normalise_build(args.build)
     elif args.version:
         SPOOF_VERSION = args.version
     # After the spoofs, because the check builds the payload the server will
@@ -1083,8 +1097,8 @@ def main():
         import rommarcade.updates as updates_module
 
         if args.build:
-            server_module.COMMIT = args.build
-            updates_module.COMMIT = args.build
+            server_module.COMMIT = normalise_build(args.build)
+            updates_module.COMMIT = normalise_build(args.build)
         if SPOOF_VERSION:
             server_module.__version__ = SPOOF_VERSION
 
