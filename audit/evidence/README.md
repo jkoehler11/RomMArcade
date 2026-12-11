@@ -40,6 +40,7 @@ regenerating either would erase a record:
   (`0.19.0`) differs from the running one (`0.19.1`). The build stamp is **correctly absent** there:
   `UpdateCard` only prints `status.build` when the card's version equals the running one. Its claim is
   the chip and the banner, both of which it still makes.
+| `about-rebuild-990.png` | the About card's **rebuild** state — the only card a 0.20.0 machine could be in after the second build of 0.20.0 — with the state note under the version line and the primary action 30 px above the fold | Chromium at 990x640, scroll 0, against `dev/mock_stack.py --updates rebuild --build aaae71d` | `0.20.0 (aaae71d)` on tree `03bba22`; card source and bundle unchanged at `1f1df12` |
 
 The `art-*` and `appimage/*` rows are the same binary; the first is the bundle measured, the second is the
 window photographed. The before/after pair for B1 in **Chromium** is `w1min-*`-adjacent and lives in
