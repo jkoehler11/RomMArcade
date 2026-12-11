@@ -1,0 +1,175 @@
+name: arm64-run
+
+# Runs the aarch64 AppImage on an aarch64 machine. Nothing else does.
+#
+# The x86_64 AppImage has been executed in dozens of ways; the aarch64 one has
+# only ever been *built*, and a build is an architecture claim rather than
+# evidence that a binary executes. This job is the analogue of `windows-install`
+# for the other artifact, and it exists because `pick_asset()` had no
+# architecture filter: an x86_64 machine could be handed the aarch64 file and
+# `_install_appimage()` overwrites the running AppImage before it execs it.
+#
+# Standalone and dispatch-only, like `windows-install`: the release path must not
+# be able to hang on it, and taking the subject from a run id means it verifies
+# the tag's own build rather than a branch. It has to live on the default branch
+# before it can be dispatched, so it lands before the tag and runs after it.
+#
+# The runner is 22.04 on purpose: the artifact is built there because Raspberry
+# Pi OS Bookworm is glibc 2.36 and a 24.04 build (2.39) would die on the Pi. A
+# binary that runs against 2.35 needs no symbol newer than 2.35, so passing here
+# is the stronger claim; passing on 24.04 would prove only 24.04.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: 'desktop.yml run id whose RomMArcade-linux-aarch64 artifact is the subject'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  verify-arm64:
+    name: arm64 AppImage - runs, identifies itself, and is what the filter picks
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - name: Validate the dispatch input
+        env:
+          RUN_ID: ${{ inputs.run-id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "run-id must be digits only, got '$RUN_ID'" >&2; exit 1; }
+
+      - name: Resolve the commit the subject run was built from
+        id: subject
+        env:
+          RUN_ID: ${{ inputs.run-id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          sha=$(python3 -c "import json; print(json.load(open('run.json'))['head_sha'])")
+          status=$(python3 -c "import json; print(json.load(open('run.json'))['status'])")
+          [[ "$status" == "completed" ]] || { echo "run $RUN_ID is $status, its artifacts may be incomplete" >&2; exit 1; }
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "run reports no usable head_sha: '$sha'" >&2; exit 1; }
+          echo "sha7=${sha:0:7}" >> "$GITHUB_OUTPUT"
+          echo "subject run $RUN_ID head_sha=$sha"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.subject.outputs.sha7 }}
+
+      - name: The machine really is aarch64
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          echo "uname -m = $arch"
+          [[ "$arch" == "aarch64" ]] || { echo "this job must run on an aarch64 machine, got '$arch'" >&2; exit 1; }
+
+      - name: Runtime libraries the AppImage expects
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgirepository-2.0-0 libgtk-3-0 libwebkit2gtk-4.1-0 python3-gi gir1.2-webkit2-4.1
+
+      - name: Download the aarch64 artifact
+        env:
+          RUN_ID: ${{ inputs.run-id }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name RomMArcade-linux-aarch64 --dir dl
+          ls -lR dl
+          files=$(find dl -name '*.AppImage' -type f | wc -l)
+          [[ "$files" == "1" ]] || { echo "expected exactly one AppImage in the artifact, found $files" >&2; exit 1; }
+
+      - name: It executes, and names the commit it was built from
+        id: version
+        env:
+          EXPECT_SHA: ${{ steps.subject.outputs.sha7 }}
+        run: |
+          set -euo pipefail
+          appimage=$(find dl -name '*.AppImage' -type f | head -1)
+          chmod +x "$appimage"
+          expected=$(python3 -c "import rommarcade; print(rommarcade.__version__)")
+          out=$(APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version)
+          echo "expected: RomMArcade $expected ($EXPECT_SHA)"
+          echo "printed : $out"
+          [[ "$out" == "RomMArcade $expected ($EXPECT_SHA)" ]] \
+            || { echo "the ARM binary does not name the commit the tag points at" >&2; exit 1; }
+          echo "appimage=$appimage" >> "$GITHUB_OUTPUT"
+
+      - name: Its own service answers
+        env:
+          APPIMAGE: ${{ steps.version.outputs.appimage }}
+          EXPECT_SHA: ${{ steps.subject.outputs.sha7 }}
+        run: |
+          set -euo pipefail
+          port=8899
+          APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" serve --port "$port" > serve.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:$port/api/status" -o status.json 2>/dev/null; then
+              python3 -c "import json; d=json.load(open('status.json')); assert d['product']=='RomMArcade', d; assert d['build']=='$EXPECT_SHA', d; print('product/version/build:', d['product'], d['version'], d['build'])"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "the aarch64 service never answered /api/status" >&2
+          tail -40 serve.log >&2 || true
+          exit 1
+
+      - name: The filter picks this architecture on this machine
+        run: |
+          set -euo pipefail
+          python3 -c '
+            import platform, sys
+            from rommarcade.updates import asset_arch, machine_arch, pick_asset
+
+            def asset(name):
+                return {"name": name, "size": 1, "browser_download_url": "https://example.invalid/" + name}
+
+            arm = asset("RomMArcade-0.20.3-linux-aarch64.AppImage")
+            x86 = asset("RomMArcade-0.20.3-linux-x86_64.AppImage")
+            family = machine_arch()
+            print("machine:", platform.machine(), "family:", family)
+            # The property, not a literal: this machine's family is the family the
+            # aarch64 asset claims.  A fifth family in the vocabulary must not need
+            # an edit here, and a machine the filter cannot name must not pass.
+            assert family, "machine_arch() names nothing on this machine"
+            assert asset_arch(arm["name"]) == family, "the aarch64 asset does not claim this machine's family"
+
+            chosen = pick_asset([x86, arm], platform="linux", version="0.20.3")
+            assert chosen is arm, "on an aarch64 machine, [x86_64, aarch64] must pick the aarch64 asset, got %r" % (chosen,)
+            print("both in the list     ->", chosen["name"])
+
+            chosen = pick_asset([arm, x86], platform="linux", version="0.20.3")
+            assert chosen is arm, "order must not decide, got %r" % (chosen,)
+            print("aarch64 listed first ->", chosen["name"])
+
+            chosen = pick_asset([x86], platform="linux", version="0.20.3")
+            assert chosen is None, "an x86_64-only release must offer this machine nothing, got %r" % (chosen,)
+            print("x86_64 only          -> None")
+
+            chosen = pick_asset([arm], platform="linux", version="0.20.3")
+            assert chosen is arm, "an aarch64-only release must still be offered, got %r" % (chosen,)
+            print("aarch64 only         ->", chosen["name"])
+
+            assert pick_asset([], platform="linux", version="0.20.3") is None, "an empty asset list is nothing for this machine"
+            print("no assets            -> None")
+          '
+
+      - name: Keep the service log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-run-log
+          path: serve.log
+          if-no-files-found: ignore
+          retention-days: 14
