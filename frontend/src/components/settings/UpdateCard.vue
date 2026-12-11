@@ -49,6 +49,10 @@ function reload(): void {
         <p class="sub">
           Version {{ shownVersionLine }} on this machine{{ info?.latest ? ` · latest release ${versionLine(info.latest, info.build)}` : '' }}.
         </p>
+        <!-- The chip's own explanation, where the question is.  Below this are
+             the notes and the button; `install_note` stays under the button,
+             because it describes the action rather than the state. -->
+        <p v-if="info?.state_note" class="hint state-note">{{ info.state_note }}</p>
       </div>
       <span
         class="chip"
@@ -102,7 +106,11 @@ function reload(): void {
            neither. -->
       <pre v-if="info.notes" class="update-notes">{{ info.notes }}</pre>
       <div class="row" style="margin-top:14px">
-        <button class="btn primary" type="button" :disabled="!info.can_install" @click="updates.install()">
+        <!-- No asset, no action: the release has nothing for this platform, and
+             a greyed button would contradict the sentence above it.  The other
+             `can_install: false` cases keep theirs — an unwritable folder or a
+             source checkout is fixable, and the note names the fix. -->
+        <button v-if="info.asset" class="btn primary" type="button" :disabled="!info.can_install" @click="updates.install()">
           <AppIcon name="download" /> {{ actionLabel }}
         </button>
         <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes <AppIcon name="external" /></a>
@@ -132,7 +140,11 @@ function reload(): void {
       </Banner>
     </template>
 
-    <p v-if="info?.install_note" class="hint">{{ info.install_note }}</p>
+    <!-- The hint describes the button, so it belongs to the states that have
+         one: `Up to date`, `Ahead of GitHub` and the two unchecked states have
+         no primary action, and "Replaces this AppImage" beside "Up to date" is
+         the same orphan sentence @ux removed from the no-build state. -->
+    <p v-if="info?.install_note && info?.available" class="hint">{{ info.install_note }}</p>
     <p v-if="info?.checked_at" class="hint">Last checked {{ timeAgo(info.checked_at) }}.</p>
   </div>
 </template>

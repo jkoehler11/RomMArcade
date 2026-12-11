@@ -979,7 +979,11 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 
 /* ---------- updates ---------- */
 .update-card .update-notes {
-  margin: 0; padding: 12px 14px; max-height: 190px; overflow: auto;
+  /* Derived from the viewport, not tuned to the string that happened to exist:
+     a fixed 190 px pushed the primary button 7 px below the fold at 990x640 as
+     soon as the card grew a state note.  A taller window keeps today's box; a
+     short one spends lines in the scroller instead of the action. */
+  margin: 0; padding: 12px 14px; max-height: clamp(150px, 24vh, 190px); overflow: auto;
   border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10, 13, 26, .6);
   font-family: var(--mono); font-size: 12.5px; line-height: 1.55; color: var(--muted);
   white-space: pre-wrap; overflow-wrap: anywhere;

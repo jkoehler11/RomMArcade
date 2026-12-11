@@ -172,16 +172,18 @@ class BuildAsset(unittest.TestCase):
         self.assertEqual(release_build(notes, "not a sha"), FINAL_BUILD)
         self.assertEqual(release_build(notes, ""), FINAL_BUILD)
 
-    def test_the_reinstall_note_prints_no_sha_at_all(self) -> None:
+    def test_the_rebuild_sentence_is_a_state_note_and_prints_no_sha(self) -> None:
         # The version line carries both builds; the hint is the cause only.  A
         # 40-character sha must not be reachable from it, and neither must the
         # 7-character one be repeated a third time.
         service = _Service(current="0.20.0", build=RC1_BUILD)
         info = service.publish("0.20.0", FINAL_SHA)
         self.assertTrue(info["rebuild"])
-        self.assertEqual(info["install_note"], "The 0.20.0 release was built again after this copy.")
-        self.assertNotIn(FINAL_BUILD, info["install_note"])
-        self.assertNotIn(FINAL_SHA, info["install_note"])
+        self.assertEqual(info["state_note"], "The 0.20.0 release was built again after this copy.")
+        self.assertNotIn(FINAL_BUILD, info["state_note"])
+        self.assertNotIn(FINAL_SHA, info["state_note"])
+        # The button's own sentence is untouched, and it is not the explanation.
+        self.assertNotEqual(info["install_note"], info["state_note"])
 
 
 class _Response:
@@ -218,7 +220,7 @@ class _Service(UpdateService):
 
 
 class Snapshot(unittest.TestCase):
-    def test_reinstall_note_names_the_cause_and_no_hash(self) -> None:
+    def test_rebuild_state_note_names_the_cause_and_no_hash(self) -> None:
         # The chip already says "Newer build" and the version line carries both
         # builds, so the hint's only unique job is why the version did not move.
         # A hash here would be the same fact a third time, and 40 characters of
@@ -229,8 +231,8 @@ class Snapshot(unittest.TestCase):
         self.assertTrue(info["rebuild"])
         self.assertEqual(info["build"], "def5678")
         self.assertEqual(info["current_build"], "abc1234")
-        self.assertEqual(info["install_note"], "The 0.19.1 release was built again after this copy.")
-        self.assertNotIn("def5678", info["install_note"])
+        self.assertEqual(info["state_note"], "The 0.19.1 release was built again after this copy.")
+        self.assertNotIn("def5678", info["state_note"])
 
     def test_equal_builds_stay_up_to_date(self) -> None:
         service = _Service(current="0.19.1", build="abc1234")

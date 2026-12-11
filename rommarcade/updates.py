@@ -276,7 +276,12 @@ def _truncate_notes(text: str) -> str:
     head = text[:cut].rstrip() if cut > 0 else text[:MAX_NOTES].rstrip()
     if head.endswith("\u2022"):
         head = head[:-1].rstrip()
-    return f"{head}\n\u2026"
+    # A bare ellipsis at the bottom of a scroller reads as truncation, loading
+    # or a stray character, and spends a line saying nothing.  The button beside
+    # the block already says where the rest is, so the marker names it.  No
+    # count: the visible line count is viewport-derived, so a number would be
+    # wrong on most screens.
+    return f"{head}\n\u2026 more in the release notes"
 
 
 def _iso(stamp: float | None) -> str:
@@ -440,13 +445,22 @@ class UpdateService:
         available = state["available"]
         can_install = bool(plan["can_install"] and available and asset)
         note = plan["note"]
+        # Two sentences, two jobs.  `install_note` describes what the button
+        # does, in every state, including the states with nothing to install —
+        # so it cannot also be the explanation of the chip.  `state_note` is
+        # only the sentences that answer the chip: why the version did not
+        # change (a rebuild), or why there is nothing to install (no build for
+        # this platform).  The card puts it under the version line, where the
+        # question is; `install_note` stays under the button.
+        state_note = ""
         if available and not asset:
-            note = f"The {release.get('name') or latest} release has no build for this platform yet."
+            state_note = f"The {release.get('name') or latest} release has no build for this platform yet."
+            # There is nothing to install, so the plan's sentence describes an
+            # action that cannot happen: "this replaces the AppImage" beside "no
+            # build for this platform" is one card making two opposite claims.
+            note = ""
         elif state["rebuild"]:
-            # The chip above the button already says "Newer build", and the
-            # version line already carries both builds, so the hint's only
-            # unique job is the cause: why the version did not change.
-            note = f"The {latest} release was built again after this copy."
+            state_note = f"The {latest} release was built again after this copy."
         return {
             "current": self._current,
             "current_build": self._build,
@@ -466,6 +480,7 @@ class UpdateService:
             "install_kind": plan["kind"],
             "can_install": can_install,
             "install_note": note,
+            "state_note": state_note,
             "job": job,
         }
 
@@ -691,7 +706,7 @@ class UpdateService:
         if not snapshot["available"]:
             raise UpdateError("This copy is already on the latest release.")
         if not snapshot["asset"]:
-            raise UpdateError(snapshot["install_note"] or "That release has no build for this platform.")
+            raise UpdateError(snapshot["state_note"] or "That release has no build for this platform.")
         if not snapshot["can_install"]:
             raise UpdateError(snapshot["install_note"] or "This copy cannot update itself.")
         if self._busy and self._busy():
