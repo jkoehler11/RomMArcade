@@ -27,14 +27,9 @@
  },
  "rows": [
   {
-   "claim": "one panel, one version string: the version line and the About facts both carry 0.20.2 (e1e82c0)",
+   "claim": "the version line names the build on both sides: same version, same build, so the card is up to date",
+   "readable_in_png": true,
    "card": "Version 0.20.2 (e1e82c0) on this machine · latest release 0.20.2 (e1e82c0). / UP TO DATE",
-   "about_facts": [
-    "VERSION 0.20.2 (e1e82c0)",
-    "SERVER http://127.0.0.1:34061",
-    "EMULATORS EmuLibrary 1.5.5",
-    "DATA ~/.local/share/rommarcade"
-   ],
    "measured": {
     "version_line_lines": 1,
     "card_px": 223,
@@ -44,12 +39,25 @@
   },
   {
    "claim": "an up-to-date card carries no install sentence and no install button",
-   "detail": "install_note is rendered only with a button (`v-if=\"info?.install_note && info?.available\"`), and Up to date has neither; the only hint is `Last checked 8h ago.`"
+   "readable_in_png": true,
+   "detail": "install_note renders only with a button (v-if=\"info?.install_note && info?.available\"), and Up to date has neither; the only hint under the row is `Last checked 8h ago.`"
+  },
+  {
+   "claim": "one panel, one version string: the About facts panel carries the same version as the card",
+   "readable_in_png": false,
+   "read_as": "DOM textContent at scroll 0 on the same tree and port; the panel sits below the fold in a 640 px viewport (documentElement.scrollHeight 1162), so the PNG does not show it",
+   "about_facts": [
+    "VERSION 0.20.2 (e1e82c0)",
+    "SERVER http://127.0.0.1:34061",
+    "EMULATORS EmuLibrary 1.5.5",
+    "DATA ~/.local/share/rommarcade"
+   ]
   }
  ],
  "relationships": {
   "about-build-stamp-1000.png": "NOT superseded. That capture documents #62's defect (a stamped 0.19.0 getting a green UP TO DATE); this one is the same panel after the fix, so the pair is before/after rather than old/new.",
   "Q-70/about-update-card-1440.png": "NOT superseded. It photographs an error state where the answered version (0.19.0) differs from the running one (0.19.1), so the build stamp is correctly absent there; its claim is the chip and the banner."
  },
- "not_claimed": "This is a tree render. It is evidence for the released bundle only because post-tag row 7 measured that bundle byte-identical to the tree; it is not a capture of the AppImage's own process."
+ "not_claimed": "This is a tree render. It is evidence for the released bundle only because post-tag row 7 measured that bundle byte-identical to the tree; it is not a capture of the AppImage's own process.",
+ "rule": "Every entry in `rows` is either readable in the attached PNG or labelled with how it was read instead. A claim that needs a scroll is not a pixel claim."
 }

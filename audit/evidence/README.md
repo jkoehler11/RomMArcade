@@ -26,7 +26,7 @@ with the same window title; `spectacle -a` captured it and the numbers looked pe
 | `art-1000/1280/1920.png` | the published 0.19.0 artifact's own bundle, rendered at 990/1270/1910 client | WebKitGTK via `gtk_probe.py` against the AppImage's own service | `v0.19.0` AppImage `dab4fecb…` |
 | `appimage/win-1000/1280/1920.png` | the published artifact in its **pywebview GTK window**, in a nested compositor | WebKitGTK in pywebview | `v0.19.0` AppImage `dab4fecb…` (`appimage/provenance.json`) |
 | `Q11/` | boot cases: 503, 8 s delay, hang; before and after the deadline | Chromium | `ui/declutter` |
-| `about-up-to-date-990.png` | Settings → About, **up to date** on the current release: version line and About facts both carry `0.20.2 (e1e82c0)`, chip `UP TO DATE`, no install button and no install sentence. The *after* of the pair whose *before* is `about-build-stamp-1000.png` | Chromium (CDP device metrics) | `0.20.2` tree `03bba22`; the bundle is the released one by `audit/RELEASE.md` post-tag row 7 (`about-up-to-date-990.json`) |
+| `about-up-to-date-990.png` | Settings → About, **up to date** on the current release: the version line names `0.20.2 (e1e82c0)` on both sides, chip `UP TO DATE`, no install button and no install sentence. The *after* of the pair whose *before* is `about-build-stamp-1000.png` | Chromium (CDP device metrics) | `0.20.2` tree `03bba22`; the bundle is the released one by `audit/RELEASE.md` post-tag row 7. The sidecar's third row is a **DOM read of the facts panel**, which sits below the fold in the PNG and is labelled as such (`about-up-to-date-990.json`) |
 
 ## Two captures that are history, not stale
 
