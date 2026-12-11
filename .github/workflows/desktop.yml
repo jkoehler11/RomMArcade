@@ -127,12 +127,18 @@ jobs:
           - os: ubuntu-22.04
             label: Linux x86_64
             artifact: RomMArcade-linux-x86_64
+            # The payload's own architecture, passed to packaging/ci/elf_floor.py.
+            # Every payload also carries a core for the other CPU, so a leg that
+            # scans unfiltered reads the foreign file's floor: the aarch64
+            # AppImage ships an x86-64 libemulibrary.so and would measure 2.38.
+            elfarch: x86_64
           # 22.04 on purpose: the arm64 AppImage has to run on Raspberry Pi OS
           # Bookworm, which is glibc 2.36, and a 24.04 build is glibc 2.39 — it
           # would build here and die on the Pi at start.  22.04 is glibc 2.35.
           - os: ubuntu-22.04-arm
             label: Linux aarch64
             artifact: RomMArcade-linux-aarch64
+            elfarch: aarch64
           - os: windows-2022
             label: Windows x64
             artifact: RomMArcade-windows-x64
@@ -171,6 +177,25 @@ jobs:
       - name: Build AppImage
         if: runner.os == 'Linux'
         run: bash packaging/build_appimage.sh
+
+      # Row 11 of audit/RELEASE.md, as a gate rather than a description: the
+      # subject is the artifact, never the base image (2.39 was once stated for
+      # a payload that needed 2.38 because the base image was read instead).
+      # Each leg passes its own `--arch`; unfiltered, the aarch64 payload reads
+      # its x86-64 core and measures 2.38 (#168).  Exit 1 means over the
+      # ceiling with the max file named, exit 2 means nothing was measured and
+      # must not pass.  The expected good answer is 2.35 set by
+      # `_internal/libpython3.12.so.1.0`: a red row naming that file means the
+      # base image moved, not that the scan missed something.
+      - name: The payload's glibc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          appimage=$(ls dist/*.AppImage | head -1)
+          "$appimage" --appimage-extract > /dev/null
+          python3 packaging/ci/elf_floor.py squashfs-root \
+            --arch "${{ matrix.elfarch }}" \
+            --max-above 2.35
 
       - name: Build installer package
         if: runner.os == 'macOS'
