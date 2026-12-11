@@ -327,6 +327,22 @@ class RebuildNeedsTheFlag(unittest.TestCase):
                     MOCK.check_armed(state, "6dbc698")
 
 
+class TheNotesBound(unittest.TestCase):
+    def test_the_marker_is_outside_the_cap_and_the_bound_is_both(self) -> None:
+        # `MAX_NOTES` bounds the body; the marker is appended after the cut, so
+        # the served string is up to MAX_NOTES + len(marker) and nothing may
+        # claim otherwise.  The real 0.20.0 body is the case that truncates.
+        from rommarcade.updates import MAX_NOTES, NOTES_MARKER, clean_notes
+
+        body = clean_notes(MOCK.release_body("0.20.0"))
+        self.assertGreater(len(body), MAX_NOTES - len(NOTES_MARKER))
+        self.assertLessEqual(len(body), MAX_NOTES + len(NOTES_MARKER))
+        if len(body) > MAX_NOTES:
+            self.assertTrue(body.endswith(MOCK.NOTES_MARKER if hasattr(MOCK, "NOTES_MARKER") else NOTES_MARKER))
+            self.assertLessEqual(len(body) - len(NOTES_MARKER), MAX_NOTES,
+                                 "the body the marker is appended to must fit the cap")
+
+
 class TheTableIsChecked(unittest.TestCase):
     """`RELEASES` is the last hand-written thing in this fixture; these rows see it.
 
@@ -343,6 +359,19 @@ class TheTableIsChecked(unittest.TestCase):
             f"the fixture does not know {rommarcade.__version__}, so every card that names a build "
             "degrades to none: add it to RELEASES and commit its published body",
         )
+
+    def test_every_committed_body_has_an_entry_in_the_table(self) -> None:
+        # The other direction: `test_every_recorded_release_…` walks table ->
+        # file, so a body committed without a RELEASES entry is invisible there
+        # — and row 8 names both halves in one sentence, which is exactly the
+        # half a person completes.
+        for name in sorted(os.listdir(MOCK.FIXTURE_DIR)):
+            if not (name.startswith("release-") and name.endswith(".md")):
+                continue
+            version = name[len("release-"):-len(".md")]
+            with self.subTest(version=version):
+                self.assertIn(version, MOCK.RELEASES,
+                              f"{version} has a committed body but no entry in RELEASES")
 
     def test_every_recorded_release_has_a_body_that_names_its_newest_build(self) -> None:
         for version, builds in MOCK.RELEASES.items():

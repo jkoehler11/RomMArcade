@@ -158,10 +158,10 @@ describe('the app update card', () => {
       can_install: false,
       asset: null,
       install_note: '',
-      state_note: 'The RomMArcade 0.20.1 release has no build for this platform yet.',
+      state_note: 'The RomMArcade 0.20.1 release has no build for this platform.',
     })
     expect(wrapper.findAll('button').map((button) => button.text())).not.toContain('Install update')
-    expect(wrapper.text()).toContain('no build for this platform yet')
+    expect(wrapper.text()).toContain('no build for this platform')
     expect(wrapper.text()).not.toContain('Replaces this AppImage')
   })
 

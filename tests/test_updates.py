@@ -28,6 +28,8 @@ from rommarcade.updates import (
     clean_notes,
     install_plan,
     is_newer,
+    asset_arch,
+    machine_arch,
     pick_asset,
     retry_text,
     version_key,
@@ -158,6 +160,39 @@ class UpdateUnitTests(unittest.TestCase):
         self.assertFalse(is_newer("0.1.9", "0.2.0"))
         self.assertEqual(version_key("v1.2.3-beta.4"), (1, 2, 3))
         self.assertEqual(version_key(""), (0,))
+
+    def test_a_name_claiming_another_architecture_is_rejected_not_ranked(self):
+        # The install path copies over the running AppImage and then restarts
+        # it, so the wrong arch does not degrade the app — it replaces it with a
+        # binary this CPU cannot exec.  Upload order must not decide it, and a
+        # release carrying only the other arch must offer nothing at all.
+        x86 = {"name": "RomMArcade-0.20.3-linux-x86_64.AppImage", "browser_download_url": "x"}
+        arm = {"name": "RomMArcade-0.20.3-linux-aarch64.AppImage", "browser_download_url": "a"}
+        for machine, want in (("x86_64", x86), ("aarch64", arm), ("arm64", arm)):
+            for assets in ([x86, arm], [arm, x86]):
+                with self.subTest(machine=machine, order=[a["name"] for a in assets]):
+                    self.assertEqual(pick_asset(assets, "linux", machine=machine)["name"], want["name"])
+        self.assertIsNone(pick_asset([arm], "linux", machine="x86_64"),
+                          "only the foreign arch shipped: offer nothing, not the foreign binary")
+        self.assertIsNone(pick_asset([x86], "linux", machine="aarch64"))
+
+    def test_windows_x64_is_not_read_as_arm(self):
+        # `x64` is a Windows name and `arm64` contains `64`; a substring match
+        # would call the arm build x86 and hand it to an Intel machine.
+        self.assertEqual(asset_arch("RomMArcade-0.20.2-windows-x64-setup.exe"), "x86")
+        self.assertEqual(asset_arch("RomMArcade-0.20.3-windows-arm64-setup.exe"), "arm")
+        self.assertEqual(asset_arch("RomMArcade-0.20.3-linux-armv7.AppImage"), "arm")
+        self.assertEqual(asset_arch("RomMArcade-0.20.3-linux-x86_64.AppImage"), "x86")
+        self.assertEqual(asset_arch("source.tar.gz"), "")
+        self.assertEqual(machine_arch("AMD64"), "x86")
+        self.assertEqual(machine_arch("aarch64"), "arm")
+        self.assertEqual(machine_arch("riscv64"), "")
+
+    def test_a_name_with_no_architecture_still_matches(self):
+        # 0.19.x assets carry no arch token; rejecting unnamed names would stop
+        # every existing release from updating.
+        plain = {"name": "RomMArcade-0.19.1-linux.AppImage", "browser_download_url": "p"}
+        self.assertEqual(pick_asset([plain], "linux", machine="aarch64")["name"], plain["name"])
 
     def test_asset_picking_follows_the_platform(self):
         assets = [
@@ -747,7 +782,7 @@ class UpdateServiceTests(unittest.TestCase):
         self.assertTrue(job["restart_required"])
 
     def test_install_refuses_a_release_with_no_asset_for_this_platform(self):
-        # The 409 the card's "no build for this platform yet" sentence comes
+        # The 409 the card's "no build for this platform" sentence comes
         # from.  It was unreachable-adjacent before: the raise had a fallback
         # sentence that no path could produce.
         FakeGitHub.release["assets"] = []
