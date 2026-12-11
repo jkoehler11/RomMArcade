@@ -78,9 +78,46 @@ FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures
 
 
 def release_body(version: str) -> str:
-    """A published release body, by version — the file is the fixture."""
-    with open(os.path.join(FIXTURE_DIR, f"release-{version}.md"), encoding="utf-8") as handle:
+    """A published release body, by version — the file is the fixture.
+
+    A version with no recorded body serves the newest one on disk and says so.
+    The body of a release does not exist until that release is published, so
+    binding this to the version string made a version bump fail the suite with
+    `FileNotFoundError: dev/fixtures/release-<new>.md` — a coupling with no
+    meaning.  Every other fixture here is asserted against real output; this one
+    is only input for a render.
+    """
+    path = os.path.join(FIXTURE_DIR, f"release-{version}.md")
+    if not os.path.exists(path):
+        recorded = sorted(
+            (p for p in _fixture_paths()),
+            key=_fixture_version_key,
+        )
+        if not recorded:
+            raise FileNotFoundError(f"no recorded release body in {FIXTURE_DIR}")
+        path = recorded[-1]
+        print(
+            f"mock: no recorded body for {version}; serving {os.path.basename(path)}",
+            file=sys.stderr,
+        )
+    with open(path, encoding="utf-8") as handle:
         return handle.read()
+
+
+def _fixture_paths() -> list[str]:
+    if not os.path.isdir(FIXTURE_DIR):
+        return []
+    return [
+        os.path.join(FIXTURE_DIR, name)
+        for name in os.listdir(FIXTURE_DIR)
+        if name.startswith("release-") and name.endswith(".md")
+    ]
+
+
+def _fixture_version_key(path: str) -> tuple[int, ...]:
+    """Order `release-0.20.10.md` after `release-0.20.9.md`, not before it."""
+    match = re.search(r"release-(\d+(?:\.\d+)*)\.md$", os.path.basename(path))
+    return tuple(int(part) for part in match.group(1).split(".")) if match else (0,)
 
 
 #: The builds that actually shipped, by version — keyed by version and not by

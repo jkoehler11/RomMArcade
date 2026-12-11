@@ -184,6 +184,26 @@ class FixtureStates(unittest.TestCase):
         # exercises MAX_NOTES.
         self.assertGreater(len(clean_notes(body)), 1500)
 
+    def test_a_version_with_no_recorded_body_serves_the_newest_one(self) -> None:
+        # A version bump used to fail here with FileNotFoundError, because the
+        # file was named after the running version and a new version's body does
+        # not exist until it is published. The mock is a render input, so the
+        # newest recorded body stands in and says so on stderr.
+        with mock.patch("sys.stderr") as err:
+            body = MOCK.release_body("9.9.9")
+        self.assertEqual(body, MOCK.release_body("0.20.1"))
+        self.assertTrue(
+            any("no recorded body for 9.9.9" in str(call) for call in err.write.call_args_list),
+            "the substitution must be visible rather than silent",
+        )
+
+    def test_fixture_versions_sort_numerically_not_lexically(self) -> None:
+        # release-0.20.10.md is newer than release-0.20.9.md; sorted() alone
+        # puts 0.20.10 first, which would serve an older body as the newest.
+        newer = os.path.join(MOCK.FIXTURE_DIR, "release-0.20.10.md")
+        older = os.path.join(MOCK.FIXTURE_DIR, "release-0.20.9.md")
+        self.assertGreater(MOCK._fixture_version_key(newer), MOCK._fixture_version_key(older))
+
 
 class MachineItIsOn(unittest.TestCase):
     """The card describes the process it is in, in every state (qa's sweep).
