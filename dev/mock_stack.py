@@ -56,16 +56,18 @@ EMPTY_PLATFORMS = [
 # that method's return shape verbatim, so a screenshot shows what the app really
 # renders rather than what a mock author imagined.
 #
-# `install_note` for the rebuild state is a second copy of the sentence in
-# rommarcade/updates.py (the snapshot's rebuild branch).  #105 changes that
-# sentence; change this one in the same commit or the card will show copy the
-# app cannot produce.
+# The rebuild sentence is composed from the running version rather than written
+# out, so a version bump cannot leave the fixture describing a release this
+# process is not.  A test pins the composed sentence to the one the real service
+# returns, which is what stops it drifting from rommarcade/updates.py.
 UPDATE_STATES = ("unchecked", "up-to-date", "available", "rebuild", "ahead", "error")
 
 RELEASE_URL = "https://github.com/jkoehler11/RomMArcade/releases/tag/v0.20.0"
 RELEASE_APPIMAGE = "RomMArcade-0.20.0-linux-x86_64.AppImage"
 RELEASE_APPIMAGE_BYTES = 24635896
-REBUILD_NOTE = "The 0.20.0 release was built again after this copy."
+def _rebuild_note(version: str) -> str:
+    """The sentence `updates.py` writes for a rebuild, composed for this version."""
+    return f"The {version} release was built again after this copy."
 
 #: The release page's own bytes, committed rather than retyped.  A hand-written
 #: body is how this fixture came to carry ten bullets and zero ` by @user in
@@ -81,6 +83,13 @@ def release_body(version: str) -> str:
         return handle.read()
 
 
+def _app_version() -> str:
+    """The version this process really is, so the card and the stamp agree."""
+    from rommarcade import __version__
+
+    return str(__version__)
+
+
 def _served_notes(version: str) -> str:
     """What `/api/status` returns, which is `clean_notes()` of the body."""
     from rommarcade.updates import clean_notes
@@ -93,8 +102,9 @@ def update_fixture(state: str) -> dict:
     """One About-card state, in `UpdateService.snapshot()` shape."""
     if state not in UPDATE_STATES:
         raise SystemExit(f"unknown updates state {state!r}; pick one of {', '.join(UPDATE_STATES)}")
+    version = _app_version()
     fixture: dict = {
-        "current": "0.20.0",
+        "current": version,
         "current_build": "047cc79",
         "build": "",
         "latest": "",
@@ -114,10 +124,14 @@ def update_fixture(state: str) -> dict:
         # What `install_plan()` says for a published AppImage: there is a file to
         # replace, whatever the release says.
         "install_note": "Replaces this AppImage and reopens RomMArcade.",
+        # The chip's explanation, not the button's: the rebuild sentence moves
+        # here (#114), because `install_note` is populated in every state and
+        # describes the action.
+        "state_note": "",
         "job": None,
     }
     release = {
-        "latest": "0.20.0",
+        "latest": version,
         "build": "047cc79",
         "checked_at": "2026-12-10T20:17:00Z",
         "published_at": "2026-12-10T20:16:00Z",
@@ -131,9 +145,9 @@ def update_fixture(state: str) -> dict:
                        available=True, can_install=True)
     elif state == "rebuild":
         fixture.update(release, current_build="aaae71d", available=True, rebuild=True,
-                       can_install=True, install_note=REBUILD_NOTE)
+                       can_install=True, state_note=_rebuild_note(version))
     elif state == "ahead":
-        fixture.update(current="0.20.0", current_build="047cc79", latest="0.19.1",
+        fixture.update(current=version, current_build="047cc79", latest="0.19.1",
                        checked_at="2026-12-10T20:17:00Z", ahead=True)
     elif state == "error":
         # The two strings `UpdateService._remember()` really writes, not a

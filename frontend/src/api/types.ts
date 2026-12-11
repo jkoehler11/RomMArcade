@@ -109,6 +109,9 @@ export interface UpdateInfo {
   install_kind?: string
   can_install?: boolean
   install_note?: string
+  /** Explains the chip when it raises a question: a rebuild, or no build for
+   *  this platform. Absent otherwise; `install_note` describes the button. */
+  state_note?: string
   job?: UpdateJob | null
 }
 

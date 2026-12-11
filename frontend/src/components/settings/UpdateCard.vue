@@ -49,6 +49,10 @@ function reload(): void {
         <p class="sub">
           Version {{ shownVersionLine }} on this machine{{ info?.latest ? ` · latest release ${versionLine(info.latest, info.build)}` : '' }}.
         </p>
+        <!-- The chip's own explanation, where the question is.  Below this are
+             the notes and the button; `install_note` stays under the button,
+             because it describes the action rather than the state. -->
+        <p v-if="info?.state_note" class="hint state-note">{{ info.state_note }}</p>
       </div>
       <span
         class="chip"

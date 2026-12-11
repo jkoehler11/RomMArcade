@@ -100,7 +100,7 @@ describe('the app update card', () => {
       build: 'def5678',
       available: true,
       rebuild: true,
-      install_note: 'The 0.19.1 release was built again after this copy.',
+      state_note: 'The 0.19.1 release was built again after this copy.',
     })
     expect(wrapper.find('.chip').text()).toBe('Newer build')
     expect(wrapper.text()).toContain('The 0.19.1 release was built again after this copy.')
@@ -117,7 +117,7 @@ describe('the app update card', () => {
       build: '047cc79',
       available: true,
       rebuild: true,
-      install_note: 'The 0.20.0 release was built again after this copy.',
+      state_note: 'The 0.20.0 release was built again after this copy.',
     })
     expect(wrapper.find('.card-head .sub').text()).toBe(
       'Version 0.20.0 on this machine · latest release 0.20.0 (047cc79).',
@@ -153,6 +153,30 @@ describe('the app update card', () => {
     const wrapper = card({ current: '0.19.1', latest: '0.20.0', available: true, notes: '' })
     expect(wrapper.find('.update-notes').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('no notes')
+  })
+
+  it('puts the chip\'s explanation under the version line, not under the button', () => {
+    const wrapper = card({
+      current: '0.20.0',
+      current_build: 'aaae71d',
+      latest: '0.20.0',
+      build: '047cc79',
+      available: true,
+      rebuild: true,
+      state_note: 'The 0.20.0 release was built again after this copy.',
+      install_note: 'Replaces this AppImage and reopens RomMArcade.',
+    })
+    const note = wrapper.find('.card-head .state-note')
+    expect(note.exists()).toBe(true)
+    expect(note.text()).toBe('The 0.20.0 release was built again after this copy.')
+    // The button's sentence is a different one, and it stays by the button.
+    expect(wrapper.find('.card-head').text()).not.toContain('Replaces this AppImage')
+    expect(wrapper.text()).toContain('Replaces this AppImage and reopens RomMArcade.')
+  })
+
+  it('shows no state note when the chip raises no question', () => {
+    const wrapper = card({ current: '0.20.0', latest: '0.20.0', available: false })
+    expect(wrapper.find('.state-note').exists()).toBe(false)
   })
 
   it('stays green when the version and the build both match', () => {

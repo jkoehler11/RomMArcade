@@ -74,22 +74,30 @@ class FixtureShape(unittest.TestCase):
 class FixtureStates(unittest.TestCase):
     def test_rebuild_is_the_rc1_pair_against_the_final_build(self) -> None:
         fixture = MOCK.update_fixture("rebuild")
-        self.assertEqual((fixture["current"], fixture["current_build"]), ("0.20.0", "aaae71d"))
-        self.assertEqual((fixture["latest"], fixture["build"]), ("0.20.0", "047cc79"))
+        # Same version both sides — the state's whole point — and the version is
+        # the running app's, so the fixture cannot describe a release this
+        # process is not.
+        self.assertEqual(fixture["current"], fixture["latest"])
+        self.assertEqual(fixture["current"], MOCK._app_version())
+        self.assertEqual((fixture["current_build"], fixture["build"]), ("aaae71d", "047cc79"))
         self.assertTrue(fixture["rebuild"] and fixture["available"] and fixture["can_install"])
 
     def test_the_rebuild_sentence_is_the_one_the_app_writes(self) -> None:
         # The mock repeats updates.py's rebuild branch; #105 changes both. This
         # is the test that fails when only one of them moves.
-        real = _published(_service("0.20.0", "aaae71d"), "0.20.0", "047cc79")
+        version = MOCK.update_fixture("rebuild")["latest"]
+        real = _published(_service(version, "aaae71d"), version, "047cc79")
         self.assertTrue(real["rebuild"])
-        self.assertEqual(MOCK.update_fixture("rebuild")["install_note"], real["install_note"])
+        self.assertEqual(MOCK.update_fixture("rebuild")["state_note"], real["state_note"])
+        # And the button's sentence is a different one, so the fixture cannot
+        # put both jobs in one field the way it used to.
+        self.assertNotEqual(MOCK.update_fixture("rebuild")["install_note"], real["state_note"])
 
     def test_available_ahead_up_to_date_and_error_disagree_where_they_must(self) -> None:
         available = MOCK.update_fixture("available")
         self.assertTrue(available["available"])
         self.assertFalse(available["rebuild"])
-        self.assertEqual(available["current"], "0.19.1")
+        self.assertNotEqual(available["current"], available["latest"])
 
         ahead = MOCK.update_fixture("ahead")
         self.assertTrue(ahead["ahead"])
