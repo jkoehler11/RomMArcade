@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every core inside a payload is in the directory that names it.
+"""Check that every ELF core inside a payload is in the directory that names it.
 
 The payloads used to carry both CPUs' libraries: an x86-64 core at
 ``native/libemulibrary.so`` inside the aarch64 AppImage, which a whole-payload
@@ -9,12 +9,17 @@ the assertion that it stays fixed, on the artifact rather than on the tree.
 Rules, both from the layout the loader searches
 (``rommarcade/native_emulibrary.py:library_candidates``):
 
-* a core under ``native/linux-<machine>/`` has to match ``<machine>``;
-* a core at ``native/`` (the flat copy) has to match the payload's ``--arch``.
+* an ELF core under ``native/linux-<machine>/`` has to match ``<machine>``;
+* an ELF core at ``native/`` (the flat copy) has to match the payload's ``--arch``.
+
+A PE or Mach-O core (``.dll``, ``.dylib``) is skipped rather than guessed at: it carries no
+``e_machine`` to check, and a payload built for one platform ships exactly one of them.  So a
+Linux payload's ``cores checked`` counts ELF cores only: two files, in a payload whose
+``native/`` also stages ``emulibrary.dll`` and ``libemulibrary.dylib``.
 
 Usage: native_layout.py <payload-root> --arch x86_64|aarch64
 
-Exit codes: 0 every core is in its place; 1 a core disagrees with its directory
+Exit codes: 0 every ELF core is in its place; 1 a core disagrees with its directory
 (named, with both machines); 2 no core was found, which is not a pass.
 """
 
@@ -109,7 +114,7 @@ def main(argv=None) -> int:
                 file=sys.stderr,
             )
         return 1
-    print(f"cores checked: {len(found)}, all in their own directory")
+    print(f"cores checked: {len(found)} ELF, all in their own directory (PE/Mach-O not counted)")
     return 0
 
 
