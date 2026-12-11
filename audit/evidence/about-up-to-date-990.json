@@ -1,0 +1,63 @@
+{
+ "issue": "the About card as it ships in 0.20.2 — up to date, with the build stamp on both sides",
+ "capture": "evidence/about-up-to-date-990.png",
+ "captured": "2026-12-11T04:05Z",
+ "method": "Chromium, CDP Emulation.setDeviceMetricsOverride 990x640, page at scroll 0",
+ "served_by": "python3 dev/mock_stack.py --port 8907 --updates up-to-date --build e1e82c0 on tree 03bba22 (source checkout; no frozen binary, so this row leans on the bundle identity below)",
+ "api_status": {
+  "product": "RomMArcade",
+  "version": "0.20.2",
+  "build": "e1e82c0"
+ },
+ "update_payload": {
+  "current": "0.20.2",
+  "current_build": "e1e82c0",
+  "latest": "0.20.2",
+  "build": "e1e82c0",
+  "available": false,
+  "rebuild": false,
+  "ahead": false,
+  "state_note": "",
+  "can_install": false
+ },
+ "bundle_identity": {
+  "files": 55,
+  "main_asset": "app-BTRhCLI8.js",
+  "source": "audit/RELEASE.md post-tag row 7, @qa's run on v0.20.2: the AppImage's _internal/rommarcade/web is byte-identical to the tagged tree (55 files, diff -r silent, combined hash a52ec4b2...)"
+ },
+ "rows": [
+  {
+   "claim": "the version line names the build on both sides: same version, same build, so the card is up to date",
+   "readable_in_png": true,
+   "card": "Version 0.20.2 (e1e82c0) on this machine · latest release 0.20.2 (e1e82c0). / UP TO DATE",
+   "measured": {
+    "version_line_lines": 1,
+    "card_px": 223,
+    "doc_scroll_width": 980,
+    "primary_button": false
+   }
+  },
+  {
+   "claim": "an up-to-date card carries no install sentence and no install button",
+   "readable_in_png": true,
+   "detail": "install_note renders only with a button (v-if=\"info?.install_note && info?.available\"), and Up to date has neither; the only hint under the row is `Last checked 8h ago.`"
+  },
+  {
+   "claim": "one panel, one version string: the About facts panel carries the same version as the card",
+   "readable_in_png": false,
+   "read_as": "DOM textContent at scroll 0 on the same tree and port; the panel sits below the fold in a 640 px viewport (documentElement.scrollHeight 1162), so the PNG does not show it",
+   "about_facts": [
+    "VERSION 0.20.2 (e1e82c0)",
+    "SERVER http://127.0.0.1:34061",
+    "EMULATORS EmuLibrary 1.5.5",
+    "DATA ~/.local/share/rommarcade"
+   ]
+  }
+ ],
+ "relationships": {
+  "about-build-stamp-1000.png": "NOT superseded. That capture documents #62's defect (a stamped 0.19.0 getting a green UP TO DATE); this one is the same panel after the fix, so the pair is before/after rather than old/new.",
+  "Q-70/about-update-card-1440.png": "NOT superseded. It photographs an error state where the answered version (0.19.0) differs from the running one (0.19.1), so the build stamp is correctly absent there; its claim is the chip and the banner."
+ },
+ "not_claimed": "This is a tree render. It is evidence for the released bundle only because post-tag row 7 measured that bundle byte-identical to the tree; it is not a capture of the AppImage's own process.",
+ "rule": "Every entry in `rows` is either readable in the attached PNG or labelled with how it was read instead. A claim that needs a scroll is not a pixel claim."
+}

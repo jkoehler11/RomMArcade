@@ -26,6 +26,20 @@ with the same window title; `spectacle -a` captured it and the numbers looked pe
 | `art-1000/1280/1920.png` | the published 0.19.0 artifact's own bundle, rendered at 990/1270/1910 client | WebKitGTK via `gtk_probe.py` against the AppImage's own service | `v0.19.0` AppImage `dab4fecb…` |
 | `appimage/win-1000/1280/1920.png` | the published artifact in its **pywebview GTK window**, in a nested compositor | WebKitGTK in pywebview | `v0.19.0` AppImage `dab4fecb…` (`appimage/provenance.json`) |
 | `Q11/` | boot cases: 503, 8 s delay, hang; before and after the deadline | Chromium | `ui/declutter` |
+| `about-up-to-date-990.png` | Settings → About, **up to date** on the current release: the version line names `0.20.2 (e1e82c0)` on both sides, chip `UP TO DATE`, no install button and no install sentence. The *after* of the pair whose *before* is `about-build-stamp-1000.png` | Chromium (CDP device metrics) | `0.20.2` tree `03bba22`; the bundle is the released one by `audit/RELEASE.md` post-tag row 7. The sidecar's third row is a **DOM read of the facts panel**, which sits below the fold in the PNG and is labelled as such (`about-up-to-date-990.json`) |
+
+## Two captures that are history, not stale
+
+Both were flagged as needing regeneration when the build stamp came back. Neither is wrong, and
+regenerating either would erase a record:
+
+- **`about-build-stamp-1000.png`** (sidecar `build-stamp-1000.json`) documents **#62's defect**: a
+  stamped `0.19.0` build shown a green `UP TO DATE`, because the updater compared versions and not
+  builds. It is the *before* of that fix. `about-up-to-date-990.png` is the after.
+- **`Q-70/about-update-card-1440.png`** photographs an error state in which the answered version
+  (`0.19.0`) differs from the running one (`0.19.1`). The build stamp is **correctly absent** there:
+  `UpdateCard` only prints `status.build` when the card's version equals the running one. Its claim is
+  the chip and the banner, both of which it still makes.
 
 The `art-*` and `appimage/*` rows are the same binary; the first is the bundle measured, the second is the
 window photographed. The before/after pair for B1 in **Chromium** is `w1min-*`-adjacent and lives in
