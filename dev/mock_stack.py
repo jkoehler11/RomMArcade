@@ -136,10 +136,9 @@ RELEASES: dict[str, list[str]] = {
     "0.20.1": ["6dbc698"],
     "0.20.2": ["e1e82c0"],
     "0.20.3": ["f10818d"],
-    # Known, not published yet: the bump commit exists before the tag does, and a
-    # body fixture for a release nobody has cut would describe a page that cannot
-    # be read. `--clobber` the entry with the tag's sha in the pass that publishes.
-    "0.20.4": [],
+    # Published 2026-12-11T20:37Z: the tag is `v0.20.4`, its `BUILD` asset reads
+    # this sha, and `dev/fixtures/release-0.20.4.md` is the body off the page.
+    "0.20.4": ["0b95bb1"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
