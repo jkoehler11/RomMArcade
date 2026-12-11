@@ -21,7 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from rommarcade.updates import UpdateService, clean_notes  # noqa: E402
+import rommarcade  # noqa: E402
+from rommarcade.updates import UpdateService, clean_notes, release_build  # noqa: E402
 
 
 def _mock_stack():
@@ -324,6 +325,35 @@ class RebuildNeedsTheFlag(unittest.TestCase):
                     continue
                 with self.subTest(state=state):
                     MOCK.check_armed(state, "6dbc698")
+
+
+class TheTableIsChecked(unittest.TestCase):
+    """`RELEASES` is the last hand-written thing in this fixture; these rows see it.
+
+    Both halves of "publishing is not recording": the running version has to be
+    in the table, and the table's newest build has to be the one its own
+    committed body names.  The second is the one membership cannot make — a
+    wrong sha typed into `RELEASES` passes the boot guard, because membership in
+    the table is exactly what the boot guard tests.
+    """
+
+    def test_the_running_version_is_recorded(self) -> None:
+        self.assertIn(
+            rommarcade.__version__, MOCK.RELEASES,
+            f"the fixture does not know {rommarcade.__version__}, so every card that names a build "
+            "degrades to none: add it to RELEASES and commit its published body",
+        )
+
+    def test_every_recorded_release_has_a_body_that_names_its_newest_build(self) -> None:
+        for version, builds in MOCK.RELEASES.items():
+            with self.subTest(version=version):
+                path = os.path.join(MOCK.FIXTURE_DIR, f"release-{version}.md")
+                self.assertTrue(os.path.exists(path), f"{version} is in RELEASES with no committed body")
+                self.assertEqual(
+                    release_build(MOCK.release_body(version)), builds[-1],
+                    f"{version}'s body names a different commit than RELEASES[{version}][-1]: "
+                    "publishing is not recording",
+                )
 
 
 class Coherence(unittest.TestCase):

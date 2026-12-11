@@ -129,6 +129,7 @@ RELEASES: dict[str, list[str]] = {
     "0.19.1": ["261342c"],
     "0.20.0": ["aaae71d", "047cc79"],
     "0.20.1": ["6dbc698"],
+    "0.20.2": ["e1e82c0"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
