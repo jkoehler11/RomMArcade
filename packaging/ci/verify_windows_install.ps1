@@ -264,7 +264,11 @@ try {
     $versionOk = ($version -ne '') -and ($version -eq $ExpectVersion)
     $shaOk = $true
     if ($ExpectSha) { $shaOk = ($sha -ne '') -and ($sha.ToLowerInvariant() -eq $ExpectSha.ToLowerInvariant()) }
-    $detail = "source=$source version='$version' expected='$ExpectVersion' commit='$sha' expected-commit='$ExpectSha'"
+    # In control mode there is no expected commit: the control *is* the absence
+    # check.  Printing expected-commit='' inside a PASS reads as a comparison
+    # against nothing, so say what it is instead of leaving it empty.
+    $expectShaShown = if ($ExpectSha) { "'$ExpectSha'" } else { "'(not asserted in control)'" }
+    $detail = "source=$source version='$version' expected='$ExpectVersion' commit='$sha' expected-commit=$expectShaShown"
     Report '3/5 build identity' ($versionOk -and $shaOk) $detail
 
     # --- line 4: a reinstall leaves one entry, not two ----------------------
@@ -322,8 +326,21 @@ try {
 
 $total = 6
 if ($script:failures -gt 0) {
-    Write-Host "RESULT ${Mode}: $($script:failures) of $total checks failed"
+    if ($Mode -eq 'fail') {
+        # The rows are inverted in control mode, so a failed row here means the
+        # control caught the tip's behaviour rather than a broken harness.
+        Write-Host "RESULT control-broken: $($script:failures) of $total inverted rows did not hold — this installer still behaves like the tip"
+    } else {
+        Write-Host "RESULT fail: $($script:failures) of $total checks failed"
+    }
     exit 1
 }
-Write-Host "RESULT ${Mode}: all $total checks passed"
+# `RESULT` names the kind of claim, and the verdict has to be of that kind.  A
+# control that passes is not a failed job; it is a control that held, and the
+# job that has to fail is the one where the tip's behaviour shows through.
+if ($Mode -eq 'fail') {
+    Write-Host "RESULT control-ok: $total/$total inverted rows held — this installer did not add itself to PATH"
+} else {
+    Write-Host "RESULT pass: all $total checks passed"
+}
 exit 0
