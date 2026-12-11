@@ -36,6 +36,22 @@ def _mock_stack():
 MOCK = _mock_stack()
 
 
+class as_release:
+    """Stand the fixture on a real (version, build) pair, as `--build` does."""
+
+    def __init__(self, version: str, build: str) -> None:
+        self._want = (version, build)
+
+    def __enter__(self):
+        self._saved = (MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD)
+        MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD = self._want
+        return MOCK
+
+    def __exit__(self, *exc) -> bool:
+        MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD = self._saved
+        return False
+
+
 def _service(current: str, build: str) -> UpdateService:
     tmp = tempfile.mkdtemp(prefix="mock-updates-")
     return UpdateService(current=current, build=build, kind="appimage",
@@ -73,7 +89,8 @@ class FixtureShape(unittest.TestCase):
 
 class FixtureStates(unittest.TestCase):
     def test_rebuild_is_the_rc1_pair_against_the_final_build(self) -> None:
-        fixture = MOCK.update_fixture("rebuild")
+        with as_release("0.20.0", "aaae71d"):
+            fixture = MOCK.update_fixture("rebuild")
         # Same version both sides — the state's whole point — and the version is
         # the running app's, so the fixture cannot describe a release this
         # process is not.
@@ -87,13 +104,16 @@ class FixtureStates(unittest.TestCase):
     def test_the_rebuild_sentence_is_the_one_the_app_writes(self) -> None:
         # The mock repeats updates.py's rebuild branch; #105 changes both. This
         # is the test that fails when only one of them moves.
-        version = MOCK.update_fixture("rebuild")["latest"]
+        with as_release("0.20.0", "aaae71d"):
+            version = MOCK.update_fixture("rebuild")["latest"]
         real = _published(_service(version, "aaae71d"), version, "047cc79")
         self.assertTrue(real["rebuild"])
-        self.assertEqual(MOCK.update_fixture("rebuild")["state_note"], real["state_note"])
+        with as_release("0.20.0", "aaae71d"):
+            self.assertEqual(MOCK.update_fixture("rebuild")["state_note"], real["state_note"])
         # And the button's sentence is a different one, so the fixture cannot
         # put both jobs in one field the way it used to.
-        self.assertNotEqual(MOCK.update_fixture("rebuild")["install_note"], real["state_note"])
+        with as_release("0.20.0", "aaae71d"):
+            self.assertNotEqual(MOCK.update_fixture("rebuild")["install_note"], real["state_note"])
 
     def test_available_ahead_up_to_date_and_error_disagree_where_they_must(self) -> None:
         saved = (MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD)
@@ -220,12 +240,31 @@ class MachineItIsOn(unittest.TestCase):
         self.assertEqual((fixture["latest"], fixture["build"]), ("0.20.0", "047cc79"))
 
 
+class RebuildNeedsTheFlag(unittest.TestCase):
+    """`--updates rebuild` without `--build` renders a machine the process is not."""
+
+    def test_a_bare_rebuild_refuses_and_names_the_flag(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            MOCK.check_armed("rebuild", "")
+        self.assertIn("--build aaae71d", str(caught.exception.code))
+
+    def test_the_armed_form_passes(self) -> None:
+        MOCK.check_armed("rebuild", "aaae71d")  # no raise
+
+    def test_every_other_state_needs_no_build(self) -> None:
+        for state in MOCK.UPDATE_STATES:
+            if state == "rebuild":
+                continue
+            with self.subTest(state=state):
+                MOCK.check_armed(state, "")
+
+
 class Coherence(unittest.TestCase):
     """Every state must be a release that shipped, with that release's notes."""
 
     def test_every_version_and_build_pair_exists_in_the_table(self) -> None:
         for state in MOCK.UPDATE_STATES:
-            with self.subTest(state=state):
+            with self.subTest(state=state), as_release("0.20.0", "aaae71d"):
                 fixture = MOCK.update_fixture(state)
                 if not fixture["latest"]:
                     # `unchecked` and `error` carry no release by design.
@@ -241,14 +280,16 @@ class Coherence(unittest.TestCase):
 
     def test_the_notes_are_the_body_of_the_version_named_in_latest(self) -> None:
         for state in MOCK.UPDATE_STATES:
-            fixture = MOCK.update_fixture(state)
+            with as_release("0.20.0", "047cc79"):
+                fixture = MOCK.update_fixture(state)
             with self.subTest(state=state):
                 if not fixture["notes"]:
                     continue
                 self.assertEqual(fixture["notes"], clean_notes(MOCK.release_body(fixture["latest"])))
 
     def test_the_rebuild_state_is_the_pair_that_really_shipped(self) -> None:
-        fixture = MOCK.update_fixture("rebuild")
+        with as_release("0.20.0", "aaae71d"):
+            fixture = MOCK.update_fixture("rebuild")
         self.assertEqual(fixture["current"], fixture["latest"])
         self.assertEqual([fixture["current_build"], fixture["build"]],
                          MOCK.RELEASES[fixture["latest"]], "rc1 then final, in that order")

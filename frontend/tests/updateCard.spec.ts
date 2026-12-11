@@ -214,6 +214,20 @@ describe('the app update card', () => {
     expect(wrapper.find('.state-note').exists()).toBe(false)
   })
 
+  it('draws no button hint in the states that have no button', () => {
+    // `install_note` is populated in every state, so rendering it
+    // unconditionally put "Replaces this AppImage and reopens RomMArcade." under
+    // an `Up to date` chip with no primary action (qa's sweep).
+    for (const state of [
+      { current: '0.20.0', latest: '0.20.0', available: false },
+      { current: '0.20.0', latest: '0.19.1', available: false, ahead: true },
+      { current: '0.20.0', latest: '', available: false, error: "GitHub couldn't be reached." },
+    ]) {
+      const wrapper = card({ ...state, install_note: 'Replaces this AppImage and reopens RomMArcade.' } as Partial<UpdateInfo>)
+      expect(wrapper.text()).not.toContain('Replaces this AppImage')
+    }
+  })
+
   it('stays green when the version and the build both match', () => {
     const wrapper = card({
       current: '0.19.1',

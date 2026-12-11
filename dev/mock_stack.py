@@ -150,6 +150,22 @@ def _served_notes(version: str) -> str:
 
 
 
+def check_armed(state: str, build: str) -> None:
+    """Refuse a half-armed invocation rather than render another machine.
+
+    `rebuild` means "this copy is the older build of a release that was built
+    twice"; without `--build` the process has no stamp, and the card would show
+    0.20.0 while the app is 0.20.1.  Same rule as the live release row: half a
+    command is a mistake, not an absence of intent.
+    """
+    if state == "rebuild" and not build:
+        first = (_builds(_rebuild_release()) or ["SHA7"])[0]
+        raise SystemExit(
+            f"--updates rebuild needs --build {first}: the state is the older build of a release "
+            "that was built twice, and this process has no stamp"
+        )
+
+
 def _vkey(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in str(version).split(".") if part.isdigit())
 
@@ -244,14 +260,11 @@ def update_fixture(state: str) -> dict:
                            state_note=f"The RomMArcade {newer} release has no build for this platform yet.")
     elif state == "rebuild":
         builds = _builds(version)
-        # Without `--build`, stand the card on the release's older build: the
-        # state is the pair, and this process presents as the first of it.
+        # The payload stands on the release's older build; whether the *process*
+        # may claim that is `check_armed()`'s business, at the CLI, because a
+        # bare `--updates rebuild` would otherwise render a 0.20.0 card inside a
+        # 0.20.1 app and say nothing.
         running = SPOOF_BUILD or (builds[0] if builds else "")
-        if len(builds) < 2 or running != builds[0]:
-            # The state only exists for a process on the older build of a
-            # release that was built twice: `--updates rebuild --build aaae71d`.
-            print(f"mock: rebuild needs this copy on the older build of a release built twice; "
-                  f"{version} has {builds} and this copy is {running!r}", file=sys.stderr)
         fixture.update(release(version, builds[-1] if builds else ""), current_build=running,
                        available=True, rebuild=True, can_install=True,
                        state_note=_rebuild_note(version))
@@ -985,6 +998,7 @@ def main():
     # `--build` names a commit, and the version follows from it: aiming the
     # fixture at a build its version never had is how `0.20.1 (aaae71d)` got
     # rendered.  `--version` stays for a checkout with no build at all.
+    check_armed(args.updates, args.build)
     if args.build:
         known = version_of_build(args.build)
         if not known:

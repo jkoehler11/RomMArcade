@@ -140,7 +140,11 @@ function reload(): void {
       </Banner>
     </template>
 
-    <p v-if="info?.install_note" class="hint">{{ info.install_note }}</p>
+    <!-- The hint describes the button, so it belongs to the states that have
+         one: `Up to date`, `Ahead of GitHub` and the two unchecked states have
+         no primary action, and "Replaces this AppImage" beside "Up to date" is
+         the same orphan sentence @ux removed from the no-build state. -->
+    <p v-if="info?.install_note && info?.available" class="hint">{{ info.install_note }}</p>
     <p v-if="info?.checked_at" class="hint">Last checked {{ timeAgo(info.checked_at) }}.</p>
   </div>
 </template>
