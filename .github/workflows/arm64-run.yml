@@ -57,12 +57,17 @@ jobs:
           status=$(python3 -c "import json; print(json.load(open('run.json'))['status'])")
           [[ "$status" == "completed" ]] || { echo "run $RUN_ID is $status, its artifacts may be incomplete" >&2; exit 1; }
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "run reports no usable head_sha: '$sha'" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "sha7=${sha:0:7}" >> "$GITHUB_OUTPUT"
           echo "subject run $RUN_ID head_sha=$sha"
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.subject.outputs.sha7 }}
+          # The full sha, not `sha7`: a 7-character prefix is not a ref, so
+          # `ref: f10818d` makes git ask for `refs/heads/f10818d*` and fail
+          # before the first row runs. The resolved commit is also the one
+          # the artifact was built from, which is why this is the ref.
+          ref: ${{ steps.subject.outputs.sha }}
 
       - name: The machine really is aarch64
         run: |
