@@ -150,10 +150,15 @@ Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/r
 Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
 Silicon, where the macOS build is Intel-only.
 
-The two Linux AppImages are not built on the same base, so they do not have the same floor: **x86-64 is
-built on Ubuntu 24.04 (glibc 2.39)**, **aarch64 on Ubuntu 22.04 (glibc 2.35)**. On an older
-distribution the aarch64 build is the one more likely to start, and a "cannot execute" error is usually
-glibc rather than a broken download.
+The two Linux AppImages are not built on the same base, so they do not have the same floor: **x86-64
+needs glibc 2.39** (Ubuntu 24.04, Debian 13) and **aarch64 needs glibc 2.35** (Ubuntu 22.04, Debian 12).
+On an older distribution the aarch64 build is the one more likely to start, and a "cannot execute" error
+is usually glibc rather than a broken download.
+
+The aarch64 floor is measured rather than inferred: every ELF in that payload requires a symbol version
+no newer than **GLIBC_2.35**, so Debian 12's 2.36 satisfies it. It has also run on Raspberry Pi 4
+hardware under Debian 13 (`--version` and `serve` both answered). **The desktop window on Raspberry Pi
+OS is unverified** — that needs WebKitGTK 4.1 from the distribution, and nothing has run it there.
 
 | Platform | Install |
 | --- | --- |
