@@ -9,6 +9,7 @@ sentence and the error text are all compared against the real service here.
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -327,6 +328,36 @@ class RebuildNeedsTheFlag(unittest.TestCase):
                     MOCK.check_armed(state, "6dbc698")
 
 
+class AnUnpublishedVersion(unittest.TestCase):
+    """The bump commit, before a tag: recorded, and not a release."""
+
+    def test_it_is_not_newer_than_the_release_before_it(self) -> None:
+        # If `_newer_than` counted a buildless version, `--updates available`
+        # would reach `_builds(newer)[-1]` on an empty list and die.
+        newest_published = MOCK._published()[-1]
+        for version, builds in MOCK.RELEASES.items():
+            if builds:
+                continue
+            self.assertNotEqual(MOCK._newer_than(MOCK._older_than(version)), version)
+            self.assertEqual(MOCK._older_than(version), newest_published)
+            self.assertEqual(MOCK._builds(version), [])
+            self.assertEqual(MOCK._app_build(version), "", "no published stamp to print")
+
+    def test_up_to_date_degrades_rather_than_naming_a_release_that_does_not_exist(self) -> None:
+        for version, builds in MOCK.RELEASES.items():
+            if builds:
+                continue
+            with self.subTest(version=version):
+                out = io.StringIO()
+                with mock.patch("sys.stderr", out), mock.patch.object(MOCK, "SPOOF_VERSION", version), \
+                        mock.patch.object(MOCK, "SPOOF_BUILD", ""):
+                    fixture = MOCK.update_fixture("up-to-date")
+                self.assertIn("does not exist yet", out.getvalue())
+                self.assertTrue(fixture["ahead"] or fixture["current"] != version or not fixture["build"])
+                self.assertIn(fixture["latest"], MOCK._published(),
+                              "the card must name a release that exists")
+
+
 class TheNotesBound(unittest.TestCase):
     def test_the_marker_is_outside_the_cap_and_the_bound_is_both(self) -> None:
         # `MAX_NOTES` bounds the body; the marker is appended after the cut, so
@@ -373,8 +404,21 @@ class TheTableIsChecked(unittest.TestCase):
                 self.assertIn(version, MOCK.RELEASES,
                               f"{version} has a committed body but no entry in RELEASES")
 
+    def test_a_version_with_no_build_has_no_body_yet(self) -> None:
+        # The bump commit: known, recorded, and not published.  A body would be a
+        # release note for a release nobody has cut, so the absence is the claim.
+        for version, builds in MOCK.RELEASES.items():
+            if builds:
+                continue
+            with self.subTest(version=version):
+                path = os.path.join(MOCK.FIXTURE_DIR, f"release-{version}.md")
+                self.assertFalse(os.path.exists(path),
+                                 f"{version} has no published build, so it must not have a body")
+
     def test_every_recorded_release_has_a_body_that_names_its_newest_build(self) -> None:
         for version, builds in MOCK.RELEASES.items():
+            if not builds:
+                continue
             with self.subTest(version=version):
                 path = os.path.join(MOCK.FIXTURE_DIR, f"release-{version}.md")
                 self.assertTrue(os.path.exists(path), f"{version} is in RELEASES with no committed body")

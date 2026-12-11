@@ -125,11 +125,17 @@ def _fixture_version_key(path: str) -> tuple[int, ...]:
 #: a fixture came to render `0.20.1 (aaae71d)` beside `0.20.1 (047cc79)`: three
 #: labels that cannot coexist.  Every state below is derived from this table, so
 #: the fixture cannot describe a pair no release ever had.
+#: Every version this harness knows about, with the builds that actually shipped.
+#: An empty list means **known and not published yet** — the bump commit, before
+#: a tag exists.  That is a real state on `main` for a day or so, and writing it
+#: down is what keeps the bump from failing its own gate: a version with no
+#: published build cannot have a body or a sha to record.
 RELEASES: dict[str, list[str]] = {
     "0.19.1": ["261342c"],
     "0.20.0": ["aaae71d", "047cc79"],
     "0.20.1": ["6dbc698"],
     "0.20.2": ["e1e82c0"],
+    "0.20.3": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
@@ -258,12 +264,17 @@ def _vkey(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in str(version).split(".") if part.isdigit())
 
 
+def _published() -> list[str]:
+    """Versions that have a build.  An empty list in `RELEASES` is not a release."""
+    return [version for version in RELEASES if RELEASES[version]]
+
+
 def _newer_than(version: str) -> str:
-    return next((v for v in RELEASES if _vkey(v) > _vkey(version)), "")
+    return next((v for v in _published() if _vkey(v) > _vkey(version)), "")
 
 
 def _older_than(version: str) -> str:
-    return next((v for v in reversed(list(RELEASES)) if _vkey(v) < _vkey(version)), "")
+    return next((v for v in reversed(_published()) if _vkey(v) < _vkey(version)), "")
 
 
 def update_fixture(state: str) -> dict:
@@ -329,6 +340,13 @@ def update_fixture(state: str) -> dict:
         print(f"mock: {state} needs {what}, which does not exist for {version}; "
               "rendering up-to-date instead", file=sys.stderr)
 
+    if state == "up-to-date" and not _builds(version):
+        # Nothing to be current with: the newest *release* is the previous one,
+        # which is exactly what `ahead` says.  Degrading here rather than
+        # rendering `latest 0.20.3` would name a release that does not exist.
+        print(f"mock: up-to-date needs a published build for {version}, which does not exist yet; "
+              "rendering ahead instead", file=sys.stderr)
+        state = "ahead"
     if state == "up-to-date":
         fixture.update(release(version, running))
     elif state in ("available", "no-build"):
