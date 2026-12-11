@@ -150,10 +150,10 @@ Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/r
 Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
 Silicon, where the macOS build is Intel-only.
 
-The two Linux AppImages have different floors, because they are built on different bases: **x86-64
-needs glibc 2.38** (Debian 13, Ubuntu 24.04) and **aarch64 needs glibc 2.35** (Ubuntu 22.04, Debian 12).
-Both numbers are measured from the payloads rather than taken from the build images, and on an older
-distribution the aarch64 build is the one more likely to start: a "cannot execute" error is usually
+Both Linux AppImages are built on Ubuntu 22.04 and need **glibc 2.35 or newer** (Ubuntu 22.04,
+Debian 12). The number is measured from the payloads rather than taken from the build images: the
+highest requirement inside either one is the bundled `libpython3.12.so.1.0` at 2.35, and the native
+emulibrary core needs only 2.34. On an older distribution a "cannot execute" error is usually
 glibc rather than a broken download.
 
 The aarch64 AppImage has also run on Raspberry Pi 4 hardware under Debian 13 (`--version` and `serve`
@@ -162,7 +162,7 @@ the distribution, and nothing has run it there.
 
 | Platform | Install |
 | --- | --- |
-| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.38 or newer** (Debian 13, Ubuntu 24.04), WebKitGTK 4.1 and PyGObject. |
+| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1 and PyGObject. |
 | **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1 and PyGObject. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 | **macOS** | No `.pkg` ships with a release. The macOS build is run by hand and is Intel-only, so an Apple Silicon Mac needs Rosetta 2, or build it from source. |
