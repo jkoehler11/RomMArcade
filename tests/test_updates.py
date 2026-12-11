@@ -38,6 +38,23 @@ from rommarcade.updates import (
 ASSET_NAME = "RomMArcade-9.9.9-linux-x86_64.AppImage"
 ASSET_BYTES = (b"FAKE-APPIMAGE\n" * 400)[:4096]
 
+#: ELF `e_machine` values the update path names, so a fixture says which CPU a
+#: download claims rather than carrying a magic number at the call site.
+ELF_X86_64 = 0x3E
+ELF_AARCH64 = 0xB7
+
+
+def elf_header(machine: int, *, wide: bool = True) -> bytes:
+    """A minimal ELF header claiming `machine`, which is all the guard reads."""
+    header = bytearray(64)
+    header[0:4] = b"\x7fELF"
+    header[4] = 2 if wide else 1
+    header[5] = 1  # little-endian, which every architecture here ships as
+    header[6] = 1
+    header[18:20] = machine.to_bytes(2, "little")
+    return bytes(header)
+
+
 
 #: `gh release view v0.20.0 --json body -q .body`, unedited: 27 bullets, every
 #: one carrying the ` by @user in <url>` tail, and long enough to hit MAX_NOTES.
@@ -849,7 +866,8 @@ class UpdateServiceTests(unittest.TestCase):
         # Exit 0 is not the assertion: a wrapper can succeed and print nothing.
         with tempfile.TemporaryDirectory() as tmp:
             target = os.path.join(tmp, "RomMArcade.AppImage")
-            open(target, "wb").write(b"old")
+            with open(target, "wb") as handle:
+                handle.write(b"old")
             impostor = os.path.join(tmp, "downloaded.AppImage")
             with open(impostor, "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\necho 'not the app'\nexit 0\n")
@@ -857,7 +875,142 @@ class UpdateServiceTests(unittest.TestCase):
             with self.assertRaises(UpdateError) as caught:
                 self.service()._install_appimage(target, impostor)
             self.assertIn("would not start on this machine", str(caught.exception))
-            self.assertEqual(open(target, "rb").read(), b"old")
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), b"old")
+
+    def test_an_appimage_cut_for_another_cpu_is_refused_before_it_runs(self):
+        # #145: a release cut for the wrong CPU must not replace the copy the
+        # user is running.  The exec test would catch it, but only after the
+        # whole 24 MB has been staged and unpacked, and its answer names no
+        # architecture — so the header decides first, and this asserts both.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(updates_mod.platform, "machine", lambda: "x86_64"):
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            with open(target, "wb") as handle:
+                handle.write(b"the working copy, which must survive")
+            with open(target, "rb") as handle:
+                before = hashlib.sha256(handle.read()).hexdigest()
+
+            download = os.path.join(tmp, "RomMArcade-9.9.9-linux-aarch64.AppImage")
+            with open(download, "wb") as handle:
+                handle.write(elf_header(ELF_AARCH64))
+            os.chmod(download, 0o755)
+
+            with self.assertRaises(UpdateError) as caught:
+                self.service()._install_appimage(target, download)
+            message = str(caught.exception)
+            self.assertIn("aarch64", message, message)
+            self.assertIn("x86_64", message, message)
+            self.assertIn("0x00b7", message, message)
+            self.assertIn("left unchanged", message)
+            with open(target, "rb") as handle:
+                self.assertEqual(hashlib.sha256(handle.read()).hexdigest(), before,
+                             "the target must be byte-identical")
+            self.assertEqual(sorted(os.listdir(tmp)),
+                             ["RomMArcade-9.9.9-linux-aarch64.AppImage", "RomMArcade.AppImage"],
+                             "no staged file and no backup left behind")
+
+    def test_the_matching_header_is_what_lets_the_install_through(self):
+        # The control for the test above: the same header read sees this CPU and
+        # stops interfering.  The exec test is stubbed because a bare header is
+        # not a program; it is exercised for real two tests up.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(updates_mod.platform, "machine", lambda: "x86_64"):
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            with open(target, "wb") as handle:
+                handle.write(b"old")
+            download = os.path.join(tmp, "downloaded.AppImage")
+            with open(download, "wb") as handle:
+                handle.write(elf_header(ELF_X86_64))
+            service = self.service()
+            service._verify_appimage = lambda staged: None
+            service._hand_over = lambda *_a, **_k: "handed over"
+            self.assertEqual(service._install_appimage(target, download), "handed over")
+            with open(target, "rb") as handle:
+                self.assertTrue(handle.read().startswith(b"\x7fELF"))
+
+    def test_a_header_that_stopped_early_is_refused_without_installing(self):
+        # A truncated download that keeps the ELF magic and loses the machine
+        # field must not fall through to the exec test as "unrecognised".
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(updates_mod.platform, "machine", lambda: "x86_64"):
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            with open(target, "wb") as handle:
+                handle.write(b"old")
+            download = os.path.join(tmp, "downloaded.AppImage")
+            with open(download, "wb") as handle:
+                handle.write(b"\x7fELF\x02\x01\x01\x00")
+            with self.assertRaises(UpdateError) as caught:
+                self.service()._install_appimage(target, download)
+            message = str(caught.exception)
+            self.assertIn("header", message)
+            self.assertIn(b"\x7fELF\x02\x01\x01\x00".hex(), message,
+                          "the bytes it read are quoted, so a false refusal is diagnosable")
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), b"old")
+
+    def test_an_elf_machine_this_build_does_not_name_is_refused_by_value(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(updates_mod.platform, "machine", lambda: "x86_64"):
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            with open(target, "wb") as handle:
+                handle.write(b"old")
+            download = os.path.join(tmp, "downloaded.AppImage")
+            with open(download, "wb") as handle:
+                handle.write(elf_header(0x0102))
+            with self.assertRaises(UpdateError) as caught:
+                self.service()._install_appimage(target, download)
+            self.assertIn("unknown:0x0102", str(caught.exception))
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), b"old")
+
+    def test_a_machine_the_build_cannot_name_is_refused_rather_than_guessed(self):
+        # `machine_arch()` is "" for a riscv or ppc box.  Installing the first
+        # asset because nothing could be compared is the bug in #145 wearing a
+        # different hat, so this refuses and says which machine is unnamed.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(updates_mod.platform, "machine", lambda: "riscv64"):
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            with open(target, "wb") as handle:
+                handle.write(b"old")
+            download = os.path.join(tmp, "downloaded.AppImage")
+            with open(download, "wb") as handle:
+                handle.write(elf_header(0x00F3))
+            with self.assertRaises(UpdateError) as caught:
+                self.service()._install_appimage(target, download)
+            message = str(caught.exception)
+            self.assertIn("cannot name", message)
+            self.assertIn("unknown:0x00f3", message)
+            with open(target, "rb") as handle:
+                self.assertEqual(handle.read(), b"old")
+
+    def test_a_bundle_cut_for_another_cpu_does_not_replace_the_install(self):
+        # The folder path overwrites an install the same way the AppImage path
+        # overwrites a file, and it had no check of its own at all.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(updates_mod.platform, "machine", lambda: "x86_64"):
+            root = os.path.join(tmp, "rommarcade-desktop")
+            os.makedirs(os.path.join(root, "_internal"))
+            with open(os.path.join(root, "RomMArcade"), "w") as handle:
+                handle.write("the working binary")
+            with open(os.path.join(root, "marker"), "w") as handle:
+                handle.write("old")
+
+            tree = os.path.join(tmp, "tree")
+            os.makedirs(os.path.join(tree, "_internal"))
+            with open(os.path.join(tree, "RomMArcade"), "wb") as handle:
+                handle.write(elf_header(ELF_AARCH64))
+
+            service = self.service(kind="bundle")
+            with mock.patch.object(service, "_extract_bundle", lambda download, temp: tree):
+                with self.assertRaises(UpdateError) as caught:
+                    service._install_bundle(root, os.path.join(tree, "RomMArcade"))
+            self.assertIn("aarch64", str(caught.exception))
+            with open(os.path.join(root, "RomMArcade")) as handle:
+                self.assertEqual(handle.read(), "the working binary")
+            self.assertTrue(os.path.exists(os.path.join(root, "marker")), "the install is intact")
+            self.assertEqual([n for n in os.listdir(tmp) if ".old-" in n or ".new-" in n], [],
+                             "a refused install leaves no staged folder and no backup")
 
     def test_a_working_download_replaces_the_target_and_keeps_one_rollback(self):
         # The exec test cannot see a binary that starts and then dies on full
@@ -865,7 +1018,8 @@ class UpdateServiceTests(unittest.TestCase):
         # update, because each is a whole AppImage.
         with tempfile.TemporaryDirectory() as tmp:
             target = os.path.join(tmp, "RomMArcade.AppImage")
-            open(target, "wb").write(b"old")
+            with open(target, "wb") as handle:
+                handle.write(b"old")
             good = os.path.join(tmp, "downloaded.AppImage")
             with open(good, "w", encoding="utf-8") as handle:
                 handle.write("#!/bin/sh\necho 'RomMArcade 9.9.9 (deadbee)'\n")
