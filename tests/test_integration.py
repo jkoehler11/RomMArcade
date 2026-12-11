@@ -56,6 +56,7 @@ from rommarcade import config as config_mod
 from rommarcade.cheevos import AccountStore
 from rommarcade.config import ConfigStore, normalize_url
 from rommarcade.deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
+from rommarcade.emulibrary import EmuLibraryUnavailable
 from rommarcade.downloads import _free_bytes
 from rommarcade.launching import (
     apply_display,
@@ -1735,16 +1736,29 @@ class IntegrationTests(unittest.TestCase):
         cls.store.add_server(f"http://127.0.0.1:{cls.fake_port}", {"mode": "token", "token": TOKEN})
         cls.store.update({"emulation": {"enabled": True}})
         cls.app = App(cls.store)
-        cls.app.emulibrary.set_layout({
-            "preset": "custom",
-            "root": cls.emu,
-            "roms_root": os.path.join(cls.emu, "roms"),
-            "bios_root": os.path.join(cls.emu, "bios"),
-            "saves_root": os.path.join(cls.emu, "saves"),
-            "states_root": os.path.join(cls.emu, "saves", "states"),
-            "tools_root": os.path.join(cls.emu, "tools"),
-        }, create=True)
-        cls.app.emulibrary.refresh()
+        try:
+            cls.app.emulibrary.set_layout({
+                "preset": "custom",
+                "root": cls.emu,
+                "roms_root": os.path.join(cls.emu, "roms"),
+                "bios_root": os.path.join(cls.emu, "bios"),
+                "saves_root": os.path.join(cls.emu, "saves"),
+                "states_root": os.path.join(cls.emu, "saves", "states"),
+                "tools_root": os.path.join(cls.emu, "tools"),
+            }, create=True)
+            cls.app.emulibrary.refresh()
+        except EmuLibraryUnavailable as exc:
+            # A contributor who has not installed the package gets one sentence
+            # saying how to fix it, rather than twenty-two rows of traceback from
+            # tests that cannot run.  This is the same skip the class above takes
+            # for a missing checkout; CI installs the package (`pip install -e .`
+            # resolves the git dependency), so it never skips there.
+            cls.fake.shutdown()
+            shutil.rmtree(cls.tmp, ignore_errors=True)
+            raise unittest.SkipTest(
+                "emulibrary is not installed for the integration test: "
+                f"run `pip install -e .` in the repo root ({exc})"
+            ) from None
         # Precondition, asserted after the refresh so it fails once here rather
         # than as twenty unrelated downstream failures. The resolver caches the
         # environment-derived paths (EnvironmentCache) and only set_layout /
