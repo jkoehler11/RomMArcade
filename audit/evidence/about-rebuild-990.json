@@ -1,0 +1,82 @@
+{
+  "issue": "#114 — the About card in its rebuild state, the one the two 0.20.0 builds put people in",
+  "capture": "evidence/about-rebuild-990.png",
+  "captured": "2026-12-10T22:37Z",
+  "method": "Chromium, CDP Emulation.setDeviceMetricsOverride 990x640, deviceScaleFactor 1, page at scroll 0",
+  "served_by": "python3 dev/mock_stack.py --port 8960 --updates rebuild --build aaae71d on tree 03bba22 (source checkout; no frozen binary, so this row leans on the bundle identity below)",
+  "api_status": {
+    "product": "RomMArcade",
+    "version": "0.20.0",
+    "build": "aaae71d",
+    "note": "--build aaae71d spoofs the stamp, and it is a real one: aaae71d is the build v0.20.0-rc1 shipped, and its own AppImage prints `RomMArcade 0.20.0 (aaae71d)`. Redundant otherwise: 047cc79 is the 0.20.0 final build, both bodies name their commit, and the pair is the only rebuild this project has shipped, so nothing here is invented."
+  },
+  "update_payload": {
+    "current": "0.20.0",
+    "current_build": "aaae71d",
+    "latest": "0.20.0",
+    "build": "047cc79",
+    "available": true,
+    "rebuild": true,
+    "ahead": false,
+    "state_note": "The 0.20.0 release was built again after this copy.",
+    "install_note": "Replaces this AppImage and reopens RomMArcade.",
+    "can_install": true
+  },
+  "bundle_identity": {
+    "captured_on": "03bba22",
+    "still_current_at": "1f1df12",
+    "why": "`git diff 03bba22 1f1df12 -- rommarcade/web frontend/src` is empty, so the pixels below describe the card on main as well as on the captured tree",
+    "released": "audit/RELEASE.md post-tag row 7 (@qa, v0.20.2): the published AppImage's _internal/rommarcade/web is byte-identical to the tagged tree — 55 files, diff -r silent, combined hash a52ec4b2...18f00e. A render of the tree is a render of the download."
+  },
+  "rows": [
+    {
+      "claim": "the rebuild state says which two builds it means, and why the version did not change",
+      "readable_in_png": true,
+      "card": "Version 0.20.0 (aaae71d) on this machine · latest release 0.20.0 (047cc79).",
+      "state_note": "The 0.20.0 release was built again after this copy.",
+      "chip": "NEWER BUILD",
+      "measured": {
+        "version_line_lines": 1,
+        "version_line_height_px": 21,
+        "state_note_lines": 1,
+        "state_note_height_px": 18,
+        "card_px": 405,
+        "doc_scroll_width": 980,
+        "viewport": "990x640"
+      }
+    },
+    {
+      "claim": "the primary action is on screen at the strictest width: `Install the newer build`, 30 px clear of the fold",
+      "readable_in_png": true,
+      "buttons": ["Install the newer build (primary, 253x40)", "Release notes", "Remind me later"],
+      "measured": {
+        "primary_bottom_px": 610,
+        "clearance_above_fold_px": 30,
+        "page_scroll_y": 0
+      }
+    },
+    {
+      "claim": "the notes block is a scroller: the screenshot shows its top, not its contents",
+      "readable_in_png": false,
+      "label": "read of the scroller's content and geometry, not a pixel claim",
+      "why": "the block is 152 px tall holding 508 px, so most of it is scrolled out at scroll 0",
+      "visible_in_png": "the `What's Changed` heading and six bullets",
+      "measured": {
+        "notes_lines": 25,
+        "notes_chars": 1625,
+        "block_client_height_px": 152,
+        "block_scroll_height_px": 508,
+        "hidden_px": 356,
+        "trailing_line": "… more in the release notes",
+        "trailing_line_visible_in_png": false
+      }
+    }
+  ],
+  "not_claimed": [
+    "This is a tree render, not a capture of a frozen binary or of the pywebview window; it stands for the download only through the bundle identity above.",
+    "It says nothing about WebKitGTK: the engine here is Chromium at a 990 client width, which is the width the GTK window's webview reports, not the engine it draws with.",
+    "The notes' full content is not in the picture and is not quoted as though it were; the 25 lines and the marker are reads of the scroller.",
+    "No theme, scale-factor or long-string variation: one state, one width, one height.",
+    "It does not re-prove the state that `no-build`, `available` or `up-to-date` render; those are #114's own rows in the checklist, and the boot guard in dev/mock_stack.py is what keeps them honest."
+  ]
+}
