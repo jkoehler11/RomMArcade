@@ -79,12 +79,12 @@ jobs:
       - name: Runtime libraries the AppImage expects
         run: |
           set -euo pipefail
+          # 22.04 names: `libgirepository-2.0-0` is 24.04's package and does not
+          # exist on jammy, which is why this step died at apt rather than at the
+          # binary. These are the runtime halves of the set the build leg
+          # installs on this same image.
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            # 22.04 names. `libgirepository-2.0-0` is 24.04's package and does
-            # not exist on jammy, which is why the first run died at apt
-            # rather than at the binary. These are the runtime halves of the
-            # set the build leg installs on this same image.
             libgirepository1.0-dev libgtk-3-0 libwebkit2gtk-4.1-0 python3-gi gir1.2-webkit2-4.1
 
       - name: Download the aarch64 artifact
