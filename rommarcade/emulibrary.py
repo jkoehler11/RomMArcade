@@ -255,10 +255,25 @@ class EmuLibraryService:
     def _load_native(self, data_root: Path) -> None:
         """Load the native core when a shared library is installed."""
         try:
-            from .native_emulibrary import NativeLibrary, find_library
+            from .native_emulibrary import (
+                NativeLibrary,
+                current_machine,
+                find_library,
+                library_candidates,
+            )
 
             path = find_library()
             if path is None:
+                # A core can be present and still be unloadable here: the one
+                # that ships in the source tree is x86-64, so on a Pi it was
+                # dlopen'd and the ctypes error logged at every start.  That
+                # is a fact about the package, not a fault, so say it once and
+                # name the architecture.  No core at all stays silent, the way
+                # it always has.
+                if any(candidate.is_file() for candidate in library_candidates()):
+                    machine = current_machine() or "this machine"
+                    self._native_error = f"no native core for {machine}"
+                    self.log(f"EmuLibrary native core unavailable: {self._native_error}")
                 return
             config = {
                 "home": str(Path.home()),

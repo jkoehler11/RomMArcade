@@ -154,8 +154,14 @@ and a launch never fails because of this step.
 
 ## Installing the native core during development
 
-The adapter first looks for a bundled `rommarcade/native/libemulibrary.so` (or the platform
-equivalent), then `EMULIBRARY_NATIVE_LIB`. Build the C++ library from the EmuLibrary repo:
+The adapter looks for a bundled core for the running CPU first, at
+`rommarcade/native/<sys>-<machine>/libemulibrary.so` (`linux-aarch64/` on a Raspberry
+Pi), then the flat `rommarcade/native/libemulibrary.so` (or the platform equivalent) and
+the build directories. On ELF platforms a file whose `e_machine` does not match
+`platform.machine()` is skipped rather than loaded, so an x86-64 core on an arm64 host
+costs one log line (`no native core for aarch64`) instead of a dlopen failure at every
+start. `EMULIBRARY_NATIVE_LIB` wins over the search. Build the C++ library from the
+EmuLibrary repo:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
