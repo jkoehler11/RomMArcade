@@ -146,6 +146,15 @@ describe('the app update card', () => {
     expect(labels).not.toContain('Run installer')
   })
 
+  it('draws no notes block at all when the body cleaned to nothing', () => {
+    // An empty body can mean the release notes held only the identity line,
+    // which the formatter drops — so there is nothing to say, and a
+    // "no notes" placeholder would be a guess about which case this is.
+    const wrapper = card({ current: '0.19.1', latest: '0.20.0', available: true, notes: '' })
+    expect(wrapper.find('.update-notes').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('no notes')
+  })
+
   it('stays green when the version and the build both match', () => {
     const wrapper = card({
       current: '0.19.1',

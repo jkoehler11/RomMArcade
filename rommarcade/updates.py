@@ -221,6 +221,23 @@ def install_plan(kind: str | None = None, exe: str | None = None) -> dict[str, A
             "note": "This copy runs from a source checkout. Update it with git pull, or install a release build."}
 
 
+#: The release page's furniture, which the About card does not need.  Each rule
+#: is anchored to its shape: a body that merely *mentions* "built from commit"
+#: — a PR titled `fix(docs): explain "built from commit" in the update notes`
+#: lands in the notes exactly like that — must keep its line, so a substring
+#: search here would delete real release notes.
+IDENT_SENTENCE = re.compile(r"^This release was built from commit\s+`?[0-9a-f]{7,40}`?\.?$", re.I)
+#: The compare link: the card already has a `Release notes` button to the same
+#: page.  Matched after the emphasis strip *and* able to take the bold form, so
+#: the rule works wherever in this function it is placed.
+CHANGELOG_LINE = re.compile(r"^\**Full Changelog\**\s*:", re.I)
+#: ` by @user in https://…/pull/123`, which `--generate-notes` appends to every
+#: bullet: 55 characters of URL for a number the title already carries.  The
+#: `[bot]` class is not decoration — `@dependabot[bot]` stops a bare `[\w-]+` at
+#: the bracket, the pattern never reaches ` in `, and the tail survives whole.
+ATTRIBUTION = re.compile(r"\s+by @[\w-]+(?:\[bot\])? in https?://\S+$")
+
+
 def clean_notes(body: str) -> str:
     """GitHub release markdown, flattened to something a <pre> can show."""
     lines: list[str] = []
@@ -236,11 +253,30 @@ def clean_notes(body: str) -> str:
         line = re.sub(r"^[-*]\s+", "\u2022 ", line)
         line = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
         line = line.replace("**", "").replace("__", "").replace("`", "")
+        # After the transforms above, so `**Full Changelog**` is already plain.
+        if IDENT_SENTENCE.match(line.strip()) or CHANGELOG_LINE.match(line.strip()):
+            continue
+        line = ATTRIBUTION.sub("", line)
         lines.append(line.strip())
     text = "\n".join(lines).strip()
     if len(text) > MAX_NOTES:
-        text = text[:MAX_NOTES].rstrip() + "\u2026"
+        text = _truncate_notes(text)
     return text
+
+
+def _truncate_notes(text: str) -> str:
+    """Cut to the last whole line that fits, and never end on a bullet marker.
+
+    A byte cut lands mid-bullet: the real `v0.20.0` body is 3813 characters, and
+    cutting at `MAX_NOTES` left the block ending on `\u2022\u2026` — a marker
+    and an ellipsis with no text.  The ellipsis is its own line so it reads as
+    "there is more", and a cut that would strand a `\u2022` drops it instead.
+    """
+    cut = text.rfind("\n", 0, MAX_NOTES)
+    head = text[:cut].rstrip() if cut > 0 else text[:MAX_NOTES].rstrip()
+    if head.endswith("\u2022"):
+        head = head[:-1].rstrip()
+    return f"{head}\n\u2026"
 
 
 def _iso(stamp: float | None) -> str:
