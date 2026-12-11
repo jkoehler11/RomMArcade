@@ -104,6 +104,13 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
   wrong sha in the table passes everything, because membership in the table is what the boot guard
   tests. Run against this tree: the assertion passes 0.19.1/0.20.0/0.20.1 and fails 0.20.2, because
   `RELEASES` stops one release short. Published, verified, and undrawable.
+- **A gate that iterates a collection is only a gate while the collection is non-empty where it
+  matters.** Two harness rows walked `RELEASES` looking for a version with no build; once every release
+  had one, they iterated over nothing and passed without testing anything. The fix was a patched
+  `9.9.9` entry for the test's duration, which makes the semantics structurally live rather than
+  dependent on the calendar. The same shape appeared twice more in one cycle: a fallback sentence that
+  won every `or` so the fallback never ran, and a coherence test that compared a value to the thing
+  producing it. If a check cannot be made to fail on purpose, it is decoration.
 - `audit/FINDINGS.md` is the defect ledger. This file is the release gate. Neither mirrors the other.
 
 ## 5. What this checklist does not claim
