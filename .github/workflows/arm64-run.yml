@@ -102,11 +102,21 @@ jobs:
         id: version
         env:
           EXPECT_SHA: ${{ steps.subject.outputs.sha7 }}
+          SUBJECT_SHA: ${{ steps.subject.outputs.sha }}
         run: |
           set -euo pipefail
           appimage=$(find dl -name '*.AppImage' -type f | head -1)
           chmod +x "$appimage"
-          expected=$(python3 -c "import rommarcade; print(rommarcade.__version__)")
+          # The expected version comes from the commit *under test*, not from
+          # this checkout. The harness lives on the default branch and is
+          # dispatched at older build runs, so reading `__version__` here would
+          # compare a 0.20.3 harness against a 0.20.2 artifact — a red row for a
+          # correct binary, and the reason "verify an older release before
+          # cutting the next one" was not possible until now.
+          expected=$(gh api \
+            "repos/$GITHUB_REPOSITORY/contents/pyproject.toml?ref=$SUBJECT_SHA" \
+            --jq .content | base64 -d | sed -n 's/^version = "\{1,\}\([^"]*\).*/\1/p' | head -1)
+          [[ -n "$expected" ]] || { echo "could not read pyproject.toml at $SUBJECT_SHA" >&2; exit 1; }
           out=$(APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version)
           echo "expected: RomMArcade $expected ($EXPECT_SHA)"
           echo "printed : $out"
