@@ -917,14 +917,86 @@ class UpdateService:
 
     def _install_appimage(self, target: str, download: str) -> str:
         staged = f"{target}.new-{os.getpid()}"
+        backup = f"{target}.old-{time.strftime('%Y%m%d-%H%M%S')}"
         try:
             shutil.copyfile(download, staged)
             os.chmod(staged, 0o755)
-            os.replace(staged, target)
+            # Run it before it replaces anything.  This is the one install path
+            # that overwrites the file the user is running, and its first
+            # execution of the new binary used to happen after the old one was
+            # gone — so a download that copies cleanly and cannot exec left
+            # nothing to fall back to.  The bundle path already unpacks before
+            # touching the install; this is the same test, one step earlier.
+            self._verify_appimage(staged)
+            had_target = os.path.exists(target)
+            if had_target:
+                self._drop_old_appimages(target)
+                os.rename(target, backup)
+            try:
+                os.replace(staged, target)
+            except OSError:
+                if had_target:
+                    os.rename(backup, target)
+                raise
         finally:
             if os.path.exists(staged):
                 _unlink(staged)
         return self._hand_over("appimage", [target])
+
+    def _drop_old_appimages(self, target: str) -> None:
+        """Keep one rollback copy, not one per update: each is a whole AppImage."""
+        parent = os.path.dirname(target) or "."
+        prefix = os.path.basename(target) + ".old-"
+        try:
+            names = os.listdir(parent)
+        except OSError:
+            return
+        for name in names:
+            if name.startswith(prefix):
+                _unlink(os.path.join(parent, name))
+
+    def _verify_appimage(self, staged: str) -> None:
+        """Run the staged AppImage and require it to name a version.
+
+        `APPIMAGE_EXTRACT_AND_RUN` is what makes this work on a host without
+        FUSE — the same recipe `arm64-run.yml` uses to execute a release on a
+        runner, so a machine that cannot mount cannot fail this for a reason
+        that has nothing to do with the download.  A non-zero exit is not enough
+        on its own: a wrapper can exit 0 and print nothing, so the version line
+        is the assertion.
+        """
+        env = {
+            "PATH": os.environ.get("PATH") or "/usr/local/bin:/usr/bin:/bin",
+            "HOME": os.path.expanduser("~"),
+            "LANG": os.environ.get("LANG") or "C.UTF-8",
+            "APPIMAGE_EXTRACT_AND_RUN": "1",
+        }
+        # A private TMPDIR: the runtime unpacks ~24 MB beside whatever TMPDIR
+        # names, and the default would leave that debris next to the install —
+        # which is the directory the user actually looks at.
+        with tempfile.TemporaryDirectory(prefix="rommarcade-verify-") as temp:
+            env["TMPDIR"] = temp
+            try:
+                completed = subprocess.run(
+                    [staged, "--version"], env=env, capture_output=True, text=True, timeout=120
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise UpdateError(
+                    "The downloaded AppImage would not start on this machine, so RomMArcade "
+                    f"was left unchanged: {exc}"
+                ) from exc
+        first = (completed.stdout or "").strip().splitlines()[0] if (completed.stdout or "").strip() else ""
+        if completed.returncode != 0 or not first.startswith("RomMArcade "):
+            detail = first or (completed.stderr or "").strip().splitlines()[-1:] or [""]
+            self._log(
+                f"staged AppImage refused: rc={completed.returncode} "
+                f"stdout={(completed.stdout or '')[-200:]!r} stderr={(completed.stderr or '')[-200:]!r}"
+            )
+            raise UpdateError(
+                "The downloaded AppImage would not start on this machine, so RomMArcade was "
+                f"left unchanged (exit {completed.returncode}: {detail[0][:120] or 'no output'})."
+            )
+        self._log(f"staged AppImage runs: {first}")
 
     def _install_bundle(self, root: str, download: str) -> str:
         with tempfile.TemporaryDirectory(prefix="rommarcade-update-") as temp:

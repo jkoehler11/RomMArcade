@@ -361,8 +361,12 @@ class FakeDownloadUpdates(UpdateService):
     def _download(self, asset):  # noqa: ANN001, ANN201 - test double
         os.makedirs(self._download_dir, exist_ok=True)
         path = os.path.join(self._download_dir, "fake.AppImage")
-        with open(path, "wb") as handle:
-            handle.write(b"fake")
+        # The install path runs what it downloads before replacing anything, so
+        # the fixture has to be something that runs and names a version: a file
+        # of arbitrary bytes is exactly what `_verify_appimage` refuses.
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("#!/bin/sh\necho 'RomMArcade 9.9.9 (deadbee)'\n")
+        os.chmod(path, 0o755)
         return path
 
     def _relaunch(self, argv):  # noqa: ANN001, ANN201 - test double
@@ -816,6 +820,68 @@ class UpdateServiceTests(unittest.TestCase):
             job = self.wait_for_job(service)
         self.assertEqual(job["status"], "done", job)
         self.assertTrue(job["restart_required"])
+
+    def test_a_download_that_cannot_exec_leaves_the_target_untouched(self):
+        # qa's row: this is the only install path that overwrites the file the
+        # user is running, and its first execution of the new binary used to
+        # happen after the old one was gone.  A shebang pointing at a missing
+        # interpreter fails in a few milliseconds: no GUI, no FUSE, no download.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            with open(target, "wb") as handle:
+                handle.write(b"the working copy, which must survive")
+            before = open(target, "rb").read()
+
+            broken = os.path.join(tmp, "downloaded.AppImage")
+            with open(broken, "w", encoding="utf-8") as handle:
+                handle.write("#!/nonexistent/interpreter\necho RomMArcade 0.0.0\n")
+            os.chmod(broken, 0o755)
+
+            service = self.service()
+            with self.assertRaises(UpdateError) as caught:
+                service._install_appimage(target, broken)
+            self.assertIn("would not start on this machine", str(caught.exception))
+            self.assertEqual(open(target, "rb").read(), before, "the target must be byte-identical")
+            self.assertEqual(sorted(os.listdir(tmp)), ["RomMArcade.AppImage", "downloaded.AppImage"],
+                             "no staged file and no backup left behind")
+
+    def test_a_download_that_runs_but_names_the_wrong_thing_is_refused(self):
+        # Exit 0 is not the assertion: a wrapper can succeed and print nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            open(target, "wb").write(b"old")
+            impostor = os.path.join(tmp, "downloaded.AppImage")
+            with open(impostor, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\necho 'not the app'\nexit 0\n")
+            os.chmod(impostor, 0o755)
+            with self.assertRaises(UpdateError) as caught:
+                self.service()._install_appimage(target, impostor)
+            self.assertIn("would not start on this machine", str(caught.exception))
+            self.assertEqual(open(target, "rb").read(), b"old")
+
+    def test_a_working_download_replaces_the_target_and_keeps_one_rollback(self):
+        # The exec test cannot see a binary that starts and then dies on full
+        # startup, so the previous copy stays beside it — one copy, not one per
+        # update, because each is a whole AppImage.
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "RomMArcade.AppImage")
+            open(target, "wb").write(b"old")
+            good = os.path.join(tmp, "downloaded.AppImage")
+            with open(good, "w", encoding="utf-8") as handle:
+                handle.write("#!/bin/sh\necho 'RomMArcade 9.9.9 (deadbee)'\n")
+            os.chmod(good, 0o755)
+            service = self.service()
+            service._hand_over = lambda *_a, **_k: "handed over"
+            self.assertEqual(service._install_appimage(target, good), "handed over")
+            self.assertIn(b"RomMArcade 9.9.9", open(target, "rb").read())
+            olds = [n for n in os.listdir(tmp) if ".old-" in n]
+            self.assertEqual(len(olds), 1, f"expected one rollback copy, got {olds}")
+            self.assertEqual(open(os.path.join(tmp, olds[0]), "rb").read(), b"old")
+
+            # A second update drops the first rollback rather than accumulating.
+            self.assertEqual(service._install_appimage(target, good), "handed over")
+            olds = [n for n in os.listdir(tmp) if ".old-" in n]
+            self.assertEqual(len(olds), 1, f"the previous rollback must be dropped, got {olds}")
 
     def test_install_refuses_a_release_with_no_asset_for_this_platform(self):
         # The 409 the card's "no build for this platform" sentence comes
