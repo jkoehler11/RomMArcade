@@ -7,8 +7,20 @@ ROOT="$(cd "$HERE/.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(python3 -c 'import rommarcade; print(rommarcade.__version__)')"
+# The bundle carries the host's Python, PyInstaller bootloader and GTK stack, so
+# the artifact is the host's CPU unless ARCH says otherwise.  The name has to
+# say which one: a release ships both, and a Pi cannot install an x86_64 file.
+HOST_ARCH="${ARCH:-$(uname -m)}"
+case "$HOST_ARCH" in
+  x86_64|amd64) ARCH=x86_64 ;;
+  aarch64|arm64) ARCH=aarch64 ;;
+  *)
+    echo "No AppImage tooling mapped for machine '$HOST_ARCH' (set ARCH=x86_64 or ARCH=aarch64)." >&2
+    exit 1
+    ;;
+esac
 BUNDLE="$ROOT/dist/RomMArcade"
-OUTPUT="$ROOT/dist/RomMArcade-${VERSION}-linux-x86_64.AppImage"
+OUTPUT="$ROOT/dist/RomMArcade-${VERSION}-linux-${ARCH}.AppImage"
 APPDIR="$ROOT/build/appimage/RomMArcade.AppDir"
 
 if [[ ! -x "$BUNDLE/RomMArcade" ]]; then
@@ -54,15 +66,17 @@ StartupWMClass=RomMArcade
 EOF
 cp "$APPDIR/rommarcade.desktop" "$APPDIR/usr/share/applications/rommarcade.desktop"
 
-TOOL="${APPIMAGETOOL:-$ROOT/build/appimagetool-x86_64.AppImage}"
+TOOL="${APPIMAGETOOL:-$ROOT/build/appimagetool-${ARCH}.AppImage}"
 if [[ ! -x "$TOOL" ]]; then
   mkdir -p "$(dirname "$TOOL")"
   curl -fL --retry 3 -o "$TOOL" \
-    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+    "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH}.AppImage"
   chmod +x "$TOOL"
 fi
 
 rm -f "$OUTPUT"
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" "$APPDIR" "$OUTPUT"
+# appimagetool names the runtime and its own bookkeeping from $ARCH; on a
+# machine with no FUSE (containers, CI runners) EXTRACT_AND_RUN unpacks it.
+ARCH="$ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" "$APPDIR" "$OUTPUT"
 chmod +x "$OUTPUT"
 echo "Built $OUTPUT"
