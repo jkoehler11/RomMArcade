@@ -193,7 +193,7 @@ def _screen_size(webview):  # noqa: ANN001, ANN201 - the pywebview module
     return None
 
 
-def _geometry_saver(cfg: ConfigStore, window, screen=None) -> None:  # noqa: ANN001 - pywebview window
+class GeometrySaver:
     """Persist size and position, debounced, so the next launch opens here.
 
     pywebview exposes no "is this window maximized" property (5 and 6 both only
@@ -201,46 +201,87 @@ def _geometry_saver(cfg: ConfigStore, window, screen=None) -> None:  # noqa: ANN
     reports: filling the screen means maximized, and a maximized window's size is
     the screen's -- storing that as a restore size would make the next launch
     open at screen size without being maximized.
+
+    The handle exists because the write is deferred by 0.6 s: a caller must be
+    able to `flush()` a pending write before it shuts down or tears its
+    environment down, and `cancel()` one that should not happen at all.  A timer
+    that outlives its owner writes into a directory that is gone, and the
+    failure used to be invisible — see #156.
     """
 
-    pending: dict[str, threading.Timer] = {}
+    DELAY = 0.6
 
-    def save(*_args) -> None:
+    def __init__(self, cfg: ConfigStore, window, screen=None) -> None:  # noqa: ANN001
+        self.cfg, self.window, self.screen = cfg, window, screen
+        self._timer: threading.Timer | None = None
+
+    def save(self, *_args) -> None:  # noqa: ANN002
+        width = getattr(self.window, "width", None)
+        height = getattr(self.window, "height", None)
+        screen = self.screen
+        fills = bool(
+            screen
+            and isinstance(width, int) and isinstance(height, int)
+            and width >= screen[0] * 0.92
+            and height >= screen[1] * 0.90
+        )
         try:
-            width = getattr(window, "width", None)
-            height = getattr(window, "height", None)
-            fills = bool(
-                screen
-                and isinstance(width, int) and isinstance(height, int)
-                and width >= screen[0] * 0.92
-                and height >= screen[1] * 0.90
-            )
             if fills:
-                cfg.update({"web": {"window": {"maximized": True}}})
+                self.cfg.update({"web": {"window": {"maximized": True}}})
                 return
             state: dict = {"maximized": False}
             for key in ("x", "y", "width", "height"):
-                value = getattr(window, key, None)
+                value = getattr(self.window, key, None)
                 if isinstance(value, int) and value > 0:
                     state[key] = value
-            cfg.update({"web": {"window": state}})
-        except Exception:  # noqa: BLE001 - never let geometry kill the app
-            pass
+            self.cfg.update({"web": {"window": state}})
+        except Exception as exc:  # noqa: BLE001 - never let geometry kill the app
+            # Say it: the old bare `pass` is why a deferred write into a deleted
+            # directory looked like an unrelated test failing one place later.
+            print(f"{PRODUCT}: could not save the window geometry: {exc}", file=sys.stderr)
 
-    def later(*_args) -> None:
-        timer = pending.get("t")
-        if timer:
-            timer.cancel()
-        timer = threading.Timer(0.6, save)
+    def later(self, *_args) -> None:  # noqa: ANN002
+        self.cancel()
+        timer = threading.Timer(self.DELAY, self.save)
         timer.daemon = True
-        pending["t"] = timer
+        self._timer = timer
         timer.start()
 
-    for name in ("resized", "moved", "maximized", "restored", "closing"):
+    def flush(self, *_args) -> bool:  # noqa: ANN002
+        """Write a pending change now.  True when there was one to write."""
+        timer = self._timer
+        self._timer = None
+        if timer is None:
+            return False
+        timer.cancel()
+        self.save()
+        return True
+
+    def cancel(self) -> None:
+        timer = self._timer
+        self._timer = None
+        if timer is not None:
+            timer.cancel()
+
+    def bind(self, events=("resized", "moved", "maximized", "restored")) -> None:
+        for name in events:
+            try:
+                getattr(self.window.events, name).__iadd__(self.later)
+            except Exception:  # noqa: BLE001 - a backend without that event still runs
+                pass
+        # Closing flushes rather than debouncing: the process is about to exit,
+        # so a 0.6 s timer is a write that never happens.
         try:
-            getattr(window.events, name).__iadd__(later)
-        except Exception:  # noqa: BLE001 - a backend without that event still runs
+            self.window.events.closing.__iadd__(self.flush)
+        except Exception:  # noqa: BLE001 - a backend without it still closes
             pass
+
+
+def _geometry_saver(cfg: ConfigStore, window, screen=None) -> GeometrySaver:  # noqa: ANN001
+    saver = GeometrySaver(cfg, window, screen)
+    saver.bind()
+    window.geometry_saver = saver
+    return saver
 
 
 def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = False,
