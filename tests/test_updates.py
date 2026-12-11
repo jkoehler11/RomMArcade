@@ -746,6 +746,27 @@ class UpdateServiceTests(unittest.TestCase):
         self.assertEqual(job["status"], "done", job)
         self.assertTrue(job["restart_required"])
 
+    def test_install_refuses_a_release_with_no_asset_for_this_platform(self):
+        # The 409 the card's "no build for this platform yet" sentence comes
+        # from.  It was unreachable-adjacent before: the raise had a fallback
+        # sentence that no path could produce.
+        FakeGitHub.release["assets"] = []
+        service = self.service(kind="bundle")
+        info = service.check()
+        self.assertTrue(info["available"], "9.9.9 is newer, so the release is offered")
+        self.assertIsNone(info["asset"])
+        self.assertTrue(info["state_note"], "the card has one sentence for this state")
+        with self.assertRaises(UpdateError) as caught:
+            service.install()
+        self.assertEqual(str(caught.exception), info["state_note"],
+                         "one fact, one sentence: the error is the card's sentence")
+        # And the second wording is gone from the module, so a reader cannot
+        # think it is covered: it was unreachable, because the only path here
+        # has just set `state_note`.
+        with open(updates_mod.__file__, encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertNotIn("That release has no build for this platform.", source)
+
     def test_install_refuses_while_a_download_runs(self):
         root = self.bundle_root()
         with mock.patch.dict(os.environ, {"ROMMARCADE_UPDATE_TARGET": root}):
