@@ -237,10 +237,13 @@ class UpdateUnitTests(unittest.TestCase):
         ` by @user in <url>` tail this module strips.
         """
         notes = clean_notes(REAL_0200_BODY)
-        self.assertLessEqual(len(notes), MAX_NOTES + 2, "the cut is at a line, plus one ellipsis line")
+        marker = "\u2026 more in the release notes"
+        self.assertLessEqual(len(notes), MAX_NOTES + len(marker) + 1,
+                             "the cut is at a line, plus the marker's own line")
         self.assertGreater(len(notes), MAX_NOTES - 120, "the cut keeps the last whole line that fits")
         self.assertFalse(notes.rstrip().endswith("\u2022"), "a dangling bullet marker is not an ending")
-        self.assertEqual(notes.split("\n")[-1], "\u2026", "the ellipsis is its own line")
+        self.assertEqual(notes.split("\n")[-1], marker,
+                         "the marker is its own line, and it names where the rest is")
         self.assertNotIn("\u2022\u2026", notes)
         # The rules ran before the cut, so nothing left behind carries furniture.
         self.assertNotIn(" by @", notes)

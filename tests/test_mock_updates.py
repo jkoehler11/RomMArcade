@@ -77,8 +77,10 @@ class FixtureStates(unittest.TestCase):
         # Same version both sides — the state's whole point — and the version is
         # the running app's, so the fixture cannot describe a release this
         # process is not.
+        # The rc1 -> final pair of 0.20.0; the app's own version (0.20.1) has a
+        # single build and so cannot be a rebuild at all.
         self.assertEqual(fixture["current"], fixture["latest"])
-        self.assertEqual(fixture["current"], MOCK._app_version())
+        self.assertEqual(fixture["current"], "0.20.0")
         self.assertEqual((fixture["current_build"], fixture["build"]), ("aaae71d", "047cc79"))
         self.assertTrue(fixture["rebuild"] and fixture["available"] and fixture["can_install"])
 
@@ -102,7 +104,9 @@ class FixtureStates(unittest.TestCase):
         ahead = MOCK.update_fixture("ahead")
         self.assertTrue(ahead["ahead"])
         self.assertFalse(ahead["available"])
-        self.assertIsNone(ahead["asset"])
+        # The release it is ahead of still exists, so it has an asset; what it
+        # must not do is offer to install anything.
+        self.assertIsNotNone(ahead["asset"])
         self.assertFalse(ahead["can_install"])
 
         current = MOCK.update_fixture("up-to-date")
@@ -128,8 +132,9 @@ class FixtureStates(unittest.TestCase):
         # rather than copied: `UpdateService` stores `clean_notes(body)`, so a
         # fixture carrying the raw body photographs a card the app cannot
         # render.  The file is the input; the function is the expectation.
-        body = MOCK.release_body("0.20.0")
-        served = MOCK.update_fixture("rebuild")["notes"]
+        state = MOCK.update_fixture("rebuild")
+        body = MOCK.release_body(state["latest"])
+        served = state["notes"]
         self.assertEqual(served, clean_notes(body))
         self.assertNotIn("##", served)
         self.assertNotIn("* ", served)
@@ -150,6 +155,48 @@ class FixtureStates(unittest.TestCase):
         # And it is long enough to truncate, which is the only state that
         # exercises MAX_NOTES.
         self.assertGreater(len(clean_notes(body)), 1500)
+
+
+class Coherence(unittest.TestCase):
+    """Every state must be a release that shipped, with that release's notes."""
+
+    def test_every_version_and_build_pair_exists_in_the_table(self) -> None:
+        for state in MOCK.UPDATE_STATES:
+            with self.subTest(state=state):
+                fixture = MOCK.update_fixture(state)
+                if not fixture["latest"]:
+                    # `unchecked` and `error` carry no release by design.
+                    self.assertFalse(fixture["available"])
+                    continue
+                known = MOCK.RELEASES.get(fixture["latest"], [])
+                self.assertTrue(known, f"{state} names a release that never shipped: {fixture['latest']!r}")
+                if fixture["build"]:
+                    self.assertIn(fixture["build"], known, f"{state}'s latest build is not {fixture['latest']}'s")
+                if fixture["current_build"]:
+                    self.assertIn(fixture["current_build"], MOCK.RELEASES.get(fixture["current"], []),
+                                  f"{state}'s running build does not belong to {fixture['current']}")
+
+    def test_the_notes_are_the_body_of_the_version_named_in_latest(self) -> None:
+        for state in MOCK.UPDATE_STATES:
+            fixture = MOCK.update_fixture(state)
+            with self.subTest(state=state):
+                if not fixture["notes"]:
+                    continue
+                self.assertEqual(fixture["notes"], clean_notes(MOCK.release_body(fixture["latest"])))
+
+    def test_the_rebuild_state_is_the_pair_that_really_shipped(self) -> None:
+        fixture = MOCK.update_fixture("rebuild")
+        self.assertEqual(fixture["current"], fixture["latest"])
+        self.assertEqual([fixture["current_build"], fixture["build"]],
+                         MOCK.RELEASES[fixture["latest"]], "rc1 then final, in that order")
+        self.assertNotEqual(fixture["current_build"], fixture["build"])
+
+    def test_a_build_names_its_own_release(self) -> None:
+        # `--build aaae71d` implies 0.20.0, so the fixture cannot be aimed at a
+        # pair that never existed.
+        self.assertEqual(MOCK.version_of_build("aaae71d"), "0.20.0")
+        self.assertEqual(MOCK.version_of_build("6dbc698"), "0.20.1")
+        self.assertEqual(MOCK.version_of_build("nope"), "")
 
 
 class StubBehaviour(unittest.TestCase):

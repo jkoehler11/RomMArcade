@@ -60,7 +60,7 @@ EMPTY_PLATFORMS = [
 # out, so a version bump cannot leave the fixture describing a release this
 # process is not.  A test pins the composed sentence to the one the real service
 # returns, which is what stops it drifting from rommarcade/updates.py.
-UPDATE_STATES = ("unchecked", "up-to-date", "available", "rebuild", "ahead", "error")
+UPDATE_STATES = ("unchecked", "up-to-date", "available", "rebuild", "no-build", "ahead", "error")
 
 RELEASE_URL = "https://github.com/jkoehler11/RomMArcade/releases/tag/v0.20.0"
 RELEASE_APPIMAGE = "RomMArcade-0.20.0-linux-x86_64.AppImage"
@@ -83,11 +83,63 @@ def release_body(version: str) -> str:
         return handle.read()
 
 
+#: The builds that actually shipped, by version — keyed by version and not by
+#: tag, because `v0.20.0-rc1`'s `--version` prints `0.20.0`, which is exactly how
+#: a fixture came to render `0.20.1 (aaae71d)` beside `0.20.1 (047cc79)`: three
+#: labels that cannot coexist.  Every state below is derived from this table, so
+#: the fixture cannot describe a pair no release ever had.
+RELEASES: dict[str, list[str]] = {
+    "0.19.1": ["261342c"],
+    "0.20.0": ["aaae71d", "047cc79"],
+    "0.20.1": ["6dbc698"],
+}
+
+#: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
+SPOOF_VERSION = ""
+SPOOF_BUILD = ""
+
+
+def version_of_build(sha: str) -> str:
+    """The release a commit belongs to, or "" when no release shipped it."""
+    wanted = str(sha or "").strip().lower()
+    for version, builds in RELEASES.items():
+        if wanted in builds:
+            return version
+    return ""
+
+
 def _app_version() -> str:
-    """The version this process really is, so the card and the stamp agree."""
+    """The version this process presents as, so the card and the stamp agree."""
+    if SPOOF_VERSION:
+        return SPOOF_VERSION
     from rommarcade import __version__
 
     return str(__version__)
+
+
+def _builds(version: str) -> list[str]:
+    return list(RELEASES.get(version, []))
+
+
+def _app_build(version: str) -> str:
+    """The build this process presents as: the spoof, or that version's newest."""
+    if SPOOF_BUILD:
+        return SPOOF_BUILD
+    builds = _builds(version)
+    return builds[-1] if builds else ""
+
+
+def _rebuild_release() -> str:
+    """The release the rebuild state uses: the last one built more than once.
+
+    A version with a single build cannot be in that state at all, so pinning it
+    to the app's own version would silently render an impossible card — which is
+    exactly what happened when 0.20.1 was bumped.
+    """
+    for version in reversed(list(RELEASES)):
+        if len(RELEASES[version]) > 1:
+            return version
+    return _app_version()
 
 
 def _served_notes(version: str) -> str:
@@ -99,13 +151,25 @@ def _served_notes(version: str) -> str:
 
 
 def update_fixture(state: str) -> dict:
-    """One About-card state, in `UpdateService.snapshot()` shape."""
+    """One About-card state, in `UpdateService.snapshot()` shape.
+
+    Every version/build pair comes out of `RELEASES`, and `notes` is the body of
+    the version named in `latest`, so no state can describe a release that never
+    shipped or show one release's notes under another's version.  `current_build`
+    is the build this process presents as (`--build`), not simply the version's
+    newest, or an `up-to-date` card would claim a build it is not.
+    """
     if state not in UPDATE_STATES:
         raise SystemExit(f"unknown updates state {state!r}; pick one of {', '.join(UPDATE_STATES)}")
-    version = _app_version()
+    version = _rebuild_release() if state == "rebuild" else _app_version()
+    builds = _builds(version)
+    running = _app_build(version)
+    older = next((v for v in reversed(list(RELEASES)) if v < version), "")
+    older_build = (_builds(older) or [""])[-1]
+
     fixture: dict = {
         "current": version,
-        "current_build": "047cc79",
+        "current_build": running,
         "build": "",
         "latest": "",
         "available": False,
@@ -124,31 +188,48 @@ def update_fixture(state: str) -> dict:
         # What `install_plan()` says for a published AppImage: there is a file to
         # replace, whatever the release says.
         "install_note": "Replaces this AppImage and reopens RomMArcade.",
-        # The chip's explanation, not the button's: the rebuild sentence moves
-        # here (#114), because `install_note` is populated in every state and
-        # describes the action.
+        # The chip's explanation, not the button's: `install_note` is populated
+        # in every state and describes the action, so it cannot also explain
+        # the chip (#114).
         "state_note": "",
         "job": None,
     }
-    release = {
-        "latest": version,
-        "build": "047cc79",
-        "checked_at": "2026-12-10T20:17:00Z",
-        "published_at": "2026-12-10T20:16:00Z",
-        "notes": _served_notes("0.20.0"),
-        "asset": {"name": RELEASE_APPIMAGE, "size": RELEASE_APPIMAGE_BYTES},
-    }
+
+    def release(release_version: str, build: str) -> dict:
+        return {
+            "latest": release_version,
+            "build": build,
+            "checked_at": "2026-12-10T20:17:00Z",
+            "published_at": "2026-12-10T20:16:00Z",
+            "notes": _served_notes(release_version),
+            "asset": {"name": f"RomMArcade-{release_version}-linux-x86_64.AppImage",
+                      "size": RELEASE_APPIMAGE_BYTES},
+        }
+
     if state == "up-to-date":
-        fixture.update(release)
+        # Same build on both sides: this copy is the release.
+        fixture.update(release(version, running))
     elif state == "available":
-        fixture.update(release, current="0.19.1", current_build="261342c",
+        fixture.update(release(version, builds[-1] if builds else ""),
+                       current=older or version, current_build=older_build,
                        available=True, can_install=True)
     elif state == "rebuild":
-        fixture.update(release, current_build="aaae71d", available=True, rebuild=True,
-                       can_install=True, state_note=_rebuild_note(version))
+        # One version, built twice, with this copy on the older build — the
+        # 0.20.0 rc1/final pair that really shipped.
+        fixture.update(release(version, builds[-1]), current_build=builds[0],
+                       available=True, rebuild=True, can_install=True,
+                       state_note=_rebuild_note(version))
+    elif state == "no-build":
+        # A release out, with nothing for this platform to install: the chip says
+        # "Update available" and the button cannot act, so the note is the only
+        # sentence that explains it.
+        fixture.update(release(version, builds[-1] if builds else ""),
+                       current=older or version, current_build=older_build,
+                       available=True, can_install=False, asset=None, notes="",
+                       state_note=f"The RomMArcade {version} release has no build for this platform yet.")
     elif state == "ahead":
-        fixture.update(current=version, current_build="047cc79", latest="0.19.1",
-                       checked_at="2026-12-10T20:17:00Z", ahead=True)
+        fixture.update(release(older or version, older_build), latest=older or version,
+                       ahead=True)
     elif state == "error":
         # The two strings `UpdateService._remember()` really writes, not a
         # paraphrase: the card prints `error` and shows `error_detail` behind
@@ -863,11 +944,27 @@ def main():
     # checkout has none — so the rebuild card would render without the
     # duplicate the fix removes.  This stands in for a published build.
     parser.add_argument("--build", default="", metavar="SHA7",
-                        help="pretend this checkout was built from SHA7 (the stamp --version prints)")
+                        help="pretend this checkout was built from SHA7; its release version follows from RELEASES")
+    parser.add_argument("--version", default="", metavar="X.Y.Z",
+                        help="pretend this checkout is version X.Y.Z (for a build no release shipped)")
     args = parser.parse_args()
 
-    global LIBRARY, PATCH_VALIDATED
+    global LIBRARY, PATCH_VALIDATED, SPOOF_VERSION, SPOOF_BUILD
     PATCH_VALIDATED = not args.patch_unvalidated
+    # `--build` names a commit, and the version follows from it: aiming the
+    # fixture at a build its version never had is how `0.20.1 (aaae71d)` got
+    # rendered.  `--version` stays for a checkout with no build at all.
+    if args.build:
+        known = version_of_build(args.build)
+        if not known:
+            raise SystemExit(
+                f"no release shipped {args.build!r}; known builds: "
+                + ", ".join(f"{v}={'/'.join(b)}" for v, b in RELEASES.items())
+            )
+        SPOOF_VERSION = known
+        SPOOF_BUILD = args.build
+    elif args.version:
+        SPOOF_VERSION = args.version
     tmp = tempfile.mkdtemp(prefix="rommarcade-mock-")
     # RomM's own library, where an upload lands and what the scan walks. Kept
     # apart from EmuLibrary, which is the client's machine.
@@ -901,14 +998,18 @@ def main():
     fake_port = fake.server_address[1]
     threading.Thread(target=fake.serve_forever, daemon=True).start()
 
-    if args.build:
-        # Both modules read COMMIT at different moments: server.py when it
-        # answers /api/status, updates.py when the service is constructed.
+    if args.build or SPOOF_VERSION:
+        # server.py reads COMMIT and __version__ when it answers /api/status,
+        # updates.py reads COMMIT when the service is constructed; both are
+        # module globals, so both are set here.
         import rommarcade.server as server_module
         import rommarcade.updates as updates_module
 
-        server_module.COMMIT = args.build
-        updates_module.COMMIT = args.build
+        if args.build:
+            server_module.COMMIT = args.build
+            updates_module.COMMIT = args.build
+        if SPOOF_VERSION:
+            server_module.__version__ = SPOOF_VERSION
 
     from rommarcade.config import ConfigStore
     from rommarcade.server import App, Server, Handler

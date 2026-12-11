@@ -276,7 +276,12 @@ def _truncate_notes(text: str) -> str:
     head = text[:cut].rstrip() if cut > 0 else text[:MAX_NOTES].rstrip()
     if head.endswith("\u2022"):
         head = head[:-1].rstrip()
-    return f"{head}\n\u2026"
+    # A bare ellipsis at the bottom of a scroller reads as truncation, loading
+    # or a stray character, and spends a line saying nothing.  The button beside
+    # the block already says where the rest is, so the marker names it.  No
+    # count: the visible line count is viewport-derived, so a number would be
+    # wrong on most screens.
+    return f"{head}\n\u2026 more in the release notes"
 
 
 def _iso(stamp: float | None) -> str:
