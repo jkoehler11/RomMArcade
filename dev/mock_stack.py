@@ -150,22 +150,37 @@ def _served_notes(version: str) -> str:
 
 
 
+def _vkey(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in str(version).split(".") if part.isdigit())
+
+
+def _newer_than(version: str) -> str:
+    return next((v for v in RELEASES if _vkey(v) > _vkey(version)), "")
+
+
+def _older_than(version: str) -> str:
+    return next((v for v in reversed(list(RELEASES)) if _vkey(v) < _vkey(version)), "")
+
+
 def update_fixture(state: str) -> dict:
     """One About-card state, in `UpdateService.snapshot()` shape.
 
-    Every version/build pair comes out of `RELEASES`, and `notes` is the body of
-    the version named in `latest`, so no state can describe a release that never
-    shipped or show one release's notes under another's version.  `current_build`
-    is the build this process presents as (`--build`), not simply the version's
-    newest, or an `up-to-date` card would claim a build it is not.
+    Two rules, both tested: the card describes **the machine it is on** —
+    `current` is the version this process presents as and `current_build` is its
+    build, in every state — and every version/build pair comes from `RELEASES`,
+    with `notes` taken from the body of the version named in `latest`.  A state
+    whose scenario does not exist for this process (a newer release when this
+    copy is the newest, say) says so on stderr and degrades to `up-to-date`
+    rather than rendering something no release ever had.
     """
     if state not in UPDATE_STATES:
         raise SystemExit(f"unknown updates state {state!r}; pick one of {', '.join(UPDATE_STATES)}")
+    # `rebuild` is the one state that pins its own version: it needs a release
+    # built twice, and the running process is on the older of the two.
     version = _rebuild_release() if state == "rebuild" else _app_version()
-    builds = _builds(version)
     running = _app_build(version)
-    older = next((v for v in reversed(list(RELEASES)) if v < version), "")
-    older_build = (_builds(older) or [""])[-1]
+    newer = _newer_than(version)
+    older = _older_than(version)
 
     fixture: dict = {
         "current": version,
@@ -206,30 +221,46 @@ def update_fixture(state: str) -> dict:
                       "size": RELEASE_APPIMAGE_BYTES},
         }
 
+    def missing(what: str) -> None:
+        print(f"mock: {state} needs {what}, which does not exist for {version}; "
+              "rendering up-to-date instead", file=sys.stderr)
+
     if state == "up-to-date":
-        # Same build on both sides: this copy is the release.
         fixture.update(release(version, running))
-    elif state == "available":
-        fixture.update(release(version, builds[-1] if builds else ""),
-                       current=older or version, current_build=older_build,
-                       available=True, can_install=True)
+    elif state in ("available", "no-build"):
+        if not newer:
+            missing("a newer release")
+            fixture.update(release(version, running))
+        elif state == "available":
+            fixture.update(release(newer, _builds(newer)[-1]), available=True, can_install=True)
+        else:
+            # A release out, with nothing for this platform to install: the chip
+            # says "Update available" and there is no button to press, so the
+            # note is the only sentence that explains it — and the plan's own
+            # sentence is withheld, because it describes an action that cannot
+            # happen.
+            fixture.update(release(newer, _builds(newer)[-1]), available=True,
+                           can_install=False, asset=None, notes="", install_note="",
+                           state_note=f"The RomMArcade {newer} release has no build for this platform yet.")
     elif state == "rebuild":
-        # One version, built twice, with this copy on the older build — the
-        # 0.20.0 rc1/final pair that really shipped.
-        fixture.update(release(version, builds[-1]), current_build=builds[0],
+        builds = _builds(version)
+        # Without `--build`, stand the card on the release's older build: the
+        # state is the pair, and this process presents as the first of it.
+        running = SPOOF_BUILD or (builds[0] if builds else "")
+        if len(builds) < 2 or running != builds[0]:
+            # The state only exists for a process on the older build of a
+            # release that was built twice: `--updates rebuild --build aaae71d`.
+            print(f"mock: rebuild needs this copy on the older build of a release built twice; "
+                  f"{version} has {builds} and this copy is {running!r}", file=sys.stderr)
+        fixture.update(release(version, builds[-1] if builds else ""), current_build=running,
                        available=True, rebuild=True, can_install=True,
                        state_note=_rebuild_note(version))
-    elif state == "no-build":
-        # A release out, with nothing for this platform to install: the chip says
-        # "Update available" and the button cannot act, so the note is the only
-        # sentence that explains it.
-        fixture.update(release(version, builds[-1] if builds else ""),
-                       current=older or version, current_build=older_build,
-                       available=True, can_install=False, asset=None, notes="",
-                       state_note=f"The RomMArcade {version} release has no build for this platform yet.")
     elif state == "ahead":
-        fixture.update(release(older or version, older_build), latest=older or version,
-                       ahead=True)
+        if not older:
+            missing("an older release")
+            fixture.update(release(version, running))
+        else:
+            fixture.update(release(older, _builds(older)[-1]), latest=older, ahead=True)
     elif state == "error":
         # The two strings `UpdateService._remember()` really writes, not a
         # paraphrase: the card prints `error` and shows `error_detail` behind

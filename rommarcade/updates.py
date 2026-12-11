@@ -455,6 +455,10 @@ class UpdateService:
         state_note = ""
         if available and not asset:
             state_note = f"The {release.get('name') or latest} release has no build for this platform yet."
+            # There is nothing to install, so the plan's sentence describes an
+            # action that cannot happen: "this replaces the AppImage" beside "no
+            # build for this platform" is one card making two opposite claims.
+            note = ""
         elif state["rebuild"]:
             state_note = f"The {latest} release was built again after this copy."
         return {

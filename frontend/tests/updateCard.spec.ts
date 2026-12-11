@@ -138,12 +138,47 @@ describe('the app update card', () => {
   })
 
   it('offers the newer build rather than a fresh install or a platform runner', () => {
-    const mac = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'macos' })
+    const asset = { name: 'RomMArcade-0.20.0-linux-x86_64.AppImage', size: 1 }
+    const mac = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'macos', asset })
     expect(mac.findAll('button').map((button) => button.text())).toContain('Install the newer build')
-    const win = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'windows' })
+    const win = card({ current: '0.20.0', latest: '0.20.0', available: true, rebuild: true, install_kind: 'windows', asset })
     const labels = win.findAll('button').map((button) => button.text())
     expect(labels).toContain('Install the newer build')
     expect(labels).not.toContain('Run installer')
+  })
+
+  it('draws no primary button when the release has nothing for this platform', () => {
+    // The state note says there is no build; a greyed "Install update" beside it
+    // would be the card contradicting itself, and docs/updating.md promises this
+    // button is absent (#114).
+    const wrapper = card({
+      current: '0.20.0',
+      latest: '0.20.1',
+      available: true,
+      can_install: false,
+      asset: null,
+      install_note: '',
+      state_note: 'The RomMArcade 0.20.1 release has no build for this platform yet.',
+    })
+    expect(wrapper.findAll('button').map((button) => button.text())).not.toContain('Install update')
+    expect(wrapper.text()).toContain('no build for this platform yet')
+    expect(wrapper.text()).not.toContain('Replaces this AppImage')
+  })
+
+  it('keeps the disabled button where the note names something fixable', () => {
+    // A source checkout is not a missing release: the note says what to do, and
+    // the greyed button is the thing being explained.
+    const wrapper = card({
+      current: '0.20.0',
+      latest: '0.20.1',
+      available: true,
+      can_install: false,
+      asset: { name: 'RomMArcade-0.20.1-linux-x86_64.AppImage', size: 1 },
+      install_note: 'This copy does not run from an AppImage, so it has no file to replace.',
+    })
+    const install = wrapper.findAll('button').find((button) => button.text() === 'Install update')
+    expect(install).toBeDefined()
+    expect(install?.attributes('disabled')).toBeDefined()
   })
 
   it('draws no notes block at all when the body cleaned to nothing', () => {

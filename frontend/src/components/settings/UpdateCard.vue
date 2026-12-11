@@ -106,7 +106,11 @@ function reload(): void {
            neither. -->
       <pre v-if="info.notes" class="update-notes">{{ info.notes }}</pre>
       <div class="row" style="margin-top:14px">
-        <button class="btn primary" type="button" :disabled="!info.can_install" @click="updates.install()">
+        <!-- No asset, no action: the release has nothing for this platform, and
+             a greyed button would contradict the sentence above it.  The other
+             `can_install: false` cases keep theirs — an unwritable folder or a
+             source checkout is fixable, and the note names the fix. -->
+        <button v-if="info.asset" class="btn primary" type="button" :disabled="!info.can_install" @click="updates.install()">
           <AppIcon name="download" /> {{ actionLabel }}
         </button>
         <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes <AppIcon name="external" /></a>

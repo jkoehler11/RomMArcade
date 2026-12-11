@@ -96,6 +96,14 @@ class FixtureStates(unittest.TestCase):
         self.assertNotEqual(MOCK.update_fixture("rebuild")["install_note"], real["state_note"])
 
     def test_available_ahead_up_to_date_and_error_disagree_where_they_must(self) -> None:
+        saved = (MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD)
+        MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD = "0.20.0", "047cc79"
+        try:
+            self._states_disagree()
+        finally:
+            MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD = saved
+
+    def _states_disagree(self) -> None:
         available = MOCK.update_fixture("available")
         self.assertTrue(available["available"])
         self.assertFalse(available["rebuild"])
@@ -155,6 +163,61 @@ class FixtureStates(unittest.TestCase):
         # And it is long enough to truncate, which is the only state that
         # exercises MAX_NOTES.
         self.assertGreater(len(clean_notes(body)), 1500)
+
+
+class MachineItIsOn(unittest.TestCase):
+    """The card describes the process it is in, in every state (qa's sweep).
+
+    `available` and `no-build` used to hardcode `current: "0.19.1"`, so the card
+    said the machine was on a version it was not, and lost the build stamp
+    because `shownBuild` only prints it when the versions match.
+    """
+
+    def _as(self, version: str, build: str):
+        class _Ctx:
+            def __enter__(self_inner):
+                self._saved = (MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD)
+                MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD = version, build
+
+            def __exit__(self_inner, *exc):
+                MOCK.SPOOF_VERSION, MOCK.SPOOF_BUILD = self._saved
+
+        return _Ctx()
+
+    def test_current_is_the_running_version_and_build_in_every_state(self) -> None:
+        # `rebuild` is exempt by design: it pins the release that was built
+        # twice and stands on its older build, and its own row covers that.
+        for state in MOCK.UPDATE_STATES:
+            if state == "rebuild":
+                continue
+            with self.subTest(state=state), self._as("0.20.1", "6dbc698"):
+                fixture = MOCK.update_fixture(state)
+                self.assertEqual(fixture["current"], MOCK._app_version())
+                self.assertEqual(fixture["current_build"], "6dbc698")
+
+    def test_available_is_the_upgrade_that_is_actually_shipping(self) -> None:
+        # One release behind, so the pair is 0.20.0 -> 0.20.1, not 0.19.1 ->
+        # 0.20.0 two releases stale.
+        with self._as("0.20.0", "047cc79"):
+            fixture = MOCK.update_fixture("available")
+        self.assertEqual((fixture["current"], fixture["current_build"]), ("0.20.0", "047cc79"))
+        self.assertEqual((fixture["latest"], fixture["build"]), ("0.20.1", "6dbc698"))
+        self.assertTrue(fixture["available"])
+
+    def test_no_build_names_the_release_on_the_machine_and_withholds_the_plan_note(self) -> None:
+        with self._as("0.20.0", "047cc79"):
+            fixture = MOCK.update_fixture("no-build")
+        self.assertEqual((fixture["current"], fixture["current_build"]), ("0.20.0", "047cc79"))
+        self.assertEqual(fixture["latest"], "0.20.1")
+        self.assertIsNone(fixture["asset"])
+        self.assertEqual(fixture["install_note"], "", "no action, so nothing describes one")
+        self.assertIn("0.20.1 release has no build", fixture["state_note"])
+
+    def test_rebuild_is_the_older_build_of_the_release_built_twice(self) -> None:
+        with self._as("0.20.0", "aaae71d"):
+            fixture = MOCK.update_fixture("rebuild")
+        self.assertEqual((fixture["current"], fixture["current_build"]), ("0.20.0", "aaae71d"))
+        self.assertEqual((fixture["latest"], fixture["build"]), ("0.20.0", "047cc79"))
 
 
 class Coherence(unittest.TestCase):
