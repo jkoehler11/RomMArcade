@@ -61,13 +61,14 @@ jobs:
           echo "sha7=${sha:0:7}" >> "$GITHUB_OUTPUT"
           echo "subject run $RUN_ID head_sha=$sha"
 
+      # Check out *this* workflow's own ref, not the subject commit. The
+      # harness is maintained on the default branch and dispatched at older
+      # build runs, so pinning the checkout to the subject means every harness
+      # fix is invisible until the next tag: the first run of this file after
+      # its own fixes checked out `f10818d` and found no probe file at all. The
+      # subject's sha still decides what `--version` must print, which is the
+      # only thing about the artifact this job asserts.
       - uses: actions/checkout@v4
-        with:
-          # The full sha, not `sha7`: a 7-character prefix is not a ref, so
-          # `ref: f10818d` makes git ask for `refs/heads/f10818d*` and fail
-          # before the first row runs. The resolved commit is also the one
-          # the artifact was built from, which is why this is the ref.
-          ref: ${{ steps.subject.outputs.sha }}
 
       - name: The machine really is aarch64
         run: |
