@@ -258,6 +258,37 @@ class RebuildNeedsTheFlag(unittest.TestCase):
             with self.subTest(state=state):
                 MOCK.check_armed(state, "")
 
+    def test_a_known_build_from_the_wrong_release_refuses(self) -> None:
+        # qa's counterexample: 6dbc698 is 0.20.1's only build, and rebuild pins
+        # 0.20.0 — a pair outside RELEASES, arriving through the CLI.
+        with as_release("0.20.1", "6dbc698"), self.assertRaises(SystemExit) as caught:
+            MOCK.check_armed("rebuild", "6dbc698")
+        self.assertIn("no release ever had that pair", str(caught.exception.code))
+
+    def test_the_newer_build_of_the_pair_refuses(self) -> None:
+        # ux's counterexample: both sides are the same build and the card would
+        # still offer to install it.  Membership passes; the flags do not.
+        with as_release("0.20.0", "047cc79"), self.assertRaises(SystemExit) as caught:
+            MOCK.check_armed("rebuild", "047cc79")
+        message = str(caught.exception.code)
+        self.assertIn("compare_release() makes that", message)
+        self.assertIn("--build aaae71d", message, "the refusal names the build the state needs")
+
+    def test_an_unknown_build_refuses_by_name(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            MOCK.check_armed("", "deadbee")
+        self.assertIn("no release shipped 'deadbee'", str(caught.exception.code))
+
+    def test_the_armed_pair_and_every_honest_state_pass(self) -> None:
+        with as_release("0.20.0", "aaae71d"):
+            MOCK.check_armed("rebuild", "aaae71d")
+        with as_release("0.20.1", "6dbc698"):
+            for state in MOCK.UPDATE_STATES:
+                if state == "rebuild":
+                    continue
+                with self.subTest(state=state):
+                    MOCK.check_armed(state, "6dbc698")
+
 
 class Coherence(unittest.TestCase):
     """Every state must be a release that shipped, with that release's notes."""

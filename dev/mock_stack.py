@@ -151,18 +151,54 @@ def _served_notes(version: str) -> str:
 
 
 def check_armed(state: str, build: str) -> None:
-    """Refuse a half-armed invocation rather than render another machine.
+    """Refuse an invocation that would render a machine the process is not.
 
-    `rebuild` means "this copy is the older build of a release that was built
-    twice"; without `--build` the process has no stamp, and the card would show
-    0.20.0 while the app is 0.20.1.  Same rule as the live release row: half a
-    command is a mistake, not an absence of intent.
+    Three refusals, in order of how obvious the mistake is:
+
+    1. `rebuild` without `--build` — the state is "this copy is the older build
+       of a release built twice", and a process with no stamp cannot be that.
+    2. a `--build` no release shipped.
+    3. the payload itself, once built: every state has to name a release and a
+       build that both exist, *and* the flags in it have to be the ones
+       `compare_release()` would produce from its own numbers.
+
+    (3) is the one that ends the family.  The per-state guards decide for the
+    states somebody thought of; this one decides for the next state, and it
+    asks the app's own function rather than restating what it computes.
     """
+    if not state and not build:
+        return
     if state == "rebuild" and not build:
         first = (_builds(_rebuild_release()) or ["SHA7"])[0]
         raise SystemExit(
-            f"--updates rebuild needs --build {first}: the state is the older build of a release "
-            "that was built twice, and this process has no stamp"
+            f"--updates rebuild needs --build {first}: rebuild describes the machine on {_rebuild_release()}'s "
+            "older build, and this process has no stamp"
+        )
+    if build and not version_of_build(build):
+        raise SystemExit(
+            f"no release shipped {build!r}; known builds: "
+            + ", ".join(f"{v}={'/'.join(b)}" for v, b in RELEASES.items())
+        )
+    if not state:
+        return
+    payload = update_fixture(state)
+    current, current_build = payload["current"], payload["current_build"]
+    if current_build and current_build not in _builds(current):
+        raise SystemExit(
+            f"--updates {state} --build {build} would render {current} ({current_build}), "
+            f"and no release ever had that pair: {current} shipped {_builds(current) or 'nothing'}"
+        )
+    from rommarcade.updates import compare_release
+
+    truth = compare_release(current, current_build, payload["latest"], payload["build"])
+    if (payload["available"], payload["rebuild"], payload["ahead"]) != (
+            truth["available"], truth["rebuild"], truth["ahead"]):
+        raise SystemExit(
+            f"--updates {state} --build {build} would claim available={payload['available']} "
+            f"rebuild={payload['rebuild']} ahead={payload['ahead']} for "
+            f"{current} ({current_build}) against {payload['latest']} ({payload['build']}); "
+            f"compare_release() makes that {truth['available']}/{truth['rebuild']}/{truth['ahead']}"
+            + (f" — rebuild needs --build {_builds(current)[0]}" if state == "rebuild" else "")
         )
 
 
@@ -998,18 +1034,14 @@ def main():
     # `--build` names a commit, and the version follows from it: aiming the
     # fixture at a build its version never had is how `0.20.1 (aaae71d)` got
     # rendered.  `--version` stays for a checkout with no build at all.
-    check_armed(args.updates, args.build)
-    if args.build:
-        known = version_of_build(args.build)
-        if not known:
-            raise SystemExit(
-                f"no release shipped {args.build!r}; known builds: "
-                + ", ".join(f"{v}={'/'.join(b)}" for v, b in RELEASES.items())
-            )
-        SPOOF_VERSION = known
+    if args.build and version_of_build(args.build):
+        SPOOF_VERSION = version_of_build(args.build)
         SPOOF_BUILD = args.build
     elif args.version:
         SPOOF_VERSION = args.version
+    # After the spoofs, because the check builds the payload the server will
+    # serve and compares it with the app's own comparison.
+    check_armed(args.updates, args.build)
     tmp = tempfile.mkdtemp(prefix="rommarcade-mock-")
     # RomM's own library, where an upload lands and what the scan walks. Kept
     # apart from EmuLibrary, which is the client's machine.
