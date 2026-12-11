@@ -10,6 +10,7 @@ cross-compiled library is needed to prove an aarch64 host skips an x86-64 file.
 from __future__ import annotations
 
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -222,6 +223,48 @@ class MissingCoreTests(unittest.TestCase):
         self.assertIsInstance(service._native, FakeNative)
         self.assertIn("ready", messages[0])
         self.assertEqual(service._native_error, "")
+
+
+class VendoredCoreTests(unittest.TestCase):
+    """The cores the desktop packages ship, checked as artifacts.
+
+    A core for the wrong CPU is worse than no core: the file is found, the
+    loader refuses it, and the log reads like a broken install.  The version
+    check is deliberately in here too -- re-vendoring from a later emulibrary
+    without moving the pin (or the reverse) is the regression that shipped a
+    1.0.1 core inside a 1.5.5 package.
+    """
+
+    def core(self, relative: str) -> Path:
+        path = Path(ROOT) / "rommarcade" / "native" / relative
+        self.assertTrue(path.is_file(), f"missing vendored core: {relative}")
+        return path
+
+    def pinned_version(self) -> str:
+        text = (Path(ROOT) / "pyproject.toml").read_text(encoding="utf-8")
+        match = re.search(r"emulibrary[^\n]*@v(\d+\.\d+\.\d+)", text)
+        if match is None:
+            self.fail("pyproject.toml does not pin an emulibrary version")
+        return match.group(1)
+
+    def test_the_flat_core_is_still_the_x86_64_build(self):
+        path = self.core("libemulibrary.so")
+        self.assertEqual(native_emulibrary.elf_machine(path), ELF_X86_64)
+
+    def test_an_aarch64_core_ships_beside_it(self):
+        path = self.core("linux-aarch64/libemulibrary.so")
+        self.assertEqual(native_emulibrary.elf_machine(path), ELF_AARCH64)
+
+    def test_every_vendored_core_names_the_pinned_version(self):
+        version = self.pinned_version()
+        for relative in ("libemulibrary.so", "linux-aarch64/libemulibrary.so"):
+            with self.subTest(relative):
+                payload = self.core(relative).read_bytes()
+                self.assertIn(
+                    version.encode("ascii"),
+                    payload,
+                    f"{relative} does not name the pinned emulibrary {version}",
+                )
 
 
 if __name__ == "__main__":
