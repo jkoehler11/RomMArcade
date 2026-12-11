@@ -15,6 +15,7 @@ import hashlib
 import http.client
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -141,9 +142,49 @@ def compare_release(current: str, current_build: str, latest: str, latest_build:
     }
 
 
-def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, version: str = "") -> dict[str, Any] | None:
-    """The one release asset this machine can install."""
+#: Asset names carry an architecture when a release has more than one build for
+#: a platform, and installing the wrong one replaces a working AppImage with a
+#: binary this CPU cannot exec.  Matched as whole tokens: `x64` is a Windows
+#: name, `x86_64` a Linux one, and `arm64` must not be read as `x64`.
+_ARCH_TOKENS = (
+    ("arm", re.compile(r"(?:^|[^a-z0-9])(aarch64|arm64|armv7|armhf)(?:[^a-z0-9]|$)")),
+    ("x86", re.compile(r"(?:^|[^a-z0-9])(x86_64|x64|amd64|i[36]86)(?:[^a-z0-9]|$)")),
+)
+
+
+def machine_arch(machine: str | None = None) -> str:
+    """This machine's architecture family, or "" when it is neither of the two."""
+    value = str(machine if machine is not None else platform.machine() or "").strip().lower()
+    if value.startswith(("arm", "aarch")):
+        return "arm"
+    if value.startswith(("x86", "amd", "i386", "i686")):
+        return "x86"
+    return ""
+
+
+def asset_arch(name: str) -> str:
+    """The architecture family an asset's name claims, or "" if it claims none."""
+    low = str(name or "").lower()
+    for family, pattern in _ARCH_TOKENS:
+        if pattern.search(low):
+            return family
+    return ""
+
+
+def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, version: str = "",
+               machine: str | None = None) -> dict[str, Any] | None:
+    """The one release asset this machine can install.
+
+    A name that claims the other architecture is rejected rather than ranked
+    below this one: preferring still installs the wrong binary when the right
+    one did not ship, and the card has an honest state for "nothing for this
+    machine" (see `state_note`).
+    """
     key = platform or platform_key()
+    mine = machine_arch(machine)
+    if mine:
+        assets = [asset for asset in assets or []
+                  if asset_arch(asset.get("name")) in ("", mine)]
     suffix = ASSET_SUFFIX.get(key, "")
     words = ASSET_WORDS.get(key, ())
     matches = []
@@ -264,6 +305,12 @@ def clean_notes(body: str) -> str:
     return text
 
 
+#: Appended after the cut, so the served string is up to `MAX_NOTES` plus this.
+#: The constant bounds the body, not the block: anything asserting a bound has
+#: to add it rather than compare against `MAX_NOTES` alone.
+NOTES_MARKER = "\n\u2026 more in the release notes"
+
+
 def _truncate_notes(text: str) -> str:
     """Cut to the last whole line that fits, and never end on a bullet marker.
 
@@ -281,7 +328,7 @@ def _truncate_notes(text: str) -> str:
     # the block already says where the rest is, so the marker names it.  No
     # count: the visible line count is viewport-derived, so a number would be
     # wrong on most screens.
-    return f"{head}\n\u2026 more in the release notes"
+    return f"{head}{NOTES_MARKER}"
 
 
 def _iso(stamp: float | None) -> str:
@@ -454,7 +501,10 @@ class UpdateService:
         # question is; `install_note` stays under the button.
         state_note = ""
         if available and not asset:
-            state_note = f"The {release.get('name') or latest} release has no build for this platform yet."
+            # No "yet": with more than one Linux build in a release, a platform
+            # this fires on is a decision rather than an oversight, and the card
+            # must not promise an artefact nobody has planned.
+            state_note = f"The {release.get('name') or latest} release has no build for this platform."
             # There is nothing to install, so the plan's sentence describes an
             # action that cannot happen: "this replaces the AppImage" beside "no
             # build for this platform" is one card making two opposite claims.
