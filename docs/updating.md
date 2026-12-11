@@ -133,6 +133,33 @@ will download. If it contains `aarch64` while `uname -m` prints `x86_64`, press 
 and install the x86_64 AppImage by hand. 0.20.3 and later do not offer a build that names another
 CPU, so this section is about 0.20.2 only.
 
+## The AppImage will not mount
+
+An AppImage is a filesystem image and mounts itself at startup, so it needs a `fusermount` on `PATH`.
+Without one the window never appears and the terminal ends with:
+
+```
+Error: No suitable fusermount binary found on the $PATH
+```
+
+That is a missing prerequisite, not a corrupt download, and `/dev/fuse` being present does not rule it
+out: a minimal Debian or Ubuntu image with no `fuse3` package — DietPi is one — has the device and no
+helper. Install it, then run the AppImage again:
+
+```bash
+sudo apt install fuse3
+```
+
+Where mounting is impossible (a container with no `/dev/fuse`, or a system that cannot set the helper
+up), the same build runs without one:
+
+```bash
+APPIMAGE_EXTRACT_AND_RUN=1 ./RomMArcade-….AppImage
+```
+
+That is how the aarch64 build was run on a Raspberry Pi 4 in the README's Linux row: the mount failed on
+that box, the extraction did not.
+
 ## Two builds of one version
 
 `0.20.0` was published twice: an `rc1` and the final build. A version comparison alone cannot see

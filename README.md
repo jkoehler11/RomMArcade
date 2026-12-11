@@ -156,14 +156,23 @@ highest requirement inside either one is the bundled `libpython3.12.so.1.0` at 2
 emulibrary core needs only 2.34. On an older distribution a "cannot execute" error is usually
 glibc rather than a broken download.
 
+An AppImage is a filesystem image, so it mounts itself at startup and needs a `fusermount` on
+`PATH`. Without one, `chmod +x` and running it stops with `No suitable fusermount binary found on
+the $PATH` and no window appears — a missing prerequisite that reads like a corrupt download.
+`/dev/fuse` being present is not enough: a minimal Debian or Ubuntu image with no `fuse3` package,
+DietPi among them, has the device and no helper. `sudo apt install fuse3` supplies it. Where
+mounting is impossible, `APPIMAGE_EXTRACT_AND_RUN=1 ./RomMArcade-….AppImage` runs the same bytes
+without a mount.
+
 The aarch64 AppImage has also run on Raspberry Pi 4 hardware under Debian 13 (`--version` and `serve`
-both answered). **The desktop window on Raspberry Pi OS is unverified** — that needs WebKitGTK 4.1 from
-the distribution, and nothing has run it there.
+both answered). That box had no `fuse3`, so the AppImage could not mount and the run used
+`APPIMAGE_EXTRACT_AND_RUN=1`. **The desktop window on Raspberry Pi OS is unverified** — that needs
+WebKitGTK 4.1 from the distribution, and nothing has run it there.
 
 | Platform | Install |
 | --- | --- |
-| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1 and PyGObject. |
-| **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1 and PyGObject. |
+| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, and FUSE (`fuse3`) to mount. |
+| **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 | **macOS** | No `.pkg` ships with a release. The macOS build is run by hand and is Intel-only, so an Apple Silicon Mac needs Rosetta 2, or build it from source. |
 
