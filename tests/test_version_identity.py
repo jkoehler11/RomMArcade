@@ -14,6 +14,7 @@ matters and cannot go red on a Tuesday.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -92,6 +93,23 @@ class VersionIdentity(unittest.TestCase):
         from rommarcade import server
 
         self.assertEqual(server.__version__, rommarcade.__version__)
+
+    def test_the_frontend_manifest_carries_it(self) -> None:
+        # `frontend/package.json` is `"private": true` and read by nothing at
+        # runtime, so nothing failed when it sat at 0.18.10 for nine releases
+        # while npm printed that version on every command (#126 moved it by
+        # hand).  The lock's two root entries are the part a manual bump
+        # forgets, and a disagreement there fails `npm ci` on a clean machine.
+        with open(os.path.join(ROOT, "frontend", "package.json"), encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        with open(os.path.join(ROOT, "frontend", "package-lock.json"), encoding="utf-8") as handle:
+            lock = json.load(handle)
+        self.assertEqual(manifest["version"], rommarcade.__version__,
+                         "frontend/package.json disagrees with rommarcade.__version__")
+        self.assertEqual(lock["version"], rommarcade.__version__,
+                         "package-lock.json's top-level version disagrees")
+        self.assertEqual(lock["packages"][""]["version"], rommarcade.__version__,
+                         'package-lock.json packages[""] disagrees: npm ci fails on a clean install')
 
     def test_user_agent_carries_it(self) -> None:
         self.assertEqual(rommarcade.USER_AGENT, f"RomMArcade/{rommarcade.__version__}")
