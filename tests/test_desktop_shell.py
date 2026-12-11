@@ -150,11 +150,25 @@ class DesktopShellTests(unittest.TestCase):
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+        # A debounced geometry write can outlive the test that armed it; if it
+        # fires after this rmtree it lands in a directory that is gone and the
+        # *next* test fails.  Cancel before the tree goes, never after (#156).
+        for window in getattr(getattr(self, "fake", None), "windows", []):
+            saver = getattr(window, "geometry_saver", None)
+            if saver is not None:
+                saver.cancel()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _run(self, **kwargs):
         port = kwargs.pop("port", _free_port())
-        return desktop.run(port=port, reuse=False, fallback_to_browser=False, **kwargs)
+        # The test may have swapped the fake webview module after setUp.
+        view = sys.modules.get("webview", self.fake)
+        before = len(getattr(view, "windows", []))
+        code = desktop.run(port=port, reuse=False, fallback_to_browser=False, **kwargs)
+        self.assertEqual(len(getattr(view, "windows", [])), before + 1,
+                         "run() returned without creating a window: agents below would then "
+                         "act on the previous test's window and fail one test later (#156)")
+        return code
 
     def test_a_window_that_never_shows_falls_back_to_the_browser(self):
         """WebKitGTK in a frozen build can return before the page shows: exit 0, no window."""
@@ -324,13 +338,11 @@ class DesktopShellTests(unittest.TestCase):
         window.x = 40
         window.y = 60
         window.events.resized.fire()
-        deadline = time.time() + 3
-        saved = {}
-        while time.time() < deadline:
-            saved = ConfigStore().get().get("web", {}).get("window", {})
-            if saved.get("width") == 1512:
-                break
-            time.sleep(0.1)
+        # Flush instead of sleeping: the debounce is the product's business and
+        # the timer landing after tearDown is the flake (#156).  This asserts the
+        # write a resize produces, not the timing of a thread.
+        self.assertTrue(window.geometry_saver.flush(), "a resize must arm a write")
+        saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertEqual(saved.get("width"), 1512, saved)
         self.assertEqual(saved.get("height"), 982)
         self.assertEqual((saved.get("x"), saved.get("y")), (40, 60))
@@ -338,18 +350,41 @@ class DesktopShellTests(unittest.TestCase):
         # And the geometry is on disk, not only in memory.
         self.assertTrue(os.path.exists(config_path()))
 
+    def test_closing_writes_the_pending_geometry_instead_of_dropping_it(self):
+        # The debounce is 0.6 s and the process exits on close, so a close used
+        # to discard the last move.  Closing flushes.
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window.width, window.height = 1288, 742
+        window.x, window.y = 12, 34
+        window.events.resized.fire()
+        window.events.closing.fire()
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual(saved.get("width"), 1288, saved)
+        self.assertEqual((saved.get("x"), saved.get("y")), (12, 34))
+
+    def test_a_cancelled_write_never_lands_after_the_test(self):
+        # #156's cause, held still: cancel leaves nothing armed, and a timer
+        # firing into a removed directory is the failure that moved one test
+        # downstream.
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        saver = window.geometry_saver
+        window.events.resized.fire()
+        saver.cancel()
+        window.width, window.height = 1600, 900
+        window.events.resized.fire()
+        saver.cancel()
+        self.assertFalse(saver.flush(), "nothing is pending after cancel")
+        self.assertEqual(ConfigStore().get().get("web", {}).get("window", {}), {})
+
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)
         window = self.fake.windows[-1]
         window.width, window.height = 1920, 1080   # what a maximized window reports
         window.events.resized.fire()
-        deadline = time.time() + 3
-        saved = {}
-        while time.time() < deadline:
-            saved = ConfigStore().get().get("web", {}).get("window", {})
-            if saved.get("maximized"):
-                break
-            time.sleep(0.1)
+        self.assertTrue(window.geometry_saver.flush(), "a resize must arm a write")
+        saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertTrue(saved.get("maximized"), saved)
         self.assertNotIn("width", saved, "storing the screen size would undo the maximise next launch")
 
