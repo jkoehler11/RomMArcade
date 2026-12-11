@@ -33,13 +33,13 @@ correct and a mismatch would have written an identity naming a tag object that i
 | # | Row | Command | Passes when | Last observed |
 |---|-----|---------|-------------|---------------|
 | 1 | Version identity | `tests/test_version_identity.py` (release-armed on tag refs) | `pyproject.toml` == `rommarcade/__init__.py::__version__` == what `/api/status` reports, and strictly greater than the newest tag | designed; arms only on a tag ref |
-| 2 | Python suite | `python3 -m unittest discover -s tests` | `OK`, and **the skip count is named**: a skip is not a pass | 776 OK, 10 skipped — `6dbc698`, @pm (three runs; one earlier run on the same SHA hung and failed once, unreproduced) |
-| 3 | Vitest | `cd frontend && npx vitest run` | all green, file count as expected | 190 in 33 files — `6dbc698`, @pm |
-| 4 | Typecheck | `npm run typecheck` | silent. There is no baseline file: #48 took the count to 0 and `vue-tsc -b --noEmit` now fails on any new error | silent — `6dbc698`, @pm |
-| 5 | Copy lint | `cd frontend && node scripts/copy-lint.mjs && node scripts/copy-lint.mjs --self-test` | `0 findings`; self-test prints `5 fixtures, 4 expected hits, null glyph allowed`. #107 runs the whole tree on a push to `main`; a PR lints only its changed files | `0 findings in 107 files`; self-test `5 fixtures, 4 expected hits` — `6dbc698`, @pm |
-| 6 | Bundle is source | `npm run build && git diff --exit-code rommarcade/web` | no diff. A stale committed bundle is invisible in review, so this is the only row that catches it | byte-identical — `6dbc698`, @pm |
-| 7 | Live identity row | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=<tag> python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | **`Ran 1 test … OK`** — explicitly not `OK (skipped=1)`, and setting the tag without the arm is an error, not a skip — and the identity the page gives (the `BUILD` asset first, the sentence as fallback) equals the commit `<tag>` points at, peeled. A release that ships a `BUILD` asset the app cannot read fails the row | `Ran 1 test … OK` on `v0.20.0` and `v0.20.0-rc1`; `404 … is v0.20.1 published yet?` on the unpublished tag; the tag-alone call errors with the missing variable named — @qa; `Ran 1 test … OK` on the published `v0.20.1` — @pm |
-| 8 | CI | `gh run list --commit TAG_SHA` | `checks` green on that exact commit | `checks` green on `6dbc698` (run 48660719258) — @pm |
+| 2 | Python suite | `python3 -m unittest discover -s tests` | `OK`, and **the skip count is named**: a skip is not a pass | 804 OK, 10 skipped — `e1e82c0`, @pm. On `6dbc698` one earlier run hung 263 s and failed once, unreproduced in three further runs and in CI; if it recurs, check whether `ROMARCADE_LIVE_RELEASE` was exported, because row 7 then makes real HTTP calls — @qa |
+| 3 | Vitest | `cd frontend && npx vitest run` | all green, file count as expected | 196 in 33 files — `e1e82c0`, @pm |
+| 4 | Typecheck | `npm run typecheck` | silent. There is no baseline file: #48 took the count to 0 and `vue-tsc -b --noEmit` now fails on any new error | silent — `e1e82c0`, @pm |
+| 5 | Copy lint | `cd frontend && node scripts/copy-lint.mjs && node scripts/copy-lint.mjs --self-test` | `0 findings`; self-test prints `5 fixtures, 4 expected hits, null glyph allowed`. #107 runs the whole tree on a push to `main`; a PR lints only its changed files | `0 findings in 107 files`; self-test `5 fixtures, 4 expected hits` — `e1e82c0`, @pm |
+| 6 | Bundle is source | `npm run build && git diff --exit-code rommarcade/web` | no diff. A stale committed bundle is invisible in review, so this is the only row that catches it | byte-identical — `e1e82c0`, @pm. On `ced094b` @qa confirmed the bundle *moved* rather than the source: the changed strings are in `app-BTRhCLI8.js`, and `This release has no notes` appears nowhere in `rommarcade/web` |
+| 7 | Live identity row | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=<tag> python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | **`Ran 1 test … OK`** — explicitly not `OK (skipped=1)`, and setting the tag without the arm is an error, not a skip — and the identity the page gives (the `BUILD` asset first, the sentence as fallback) equals the commit `<tag>` points at, peeled. A release that ships a `BUILD` asset the app cannot read fails the row | `Ran 1 test … OK` on `v0.20.0`, `v0.20.0-rc1`, the published `v0.20.1` and `v0.20.2`; `404 … is v0.20.1 published yet?` on the unpublished tag; the tag-alone call errors with the missing variable named — @qa, @pm |
+| 8 | CI | `gh run list --commit TAG_SHA` | `checks` green on that exact commit | `checks` green on `e1e82c0` — @pm |
 
 Two things to know about row 7:
 
@@ -59,12 +59,13 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
 
 | # | Row | Command | Passes when | Last observed |
 |---|-----|---------|-------------|---------------|
-| 1 | Checksums, flat | `gh release download vX.Y.Z -D flat && cd flat && sha256sum -c SHA256SUMS` | every line `OK`. Flat download is the only run that exercises the bare-filename assumption the notes tell users to rely on | `b6030976…` AppImage, `35e696ee…` Windows — `v0.20.0`, @qa; both files `OK` — `v0.20.1`, @pm |
-| 2 | AppImage names its commit | `chmod +x *.AppImage && ./*.AppImage --appimage-extract && ./squashfs-root/AppRun --version` | `RomMArcade X.Y.Z (sha7)` where `sha7` is the tag commit | `RomMArcade 0.20.0 (047cc79)` — `v0.20.0`, @pm; `RomMArcade 0.20.1 (6dbc698)` from the extracted AppImage — `v0.20.1`, @pm |
-| 3 | `BUILD` asset and notes sentence | `gh release download vX.Y.Z --pattern BUILD`; read the body's first line | asset is `sha7`; body opens `This release was built from commit \`sha7\`.` The asset wins over the sentence by design | **not yet possible on 0.20.0** (predates #108: no asset, sentence added by hand). 0.20.1 has both: asset `6dbc698`, body opens with the sentence — @pm |
-| 4 | Windows install | `gh workflow run windows-install.yml -f run-id=<tag build run>` | five PASS lines and `RomMArcade X.Y.Z (sha7)`; the `v0.19.1` control still fails lines 1–2 while printing `0.19.1 (261342c)`. A dispatch cannot see a workflow file that exists only on a branch, so this needs `windows-install.yml` on `main` first | 5/5 on `v0.20.0` (artifact byte-identical to the published asset) and 5/5 on `v0.20.1`, `RomMArcade 0.20.1 (6dbc698)` — @pm, @qa. **The control must be `v0.19.1`, never the previous release**: 0.20.0 and later carry the PATH write (#98), so a newer control satisfies the rows the job expects it to miss and the job fails while proving the harness right |
-| 5 | Live row against the new page | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=vX.Y.Z python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | `Ran 1 test … OK` (not skipped), reading the tag's peeled commit | `Ran 1 test … OK` against `v0.20.1` (asset preferred over the sentence) — @pm |
-| 6 | Page shape | eyeball the release | exactly the intended artifacts, no strays; a `-rc` tag is `--prerelease`; an unsigned Windows installer means the notes carry the SmartScreen *More info → Run anyway* path and `SHA256SUMS` stays non-negotiable | `v0.20.0` non-prerelease, 3 assets — @pm; `v0.20.1` non-prerelease, Latest, 4 assets (AppImage, exe, `SHA256SUMS`, `BUILD`) — @pm |
+| 1 | Checksums, flat | `gh release download vX.Y.Z -D flat && cd flat && sha256sum -c SHA256SUMS` | every line `OK`. Flat download is the only run that exercises the bare-filename assumption the notes tell users to rely on | `b6030976…` AppImage, `35e696ee…` Windows — `v0.20.0`, @qa; both `OK` on `v0.20.1` and `v0.20.2` — @pm |
+| 2 | AppImage names its commit | `chmod +x *.AppImage && ./*.AppImage --appimage-extract && ./squashfs-root/AppRun --version` | `RomMArcade X.Y.Z (sha7)` where `sha7` is the tag commit | `RomMArcade 0.20.0 (047cc79)` — `v0.20.0`; `RomMArcade 0.20.1 (6dbc698)` — `v0.20.1`; `RomMArcade 0.20.2 (e1e82c0)` — `v0.20.2`, all from the extracted AppImage — @pm |
+| 3 | `BUILD` asset and notes sentence | `gh release download vX.Y.Z --pattern BUILD`; read the body's first line | asset is `sha7`; body opens `This release was built from commit \`sha7\`.`. The asset wins over the sentence by design | `v0.20.2`: asset `e1e82c0`, body opens with the sentence — @pm. 0.20.0 predates #108 and had neither (its sentence was added by hand as the rc1 mitigation); from 0.20.1 the asset is the identity the code reads first |
+| 4 | Windows install | `gh workflow run windows-install.yml -f run-id=<tag build run>` | five PASS lines and `RomMArcade X.Y.Z (sha7)`; the `v0.19.1` control still fails lines 1–2 while printing `0.19.1 (261342c)`. A dispatch cannot see a workflow file that exists only on a branch, so this needs `windows-install.yml` on `main` first | 5/5 on `v0.20.0` (artifact byte-identical to the published asset), `v0.20.1` and `v0.20.2` (`RomMArcade 0.20.2 (e1e82c0)`, control failing lines 1, 2 and 4) — @pm, @qa. **The control must be `v0.19.1`, never the previous release**: 0.20.0 and later carry the PATH write (#98), so a newer control satisfies the rows the job expects it to miss and the job fails while proving the harness right |
+| 5 | Live row against the new page | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=vX.Y.Z python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | `Ran 1 test … OK` (not skipped), reading the tag's peeled commit | `Ran 1 test … OK` against `v0.20.1` (asset preferred over the sentence) and `v0.20.2` — @pm |
+| 6 | Page shape | eyeball the release | exactly the intended artifacts, no strays; a `-rc` tag is `--prerelease`; an unsigned Windows installer means the notes carry the SmartScreen *More info → Run anyway* path and `SHA256SUMS` stays non-negotiable | `v0.20.0` 3 assets; `v0.20.1` and `v0.20.2` 4 assets (AppImage, exe, `SHA256SUMS`, `BUILD`), non-prerelease, Latest — @pm |
+| 7 | The released bundle is the committed bundle | `./*.AppImage --appimage-extract`, then compare the packaged `rommarcade/web` with the tree's | same file list, same hashes, `app-*.js` included | combined hash `a52ec4b2…`, `app-BTRhCLI8.js` on both — `v0.20.2`, @pm. This is the row that makes a render of the tree a render of the bundle people downloaded, which is why a UI state can be photographed from `main` at all |
 
 ---
 
@@ -84,6 +85,13 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
   (`MOCK.REBUILD_NOTE` vs `updates.py:376`). Release notes in a fixture come from
   `gh release view … --json body`, never from prose, because a `<pre>` of fixture English ends up in
   screenshots that reviewers read as shipped copy.
+- **A version bump touches more than three files.** `pyproject.toml`, `rommarcade/__init__.py` and
+  `frontend/package.json` are the ones people remember; anything *named after the running version* is
+  the one that bites. The 0.20.2 bump failed CI with `FileNotFoundError: dev/fixtures/release-0.20.2.md`
+  because the mock's notes fixture was named after `__version__`; every future bump would have failed
+  the suite until someone hand-wrote a body for a release that does not exist. The loader now
+  serves the newest recorded body, says which one on stderr, and sorts versions numerically (v0.20.10
+  is not v0.20.2). A bump that fails on a missing `release-*.md` is this class, not a typo.
 - `audit/FINDINGS.md` is the defect ledger. This file is the release gate. Neither mirrors the other.
 
 ## 5. What this checklist does not claim
@@ -94,3 +102,8 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
 - **macOS.** No artifact; documented gap.
 - **Anything with no "last observed" cell.** Designed rows are not evidence, and the difference is the
   reason this file exists.
+- **The About card's seven states as such.** They are proven by the mock's boot guard (every payload it
+  serves must satisfy `compare_release()`, and its build must belong to its version) and by #114's
+  per-state acceptance rows, not by a row here. What a *release* proves is that the bundle people
+  downloaded contains the card that was measured (post-tag row 7), plus a render of it at 990 when the
+  card itself changed.
