@@ -184,6 +184,43 @@ def asset_arch(name: str) -> str:
     return ""
 
 
+#: How an architecture is spelled on the release page, which is the spelling a
+#: refusal has to use: the asset says `linux-aarch64`, `machine_arch()` says
+#: `arm64`, and a user told "this machine is arm64" beside that filename has to
+#: translate one into the other to see that nothing is wrong.
+_ARCH_LABELS = {"x86_64": "x86_64", "arm64": "aarch64", "x86_32": "i386", "arm32": "armhf"}
+
+#: ELF `e_machine` values for those four, which is the CPU claim the downloaded
+#: file makes about itself.  The field sits at offset 18 in every ELF regardless
+#: of class, so one reader covers 32- and 64-bit.
+_ELF_MACHINES = {0x03: "x86_32", 0x28: "arm32", 0x3E: "x86_64", 0xB7: "arm64"}
+
+
+def elf_machine(path: str) -> tuple[str, str, str]:
+    """The architecture an ELF file claims, its raw field, and its header bytes.
+
+    A download is never executed to find this out — which matters because
+    executing it is the thing that has to be avoided.  The first value is a key
+    from ``_ELF_MACHINES``, ``"truncated"`` for a file whose ELF magic is there
+    but whose header is not, ``""`` for a file that is not an ELF at all, or
+    ``"unknown:<raw>"`` for a machine this build does not name.  The bytes ride
+    along because a refusal nobody can check against the file it refused is a
+    refusal nobody can diagnose.
+    """
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(20)
+    except OSError as exc:
+        return "unreadable", "", f"{exc.__class__.__name__}: {exc}"
+    if not header.startswith(b"\x7fELF"):
+        return "", "", header.hex()
+    if len(header) < 20:
+        return "truncated", "", header.hex()
+    field = int.from_bytes(header[18:20], "big" if header[5] == 2 else "little")
+    raw = f"0x{field:04x}"
+    return _ELF_MACHINES.get(field, f"unknown:{raw}"), raw, header.hex()
+
+
 def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, version: str = "",
                machine: str | None = None) -> dict[str, Any] | None:
     """The one release asset this machine can install.
@@ -915,12 +952,55 @@ class UpdateService:
             return self._install_windows(download)
         raise UpdateError("This copy cannot update itself.")
 
+    def _require_payload_arch(self, path: str, payload: str) -> None:
+        """Refuse a downloaded binary that names a CPU this machine is not.
+
+        The exec test below already refuses a foreign ELF — the kernel will not
+        run it — but that answer arrives as `Exec format error` after the whole
+        AppImage has been staged and unpacked, and it names neither CPU.  The
+        header is 20 bytes and decides the same question with a sentence a user
+        can act on, before anything is written.
+
+        This is a named refusal, not the gate: a file whose first bytes are not
+        an ELF is left to the exec test, because a truncated download that is
+        not an ELF cannot run either, and the exec test is the reader that
+        knows it.
+        """
+        claimed, raw, header = elf_machine(path)
+        if not claimed:
+            return
+        if claimed == "truncated":
+            raise UpdateError(
+                f"The downloaded {payload} stopped inside its own header "
+                f"({len(header) // 2} bytes: {header}), so RomMArcade was left unchanged."
+            )
+        if claimed == "unreadable":
+            raise UpdateError(
+                f"The downloaded {payload} could not be read to check its architecture "
+                f"({header}), so RomMArcade was left unchanged."
+            )
+        expected = machine_arch()
+        allowed = {expected} | _CROSS_ARCH.get((platform_key(), expected), set()) if expected else set()
+        if expected and claimed in allowed:
+            return
+        mine = _ARCH_LABELS.get(expected, "") or "a machine this build cannot name"
+        theirs = _ARCH_LABELS.get(claimed, claimed)
+        raise UpdateError(
+            f"The downloaded {payload} is built for {theirs} (ELF machine {raw}) and this "
+            f"machine is {mine}, so RomMArcade was left unchanged. Download the build for "
+            f"this machine from the release page."
+        )
+
     def _install_appimage(self, target: str, download: str) -> str:
         staged = f"{target}.new-{os.getpid()}"
         backup = f"{target}.old-{time.strftime('%Y%m%d-%H%M%S')}"
         try:
             shutil.copyfile(download, staged)
             os.chmod(staged, 0o755)
+            # The CPU first: it is a header read, and the alternative is that a
+            # release cut for another machine replaces this one and fails to
+            # exec afterwards, which is a dead install with no way back.
+            self._require_payload_arch(staged, "AppImage")
             # Run it before it replaces anything.  This is the one install path
             # that overwrites the file the user is running, and its first
             # execution of the new binary used to happen after the old one was
@@ -1005,6 +1085,15 @@ class UpdateService:
             shutil.rmtree(staged, ignore_errors=True)
             shutil.copytree(tree, staged, symlinks=True)
             os.chmod(os.path.join(staged, "RomMArcade"), 0o755)
+            # Same header read as the AppImage path: the folder the update would
+            # rename over the install must at least be cut for this CPU.  The
+            # staged copy is dropped on a refusal, so a rejected update leaves
+            # neither a half-install beside the real one nor a backup of it.
+            try:
+                self._require_payload_arch(os.path.join(staged, "RomMArcade"), "bundle")
+            except UpdateError:
+                shutil.rmtree(staged, ignore_errors=True)
+                raise
             backup = f"{root}.old-{time.strftime('%Y%m%d-%H%M%S')}"
             os.rename(root, backup)
             try:
