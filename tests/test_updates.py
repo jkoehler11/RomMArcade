@@ -920,7 +920,12 @@ class UpdateServiceTests(unittest.TestCase):
             service = self.service(kind="bundle")
             service.check()
             snapshot = service.install()
-            self.assertEqual(snapshot["job"]["status"], "downloading")
+            # `install()` starts a worker and returns; which moment of the race
+            # the snapshot catches is the scheduler's business, not the
+            # product's.  The same tolerance the API test uses eight below, and
+            # `wait_for_job` carries the terminal claim (#161).
+            self.assertIn(snapshot["job"]["status"], ("downloading", "installing", "done"),
+                          snapshot["job"])
             self.assertFalse(snapshot["job"].get("restart_required", False),
                              "a window reopens itself, so the card keeps Reload")
             job = self.wait_for_job(service)
