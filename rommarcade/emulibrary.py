@@ -951,6 +951,12 @@ class EmuLibraryService:
         return refusal
 
     def status(self) -> dict[str, Any]:
+        # Load before answering.  `/api/status` is the first thing a page asks,
+        # and every other read entry point loads first (`layout()` calls
+        # `_load()` at the top), so without this the first request answered the
+        # unloaded shape — no `native_version`, no `emudeck` — and the second
+        # request differed.  Found on a Pi 4 with a core that was loaded fine.
+        self._load()
         if self._native is not None:
             try:
                 result = self._native_call("status")
