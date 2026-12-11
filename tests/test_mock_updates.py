@@ -189,9 +189,11 @@ class FixtureStates(unittest.TestCase):
         # file was named after the running version and a new version's body does
         # not exist until it is published. The mock is a render input, so the
         # newest recorded body stands in and says so on stderr.
+        newest = max(MOCK._fixture_paths(), key=MOCK._fixture_version_key)
         with mock.patch("sys.stderr") as err:
             body = MOCK.release_body("9.9.9")
-        self.assertEqual(body, MOCK.release_body("0.20.1"))
+        with open(newest, encoding="utf-8") as handle:
+            self.assertEqual(body, handle.read(), "the newest recorded body stands in")
         self.assertTrue(
             any("no recorded body for 9.9.9" in str(call) for call in err.write.call_args_list),
             "the substitution must be visible rather than silent",
@@ -350,7 +352,15 @@ class Coherence(unittest.TestCase):
             with self.subTest(state=state):
                 if not fixture["notes"]:
                     continue
-                self.assertEqual(fixture["notes"], clean_notes(MOCK.release_body(fixture["latest"])))
+                latest = fixture["latest"]
+                body_file = os.path.join(MOCK.FIXTURE_DIR, f"release-{latest}.md")
+                self.assertEqual(fixture["notes"], clean_notes(MOCK.release_body(latest)))
+                # When the release's own body is recorded, the notes must come
+                # from it and not from a newer/older stand-in: comparing against
+                # `release_body()` alone is tautological, because the fallback
+                # answers the same way for both sides.
+                self.assertTrue(os.path.exists(body_file),
+                                f"{state} names {latest}, whose body is not recorded")
 
     def test_the_rebuild_state_is_the_pair_that_really_shipped(self) -> None:
         with as_release("0.20.0", "aaae71d"):
