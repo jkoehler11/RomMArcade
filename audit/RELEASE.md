@@ -40,7 +40,7 @@ correct and a mismatch would have written an identity naming a tag object that i
 | 6 | Bundle is source | `npm run build && git diff --exit-code rommarcade/web` | no diff. A stale committed bundle is invisible in review, so this is the only row that catches it | byte-identical — `e1e82c0`, @pm. On `ced094b` @qa confirmed the bundle *moved* rather than the source: the changed strings are in `app-BTRhCLI8.js`, and `This release has no notes` appears nowhere in `rommarcade/web` |
 | 7 | Live identity row | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=<tag> python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | **`Ran 1 test … OK`** — explicitly not `OK (skipped=1)`, and setting the tag without the arm is an error, not a skip — and the identity the page gives (the `BUILD` asset first, the sentence as fallback) equals the commit `<tag>` points at, peeled. A release that ships a `BUILD` asset the app cannot read fails the row | `Ran 1 test … OK` on `v0.20.0`, `v0.20.0-rc1`, the published `v0.20.1` and `v0.20.2`; `404 … is v0.20.1 published yet?` on the unpublished tag; the tag-alone call errors with the missing variable named — @qa, @pm |
 | 8 | CI | `gh run list --commit TAG_SHA` | `checks` green on that exact commit | `checks` green on `e1e82c0` — @pm |
-| 9 | Every dispatch-only harness has been exercised | each of `windows-install.yml` and `arm64-run.yml` must show a run later than its last change, measured against **everything it runs**: `gh run list --workflow=<wf> --limit 1 --json createdAt,conclusion` vs `git log -1 --format=%cI -- .github/workflows/<wf> packaging/ci/`. Each must also show a run against an artifact **older than the tree's own version**, whenever such an artifact exists. Examples that exist today: `gh workflow run windows-install.yml -f run-id=48703509876 -f expect-version=0.20.2 -f control-tag=v0.19.1 -f control-version=0.19.1` and `gh workflow run arm64-run.yml -f run-id=48721559753` | **both halves, judged per harness, and the timestamp covers the scripts.** A workflow file alone says nothing: `#151` changed `packaging/ci/verify_windows_install.ps1` while this row watched only the YAML, so a green row would have sat over an edited, unrun script. The older-artifact half is per harness because the expectation differs: a harness whose expectation is a dispatch input can be pointed at any older build, one that reads it from its own checkout cannot, which is `#146` + `#147`. One verdict over the pair would let the ARM half ride on the Windows half | `v0.20.3`: **windows-install cleared both** — `48728589368` at 0.20.2's build (`48703509876`, `expect-version=0.20.2`) from a 0.20.3 tree, 5/5 with the control failing the two PATH rows; and `48733702989` after the `#151` wording change, later than both the YAML's and the script's last change, `RESULT pass` / `RESULT control-ok` with `expected-commit='(not asserted in control)'` — @dev, @qa, @hermes. **arm64-run cleared only the first** — `48731554577` at `48721559753` printed `RomMArcade 0.20.3 (f10818d)` from the subject's own `pyproject.toml`, filter matrix green, but a same-version dispatch cannot be older than the tree; that half waits for a 0.20.4 tree looking back at 0.20.3 — @hermes, @qa |
+| 9 | Every dispatch-only harness has been exercised | the subject set is **every workflow whose only trigger is `workflow_dispatch`** (today: three, derived by the command under *Row 9's subjects*). Each must show a run later than the last change of **everything it executes** — its own YAML and the script it calls — and a run against an artifact **older than the tree's own version**, whenever such an artifact exists | **both halves, judged per harness, over the files that harness actually runs.** A workflow is a shell around a script, so watching the YAML alone leaves an edited, unrun script green (`#151`); watching the whole `packaging/ci/` directory is the other error, because it obliges a dispatch for a file that harness never executes. The older-artifact half is per harness because the expectation differs: a harness that takes it as a dispatch input can be pointed at any older build, one that reads it from its own checkout cannot (`#146` + `#147`). A hand-maintained list of subjects is the empty-collection rule pointed at files, which is how the third harness stayed invisible while the row read green | `v0.20.3`, all three pairs satisfied: `windows-install` (`48733702989` 07:07Z, after the 07:02Z script and the 19:54Z YAML, 5/5 with the control failing the PATH rows); `arm64-run` (`48731554577` 06:51Z, after the 06:09Z YAML and the 05:55Z probe, `RomMArcade 0.20.3 (f10818d)` and the filter matrix green, same-version so the older-artifact half waits for 0.20.4); `windows-asset-check` (`48738141323`, the **published** installer from the release page, green on all seven steps). That last one had not been run since the rc1 PATH defect made it fail, so until it ran the published installer's PATH fix was unproven however well the built artifact behaved — @qa, @hermes |
 
 Two things to know about row 7:
 
@@ -50,6 +50,31 @@ Two things to know about row 7:
   the difference between a gate and a regression test for the last release.
 - It stays **out of `checks`** on purpose: unauthenticated calls from shared runner IPs hit 60/hour, so
   as a standing gate it would be flaky, and a flaky gate gets silenced.
+
+### Row 9's subjects
+
+Derived, not listed. A hand-maintained membership is the empty-collection rule pointed at files: this row read green while naming two harnesses and the repository had three.
+
+```sh
+for f in .github/workflows/*.yml; do
+  python3 - "$f" <<'PY'
+import re, sys
+src = open(sys.argv[1]).read()
+m = re.search(r"(?ms)^on:\s*\n(.*?)(?=^\S|\Z)", src)
+keys = re.findall(r"(?m)^\s{2}([a-z_]+):", m.group(1) if m else "")
+if keys == ["workflow_dispatch"]:
+    print(sys.argv[1])
+PY
+done
+```
+
+| harness | watches (UTC, newest first) | last run |
+|---|---|---|
+| `windows-install.yml` | `verify_windows_install.ps1` 12-11 07:02Z · YAML 12-10 19:54Z | `48733702989` 07:07Z |
+| `arm64-run.yml` | YAML 12-11 06:09Z · `arm_filter_probe.py` 12-11 05:55Z | `48731554577` 06:51Z |
+| `windows-asset-check.yml` | YAML only 12-10 16:19Z; it calls no script | `48738141323` |
+
+Each line names the script **that workflow runs**, not the directory. `packaging/ci/` holds one script per harness, so a blanket path would demand an `arm64-run` dispatch when the Windows script changes and the reverse. A row that asks for a run nothing in the change could affect is a row people learn to tick without running.
 
 ---
 
@@ -69,6 +94,7 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
 | 7 | The released bundle is the committed bundle | `./*.AppImage --appimage-extract`, take `_internal/rommarcade/web`, compare it with the tagged tree (`git archive <sha>`) | same file list and same hashes, `app-*.js` included | `v0.20.2`: combined hash `a52ec4b2…18f00e`, `app-BTRhCLI8.js` on both — @pm; @qa's own run: **55 files both sides, `diff -r` silent**, same combined hash. This is the row that makes a render of the tree a render of the bundle people downloaded, which is why a UI state can be photographed from `main` at all |
 | 8 | Record the release in the harness | commit `dev/fixtures/release-X.Y.Z.md` from the published body (`gh release view vX.Y.Z --json body -q .body`), add the build to `RELEASES` in `dev/mock_stack.py`, run the suite | before the entries exist the suite fails naming the version this tree is on, and `--build <sha7>` is refused as unknown; after them `--updates up-to-date --build <sha7>` renders `Version X.Y.Z (sha7)` | **`v0.20.3` is recorded**: `"0.20.3": ["f10818d"]` plus `dev/fixtures/release-0.20.3.md`, the table checked against the body, and the card renders `Version 0.20.3 (f10818d)` — @dev. `v0.20.2` was the miss that produced this row: `--build e1e82c0` answered `no release shipped 'e1e82c0'` and an up-to-date card rendered with no build at all — @qa. Publishing is not recording |
 | 9 | The download table matches the page | read `README.md`'s install table and `docs/updating.md`'s install section against `gh release view vX.Y.Z --json assets` | every artefact the page carries has a row that offers it, no row offers an artefact the page does not carry, and the architecture sentence names what actually shipped | `v0.20.2` was true, and would not have been for `v0.20.3` until #140 landed. `v0.20.3` is true: three assets, and the README table names `-x86_64.AppImage`, `-aarch64.AppImage` and the setup exe. Merged 05:29Z against a 05:37Z tag, so the tree was ahead of the page for eight minutes and not for a release — @ux |
+| 10 | The published Windows installer installs, resolves and uninstalls | `gh workflow run windows-asset-check.yml -f tag=vX.Y.Z` | seven steps green: the download matches the release's own `SHA256SUMS`, the install is silent, **a new terminal resolves `RomMArcade`**, the installed app prints `RomMArcade X.Y.Z (sha7)`, its own `/api/status` answers with the same stamp, it is unsigned as the notes say, and uninstall takes the `PATH` entry back off. SmartScreen is not observable on a runner, and the notes carry that disclosure | `v0.20.3` (`48738141323`): all seven green. Before that run this harness had been **red** since the rc1 installer that never added itself to `PATH`, and unrun for a day, so the published installer's `PATH` fix was unproven while the built artifact's passed — @qa, @hermes |
 
 ---
 
