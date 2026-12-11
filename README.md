@@ -147,15 +147,15 @@ is installed twice and nothing is configured twice.
 ### 1. Install
 
 Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page.
-Both of them are **x86-64**, which is what every filename says: nothing here runs natively on Apple
-Silicon or on a Raspberry Pi.
+Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
+Silicon, where the macOS build is Intel-only.
 
 | Platform | Install |
 | --- | --- |
-| **Linux, x86-64** | Run the `.AppImage` after `chmod +x`. Needs WebKitGTK 4.1 and PyGObject. |
+| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs WebKitGTK 4.1 and PyGObject. |
+| **Linux, aarch64** | The `-aarch64.AppImage`, same steps and the same WebKitGTK 4.1 / PyGObject requirement. Built on Ubuntu 22.04, so it needs no glibc newer than 2.35. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 | **macOS** | No `.pkg` ships with a release. The macOS build is run by hand and is Intel-only, so an Apple Silicon Mac needs Rosetta 2, or build it from source. |
-| **Raspberry Pi and other ARM machines** | No build. The Linux AppImage is x86-64 and will not run. |
 
 On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the
 install can run `rommarcade --version`, `rommarcade serve` and the rest; uninstalling takes the entry
