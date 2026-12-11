@@ -345,7 +345,7 @@ def update_fixture(state: str) -> dict:
             # happen.
             fixture.update(release(newer, _builds(newer)[-1]), available=True,
                            can_install=False, asset=None, notes="", install_note="",
-                           state_note=f"The RomMArcade {newer} release has no build for this platform yet.")
+                           state_note=f"The RomMArcade {newer} release has no build for this platform.")
     elif state == "rebuild":
         builds = _builds(version)
         # The payload stands on the release's older build; whether the *process*

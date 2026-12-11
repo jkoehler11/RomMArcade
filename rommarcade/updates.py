@@ -15,6 +15,7 @@ import hashlib
 import http.client
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -141,9 +142,69 @@ def compare_release(current: str, current_build: str, latest: str, latest_build:
     }
 
 
-def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, version: str = "") -> dict[str, Any] | None:
-    """The one release asset this machine can install."""
+#: Asset names carry an architecture when a release has more than one build for
+#: a platform, and installing the wrong one replaces a working AppImage with a
+#: binary this CPU cannot exec.  Matched as whole tokens: `x64` is a Windows
+#: name, `arm64` must not be read as `x64`, and `x86` inside `x86_64` must not
+#: make a 64-bit build look 32-bit — hence 64-bit patterns before 32-bit ones.
+_ARCH_TOKENS = (
+    ("arm64", re.compile(r"(?:^|[^a-z0-9])(aarch64|arm64)(?:[^a-z0-9]|$)")),
+    ("arm32", re.compile(r"(?:^|[^a-z0-9])(armv[5-8][a-z0-9]*|armhf|armel)(?:[^a-z0-9]|$)")),
+    ("x86_64", re.compile(r"(?:^|[^a-z0-9])(x86_64|x64|amd64)(?:[^a-z0-9]|$)")),
+    ("x86_32", re.compile(r"(?:^|[^a-z0-9])(i[36]86|x86)(?:[^a-z0-9]|$)")),
+)
+
+#: What an ARM Mac may additionally run.  Rosetta 2 is an OS feature, documented
+#: as Apple Silicon's path to an Intel build (README), and unlike qemu it is
+#: transparent to the exec.  Nothing ships as `macos-x86_64` yet; the README and
+#: the updater agree from the day one does.
+_CROSS_ARCH = {("darwin", "arm64"): {"x86_64"}}
+
+
+def machine_arch(machine: str | None = None) -> str:
+    """This machine's architecture, or "" when it is none of the four we name."""
+    value = str(machine if machine is not None else platform.machine() or "").strip().lower()
+    if value.startswith(("aarch64", "arm64")):
+        return "arm64"
+    if value.startswith(("armv", "armhf", "armel")):
+        return "arm32"
+    if value.startswith(("x86_64", "amd64", "x64")):
+        return "x86_64"
+    if value.startswith(("i386", "i686", "x86")):
+        return "x86_32"
+    return ""
+
+
+def asset_arch(name: str) -> str:
+    """The architecture an asset's name claims, or "" if it claims none."""
+    low = str(name or "").lower()
+    for family, pattern in _ARCH_TOKENS:
+        if pattern.search(low):
+            return family
+    return ""
+
+
+def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, version: str = "",
+               machine: str | None = None) -> dict[str, Any] | None:
+    """The one release asset this machine can install.
+
+    A name that claims another architecture is rejected rather than ranked below
+    this one: preferring still installs the wrong binary when the right one did
+    not ship, and the card has an honest state for "nothing for this machine"
+    (see `state_note`).  The same holds for a machine we cannot name at all — a
+    riscv or ppc box gets `None` rather than whatever came first in the list.
+    """
     key = platform or platform_key()
+    mine = machine_arch(machine)
+    allowed = {mine} | _CROSS_ARCH.get((key, mine), set())
+    if mine:
+        assets = [asset for asset in assets or []
+                  if asset_arch(asset.get("name")) in allowed | {""}]
+    else:
+        # Its own binary does not exist and cannot: only a name that claims no
+        # architecture at all is still installable, which keeps the single
+        # `…-linux.AppImage` era working on machines we cannot name.
+        assets = [asset for asset in assets or [] if not asset_arch(asset.get("name"))]
     suffix = ASSET_SUFFIX.get(key, "")
     words = ASSET_WORDS.get(key, ())
     matches = []
@@ -157,6 +218,10 @@ def pick_asset(assets: list[dict[str, Any]], platform: str | None = None, versio
         if not asset.get("browser_download_url") and not asset.get("url"):
             continue
         matches.append(asset)
+    if mine and len(matches) > 1:
+        exact = [asset for asset in matches if asset_arch(asset.get("name")) == mine]
+        if exact:
+            matches = exact
     if len(matches) > 1 and version:
         named = [asset for asset in matches if str(version).lstrip("vV") in str(asset.get("name") or "")]
         if named:
@@ -264,6 +329,12 @@ def clean_notes(body: str) -> str:
     return text
 
 
+#: Appended after the cut, so the served string is up to `MAX_NOTES` plus this.
+#: The constant bounds the body, not the block: anything asserting a bound has
+#: to add it rather than compare against `MAX_NOTES` alone.
+NOTES_MARKER = "\n\u2026 more in the release notes"
+
+
 def _truncate_notes(text: str) -> str:
     """Cut to the last whole line that fits, and never end on a bullet marker.
 
@@ -281,7 +352,7 @@ def _truncate_notes(text: str) -> str:
     # the block already says where the rest is, so the marker names it.  No
     # count: the visible line count is viewport-derived, so a number would be
     # wrong on most screens.
-    return f"{head}\n\u2026 more in the release notes"
+    return f"{head}{NOTES_MARKER}"
 
 
 def _iso(stamp: float | None) -> str:
@@ -454,7 +525,10 @@ class UpdateService:
         # question is; `install_note` stays under the button.
         state_note = ""
         if available and not asset:
-            state_note = f"The {release.get('name') or latest} release has no build for this platform yet."
+            # No "yet": with more than one Linux build in a release, a platform
+            # this fires on is a decision rather than an oversight, and the card
+            # must not promise an artefact nobody has planned.
+            state_note = f"The {release.get('name') or latest} release has no build for this platform."
             # There is nothing to install, so the plan's sentence describes an
             # action that cannot happen: "this replaces the AppImage" beside "no
             # build for this platform" is one card making two opposite claims.
