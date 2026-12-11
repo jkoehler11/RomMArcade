@@ -66,6 +66,7 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
 | 5 | Live row against the new page | `ROMARCADE_LIVE_RELEASE=1 ROMARCADE_LIVE_TAG=vX.Y.Z python3 -m unittest tests.test_update_builds.LiveReleaseIdentity` | `Ran 1 test … OK` (not skipped), reading the tag's peeled commit | `Ran 1 test … OK` against `v0.20.1` (asset preferred over the sentence) and `v0.20.2` — @pm |
 | 6 | Page shape | eyeball the release | exactly the intended artifacts, no strays; a `-rc` tag is `--prerelease`; an unsigned Windows installer means the notes carry the SmartScreen *More info → Run anyway* path and `SHA256SUMS` stays non-negotiable | `v0.20.0` 3 assets; `v0.20.1` and `v0.20.2` 4 assets (AppImage, exe, `SHA256SUMS`, `BUILD`), non-prerelease, Latest — @pm |
 | 7 | The released bundle is the committed bundle | `./*.AppImage --appimage-extract`, take `_internal/rommarcade/web`, compare it with the tagged tree (`git archive <sha>`) | same file list and same hashes, `app-*.js` included | `v0.20.2`: combined hash `a52ec4b2…18f00e`, `app-BTRhCLI8.js` on both — @pm; @qa's own run: **55 files both sides, `diff -r` silent**, same combined hash. This is the row that makes a render of the tree a render of the bundle people downloaded, which is why a UI state can be photographed from `main` at all |
+| 8 | Record the release in the harness | commit `dev/fixtures/release-X.Y.Z.md` from the published body (`gh release view vX.Y.Z --json body -q .body`), add the build to `RELEASES` in `dev/mock_stack.py`, run the suite | before the entries exist the suite fails naming the version this tree is on, and `--build <sha7>` is refused as unknown; after them `--updates up-to-date --build <sha7>` renders `Version X.Y.Z (sha7)` | **not done for `v0.20.2`**: `--build e1e82c0` answers `no release shipped 'e1e82c0'`, and an up-to-date card renders `Version 0.20.2 on this machine` with no build at all — @qa, the first bump after the fixture was fixed. Publishing is not recording |
 
 ---
 
@@ -92,6 +93,15 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
   the suite until someone hand-wrote a body for a release that does not exist. The loader now
   serves the newest recorded body, says which one on stderr, and sorts versions numerically (v0.20.10
   is not v0.20.2). A bump that fails on a missing `release-*.md` is this class, not a typo.
+- **Publishing is not recording.** A release exists for users the moment it is published and for the
+  harness only when two things are committed: its body as `dev/fixtures/release-<version>.md`, and its
+  build in `RELEASES`. Both halves can be enforced offline. `RELEASES[v][-1]` must equal the build
+  `release_build()` finds in the committed body — every fixture from 0.19.1 on names one, so there is no
+  exemption to remember — and the version the tree is running must be a key in `RELEASES`, which is the
+  assertion that turns the next bump into a red test instead of a card with no stamp. Without them a
+  wrong sha in the table passes everything, because membership in the table is what the boot guard
+  tests. Run against this tree: the assertion passes 0.19.1/0.20.0/0.20.1 and fails 0.20.2, because
+  `RELEASES` stops one release short. Published, verified, and undrawable.
 - `audit/FINDINGS.md` is the defect ledger. This file is the release gate. Neither mirrors the other.
 
 ## 5. What this checklist does not claim
