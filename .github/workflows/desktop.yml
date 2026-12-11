@@ -197,6 +197,18 @@ jobs:
             --arch "${{ matrix.elfarch }}" \
             --max-above 2.35
 
+      # The other half of #168, on the same extracted payload: one payload
+      # carries one CPU's core.  The floor scan filters by arch, so a foreign
+      # core in the wrong place is invisible to it -- this reads each core's
+      # e_machine against the directory holding it, and exit 2 means no core
+      # was found rather than "nothing to check".
+      - name: One payload carries one CPU
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 packaging/ci/native_layout.py squashfs-root \
+            --arch "${{ matrix.elfarch }}"
+
       - name: Build installer package
         if: runner.os == 'macOS'
         run: bash packaging/build_pkg.sh
