@@ -62,6 +62,10 @@ const CONNECTION_COPY: Record<string, { title: string; body: string; retry: bool
     retry: false,
   },
 }
+// The store bounds boot at 10 s and puts the reason in `fatal`; the cabinet
+// used to render the same loading line whether the query was pending or had
+// given up, so the service being down looked like a slow start (#286).
+const serviceDown = computed(() => Boolean(status.fatal.value) && status.status.value === null)
 const connection = computed(() => {
   const cause = status.status.value?.server?.cause || ''
   return CONNECTION_COPY[cause] ?? null
@@ -336,7 +340,12 @@ onBeforeUnmount(() => {
     <section v-if="!route.slug" class="kiosk-shell">
       <h1 class="kiosk-title">Choose a platform</h1>
       <p class="kiosk-sub">{{ playable.length ? `${playable.length} platform${playable.length === 1 ? '' : 's'} with games ready` : '' }}</p>
-      <div v-if="connection" class="kiosk-empty kiosk-offline">
+      <div v-if="serviceDown" class="kiosk-empty kiosk-offline">
+        <h2>The RomMArcade service is not answering.</h2>
+        <p>It may be restarting. Nothing on this screen is lost.</p>
+        <button class="btn" type="button" @click="status.load()">Retry</button>
+      </div>
+      <div v-else-if="connection" class="kiosk-empty kiosk-offline">
         <h2>{{ connection.title }}</h2>
         <p>{{ connection.body }}</p>
         <button v-if="connection.retry" class="btn" type="button" @click="status.refreshStatus()">Retry</button>
@@ -355,7 +364,7 @@ onBeforeUnmount(() => {
           <span class="c">{{ entry.local?.installed_count || 0 }} ready to play</span>
         </button>
       </div>
-      <div v-else-if="platformsQuery.isPending.value || status.status.value === null" class="kiosk-empty">Reading the shelves…</div>
+      <div v-else-if="status.status.value === null" class="kiosk-empty">Reading the shelves…</div>
       <div v-else-if="scopedEmpty" class="kiosk-empty">
         <h2>This Big Picture is limited to platforms your RomM library no longer has.</h2>
         <p>Change it in Settings on the desktop.</p>

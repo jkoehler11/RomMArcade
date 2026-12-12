@@ -11,6 +11,7 @@ import { ref } from 'vue'
 
 const state = vi.hoisted(() => ({
   status: null as unknown as { value: Record<string, unknown> | null },
+  fatal: null as unknown as { value: string },
   platforms: null as unknown as { value: unknown },
   roms: null as unknown as { value: unknown },
 }))
@@ -18,6 +19,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
     status: state.status,
+    fatal: state.fatal,
     config: ref({}),
     load: async () => {},
     refreshStatus: async () => {},
@@ -65,6 +67,7 @@ function mountApp() {
 
 beforeEach(() => {
   if (typeof location !== 'undefined') location.hash = ''
+  state.fatal = ref('')
 })
 
 describe('Big Picture scope', () => {
@@ -166,5 +169,34 @@ describe('Big Picture connection states', () => {
     await new Promise((resolve) => setTimeout(resolve, 40))
     expect(unset.text()).toContain('This cabinet has no RomM server set up.')
     expect(unset.text()).not.toContain('Retry')
+  })
+})
+
+describe('Big Picture service state', () => {
+  it('says the service is not answering instead of loading forever', async () => {
+    state.status = ref(null)
+    state.fatal = ref('RomMArcade did not answer in time. Is the service running?')
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    const wrapper = mountApp()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    // The store has already given up; the cabinet used to show the same
+    // loading line pending or failed, so being down looked like a slow start.
+    expect(wrapper.text()).toContain('The RomMArcade service is not answering.')
+    expect(wrapper.text()).toContain('Retry')
+    expect(wrapper.text()).not.toContain('Reading the shelves')
+    // Not the desktop's card: this is a ten-foot screen.
+    expect(wrapper.text()).not.toContain("can't start")
+  })
+
+  it('renders the loading line only while it is still asking', async () => {
+    state.status = ref(null)
+    state.fatal = ref('')
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    const wrapper = mountApp()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(wrapper.text()).toContain('Reading the shelves')
+    expect(wrapper.text()).not.toContain('Retry')
   })
 })
