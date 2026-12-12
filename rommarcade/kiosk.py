@@ -28,6 +28,39 @@ DKLEN = 32
 
 # Free tries before the first wait, then the ladder in seconds.
 BACKOFF_SECONDS = (0, 0, 0, 30, 120, 600, 1800)
+MAX_ATTEMPTS = 3
+
+
+def human_wait(seconds: int) -> str:
+    """A wait, rounded up and spoken: "30 seconds", "1 minute", "2 minutes".
+
+    Rounding up is the rule that matters — `retry_after: 61` is not "1 minute"
+    to anyone watching a disabled field for sixty-one seconds.  A table of
+    answers rather than arithmetic, because a formatter nobody re-reads once it
+    looks plausible is where the boundary bugs live.
+    """
+    total = int(seconds)
+    if total <= 0:
+        raise ValueError("human_wait needs a positive wait")
+    if total < 60:
+        return f"{total} second" if total == 1 else f"{total} seconds"
+    minutes = -(-total // 60)  # ceil
+    return f"{minutes} minute" if minutes == 1 else f"{minutes} minutes"
+
+
+def refusal_sentence(attempts_left: int | None, retry_after: int) -> str:
+    """One sentence for four states, composed where the numbers already are.
+
+    Rows three and four differ by their first word on purpose: the attempt that
+    *starts* a lockout is still a failed attempt, and the next one is not.
+    """
+    if retry_after <= 0:
+        left = max(0, int(attempts_left or 0))
+        return f"Wrong PIN. {left} {'try' if left == 1 else 'tries'} left."
+    wait = human_wait(retry_after)
+    if attempts_left is None:
+        return f"Too many tries. Wait {wait} before trying again."
+    return f"Wrong PIN. Wait {wait} before trying again."
 MAX_BACKOFF = BACKOFF_SECONDS[-1]
 
 OPERATOR_COOKIE = "ra_operator"
