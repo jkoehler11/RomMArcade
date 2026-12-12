@@ -11,7 +11,7 @@ import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
-import { KEYPAD_DIGITS, nextIndex, nextKeyIndex, padIntent, type PadName } from '@/lib/padIntent'
+import { KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -340,39 +340,30 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
   controls[nextIndex(current, controls.length, step)]?.focus()
 }
 
-function pollPad(): void {
-  const pads = navigator.getGamepads?.() || []
-  for (const pad of pads) {
+// A defaulted parameter rather than an inline read: a spec can hand in a
+// standard-mapping pad, so "the pad moves the selection" is a row instead of a
+// thing someone has to plug in (#316).
+function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?.() || [])): void {
+  for (const pad of pads as Array<Gamepad | null>) {
     if (!pad) continue
-    const axisX = pad.axes[0] || 0
-    const axisY = pad.axes[1] || 0
-    const pressed = (index: number): boolean => Boolean(pad.buttons[index]?.pressed)
-    const fire = (name: PadName, active: boolean): void => {
-      if (active && !padState[name]) {
-        // The keyboard was guarded in #292 and the pad was not: while a dialog
-        // is up, the dialog owns every press and nothing reaches the shelf.
-        const intent = padIntent(name, dialogIsOpen())
-        const direction = DIRECTIONS[name]
-        if (intent === 'dialog-focus' && direction) moveInDialog(direction)
-        else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
-        else if (intent === 'dialog-cancel') dismissDialog()
-        else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
-        else if (intent === 'shelf-back' && route.value.slug) go('')
-        else if (intent === 'shelf-move' && direction) move(direction)
-        else if (intent === 'exit-sheet') void requestExit()
-      }
-      padState[name] = active
+    if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
+      || Array.from(pad.buttons).some((button) => button.pressed)) touch()
+    for (const name of padEdges(pad, padState)) {
+      // The keyboard was guarded in #292 and the pad was not: while a dialog is
+      // up, the dialog owns every press and nothing reaches the shelf.
+      const intent = padIntent(name, dialogIsOpen())
+      // The pad's own names *are* the directions; the keyboard map is separate.
+      const direction = directionOf(name)
+      if (intent === 'dialog-focus' && direction) moveInDialog(direction)
+      else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
+      else if (intent === 'dialog-cancel') dismissDialog()
+      else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
+      else if (intent === 'shelf-back' && route.value.slug) go('')
+      else if (intent === 'shelf-move' && direction) move(direction)
+      else if (intent === 'exit-sheet') void requestExit()
     }
-    if (Math.abs(axisX) > 0.2 || Math.abs(axisY) > 0.2 || pad.buttons.some((button) => button.pressed)) touch()
-    fire('left', axisX < -0.6 || pressed(14))
-    fire('right', axisX > 0.6 || pressed(15))
-    fire('up', axisY < -0.6 || pressed(12))
-    fire('down', axisY > 0.6 || pressed(13))
-    fire('a', pressed(0))
-    fire('b', pressed(1))
-    fire('exit', pressed(8) && pressed(9))
   }
-  frame = requestAnimationFrame(pollPad)
+  frame = requestAnimationFrame(() => pollPad())
 }
 
 // ---------------------------------------------------------------- boot ---
@@ -406,7 +397,7 @@ onMounted(async () => {
   })
   touch()
   window.setInterval(() => { clock.value = clockText() }, 20_000)
-  frame = requestAnimationFrame(pollPad)
+  frame = requestAnimationFrame(() => pollPad())
   window.setTimeout(focusFirst, 120)
   if (route.value.romId) {
     const id = route.value.romId
