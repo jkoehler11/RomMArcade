@@ -195,7 +195,12 @@ onMounted(async () => {
     </EmptyState>
     <RouterView v-else v-slot="{ Component }">
       <RouteError>
-        <component :is="Component" :key="route.fullPath" />
+        <!-- Settings is cached so a refused write survives the trip to unlock
+             and back; the screen itself re-seeds when its draft is clean, so a
+             stale value is never presented as current. -->
+        <KeepAlive :include="['SettingsView']">
+          <component :is="Component" :key="route.fullPath" />
+        </KeepAlive>
       </RouteError>
     </RouterView>
   </AppShell>

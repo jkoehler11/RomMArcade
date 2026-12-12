@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, ref } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useConfirm } from 'primevue/useconfirm'
 import Dialog from 'primevue/dialog'
@@ -9,6 +9,7 @@ import { api, ApiError } from '@/api/client'
 import type { PairStart, ServerAuth } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { useFormDraft } from '@/composables/useFormDraft'
 import { hostOf } from '@/lib/format'
 import { describeServer, type ServerNote } from '@/lib/serverError'
 import AppIcon from '../ui/AppIcon.vue'
@@ -24,8 +25,22 @@ const servers = computed(() => config.value?.servers || [])
 const active = computed(() => servers.value.find((entry) => entry.id === config.value?.active_server))
 const auth = computed<ServerAuth>(() => active.value?.auth ?? { mode: 'none' })
 
-const url = ref(server.value.url || '')
-const name = ref(server.value.name || '')
+// A refused save sends the person to unlock and come back; the draft is what
+// makes that round trip a remedy rather than a punishment. Clean forms re-seed
+// on activation, dirty ones survive.
+const draft = useFormDraft(() => ({
+  url: server.value.url || '',
+  name: server.value.name || '',
+}))
+const url = computed({
+  get: () => draft.values.value.url,
+  set: (value: string) => { draft.values.value.url = value },
+})
+const name = computed({
+  get: () => draft.values.value.name,
+  set: (value: string) => { draft.values.value.name = value },
+})
+onActivated(() => draft.onActivate())
 const mode = ref<'pair' | 'token' | 'password'>(
   auth.value.mode === 'token' ? 'token' : auth.value.mode === 'password' ? 'password' : 'pair',
 )

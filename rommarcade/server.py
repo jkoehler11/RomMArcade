@@ -526,7 +526,9 @@ class App:
             # producer with no consumer is deleted, not kept for a someday.
             raise HttpError(
                 403,
-                "Big Picture is locked. Enter the PIN in Settings to change this.",
+                # Names the card, not just the page, and says what the remedy
+                # costs: unlocking elsewhere does not replay the refused action.
+                "Big Picture is locked. Enter the PIN in Settings → Big Picture, then try again.",
                 kiosk=True,
             )
 
