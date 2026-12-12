@@ -508,12 +508,12 @@ export const api = {
   kioskUnlock: (pin: string) =>
     // The route answers with the session it just granted, so the caller never
     // has to ask a cache whether the unlock took (#294).
-    request<{ lock?: import('./types').KioskStatus; kiosk?: import('./types').KioskStatus; authorized?: boolean; expires_in?: number }>(
+    request<{ lock: import('./types').KioskStatus; kiosk: import('./types').KioskStatus; expires_in: number }>(
       '/api/kiosk/unlock',
       { method: 'POST', body: { pin } },
     ),
   kioskLock: () =>
-    request<{ lock?: import('./types').KioskStatus; kiosk?: import('./types').KioskStatus; authorized?: boolean }>(
+    request<{ lock: import('./types').KioskStatus; kiosk: import('./types').KioskStatus }>(
       '/api/kiosk/lock',
       { method: 'POST', body: {} },
     ),
