@@ -7,9 +7,11 @@ fan-out for saves, states and BIOS is a design the cabinet can afford.
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -694,31 +696,105 @@ class UnconfiguredDeckTests(unittest.TestCase):
         self.assertEqual(sources.calls["states:snes"], 1)
 
 
-class CauseCopyParityTests(unittest.TestCase):
-    """The browser's copy table and the backend's vocabulary are one set.
+PRODUCERS = {
+    "offline": "tests.test_search.ProducerTests.test_an_unreachable_source_is_offline",
+    "auth": "tests.test_search.ProducerTests.test_a_rejected_token_is_auth",
+    "server_error": "tests.test_search.ProducerTests.test_a_500_is_server_error",
+    "unavailable": "tests.test_search.ProducerTests.test_a_missing_api_is_unavailable",
+    "not_configured": "tests.test_search.ProducerTests.test_an_unparseable_address_is_not_configured",
+    "emulation_off": "tests.test_search.ProducerTests.test_the_switch_raises_emulation_off",
+    "emulation_not_configured": "tests.test_search.ProducerTests.test_no_deck_answers_emulation_not_configured",
+}
 
-    A cause the server can send with no row in `CAUSE_COPY` renders nothing, and
-    a row for a cause the server cannot send is dead copy — both invisible to a
-    typing check, so the two files are read against each other.
+
+class ProducerTests(unittest.TestCase):
+    """One test per cause, driving the code that actually produces it.
+
+    `emulation_off` and `emulation_not_configured` are not exceptions the client
+    invents: one is a code on our own 409, the other is a method that never
+    raises.  So their rows call the guard and the source, not a constructor.
     """
 
-    ROOT = Path(__file__).resolve().parents[1]
+    def test_an_unreachable_source_is_offline(self):
+        self.assertEqual(search.cause_of(ConnectionResetError("no route")), "offline")
 
-    def _frontend(self, name: str) -> str:
-        return (self.ROOT / "frontend" / "src" / "lib" / name).read_text()
+    def test_a_rejected_token_is_auth(self):
+        self.assertEqual(search.cause_of(HttpError(401, "bad token")), "auth")
+
+    def test_a_500_is_server_error(self):
+        self.assertEqual(search.cause_of(HttpError(500, "boom")), "server_error")
+
+    def test_a_missing_api_is_unavailable(self):
+        self.assertEqual(search.cause_of(HttpError(404, "no music API")), "unavailable")
+
+    def test_an_unparseable_address_is_not_configured(self):
+        self.assertEqual(search.cause_of(ConfigError("The server URL has an empty part.")), "not_configured")
+
+    def _app(self, tmp):
+        from rommarcade.config import ConfigStore
+        from rommarcade.server import App
+
+        store = ConfigStore(os.path.join(tmp, "config.json"))
+        app = App(store)
+        self.addCleanup(app.downloads.shutdown)
+        self.addCleanup(app.updates.stop)
+        return app
+
+    def test_the_switch_raises_emulation_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            app.config.update({"emulation": {"enabled": False}})
+            with self.assertRaises(HttpError) as caught:
+                app.require_emulation()
+            self.assertEqual(search.cause_of(caught.exception), "emulation_off")
+
+    def test_no_deck_answers_emulation_not_configured(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._app(tmp)
+            app.emulibrary.status = lambda: {"available": True, "version": "test"}
+            app.emulibrary.layout = lambda: {"configured": False}
+            self.assertEqual(
+                _AppSearchSources(app).local_setup_cause(),
+                "emulation_not_configured",
+            )
+            app.emulibrary.layout = lambda: {"configured": True}
+            self.assertEqual(_AppSearchSources(app).local_setup_cause(), "")
+
+
+class ProducerGateTests(unittest.TestCase):
+    """A cause with copy, a label and a route but no producer is dead copy.
+
+    `test_every_cause_is_a_member_of_causes` checks the other direction — that
+    whatever `cause_of` returns is a member — so a cause nobody raises passes
+    every gate in the repo.  That is how `unread()` shipped green.
+    """
+
+    def test_every_cause_names_a_producer_that_runs(self):
+        self.assertEqual(set(PRODUCERS), set(search.CAUSES),
+                         "a cause with no producer, or a producer for a cause nobody sends")
+        for cause, dotted in PRODUCERS.items():
+            module_name, class_name, method = dotted.rsplit(".", 2)
+            module = importlib.import_module(module_name)
+            case = getattr(module, class_name)(method)
+            result = unittest.TestResult()
+            unittest.TestSuite([case]).run(result)
+            self.assertFalse(result.failures or result.errors, f"{cause}: {dotted} does not pass")
+            self.assertEqual(result.testsRun, 1, f"{cause}: {dotted} did not run")
+
+
+class VocabularyParityTests(unittest.TestCase):
+    """The browser's cause list and the backend's are one set.
+
+    The copy table's keys need no parse here: `Record<SearchCause, CauseCopy>`
+    in `searchCopy.ts` makes a missing row — or an extra one — a type error,
+    which is a stronger gate than a regex over indentation.
+    """
 
     def test_the_frontend_vocabulary_is_the_backend_vocabulary(self):
-        source = self._frontend("search.ts")
+        root = Path(__file__).resolve().parents[1] / "frontend" / "src" / "lib" / "search.ts"
+        source = root.read_text()
         block = source.split("export const SEARCH_CAUSES = [", 1)[1].split("] as const", 1)[0]
-        browser = set(re.findall(r"'([a-z_]+)'", block))
-        self.assertEqual(browser, set(search.CAUSES))
-
-    def test_every_cause_has_exactly_one_copy_row(self):
-        source = self._frontend("searchCopy.ts")
-        block = source.split("export const CAUSE_COPY", 1)[1]
-        rows = set(re.findall(r"^  ([a-z_]+): \{", block, re.M))
-        self.assertEqual(rows, set(search.CAUSES))
-        self.assertEqual(len(re.findall(r"^\s+target: ", block, re.M)), 3, "auth, emulation_off, emulation_not_configured")
+        self.assertEqual(set(re.findall(r"'([a-z_]+)'", block)), set(search.CAUSES))
 
 
 class AdapterTests(unittest.TestCase):
