@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -83,6 +85,45 @@ describe('AppShell', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.side-status').text()).toContain('Not connected')
     expect(wrapper.get('.side-status').attributes('title')).toContain('did not answer')
+  })
+
+  it('keeps a shut drawer out of the tab order, not just off-screen', () => {
+    setWide(false)
+    const { wrapper } = mountShell()
+    // `aria-hidden` with focusable children is the markup lying: Shift+Tab
+    // from the hamburger reaches the aside, which precedes it in DOM order.
+    expect(wrapper.get('.sidebar').attributes('inert')).toBeDefined()
+    expect(wrapper.findAll('[aria-hidden="true"] [href]')).toHaveLength(0)
+  })
+
+  it('makes the page behind an open drawer inert', async () => {
+    setWide(false)
+    const { wrapper } = mountShell()
+    expect(wrapper.get('.view').attributes('inert')).toBeUndefined()
+    await wrapper.get('.menu-btn').trigger('click')
+    expect(wrapper.get('.view').attributes('inert')).toBeDefined()
+    expect(wrapper.get('.sidebar').attributes('inert')).toBeUndefined()
+  })
+
+  it('locks scrolling on the elements that actually scroll', async () => {
+    setWide(false)
+    const { wrapper } = mountShell()
+    await wrapper.get('.menu-btn').trigger('click')
+    expect(document.documentElement.classList.contains('drawer-open')).toBe(true)
+    expect(document.body.classList.contains('drawer-open')).toBe(true)
+    // `overflow: hidden` alone leaves the root scroller live; a fixed body has
+    // no scroll range at all, which is what the row measures.
+    expect(document.body.style.position).toBe('fixed')
+    await wrapper.get('.drawer-close').trigger('click')
+    expect(document.documentElement.classList.contains('drawer-open')).toBe(false)
+    expect(document.body.classList.contains('drawer-open')).toBe(false)
+    expect(document.body.style.position).toBe('')
+  })
+
+  it('has a rule for every class it toggles - a lock with no rule locks nothing', () => {
+    const css = readFileSync(path.resolve(process.cwd(), 'src/assets/arcade.css'), 'utf8')
+    expect(css).toMatch(/html\.drawer-open[^{]*\{[^}]*overflow:\s*hidden/)
+    expect(css).toMatch(/body\.drawer-open[^{]*\{[^}]*overflow:\s*hidden/)
   })
 
   it('opens as a drawer below 700 px and closes on its own control', async () => {

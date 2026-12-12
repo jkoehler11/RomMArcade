@@ -52,10 +52,34 @@ const onMedia = (event: MediaQueryListEvent): void => {
 wide.value = media.matches
 media.addEventListener('change', onMedia)
 
+// Scrolling is locked by taking the body out of flow at the offset it was at.
+// `overflow: hidden` alone leaves the root scroller live to `scrollTo`, which is
+// how a "locked" page measured at 400 (#246); a fixed body has no scroll range
+// at all, and the offset is restored on close.
+let savedY = 0
+
+function lockScroll(): void {
+  savedY = window.scrollY
+  document.body.style.position = 'fixed'
+  document.body.style.top = `-${savedY}px`
+  document.body.style.width = '100%'
+  document.documentElement.classList.add('drawer-open')
+  document.body.classList.add('drawer-open')
+}
+
+function unlockScroll(): void {
+  document.body.style.position = ''
+  document.body.style.top = ''
+  document.body.style.width = ''
+  document.documentElement.classList.remove('drawer-open')
+  document.body.classList.remove('drawer-open')
+  window.scrollTo(0, savedY)
+}
+
 function openDrawer(event: Event): void {
   opener = (event.currentTarget as HTMLElement) ?? null
   drawer.value = true
-  document.body.classList.add('drawer-open')
+  lockScroll()
   void nextTick(() => {
     (document.querySelector('.shell .drawer-close') as HTMLElement | null)?.focus()
   })
@@ -64,7 +88,7 @@ function openDrawer(event: Event): void {
 function closeDrawer(restore = true): void {
   if (!drawer.value) return
   drawer.value = false
-  document.body.classList.remove('drawer-open')
+  unlockScroll()
   if (restore) opener?.focus({ preventScroll: true })
 }
 
@@ -88,7 +112,7 @@ watch(() => route.fullPath, () => closeDrawer(false))
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   media.removeEventListener('change', onMedia)
-  document.body.classList.remove('drawer-open')
+  unlockScroll()
 })
 </script>
 
@@ -99,7 +123,10 @@ onBeforeUnmount(() => {
       class="scrim"
       @click="closeDrawer()"
     />
-    <aside class="sidebar" :class="{ open: drawer }" :aria-hidden="!wide && !drawer ? 'true' : undefined">
+    <!-- inert, not aria-hidden: the shut drawer is off-screen but still laid
+         out, so hidden-with-focusable-children is the markup actively lying.
+         One attribute removes it from the tab order and the a11y tree. -->
+    <aside class="sidebar" :class="{ open: drawer }" :inert="!wide && !drawer ? true : undefined">
       <RouterLink class="brand" to="/" aria-label="RomMArcade library">
         <span class="brand-glyph"><AppIcon name="cart" :size="18" /></span>
         <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
@@ -142,7 +169,9 @@ onBeforeUnmount(() => {
         </button>
         <slot name="header" />
       </header>
-      <main class="view">
+      <!-- While the drawer is open the page behind it is not operable: body
+           lock stops the wheel, inert stops Tab. -->
+      <main class="view" :inert="drawer && !wide ? true : undefined">
         <slot />
       </main>
     </div>
