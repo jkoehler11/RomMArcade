@@ -1547,6 +1547,44 @@ class UnitTests(unittest.TestCase):
             self.assertNotIn("rmm_secret", json.dumps(masked))
             self.assertTrue(masked["servers"][0]["auth"]["has_secret"])
 
+    def test_secret_fields_are_masked_under_any_section_name(self):
+        """A rename must not disclose the PIN (#278).
+
+        The mask is keyed on the fields, so the section can be called anything;
+        the old rule was "the section named kiosk", which a rename removes.
+        """
+        from rommarcade import config as config_module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(os.path.join(tmp, "config.json"))
+            # The section name a rename will use, injected directly: `update`
+            # only accepts sections this version knows, which is the next
+            # migration step rather than this guard.
+            store._data["bigpicture"] = {
+                "enabled": True, "pin_hash": "HASH", "pin_salt": "SALT", "pin_set_at": "t",
+            }
+            masked = store.masked()
+            blob = json.dumps(masked)
+            self.assertNotIn("HASH", blob)
+            self.assertNotIn("SALT", blob)
+            self.assertTrue(masked["bigpicture"]["has_pin"])
+
+    def test_a_config_put_cannot_write_the_secret_under_any_section_name(self):
+        """The write guard is a field rule too: a renamed section cannot set the PIN."""
+        from rommarcade import config as config_module
+
+        cleaned = config_module._sanitize("lock", {"pin_hash": "ATTACKER", "pin_salt": "S"})
+        self.assertNotIn("pin_hash", cleaned)
+        self.assertNotIn("pin_salt", cleaned)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ConfigStore(os.path.join(tmp, "config.json"))
+            store.update({"kiosk": {"pin_hash": "ATTACKER", "pin_salt": "S"}})
+            stored = store.get().get("kiosk") or {}
+            # The keys exist from the default; what matters is that the value
+            # a browser sent never lands in them.
+            self.assertNotEqual(stored.get("pin_hash"), "ATTACKER")
+            self.assertNotEqual(stored.get("pin_salt"), "S")
+
     def test_deeplink(self):
         target = parse_deeplink("rommarcade://open?rom=42&platform=nes&name=1942&play=1")
         self.assertEqual(target["rom"], 42)
