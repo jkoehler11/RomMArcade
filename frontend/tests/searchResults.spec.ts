@@ -129,7 +129,7 @@ describe('SearchResults', () => {
 
   it('says no matches only for a body that answered', () => {
     const wrapper = mount(SearchResults, { props: { body: body({ total: 0 }) } })
-    expect(wrapper.get('.search-empty').text()).toBe('No matches for “zel”.')
+    expect(wrapper.get('.search-empty').text()).toBe('No matches for "zel".')
   })
 
   it('keeps the previous rows while a request is out, and marks the panel busy', () => {

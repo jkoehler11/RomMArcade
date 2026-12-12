@@ -116,7 +116,7 @@ function activate(hit: SearchHit): void {
       </li>
     </ol>
 
-    <p v-else-if="noMatches" class="search-empty">No matches for “{{ body?.query }}”.</p>
+    <p v-else-if="noMatches" class="search-empty">No matches for "{{ body?.query }}".</p>
 
     <div v-if="!shortQuery && rows.length" class="search-grid" role="grid" aria-label="Search results">
       <div
