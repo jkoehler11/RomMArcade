@@ -13,6 +13,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -862,7 +863,8 @@ class RefusalWireTests(unittest.TestCase):
         status, _headers, third = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
         self.assertEqual(status, 401)
         # The row that used to say "try again" while the field was about to die.
-        self.assertEqual(third["attempts_left"], 0)
+        # No count: `0` would read as "a fresh three are coming", and they are not.
+        self.assertNotIn("attempts_left", third)
         self.assertGreater(third["retry_after"], 0)
         self.assertTrue(third["error"].startswith("Wrong PIN. Wait "), third["error"])
         self.assertIn("before trying again.", third["error"])
@@ -872,3 +874,41 @@ class RefusalWireTests(unittest.TestCase):
         self.assertEqual(status, 429)
         self.assertNotIn("attempts_left", locked)
         self.assertTrue(locked["error"].startswith("Too many tries. Wait "), locked["error"])
+
+
+class WaitClampTests(unittest.TestCase):
+    """The countdown is clamped, because its number can come from a clock.
+
+    `backoff_seconds()` tops out at 1800; the 429 path reads a persisted wall
+    clock instead, so a dead CMOS battery or a hand-edited config could ask for
+    ten thousand years on the one screen whose only remedy is that sentence.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-wait-")
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        secret = kiosk_policy.hash_pin(PIN)
+        self.store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.store.update({"lock": {"enabled": True}})
+        self.app = App(self.store)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _lock_until(self, stamp: float) -> dict:
+        self.store.update({"lock": {"locked_until": stamp, "failed_attempts": 3}})
+        status, _headers, payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": PIN})
+        self.assertEqual(status, 429)
+        self.assertNotIn("attempts_left", payload)
+        return payload
+
+    def test_a_stamp_a_year_ahead_degrades_to_the_cap(self):
+        payload = self._lock_until(time.time() + 365 * 86400)
+        self.assertEqual(payload["retry_after"], kiosk_policy.MAX_BACKOFF)
+        self.assertEqual(payload["error"], "Too many tries. Wait 30 minutes before trying again.")
+
+    def test_a_plausible_wait_is_untouched(self):
+        payload = self._lock_until(time.time() + 30)
+        self.assertGreater(payload["retry_after"], 0)
+        self.assertLessEqual(payload["retry_after"], 31)
+        self.assertTrue(payload["error"].startswith("Too many tries. Wait "))
