@@ -170,6 +170,8 @@ export interface Status {
    *  for one release so a bundle in hand mid-update keeps its scope (#278). */
   lock?: KioskStatus
   kiosk?: KioskStatus
+  /** The version this launch found on disk: "" on a fresh install. */
+  previous_version?: string
   hardware?: HardwareStatus
   started?: number
   downloads?: number
