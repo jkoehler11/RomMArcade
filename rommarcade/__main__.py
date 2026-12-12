@@ -60,9 +60,9 @@ def cmd_kiosk(args: argparse.Namespace) -> int:
     if platforms:
         # The CLI is operator action (they own the disk), so a curated set named
         # here is persisted rather than forgotten at the next launch.
-        cfg.update({"kiosk": {"platforms": platforms}})
+        cfg.update({"lock": {"platforms": platforms}})
         print(f"{PRODUCT}: kiosk shows {', '.join(platforms)}")
-    kiosk = cfg.get().get("kiosk") or {}
+    kiosk = cfg.get().get("lock") or {}
     if not kiosk.get("pin_hash"):
         print(
             f"{PRODUCT}: no kiosk PIN is set yet. Set one in Settings, Kiosk, before\n"

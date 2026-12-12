@@ -105,13 +105,13 @@ class KioskTests(unittest.TestCase):
         cfg = self.store.get()
         self.store.update(
             {
-                "kiosk": {
+                "lock": {
                     "enabled": False,
                     "platforms": [],
                     "failed_attempts": 0,
                     "locked_until": 0,
-                    "pin_salt": cfg.get("kiosk", {}).get("pin_salt", ""),
-                    "pin_hash": cfg.get("kiosk", {}).get("pin_hash", ""),
+                    "pin_salt": cfg.get("lock", {}).get("pin_salt", ""),
+                    "pin_hash": cfg.get("lock", {}).get("pin_hash", ""),
                 },
                 "platforms": {"hidden": []},
                 "hardware": {"tier": "desktop"},
@@ -145,7 +145,7 @@ class KioskTests(unittest.TestCase):
         it was guarding against.  Positive and negative proof instead.
         """
         self.enable_kiosk()
-        kiosk = self.store.get()["kiosk"]
+        kiosk = self.store.get()["lock"]
         self.assertTrue(kiosk["pin_hash"], "the PIN is stored as a hash")
         self.assertTrue(kiosk["pin_salt"], "with a salt")
         self.assertTrue(pin_matches(PIN, kiosk["pin_salt"], kiosk["pin_hash"]),
@@ -175,7 +175,7 @@ class KioskTests(unittest.TestCase):
         self.enable_kiosk()
         status, payload, _ = self.call("/api/config")
         self.assertEqual(status, 200)
-        kiosk = payload["config"]["kiosk"]
+        kiosk = payload["config"]["lock"]
         self.assertNotIn("pin_hash", kiosk)
         self.assertNotIn("pin_salt", kiosk)
         self.assertTrue(kiosk["has_pin"])
@@ -185,7 +185,7 @@ class KioskTests(unittest.TestCase):
         for bad in ("", "123", "12345", "abcd"):
             status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": bad})
             self.assertEqual(status, 400, (bad, payload))
-        self.assertFalse(self.store.get()["kiosk"]["enabled"])
+        self.assertFalse(self.store.get()["lock"]["enabled"])
 
     def test_config_write_cannot_enable_kiosk_without_a_pin(self):
         self.reset()
@@ -193,19 +193,19 @@ class KioskTests(unittest.TestCase):
         # Clearing the hash is a filesystem-level act (a fresh install, or an
         # operator deleting it); the browser cannot do it, hence set_kiosk_secret.
         self.store.set_kiosk_secret("", "")
-        status, payload, _ = self.call("/api/config", "PUT", {"kiosk": {"enabled": True}})
+        status, payload, _ = self.call("/api/config", "PUT", {"lock": {"enabled": True}})
         self.assertEqual(status, 400, payload)
         self.assertIn("PIN", payload["error"])
-        self.store.set_kiosk_secret(cfg["kiosk"]["pin_salt"], cfg["kiosk"]["pin_hash"])
+        self.store.set_kiosk_secret(cfg["lock"]["pin_salt"], cfg["lock"]["pin_hash"])
 
     def test_config_write_cannot_set_or_clear_the_pin(self):
         self.enable_kiosk()
         cookie = self.unlock()
         status, payload, _ = self.call(
-            "/api/config", "PUT", {"kiosk": {"pin_hash": "", "pin_salt": ""}}, cookie=cookie
+            "/api/config", "PUT", {"lock": {"pin_hash": "", "pin_salt": ""}}, cookie=cookie
         )
         self.assertEqual(status, 200, payload)
-        self.assertTrue(self.store.get()["kiosk"]["pin_hash"])
+        self.assertTrue(self.store.get()["lock"]["pin_hash"])
 
     # -- the write gate ---------------------------------------------------
     def test_every_write_is_refused_without_the_pin(self):
@@ -308,23 +308,23 @@ class KioskTests(unittest.TestCase):
         for _ in range(4):
             self.call("/api/kiosk/unlock", "POST", {"pin": "9999"})
         reloaded = ConfigStore()
-        self.assertGreater(reloaded.get()["kiosk"]["locked_until"], 0)
+        self.assertGreater(reloaded.get()["lock"]["locked_until"], 0)
 
     def test_disable_needs_the_pin_and_relocks_nothing(self):
         self.enable_kiosk()
         status, _payload, _ = self.call("/api/kiosk/disable", "POST", {"pin": "9999"})
         self.assertEqual(status, 401)
-        self.assertTrue(self.store.get()["kiosk"]["enabled"])
+        self.assertTrue(self.store.get()["lock"]["enabled"])
         status, payload, _ = self.call("/api/kiosk/disable", "POST", {"pin": PIN})
         self.assertEqual(status, 200, payload)
-        self.assertFalse(self.store.get()["kiosk"]["enabled"])
+        self.assertFalse(self.store.get()["lock"]["enabled"])
         self.assertEqual(self.call("/api/config", "PUT", {"ui": {"view": "grid"}})[0], 200)
 
     def test_forced_kiosk_cannot_be_switched_off(self):
         self.reset()
         self.app.kiosk_forced = True
         try:
-            status, payload, _ = self.call("/api/config", "PUT", {"kiosk": {"enabled": False}})
+            status, payload, _ = self.call("/api/config", "PUT", {"lock": {"enabled": False}})
             self.assertEqual(status, 403, payload)
             self.assertTrue(self.app.kiosk_enabled())
         finally:
@@ -369,7 +369,7 @@ class KioskTests(unittest.TestCase):
 
     def test_kiosk_allowlist_wins(self):
         self.enable_kiosk()
-        self.store.update({"kiosk": {"platforms": ["switch"]}})
+        self.store.update({"lock": {"platforms": ["switch"]}})
         self.app._cache_clear()
         status, payload, _ = self.call("/api/platforms")
         self.assertEqual([p["fs_slug"] for p in payload["platforms"]], ["switch"])
@@ -377,7 +377,7 @@ class KioskTests(unittest.TestCase):
 
     def test_hidden_beats_allowlist(self):
         self.enable_kiosk()
-        self.store.update({"kiosk": {"platforms": ["switch"]}, "platforms": {"hidden": ["switch"]}})
+        self.store.update({"lock": {"platforms": ["switch"]}, "platforms": {"hidden": ["switch"]}})
         self.app._cache_clear()
         status, payload, _ = self.call("/api/platforms")
         self.assertEqual(payload["platforms"], [])
@@ -415,9 +415,9 @@ class KioskTests(unittest.TestCase):
         status, payload, _ = self.call("/api/kiosk")
         self.assertEqual(payload["kiosk"]["idle_seconds"], 120)
         cookie = self.unlock()
-        self.call("/api/config", "PUT", {"kiosk": {"idle_seconds": 99999}}, cookie=cookie)
+        self.call("/api/config", "PUT", {"lock": {"idle_seconds": 99999}}, cookie=cookie)
         self.assertEqual(self.app.kiosk_idle_seconds(), 3600)
-        self.call("/api/config", "PUT", {"kiosk": {"idle_seconds": 0}}, cookie=cookie)
+        self.call("/api/config", "PUT", {"lock": {"idle_seconds": 0}}, cookie=cookie)
         self.assertEqual(self.app.kiosk_idle_seconds(), 0)
 
     def test_status_reports_kiosk_and_hardware(self):
@@ -512,3 +512,117 @@ class PinPolicyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LockMigrationTests(unittest.TestCase):
+    """A 0.20.x config keeps its lock, its PIN and its curated platform set.
+
+    The three rows here are the ones a boot test hides: the boot row passes on a
+    half-migrated writer, an empty allowlist reads as "show everything", and a
+    `PUT` naming the new section is the only route-level exercise of the name.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-lock-migration-")
+        self.path = os.path.join(self.tmp, "config.json")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write_v1(self, **kiosk: object) -> dict:
+        """A config as 0.20.5 wrote it: version 1, section named `kiosk`."""
+        secret = kiosk_policy.hash_pin(PIN)
+        salt = secret["pin_salt"]
+        digest = secret["pin_hash"]
+        section = {
+            "enabled": True,
+            "pin_salt": salt,
+            "pin_hash": digest,
+            "pin_set_at": "2026-01-01T00:00:00Z",
+            "failed_attempts": 0,
+            "locked_until": 0,
+            "unlock_minutes": 10,
+            "idle_seconds": 120,
+            "platforms": ["snes"],
+        }
+        section.update(kiosk)
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "kiosk": section}, handle)
+        return section
+
+    def test_an_old_config_boots_locked_with_the_same_pin(self):
+        old = self._write_v1()
+        store = ConfigStore(self.path)
+        store.load()
+        lock = store.get()["lock"]
+        self.assertNotIn("kiosk", store.get())
+        self.assertEqual(store.get()["version"], 2)
+        self.assertTrue(lock["enabled"])
+        self.assertEqual(lock["pin_salt"], old["pin_salt"])
+        self.assertEqual(lock["pin_hash"], old["pin_hash"])
+        self.assertTrue(pin_matches(PIN, lock["pin_salt"], lock["pin_hash"]))
+        self.assertFalse(pin_matches("9999", lock["pin_salt"], lock["pin_hash"]))
+
+    def test_a_curated_allowlist_survives_non_empty(self):
+        self._write_v1()
+        store = ConfigStore(self.path)
+        store.load()
+        app = App(store)
+        hidden, allow = app.visibility_sets()
+        # Not `assertEqual(allow, {"snes"})`: an empty allowlist means
+        # "everything", so the empty case has to fail on its own terms.
+        self.assertTrue(allow, "an empty allowlist shows the whole library")
+        self.assertEqual(allow, {"snes"})
+        self.assertTrue(app.platform_visible("snes"))
+        self.assertFalse(app.platform_visible("switch"))
+
+    def test_a_config_put_naming_the_new_section_cannot_touch_the_pin(self):
+        old = self._write_v1()
+        store = ConfigStore(self.path)
+        store.load()
+        app = App(store)
+        app.config.update({"bigpicture": {"pin_hash": "ATTACKER", "pin_salt": "S", "enabled": True}})
+        self.assertEqual(store.get()["lock"]["pin_hash"], old["pin_hash"])
+        self.assertEqual(store.get()["lock"]["pin_salt"], old["pin_salt"])
+        # And on the section the lock actually lives in.
+        app.config.update({"lock": {"pin_hash": "ATTACKER", "platforms": ["all"]}})
+        self.assertEqual(store.get()["lock"]["pin_hash"], old["pin_hash"])
+        self.assertEqual(store.get()["lock"]["platforms"], ["all"])
+
+    def test_a_wrong_pin_moves_the_counter_and_locks_out(self):
+        self._write_v1()
+        store = ConfigStore(self.path)
+        store.load()
+        app = App(store)
+        with self.assertRaises(Exception):
+            app.kiosk_unlock("9999")
+        lock = store.get()["lock"]
+        self.assertEqual(lock["failed_attempts"], 1)
+        # The counter has to live in the section the reader consults; a writer
+        # left on the old key increments nowhere and the backoff never engages.
+        for attempt in range(2, 4):
+            with self.assertRaises(Exception):
+                app.kiosk_unlock("9998")
+            lock = store.get()["lock"]
+            self.assertEqual(lock["failed_attempts"], attempt)
+        self.assertGreater(lock["locked_until"], 0)
+        # Let the backoff expire rather than sleeping 30 s.
+        store.update({"lock": {"locked_until": 0}})
+        app.kiosk_unlock(PIN)
+        lock = store.get()["lock"]
+        self.assertEqual(lock["failed_attempts"], 0)
+        self.assertEqual(lock["locked_until"], 0)
+
+    def test_a_cached_client_sending_the_old_section_still_saves_the_allowlist(self):
+        self._write_v1()
+        store = ConfigStore(self.path)
+        store.load()
+        app = App(store)
+        token = app.kiosk_unlock(PIN)["token"]
+        status, _headers, _payload = app.dispatch(
+            "PUT", "/api/config", {}, {"kiosk": {"platforms": ["nes"]}},
+            {"Cookie": f"ra_operator={token}"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(store.get()["lock"]["platforms"], ["nes"])
+        self.assertNotIn("kiosk", store.get())

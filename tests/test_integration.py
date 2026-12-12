@@ -1560,14 +1560,14 @@ class UnitTests(unittest.TestCase):
             # The section name a rename will use, injected directly: `update`
             # only accepts sections this version knows, which is the next
             # migration step rather than this guard.
-            store._data["bigpicture"] = {
+            store._data["lock"] = {
                 "enabled": True, "pin_hash": "HASH", "pin_salt": "SALT", "pin_set_at": "t",
             }
             masked = store.masked()
             blob = json.dumps(masked)
             self.assertNotIn("HASH", blob)
             self.assertNotIn("SALT", blob)
-            self.assertTrue(masked["bigpicture"]["has_pin"])
+            self.assertTrue(masked["lock"]["has_pin"])
 
     def test_a_config_put_cannot_write_the_secret_under_any_section_name(self):
         """The write guard is a field rule too: a renamed section cannot set the PIN."""
@@ -1578,8 +1578,8 @@ class UnitTests(unittest.TestCase):
         self.assertNotIn("pin_salt", cleaned)
         with tempfile.TemporaryDirectory() as tmp:
             store = ConfigStore(os.path.join(tmp, "config.json"))
-            store.update({"kiosk": {"pin_hash": "ATTACKER", "pin_salt": "S"}})
-            stored = store.get().get("kiosk") or {}
+            store.update({"lock": {"pin_hash": "ATTACKER", "pin_salt": "S"}})
+            stored = store.get().get("lock") or {}
             # The keys exist from the default; what matters is that the value
             # a browser sent never lands in them.
             self.assertNotEqual(stored.get("pin_hash"), "ATTACKER")

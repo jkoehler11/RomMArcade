@@ -93,7 +93,7 @@ async function togglePlatform(slug: string, value: boolean): Promise<void> {
   if (value) next.add(slug)
   else next.delete(slug)
   try {
-    await api.saveConfig({ kiosk: { platforms: [...next] } })
+    await api.saveConfig({ lock: { platforms: [...next] } })
     await status.refreshStatus()
     await queryClient.invalidateQueries({ queryKey: keys.platforms })
     toasts.toast(next.size ? `Cabinet shows ${next.size} platform${next.size === 1 ? '' : 's'}` : 'Cabinet shows every platform', 'good')
