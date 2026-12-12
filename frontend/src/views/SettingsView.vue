@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+// The name `<KeepAlive :include>` matches: settings is cached so a draft
+// survives the trip to unlock and back.
+defineOptions({ name: 'SettingsView' })
 import { useRoute } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
