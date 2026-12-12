@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from collections import Counter
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -347,6 +348,56 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(search.cause_of(Missing()), "unavailable",
                          "a server without the music API is not a server that did not answer")
         self.assertEqual(search.cause_of(RuntimeError()), "server_error")
+
+
+class SingleFlightTests(unittest.TestCase):
+    """#208: one cold build however many requests arrive while it runs."""
+
+    class SlowSources(StubSources):
+        def games(self):
+            time.sleep(0.15)  # hold the build open long enough to pile up
+            return super().games()
+
+    def test_six_concurrent_cold_searches_share_one_build(self):
+        sources = self.SlowSources(platforms=("snes", "gba"))
+        index = SearchIndex(sources)
+        results = []
+        errors = []
+
+        def ask(index):
+            try:
+                results.append(index.search("chrono"))
+            except Exception as exc:  # noqa: BLE001 - a thread's failure must surface
+                errors.append(exc)
+
+        threads = [threading.Thread(target=ask, args=(index,)) for _ in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(results), 6)
+        expected = Counter({
+            "games": 1, "tracks": 1, "installs": 1,
+            "bios:snes": 1, "bios:gba": 1, "saves:snes": 1, "saves:gba": 1,
+            "states:snes": 1, "states:gba": 1,
+        })
+        self.assertEqual(sources.calls, expected, "six callers must not multiply the fan-out")
+        self.assertTrue(all(result["counts"]["game"] == 1 for result in results))
+
+    def test_a_failed_build_does_not_poison_the_next_search(self):
+        # The event-shaped design's trap: a build that raises and leaves its
+        # event set makes every later search join a finished build and return an
+        # empty pool, which reads as a complete zero-hit answer.
+        sources = StubSources()
+        index = SearchIndex(sources)
+        with mock.patch.object(search, "_build_pool", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                index.search("chrono")
+        result = index.search("chrono")
+        self.assertEqual(result["counts"]["game"], 1, "the next search must rebuild, not read empty")
+        self.assertTrue(sources.calls["games"], "and it must actually reach the sources")
 
 
 class ColdBuildTests(unittest.TestCase):
