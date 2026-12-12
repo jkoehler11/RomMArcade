@@ -71,7 +71,9 @@ const displayGroups = computed(() => {
   return props.selectedTypes.map((type) => {
     const group = present.get(type)
     if (group) return { ...group, notice: '' }
-    if (capabilities.has(type)) {
+    // With no rows there is no list to hang a header on: the banner is the
+    // whole panel, and a capability line under it would double-speak.
+    if (capabilities.has(type) && rows.value.length) {
       return { type, count: null, items: [] as SearchHit[], notice: capabilityNotice(type) }
     }
     return null
@@ -143,6 +145,7 @@ function activate(hit: SearchHit): void {
       >
         <div class="search-banner" :class="`is-${banner.kind}`" role="gridcell">
           <span>{{ banner.sentence }}</span>
+          <span v-if="banner.detail" class="search-banner-detail">{{ banner.detail }}</span>
           <button
             v-if="banner.action === 'retry'"
             type="button"
@@ -248,6 +251,7 @@ function activate(hit: SearchHit): void {
 .search-banner.is-capability {
   background: color-mix(in srgb, var(--muted, #93a7b8) 12%, var(--panel, #0b1220));
 }
+.search-banner-detail { width: 100%; font-size: 0.78rem; color: var(--muted, #93a7b8); }
 .search-group-note {
   margin-left: 0.4rem; text-transform: none; letter-spacing: 0; font-style: italic;
 }

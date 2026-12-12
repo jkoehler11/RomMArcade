@@ -70,21 +70,18 @@ export interface SearchResponse {
 export interface SearchPolicy {
   /** Characters before the UI sends anything at all; 2 under both sources. */
   uiMinQuery: number
-  /** Characters before a *hosted* call is worth its budget; below it, ask local. */
-  remoteMinQuery: number
   /** How long the view waits after the last keystroke. */
   debounceMs: number
 }
 
 /**
- * Per-source timing. The UI gate is 2 under both sources — below it nothing is
- * asked and nothing may fail, so recents render. The remote floor is the
- * routing rule: a hosted index is metered and the server cannot debounce, so
- * two characters stay local rather than spending a request (#185).
+ * Client-side timing only. The hosted routing floor is not here: it is a
+ * server-side rule (#185's "ask local below three characters"), and a frontend
+ * constant that Python cannot read would be a number with no reader.
  */
 export const SEARCH_POLICY: Record<SearchSource, SearchPolicy> = {
-  local: { uiMinQuery: 2, remoteMinQuery: 2, debounceMs: 180 },
-  hosted: { uiMinQuery: 2, remoteMinQuery: 3, debounceMs: 250 },
+  local: { uiMinQuery: 2, debounceMs: 180 },
+  hosted: { uiMinQuery: 2, debounceMs: 250 },
 }
 
 /** Under two characters no request is sent at all (`search.py: MIN_QUERY`). */
@@ -96,22 +93,19 @@ export const SKELETON_DELAY_MS = 150
 
 export type SearchFetcher = (query: string, signal: AbortSignal) => Promise<SearchResponse>
 
-export interface SearchRunnerOptions {
-  /** Defaults to the UI floor; pass `SEARCH_POLICY[source].remoteMinQuery`. */
-  minQuery?: number
-}
-
 export interface SearchRunner {
   /** Resolves the body to render, or null when this answer must not land. */
   run(raw: string): Promise<SearchResponse | null>
   cancel(): void
 }
 
-export function createSearchRunner(
-  fetch: SearchFetcher,
-  options: SearchRunnerOptions = {},
-): SearchRunner {
-  const minQuery = options.minQuery ?? MIN_QUERY
+/**
+ * One floor: the UI gate.  `minQuery` was an option for one round, and its own
+ * docstring told callers to pass the hosted routing floor — which blanked the
+ * panel for every two-character query on exactly the provider that wanted
+ * those keystrokes answered locally.  The routing rule is the server's.
+ */
+export function createSearchRunner(fetch: SearchFetcher): SearchRunner {
   let lastSent = ''
   let sequence = 0
   let inFlight: AbortController | null = null
@@ -128,7 +122,7 @@ export function createSearchRunner(
 
     async run(raw: string): Promise<SearchResponse | null> {
       const query = raw.trim()
-      if (query.length < minQuery) {
+      if (query.length < MIN_QUERY) {
         // Nothing is asked, so nothing may fail: the caller shows recent
         // searches, and a failure banner here would describe a request that
         // never happened.

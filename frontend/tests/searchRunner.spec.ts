@@ -124,23 +124,17 @@ describe('the search runner', () => {
     expect(await pending).toBeNull()
   })
 
-  it('takes its floor from the caller, so a hosted index can ask for three', async () => {
+  it('has one floor, and it is the UI gate', async () => {
+    // The routing floor is the server's: an option here once told callers to
+    // pass it, which blanked the panel for every two-character query.
     const seen: string[] = []
-    const hosted = createSearchRunner(async (query) => {
+    const runner = createSearchRunner(async (query) => {
       seen.push(query)
       return body(query)
-    }, { minQuery: 3 })
-    expect(await hosted.run('ze')).toBeNull()
-    expect(seen).toEqual([])
-    expect((await hosted.run('zel'))?.query).toBe('zel')
-    expect(seen).toEqual(['zel'])
-  })
-
-  it('carries the per-source timing #185 needs without a shared constant', () => {
-    expect(SEARCH_POLICY.local).toEqual({ uiMinQuery: 2, remoteMinQuery: 2, debounceMs: 180 })
-    expect(SEARCH_POLICY.hosted).toEqual({ uiMinQuery: 2, remoteMinQuery: 3, debounceMs: 250 })
-    // The UI gate is two under both: below it nothing is sent and recents render.
-    // Only the *remote* floor differs, because that one spends a hosted request.
-    expect(SEARCH_POLICY.hosted.uiMinQuery).toBe(SEARCH_POLICY.local.uiMinQuery)
+    })
+    expect(SEARCH_POLICY.local).toEqual({ uiMinQuery: 2, debounceMs: 180 })
+    expect(SEARCH_POLICY.hosted).toEqual({ uiMinQuery: 2, debounceMs: 250 })
+    expect((await runner.run('ze'))?.query).toBe('ze')
+    expect(seen).toEqual(['ze'])
   })
 })

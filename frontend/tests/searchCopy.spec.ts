@@ -30,10 +30,25 @@ describe('search copy', () => {
     expect(new Set(sentences).size).toBe(sentences.length)
   })
 
-  it('gives server_error its own prefix, not offline with an error inside', () => {
-    const sentence = failureSentence('server_error', 'local')
-    expect(sentence).toBe('Search failed: the RomM server answered with an error.')
-    expect(sentence).not.toContain('offline')
+  it('never calls a server that answered "offline", for every cause', () => {
+    // The prefix names what the app did; the clause names what the server did.
+    expect(failureSentence('server_error', 'local')).toBe('Search failed: the RomM server answered with an error.')
+    expect(failureSentence('auth', 'local')).toBe('Search cannot sign in: the RomM server rejected the saved token.')
+    expect(failureSentence('offline', 'local')).toBe('Search is offline: the RomM server did not answer.')
+    expect(failureSentence('unavailable', 'local')).toBe('Search is not available on this RomM server.')
+    for (const cause of ['server_error', 'auth'] as const) {
+      expect(failureSentence(cause, 'local')).not.toContain('offline')
+    }
+  })
+
+  it('gives a rejected token the one second line, because the next step is a guess', () => {
+    const banner = bannerFor(body({
+      counts: { game: null }, unavailable: { game: 'auth' },
+    }), { hasRows: false })
+    expect(banner?.action).toBe('settings')
+    expect(banner?.detail).toContain('revoked in RomM')
+    expect(bannerFor(body({ counts: { game: null }, unavailable: { game: 'offline' } }))?.detail)
+      .toBeUndefined()
   })
 
   it('splits not_configured on the source, because the remedy is a different field', () => {
@@ -102,7 +117,22 @@ describe('search copy', () => {
       unavailable: { soundtrack: 'unavailable' },
     })
     expect(bannerFor(capability, { hasRows: true })).toBeNull()
-    expect(bannerFor(capability, { hasRows: false })?.kind).toBe('capability')
+    const empty = bannerFor(capability, { hasRows: false })
+    expect(empty?.kind).toBe('capability')
+    // #215: five types answered and only soundtracks is missing, so the banner
+    // is type-scoped; the broad "search is not available" claim would be false.
+    expect(empty?.sentence).toBe('Soundtracks are not available on this RomM server.')
+    expect(empty?.detail).toBeUndefined()
+  })
+
+  it('uses the broad sentence only when every asked type is a capability', () => {
+    const all = body({
+      counts: { soundtrack: null, save: null },
+      unavailable: { soundtrack: 'unavailable', save: 'unavailable' },
+    })
+    const banner = bannerFor(all, { hasRows: false, selectedTypes: ['soundtrack', 'save'] })
+    expect(banner?.sentence).toBe('Soundtracks and Saves are not available on this RomM server.')
+    expect(banner?.detail).toBe('Nothing is wrong with your library.')
   })
 
   it('speaks about a capability when the person filtered to that type', () => {
