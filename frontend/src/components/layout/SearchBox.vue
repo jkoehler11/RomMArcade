@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useDebounceFn, useEventListener } from '@vueuse/core'
 import AppIcon from '../ui/AppIcon.vue'
 
+const emit = defineEmits<{ open: [query: string] }>()
+
 const route = useRoute()
 const router = useRouter()
 const text = ref('')
@@ -52,6 +54,7 @@ onMounted(() => {
       spellcheck="false"
       aria-label="Search the library"
       @input="go"
+      @click="emit('open', text)"
       @keydown.enter.prevent="submit"
       @keydown.esc="text = ''; go()"
     >

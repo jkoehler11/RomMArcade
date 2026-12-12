@@ -21,6 +21,7 @@ import UpdatePill from '@/components/layout/UpdatePill.vue'
 import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
 import RouteError from '@/components/layout/RouteError.vue'
+import SearchModal from '@/components/search/SearchModal.vue'
 
 const status = useStatusStore()
 const updates = useUpdatesStore()
@@ -33,6 +34,15 @@ const router = useRouter()
 // A library rebuild reads every page from RomM, so the header button stays
 // busy instead of being clicked twice.
 const refreshing = ref(false)
+// The header box seeds the modal rather than navigating: search is one panel
+// from anywhere, and `/search/:query` stays as the deeplink a hit can open.
+const searchOpen = ref(false)
+const searchSeed = ref('')
+
+function openSearch(query = ''): void {
+  searchSeed.value = query
+  searchOpen.value = true
+}
 
 const nav = [
   { key: 'library', label: 'Library', to: '/' },
@@ -170,7 +180,7 @@ onMounted(async () => {
         {{ item.label }}
       </RouterLink>
     </nav>
-    <SearchBox />
+    <SearchBox @open="openSearch" />
     <UpdatePill />
     <ServerPill />
     <button
@@ -206,6 +216,7 @@ onMounted(async () => {
   <DownloadTray />
   <ToastStack />
   <UpdatesDialog />
+  <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
   <ConfirmDialog />
   <PlayerBar />
 </template>
