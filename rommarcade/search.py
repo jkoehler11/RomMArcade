@@ -429,32 +429,62 @@ class SearchIndex:
         # means "fix the RomM address" locally and "add your keys" for hosted.
         self.source = source
         self._lock = threading.Lock()
+        # One build at a time; see `pool`.  Separate from `_lock` so a caller
+        # can read the cache while a build is running elsewhere.
+        self._build_lock = threading.Lock()
         self._rows: dict[str, list[dict[str, Any]]] | None = None
         self._unavailable: dict[str, str] = {}
         self._partial: dict[str, str] = {}
         self._built_at = 0.0
 
     def invalidate(self) -> None:
-        with self._lock:
-            self._rows = None
-            self._unavailable = {}
-            self._partial = {}
-            self._built_at = 0.0
+        # Same order as `pool` (build lock, then state lock): an invalidation
+        # that raced a build would otherwise be overwritten by that build's
+        # result, and the next search would serve a pool older than the refresh.
+        with self._build_lock:
+            with self._lock:
+                self._rows = None
+                self._unavailable = {}
+                self._partial = {}
+                self._built_at = 0.0
 
     def pool(self, *, fresh: bool = False) -> tuple[
         dict[str, list[dict[str, Any]]], dict[str, str], dict[str, str]
+    ]:
+        """The pool, built at most once for however many callers are waiting.
+
+        The check-then-build used to happen outside any build lock, so every
+        request that arrived during a cold build started its own fan-out: six
+        concurrent searches did 6x the source reads (#208).  The build now holds
+        `_build_lock` for its whole duration; waiters block, then re-check and
+        share the one result.  A lock rather than a signalled event on purpose:
+        there is nothing to forget to clear, so a build that raises cannot leave
+        later callers joining a finished build and reading an empty pool as a
+        complete zero-hit answer.
+        """
+        rows, unavailable, partial = self._cached(fresh)
+        if rows is not None:
+            return rows, unavailable, partial
+        with self._build_lock:
+            rows, unavailable, partial = self._cached(fresh)
+            if rows is not None:
+                return rows, unavailable, partial
+            rows, unavailable, partial = _build_pool(self.sources)
+            with self._lock:
+                self._rows = rows
+                self._unavailable = unavailable
+                self._partial = partial
+                self._built_at = self.clock()
+            return rows, unavailable, partial
+
+    def _cached(self, fresh: bool) -> tuple[
+        dict[str, list[dict[str, Any]]] | None, dict[str, str], dict[str, str]
     ]:
         with self._lock:
             if (not fresh and self._rows is not None
                     and self.clock() - self._built_at <= self.ttl):
                 return self._rows, self._unavailable, self._partial
-        rows, unavailable, partial = _build_pool(self.sources)
-        with self._lock:
-            self._rows = rows
-            self._unavailable = unavailable
-            self._partial = partial
-            self._built_at = self.clock()
-            return self._rows, self._unavailable, self._partial
+        return None, {}, {}
 
     def search(self, query: Any, types: Iterable[str] | None = None, limit: int = DEFAULT_LIMIT,
                *, fresh: bool = False) -> dict[str, Any]:
