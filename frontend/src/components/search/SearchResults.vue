@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import type { SearchHit, SearchResponse, SearchType } from '@/lib/search'
-import { bannerFor, TYPE_LABELS, typeList } from '@/lib/searchCopy'
+import { SEARCH_TYPES, type SearchHit, type SearchResponse, type SearchType } from '@/lib/search'
+import { bannerFor, capabilityNotice, TYPE_LABELS } from '@/lib/searchCopy'
 import { hitKey, rowId } from '@/lib/searchSelection'
 
 /**
@@ -10,13 +10,14 @@ import { hitKey, rowId } from '@/lib/searchSelection'
  * Precedence (ux §2b): a short query shows recents and never a failure banner —
  * under the floor no request was sent, so a banner would describe something the
  * user's typing did not do. A failure banner comes before results; a partial
- * banner sits above the rows it explains. Counts render only when they are
- * totals: `null` prints no number at all, `0` prints zero.
+ * banner sits above the rows it explains; a capability the server lacks sits in
+ * its group header instead of shouting above working rows. Counts render only
+ * when they are totals: `null` prints no number at all, `0` prints zero.
  *
- * The live region is permanently mounted and its text injected, because a
- * status region created together with its content is not reliably announced.
- * Announcements coalesce: six keystrokes must not read out three sets of
- * already-stale counts.
+ * The live region is permanently mounted, outside the grid (changes inside a
+ * container the grid marks `aria-busy` are not announced), and its text is
+ * injected. It owns every state change — failure, no matches, counts — so
+ * nothing is announced twice and a zero-hit answer is not silent.
  */
 const props = withDefaults(defineProps<{
   body: SearchResponse | null
@@ -24,7 +25,9 @@ const props = withDefaults(defineProps<{
   busy?: boolean
   recent?: string[]
   activeKey?: string
-}>(), { busy: false, recent: () => [], activeKey: '' })
+  /** The types the person asked for; a filter bar narrows this. */
+  selectedTypes?: SearchType[]
+}>(), { busy: false, recent: () => [], activeKey: '', selectedTypes: () => [...SEARCH_TYPES] })
 
 const emit = defineEmits<{
   activate: [hit: SearchHit]
@@ -36,9 +39,11 @@ const emit = defineEmits<{
 
 const shortQuery = computed(() => !props.body || props.body.reason === 'query too short')
 
-const banner = computed(() => (shortQuery.value ? null : bannerFor(props.body)))
-
 const rows = computed<SearchHit[]>(() => props.body?.groups.flatMap((group) => group.items) ?? [])
+
+const banner = computed(() => (shortQuery.value
+  ? null
+  : bannerFor(props.body, { hasRows: rows.value.length > 0, selectedTypes: props.selectedTypes })))
 
 const noMatches = computed(() => Boolean(
   props.body && props.body.reason === '' && props.body.total === 0 && !banner.value,
@@ -55,6 +60,24 @@ const countRows = computed(() => {
   }))
 })
 
+/** Groups in the wire's own order, with a header kept for a missing capability. */
+const displayGroups = computed(() => {
+  const body = props.body
+  if (!body) return []
+  const present = new Map(body.groups.map((group) => [group.type, group]))
+  const capabilities = new Set(
+    (Object.keys(body.unavailable) as SearchType[]).filter((type) => body.unavailable[type] === 'unavailable'),
+  )
+  return props.selectedTypes.map((type) => {
+    const group = present.get(type)
+    if (group) return { ...group, notice: '' }
+    if (capabilities.has(type)) {
+      return { type, count: null, items: [] as SearchHit[], notice: capabilityNotice(type) }
+    }
+    return null
+  }).filter((group): group is { type: SearchType; count: number | null; items: SearchHit[]; notice: string } => group !== null)
+})
+
 function labelFor(type: SearchType): string {
   return TYPE_LABELS[type] ?? type
 }
@@ -66,6 +89,7 @@ function manualHref(hit: SearchHit): string {
 const announcementSource = computed(() => {
   if (shortQuery.value) return ''
   if (banner.value) return banner.value.sentence
+  if (noMatches.value) return `No matches for ${props.body?.query ?? ''}.`
   const spoken = Object.entries(props.body?.counts ?? {})
     .filter(([, count]) => typeof count === 'number' && count > 0)
     .map(([type, count]) => `${count} ${TYPE_LABELS[type as SearchType]?.toLowerCase() ?? type}`)
@@ -89,24 +113,6 @@ function activate(hit: SearchHit): void {
 
 <template>
   <section class="search-panel" :aria-busy="busy ? 'true' : undefined">
-    <p v-if="banner" class="search-banner" :class="`is-${banner.kind}`" role="alert">
-      <span>{{ banner.sentence }}</span>
-      <button
-        v-if="banner.action === 'retry'"
-        type="button"
-        class="banner-action primary"
-        tabindex="-1"
-        @click="emit('retry')"
-      >↻ Retry</button>
-      <button
-        v-else-if="banner.action === 'settings'"
-        type="button"
-        class="banner-action"
-        tabindex="-1"
-        @click="emit('settings')"
-      >Server settings</button>
-    </p>
-
     <ol v-if="shortQuery" class="search-recent">
       <li v-if="!recent.length" class="search-hint">Type at least two characters.</li>
       <li v-for="query in recent" :key="query">
@@ -118,9 +124,44 @@ function activate(hit: SearchHit): void {
 
     <p v-else-if="noMatches" class="search-empty">No matches for "{{ body?.query }}".</p>
 
-    <div v-if="!shortQuery && rows.length" class="search-grid" role="grid" aria-label="Search results">
+    <div
+      v-if="!shortQuery && (rows.length || banner)"
+      class="search-grid"
+      role="grid"
+      aria-label="Search results"
+    >
+      <!-- The banner is a row, not a container: with no hits it is the only row,
+           so the walk still has a target and `→` reaches its action. It is not
+           openable — Enter focuses the action, there is nothing to navigate to. -->
       <div
-        v-for="group in body?.groups ?? []"
+        v-if="banner"
+        id="search-banner-row"
+        class="search-banner-row"
+        role="row"
+        :aria-selected="activeKey === 'banner'"
+        :class="{ 'is-active': activeKey === 'banner' }"
+      >
+        <div class="search-banner" :class="`is-${banner.kind}`" role="gridcell">
+          <span>{{ banner.sentence }}</span>
+          <button
+            v-if="banner.action === 'retry'"
+            type="button"
+            class="banner-action primary"
+            tabindex="-1"
+            @click="emit('retry')"
+          >↻ Retry</button>
+          <button
+            v-else-if="banner.action === 'settings'"
+            type="button"
+            class="banner-action"
+            tabindex="-1"
+            @click="emit('settings')"
+          >Server settings</button>
+        </div>
+      </div>
+
+      <div
+        v-for="group in displayGroups"
         :key="group.type"
         class="search-rowgroup"
         role="rowgroup"
@@ -129,8 +170,13 @@ function activate(hit: SearchHit): void {
         <div class="search-group-head" role="row">
           <div class="search-group-label" role="columnheader">
             {{ labelFor(group.type) }}
-            <span v-if="group.count !== null" class="search-group-count">{{ group.count }}</span>
+            <span v-if="group.notice" class="search-group-note">not available on this server</span>
+            <span v-else-if="group.count !== null" class="search-group-count">{{ group.count }}</span>
           </div>
+        </div>
+
+        <div v-if="group.notice" class="search-capability" role="row">
+          <div class="search-capability-text" role="gridcell">{{ group.notice }}</div>
         </div>
 
         <div
@@ -189,15 +235,24 @@ function activate(hit: SearchHit): void {
 
 <style scoped>
 .search-panel { display: flex; flex-direction: column; gap: 0.5rem; }
+.search-banner-row { display: block; }
 .search-banner {
   display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
-  margin: 0; padding: 0.5rem 0.75rem; border-radius: 6px;
+  border-radius: 6px; padding: 0.5rem 0.75rem;
   background: color-mix(in srgb, var(--danger, #ff7a59) 12%, var(--panel, #0b1220));
   color: var(--text, #e8f1f8); font-size: 0.85rem;
 }
 .search-banner.is-partial {
   background: color-mix(in srgb, var(--warn, #ffc857) 14%, var(--panel, #0b1220));
 }
+.search-banner.is-capability {
+  background: color-mix(in srgb, var(--muted, #93a7b8) 12%, var(--panel, #0b1220));
+}
+.search-group-note {
+  margin-left: 0.4rem; text-transform: none; letter-spacing: 0; font-style: italic;
+}
+.search-capability { padding: 0 0.5rem 0.35rem; }
+.search-capability-text { font-size: 0.8rem; color: var(--muted, #93a7b8); }
 .search-rowgroup { display: contents; }
 .search-group-head { padding: 0.35rem 0.5rem 0.15rem; }
 .search-group-label {

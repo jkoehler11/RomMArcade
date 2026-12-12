@@ -30,6 +30,12 @@ describe('search copy', () => {
     expect(new Set(sentences).size).toBe(sentences.length)
   })
 
+  it('gives server_error its own prefix, not offline with an error inside', () => {
+    const sentence = failureSentence('server_error', 'local')
+    expect(sentence).toBe('Search failed: the RomM server answered with an error.')
+    expect(sentence).not.toContain('offline')
+  })
+
   it('splits not_configured on the source, because the remedy is a different field', () => {
     expect(failureSentence('not_configured', 'hosted')).toContain('Algolia keys')
     expect(failureSentence('not_configured', 'local')).toContain('RomM server address')
@@ -68,18 +74,55 @@ describe('search copy', () => {
     expect(bannerFor(body({
       counts: { game: null }, unavailable: { game: 'auth' },
     }))?.action).toBe('settings')
-    expect(bannerFor(body({
+    // A capability is an absence, not a failure: no retry, and it only speaks
+    // when there is nothing else to show.
+    const missing = bannerFor(body({
       counts: { game: null }, unavailable: { game: 'unavailable' },
-    }))?.action).toBe('none')
+    }), { hasRows: false })
+    expect(missing?.kind).toBe('capability')
+    expect(missing?.action).toBe('none')
   })
 
-  it('reads a partial type as incomplete, never as unavailable', () => {
-    const banner = bannerFor(body({
+  it('reads a partial type as incomplete, and takes its action from the cause', () => {
+    const partial = (cause: 'offline' | 'auth' | 'unavailable' | 'server_error') => bannerFor(body({
       counts: { game: 2, save: null },
-      partial: { save: 'offline' },
+      partial: { save: cause },
     }))
-    expect(banner?.kind).toBe('partial')
-    expect(banner?.sentence).toBe('Saves are incomplete: some platforms did not answer.')
+    expect(partial('offline')?.sentence).toBe('Saves are incomplete: some platforms did not answer.')
+    expect(partial('offline')?.action).toBe('retry')
+    expect(partial('server_error')?.action).toBe('retry')
+    expect(partial('auth')?.action).toBe('settings')
+    expect(partial('unavailable')?.action).toBe('none')
+  })
+
+  it('does not put a capability banner above rows that worked', () => {
+    // A RomM without the music API answers every query like this.
+    const capability = body({
+      counts: { game: 4, soundtrack: null },
+      unavailable: { soundtrack: 'unavailable' },
+    })
+    expect(bannerFor(capability, { hasRows: true })).toBeNull()
+    expect(bannerFor(capability, { hasRows: false })?.kind).toBe('capability')
+  })
+
+  it('speaks about a capability when the person filtered to that type', () => {
+    const capability = body({
+      counts: { game: 0, soundtrack: null },
+      unavailable: { soundtrack: 'unavailable' },
+    })
+    expect(bannerFor(capability, { hasRows: true, selectedTypes: ['soundtrack'] })?.kind)
+      .toBe('capability')
+  })
+
+  it('keeps a capability out of a failure list', () => {
+    // Saves failed, music is merely absent: the banner must name only the failure.
+    const mixed = body({
+      counts: { game: 1, save: null, soundtrack: null },
+      unavailable: { save: 'offline', soundtrack: 'unavailable' },
+    })
+    const banner = bannerFor(mixed, { hasRows: true })
+    expect(banner?.sentence).toBe('Saves could not be read: the RomM server did not answer.')
+    expect(banner?.types).toEqual(['save'])
   })
 
   it('has no banner when every type answered', () => {

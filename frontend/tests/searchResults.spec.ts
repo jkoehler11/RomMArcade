@@ -61,7 +61,7 @@ describe('SearchResults', () => {
     expect(rendered[1]!.attributes('id')).toBe('search-row-game-2')
   })
 
-  it('shows a partial banner above the rows it explains', () => {
+  it('shows a partial banner as a row inside the grid, above the rows it explains', () => {
     const wrapper = mount(SearchResults, {
       props: {
         body: body({
@@ -72,11 +72,13 @@ describe('SearchResults', () => {
         }),
       },
     })
-    expect(wrapper.get('[role="alert"]').text()).toContain('Saves are incomplete')
+    expect(wrapper.get('.search-banner').text()).toContain('Saves are incomplete')
+    expect(wrapper.get('.search-banner-row').attributes('role')).toBe('row')
     expect(wrapper.findAll('.search-row')).toHaveLength(1)
   })
 
-  it('renders no grid at all when every type is down', () => {
+  it('renders the failure as the only grid row when every type is down', () => {
+    // Being a row is what keeps the walk alive: ↓ then → reaches Retry.
     const wrapper = mount(SearchResults, {
       props: {
         body: body({
@@ -88,8 +90,43 @@ describe('SearchResults', () => {
         }),
       },
     })
-    expect(wrapper.get('[role="alert"]').text()).toContain('Search is offline')
-    expect(wrapper.find('[role="grid"]').exists()).toBe(false)
+    expect(wrapper.get('.search-banner').text()).toContain('Search is offline')
+    expect(wrapper.get('#search-banner-row').attributes('role')).toBe('row')
+    expect(wrapper.findAll('.search-row')).toHaveLength(0)
+    expect(wrapper.get('.banner-action').text()).toContain('Retry')
+  })
+
+  it('keeps a capability silent above working rows and in its own group header', () => {
+    // The mock server has no music API: every query carries soundtrack down.
+    const wrapper = mount(SearchResults, {
+      props: {
+        body: body({
+          total: 1,
+          counts: { ...body().counts, game: 1, soundtrack: null },
+          unavailable: { soundtrack: 'unavailable' },
+          groups: [{ type: 'game', count: 1, items: [hit('game', 7, 'Chrono Trigger')] }],
+        }),
+      },
+    })
+    expect(wrapper.find('.search-banner').exists()).toBe(false)
+    const note = wrapper.get('.search-group-note')
+    expect(note.text()).toBe('not available on this server')
+    expect(wrapper.get('.search-capability-text').text())
+      .toContain('This RomM server does not serve soundtracks')
+    expect(wrapper.find('.search-capability [tabindex]').exists()).toBe(false)
+  })
+
+  it('speaks about a capability when the query has no rows at all', () => {
+    const wrapper = mount(SearchResults, {
+      props: {
+        body: body({
+          total: 0,
+          counts: { ...body().counts, game: 0, soundtrack: null },
+          unavailable: { soundtrack: 'unavailable' },
+        }),
+      },
+    })
+    expect(wrapper.get('.search-banner').text()).toContain('Search is not available')
   })
 
   it('shows recent searches and no banner for a query that was never sent', () => {
@@ -105,7 +142,7 @@ describe('SearchResults', () => {
         recent: ['zelda', 'chrono'],
       },
     })
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.find('.search-banner').exists()).toBe(false)
     expect(wrapper.findAll('.recent-item').map((item) => item.text())).toEqual(['zelda', 'chrono'])
   })
 
@@ -127,9 +164,13 @@ describe('SearchResults', () => {
     expect(games.text()).toContain('3')
   })
 
-  it('says no matches only for a body that answered', () => {
+  it('says no matches only for a body that answered, and announces it', async () => {
+    vi.useFakeTimers()
     const wrapper = mount(SearchResults, { props: { body: body({ total: 0 }) } })
     expect(wrapper.get('.search-empty').text()).toBe('No matches for "zel".')
+    await vi.advanceTimersByTimeAsync(300)
+    // The original complaint was a zero-hit answer that said nothing to a reader.
+    expect(wrapper.get('[role="status"]').text()).toBe('No matches for zel.')
   })
 
   it('keeps the previous rows while a request is out, and marks the panel busy', () => {
