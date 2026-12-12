@@ -44,6 +44,13 @@ class WindowActionTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(seen, [("fullscreen", True)])
 
+    def test_a_press_on_the_strip_asks_for_a_native_move(self):
+        seen: list[tuple[str, object]] = []
+        self.app.window_control = lambda action, value=None: seen.append((action, value)) or {"supported": True}
+        status, _, payload = self.app.dispatch("POST", "/api/window/drag", {}, {"x": 120, "y": 14})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(seen, [("drag", {"x": 120, "y": 14})])
+
     def test_the_browser_ui_says_there_is_no_window(self):
         status, _, payload = self.app.dispatch("POST", "/api/window/close", {}, {})
         self.assertEqual(status, 409)
@@ -53,8 +60,13 @@ class WindowActionTests(unittest.TestCase):
         # A browser has a frame, so `serve` says false even with the config on.
         self.app.config.update({"web": {"window": {"frameless": True}}})
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": False})
+        self.assertEqual(payload["window"], {"frameless": False, "movable": False})
         # The desktop shell sets what it actually created.
         self.app.window_frameless = True
+        self.app.window_movable = True
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": True})
+        self.assertEqual(payload["window"], {"frameless": True, "movable": True})
+        # A frame without a way to move it is a fact the UI has to see.
+        self.app.window_movable = False
+        _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
+        self.assertEqual(payload["window"], {"frameless": True, "movable": False})

@@ -150,6 +150,11 @@ def _window_kwargs(data: dict) -> dict:
     return kwargs
 
 
+def _x11_drag_available() -> bool:
+    """The GTK `button-press` handler is not built; until it is, X11 says no."""
+    return False
+
+
 def _frameless_supported() -> bool:
     """A frameless window can be moved on X11; on Wayland it cannot."""
     session = os.environ.get("XDG_SESSION_TYPE", "").lower()
@@ -388,13 +393,21 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # What the UI is told, not what the config asked for: the shell knows
     # whether this session can move a frameless window at all.
     app.window_frameless = bool(window_kwargs.get("frameless"))
+    # Whether a press on the strip can actually move the window.  Chromium's
+    # app-region does it on Windows; X11 needs a GTK press handler that is not
+    # built yet, and Wayland cannot do it at all.  A fact, not a wish: an
+    # operator who turns the flag on should learn this before the strip has no
+    # effect.
+    app.window_movable = bool(app.window_frameless) and (
+        sys.platform.startswith("win") or _x11_drag_available()
+    )
 
     # F11 in the page asks the window, not the document: in the desktop app the
     # webview window owns the screen. `Window` exposes no fullscreen property, so
     # the state is tracked here -- starting from what the window was created with.
     fullscreen_state = {"fullscreen": bool(fullscreen)}
 
-    def window_control(action: str, value: bool | None = None) -> dict:
+    def window_control(action: str, value: object = None) -> dict:
         """One hook for the titlebar's four actions.
 
         `fullscreen` toggles the screen; the other three are the controls a
@@ -415,6 +428,16 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
                 return {"supported": False}
             method()
             return {"supported": True, "maximized": None}
+        if action == "drag":
+            # GTK starts a move from a button press on the window itself.  The
+            # webview does not expose it on every backend, so this reports
+            # unsupported rather than pretending; X11 is measured by #258.
+            begin = getattr(window, "begin_move_drag", None)
+            if begin is None:
+                return {"supported": False}
+            point = value if isinstance(value, dict) else {}
+            begin(1, int(point.get("x") or 0), int(point.get("y") or 0), 0)
+            return {"supported": True}
         if action == "close":
             method = getattr(window, "destroy", None)
             if method is None:

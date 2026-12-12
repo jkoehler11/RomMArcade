@@ -2923,13 +2923,27 @@ class App:
         if route in (("POST", "/api/window/minimize"), ("POST", "/api/window/maximize"), ("POST", "/api/window/close")):
             return 200, JSON, self.set_window_action(route[1].rsplit("/", 1)[-1])
 
+        if route == ("POST", "/api/window/drag"):
+            # WebKitGTK ignores `-webkit-app-region`, so a press on the strip
+            # asks the shell to start a native move.  Browsers answer 409.
+            point = body or {}
+            return 200, JSON, self.set_window_action(
+                "drag", {"x": point.get("x"), "y": point.get("y")},
+            )
+
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
             return 200, JSON, {
                 # Whether *this* window is frameless — the shell decides, since
                 # only it knows the session type.  A browser has a frame, and a
                 # Wayland toplevel cannot be moved, so both say false.
-                "window": {"frameless": bool(getattr(self, "window_frameless", False))},
+                "window": {
+                    "frameless": bool(getattr(self, "window_frameless", False)),
+                    # Separate from the frame: a frameless window that cannot be
+                    # moved is a window nobody can move, and the strip should not
+                    # offer a drag it cannot perform.
+                    "movable": bool(getattr(self, "window_movable", False)),
+                },
                 **version_fields(),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,

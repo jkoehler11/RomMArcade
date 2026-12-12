@@ -15,7 +15,6 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
 import AppShell from '@/components/layout/AppShell.vue'
-import TitleBar from '@/components/layout/TitleBar.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
 import ServerPill from '@/components/layout/ServerPill.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
@@ -168,7 +167,6 @@ onMounted(async () => {
     <p v-if="bootSlow" class="boot-note">Still connecting to your RomM server…</p>
   </div>
 
-  <TitleBar v-if="booted && status.status.value?.window?.frameless" />
   <AppShell v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
     <template #header>
       <SearchBox />
