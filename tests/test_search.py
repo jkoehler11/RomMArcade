@@ -112,11 +112,17 @@ INSTALL = {"rom_id": 7, "path": "/games/snes/Chrono Trigger (USA).sfc", "size_by
 class StubSources:
     """A source object whose calls are what the cold-build row counts."""
 
-    def __init__(self, platforms=("snes", "gba"), fail=None, scale=0):
+    def __init__(self, platforms=("snes", "gba"), fail=None, scale=0, setup_cause="", empty=()):
         self.calls: Counter[str] = Counter()
         self._platforms = [{"slug": key, "name": key.upper()} for key in platforms]
         self.fail = set(fail or ())
         self.scale = int(scale)
+        self.setup_cause = setup_cause
+        self.empty = set(empty)
+
+    def local_setup_cause(self) -> str:
+        self._count("setup")
+        return self.setup_cause
 
     def _count(self, name: str) -> None:
         self.calls[name] += 1
@@ -146,15 +152,15 @@ class StubSources:
 
     def bios(self, platform):
         self._count(f"bios:{platform}")
-        return [dict(BIOS)]
+        return [] if "bios" in self.empty else [dict(BIOS)]
 
     def saves(self, platform):
         self._count(f"saves:{platform}")
-        return [(dict(SAVE), dict(ROM))]
+        return [] if "save" in self.empty else [(dict(SAVE), dict(ROM))]
 
     def states(self, platform):
         self._count(f"states:{platform}")
-        return [(dict(STATE), dict(ROM))]
+        return [] if "state" in self.empty else [(dict(STATE), dict(ROM))]
 
 
 def _tier(ranked):
@@ -379,7 +385,7 @@ class SingleFlightTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(results), 6)
         expected = Counter({
-            "games": 1, "tracks": 1, "installs": 1,
+            "games": 1, "tracks": 1, "installs": 1, "setup": 1,
             "bios:snes": 1, "bios:gba": 1, "saves:snes": 1, "saves:gba": 1,
             "states:snes": 1, "states:gba": 1,
         })
@@ -406,13 +412,14 @@ class ColdBuildTests(unittest.TestCase):
         index = SearchIndex(sources)
         index.search("chrono")
         expected = Counter({
-            "games": 1, "tracks": 1, "installs": 1,
+            "games": 1, "tracks": 1, "installs": 1, "setup": 1,
             "bios:snes": 1, "bios:gba": 1, "bios:psx": 1,
             "saves:snes": 1, "saves:gba": 1, "saves:psx": 1,
             "states:snes": 1, "states:gba": 1, "states:psx": 1,
         })
         self.assertEqual(sources.calls, expected)
-        self.assertEqual(sum(sources.calls.values()), 3 + 3 * 3)
+        # 3 one-shot reads + the local-setup probe + 3 per-platform reads x N
+        self.assertEqual(sum(sources.calls.values()), 4 + 3 * 3)
 
     def test_a_second_keystroke_reads_nothing(self):
         sources = StubSources()
@@ -646,6 +653,43 @@ class _FakeEmulibrary:
     def state_dir(self, platform):
         self.app.scanned.append(f"states:{platform}")
         return self.app._states_root
+
+
+class UnconfiguredDeckTests(unittest.TestCase):
+    """No EmuDeck folder is not an empty shelf (#222).
+
+    `emulibrary.saves()` answers `[]` for a shelf it was never told about, so
+    without this the panel prints a complete `Saves 0` for a read that never
+    happened.
+    """
+
+    def test_no_deck_makes_the_local_types_null_and_skips_their_reads(self):
+        sources = StubSources(setup_cause="emulation_not_configured")
+        index = search.SearchIndex(sources)
+        body = index.search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertIsNone(body["counts"][kind], kind)
+            self.assertEqual(body["unavailable"][kind], "emulation_not_configured", kind)
+        self.assertEqual(sources.calls["save"], 0)
+        self.assertEqual(sources.calls["state"], 0)
+        self.assertEqual(sources.calls["bios"], 0)
+        # The three that do not need a deck still answered.
+        self.assertEqual(sources.calls["games"], 1)
+        self.assertEqual(body["counts"]["game"], 1)
+
+    def test_a_configured_deck_with_no_files_is_a_zero(self):
+        sources = StubSources(empty=("bios", "save", "state"))  # configured, nothing in it
+        body = search.SearchIndex(sources).search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertEqual(body["counts"][kind], 0, kind)
+            self.assertNotIn(kind, body["unavailable"])
+
+    def test_the_fan_out_runs_when_the_deck_is_configured(self):
+        sources = StubSources()
+        search.SearchIndex(sources).search("chrono")
+        self.assertEqual(sources.calls["saves:snes"], 1)
+        self.assertEqual(sources.calls["saves:gba"], 1)
+        self.assertEqual(sources.calls["states:snes"], 1)
 
 
 class AdapterTests(unittest.TestCase):

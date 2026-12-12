@@ -378,8 +378,11 @@ def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str
     # per-platform fan-out: with no EmuDeck folder set, `saves()` returns `[]`
     # rather than raising, so three types would otherwise claim a complete zero
     # for a read that never happened (#222).
+    # A search that cannot run at all outranks a missing local folder: with no
+    # usable server every type already says `not_configured`, and adding a
+    # second blocker to three of them would ask for two fixes in one panel.
     setup_cause = getattr(sources, "local_setup_cause", None)
-    if callable(setup_cause):
+    if callable(setup_cause) and "not_configured" not in unavailable.values():
         cause = str(setup_cause() or "")
         if cause:
             for kind in ("bios", "save", "state"):
