@@ -59,10 +59,32 @@ def _search_p95_ms(scale: int, queries: int = 20) -> float:
 SKIP_SLOW = os.environ.get("SKIP_SLOW", "") == "1"
 
 
+def _load_note() -> str:
+    """The box's own word for "this is not a fair run", or "" when it is.
+
+    At 20x nproc on this machine the tripwire reds (p95 1191-1748 ms) while the
+    scaling gate stays green, and the cold pin reds at 55.7 ms against 50.  A
+    timing row on a starved box is measuring the neighbours, so it says what it
+    did not run rather than teaching the team to retry red builds (#196).
+    """
+    try:
+        load = os.getloadavg()[0]
+        cpus = os.cpu_count() or 1
+    except (AttributeError, OSError):  # pragma: no cover - Linux-only guard
+        return ""
+    if load > 2 * cpus:
+        return f"load {load:.1f} on {cpus} cpus"
+    return ""
+
+
 def _skip_if_slow(test: unittest.TestCase) -> None:
     if SKIP_SLOW:
         print(f"skipped: SKIP_SLOW=1 ({test.id().split('.')[-1]})")
         test.skipTest("skipped: SKIP_SLOW=1")
+    note = _load_note()
+    if note:
+        print(f"skipped: {note} ({test.id().split('.')[-1]})")
+        test.skipTest(f"skipped: {note}")
 
 
 ROM = {
@@ -363,7 +385,10 @@ class WarmRankTests(unittest.TestCase):
     def test_p95_on_10k_games_plus_10k_tracks(self):
         _skip_if_slow(self)
         p95 = _search_p95_ms(10_000)
-        small = _search_p95_ms(1_000)
+        # 40 queries on the small pool: 20 samples made the gate a ratio of two
+        # near-maxima, and one lucky denominator was all that separated 14.6x
+        # from the 25x gate.
+        small = _search_p95_ms(1_000, queries=40)
         growth = p95 / small if small else float("inf")
         print(f"warm rank over 20k rows: p95 {p95:.1f} ms; 2k-row p95 {small:.1f} ms; "
               f"growth {growth:.1f}x (gate {SCALING_GATE:.0f}x, tripwire "
