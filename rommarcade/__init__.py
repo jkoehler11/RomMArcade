@@ -1,6 +1,6 @@
 """RomMArcade: an EmuLibrary arcade front-end for RomM libraries."""
 
-__version__ = "0.20.4"
+__version__ = "0.20.5"
 
 from .procflags import install_quiet_defaults
 
