@@ -44,7 +44,7 @@ TIER_PLATFORM = 20
 # but has no credentials (#185's hosted source before setup); `budget_spent` is
 # deliberately NOT here, because a spent monthly allowance is a notice, not a
 # failure — it travels in `reason`, not `unavailable`.
-CAUSES = ("offline", "auth", "server_error", "unavailable", "not_configured", "emulation_off")
+CAUSES = ("offline", "auth", "server_error", "unavailable", "not_configured", "emulation_off", "emulation_not_configured")
 
 # `reason` is a closed set of codes, never prose.  The modal switches on it
 # (#181's "query too short" branch), so a source that returns a sentence of its
@@ -373,6 +373,18 @@ def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str
         except Exception as exc:  # noqa: BLE001 - one source must not kill the call
             unavailable[kind] = cause_of(exc)
             rows[kind] = []
+
+    # A local source that knows its own setup can say so once, before the
+    # per-platform fan-out: with no EmuDeck folder set, `saves()` returns `[]`
+    # rather than raising, so three types would otherwise claim a complete zero
+    # for a read that never happened (#222).
+    setup_cause = getattr(sources, "local_setup_cause", None)
+    if callable(setup_cause):
+        cause = str(setup_cause() or "")
+        if cause:
+            for kind in ("bios", "save", "state"):
+                unavailable[kind] = cause
+            return rows, unavailable, partial
 
     try:
         platforms = list(sources.platforms() or [])

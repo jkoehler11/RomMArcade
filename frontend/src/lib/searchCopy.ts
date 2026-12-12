@@ -34,6 +34,7 @@ const PLAIN: Record<SearchCause, string> = {
   unavailable: 'this RomM server does not offer them',
   not_configured: 'search is not configured',
   emulation_off: 'the emulator manager is turned off in RomMArcade',
+  emulation_not_configured: 'RomMArcade has no EmuDeck folder set',
 }
 
 export type BannerAction = 'retry' | 'settings' | 'none'
@@ -41,7 +42,7 @@ export type BannerAction = 'retry' | 'settings' | 'none'
 /** What the cause allows.  Only a cause a retry can change earns a Retry. */
 export function actionFor(cause: SearchCause): BannerAction {
   if (cause === 'offline' || cause === 'server_error') return 'retry'
-  if (cause === 'auth' || cause === 'emulation_off') return 'settings'
+  if (cause === 'auth' || cause === 'emulation_off' || cause === 'emulation_not_configured') return 'settings'
   return 'none'
 }
 
@@ -58,7 +59,7 @@ export function failureSentence(cause: SearchCause, source: SearchSource): strin
   if (cause === 'auth') return `Search cannot sign in: ${PLAIN[cause]}.`
   // The one sentence allowed to name RomMArcade as the thing that did not do
   // something: this is our switch, and the remedy is a screen in this app.
-  if (cause === 'emulation_off') {
+  if (cause === 'emulation_off' || cause === 'emulation_not_configured') {
     return `Saves, states and BIOS could not be read: ${PLAIN[cause]}.`
   }
   if (cause === 'unavailable') return 'Search is not available on this RomM server.'
