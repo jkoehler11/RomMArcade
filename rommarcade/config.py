@@ -314,6 +314,11 @@ WINDOW_KEYS = ("x", "y", "width", "height", "maximized", "frameless")
 def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
     """Keep a browser-supplied section to the shape its readers expect."""
     clean: dict[str, Any] = dict(value)
+    # A config PUT may never write or clear the PIN, whatever the section is
+    # called: the guard belongs to the fields, not to a name a rename can
+    # change.  Without this, `PUT {"lock": {"pin_hash": …}}` lifts the lock.
+    for field in KIOSK_SECRET_FIELDS:
+        clean.pop(field, None)
     if section == "emulation":
         # One provider: a browser that still sends a provider choice writes a
         # dead key, and a later reader would mistake it for a setting.  The
@@ -333,10 +338,8 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
     elif section == "platforms":
         clean["hidden"] = _slug_list(clean.get("hidden"))
     elif section == "kiosk":
-        # A config PUT may not write or clear the PIN: doing so would let any
-        # write route lift the lock it is supposed to respect.
-        for field in KIOSK_SECRET_FIELDS:
-            clean.pop(field, None)
+        # The secret fields are already gone: the guard above is keyed on the
+        # field so a renamed section cannot carry them through.
         if "platforms" in clean:
             clean["platforms"] = _slug_list(clean.get("platforms"))
         if "enabled" in clean:
@@ -461,13 +464,18 @@ class ConfigStore:
                 auth["has_secret"] = bool((self._server_by_id(server.get("id")) or {}).get("auth", {}).get("password"))
             else:
                 auth["has_secret"] = False
-        kiosk = data.get("kiosk")
-        if isinstance(kiosk, dict):
+        # Keyed on the field, not on the section: a section rename must not be
+        # able to disclose the PIN, and `kiosk` is about to be renamed (#278).
+        for section in data.values():
+            if not isinstance(section, dict):
+                continue
+            if not any(field in section for field in KIOSK_SECRET_FIELDS):
+                continue
             # The PIN never leaves the service, not even as a mask.
-            has_pin = bool(kiosk.get("pin_hash"))
+            has_pin = bool(section.get("pin_hash"))
             for field in KIOSK_SECRET_FIELDS:
-                kiosk.pop(field, None)
-            kiosk["has_pin"] = has_pin
+                section.pop(field, None)
+            section["has_pin"] = has_pin
         return data
 
     def _server_by_id(self, server_id: str | None) -> dict[str, Any] | None:
