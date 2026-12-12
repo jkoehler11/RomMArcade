@@ -112,12 +112,16 @@ function onPointerDown(event: PointerEvent): void {
       <button type="button" data-no-drag class="btn primary" @click="confirming = false; run('close')">Close anyway</button>
     </div>
     <span v-if="props.preview" class="preview-chip" title="Preview mode">Preview</span>
+    <!-- Announced, not hovered: a title is a mouse affordance and is read
+         unreliably; the control points here while it cannot act. -->
+    <span v-if="!props.controls" id="no-window-note" class="sr-only">{{ NO_WINDOW }}</span>
     <div v-if="!confirming" class="window-controls" role="toolbar" aria-label="Window">
       <button
         type="button"
         data-no-drag
         :disabled="busy !== ''"
         :aria-disabled="props.controls ? undefined : 'true'"
+        :aria-describedby="props.controls ? undefined : 'no-window-note'"
         :title="props.controls ? undefined : NO_WINDOW"
         aria-label="Minimize"
         @click="run('minimize')"
@@ -129,6 +133,7 @@ function onPointerDown(event: PointerEvent): void {
         data-no-drag
         :disabled="busy !== ''"
         :aria-disabled="props.controls ? undefined : 'true'"
+        :aria-describedby="props.controls ? undefined : 'no-window-note'"
         :title="props.controls ? undefined : NO_WINDOW"
         aria-label="Maximize"
         @click="run('maximize')"
@@ -141,6 +146,7 @@ function onPointerDown(event: PointerEvent): void {
         class="close"
         :disabled="busy !== ''"
         :aria-disabled="props.controls ? undefined : 'true'"
+        :aria-describedby="props.controls ? undefined : 'no-window-note'"
         :title="props.controls ? undefined : NO_WINDOW"
         aria-label="Close"
         @click="requestClose"

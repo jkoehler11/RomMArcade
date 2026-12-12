@@ -77,6 +77,7 @@ describe('TitleBar', () => {
     }
   })
 
+
   it('opens no dialog in preview, even with a transfer running', async () => {
     const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
     const wrapper = mountBar({ preview: true, controls: false })
@@ -86,6 +87,33 @@ describe('TitleBar', () => {
     expect(wrapper.find('.close-confirm').exists()).toBe(false)
     expect(call).not.toHaveBeenCalled()
   })
+
+  it('issues no request from any path when the controls cannot act', async () => {
+    // Click, double-click and Enter, not just one button: the double-click on
+    // the strip was a fourth caller with no capability check of its own.
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const wrapper = mountBar({ preview: true, controls: false })
+    await wrapper.get('button[aria-label="Close"]').trigger('click')
+    await wrapper.get('button[aria-label="Minimize"]').trigger('click')
+    await wrapper.get('.titlebar').trigger('dblclick')
+    await wrapper.get('button[aria-label="Maximize"]').trigger('keydown', { key: 'Enter' })
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('announces why a control cannot act, and keeps the chip out of the tab order', () => {
+    const preview = mountBar({ preview: true, controls: false })
+    const note = preview.get('#no-window-note')
+    expect(note.classes()).toContain('sr-only')
+    expect(note.text()).toContain('browser owns this window')
+    for (const button of preview.findAll('.window-controls button')) {
+      expect(button.attributes('aria-describedby')).toBe('no-window-note')
+    }
+    // The chip is a label: a tab stop that announces "Preview" as a button
+    // would be a fourth thing to explain.
+    expect(preview.get('.preview-chip').attributes('tabindex')).toBeUndefined()
+    expect(preview.get('.preview-chip').element.tagName).toBe('SPAN')
+  })
+
 
   it('asks before closing over a job, and names the job', async () => {
     const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
