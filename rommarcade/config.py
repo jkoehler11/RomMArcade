@@ -134,6 +134,20 @@ def normalize_url(raw: str) -> str:
     return clean.rstrip("/")
 
 
+def _comparable_url(raw: str) -> str:
+    """The normalised form of a stored URL, or "" when it cannot be parsed.
+
+    A profile written before the guard existed can hold an address
+    `normalize_url` refuses (`http://romm..local:7676`).  Comparing profiles
+    must not raise on it: the one thing the comparison needs is that an
+    unparseable address never equals a valid one (#200).
+    """
+    try:
+        return normalize_url(raw)
+    except ConfigError:
+        return ""
+
+
 def validate_auth(auth: Any) -> dict[str, Any]:
     if auth is None:
         return {"mode": "none"}
@@ -476,7 +490,12 @@ class ConfigStore:
         with self._lock:
             existing = None
             for server in self._data["servers"]:
-                if server.get("id") == server_id or normalize_url(server.get("url", "")) == clean_url:
+                # A profile written before the guard existed can hold an address
+                # `normalize_url` refuses; it must not make adding a working
+                # server fail with the same sentence that sent the reader to
+                # settings (#200).  Unparseable never equals valid.
+                stored = _comparable_url(server.get("url", ""))
+                if server.get("id") == server_id or (stored and stored == clean_url):
                     existing = server
                     break
             if existing is None:

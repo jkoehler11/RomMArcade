@@ -28,6 +28,7 @@ from rommarcade.config import (  # noqa: E402
     config_path,
     normalize_url,
 )
+from rommarcade import search  # noqa: E402
 from rommarcade.server import App  # noqa: E402
 
 
@@ -97,6 +98,22 @@ class StoredProfileTests(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"ROMARCADE_HOME": self.home})
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_a_working_server_can_be_added_past_a_broken_stored_profile(self):
+        # The reader whose bad address caused the 500 opens settings and adds a
+        # good one; the duplicate check normalised the broken profile and raised
+        # the same sentence back at them (#200).
+        store = ConfigStore()
+        store.add_server("http://192.168.86.30:7676", {"mode": "none"}, "nas")
+        with open(config_path(), "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        saved["servers"][0]["url"] = "http://romm..local:7676"
+        with open(config_path(), "w", encoding="utf-8") as handle:
+            json.dump(saved, handle)
+        reloaded = ConfigStore()
+        added = reloaded.add_server("http://192.168.86.30:7676", {"mode": "none"}, "fixed")
+        self.assertEqual(added["url"], "http://192.168.86.30:7676")
+        self.assertEqual(len(reloaded.get()["servers"]), 2, "a new profile, not a silent rewrite")
 
     def test_a_rejected_save_leaves_the_stored_profile_alone(self):
         store = ConfigStore()
@@ -203,6 +220,17 @@ class BootWithAnEmptyLabelUrl(unittest.TestCase):
         self.assertIn("empty part", payload["server"]["error"])
         self.assertNotIn("codec", payload["server"]["error"])
 
+    def test_search_says_not_configured_for_every_type(self):
+        app = App(ConfigStore())
+        self.addCleanup(app.downloads.shutdown)
+        self.addCleanup(app.updates.stop)
+        status, _, payload = app.dispatch("GET", "/api/search", {"q": ["chrono"]}, None)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["source"], "local")
+        self.assertEqual(set(payload["unavailable"]), set(search.TYPES),
+                         "a profile that cannot be parsed is not one type's problem")
+        self.assertEqual(set(payload["unavailable"].values()), {"not_configured"})
+
 
 class InternalErrorBodyTests(unittest.TestCase):
     """A UI-facing 500 is a code and a sentence, never the exception's text."""
@@ -221,6 +249,11 @@ class InternalErrorBodyTests(unittest.TestCase):
         self.assertEqual(payload["error"], "RomMArcade hit an internal error.")
         self.assertNotIn("secret", payload["error"])
         self.assertNotIn("RuntimeError", payload["error"])
+        # ux: the captured body named the credential file, so assert the class
+        # of leak, not the one path: no separator and no `token` anywhere.
+        self.assertNotIn(os.sep, payload["error"])
+        self.assertNotIn("/", payload["error"])
+        self.assertNotIn("token", payload["error"].lower())
 
 
 if __name__ == "__main__":

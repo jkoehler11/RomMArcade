@@ -102,7 +102,7 @@ def _rank_folded(term: str, title: Any, subtitle: Any = "", platform: Any = "") 
     return None
 
 
-def field(label: str, value: Any) -> dict[str, str]:
+def field(label: str, value: Any, href: str = "") -> dict[str, str]:
     """One pane field: a value, or `none` when the backend read it and it is absent.
 
     There is deliberately no third field state.  A hit only exists because its
@@ -110,10 +110,17 @@ def field(label: str, value: Any) -> dict[str, str]:
     type or the platform read, and that failure is reported once, at the type
     level (`unavailable` / `partial`), never invented per row.  A per-field
     "unread" was unreachable by construction and has been removed.
+
+    `href` is a URL the shell fetches and opens, not an app route (`route` on a
+    hit already means "navigate").  A field without one is plain text — never a
+    disabled control: absence of an action is not a broken action.
     """
     text = str(value if value is not None else "").strip()
     if text:
-        return {"label": label, "value": text, "state": "value"}
+        entry = {"label": label, "value": text, "state": "value"}
+        if href:
+            entry["href"] = href
+        return entry
     return {"label": label, "value": "", "state": "none"}
 
 
@@ -167,6 +174,11 @@ def game_candidate(rom: dict[str, Any]) -> dict[str, Any]:
     fields = [field("Platform", platform), field("Size", size)]
     if rom.get("has_multiple_files"):
         fields.append(field("Files", "multi-file"))
+    # The scraped manual is an attachment of the game, not a seventh type: it
+    # needs no file row and no file id, which is why #191's id-on-files half had
+    # no consumer.  `href` is the URL the shell opens (#182).
+    if rom.get("has_manual") and ident is not None:
+        fields.append(field("Manual", "PDF", href=f"/api/media/{ident}/manual"))
     return candidate(
         "game", ident, rom.get("name") or rom.get("fs_name") or "Untitled game",
         subtitle=platform, platform=platform, platform_slug=slug,
@@ -293,6 +305,11 @@ def install_candidate(entry: dict[str, Any], rom: dict[str, Any] | None) -> dict
 
 def cause_of(exc: BaseException) -> str:
     """Map an exception to the four-cause vocabulary #183 writes sentences for."""
+    # The client wraps "never answered" into RomMError, which erases the type
+    # that carried the fact; it records `kind` on the way in (#194).
+    kind = str(getattr(exc, "kind", "") or "")
+    if kind in CAUSES:
+        return kind
     # A stored server profile that cannot even be parsed is not a server that
     # answered badly: `normalize_url` refused it before any request existed.
     if isinstance(exc, ConfigError):
@@ -403,10 +420,14 @@ class SearchIndex:
     """
 
     def __init__(self, sources: Any, *, ttl: float = 300.0,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, source: str = "local") -> None:
         self.sources = sources
         self.ttl = float(ttl)
         self.clock = clock
+        # Which backend answered: "local" today, "hosted" once #184/#185 land.
+        # The copy table keys on (cause, source), because `not_configured`
+        # means "fix the RomM address" locally and "add your keys" for hosted.
+        self.source = source
         self._lock = threading.Lock()
         self._rows: dict[str, list[dict[str, Any]]] | None = None
         self._unavailable: dict[str, str] = {}
@@ -445,11 +466,12 @@ class SearchIndex:
                 "query": raw.strip(), "total": 0, "groups": [],
                 "counts": {kind: 0 for kind in selected},
                 "unavailable": {}, "partial": {}, "reason": "query too short",
+                "source": self.source,
             }
         pool, unavailable, partial = self.pool(fresh=fresh)
         groups: list[dict[str, Any]] = []
         counts: dict[str, int | None] = {}
-        total = 0
+        total: int | None = 0
         for kind in TYPES:
             if kind not in selected:
                 continue
@@ -461,20 +483,28 @@ class SearchIndex:
                 score, matched = ranked
                 hits.append({**row, "score": score, "matched_field": matched, "unavailable": None})
             hits.sort(key=lambda hit: (-hit["score"], _fold(hit.get("title")), str(hit.get("id"))))
-            total += len(hits)
             # A count is only a count when every platform answered.  For a
             # partial or unavailable type this is a floor, and `null` is the
             # honest word for it: the UI says "some could not be read", not
             # "Saves 3".
             complete = kind not in partial and kind not in unavailable
             counts[kind] = len(hits) if complete else None
+            # `total` is a sum of floors as soon as one type is incomplete, so
+            # it goes null the same way: #181 renders this number.
+            if not complete:
+                total = None
+            elif total is not None:
+                total += len(hits)
             if hits:
-                groups.append({"type": kind, "count": len(hits), "items": hits[:limit]})
+                # The group's count is the same word as `counts[kind]`: a header
+                # built from either must not print a floor as a total (#195).
+                groups.append({"type": kind, "count": counts[kind], "items": hits[:limit]})
         return {
             "query": raw.strip(), "total": total, "groups": groups, "counts": counts,
             "unavailable": {kind: cause for kind, cause in unavailable.items() if kind in selected},
             "partial": {kind: cause for kind, cause in partial.items() if kind in selected},
             "reason": "",
+            "source": self.source,
         }
 
 
