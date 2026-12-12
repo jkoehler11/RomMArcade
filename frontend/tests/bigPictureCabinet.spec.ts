@@ -16,7 +16,12 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('@/composables/useStatus', () => ({
-  useStatusStore: () => ({ status: state.status, refreshStatus: async () => {} }),
+  useStatusStore: () => ({
+    status: state.status,
+    config: ref({}),
+    load: async () => {},
+    refreshStatus: async () => {},
+  }),
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
 vi.mock('@/api/client', () => ({
