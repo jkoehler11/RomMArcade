@@ -47,6 +47,13 @@ html {
     radial-gradient(700px 700px at 55% 110%, rgba(57, 230, 255, .05), transparent 60%);
   background-repeat: no-repeat;
 }
+/* The drawer's scroll lock. A class with no rule locks nothing (#246): the rule
+   must exist, on both elements, because the root scroller is `html` and a
+   stylesheet rule survives PrimeVue restoring body's inline overflow when a
+   dialog closes after the drawer opened. */
+html.drawer-open, body.drawer-open { overflow: hidden; overscroll-behavior: contain; }
+html.drawer-open { overflow: clip; }
+
 body {
   margin: 0;
   font-size: 16px;

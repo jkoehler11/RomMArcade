@@ -1,0 +1,225 @@
+<script setup lang="ts">
+/**
+ * The window's frame: a sidebar of destinations, a header for status and
+ * search, and the view in the remaining space.
+ *
+ * Layout only — the six entries are the routes that already exist, and no view
+ * changes because it sits inside this.  A cabinet has no sidebar, so `kiosk`
+ * renders nothing at all rather than a narrow variant: the kiosk keeps its own
+ * layout, and mounting this by accident must not put a nav on a cabinet.
+ *
+ * Below 700 px the sidebar becomes a drawer with its own close control, its
+ * own tab order and its own scroll lock.  The drawer closes on four things —
+ * its ✕, Esc, a scrim click and a route change — because the fourth is the one
+ * that leaves a panel open over the page it just navigated to.
+ */
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import AppIcon from '@/components/ui/AppIcon.vue'
+import { useStatusStore } from '@/composables/useStatus'
+
+export interface NavItem {
+  key: string
+  label: string
+  to: string
+}
+
+const props = withDefaults(defineProps<{
+  items: NavItem[]
+  active: string
+  kiosk?: boolean
+}>(), { kiosk: false })
+
+const route = useRoute()
+const status = useStatusStore()
+
+const drawer = ref(false)
+const wide = ref(true)
+let opener: HTMLElement | null = null
+
+const connected = computed(() => Boolean(status.server.value.reachable))
+const statusLabel = computed(() => (connected.value ? 'Connected' : 'Not connected'))
+const statusDetail = computed(() => {
+  if (connected.value) return status.server.value.name || status.server.value.url || ''
+  return status.server.value.error || 'The RomM server did not answer.'
+})
+
+const media = window.matchMedia('(min-width: 700px)')
+const onMedia = (event: MediaQueryListEvent): void => {
+  wide.value = event.matches
+  if (wide.value) closeDrawer(false)
+}
+wide.value = media.matches
+media.addEventListener('change', onMedia)
+
+// Scrolling is locked by taking the body out of flow at the offset it was at.
+// `overflow: hidden` alone leaves the root scroller live to `scrollTo`, which is
+// how a "locked" page measured at 400 (#246); a fixed body has no scroll range
+// at all, and the offset is restored on close.
+let savedY = 0
+
+function lockScroll(): void {
+  savedY = window.scrollY
+  document.body.style.position = 'fixed'
+  document.body.style.top = `-${savedY}px`
+  document.body.style.width = '100%'
+  document.documentElement.classList.add('drawer-open')
+  document.body.classList.add('drawer-open')
+}
+
+function unlockScroll(): void {
+  document.body.style.position = ''
+  document.body.style.top = ''
+  document.body.style.width = ''
+  document.documentElement.classList.remove('drawer-open')
+  document.body.classList.remove('drawer-open')
+  window.scrollTo(0, savedY)
+}
+
+function openDrawer(event: Event): void {
+  opener = (event.currentTarget as HTMLElement) ?? null
+  drawer.value = true
+  lockScroll()
+  void nextTick(() => {
+    (document.querySelector('.shell .drawer-close') as HTMLElement | null)?.focus()
+  })
+}
+
+function closeDrawer(restore = true): void {
+  if (!drawer.value) return
+  drawer.value = false
+  unlockScroll()
+  if (restore) opener?.focus({ preventScroll: true })
+}
+
+function toggleDrawer(event: Event): void {
+  if (drawer.value) closeDrawer()
+  else openDrawer(event)
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && drawer.value) {
+    event.stopPropagation()
+    closeDrawer()
+  }
+}
+
+document.addEventListener('keydown', onKeydown)
+// The fourth way out: navigating from the drawer must not leave it open over
+// the page it navigated to.
+watch(() => route.fullPath, () => closeDrawer(false))
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKeydown)
+  media.removeEventListener('change', onMedia)
+  unlockScroll()
+})
+</script>
+
+<template>
+  <div v-if="!props.kiosk" class="shell">
+    <div
+      v-if="drawer && !wide"
+      class="scrim"
+      @click="closeDrawer()"
+    />
+    <!-- inert, not aria-hidden: the shut drawer is off-screen but still laid
+         out, so hidden-with-focusable-children is the markup actively lying.
+         One attribute removes it from the tab order and the a11y tree. -->
+    <aside class="sidebar" :class="{ open: drawer }" :inert="!wide && !drawer ? true : undefined">
+      <RouterLink class="brand" to="/" aria-label="RomMArcade library">
+        <span class="brand-glyph"><AppIcon name="cart" :size="18" /></span>
+        <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
+      </RouterLink>
+      <button
+        v-if="!wide"
+        type="button"
+        class="drawer-close"
+        aria-label="Close navigation"
+        @click="closeDrawer()"
+      >✕</button>
+      <nav class="side-nav" aria-label="Main">
+        <RouterLink
+          v-for="item in props.items"
+          :key="item.key"
+          :to="item.to"
+          :class="{ active: props.active === item.key }"
+          :aria-current="props.active === item.key ? 'page' : undefined"
+        >
+          {{ item.label }}
+        </RouterLink>
+      </nav>
+      <p class="side-status" :class="{ bad: !connected }" :title="statusDetail">
+        <i aria-hidden="true" />
+        {{ statusLabel }}
+      </p>
+    </aside>
+
+    <div class="pane">
+      <header class="topbar">
+        <button
+          v-if="!wide"
+          type="button"
+          class="menu-btn"
+          aria-label="Open navigation"
+          :aria-expanded="drawer"
+          @click="toggleDrawer"
+        >
+          ☰
+        </button>
+        <slot name="header" />
+      </header>
+      <!-- While the drawer is open the page behind it is not operable: body
+           lock stops the wheel, inert stops Tab. -->
+      <main class="view" :inert="drawer && !wide ? true : undefined">
+        <slot />
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.shell { display: flex; min-height: 100vh; }
+.sidebar {
+  flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
+  padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
+  background: var(--panel, #0b1219); min-width: 0;
+}
+.side-nav { display: flex; flex-direction: column; gap: .25rem; }
+.side-nav a {
+  display: block; padding: .5rem .75rem; border-radius: 6px; text-decoration: none;
+  color: var(--muted, #93a7b8); font-size: .875rem;
+}
+.side-nav a.active { color: inherit; background: rgb(255 255 255 / .06); }
+.side-status {
+  margin-top: auto; display: flex; align-items: center; gap: .5rem;
+  font-size: .75rem; color: var(--muted, #93a7b8);
+}
+.side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
+.side-status.bad i { background: #ff6b6b; }
+.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+/* A column flex item's default min-width is its content's min-content width, so
+   without this the view is as wide as the widest thing inside it and the page
+   scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
+   that behaviour rather than teaching every view a new rule. */
+.view { width: 100%; min-width: 0; }
+.topbar { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
+.menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
+.scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .55); z-index: 40; }
+
+@media (max-width: 699px) {
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; width: 236px; z-index: 50;
+    transform: translateX(-100%); transition: transform .18s ease;
+  }
+  .sidebar.open { transform: none; }
+  .drawer-close {
+    position: absolute; top: .75rem; right: .75rem; width: 36px; height: 36px;
+    border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent;
+    color: inherit; cursor: pointer;
+  }
+}
+@media (min-width: 700px) and (max-width: 1023px) {
+  .sidebar { flex-basis: 212px; }
+}
+</style>

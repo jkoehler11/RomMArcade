@@ -161,6 +161,10 @@ describe('App nav state', () => {
         ],
         stubs: {
           RouterView: true,
+          AppShell: {
+            props: ['items', 'active', 'kiosk'],
+            template: '<div class="shell-stub" :data-count="items.length" :data-active="active" />',
+          },
           RouterLink: {
             props: ['to'],
             template: '<a :href="String(to)" v-bind="$attrs"><slot /></a>',
@@ -178,10 +182,10 @@ describe('App nav state', () => {
     await nextTick()
     await nextTick()
 
-    const links = wrapper.findAll('.topnav a')
-    expect(links.length).toBe(6)
-    const current = links.filter((link) => link.attributes('aria-current') === 'page')
-    expect(current).toHaveLength(1)
-    expect(current[0].text()).toBe('Library')
+    // The nav moved into AppShell (#240); App still owns which destination is
+    // current, so the assertion follows the prop rather than a DOM node.
+    const shell = wrapper.get('.shell-stub')
+    expect(shell.attributes('data-count')).toBe('6')
+    expect(shell.attributes('data-active')).toBe('library')
   })
 })
