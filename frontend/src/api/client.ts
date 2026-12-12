@@ -506,11 +506,17 @@ export const api = {
     request<{ supported: boolean }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} }),
   kiosk: () => request<import('./types').KioskStatus>('/api/kiosk'),
   kioskUnlock: (pin: string) =>
-    request<{ unlocked: boolean; kiosk?: import('./types').KioskStatus }>('/api/kiosk/unlock', {
-      method: 'POST',
-      body: { pin },
-    }),
-  kioskLock: () => request<Record<string, unknown>>('/api/kiosk/lock', { method: 'POST', body: {} }),
+    // The route answers with the session it just granted, so the caller never
+    // has to ask a cache whether the unlock took (#294).
+    request<{ lock?: import('./types').KioskStatus; kiosk?: import('./types').KioskStatus; authorized?: boolean; expires_in?: number }>(
+      '/api/kiosk/unlock',
+      { method: 'POST', body: { pin } },
+    ),
+  kioskLock: () =>
+    request<{ lock?: import('./types').KioskStatus; kiosk?: import('./types').KioskStatus; authorized?: boolean }>(
+      '/api/kiosk/lock',
+      { method: 'POST', body: {} },
+    ),
   kioskEnable: (pin: string) =>
     request<Record<string, unknown>>('/api/kiosk/enable', { method: 'POST', body: { pin } }),
   kioskDisable: (pin: string) =>

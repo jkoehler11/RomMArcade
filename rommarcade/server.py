@@ -2879,17 +2879,18 @@ class App:
                 f"{kiosk_policy.OPERATOR_COOKIE}={result['token']}; Path=/; "
                 f"Max-Age={int(result['expires_in'])}; HttpOnly; SameSite=Strict"
             )
+            # The route granted the session, so it answers with the fact it
+            # produced: a client that reads a cache instead believes it is
+            # locked whenever that refresh fails (#294).
             return 200, {**JSON, "Set-Cookie": cookie}, {
-                **_both_names(self.kiosk_status()),
-                "authorized": True,
+                **_both_names({**self.kiosk_status(), "authorized": True}),
                 "expires_in": int(result["expires_in"]),
             }
 
         if route == ("POST", "/api/kiosk/lock"):
             self.operator.revoke(_operator_token(headers))
             return 200, {**JSON, "Set-Cookie": f"{kiosk_policy.OPERATOR_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"}, {
-                **_both_names(self.kiosk_status()),
-                "authorized": False,
+                **_both_names({**self.kiosk_status(), "authorized": False}),
             }
 
         if route == ("POST", "/api/kiosk/enable"):
