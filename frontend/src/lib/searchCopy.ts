@@ -27,56 +27,95 @@ export const TYPE_LABELS: Record<SearchType, string> = {
   install: 'Installed games',
 }
 
-const PLAIN: Record<SearchCause, string> = {
-  offline: 'the RomM server did not answer',
-  auth: 'the RomM server rejected the saved token',
-  server_error: 'the RomM server answered with an error',
-  unavailable: 'this RomM server does not offer them',
-  not_configured: 'search is not configured',
-  emulation_off: 'the emulator manager is turned off in RomMArcade',
-  emulation_not_configured: 'RomMArcade has no EmuDeck folder set',
-}
-
 export type BannerAction = 'retry' | 'settings' | 'none'
 
-/** What the cause allows.  Only a cause a retry can change earns a Retry. */
+/** Where a `settings` action goes and what it is called, as one fact. */
+export interface CauseTarget {
+  route: string
+  label: string
+}
+
+/** Everything one cause says.  Sentence, button and destination together. */
+export interface CauseCopy {
+  /** What the button does.  Only a cause a retry can change earns a Retry. */
+  action: BannerAction
+  /** The sentence, built from the source where the remedy depends on it. */
+  sentence: (source: SearchSource) => string
+  /** The clause a type-scoped sentence appends after "could not be read: ". */
+  clause: string
+  /** Present exactly when `action` is `settings`; asserted by the completeness test. */
+  target?: CauseTarget
+}
+
+const SERVER_SETTINGS: CauseTarget = { route: '/settings', label: 'Server settings' }
+const EMULATORS: CauseTarget = { route: '/emulators', label: 'Open Emulators' }
+
 /**
- * Where a `settings` action goes, and what it is called.
+ * One row per cause: the sentence, the button's label and the route it opens.
  *
- * One function because a label and a route that decide separately can disagree
- * — "Server settings" opening Emulators is exactly that bug (#223, #230).
+ * The table is the home of the copy rather than a helper beside it, because a
+ * cause whose sentence and action are decided in two places drifts — a label
+ * that named one screen while the route opened another shipped twice (#223,
+ * #230).  Adding a cause now means making the three decisions in one row, and
+ * `tests/searchCopy.spec.ts` asserts the table covers the vocabulary exactly.
  */
-export function settingsTarget(cause?: SearchCause | ''): { route: string; label: string } {
-  const emulators = String(cause ?? '').startsWith('emulation_')
-  return emulators
-    ? { route: '/emulators', label: 'Open Emulators' }
-    : { route: '/settings', label: 'Server settings' }
+export const CAUSE_COPY: Record<SearchCause, CauseCopy> = {
+  offline: {
+    action: 'retry',
+    clause: 'the RomM server did not answer',
+    sentence: () => 'Search is offline: the RomM server did not answer.',
+  },
+  auth: {
+    action: 'settings',
+    target: SERVER_SETTINGS,
+    clause: 'the RomM server rejected the saved token',
+    sentence: () => 'Search cannot sign in: the RomM server rejected the saved token.',
+  },
+  server_error: {
+    action: 'retry',
+    clause: 'the RomM server answered with an error',
+    sentence: () => 'Search failed: the RomM server answered with an error.',
+  },
+  unavailable: {
+    action: 'none',
+    clause: 'this RomM server does not offer them',
+    sentence: () => 'Search is not available on this RomM server.',
+  },
+  not_configured: {
+    action: 'none',
+    clause: 'search is not configured',
+    sentence: (source) => (source === 'hosted'
+      ? 'Hosted search is not configured: add your Algolia keys.'
+      : 'Search is not configured: fix the RomM server address.'),
+  },
+  // The only sentences allowed to name RomMArcade as the thing that did not do
+  // something: these are our switch and our folder, and each opens Emulators.
+  emulation_off: {
+    action: 'settings',
+    target: EMULATORS,
+    clause: 'the emulator manager is turned off in RomMArcade',
+    sentence: () => 'Saves, states and BIOS could not be read: the emulator manager is turned off in RomMArcade.',
+  },
+  emulation_not_configured: {
+    action: 'settings',
+    target: EMULATORS,
+    clause: 'RomMArcade has no EmuDeck folder set',
+    sentence: () => 'Saves, states and BIOS could not be read: RomMArcade has no EmuDeck folder set.',
+  },
 }
 
 export function actionFor(cause: SearchCause): BannerAction {
-  if (cause === 'offline' || cause === 'server_error') return 'retry'
-  if (cause === 'auth' || cause === 'emulation_off' || cause === 'emulation_not_configured') return 'settings'
-  return 'none'
+  return CAUSE_COPY[cause].action
 }
 
 export function failureSentence(cause: SearchCause, source: SearchSource): string {
-  if (cause === 'not_configured') {
-    return source === 'hosted'
-      ? 'Hosted search is not configured: add your Algolia keys.'
-      : 'Search is not configured: fix the RomM server address.'
-  }
-  // The prefix names what the app tried to do (search); the clause names what
-  // the server did.  A server that answered — with an error, or with a refusal —
-  // is never called "offline".
-  if (cause === 'server_error') return `Search failed: ${PLAIN[cause]}.`
-  if (cause === 'auth') return `Search cannot sign in: ${PLAIN[cause]}.`
-  // The one sentence allowed to name RomMArcade as the thing that did not do
-  // something: this is our switch, and the remedy is a screen in this app.
-  if (cause === 'emulation_off' || cause === 'emulation_not_configured') {
-    return `Saves, states and BIOS could not be read: ${PLAIN[cause]}.`
-  }
-  if (cause === 'unavailable') return 'Search is not available on this RomM server.'
-  return `Search is offline: ${PLAIN[cause]}.`
+  return CAUSE_COPY[cause].sentence(source)
+}
+
+/** The label and the route from one row, so they cannot disagree. */
+export function settingsTarget(cause?: SearchCause | ''): CauseTarget {
+  const row = cause ? CAUSE_COPY[cause as SearchCause] : undefined
+  return row?.target ?? SERVER_SETTINGS
 }
 
 export function typeList(types: SearchType[], midSentence = false): string {
@@ -149,7 +188,7 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
     }
     return {
       kind: 'some',
-      sentence: `${typeList(failures, true)} could not be read: ${PLAIN[cause]}.`,
+      sentence: `${typeList(failures, true)} could not be read: ${CAUSE_COPY[cause].clause}.`,
       action: actionFor(cause),
       cause,
       types: failures,

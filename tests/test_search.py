@@ -8,11 +8,13 @@ fan-out for saves, states and BIOS is a design the cabinet can afford.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -690,6 +692,33 @@ class UnconfiguredDeckTests(unittest.TestCase):
         self.assertEqual(sources.calls["saves:snes"], 1)
         self.assertEqual(sources.calls["saves:gba"], 1)
         self.assertEqual(sources.calls["states:snes"], 1)
+
+
+class CauseCopyParityTests(unittest.TestCase):
+    """The browser's copy table and the backend's vocabulary are one set.
+
+    A cause the server can send with no row in `CAUSE_COPY` renders nothing, and
+    a row for a cause the server cannot send is dead copy — both invisible to a
+    typing check, so the two files are read against each other.
+    """
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def _frontend(self, name: str) -> str:
+        return (self.ROOT / "frontend" / "src" / "lib" / name).read_text()
+
+    def test_the_frontend_vocabulary_is_the_backend_vocabulary(self):
+        source = self._frontend("search.ts")
+        block = source.split("export const SEARCH_CAUSES = [", 1)[1].split("] as const", 1)[0]
+        browser = set(re.findall(r"'([a-z_]+)'", block))
+        self.assertEqual(browser, set(search.CAUSES))
+
+    def test_every_cause_has_exactly_one_copy_row(self):
+        source = self._frontend("searchCopy.ts")
+        block = source.split("export const CAUSE_COPY", 1)[1]
+        rows = set(re.findall(r"^  ([a-z_]+): \{", block, re.M))
+        self.assertEqual(rows, set(search.CAUSES))
+        self.assertEqual(len(re.findall(r"^\s+target: ", block, re.M)), 3, "auth, emulation_off, emulation_not_configured")
 
 
 class AdapterTests(unittest.TestCase):

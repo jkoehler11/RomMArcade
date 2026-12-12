@@ -19,8 +19,11 @@ export const SEARCH_TYPES = ['game', 'soundtrack', 'save', 'state', 'bios', 'ins
 export type SearchType = (typeof SEARCH_TYPES)[number]
 
 /** The browser's failure vocabulary; the backend sends codes, never prose. */
-export type SearchCause =
-  | 'offline' | 'auth' | 'server_error' | 'unavailable' | 'not_configured' | 'emulation_off' | 'emulation_not_configured'
+export const SEARCH_CAUSES = [
+  'offline', 'auth', 'server_error', 'unavailable',
+  'not_configured', 'emulation_off', 'emulation_not_configured',
+] as const
+export type SearchCause = (typeof SEARCH_CAUSES)[number]
 /** `query too short` is a third state, not a failure: nothing was asked. */
 export type SearchReason = '' | 'query too short' | 'budget_spent'
 export type SearchSource = 'local' | 'hosted'
