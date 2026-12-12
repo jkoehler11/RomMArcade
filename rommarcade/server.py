@@ -2923,6 +2923,14 @@ class App:
         if route in (("POST", "/api/window/minimize"), ("POST", "/api/window/maximize"), ("POST", "/api/window/close")):
             return 200, JSON, self.set_window_action(route[1].rsplit("/", 1)[-1])
 
+        if route == ("POST", "/api/window/drag"):
+            # WebKitGTK ignores `-webkit-app-region`, so a press on the strip
+            # asks the shell to start a native move.  Browsers answer 409.
+            point = body or {}
+            return 200, JSON, self.set_window_action(
+                "drag", {"x": point.get("x"), "y": point.get("y")},
+            )
+
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
             return 200, JSON, {

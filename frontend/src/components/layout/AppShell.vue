@@ -19,6 +19,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
+import TitleBar from '@/components/layout/TitleBar.vue'
 
 export interface NavItem {
   key: string
@@ -109,9 +110,9 @@ function closeDrawer(restore = true): void {
   if (restore) opener?.focus({ preventScroll: true })
 }
 
-function toggleDrawer(event: Event): void {
+function toggleDrawer(event?: Event): void {
   if (drawer.value) closeDrawer()
-  else openDrawer(event)
+  else openDrawer(event ?? new Event('drawer'))
 }
 
 
@@ -127,7 +128,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="!props.kiosk" class="shell">
+  <div v-if="!props.kiosk" class="app-frame">
+    <TitleBar v-if="frameless" :narrow="!wide" @menu="toggleDrawer" />
+    <div class="shell">
     <div
       v-if="drawer && !wide"
       class="scrim"
@@ -139,7 +142,7 @@ onBeforeUnmount(() => {
     <aside class="sidebar" :class="{ open: drawer }" :inert="!wide && !drawer ? true : undefined">
       <!-- With the desktop titlebar present the strip owns the brand; two
            wordmarks in one corner is the arrangement the reference avoids. -->
-      <RouterLink v-if="!frameless" class="brand" to="/" aria-label="RomMArcade library">
+      <RouterLink v-if="!frameless || !wide" class="brand" to="/" aria-label="RomMArcade library">
         <span class="brand-glyph"><AppIcon name="cart" :size="18" /></span>
         <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
       </RouterLink>
@@ -170,7 +173,7 @@ onBeforeUnmount(() => {
     <div class="pane">
       <header class="topbar">
         <button
-          v-if="!wide"
+          v-if="!wide && !frameless"
           type="button"
           class="menu-btn"
           aria-label="Open navigation"
@@ -197,6 +200,7 @@ onBeforeUnmount(() => {
       <main class="view" :inert="drawer && !wide ? true : undefined">
         <slot />
       </main>
+    </div>
     </div>
   </div>
 </template>
@@ -232,6 +236,13 @@ onBeforeUnmount(() => {
   /* The field gives way to the trigger; one search control, not two. */
   .topbar :deep(.searchbox) { display: none; }
 }
+/* With a strip above it the in-app header is the 44 px band: the field flexes
+   when it is shown, the pills keep their size. */
+.app-frame .titlebar + .shell .topbar {
+  height: 44px; padding: 4px 8px; gap: .5rem; flex-wrap: nowrap;
+}
+.app-frame .titlebar + .shell .topbar .searchbox { flex: 1 1 auto; min-width: 0; }
+.app-frame .titlebar + .shell .topbar > :not(.searchbox) { flex: none; }
 .menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .55); z-index: 40; }
 

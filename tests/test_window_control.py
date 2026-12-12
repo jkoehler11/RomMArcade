@@ -44,6 +44,13 @@ class WindowActionTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(seen, [("fullscreen", True)])
 
+    def test_a_press_on_the_strip_asks_for_a_native_move(self):
+        seen: list[tuple[str, object]] = []
+        self.app.window_control = lambda action, value=None: seen.append((action, value)) or {"supported": True}
+        status, _, payload = self.app.dispatch("POST", "/api/window/drag", {}, {"x": 120, "y": 14})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(seen, [("drag", {"x": 120, "y": 14})])
+
     def test_the_browser_ui_says_there_is_no_window(self):
         status, _, payload = self.app.dispatch("POST", "/api/window/close", {}, {})
         self.assertEqual(status, 409)

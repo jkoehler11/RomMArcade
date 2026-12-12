@@ -6,6 +6,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import AppShell from '@/components/layout/AppShell.vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
+import { VueQueryPlugin } from '@tanstack/vue-query'
+import { createQueryClient } from '@/api/queryClient'
 
 const NAV = [
   { key: 'library', label: 'Library', to: '/' },
@@ -43,7 +45,7 @@ function mountShell(props: Record<string, unknown> = {}) {
   const router = makeRouter()
   const wrapper = mount(AppShell, {
     props: { items: NAV, active: 'library', ...props },
-    global: { plugins: [router] },
+    global: { plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never] },
     attachTo: document.body,
   })
   return { wrapper, router }
@@ -78,7 +80,9 @@ describe('AppShell', () => {
       window: { frameless: true },
     } as never
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('.brand').exists()).toBe(false)
+    // Wide: the strip owns it, the sidebar does not.
+    expect(wrapper.find('.sidebar .brand').exists()).toBe(false)
+    expect(wrapper.find('.titlebar .titlebar-brand').exists()).toBe(true)
   })
 
   it('renders nothing at all on a cabinet', () => {

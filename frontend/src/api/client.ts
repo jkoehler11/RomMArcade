@@ -502,7 +502,7 @@ export const api = {
       method: 'POST',
       body: { fullscreen },
     }),
-  windowAction: (action: 'minimize' | 'maximize' | 'close') =>
+  windowAction: (action: 'minimize' | 'maximize' | 'close' | 'drag') =>
     request<{ supported: boolean }>(`/api/window/${action}`, { method: 'POST', body: {} }),
   kiosk: () => request<import('./types').KioskStatus>('/api/kiosk'),
   kioskUnlock: (pin: string) =>

@@ -394,7 +394,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # the state is tracked here -- starting from what the window was created with.
     fullscreen_state = {"fullscreen": bool(fullscreen)}
 
-    def window_control(action: str, value: bool | None = None) -> dict:
+    def window_control(action: str, value: object = None) -> dict:
         """One hook for the titlebar's four actions.
 
         `fullscreen` toggles the screen; the other three are the controls a
@@ -415,6 +415,16 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
                 return {"supported": False}
             method()
             return {"supported": True, "maximized": None}
+        if action == "drag":
+            # GTK starts a move from a button press on the window itself.  The
+            # webview does not expose it on every backend, so this reports
+            # unsupported rather than pretending; X11 is measured by #258.
+            begin = getattr(window, "begin_move_drag", None)
+            if begin is None:
+                return {"supported": False}
+            point = value if isinstance(value, dict) else {}
+            begin(1, int(point.get("x") or 0), int(point.get("y") or 0), 0)
+            return {"supported": True}
         if action == "close":
             method = getattr(window, "destroy", None)
             if method is None:
