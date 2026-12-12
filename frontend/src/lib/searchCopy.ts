@@ -28,7 +28,7 @@ export const TYPE_LABELS: Record<SearchType, string> = {
 
 const PLAIN: Record<SearchCause, string> = {
   offline: 'the RomM server did not answer',
-  auth: 'the RomM server rejected the RomMArcade token',
+  auth: 'the RomM server rejected the saved token',
   server_error: 'the RomM server answered with an error',
   unavailable: 'this RomM server does not offer them',
   not_configured: 'search is not configured',
@@ -49,9 +49,11 @@ export function failureSentence(cause: SearchCause, source: SearchSource): strin
       ? 'Hosted search is not configured: add your Algolia keys.'
       : 'Search is not configured: fix the RomM server address.'
   }
-  // Each cause owns its prefix: `server_error` under "offline" reads as a
-  // contradiction ("offline: the server answered with an error").
+  // The prefix names what the app tried to do (search); the clause names what
+  // the server did.  A server that answered — with an error, or with a refusal —
+  // is never called "offline".
   if (cause === 'server_error') return `Search failed: ${PLAIN[cause]}.`
+  if (cause === 'auth') return `Search cannot sign in: ${PLAIN[cause]}.`
   if (cause === 'unavailable') return 'Search is not available on this RomM server.'
   return `Search is offline: ${PLAIN[cause]}.`
 }
@@ -67,6 +69,8 @@ export type BannerKind = 'all' | 'some' | 'partial' | 'capability'
 export interface Banner {
   kind: BannerKind
   sentence: string
+  /** A second line only where the next step is a guess (a rejected token). */
+  detail?: string
   action: BannerAction
   /** The types this banner speaks about, so the caller can key its row. */
   types: SearchType[]
@@ -101,7 +105,15 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
       : (Object.keys(body.counts) as SearchType[])
     const allDown = asked.every((type) => failures.includes(type))
     if (allDown && failures.length >= asked.length) {
-      return { kind: 'all', sentence: failureSentence(cause, body.source), action: actionFor(cause), types: failures }
+      return {
+        kind: 'all',
+        sentence: failureSentence(cause, body.source),
+        detail: cause === 'auth'
+          ? 'The token may have been revoked in RomM, or that RomM user\'s password changed.'
+          : undefined,
+        action: actionFor(cause),
+        types: failures,
+      }
     }
     return {
       kind: 'some',
@@ -130,12 +142,18 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
   // keystroke.  Filtering to that type is asking about it.
   const capabilities = down.filter((type) => body.unavailable[type] === 'unavailable')
   if (capabilities.length) {
-    const asked = context.selectedTypes
-    const onlyAsked = Boolean(asked?.length) && asked!.every((type) => capabilities.includes(type))
-    if (!context.hasRows || onlyAsked) {
+    const asked = context.selectedTypes?.length
+      ? context.selectedTypes
+      : (Object.keys(body.counts) as SearchType[])
+    const allCapability = asked.every((type) => capabilities.includes(type))
+    if (!context.hasRows || allCapability) {
+      // Type-scoped unless every type asked for is a capability: the broad
+      // "search is not available" claim is false when five types answered and
+      // only the sixth is missing, and a header underneath would contradict it.
       return {
         kind: 'capability',
-        sentence: failureSentence('unavailable', body.source),
+        sentence: `${typeList(capabilities)} are not available on this RomM server.`,
+        detail: allCapability && !context.hasRows ? 'Nothing is wrong with your library.' : undefined,
         action: 'none',
         types: capabilities,
       }
@@ -148,8 +166,12 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
  * A capability type keeps its group header where it would have been, with the
  * fact in it and no rows — otherwise "no matches" is the only answer someone
  * searching for a soundtrack on a server without a music API ever gets.
+ *
+ * Short and type-scoped: the header is a type, and a panel that still shows
+ * four game rows needs no reassurance.  The long "nothing is wrong with your
+ * library" line belongs to the whole-panel block, where there are no rows.
  */
 export function capabilityNotice(type: SearchType): string {
   const label = (TYPE_LABELS[type] ?? type).toLowerCase()
-  return `This RomM server does not serve ${label}, so there is nothing here to search. Nothing is wrong with your library.`
+  return `This RomM server does not offer ${label}, so there is nothing here to search.`
 }

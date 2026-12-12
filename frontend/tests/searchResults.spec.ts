@@ -112,7 +112,7 @@ describe('SearchResults', () => {
     const note = wrapper.get('.search-group-note')
     expect(note.text()).toBe('not available on this server')
     expect(wrapper.get('.search-capability-text').text())
-      .toContain('This RomM server does not serve soundtracks')
+      .toBe('This RomM server does not offer soundtracks, so there is nothing here to search.')
     expect(wrapper.find('.search-capability [tabindex]').exists()).toBe(false)
   })
 
@@ -126,7 +126,28 @@ describe('SearchResults', () => {
         }),
       },
     })
-    expect(wrapper.get('.search-banner').text()).toContain('Search is not available')
+    expect(wrapper.get('.search-banner').text()).toContain('Soundtracks are not available on this RomM server.')
+    expect(wrapper.find('.search-capability').exists()).toBe(false)
+  })
+
+  it('renders a failure first and keeps a capability out of the sentence', () => {
+    // hermes' fixture: saves failed, soundtracks merely absent, no rows.
+    const wrapper = mount(SearchResults, {
+      props: {
+        body: body({
+          total: 0,
+          counts: { ...body().counts, save: null, soundtrack: null },
+          unavailable: { save: 'offline', soundtrack: 'unavailable' },
+        }),
+      },
+    })
+    const banner = wrapper.get('.search-banner')
+    expect(banner.text()).toContain('Saves could not be read: the RomM server did not answer.')
+    expect(banner.text()).not.toContain('Soundtracks')
+    expect(wrapper.get('.banner-action').text()).toContain('Retry')
+    // Zero rows: no group header, so the capability says nothing here.
+    expect(wrapper.find('.search-capability').exists()).toBe(false)
+    expect(wrapper.find('.search-rowgroup').exists()).toBe(false)
   })
 
   it('shows recent searches and no banner for a query that was never sent', () => {
