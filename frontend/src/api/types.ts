@@ -25,6 +25,8 @@ export interface ServerStatus {
   error?: string
   /** HTTP status when RomM answered with a refusal; 0 when nothing answered. */
   error_code?: number
+  /** The failure vocabulary, computed by the server's own `cause_of`. */
+  cause?: string
 }
 
 export interface EmulationStatus {

@@ -95,7 +95,8 @@ describe('Server settings status line', () => {
     const wrapper = mountView()
 
     const line = statusText(wrapper)
-    expect(line).toBe("RomM didn't answer at http://old.example:7676. Check the address and that RomM is running.")
+    // One table, no host or port in the sentence (#251).
+    expect(line).toBe('The RomM server did not answer.')
     expect(line).not.toContain('Errno')
     expect(wrapper.get('.server-status').classes()).toContain('bad')
   })
@@ -110,8 +111,7 @@ describe('Server settings status line', () => {
     const wrapper = mountView()
 
     const line = statusText(wrapper)
-    expect(line).toContain('refused the credentials')
-    expect(line).not.toContain('Check the address')
+    expect(line).toBe('The RomM server rejected the saved token.')
     expect(wrapper.get('.server-status').classes()).toContain('bad')
   })
 

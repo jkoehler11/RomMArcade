@@ -14,6 +14,7 @@ import PlatformCard from '@/components/ui/PlatformCard.vue'
 import SectionRail from '@/components/ui/SectionRail.vue'
 import GameCard from '@/components/rom/GameCard.vue'
 import HeroBanner from '@/components/rom/HeroBanner.vue'
+import { plainFor } from '@/lib/searchCopy'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 const status = useStatusStore()
@@ -180,6 +181,16 @@ const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.
  */
 const showHero = computed(() => Boolean(featured.value))
 
+/**
+ * The failed read in the same words every other place uses for that cause.
+ * A refused connection read as "answered with an error" here while the sidebar
+ * and the chip said otherwise (#251): one row, one sentence.
+ */
+const failedReadSentence = computed(() => {
+  const plain = plainFor(status.server?.value?.cause)
+  return plain ? `${plain} Your games are still on the server.` : 'The library could not be read. Your games are still on the server.'
+})
+
 const isEmpty = computed(() => !loading.value && !shownFailure.value.failed.length
   && !recentQuery.stale.value && !recent.value.length && !installs.value.length)
 
@@ -203,11 +214,11 @@ function retryFailed(): void {
     glyph="alert"
     tone="bad"
     title="Your library didn't load"
-    body="RomM answered with an error, so there are no rows to show. Your games are still on the server."
+    :body="failedReadSentence"
     :detail="shownFailure.detail"
   >
     <div class="row">
-      <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Try again</button>
+      <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Retry</button>
       <RouterLink class="btn ghost" to="/settings/server"><AppIcon name="server" /> Server settings</RouterLink>
     </div>
   </EmptyState>
@@ -220,7 +231,7 @@ function retryFailed(): void {
         :detail="shownFailure.detail"
       >
         <template #action>
-          <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Try again</button>
+          <button class="btn" type="button" @click="retryFailed"><AppIcon name="refresh" /> Retry</button>
         </template>
       </Banner>
     </div>

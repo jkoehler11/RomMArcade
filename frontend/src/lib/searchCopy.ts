@@ -43,6 +43,12 @@ export interface CauseCopy {
   sentence: (source: SearchSource) => string
   /** The clause a type-scoped sentence appends after "could not be read: ". */
   clause: string
+  /** The failure in one neutral sentence, for the library card and Settings. */
+  plain: string
+  /** The header chip's word. */
+  chip: string
+  /** The sidebar's word for the same state. */
+  status: string
   /** Present exactly when `action` is `settings`; asserted by the completeness test. */
   target?: CauseTarget
 }
@@ -63,27 +69,42 @@ export const CAUSE_COPY: Record<SearchCause, CauseCopy> = {
   offline: {
     action: 'retry',
     clause: 'the RomM server did not answer',
+    plain: 'The RomM server did not answer.',
+    chip: 'Offline',
+    status: 'Not connected',
     sentence: () => 'Search is offline: the RomM server did not answer.',
   },
   auth: {
     action: 'settings',
     target: SERVER_SETTINGS,
     clause: 'the RomM server rejected the saved token',
+    plain: 'The RomM server rejected the saved token.',
+    chip: 'Sign-in',
+    status: 'Signed out',
     sentence: () => 'Search cannot sign in: the RomM server rejected the saved token.',
   },
   server_error: {
     action: 'retry',
     clause: 'the RomM server answered with an error',
+    plain: 'The RomM server answered with an error.',
+    chip: 'Error',
+    status: 'Connected, with errors',
     sentence: () => 'Search failed: the RomM server answered with an error.',
   },
   unavailable: {
     action: 'none',
     clause: 'this RomM server does not offer them',
+    plain: 'This RomM server does not offer that.',
+    chip: 'Limited',
+    status: 'Connected',
     sentence: () => 'Search is not available on this RomM server.',
   },
   not_configured: {
     action: 'none',
     clause: 'search is not configured',
+    plain: 'This RomM server address is not set up.',
+    chip: 'Setup',
+    status: 'Not set up',
     sentence: (source) => (source === 'hosted'
       ? 'Hosted search is not configured: add your Algolia keys.'
       : 'Search is not configured: fix the RomM server address.'),
@@ -94,12 +115,18 @@ export const CAUSE_COPY: Record<SearchCause, CauseCopy> = {
     action: 'settings',
     target: EMULATORS,
     clause: 'the emulator manager is turned off in RomMArcade',
+    plain: 'The emulator manager is turned off in RomMArcade.',
+    chip: 'Setup',
+    status: 'Connected',
     sentence: () => 'Saves, states and BIOS could not be read: the emulator manager is turned off in RomMArcade.',
   },
   emulation_not_configured: {
     action: 'settings',
     target: EMULATORS,
     clause: 'RomMArcade has no EmuDeck folder set',
+    plain: 'RomMArcade has no EmuDeck folder set.',
+    chip: 'Setup',
+    status: 'Connected',
     sentence: () => 'Saves, states and BIOS could not be read: RomMArcade has no EmuDeck folder set.',
   },
 }
@@ -247,4 +274,22 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
 export function capabilityNotice(type: SearchType): string {
   const label = (TYPE_LABELS[type] ?? type).toLowerCase()
   return `This RomM server does not offer ${label}, so there is nothing here to search.`
+}
+
+/** The neutral sentence for a cause, or '' when the code is not one of ours. */
+export function plainFor(cause?: string | null): string {
+  const row = cause ? (CAUSE_COPY as Record<string, CauseCopy>)[cause] : undefined
+  return row?.plain ?? ''
+}
+
+/** The header chip's word for a cause. */
+export function chipFor(cause?: string | null): string {
+  const row = cause ? (CAUSE_COPY as Record<string, CauseCopy>)[cause] : undefined
+  return row?.chip ?? ''
+}
+
+/** The sidebar's word for a cause. */
+export function statusFor(cause?: string | null): string {
+  const row = cause ? (CAUSE_COPY as Record<string, CauseCopy>)[cause] : undefined
+  return row?.status ?? ''
 }

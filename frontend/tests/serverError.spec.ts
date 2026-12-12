@@ -1,7 +1,8 @@
 /**
- * #82/#83-adjacent: one table for every place the app describes a server.
- * The old Settings line said "check the address" for a 401, because
- * `server_status()` threw the HTTP status away; `error_code` now carries it.
+ * One table for every place the app describes a server (#82/#83), now the same
+ * table the search panel and the library card render (#251).  The sentence is
+ * keyed on the server's `cause`; `error_code` is only the fallback for a build
+ * too old to send it.  No host, port or path in user-facing prose.
  */
 import { describe, expect, it } from 'vitest'
 import { describeServer } from '@/lib/serverError'
@@ -23,32 +24,27 @@ function server(overrides: Partial<ServerStatus> = {}): ServerStatus {
 }
 
 describe('describeServer', () => {
-  it('names credentials for a 401, not the address', () => {
-    const note = describeServer(server({ error_code: 401 }))
-    expect(note.text).toContain('refused the credentials')
-    expect(note.text).not.toContain("Check the address")
-    expect(note.tone).toBe('bad')
+  it('reads the role from the cause the server sends', () => {
+    expect(describeServer(server({ cause: 'auth', error_code: 401 })).text)
+      .toBe('The RomM server rejected the saved token.')
+    expect(describeServer(server({ cause: 'server_error', error_code: 502 })).text)
+      .toBe('The RomM server answered with an error.')
+    expect(describeServer(server({ cause: 'offline', error_code: 0 })).text)
+      .toBe('The RomM server did not answer.')
   })
 
-  it('names permission for a 403', () => {
-    expect(describeServer(server({ error_code: 403 })).text).toContain("isn't allowed to read the library")
+  it('falls back to the status code for a server that sends no cause', () => {
+    expect(describeServer(server({ error_code: 403 })).text).toBe('The RomM server rejected the saved token.')
+    expect(describeServer(server({ error_code: 404 })).text).toBe('This RomM server does not offer that.')
+    expect(describeServer(server({ error_code: 502 })).text).toBe('The RomM server answered with an error.')
+    expect(describeServer(server({ error_code: 0 })).text).toBe('The RomM server did not answer.')
   })
 
-  it('names the path for a 404', () => {
-    const text = describeServer(server({ error_code: 404 })).text
-    expect(text).toContain('404')
-    expect(text).toContain("Check the address's path")
-  })
-
-  it('names the status for a 5xx', () => {
-    expect(describeServer(server({ error_code: 502 })).text).toContain('answered with an error (502)')
-  })
-
-  it('gives address advice only when nothing answered', () => {
-    const text = describeServer(server({ error_code: 0 })).text
-    expect(text).toBe(
-      "RomM didn't answer at http://nas.example:7676. Check the address and that RomM is running.",
-    )
+  it('never prints a host, a port or a path', () => {
+    for (const code of [0, 401, 403, 404, 409, 500, 502]) {
+      const text = describeServer(server({ error_code: code })).text
+      expect(text, String(code)).not.toMatch(/https?:\/\/|:\d{2,5}\b|\/api\//)
+    }
   })
 
   it('still describes a reachable server', () => {
