@@ -137,14 +137,29 @@ def _window_kwargs(data: dict) -> dict:
         "text_select": True,
     }
     # The custom titlebar is opt-in until it has a platform matrix: a frameless
-    # window on a backend that cannot drag it is a window nobody can move.
-    if window.get("frameless"):
+    # window on a backend that cannot drag it is a window nobody can move.  On
+    # Wayland a toplevel cannot position itself (`gtk_window_move` is a no-op),
+    # and a drag needs the seat serial of the press, which an HTTP call cannot
+    # carry — so Wayland keeps the frame the compositor drew.
+    if window.get("frameless") and _frameless_supported():
         kwargs["frameless"] = True
     for key in ("x", "y"):
         value = window.get(key)
         if isinstance(value, int):
             kwargs[key] = value
     return kwargs
+
+
+def _frameless_supported() -> bool:
+    """A frameless window can be moved on X11; on Wayland it cannot."""
+    session = os.environ.get("XDG_SESSION_TYPE", "").lower()
+    if session == "wayland":
+        return False
+    if session == "x11":
+        return True
+    # No session type (a plain `serve`, a container): assume the frame is ours
+    # only when there is an X display and no Wayland one.
+    return bool(os.environ.get("DISPLAY")) and not os.environ.get("WAYLAND_DISPLAY")
 
 
 def _wants_maximized(data: dict) -> bool:
@@ -370,6 +385,9 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
 
     window, after_start = open_window(base)
     app.focus_hook = lambda: _raise_window(window)
+    # What the UI is told, not what the config asked for: the shell knows
+    # whether this session can move a frameless window at all.
+    app.window_frameless = bool(window_kwargs.get("frameless"))
 
     # F11 in the page asks the window, not the document: in the desktop app the
     # webview window owns the screen. `Window` exposes no fullscreen property, so

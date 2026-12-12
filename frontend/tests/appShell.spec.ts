@@ -164,6 +164,17 @@ describe('AppShell', () => {
     expect(wrapper.get('.side-status').text()).toContain('Connected, with errors')
   })
 
+  it('replaces the header field with a search trigger at 360', async () => {
+    setWide(false)
+    const { wrapper } = mountShell()
+    // A 148 px field at 360 is a caret with nowhere to show a result; the
+    // trigger opens the same modal the chord does.
+    const trigger = wrapper.get('.search-trigger')
+    expect(trigger.attributes('aria-label')).toBe('Search')
+    await trigger.trigger('click')
+    expect(wrapper.emitted('search')).toHaveLength(1)
+  })
+
   it('opens as a drawer below 700 px and closes on its own control', async () => {
     setWide(false)
     const { wrapper } = mountShell()
