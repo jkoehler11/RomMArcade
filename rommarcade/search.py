@@ -38,8 +38,17 @@ TIER_PLATFORM = 20
 
 # The only failure vocabulary the browser gets: #183 maps each cause to one
 # sentence, so a reason that leaks a port, a path or an exception string would
-# be untranslatable by construction.
-CAUSES = ("offline", "auth", "server_error", "unavailable")
+# be untranslatable by construction.  `not_configured` is a source that exists
+# but has no credentials (#185's hosted source before setup); `budget_spent` is
+# deliberately NOT here, because a spent monthly allowance is a notice, not a
+# failure — it travels in `reason`, not `unavailable`.
+CAUSES = ("offline", "auth", "server_error", "unavailable", "not_configured")
+
+# `reason` is a closed set of codes, never prose.  The modal switches on it
+# (#181's "query too short" branch), so a source that returns a sentence of its
+# own — "algolia monthly requests spent" — makes the table untranslatable and
+# the structural test unwritable.  New reasons are added here, once.
+REASONS = ("query too short", "budget_spent")
 
 
 def _fold(value: Any) -> str:

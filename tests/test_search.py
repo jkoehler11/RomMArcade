@@ -354,6 +354,36 @@ class WarmRankTests(unittest.TestCase):
         self.assertLess(p95, WARM_P95_BUDGET_MS)
 
 
+class VocabularyTests(unittest.TestCase):
+    """The two closed sets the copy table is keyed on (#183, #185)."""
+
+    def test_every_cause_is_a_member_of_causes(self):
+        class Auth(Exception):
+            status = 401
+
+        class Missing(Exception):
+            status = 404
+
+        class Broken(Exception):
+            status = 503
+
+        for exc in (Auth(), Missing(), Broken(), ConnectionError(), RuntimeError()):
+            self.assertIn(search.cause_of(exc), search.CAUSES)
+
+    def test_reasons_are_codes_from_the_closed_set(self):
+        short = SearchIndex(StubSources()).search("z")
+        self.assertIn(short["reason"], search.REASONS)
+        self.assertEqual(SearchIndex(StubSources()).search("chrono")["reason"], "",
+                         "a successful search carries no reason at all")
+
+    def test_budget_spent_is_a_notice_not_a_cause(self):
+        # A spent allowance still means the source answered; the modal shows an
+        # amber notice, not the failure frame (#183/#185).
+        self.assertIn("budget_spent", search.REASONS)
+        self.assertNotIn("budget_spent", search.CAUSES)
+        self.assertIn("not_configured", search.CAUSES)
+
+
 class _FakeSearchApp:
     """The App search surface with its endpoints replaced by canned rows."""
 
