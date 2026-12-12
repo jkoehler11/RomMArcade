@@ -26,6 +26,7 @@ vi.mock('@/composables/useStatus', () => ({
     load: async () => {},
     refreshStatus: async () => {
       refresh.calls += 1
+      if (apiMock.refreshFails) throw new TypeError('Failed to fetch')
       // The real store refetches: after a failed lock the server still says the
       // session is live, which is the fact the guard has to see.
       if (apiMock.refreshAuthorized !== undefined) {
@@ -37,7 +38,10 @@ vi.mock('@/composables/useStatus', () => ({
     },
   }),
 }))
-vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
+const seenToast = vi.hoisted(() => ({ messages: [] as string[] }))
+vi.mock('@/composables/useToasts', () => ({
+  useToasts: () => ({ toast: (message: string) => { seenToast.messages.push(message) } }),
+}))
 vi.mock('@/api/client', () => ({
   api: {
     platforms: async () => ({ platforms: [] }),
@@ -46,7 +50,10 @@ vi.mock('@/api/client', () => ({
     kioskLock: async () => {
       lock.calls += 1
       if (apiMock.lockRejects) throw new TypeError('Failed to fetch')
-      return { authorized: false }
+      return {
+        lock: { enabled: true, authorized: false },
+        kiosk: { enabled: true, authorized: false },
+      }
     },
     kioskUnlock: async () => ({}),
   },
@@ -67,7 +74,7 @@ vi.mock('@tanstack/vue-query', async () => {
 
 import KioskApp from '@/kiosk/KioskApp.vue'
 
-type ApiMock = { lockRejects: boolean; refreshAuthorized?: boolean }
+type ApiMock = { lockRejects: boolean; refreshFails?: boolean; refreshAuthorized?: boolean }
 const apiMock = vi.hoisted(() => ({ lockRejects: false, refreshAuthorized: undefined }) as unknown as ApiMock)
 const refresh = vi.hoisted(() => ({ calls: 0 }))
 
@@ -357,5 +364,32 @@ describe('Big Picture lock gate (#287)', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(wrapper.findComponent({ name: 'PinDialog' }).props('visible')).toBe(false)
+  })
+})
+
+describe('Big Picture lock answer level (#295)', () => {
+  it('gates on the answer its own call returned when the refresh fails', async () => {
+    vi.useFakeTimers()
+    apiMock.lockRejects = false
+    apiMock.refreshFails = true
+    apiMock.refreshAuthorized = undefined
+    // Stale cache says "unlocked": only the route's answer can settle this.
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    document.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    // The route said `lock.authorized: false`; a top-level read of the same
+    // body is undefined, so this row fails if the consumer points one level up.
+    // Read the queue rather than the DOM: the toaster teleports, and the point
+    // is which branch decided, not where it painted.
+    expect(seenToast.messages).toContain('Big Picture locked after inactivity.')
+    expect(wrapper.text()).not.toContain('Locking did not go through.')
+    apiMock.refreshFails = false
+    vi.useRealTimers()
   })
 })

@@ -213,8 +213,11 @@ async function relock(): Promise<void> {
   let answered: boolean | undefined
   try {
     const result = await api.kioskLock()
-    // The route is the thing that revokes the token, so prefer its answer.
-    if (typeof result?.authorized === 'boolean') answered = result.authorized
+    // The route is the thing that revokes the token, so prefer its answer, at
+    // the level it sends it: the session fact is nested in `lock` (#295), and a
+    // top-level read here was always undefined — a producer with no consumer.
+    const fact = result?.lock?.authorized ?? result?.kiosk?.authorized
+    if (typeof fact === 'boolean') answered = fact
   } catch {
     // The refresh below decides; a cache read here is how a rejected lock
     // toasted success over a live unlock (#292).
