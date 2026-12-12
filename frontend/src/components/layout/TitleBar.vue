@@ -47,6 +47,10 @@ function onDoubleClick(event: MouseEvent): void {
  * click (#258).
  */
 function requestClose(): void {
+  // A guard belongs above every branch that changes state, not just above the
+  // one that sends the request: without this a preview opens a dialog whose
+  // confirm button then does nothing.
+  if (!props.controls) return
   if (downloads.busy.value) {
     confirming.value = true
     return
@@ -59,6 +63,10 @@ function cancelClose(): void {
 }
 
 async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
+  // One guard for all four callers — the three buttons, the close
+  // confirmation and the double-click — so a control announced unavailable
+  // never acts, and a refactor that moves a handler cannot lose the check.
+  if (!props.controls) return
   busy.value = action === 'minimize' ? 'min' : action === 'maximize' ? 'max' : 'close'
   try {
     await api.windowAction(action)

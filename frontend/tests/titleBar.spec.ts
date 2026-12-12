@@ -77,6 +77,16 @@ describe('TitleBar', () => {
     }
   })
 
+  it('opens no dialog in preview, even with a transfer running', async () => {
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const wrapper = mountBar({ preview: true, controls: false })
+    const downloads = useDownloadsStore()
+    downloads.jobs.value = [{ id: 1, rom_id: 2, name: 'Big Game', status: 'downloading' } as never]
+    await wrapper.get('button[aria-label="Close"]').trigger('click')
+    expect(wrapper.find('.close-confirm').exists()).toBe(false)
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('asks before closing over a job, and names the job', async () => {
     const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
     const wrapper = mountBar()
