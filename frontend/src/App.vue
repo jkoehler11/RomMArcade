@@ -169,7 +169,7 @@ onMounted(async () => {
   </div>
 
   <TitleBar v-if="booted && status.status.value?.window?.frameless" />
-  <AppShell v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value">
+  <AppShell v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
     <template #header>
       <SearchBox />
       <UpdatePill />

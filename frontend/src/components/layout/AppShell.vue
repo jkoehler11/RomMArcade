@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
 }>(), { kiosk: false })
 
 const route = useRoute()
+const emit = defineEmits<{ search: [] }>()
 const status = useStatusStore()
 
 const drawer = ref(false)
@@ -178,6 +179,17 @@ onBeforeUnmount(() => {
         >
           ☰
         </button>
+        <!-- At 360 a text field is a caret with nowhere to put a result: the
+             header carries a trigger that opens the same modal as the chord. -->
+        <button
+          v-if="!wide"
+          type="button"
+          class="search-trigger"
+          aria-label="Search"
+          @click="emit('search')"
+        >
+          <AppIcon name="search" :size="16" />
+        </button>
         <slot name="header" />
       </header>
       <!-- While the drawer is open the page behind it is not operable: body
@@ -215,6 +227,11 @@ onBeforeUnmount(() => {
    that behaviour rather than teaching every view a new rule. */
 .view { width: 100%; min-width: 0; }
 .topbar { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
+.search-trigger { width: 44px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
+@media (max-width: 699px) {
+  /* The field gives way to the trigger; one search control, not two. */
+  .topbar :deep(.searchbox) { display: none; }
+}
 .menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .55); z-index: 40; }
 

@@ -50,8 +50,11 @@ class WindowActionTests(unittest.TestCase):
         self.assertIn("browser UI", payload["error"])
 
     def test_status_says_whether_the_shell_draws_its_own_bar(self):
+        # A browser has a frame, so `serve` says false even with the config on.
+        self.app.config.update({"web": {"window": {"frameless": True}}})
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
         self.assertEqual(payload["window"], {"frameless": False})
-        self.app.config.update({"web": {"window": {"frameless": True}}})
+        # The desktop shell sets what it actually created.
+        self.app.window_frameless = True
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
         self.assertEqual(payload["window"], {"frameless": True})

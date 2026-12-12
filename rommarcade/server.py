@@ -2925,12 +2925,11 @@ class App:
 
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
-            window_cfg = ((cfg.get("web") or {}).get("window") or {})
             return 200, JSON, {
-                # Whether the desktop shell draws its own titlebar.  Off unless
-                # `web.window.frameless` is set, because a frameless window on a
-                # backend that cannot drag it is a window nobody can move.
-                "window": {"frameless": bool(window_cfg.get("frameless"))},
+                # Whether *this* window is frameless — the shell decides, since
+                # only it knows the session type.  A browser has a frame, and a
+                # Wayland toplevel cannot be moved, so both say false.
+                "window": {"frameless": bool(getattr(self, "window_frameless", False))},
                 **version_fields(),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,
