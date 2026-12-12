@@ -867,6 +867,9 @@ class App:
             raise HttpError(
                 409,
                 "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+                # A cause the browser can act on: this one is our switch, not
+                # RomM's API, and a 409 alone cannot tell them apart (#221).
+                code="emulation_off",
             )
         if status["provider"] == "unavailable":
             raise HttpError(409, status.get("reason") or "EmuLibrary is unavailable.")
@@ -6552,6 +6555,9 @@ class _AppSearchSources:
         ]
 
     def states(self, platform: str) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+        # The same guard its neighbours use: without it, a disabled manager
+        # reported a confident zero instead of "turned off" (#221).
+        self.app.require_emulation()
         root = self.app.emulibrary.state_dir(platform) or ""
         if not root or not os.path.isdir(root):
             return []

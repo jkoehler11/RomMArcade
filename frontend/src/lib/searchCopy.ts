@@ -15,6 +15,7 @@
  *  - the action follows the cause, not the frame: a partial caused by `auth`
  *    must offer settings, not Retry, or it is "Retry on a 404" again.
  */
+import { SEARCH_TYPES } from './search'
 import type { SearchCause, SearchResponse, SearchSource, SearchType } from './search'
 
 export const TYPE_LABELS: Record<SearchType, string> = {
@@ -32,6 +33,7 @@ const PLAIN: Record<SearchCause, string> = {
   server_error: 'the RomM server answered with an error',
   unavailable: 'this RomM server does not offer them',
   not_configured: 'search is not configured',
+  emulation_off: 'the emulator manager is turned off in RomMArcade',
 }
 
 export type BannerAction = 'retry' | 'settings' | 'none'
@@ -39,7 +41,7 @@ export type BannerAction = 'retry' | 'settings' | 'none'
 /** What the cause allows.  Only a cause a retry can change earns a Retry. */
 export function actionFor(cause: SearchCause): BannerAction {
   if (cause === 'offline' || cause === 'server_error') return 'retry'
-  if (cause === 'auth') return 'settings'
+  if (cause === 'auth' || cause === 'emulation_off') return 'settings'
   return 'none'
 }
 
@@ -54,12 +56,23 @@ export function failureSentence(cause: SearchCause, source: SearchSource): strin
   // is never called "offline".
   if (cause === 'server_error') return `Search failed: ${PLAIN[cause]}.`
   if (cause === 'auth') return `Search cannot sign in: ${PLAIN[cause]}.`
+  // The one sentence allowed to name RomMArcade as the thing that did not do
+  // something: this is our switch, and the remedy is a screen in this app.
+  if (cause === 'emulation_off') {
+    return `Saves, states and BIOS could not be read: ${PLAIN[cause]}.`
+  }
   if (cause === 'unavailable') return 'Search is not available on this RomM server.'
   return `Search is offline: ${PLAIN[cause]}.`
 }
 
-export function typeList(types: SearchType[]): string {
-  const names = types.map((type) => TYPE_LABELS[type] ?? type)
+export function typeList(types: SearchType[], midSentence = false): string {
+  // Mid-sentence the labels read as prose ("Saves, states and BIOS"); acronyms
+  // stay upper ("BIOS") and the first word keeps its capital.
+  const names = types.map((type, index) => {
+    const label = TYPE_LABELS[type] ?? type
+    if (!midSentence || index === 0 || label === label.toUpperCase()) return label
+    return label.toLowerCase()
+  })
   if (names.length <= 1) return names[0] ?? ''
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
@@ -72,6 +85,8 @@ export interface Banner {
   /** A second line only where the next step is a guess (a rejected token). */
   detail?: string
   action: BannerAction
+  /** The cause that produced the action, so the label can name the screen. */
+  cause?: SearchCause
   /** The types this banner speaks about, so the caller can key its row. */
   types: SearchType[]
 }
@@ -93,8 +108,10 @@ function firstCause(causes: Partial<Record<SearchType, SearchCause>>): SearchCau
 
 export function bannerFor(body: SearchResponse | null, context: BannerContext = { hasRows: true }): Banner | null {
   if (!body) return null
-  const down = Object.keys(body.unavailable) as SearchType[]
-  const failures = down.filter((type) => body.unavailable[type] !== 'unavailable')
+  const inTypeOrder = (types: SearchType[]): SearchType[] =>
+    [...types].sort((a, b) => SEARCH_TYPES.indexOf(a) - SEARCH_TYPES.indexOf(b))
+  const down = inTypeOrder(Object.keys(body.unavailable) as SearchType[])
+  const failures = inTypeOrder(down.filter((type) => body.unavailable[type] !== 'unavailable'))
   // Capabilities never compete with failures for the banner.
   if (failures.length) {
     const cause = firstCause(
@@ -112,18 +129,20 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
           ? 'The token may have been revoked in RomM, or that RomM user\'s password changed.'
           : undefined,
         action: actionFor(cause),
+        cause,
         types: failures,
       }
     }
     return {
       kind: 'some',
-      sentence: `${typeList(failures)} could not be read: ${PLAIN[cause]}.`,
+      sentence: `${typeList(failures, true)} could not be read: ${PLAIN[cause]}.`,
       action: actionFor(cause),
+      cause,
       types: failures,
     }
   }
 
-  const partial = Object.keys(body.partial) as SearchType[]
+  const partial = inTypeOrder(Object.keys(body.partial) as SearchType[])
   if (partial.length) {
     // The action follows the cause, not the frame.
     const cause = firstCause(
@@ -133,6 +152,7 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
       kind: 'partial',
       sentence: `${typeList(partial)} are incomplete: some platforms did not answer.`,
       action: actionFor(cause),
+      cause,
       types: partial,
     }
   }
@@ -140,7 +160,7 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
   // A capability with no rows to stand beside speaks; above working rows it
   // stays silent, because "this server has no music API" is not news every
   // keystroke.  Filtering to that type is asking about it.
-  const capabilities = down.filter((type) => body.unavailable[type] === 'unavailable')
+  const capabilities = inTypeOrder(down.filter((type) => body.unavailable[type] === 'unavailable'))
   if (capabilities.length) {
     const asked = context.selectedTypes?.length
       ? context.selectedTypes

@@ -185,6 +185,39 @@ describe('SearchResults', () => {
     expect(games.text()).toContain('3')
   })
 
+  it('on a phone shows non-zero types only, at most three, and never a capability', () => {
+    const wrapper = mount(SearchResults, {
+      props: {
+        narrow: true,
+        body: body({
+          total: 4,
+          counts: { game: 4, soundtrack: null, save: 0, state: 0, bios: 0, install: 2 },
+          unavailable: { soundtrack: 'unavailable' },
+          groups: [{ type: 'game', count: 4, items: [hit('game', 7, 'Chrono Trigger')] }],
+        }),
+      },
+    })
+    const line = wrapper.get('.search-counts-line').text()
+    expect(line).toContain('Games 4')
+    expect(line).toContain('Installed 2')
+    expect(line).not.toContain('Saves')
+    expect(line).not.toContain('Soundtracks')
+  })
+
+  it('on a phone replaces the counts with the unavailable count', () => {
+    const wrapper = mount(SearchResults, {
+      props: {
+        narrow: true,
+        body: body({
+          total: 0,
+          counts: { ...body().counts, game: null },
+          unavailable: { game: 'offline' },
+        }),
+      },
+    })
+    expect(wrapper.get('.search-counts-line').text()).toBe('1 of 6 types unavailable')
+  })
+
   it('says no matches only for a body that answered, and announces it', async () => {
     vi.useFakeTimers()
     const wrapper = mount(SearchResults, { props: { body: body({ total: 0 }) } })
