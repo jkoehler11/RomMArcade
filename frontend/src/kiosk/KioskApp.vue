@@ -183,32 +183,47 @@ const padState: Record<string, boolean> = {}
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
 
-function closeOpenModal(): boolean {
+// Informs, never acts: the old name promised a close it did not perform, and
+// the early returns written against it cancelled the idle lock entirely (#287).
+function dialogIsOpen(): boolean {
   return exitOpen.value
+}
+
+function dismissDialog(): void {
+  exitOpen.value = false
 }
 
 function touch(): void {
   clearTimeout(idleTimer)
-  if (closeOpenModal()) return
   const lock = status.status.value?.lock ?? status.status.value?.kiosk
   const seconds = Number(lock?.idle_seconds) || 0
   if (seconds <= 0) return
   idleTimer = setTimeout(() => {
-    if (closeOpenModal()) return
-    // "Return to the shelf" is not "locked": the operator cookie outlives the
-    // navigation, so an unattended cabinet used to show the shelf while still
-    // accepting writes. Revoke first, then leave the shelf behind (#287).
+    // A dialog left open is the ordinary end of a maintenance session, not a
+    // reason to skip the lock: close it and carry on.
+    if (dialogIsOpen()) dismissDialog()
     void relock()
   }, seconds * 1000)
 }
 
+const lockFailed = ref(false)
+
 async function relock(): Promise<void> {
+  lockFailed.value = false
   try {
     await api.kioskLock()
     await status.refreshStatus()
   } catch {
-    /* the cabinet stays on the shelf either way; the next write is refused */
+    // keep going to the check below: the status tells the truth either way
   }
+  if (status.status.value?.lock?.authorized ?? status.status.value?.kiosk?.authorized) {
+    // The unlock is still live. The shelf is the only thing on screen that
+    // says "locked", so it must not be shown over a session that can write.
+    lockFailed.value = true
+    return
+  }
+  lockFailed.value = false
+  toasts.toast('Big Picture locked after inactivity.', 'good')
   if (route.value.slug) go('')
 }
 
@@ -241,8 +256,16 @@ async function toggleFullscreen(): Promise<void> {
 }
 
 function onKey(event: KeyboardEvent): void {
-  if (closeOpenModal()) return
   touch()
+  if (dialogIsOpen()) {
+    // Escape and Backspace close the dialog; every other key belongs to it and
+    // goes no further. Swallowing all of them read as a hung machine.
+    if (event.key === 'Escape' || event.key === 'Backspace') {
+      event.preventDefault()
+      dismissDialog()
+    }
+    return
+  }
   if (event.key === 'F11') {
     event.preventDefault()
     void toggleFullscreen()
@@ -315,6 +338,9 @@ onMounted(async () => {
   document.addEventListener('keydown', onKey, true)
   for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
   watch(() => status.status.value, () => touch(), { flush: 'post' })
+  // A dialog that was open froze the clock; closing it re-arms instead of
+  // leaving the cabinet with no timer at all.
+  watch(exitOpen, () => touch())
   window.addEventListener('hashchange', () => {
     route.value = parseHash()
     window.setTimeout(focusFirst, 30)
@@ -419,10 +445,14 @@ onBeforeUnmount(() => {
 
     <div class="kiosk-hint"><AppIcon name="settings" :size="12" /> Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</div>
 
+    <div v-if="lockFailed" class="kiosk-banner" role="alert">
+      <span>Locking did not go through. The PIN is still active.</span>
+      <button class="btn small" type="button" @click="relock()">Try again</button>
+    </div>
     <PinDialog
       v-model:visible="exitOpen"
       title="Leave Big Picture"
-      note="Enter the PIN to leave Big Picture on this machine."
+      note="The PIN is asked for again when you come back. Enter it to leave Big Picture on this machine."
       :busy="exitBusy"
       @submit="confirmExit"
     />
