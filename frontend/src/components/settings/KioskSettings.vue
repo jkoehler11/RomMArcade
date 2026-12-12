@@ -27,11 +27,11 @@ const platforms = computed(() => platformsQuery.platforms.value.filter((platform
 
 const pinTitle = computed(() => {
   switch (pinMode.value) {
-    case 'enable': return 'Turn on kiosk mode'
-    case 'disable': return 'Turn off kiosk mode'
+    case 'enable': return 'Turn on Big Picture'
+    case 'disable': return 'Turn off Big Picture'
     case 'change-current': return 'Enter the current PIN'
     case 'change-new': return 'Choose a new PIN'
-    default: return 'Choose a kiosk PIN'
+    default: return 'Set a PIN'
   }
 })
 const pinNote = computed(() => {
@@ -39,8 +39,8 @@ const pinNote = computed(() => {
     case 'enable': return 'Enter the PIN to confirm. This window becomes fullscreen and locked.'
     case 'disable': return 'Enter the PIN to unlock this machine.'
     case 'change-current': return 'The current PIN proves this is the operator.'
-    case 'change-new': return 'Four digits. Write it down: it is the only way out of kiosk mode.'
-    default: return 'Four digits. Write it down: it is the only way out of kiosk mode.'
+    case 'change-new': return 'Four digits. Write it down: it is the only way out of Big Picture.'
+    default: return 'Four digits. Write it down: it is the only way out of Big Picture.'
   }
 })
 
@@ -56,7 +56,7 @@ async function submitPin(pin: string): Promise<void> {
       await api.kioskSetPin('', pin)
       await status.refreshStatus()
       pinOpen.value = false
-      toasts.toast('Kiosk PIN saved', 'good')
+      toasts.toast('PIN saved', 'good')
     } else if (pinMode.value === 'change-current') {
       newPin.value = pin
       pinMode.value = 'change-new'
@@ -64,18 +64,18 @@ async function submitPin(pin: string): Promise<void> {
       await api.kioskSetPin(newPin.value, pin)
       await status.refreshStatus()
       pinOpen.value = false
-      toasts.toast('Kiosk PIN changed', 'good')
+      toasts.toast('PIN changed', 'good')
     } else if (pinMode.value === 'enable') {
       await api.kioskEnable(pin)
       await status.refreshStatus()
       pinOpen.value = false
-      toasts.toast('Kiosk mode is on. The Exit button needs the PIN.', 'good')
-      window.location.assign('/kiosk')
+      toasts.toast('Big Picture is on. Leaving it needs the PIN.', 'good')
+      window.location.assign('/bigpicture')
     } else if (pinMode.value === 'disable') {
       await api.kioskDisable(pin)
       await status.refreshStatus()
       pinOpen.value = false
-      toasts.toast('Kiosk mode is off', 'good')
+      toasts.toast('Big Picture is off', 'good')
     }
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
@@ -85,18 +85,50 @@ async function submitPin(pin: string): Promise<void> {
 }
 
 function openCabinet(): void {
-  window.location.assign('/kiosk')
+  window.location.assign('/bigpicture')
+}
+
+// An empty allowlist means "everything", so clearing the last tick used to be
+// the widest possible setting arrived at by accident.  It is now a choice.
+const CHOOSE_ONE = 'Choose at least one platform, or use All platforms.'
+const allRefused = ref(false)
+
+async function setAllPlatforms(value: boolean): Promise<void> {
+  allRefused.value = false
+  if (value) {
+    await savePlatforms([])
+    return
+  }
+  // Unchecking "all" cannot leave the list empty: that *is* "all".
+  if (allow.value.size === 0) {
+    allRefused.value = true
+  }
 }
 
 async function togglePlatform(slug: string, value: boolean): Promise<void> {
   const next = new Set(allow.value)
   if (value) next.add(slug)
   else next.delete(slug)
+  if (!next.size) {
+    // Emptying the list is not "nothing": it is "everything" (#279).
+    allRefused.value = true
+    return
+  }
+  allRefused.value = false
+  await savePlatforms([...next])
+}
+
+async function savePlatforms(next: string[]): Promise<void> {
   try {
-    await api.saveConfig({ lock: { platforms: [...next] } })
+    await api.saveConfig({ lock: { platforms: next } })
     await status.refreshStatus()
     await queryClient.invalidateQueries({ queryKey: keys.platforms })
-    toasts.toast(next.size ? `Cabinet shows ${next.size} platform${next.size === 1 ? '' : 's'}` : 'Cabinet shows every platform', 'good')
+    toasts.toast(
+      next.length
+        ? `Big Picture shows ${next.length} platform${next.length === 1 ? '' : 's'}`
+        : 'Big Picture shows every platform',
+      'good',
+    )
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   }
@@ -108,7 +140,7 @@ async function togglePlatform(slug: string, value: boolean): Promise<void> {
     <div class="card">
       <div class="card-head">
         <div class="grow">
-          <h3>Kiosk mode</h3>
+          <h3>Big Picture</h3>
           <p class="sub">{{ enabled
             ? 'On: only the platform wall and Play. Changing anything needs the PIN.'
             : 'Off: the full app. Turning it on locks this machine to the game shelf.' }}</p>
@@ -116,37 +148,42 @@ async function togglePlatform(slug: string, value: boolean): Promise<void> {
         <span class="chip" :class="enabled ? 'ok' : ''">{{ enabled ? 'On' : 'Off' }}</span>
       </div>
       <p class="hint">
-        Kiosk mode is a front-door lock for a cabinet: the PIN turns it off and exits it. It's not a
-        security boundary: anyone with this computer's files can still edit the config.
+        Full-screen, controller-first. A PIN keeps it from being left or changed without you. It is
+        not a security boundary: anyone with this computer's files can still edit the config.
       </p>
       <div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap">
         <template v-if="!enabled">
           <button class="btn primary" type="button" @click="openPin(hasPin ? 'change-current' : 'set')">
-            <AppIcon name="settings" /> {{ hasPin ? 'Change PIN' : 'Set a 4-digit PIN' }}
+            <AppIcon name="settings" /> {{ hasPin ? 'Change PIN' : 'Set a PIN' }}
           </button>
           <button v-if="hasPin" class="btn" type="button" @click="openPin('enable')">
-            <AppIcon name="play" /> Turn on kiosk mode
+            <AppIcon name="play" /> Turn on Big Picture
           </button>
         </template>
         <template v-else>
           <button class="btn" type="button" @click="openCabinet">
-            <AppIcon name="play" /> Open the cabinet view
+            <AppIcon name="play" /> Open Big Picture
           </button>
           <button class="btn ghost" type="button" @click="openPin('disable')">
             <AppIcon name="close" /> Turn off (PIN)
           </button>
         </template>
       </div>
-      <p v-if="!hasPin" class="note">Kiosk mode cannot be turned on without a PIN.</p>
+      <p v-if="!hasPin" class="note">Big Picture cannot be turned on without a PIN.</p>
     </div>
 
     <div class="card" style="margin-top:16px">
       <div class="card-head">
         <div class="grow">
-          <h3>Cabinet platforms</h3>
-          <p class="sub">An empty list means every platform this device shows. Picking some makes it an allowlist.</p>
+          <h3>Platforms on this screen</h3>
+          <p class="sub">Choose All platforms, or tick the ones this screen shows.</p>
         </div>
       </div>
+      <label class="plat-toggle plat-all" style="margin-top:12px;justify-content:flex-start;gap:10px">
+        <ToggleSwitch :model-value="allow.size === 0" @update:model-value="(value) => setAllPlatforms(Boolean(value))" />
+        <span><strong>All platforms</strong>: show everything this device has</span>
+      </label>
+      <p v-if="allRefused" class="note">{{ CHOOSE_ONE }}</p>
       <div class="plat-list" style="margin-top:12px">
         <div v-for="platform in platforms" :key="platform.id" class="plat-row">
           <div class="grow">

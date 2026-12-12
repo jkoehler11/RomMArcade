@@ -52,7 +52,7 @@ def cmd_app(args: argparse.Namespace) -> int:
 
 
 def cmd_kiosk(args: argparse.Namespace) -> int:
-    """Open the window in kiosk mode: fullscreen, no way out without the PIN."""
+    """Open the window in Big Picture: fullscreen, no way out without the PIN."""
     from .desktop import run as run_desktop
 
     cfg = ConfigStore()
@@ -223,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--open-url", default="", help="queue a rommarcade:// URL at startup")
     serve.set_defaults(func=cmd_serve)
 
-    kiosk_cmd = sub.add_parser("kiosk", help="open the window in kiosk mode (fullscreen, PIN to leave)")
+    kiosk_cmd = sub.add_parser("kiosk", help="open the window in Big Picture (fullscreen, PIN to leave)")
     kiosk_cmd.add_argument("--port", type=int, default=0, help="local port; 0 picks a free one")
     kiosk_cmd.add_argument("--debug", action="store_true", help="enable the webview debug console")
     kiosk_cmd.add_argument("--no-reuse", action="store_true", help="always start a new local service")

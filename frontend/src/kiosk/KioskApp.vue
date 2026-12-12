@@ -306,7 +306,7 @@ onBeforeUnmount(() => {
       <div v-else-if="platformsQuery.isPending.value" class="kiosk-empty">Reading the shelves…</div>
       <div v-else class="kiosk-empty">
         <h2>This cabinet has no games installed yet.</h2>
-        <p>An operator can install them from the library, or turn kiosk mode off and do it here.</p>
+        <p>An operator can install them from the library, or leave Big Picture and do it here.</p>
       </div>
     </section>
 
@@ -340,8 +340,8 @@ onBeforeUnmount(() => {
 
     <PinDialog
       v-model:visible="exitOpen"
-      title="Leave kiosk mode"
-      note="Enter the PIN to turn kiosk mode off on this machine."
+      title="Leave Big Picture"
+      note="Enter the PIN to leave Big Picture on this machine."
       :busy="exitBusy"
       @submit="confirmExit"
     />

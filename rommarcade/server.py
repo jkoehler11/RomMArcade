@@ -517,7 +517,7 @@ class App:
 
     def _require_operator(self, headers: Any) -> None:
         if not self.writes_allowed(_operator_token(headers)):
-            raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True, lock=True)
+            raise HttpError(403, "Big Picture is locked. Enter the PIN to change anything.", kiosk=True, lock=True)
 
     def _record_pin_failure(self) -> int:
         attempts = int(self.kiosk_config().get("failed_attempts") or 0) + 1
@@ -534,12 +534,12 @@ class App:
 
     def kiosk_unlock(self, pin: Any) -> dict[str, Any]:
         if not self.kiosk_has_pin():
-            raise HttpError(409, "No kiosk PIN is set on this machine.")
+            raise HttpError(409, "No PIN is set on this machine.")
         remaining = self.kiosk_locked_until() - time.time()
         if remaining > 0:
             raise HttpError(
                 429,
-                f"Too many wrong PINs. Try again in {int(remaining) + 1} seconds.",
+                f"Too many tries. Wait {int(remaining) + 1} seconds before trying again.",
                 retry_after=int(remaining) + 1,
             )
         kiosk = self.kiosk_config()
@@ -549,7 +549,7 @@ class App:
             retry_after = kiosk_policy.backoff_seconds(attempts)
             raise HttpError(
                 401,
-                "That PIN is not right.",
+                "Wrong PIN. Try again.",
                 attempts=attempts,
                 attempts_left=max(0, 3 - attempts),
                 retry_after=retry_after,
@@ -2807,9 +2807,11 @@ class App:
 
     # -- dispatch ---------------------------------------------------------
     def dispatch(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
-        if path.startswith("/api/lock"):
+        if path == "/api/lock" or path.startswith("/api/lock/"):
             # The renamed route family, served by the same handlers for one
             # release so a bundle that reloads mid-update keeps its PIN prompt.
+            # The boundary matters: `/api/locks` is not this family, and a path
+            # that does not exist must answer 404, not ask for a PIN.
             path = "/api/kiosk" + path[len("/api/lock"):]
         try:
             if path.startswith("/api/"):
@@ -3911,7 +3913,7 @@ class App:
                     incoming = body[key]
                     if incoming.get("enabled") and not (cfg.get("lock") or {}).get("pin_hash"):
                         # A kiosk with no PIN is a kiosk a child can leave.
-                        raise ConfigError("Set a kiosk PIN before turning kiosk mode on.")
+                        raise ConfigError("Set a PIN before turning Big Picture on.")
                 self.config.update({key: body[key]})
                 if key == "lock":
                     self.sync_operator_window()
@@ -6498,7 +6500,9 @@ class App:
             clean = "index.html"
         # A cabinet boots on its own page, and `/kiosk` is what the app redirects
         # to; without this it would fall through to the SPA below.
-        elif clean in ("kiosk", "kiosk/"):
+        elif clean in ("kiosk", "kiosk/", "bigpicture", "bigpicture/"):
+            # `/bigpicture` is the name the screen has now; `/kiosk` stays for
+            # pinned shortcuts and autostart entries for one release.
             clean = "kiosk.html"
         candidate = os.path.join(WEB_ROOT, *clean.split("/"))
         if not os.path.abspath(candidate).startswith(os.path.abspath(WEB_ROOT)):

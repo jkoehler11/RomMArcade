@@ -72,7 +72,7 @@ async function hideHeavy(): Promise<void> {
         <div v-for="n in 6" :key="n" class="skel row" />
         <span class="visually-hidden">Loading platforms from RomM</span>
       </div>
-      <p v-else-if="platformsQuery.isError.value" class="note">Kiosk mode is on. Enter the PIN from the Kiosk tab to change what this cabinet shows.</p>
+      <p v-else-if="platformsQuery.isError.value" class="note">Big Picture is on. Enter the PIN from the Big Picture tab to change what this screen shows.</p>
       <div v-else class="plat-list" style="margin-top:14px">
         <div v-for="platform in platforms" :key="platform.id" class="plat-row" :class="{ 'hidden-now': hidden.has(platform.fs_slug || platform.slug) }">
           <div class="grow">

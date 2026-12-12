@@ -725,3 +725,28 @@ class HandoverAliasTests(unittest.TestCase):
         self.assertEqual(masked["kiosk"]["platforms"], ["snes"])
         self.assertTrue(masked["kiosk"]["has_pin"])
         self.assertNotIn("pin_hash", masked["kiosk"])
+
+
+class RenameSurfacesTests(unittest.TestCase):
+    """The renamed screen: one page at two URLs, and no wildcard route family."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-rename-")
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        self.app = App(self.store)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_both_page_urls_serve_the_cabinet(self):
+        for path in ("/kiosk", "/bigpicture"):
+            status, headers, body = self.app.dispatch("GET", path, {}, None)
+            self.assertEqual(status, 200, path)
+            self.assertIn("text/html", headers.get("Content-Type", ""), path)
+
+    def test_a_path_that_only_shares_the_prefix_is_a_404_not_a_pin_request(self):
+        # `/api/locks` is not the lock's route family, and an error that asks
+        # for a PIN names the wrong cause (#278).
+        status, _headers, payload = self.app.dispatch("POST", "/api/locks", {}, {})
+        self.assertEqual(status, 404, payload)
+        self.assertNotIn("PIN", str(payload.get("error", "")))
