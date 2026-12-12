@@ -59,6 +59,24 @@ describe('TitleBar', () => {
     expect(call).toHaveBeenLastCalledWith('drag', { x: 10, y: 10 })
   })
 
+  it('marks a preview and disables what cannot act, and does neither in a window', () => {
+    const preview = mountBar({ preview: true, controls: false })
+    expect(preview.get('.preview-chip').text()).toBe('Preview')
+    for (const button of preview.findAll('.window-controls button')) {
+      expect(button.attributes('aria-disabled')).toBe('true')
+      expect(button.attributes('title')).toContain('browser owns this window')
+    }
+
+    // The other direction: a real window must not claim to be a preview, and
+    // its controls must not be announced as dead.
+    const real = mountBar({ preview: false, controls: true })
+    expect(real.find('.preview-chip').exists()).toBe(false)
+    for (const button of real.findAll('.window-controls button')) {
+      expect(button.attributes('aria-disabled')).toBeUndefined()
+      expect(button.attributes('title')).toBeUndefined()
+    }
+  })
+
   it('asks before closing over a job, and names the job', async () => {
     const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
     const wrapper = mountBar()

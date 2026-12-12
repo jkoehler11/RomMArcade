@@ -97,6 +97,19 @@ describe('AppShell', () => {
     expect(wrapper.find('.titlebar .window-controls').exists()).toBe(true)
   })
 
+  it('lets a cabinet outrank the preview', async () => {
+    const status = useStatusStore()
+    status.status.value = {
+      server: { configured: true, reachable: true },
+      kiosk: { enabled: true, authorized: false },
+    } as never
+    window.history.replaceState({}, '', '/?window=preview')
+    status.readWindowPreview()
+    const { wrapper } = mountShell({ kiosk: true })
+    expect(status.windowPreview.value).toBe(false)
+    expect(wrapper.find('.titlebar').exists()).toBe(false)
+  })
+
   it('renders nothing at all on a cabinet', () => {
     const { wrapper } = mountShell({ kiosk: true })
     expect(wrapper.find('.shell').exists()).toBe(false)

@@ -34,6 +34,8 @@ export interface WindowStatus {
   frameless?: boolean
   /** Whether a press on the strip can actually move the window. */
   movable?: boolean
+  /** Whether the window controls have a backend to act on. */
+  controls?: boolean
 }
 
 export interface EmulationStatus {

@@ -2943,6 +2943,10 @@ class App:
                     # moved is a window nobody can move, and the strip should not
                     # offer a drag it cannot perform.
                     "movable": bool(getattr(self, "window_movable", False)),
+                    # Whether the page's window controls can act at all.  The
+                    # same predicate `set_window_action` refuses on, so the UI
+                    # reads a fact instead of inferring one from the frame.
+                    "controls": getattr(self, "window_control", None) is not None,
                 },
                 **version_fields(),
                 "tagline": PRODUCT_TAGLINE,

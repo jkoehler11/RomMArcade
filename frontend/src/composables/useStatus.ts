@@ -60,13 +60,16 @@ export const useStatusStore = createGlobalState(() => {
    * framed".  The controls still post to routes that answer 409 in a browser,
    * which is the same path a real shell takes when it has no window.
    */
-  const windowPreview = ref(false)
+  const previewQuery = ref(false)
+  // A cabinet outranks the preview: a leaked strip on a kiosk is the worst
+  // place for one, so it is impossible by construction rather than untested.
+  const windowPreview = computed(() => previewQuery.value && !kioskCabinet.value)
 
   function readWindowPreview(): void {
     try {
-      windowPreview.value = new URLSearchParams(window.location.search).get('window') === 'preview'
+      previewQuery.value = new URLSearchParams(window.location.search).get('window') === 'preview'
     } catch {
-      windowPreview.value = false
+      previewQuery.value = false
     }
   }
 
