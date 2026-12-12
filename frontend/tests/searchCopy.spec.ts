@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { SearchResponse } from '@/lib/search'
-import { actionFor, bannerFor, failureSentence, typeList } from '@/lib/searchCopy'
+import type { SearchCause, SearchResponse } from '@/lib/search'
+import { actionFor, bannerFor, failureSentence, settingsTarget, typeList } from '@/lib/searchCopy'
 
 function body(overrides: Partial<SearchResponse> = {}): SearchResponse {
   return {
@@ -78,6 +78,26 @@ describe('search copy', () => {
     expect(banner?.cause).toBe('emulation_not_configured')
     expect(banner?.sentence).toContain('no EmuDeck folder set')
     expect(banner?.sentence).not.toContain('RomM server')
+  })
+
+  it('gives every settings action one label and one route', () => {
+    // Two predicates that must agree is how "Server settings -> #/emulators"
+    // happened; one function is the fix (#230).
+    const causes: SearchCause[] = [
+      'offline', 'auth', 'server_error', 'unavailable',
+      'not_configured', 'emulation_off', 'emulation_not_configured',
+    ]
+    for (const cause of causes) {
+      const target = settingsTarget(cause)
+      if (actionFor(cause) === 'settings') {
+        expect(target.route, cause).toBe(cause.startsWith('emulation_') ? '/emulators' : '/settings')
+        expect(target.label, cause).toBe(cause.startsWith('emulation_') ? 'Open Emulators' : 'Server settings')
+      }
+    }
+    expect(settingsTarget('auth')).toEqual({ route: '/settings', label: 'Server settings' })
+    expect(settingsTarget('emulation_off')).toEqual({ route: '/emulators', label: 'Open Emulators' })
+    expect(settingsTarget('emulation_not_configured')).toEqual({ route: '/emulators', label: 'Open Emulators' })
+    expect(settingsTarget(undefined)).toEqual({ route: '/settings', label: 'Server settings' })
   })
 
   it('splits not_configured on the source, because the remedy is a different field', () => {

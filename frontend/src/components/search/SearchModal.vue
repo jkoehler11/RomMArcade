@@ -13,6 +13,7 @@ import {
   type SearchHit,
   type SearchResponse,
 } from '@/lib/search'
+import { settingsTarget } from '@/lib/searchCopy'
 import { hitKey, rowId } from '@/lib/searchSelection'
 import SearchResults from '@/components/search/SearchResults.vue'
 
@@ -158,7 +159,7 @@ function onSettings(cause?: SearchCause): void {
   // The destination belongs to the cause: our switch and our folder are on
   // Emulators, a rejected token and an unparseable address are on Settings.
   close()
-  void router.push(String(cause ?? '').startsWith('emulation_') ? '/emulators' : '/settings')
+  void router.push(settingsTarget(cause).route)
 }
 
 function activate(hit: SearchHit): void {
