@@ -219,6 +219,9 @@ class BootWithAnEmptyLabelUrl(unittest.TestCase):
         self.assertFalse(payload["server"]["reachable"])
         self.assertIn("empty part", payload["server"]["error"])
         self.assertNotIn("codec", payload["server"]["error"])
+        # One vocabulary: the boot answer names the cause the same way the
+        # search panel and the library card do (#251).
+        self.assertEqual(payload["server"]["cause"], "not_configured")
 
     def test_search_says_not_configured_for_every_type(self):
         app = App(ConfigStore())
@@ -258,3 +261,40 @@ class InternalErrorBodyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusNamesTheCause(unittest.TestCase):
+    """`/api/status` carries `cause`, computed by `search.cause_of` (#251).
+
+    The sidebar, the header chip and the library card used to word one failure
+    three ways because only two of them keyed on the same input.  One field, one
+    row of copy.
+    """
+
+    def _app(self, url: str):
+        home = tempfile.mkdtemp(prefix="rommarcade-cause-")
+        self.addCleanup(shutil.rmtree, home, True)
+        patcher = mock.patch.dict(os.environ, {"ROMARCADE_HOME": home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        store = ConfigStore()
+        store.add_server(url, {"mode": "none"}, "box")
+        app = App(ConfigStore())
+        self.addCleanup(app.downloads.shutdown)
+        self.addCleanup(app.updates.stop)
+        return app
+
+    def test_a_refused_connection_is_offline(self):
+        app = self._app("http://127.0.0.1:1")
+        status, _, payload = app.dispatch("GET", "/api/status", {}, None)
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["server"]["reachable"])
+        self.assertEqual(payload["server"]["cause"], "offline")
+
+    def test_a_reachable_server_has_no_cause(self):
+        with mock.patch("rommarcade.server.RomMClient") as client:
+            client.return_value.probe.return_value = {"version": "5.4.1", "user": None, "platforms": 3}
+            app = self._app("http://127.0.0.1:8890")
+            _, _, payload = app.dispatch("GET", "/api/status", {}, None)
+        self.assertTrue(payload["server"]["reachable"])
+        self.assertEqual(payload["server"]["cause"], "")

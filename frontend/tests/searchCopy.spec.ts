@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SEARCH_CAUSES } from '@/lib/search'
 import type { SearchResponse } from '@/lib/search'
-import { actionFor, bannerFor, CAUSE_COPY, failureSentence, settingsTarget, typeList } from '@/lib/searchCopy'
+import { actionFor, bannerFor, CAUSE_COPY, chipFor, failureSentence, plainFor, settingsTarget, statusFor, typeList } from '@/lib/searchCopy'
 
 function body(overrides: Partial<SearchResponse> = {}): SearchResponse {
   return {
@@ -117,6 +117,31 @@ describe('search copy', () => {
         route: '/emulators', label: 'Open Emulators',
       },
     }
+    // One row feeds three registers: the chip, the sidebar and the sentence.
+    const REGISTERS: Record<string, { chip: string; status: string; plain: string }> = {
+      offline: { chip: 'Offline', status: 'Not connected', plain: 'The RomM server did not answer.' },
+      auth: { chip: 'Sign-in', status: 'Signed out', plain: 'The RomM server rejected the saved token.' },
+      server_error: { chip: 'Error', status: 'Connected, with errors', plain: 'The RomM server answered with an error.' },
+      unavailable: { chip: 'Limited', status: 'Connected', plain: 'This RomM server does not offer that.' },
+      not_configured: { chip: 'Setup', status: 'Not set up', plain: 'This RomM server address is not set up.' },
+      emulation_off: { chip: 'Setup', status: 'Connected', plain: 'The emulator manager is turned off in RomMArcade.' },
+      emulation_not_configured: { chip: 'Setup', status: 'Connected', plain: 'RomMArcade has no EmuDeck folder set.' },
+    }
+    for (const cause of SEARCH_CAUSES) {
+      expect(CAUSE_COPY[cause].chip, cause).toBe(REGISTERS[cause].chip)
+      expect(CAUSE_COPY[cause].status, cause).toBe(REGISTERS[cause].status)
+      expect(plainFor(cause), cause).toBe(REGISTERS[cause].plain)
+      expect(chipFor(cause), cause).toBe(REGISTERS[cause].chip)
+      expect(statusFor(cause), cause).toBe(REGISTERS[cause].status)
+    }
+
+    // No host, port or local path in anything a person reads (#183, #251).
+    for (const cause of SEARCH_CAUSES) {
+      for (const text of [CAUSE_COPY[cause].plain, CAUSE_COPY[cause].chip, CAUSE_COPY[cause].status, failureSentence(cause, 'local')]) {
+        expect(text, cause).not.toMatch(/https?:\/\/|:\d{2,5}\b|\/api\//)
+      }
+    }
+
     // Completeness against the wire vocabulary, not against a prefix.
     expect(Object.keys(CAUSE_COPY).sort()).toEqual([...SEARCH_CAUSES].sort())
     expect(Object.keys(ANSWERS).sort()).toEqual([...SEARCH_CAUSES].sort())

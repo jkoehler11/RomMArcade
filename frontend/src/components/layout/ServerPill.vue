@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { hostOf } from '@/lib/format'
 import { describeServer } from '@/lib/serverError'
+import { chipFor } from '@/lib/searchCopy'
 
 const store = useStatusStore()
 const tone = computed(() => {
@@ -13,7 +14,9 @@ const tone = computed(() => {
 const label = computed(() => {
   if (!store.server.value.configured) return 'No server'
   if (store.server.value.reachable) return store.server.value.name || hostOf(store.server.value.url)
-  return 'Offline'
+  return chipFor(store.server.value?.cause) || 'Offline'
+  // The chip names the cause; `Offline` is only the cause where nothing
+  // answered, and the row is the only place that decides which.
 })
 const title = computed(() => {
   if (!store.server.value.configured) return 'Connect a RomM server'

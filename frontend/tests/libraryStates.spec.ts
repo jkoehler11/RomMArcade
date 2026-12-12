@@ -86,7 +86,7 @@ describe('Library read states', () => {
     expect(wrapper.text()).not.toContain('This library is empty')
     expect(wrapper.text()).not.toContain('NO GAMES YET')
     const body = wrapper.get('.empty p')
-    expect(body.text()).toContain('RomM answered with an error')
+    expect(body.text()).toContain('The library could not be read.')
     expect(body.attributes('role')).toBe('status')
     // The server's own words are one click down, not the sentence.
     expect(wrapper.get('details .raw').text()).toContain('GET /api/platforms · the RomM server at http://nas:7676 timed out.')

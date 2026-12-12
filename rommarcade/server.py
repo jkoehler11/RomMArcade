@@ -2748,6 +2748,10 @@ class App:
             # and the server pill all word the failure from this, so a bad token
             # stops reading as a bad address.
             "error_code": 0,
+            # The same vocabulary `search.cause_of` produces, so the sidebar,
+            # the chip and the library card word one failure one way.  Empty
+            # when the server answered.
+            "cause": "",
         }
         try:
             probe = self.client(server, timeout=8.0).probe()
@@ -2762,12 +2766,14 @@ class App:
         except RomMError as exc:
             info["error"] = str(exc)
             info["error_code"] = int(getattr(exc, "status", 0) or 0)
+            info["cause"] = searchlib.cause_of(exc)
         except ConfigError as exc:
             # The stored profile itself cannot be used (a hand-edited or
             # pre-guard `config.json` with a space in the host).  That is a dead
             # server from here — report it like a refused connection, so the
             # boot call answers 200 and Settings stays reachable to fix it.
             info["error"] = str(exc)
+            info["cause"] = searchlib.cause_of(exc)
         # A failure is never cached: the boot overlay's "Try again" has no other
         # way to re-probe, and a dead server that answers again must stop
         # reading as dead the moment someone retries.
