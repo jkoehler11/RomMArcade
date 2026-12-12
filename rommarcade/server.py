@@ -240,6 +240,18 @@ class HttpError(Exception):
         return out
 
 
+def _both_names(status: dict[str, Any]) -> dict[str, Any]:
+    """The lock's status under both names, for one release.
+
+    A window that reloads mid-update can be served the new API with the bundle
+    it already has, and the cabinet's scope is read from this payload: an
+    absent key is an empty allowlist, and an empty allowlist shows *everything*.
+    Remove `kiosk` in the release that drops 0.20.5 (same expiry as the config
+    mirror and the route aliases).
+    """
+    return {"lock": status, "kiosk": status}
+
+
 class App:
     def __init__(self, config: ConfigStore | None = None):
         ensure_dirs()
@@ -505,7 +517,7 @@ class App:
 
     def _require_operator(self, headers: Any) -> None:
         if not self.writes_allowed(_operator_token(headers)):
-            raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True)
+            raise HttpError(403, "Kiosk mode is on. Enter the PIN to change anything.", kiosk=True, lock=True)
 
     def _record_pin_failure(self) -> int:
         attempts = int(self.kiosk_config().get("failed_attempts") or 0) + 1
@@ -558,14 +570,14 @@ class App:
             raise ConfigError("The kiosk PIN could not be stored.")
         self.sync_operator_window()
         self.log("kiosk: enabled")
-        return {"kiosk": self.kiosk_status(), "config": self.config.masked()}
+        return {**_both_names(self.kiosk_status()), "config": self.config.masked()}
 
     def kiosk_disable(self, pin: Any) -> dict[str, Any]:
         self.kiosk_unlock(pin)
         self.config.update({"lock": {"enabled": False}})
         self.operator.revoke_all()
         self.log("kiosk: disabled by PIN")
-        return {"kiosk": self.kiosk_status(), "config": self.config.masked()}
+        return {**_both_names(self.kiosk_status()), "config": self.config.masked()}
 
     def kiosk_set_pin(self, current: Any, pin: Any) -> dict[str, Any]:
         if not kiosk_policy.valid_pin(pin):
@@ -575,7 +587,7 @@ class App:
         secret = kiosk_policy.hash_pin(str(pin))
         self.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
         self.log("kiosk: PIN changed")
-        return {"kiosk": self.kiosk_status()}
+        return _both_names(self.kiosk_status())
 
 
     # -- platform visibility ----------------------------------------------
@@ -2795,6 +2807,10 @@ class App:
 
     # -- dispatch ---------------------------------------------------------
     def dispatch(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
+        if path.startswith("/api/lock"):
+            # The renamed route family, served by the same handlers for one
+            # release so a bundle that reloads mid-update keeps its PIN prompt.
+            path = "/api/kiosk" + path[len("/api/lock"):]
         try:
             if path.startswith("/api/"):
                 return self._api(method, path, query, body, headers)
@@ -2852,7 +2868,7 @@ class App:
         self.refuse_kiosk_write(method, path, headers)
 
         if route == ("GET", "/api/kiosk"):
-            return 200, JSON, {"kiosk": self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))}
+            return 200, JSON, {**_both_names(self.kiosk_status()), "authorized": self.writes_allowed(_operator_token(headers))}
 
         if route == ("POST", "/api/kiosk/unlock"):
             data = body if isinstance(body, dict) else {}
@@ -2862,7 +2878,7 @@ class App:
                 f"Max-Age={int(result['expires_in'])}; HttpOnly; SameSite=Strict"
             )
             return 200, {**JSON, "Set-Cookie": cookie}, {
-                "kiosk": self.kiosk_status(),
+                **_both_names(self.kiosk_status()),
                 "authorized": True,
                 "expires_in": int(result["expires_in"]),
             }
@@ -2870,7 +2886,7 @@ class App:
         if route == ("POST", "/api/kiosk/lock"):
             self.operator.revoke(_operator_token(headers))
             return 200, {**JSON, "Set-Cookie": f"{kiosk_policy.OPERATOR_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"}, {
-                "kiosk": self.kiosk_status(),
+                **_both_names(self.kiosk_status()),
                 "authorized": False,
             }
 
@@ -2962,7 +2978,7 @@ class App:
                 "update": self.updates.snapshot(),
                 # `authorized` is what lets the full app open on a machine whose
                 # kiosk is on: an operator who unlocked it, not a player.
-                "kiosk": {**self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))},
+                **_both_names({**self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))}),
                 "hardware": self.hardware_status(),
                 "started": self.started,
                 "downloads": len([j for j in self.downloads.list() if j["status"] in ("queued", "downloading", "extracting")]),

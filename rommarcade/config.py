@@ -518,6 +518,11 @@ class ConfigStore:
             for field in KIOSK_SECRET_FIELDS:
                 section.pop(field, None)
             section["has_pin"] = has_pin
+        # Both names on the wire for one release, same expiry as the save-time
+        # mirror: an older bundle reads `config.kiosk`, and an absent section is
+        # not an error to it.  Removed with the mirror.
+        if isinstance(data.get("lock"), dict):
+            data["kiosk"] = copy.deepcopy(data["lock"])
         return data
 
     def _server_by_id(self, server_id: str | None) -> dict[str, Any] | None:
