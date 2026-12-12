@@ -463,7 +463,9 @@ class SearchIndex:
             complete = kind not in partial and kind not in unavailable
             counts[kind] = len(hits) if complete else None
             if hits:
-                groups.append({"type": kind, "count": len(hits), "items": hits[:limit]})
+                # The group's count is the same word as `counts[kind]`: a header
+                # built from either must not print a floor as a total (#195).
+                groups.append({"type": kind, "count": counts[kind], "items": hits[:limit]})
         return {
             "query": raw.strip(), "total": total, "groups": groups, "counts": counts,
             "unavailable": {kind: cause for kind, cause in unavailable.items() if kind in selected},
