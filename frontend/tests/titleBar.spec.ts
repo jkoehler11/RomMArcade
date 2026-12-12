@@ -1,0 +1,44 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import TitleBar from '@/components/layout/TitleBar.vue'
+import { api } from '@/api/client'
+
+function mountBar() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', name: 'library', component: { template: '<div />' } }],
+  })
+  return mount(TitleBar, { global: { plugins: [router] } })
+}
+
+describe('TitleBar', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('offers the three window controls with names, not glyphs', () => {
+    const wrapper = mountBar()
+    const labels = wrapper.findAll('.window-controls button').map((button) => button.attributes('aria-label'))
+    expect(labels).toEqual(['Minimize', 'Maximize', 'Close'])
+  })
+
+  it('sends every control to the shell, which owns the frame', async () => {
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const wrapper = mountBar()
+    for (const [label, action] of [['Minimize', 'minimize'], ['Maximize', 'maximize'], ['Close', 'close']] as const) {
+      await wrapper.get(`button[aria-label="${label}"]`).trigger('click')
+      expect(call).toHaveBeenLastCalledWith(action)
+    }
+  })
+
+  it('keeps the drag region off every control', () => {
+    const wrapper = mountBar()
+    // A drag region over a control is a control nobody can click: the strip
+    // carries the region and each interactive child opts out in CSS.
+    expect(wrapper.get('.titlebar').attributes('data-drag-region')).toBeDefined()
+    for (const node of wrapper.findAll('a, button')) {
+      expect(node.attributes('data-no-drag'), node.text()).toBeDefined()
+    }
+  })
+})

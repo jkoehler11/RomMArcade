@@ -289,10 +289,10 @@ class DesktopShellTests(unittest.TestCase):
         window = self.fake.windows[-1]
         control = seen["app"].window_control
 
-        self.assertEqual(control(None), {"fullscreen": True, "supported": True})
-        self.assertEqual(control(), {"fullscreen": False, "supported": True})
+        self.assertEqual(control("fullscreen", None), {"fullscreen": True, "supported": True})
+        self.assertEqual(control("fullscreen"), {"fullscreen": False, "supported": True})
         self.assertEqual(window.fullscreen_calls, 2)
-        self.assertEqual(control(False), {"fullscreen": False, "supported": True})
+        self.assertEqual(control("fullscreen", False), {"fullscreen": False, "supported": True})
         self.assertEqual(window.fullscreen_calls, 2, "already off: no second call")
 
     def test_a_kiosk_launch_starts_fullscreen_and_toggles_from_there(self):
@@ -310,7 +310,7 @@ class DesktopShellTests(unittest.TestCase):
         finally:
             desktop.App = real_app
         control = seen["app"].window_control
-        self.assertEqual(control(None), {"fullscreen": False, "supported": True},
+        self.assertEqual(control("fullscreen", None), {"fullscreen": False, "supported": True},
                          "a kiosk launch starts fullscreen, so the first press turns it off")
 
     def test_the_service_is_forced_into_kiosk_for_a_kiosk_launch(self):

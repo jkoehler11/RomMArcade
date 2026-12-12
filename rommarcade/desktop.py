@@ -136,6 +136,10 @@ def _window_kwargs(data: dict) -> dict:
         "confirm_close": False,
         "text_select": True,
     }
+    # The custom titlebar is opt-in until it has a platform matrix: a frameless
+    # window on a backend that cannot drag it is a window nobody can move.
+    if window.get("frameless"):
+        kwargs["frameless"] = True
     for key in ("x", "y"):
         value = window.get(key)
         if isinstance(value, int):
@@ -372,6 +376,36 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # the state is tracked here -- starting from what the window was created with.
     fullscreen_state = {"fullscreen": bool(fullscreen)}
 
+    def window_control(action: str, value: bool | None = None) -> dict:
+        """One hook for the titlebar's four actions.
+
+        `fullscreen` toggles the screen; the other three are the controls a
+        frameless window has to draw itself.  A backend that lacks a method
+        says `supported: false` rather than raising, so the page can fall back
+        to the frame the OS drew.
+        """
+        if action == "minimize":
+            method = getattr(window, "minimize", None)
+            if method is None:
+                return {"supported": False}
+            method()
+            return {"supported": True}
+        if action in ("maximize", "restore"):
+            # pywebview exposes toggle, not a maximized setter on every backend.
+            method = getattr(window, "toggle_maximize", None) or getattr(window, "maximize", None)
+            if method is None:
+                return {"supported": False}
+            method()
+            return {"supported": True, "maximized": None}
+        if action == "close":
+            method = getattr(window, "destroy", None)
+            if method is None:
+                return {"supported": False}
+            app.log("window: close from the titlebar")
+            method()
+            return {"supported": True}
+        return window_fullscreen(value)
+
     def window_fullscreen(wanted: bool | None = None) -> dict:
         want = (not fullscreen_state["fullscreen"]) if wanted is None else bool(wanted)
         toggle = getattr(window, "toggle_fullscreen", None)
@@ -384,7 +418,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
             app.log(f"window: fullscreen {'on' if want else 'off'}")
         return {"fullscreen": want, "supported": True}
 
-    app.window_control = window_fullscreen
+    app.window_control = window_control
     showed = {"loaded": False}
     try:
         window.events.loaded += lambda *_: showed.update(loaded=True)

@@ -1834,7 +1834,8 @@ class IntegrationTests(unittest.TestCase):
         """The route is a thin wire to whatever the desktop shell registered."""
         calls = []
 
-        def control(fullscreen=None):
+        def control(action=None, fullscreen=None):
+            self.assertEqual(action, "fullscreen")
             calls.append(fullscreen)
             state = {"fullscreen": True} if fullscreen is None else {"fullscreen": bool(fullscreen)}
             return {**state, "supported": True}
