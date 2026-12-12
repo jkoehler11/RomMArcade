@@ -28,6 +28,7 @@ from rommarcade.config import (  # noqa: E402
     config_path,
     normalize_url,
 )
+from rommarcade import search  # noqa: E402
 from rommarcade.server import App  # noqa: E402
 
 
@@ -75,6 +76,20 @@ class NormalizedUrlTests(unittest.TestCase):
                     normalize_url(raw)
                 self.assertEqual(str(caught.exception), expected)
 
+    def test_an_empty_host_label_is_refused(self):
+        # `http://romm..local:7676` passes `urlsplit` and raises
+        # UnicodeEncodeError inside `idna`, before a socket exists (#200).
+        for raw in ("romm..local:7676", "http://romm..local:7676",
+                    "http://.local:7676", "http://romm..local:7676/romm"):
+            with self.subTest(raw=raw):
+                with self.assertRaises(ConfigError) as caught:
+                    normalize_url(raw)
+                self.assertIn("empty part", str(caught.exception))
+
+    def test_a_trailing_dot_is_still_a_host(self):
+        # A fully-qualified name is legal; only an empty label is not.
+        self.assertEqual(normalize_url("http://romm.local.:7676"), "http://romm.local.:7676")
+
 
 class StoredProfileTests(unittest.TestCase):
     def setUp(self):
@@ -83,6 +98,22 @@ class StoredProfileTests(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"ROMARCADE_HOME": self.home})
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_a_working_server_can_be_added_past_a_broken_stored_profile(self):
+        # The reader whose bad address caused the 500 opens settings and adds a
+        # good one; the duplicate check normalised the broken profile and raised
+        # the same sentence back at them (#200).
+        store = ConfigStore()
+        store.add_server("http://192.168.86.30:7676", {"mode": "none"}, "nas")
+        with open(config_path(), "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        saved["servers"][0]["url"] = "http://romm..local:7676"
+        with open(config_path(), "w", encoding="utf-8") as handle:
+            json.dump(saved, handle)
+        reloaded = ConfigStore()
+        added = reloaded.add_server("http://192.168.86.30:7676", {"mode": "none"}, "fixed")
+        self.assertEqual(added["url"], "http://192.168.86.30:7676")
+        self.assertEqual(len(reloaded.get()["servers"]), 2, "a new profile, not a silent rewrite")
 
     def test_a_rejected_save_leaves_the_stored_profile_alone(self):
         store = ConfigStore()
@@ -160,6 +191,69 @@ class BootWithAStoredBadUrl(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("spaces", payload["error"])
         self.assertNotIn("InvalidURL", payload["error"])
+
+
+class BootWithAnEmptyLabelUrl(unittest.TestCase):
+    """#200: an empty DNS label used to 500 the boot route with the codec's words."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="rommarcade-url-boot-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patcher = mock.patch.dict(os.environ, {"ROMARCADE_HOME": self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        store = ConfigStore()
+        store.add_server("http://192.168.86.30:7676", {"mode": "none"}, "nas")
+        with open(config_path(), "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        saved["servers"][0]["url"] = "http://romm..local:7676"
+        with open(config_path(), "w", encoding="utf-8") as handle:
+            json.dump(saved, handle)
+
+    def test_boot_answers_a_sentence_not_a_500(self):
+        app = App(ConfigStore())
+        self.addCleanup(app.downloads.shutdown)
+        self.addCleanup(app.updates.stop)
+        status, _, payload = app.dispatch("GET", "/api/status", {}, None)
+        self.assertEqual(status, 200, "a stored bad URL must not 500 the boot call")
+        self.assertFalse(payload["server"]["reachable"])
+        self.assertIn("empty part", payload["server"]["error"])
+        self.assertNotIn("codec", payload["server"]["error"])
+
+    def test_search_says_not_configured_for_every_type(self):
+        app = App(ConfigStore())
+        self.addCleanup(app.downloads.shutdown)
+        self.addCleanup(app.updates.stop)
+        status, _, payload = app.dispatch("GET", "/api/search", {"q": ["chrono"]}, None)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["source"], "local")
+        self.assertEqual(set(payload["unavailable"]), set(search.TYPES),
+                         "a profile that cannot be parsed is not one type's problem")
+        self.assertEqual(set(payload["unavailable"].values()), {"not_configured"})
+
+
+class InternalErrorBodyTests(unittest.TestCase):
+    """A UI-facing 500 is a code and a sentence, never the exception's text."""
+
+    def test_the_body_carries_no_exception_text(self):
+        class Boom(App):
+            def _api(self, *args, **kwargs):
+                raise RuntimeError("cannot open /home/james/secret.txt")
+
+        app = Boom.__new__(Boom)
+        app.log = lambda message: None
+        status, headers, payload = app.dispatch("GET", "/api/anything", {}, None)
+        self.assertEqual(status, 500)
+        self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(payload["code"], "internal_error")
+        self.assertEqual(payload["error"], "RomMArcade hit an internal error.")
+        self.assertNotIn("secret", payload["error"])
+        self.assertNotIn("RuntimeError", payload["error"])
+        # ux: the captured body named the credential file, so assert the class
+        # of leak, not the one path: no separator and no `token` anywhere.
+        self.assertNotIn(os.sep, payload["error"])
+        self.assertNotIn("/", payload["error"])
+        self.assertNotIn("token", payload["error"].lower())
 
 
 if __name__ == "__main__":

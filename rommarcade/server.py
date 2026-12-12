@@ -2795,7 +2795,13 @@ class App:
             return 400, {"Content-Type": "application/json"}, {"error": str(exc)}
         except Exception as exc:  # noqa: BLE001 - the UI needs a JSON error, not a traceback page
             self.log("unhandled: " + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
-            return 500, {"Content-Type": "application/json"}, {"error": f"RomMArcade hit an internal error: {exc}"}
+            # A UI-facing body is a code and a sentence, never the exception's
+            # own words: `{exc}` once carried `'idna' codec can't encode …`, and
+            # a file error would carry a local path to the browser (#200).
+            return 500, {"Content-Type": "application/json"}, {
+                "error": "RomMArcade hit an internal error.",
+                "code": "internal_error",
+            }
 
     def start_media_bridge(self) -> None:
         """Expose playback to the desktop's media widget, once per process."""

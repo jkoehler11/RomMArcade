@@ -117,11 +117,35 @@ def normalize_url(raw: str) -> str:
     # with the same untyped error.  `%20` is the working spelling.
     if any(ch.isspace() for ch in parts.path + parts.query):
         raise ConfigError("The server URL can't contain spaces. Replace each space with %20.")
+    # An empty label (`http://romm..local:7676`, an everyday typo) passes
+    # `urlsplit` and dies inside `idna` as `UnicodeEncodeError` before a socket
+    # exists — not an OSError, so the boot route 500'd with the codec's words.
+    # Refuse it here, in the same voice as the other address sentences.
+    try:
+        host = parts.hostname or ""
+    except ValueError:
+        raise ConfigError("The server URL is not a valid web address.") from None
+    if any(not label for label in host.rstrip(".").split(".")):
+        raise ConfigError("The server URL has an empty part in its host name.")
     path = parts.path.rstrip("/")
     if path.lower().endswith("/api"):
         path = path[:-4].rstrip("/")
     clean = urlunsplit((parts.scheme.lower(), parts.netloc, path, parts.query, ""))
     return clean.rstrip("/")
+
+
+def _comparable_url(raw: str) -> str:
+    """The normalised form of a stored URL, or "" when it cannot be parsed.
+
+    A profile written before the guard existed can hold an address
+    `normalize_url` refuses (`http://romm..local:7676`).  Comparing profiles
+    must not raise on it: the one thing the comparison needs is that an
+    unparseable address never equals a valid one (#200).
+    """
+    try:
+        return normalize_url(raw)
+    except ConfigError:
+        return ""
 
 
 def validate_auth(auth: Any) -> dict[str, Any]:
@@ -466,7 +490,12 @@ class ConfigStore:
         with self._lock:
             existing = None
             for server in self._data["servers"]:
-                if server.get("id") == server_id or normalize_url(server.get("url", "")) == clean_url:
+                # A profile written before the guard existed can hold an address
+                # `normalize_url` refuses; it must not make adding a working
+                # server fail with the same sentence that sent the reader to
+                # settings (#200).  Unparseable never equals valid.
+                stored = _comparable_url(server.get("url", ""))
+                if server.get("id") == server_id or (stored and stored == clean_url):
                     existing = server
                     break
             if existing is None:

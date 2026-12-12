@@ -18,6 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from rommarcade import search
+from rommarcade.config import ConfigError
 from rommarcade.romm import RomMClient, RomMError
 from rommarcade.search import SearchIndex
 from rommarcade.server import App, HttpError, _AppSearchSources, _state_files
@@ -467,6 +468,33 @@ class OfflineProducerTests(unittest.TestCase):
         failure = self._failure(client)
         self.assertEqual(failure.status, 0)
         self.assertEqual(failure.kind, "offline", "the wrapper must record what it erased")
+
+
+class NotConfiguredTests(unittest.TestCase):
+    """#200: the malformed address is the honest producer for `not_configured`."""
+
+    def test_an_empty_label_is_refused_before_a_request_exists(self):
+        with self.assertRaises(ConfigError) as caught:
+            RomMClient("http://romm..local:7676")
+        self.assertEqual(search.cause_of(caught.exception), "not_configured")
+        self.assertIn("empty part", str(caught.exception))
+
+    def test_a_stored_bad_url_marks_the_type_not_configured(self):
+        class Sources(StubSources):
+            def games(self):
+                raise ConfigError("The server URL has an empty part in its host name.")
+
+        result = SearchIndex(Sources()).search("chrono")
+        self.assertEqual(result["unavailable"], {"game": "not_configured"})
+
+    def test_the_response_names_its_source(self):
+        # The copy keys on (cause, source): `not_configured` means "fix the
+        # RomM address" locally and "add your keys" for the hosted index.
+        self.assertEqual(SearchIndex(StubSources()).search("chrono")["source"], "local")
+        hosted = SearchIndex(StubSources(), source="hosted")
+        self.assertEqual(hosted.search("chrono")["source"], "hosted")
+        self.assertEqual(hosted.search("z")["source"], "hosted",
+                         "a short query must still say who would have answered")
 
 
 class VocabularyTests(unittest.TestCase):

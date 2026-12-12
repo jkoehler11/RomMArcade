@@ -20,6 +20,8 @@ import threading
 import time
 from typing import Any, Callable, Iterable
 
+from .config import ConfigError
+
 TYPES = ("game", "soundtrack", "save", "state", "bios", "install")
 TYPE_ORDER = {name: index for index, name in enumerate(TYPES)}
 
@@ -308,6 +310,10 @@ def cause_of(exc: BaseException) -> str:
     kind = str(getattr(exc, "kind", "") or "")
     if kind in CAUSES:
         return kind
+    # A stored server profile that cannot even be parsed is not a server that
+    # answered badly: `normalize_url` refused it before any request existed.
+    if isinstance(exc, ConfigError):
+        return "not_configured"
     status = getattr(exc, "status", None)
     try:
         code = int(status)
@@ -414,10 +420,14 @@ class SearchIndex:
     """
 
     def __init__(self, sources: Any, *, ttl: float = 300.0,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic, source: str = "local") -> None:
         self.sources = sources
         self.ttl = float(ttl)
         self.clock = clock
+        # Which backend answered: "local" today, "hosted" once #184/#185 land.
+        # The copy table keys on (cause, source), because `not_configured`
+        # means "fix the RomM address" locally and "add your keys" for hosted.
+        self.source = source
         self._lock = threading.Lock()
         self._rows: dict[str, list[dict[str, Any]]] | None = None
         self._unavailable: dict[str, str] = {}
@@ -456,6 +466,7 @@ class SearchIndex:
                 "query": raw.strip(), "total": 0, "groups": [],
                 "counts": {kind: 0 for kind in selected},
                 "unavailable": {}, "partial": {}, "reason": "query too short",
+                "source": self.source,
             }
         pool, unavailable, partial = self.pool(fresh=fresh)
         groups: list[dict[str, Any]] = []
@@ -493,6 +504,7 @@ class SearchIndex:
             "unavailable": {kind: cause for kind, cause in unavailable.items() if kind in selected},
             "partial": {kind: cause for kind, cause in partial.items() if kind in selected},
             "reason": "",
+            "source": self.source,
         }
 
 
