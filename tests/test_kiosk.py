@@ -750,3 +750,49 @@ class RenameSurfacesTests(unittest.TestCase):
         status, _headers, payload = self.app.dispatch("POST", "/api/locks", {}, {})
         self.assertEqual(status, 404, payload)
         self.assertNotIn("PIN", str(payload.get("error", "")))
+
+
+class LockAnswerTests(unittest.TestCase):
+    """Each side of the lock answers with the fact its own call produced.
+
+    Reading a cache instead means a failed status refresh decides whether the
+    cabinet believes it is locked — the cache read #292 removed from the lock
+    direction, and the same one on the unlock side (#294).
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-lock-answer-")
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        secret = kiosk_policy.hash_pin(PIN)
+        self.store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.store.update({"lock": {"enabled": True, "platforms": ["snes"]}})
+        self.app = App(self.store)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_unlock_answers_with_the_session_it_granted(self):
+        status, headers, payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": PIN})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["lock"]["authorized"])
+        self.assertTrue(payload["kiosk"]["authorized"])
+        self.assertGreater(payload["expires_in"], 0)
+        cookie = headers.get("Set-Cookie", "")
+        self.assertIn("ra_operator=", cookie)
+
+    def test_lock_answers_with_the_revocation(self):
+        _status, headers, _payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": PIN})
+        cookie = headers.get("Set-Cookie", "").split(";")[0]
+        status, _headers, payload = self.app.dispatch(
+            "POST", "/api/kiosk/lock", {}, {}, {"Cookie": cookie},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["lock"]["authorized"])
+        self.assertFalse(payload["kiosk"]["authorized"])
+
+    def test_a_wrong_pin_answers_nothing_about_a_session(self):
+        status, _headers, payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
+        self.assertEqual(status, 401)
+        # A refusal must not carry a session fact at all: `authorized: false`
+        # here would be read as an answer about the lock rather than a failure.
+        self.assertNotIn("authorized", payload)
