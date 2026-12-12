@@ -22,7 +22,12 @@ vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} 
 vi.mock('@/api/client', () => ({
   api: {
     saveConfig: async () => ({}),
-    highscoreStatus: async () => ({ decoder: { installed: false } }),
+    highscoreStatus: async () => ({
+      decoder: { installed: false },
+      definitions_count: 0,
+      known_games: 0,
+      java: '',
+    }),
   },
 }))
 
