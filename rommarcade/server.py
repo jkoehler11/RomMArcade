@@ -6476,6 +6476,22 @@ class _AppSearchSources:
     `tests/test_search.py` counts in its cold-build row.
     """
 
+    def local_setup_cause(self) -> str:
+        """Why the local types cannot be read, when it is our own setup.
+
+        Empty means "ask the routes", which keeps each route's own cause.
+        A disabled manager is `emulation_off` and wins over this: it is the
+        blocker in front of the folder, and two causes in one panel is two
+        buttons for one fix.
+        """
+        try:
+            if not self.app.emulation_status().get("enabled", True):
+                return ""
+            layout = self.app.emulibrary.layout()
+        except Exception:  # noqa: BLE001 - the routes report their own cause
+            return ""
+        return "" if layout.get("configured") else "emulation_not_configured"
+
     def __init__(self, app: "App") -> None:
         self.app = app
         self._roms: list[dict[str, Any]] | None = None

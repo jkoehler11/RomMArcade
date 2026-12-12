@@ -103,6 +103,18 @@ describe('search modal', () => {
     back.mockRestore()
   })
 
+  it('sends each cause to the screen that can fix it', async () => {
+    const { wrapper, router } = mountModal()
+    const push = vi.spyOn(router, 'push')
+    wrapper.findComponent({ name: 'SearchResults' }).vm.$emit('settings', 'auth')
+    expect(push).toHaveBeenLastCalledWith('/settings')
+    await wrapper.setProps({ visible: true })
+    wrapper.findComponent({ name: 'SearchResults' }).vm.$emit('settings', 'emulation_off')
+    expect(push).toHaveBeenLastCalledWith('/emulators')
+    wrapper.findComponent({ name: 'SearchResults' }).vm.$emit('settings', 'emulation_not_configured')
+    expect(push).toHaveBeenLastCalledWith('/emulators')
+  })
+
   it('offers a real close control, not only Escape', async () => {
     const { wrapper } = mountModal()
     const close = wrapper.get('.search-close')

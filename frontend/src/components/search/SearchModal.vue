@@ -8,6 +8,7 @@ import {
   DEBOUNCE_MS,
   MIN_QUERY,
   SKELETON_DELAY_MS,
+  type SearchCause,
   type SearchFetcher,
   type SearchHit,
   type SearchResponse,
@@ -153,9 +154,11 @@ function focusAction(): void {
   action?.focus()
 }
 
-function openEmulators(): void {
+function onSettings(cause?: SearchCause): void {
+  // The destination belongs to the cause: our switch and our folder are on
+  // Emulators, a rejected token and an unparseable address are on Settings.
   close()
-  void router.push('/emulators')
+  void router.push(String(cause ?? '').startsWith('emulation_') ? '/emulators' : '/settings')
 }
 
 function activate(hit: SearchHit): void {
@@ -289,7 +292,7 @@ onBeforeUnmount(() => {
         @select="activeKey = $event"
         @activate="activate"
         @retry="retry"
-        @settings="openEmulators"
+        @settings="onSettings"
       />
     </div>
   </Dialog>

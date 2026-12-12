@@ -67,6 +67,19 @@ describe('search copy', () => {
     expect(banner?.types).toEqual(['save', 'state', 'bios'])
   })
 
+  it('names the missing folder as ours, and never as a server fault', () => {
+    expect(failureSentence('emulation_not_configured', 'local'))
+      .toBe('Saves, states and BIOS could not be read: RomMArcade has no EmuDeck folder set.')
+    expect(actionFor('emulation_not_configured')).toBe('settings')
+    const banner = bannerFor(body({
+      counts: { game: 4, soundtrack: null, save: null, state: null, bios: null, install: 0 },
+      unavailable: { save: 'emulation_not_configured', state: 'emulation_not_configured', bios: 'emulation_not_configured' },
+    }), { hasRows: true })
+    expect(banner?.cause).toBe('emulation_not_configured')
+    expect(banner?.sentence).toContain('no EmuDeck folder set')
+    expect(banner?.sentence).not.toContain('RomM server')
+  })
+
   it('splits not_configured on the source, because the remedy is a different field', () => {
     expect(failureSentence('not_configured', 'hosted')).toContain('Algolia keys')
     expect(failureSentence('not_configured', 'local')).toContain('RomM server address')
