@@ -591,6 +591,23 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(caught.exception.status, 400)
         self.assertIn("bios", str(caught.exception))
 
+    def test_a_manual_is_a_field_with_a_url_not_a_seventh_type(self):
+        # The scraped manual needs no file row and no file id (#191's retraction).
+        rom = dict(ROM, has_manual=True)
+        hit = search.game_candidate(rom)
+        manual = next(item for item in hit["fields"] if item["label"] == "Manual")
+        self.assertEqual(manual["value"], "PDF")
+        self.assertEqual(manual["href"], "/api/media/7/manual")
+        self.assertNotIn("route", manual, "a field's URL is not the hit's route")
+
+    def test_a_game_without_a_manual_says_nothing(self):
+        hit = search.game_candidate(dict(ROM, has_manual=False))
+        self.assertNotIn("Manual", [item["label"] for item in hit["fields"]])
+
+    def test_a_field_without_a_url_carries_no_href(self):
+        plain = search.field("Platform", "SNES")
+        self.assertNotIn("href", plain, "absence of an action is not a broken action")
+
     def test_state_files_skip_covers_temp_files_and_deep_trees(self):
         import tempfile
 

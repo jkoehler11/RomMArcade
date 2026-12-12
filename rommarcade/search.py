@@ -100,7 +100,7 @@ def _rank_folded(term: str, title: Any, subtitle: Any = "", platform: Any = "") 
     return None
 
 
-def field(label: str, value: Any) -> dict[str, str]:
+def field(label: str, value: Any, href: str = "") -> dict[str, str]:
     """One pane field: a value, or `none` when the backend read it and it is absent.
 
     There is deliberately no third field state.  A hit only exists because its
@@ -108,10 +108,17 @@ def field(label: str, value: Any) -> dict[str, str]:
     type or the platform read, and that failure is reported once, at the type
     level (`unavailable` / `partial`), never invented per row.  A per-field
     "unread" was unreachable by construction and has been removed.
+
+    `href` is a URL the shell fetches and opens, not an app route (`route` on a
+    hit already means "navigate").  A field without one is plain text — never a
+    disabled control: absence of an action is not a broken action.
     """
     text = str(value if value is not None else "").strip()
     if text:
-        return {"label": label, "value": text, "state": "value"}
+        entry = {"label": label, "value": text, "state": "value"}
+        if href:
+            entry["href"] = href
+        return entry
     return {"label": label, "value": "", "state": "none"}
 
 
@@ -165,6 +172,11 @@ def game_candidate(rom: dict[str, Any]) -> dict[str, Any]:
     fields = [field("Platform", platform), field("Size", size)]
     if rom.get("has_multiple_files"):
         fields.append(field("Files", "multi-file"))
+    # The scraped manual is an attachment of the game, not a seventh type: it
+    # needs no file row and no file id, which is why #191's id-on-files half had
+    # no consumer.  `href` is the URL the shell opens (#182).
+    if rom.get("has_manual") and ident is not None:
+        fields.append(field("Manual", "PDF", href=f"/api/media/{ident}/manual"))
     return candidate(
         "game", ident, rom.get("name") or rom.get("fs_name") or "Untitled game",
         subtitle=platform, platform=platform, platform_slug=slug,
