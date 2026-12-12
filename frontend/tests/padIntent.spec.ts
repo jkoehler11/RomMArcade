@@ -4,7 +4,7 @@
  * PIN sheet and `B` walked out from under it.
  */
 import { describe, expect, it } from 'vitest'
-import { nextIndex, padIntent } from '@/lib/padIntent'
+import { KEYPAD_DIGITS, nextIndex, nextKeyIndex, padIntent } from '@/lib/padIntent'
 
 describe('pad intent', () => {
   it('gives every press to the dialog while one is open', () => {
@@ -39,5 +39,29 @@ describe('pad intent', () => {
     expect(nextIndex(0, 14, -1)).toBe(13)
     expect(nextIndex(-1, 14, 1)).toBe(0)
     expect(nextIndex(-1, 14, -1)).toBe(13)
+  })
+})
+
+describe('keypad traversal edges', () => {
+  const ACTION = KEYPAD_DIGITS // one action control below the four digit rows
+
+  it('lands on the action from any bottom-row key', () => {
+    // `down` from `Clear`, `0` or `Back` reaches Unlock: one press from the
+    // action wherever a person is.
+    for (const index of [9, 10, 11]) {
+      expect(nextKeyIndex(index, 'down', ACTION)).toBe(ACTION)
+    }
+  })
+
+  it('returns from the action to `0`, the middle of that row', () => {
+    expect(nextKeyIndex(ACTION, 'up', ACTION)).toBe(10)
+  })
+
+  it('keeps rows and wraps sideways within a row', () => {
+    expect(nextKeyIndex(0, 'down', ACTION)).toBe(3)
+    expect(nextKeyIndex(2, 'right', ACTION)).toBe(0)
+    expect(nextKeyIndex(0, 'left', ACTION)).toBe(2)
+    // Top row has nowhere above it: stay put rather than wrap into the action.
+    expect(nextKeyIndex(1, 'up', ACTION)).toBe(1)
   })
 })
