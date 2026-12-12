@@ -205,7 +205,7 @@ function activate(hit: SearchHit): void {
             class="banner-action"
             tabindex="-1"
             @click="emit('settings')"
-          >Server settings</button>
+          >{{ banner.cause === 'emulation_off' ? 'Emulation settings' : 'Server settings' }}</button>
         </div>
       </div>
 

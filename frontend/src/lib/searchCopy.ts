@@ -78,6 +78,8 @@ export interface Banner {
   /** A second line only where the next step is a guess (a rejected token). */
   detail?: string
   action: BannerAction
+  /** The cause that produced the action, so the label can name the screen. */
+  cause?: SearchCause
   /** The types this banner speaks about, so the caller can key its row. */
   types: SearchType[]
 }
@@ -118,6 +120,7 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
           ? 'The token may have been revoked in RomM, or that RomM user\'s password changed.'
           : undefined,
         action: actionFor(cause),
+        cause,
         types: failures,
       }
     }
@@ -125,6 +128,7 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
       kind: 'some',
       sentence: `${typeList(failures)} could not be read: ${PLAIN[cause]}.`,
       action: actionFor(cause),
+      cause,
       types: failures,
     }
   }
@@ -139,6 +143,7 @@ export function bannerFor(body: SearchResponse | null, context: BannerContext = 
       kind: 'partial',
       sentence: `${typeList(partial)} are incomplete: some platforms did not answer.`,
       action: actionFor(cause),
+      cause,
       types: partial,
     }
   }
