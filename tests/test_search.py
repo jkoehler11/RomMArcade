@@ -14,6 +14,8 @@ import sys
 import tempfile
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -707,28 +709,75 @@ PRODUCERS = {
 }
 
 
+class _CodeServer(BaseHTTPRequestHandler):
+    """Answers every request with the status in its path: the wire, not a mock."""
+
+    def do_GET(self):  # noqa: N802 - the handler's contract
+        try:
+            code = int(self.path.strip("/").split("/")[0])
+        except ValueError:
+            code = 500
+        body = b'{"detail": "stub"}'
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):  # silence the test output
+        return
+
+
 class ProducerTests(unittest.TestCase):
     """One test per cause, driving the code that actually produces it.
 
-    `emulation_off` and `emulation_not_configured` are not exceptions the client
-    invents: one is a code on our own 409, the other is a method that never
-    raises.  So their rows call the guard and the source, not a constructor.
+    Every row sets `CAUSE`, and the gate asserts it equals the table key, so a
+    swapped row fails instead of passing under the wrong name.  The HTTP rows go
+    through `RomMClient` against a local socket: constructing `HttpError` here
+    would prove the `.status` branch against the wrong wrapper (#244).
     """
 
+    server: ClassVar[ThreadingHTTPServer]
+    base: ClassVar[str]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _CodeServer)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def _cause(self, code: int) -> str:
+        client = RomMClient(self.base)
+        with self.assertRaises(RomMError) as caught:
+            client.json("GET", f"/{code}/api/status")
+        return search.cause_of(caught.exception)
+
     def test_an_unreachable_source_is_offline(self):
-        self.assertEqual(search.cause_of(ConnectionResetError("no route")), "offline")
+        client = RomMClient("http://127.0.0.1:9")   # nothing listens on the discard port
+        with self.assertRaises(RomMError) as caught:
+            client.json("GET", "/api/status")
+        self.assertEqual(search.cause_of(caught.exception), "offline")
 
     def test_a_rejected_token_is_auth(self):
-        self.assertEqual(search.cause_of(HttpError(401, "bad token")), "auth")
+        self.assertEqual(self._cause(401), "auth")
 
     def test_a_500_is_server_error(self):
-        self.assertEqual(search.cause_of(HttpError(500, "boom")), "server_error")
+        self.assertEqual(self._cause(500), "server_error")
 
     def test_a_missing_api_is_unavailable(self):
-        self.assertEqual(search.cause_of(HttpError(404, "no music API")), "unavailable")
+        self.assertEqual(self._cause(404), "unavailable")
 
     def test_an_unparseable_address_is_not_configured(self):
-        self.assertEqual(search.cause_of(ConfigError("The server URL has an empty part.")), "not_configured")
+        # The constructor is the producer: `normalize_url` refuses before any
+        # request exists, which is the point of the cause.
+        with self.assertRaises(ConfigError) as caught:
+            RomMClient("http://romm..local:7676")
+        self.assertEqual(search.cause_of(caught.exception), "not_configured")
 
     def _app(self, tmp):
         from rommarcade.config import ConfigStore
@@ -761,6 +810,15 @@ class ProducerTests(unittest.TestCase):
             self.assertEqual(_AppSearchSources(app).local_setup_cause(), "")
 
 
+ProducerTests.test_an_unreachable_source_is_offline.CAUSE = "offline"
+ProducerTests.test_a_rejected_token_is_auth.CAUSE = "auth"
+ProducerTests.test_a_500_is_server_error.CAUSE = "server_error"
+ProducerTests.test_a_missing_api_is_unavailable.CAUSE = "unavailable"
+ProducerTests.test_an_unparseable_address_is_not_configured.CAUSE = "not_configured"
+ProducerTests.test_the_switch_raises_emulation_off.CAUSE = "emulation_off"
+ProducerTests.test_no_deck_answers_emulation_not_configured.CAUSE = "emulation_not_configured"
+
+
 class ProducerGateTests(unittest.TestCase):
     """A cause with copy, a label and a route but no producer is dead copy.
 
@@ -775,10 +833,19 @@ class ProducerGateTests(unittest.TestCase):
         for cause, dotted in PRODUCERS.items():
             module_name, class_name, method = dotted.rsplit(".", 2)
             module = importlib.import_module(module_name)
-            case = getattr(module, class_name)(method)
+            cls = getattr(module, class_name)
+            # The row names the cause it proves, and the gate reads that claim:
+            # two rows swapped is a copy-paste error this catches (#244).
+            self.assertEqual(getattr(getattr(cls, method), "CAUSE", None), cause,
+                             f"{dotted} does not claim {cause}")
             result = unittest.TestResult()
-            unittest.TestSuite([case]).run(result)
-            self.assertFalse(result.failures or result.errors, f"{cause}: {dotted} does not pass")
+            unittest.TestSuite([cls(method)]).run(result)
+            # A skipped or expected-failure test is a disabled producer, and it
+            # lands in neither bucket, so a decorator could neuter the gate.
+            self.assertFalse(
+                result.failures or result.errors or result.skipped or result.expectedFailures,
+                f"{cause}: {dotted} does not run to a pass",
+            )
             self.assertEqual(result.testsRun, 1, f"{cause}: {dotted} did not run")
 
 
