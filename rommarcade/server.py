@@ -537,7 +537,12 @@ class App:
             raise HttpError(409, "No PIN is set on this machine.")
         remaining = self.kiosk_locked_until() - time.time()
         if remaining > 0:
-            wait = int(remaining) + 1
+            # `locked_until` is a persisted wall-clock stamp, so a dead CMOS
+            # battery or a backward NTP step can make this years rather than
+            # minutes — and the sentence is the entire remedy on a screen with
+            # no other input. Clamp to the ladder's own ceiling: a bad stamp
+            # then degrades to a 30-minute wait instead of a brick (#298).
+            wait = min(int(remaining) + 1, kiosk_policy.MAX_BACKOFF)
             raise HttpError(
                 429,
                 kiosk_policy.refusal_sentence(None, wait),
@@ -549,12 +554,16 @@ class App:
             self.log(f"kiosk: wrong PIN ({attempts} in a row)")
             retry_after = kiosk_policy.backoff_seconds(attempts)
             left = max(0, kiosk_policy.MAX_ATTEMPTS - attempts)
+            detail: dict[str, Any] = {"attempts": attempts, "retry_after": retry_after}
+            if left:
+                # `0` here would read as "a fresh window of three is coming".
+                # It is not: the counter only resets on a correct PIN, so the
+                # ladder escalates and the wait sentence is the whole answer.
+                detail["attempts_left"] = left
             raise HttpError(
                 401,
                 kiosk_policy.refusal_sentence(left, retry_after),
-                attempts=attempts,
-                attempts_left=left,
-                retry_after=retry_after,
+                **detail,
             )
         self.config.update({"lock": {"failed_attempts": 0, "locked_until": 0}})
         self.sync_operator_window()
