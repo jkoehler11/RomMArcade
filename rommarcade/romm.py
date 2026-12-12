@@ -25,12 +25,20 @@ from .config import auth_headers, normalize_url
 
 
 class RomMError(Exception):
-    """An error returned by a RomM server (or the network in front of it)."""
+    """An error returned by a RomM server (or the network in front of it).
 
-    def __init__(self, message: str, status: int = 0, detail: Any = None):
+    `kind` names the failures that carry no HTTP status: the client wraps
+    URLError, timeouts and InvalidURL into this exception, so the original type
+    that could have told "did not answer" from "answered badly" is gone by the
+    time a caller sees it.  `offline` is a server that never answered;
+    `not_configured` is an address this app cannot even form a request for.
+    """
+
+    def __init__(self, message: str, status: int = 0, detail: Any = None, kind: str = ""):
         super().__init__(message)
         self.status = status
         self.detail = detail
+        self.kind = kind
 
     @property
     def auth_failed(self) -> bool:
@@ -111,14 +119,17 @@ class RomMClient:
             raise RomMError(message, status, detail=detail) from None
         except urllib.error.URLError as exc:
             reason = getattr(exc, "reason", exc)
-            raise RomMError(f"No RomM server answered at {self.base_url} ({reason}).") from None
+            raise RomMError(f"No RomM server answered at {self.base_url} ({reason}).",
+                            kind="offline") from None
         except (TimeoutError, socket.timeout):
-            raise RomMError(f"The RomM server at {self.base_url} timed out.") from None
+            raise RomMError(f"The RomM server at {self.base_url} timed out.",
+                            kind="offline") from None
         except http.client.InvalidURL as exc:
             # A malformed port or host reaches `urlopen` as InvalidURL, which is
             # an HTTPException, not an OSError.  Untyped, it escaped every
             # handler and turned /api/status into a 500 on every boot.
-            raise RomMError(f"No RomM server answered at {self.base_url} ({exc}).") from None
+            raise RomMError(f"No RomM server answered at {self.base_url} ({exc}).",
+                            kind="not_configured") from None
 
     def json(
         self,

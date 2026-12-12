@@ -291,6 +291,11 @@ def install_candidate(entry: dict[str, Any], rom: dict[str, Any] | None) -> dict
 
 def cause_of(exc: BaseException) -> str:
     """Map an exception to the four-cause vocabulary #183 writes sentences for."""
+    # The client wraps "never answered" into RomMError, which erases the type
+    # that carried the fact; it records `kind` on the way in (#194).
+    kind = str(getattr(exc, "kind", "") or "")
+    if kind in CAUSES:
+        return kind
     status = getattr(exc, "status", None)
     try:
         code = int(status)
