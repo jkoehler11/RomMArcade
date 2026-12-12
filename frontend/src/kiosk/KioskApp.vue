@@ -34,13 +34,28 @@ const romsQuery = useQuery({
   staleTime: 20_000,
 })
 
-const allow = computed(() => new Set(status.status.value?.kiosk?.platforms || []))
-const playable = computed<Platform[]>(() => (platformsQuery.data.value?.platforms || []).filter((platform) =>
-  platform.is_game_platform !== false
-  && Number(platform.game_count ?? platform.rom_count) > 0
-  && Number(platform.local?.installed_count) > 0
-  && (!allow.value.size || allow.value.has(platform.fs_slug || platform.slug)),
-))
+// `lock` is the section; `kiosk` is the #283 alias, which this line is the
+// only client consumer of.  Flipping here is how the alias gets retired.
+const allow = computed(() => new Set(status.status.value?.lock?.platforms
+  ?? status.status.value?.kiosk?.platforms ?? []))
+const scoped = computed(() => allow.value.size > 0)
+// Scoped to platforms this library no longer has: fail-closed, and it has to
+// say so rather than render an empty cabinet that looks like an empty server.
+const scopedEmpty = computed(() => Boolean(platformsQuery.data.value)
+  && status.status.value !== null
+  && scoped.value
+  && playable.value.length === 0)
+const playable = computed<Platform[]>(() => {
+  // Before the status payload lands, the allowlist is unknown and reads as
+  // empty; an empty allowlist admits every platform, so nothing paints yet.
+  if (status.status.value === null) return []
+  return (platformsQuery.data.value?.platforms || []).filter((platform) =>
+    platform.is_game_platform !== false
+    && Number(platform.game_count ?? platform.rom_count) > 0
+    && Number(platform.local?.installed_count) > 0
+    && (!allow.value.size || allow.value.has(platform.fs_slug || platform.slug)),
+  )
+})
 const platform = computed(() => (platformsQuery.data.value?.platforms || [])
   .find((entry) => (entry.fs_slug || entry.slug) === route.value.slug || entry.slug === route.value.slug))
 const ready = computed<Rom[]>(() => (romsQuery.data.value?.items || []).filter((rom) => rom.installed))
@@ -303,7 +318,11 @@ onBeforeUnmount(() => {
           <span class="c">{{ entry.local?.installed_count || 0 }} ready to play</span>
         </button>
       </div>
-      <div v-else-if="platformsQuery.isPending.value" class="kiosk-empty">Reading the shelves…</div>
+      <div v-else-if="platformsQuery.isPending.value || status.status.value === null" class="kiosk-empty">Reading the shelves…</div>
+      <div v-else-if="scopedEmpty" class="kiosk-empty">
+        <h2>This Big Picture is limited to platforms your RomM library no longer has.</h2>
+        <p>Change it in Settings on the desktop.</p>
+      </div>
       <div v-else class="kiosk-empty">
         <h2>This cabinet has no games installed yet.</h2>
         <p>An operator can install them from the library, or leave Big Picture and do it here.</p>

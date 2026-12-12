@@ -166,6 +166,9 @@ export interface Status {
   device_identifier?: string
   save_sync?: SaveSyncStatus
   update?: UpdateInfo | null
+  /** The operator lock. `kiosk` is the same object under its old name, kept
+   *  for one release so a bundle in hand mid-update keeps its scope (#278). */
+  lock?: KioskStatus
   kiosk?: KioskStatus
   hardware?: HardwareStatus
   started?: number
@@ -225,6 +228,8 @@ export interface AppConfig {
     java?: string
     hiscore_dat?: string
   }
+  lock?: KioskConfig
+  /** The same section under its old name, until the mirror expires (#278). */
   kiosk?: KioskConfig
   platforms?: { hidden?: string[] }
   hardware?: { tier?: string }

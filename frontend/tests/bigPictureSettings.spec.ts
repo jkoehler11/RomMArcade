@@ -55,6 +55,9 @@ describe('Big Picture settings', () => {
     const wrapper = mountView({ enabled: true, has_pin: true, platforms: ['snes'] })
     expect(wrapper.text()).toContain('Big Picture')
     expect(wrapper.text()).toContain('All platforms')
+    // The cabinet curates the RomM library, not the machine: "device" sent an
+    // operator looking at the wrong box.
+    expect(wrapper.text()).toContain('show every platform in your RomM library')
     // Checked state is derived from the empty allowlist, not a second setting.
     const toggles = wrapper.findAllComponents({ name: 'ToggleSwitch' })
     expect(toggles.at(0)?.props('modelValue')).toBe(false)
@@ -73,7 +76,7 @@ describe('Big Picture settings', () => {
     // "everything", so it is refused in words instead.
     await toggles.at(2)?.vm.$emit('update:modelValue', false)
     await wrapper.vm.$nextTick()
-    expect(wrapper.text()).toContain('Choose at least one platform, or use All platforms.')
+    expect(wrapper.text()).toContain('Tick All platforms to show everything, or pick at least one.')
     expect(saveConfig).not.toHaveBeenCalled()
   })
 
