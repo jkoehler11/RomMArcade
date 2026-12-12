@@ -285,6 +285,11 @@ def default_config() -> dict[str, Any]:
     }
 
 
+# Every field of the operator lock, in one place: the downgrade mirror and any
+# future move enumerate from this rather than from what a person remembers.
+LOCK_FIELDS = tuple(default_config()["lock"])
+
+
 def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Drop sections a previous version owned and this one does not.
 
@@ -300,12 +305,20 @@ def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     if isinstance(legacy, dict):
         lock = data.setdefault("lock", {})
         if isinstance(lock, dict):
+            # A `lock` that already holds a PIN is this version's own record: a
+            # downgrade wrote its defaults into `kiosk`, and letting them win
+            # would ratify an unlock on the way back up.  Fill only what the
+            # lock is missing; a v1 file cannot have `lock.pin_hash`, so the
+            # rule has one reading.
+            established = bool(lock.get("pin_hash"))
             for key, value in legacy.items():
                 if value in ("", None):
                     continue
                 # A stored empty allowlist means "everything", so an empty one
                 # must not overwrite a default; non-empty always wins.
                 if key == "platforms" and not value:
+                    continue
+                if established and lock.get(key) not in ("", None, [], 0, False):
                     continue
                 lock[key] = value
     data["version"] = CONFIG_VERSION
@@ -449,8 +462,17 @@ class ConfigStore:
             os.makedirs(directory, exist_ok=True)
             os.makedirs(data_dir(), exist_ok=True)
             temp = self._path + ".tmp"
+            document = dict(self._data)
+            lock = document.get("lock")
+            if isinstance(lock, dict):
+                # Mirror the whole section under the old name for one release:
+                # a downgrade reads `kiosk`, and if it finds nothing it writes
+                # its defaults beside `lock`, which unlocks the cabinet while it
+                # runs.  The PIN and the backoff travel too — a mirror of the
+                # obvious three comes back with a clear failure counter.
+                document["kiosk"] = {field: copy.deepcopy(lock.get(field)) for field in LOCK_FIELDS}
             with open(temp, "w", encoding="utf-8") as handle:
-                json.dump(self._data, handle, indent=2, sort_keys=True)
+                json.dump(document, handle, indent=2, sort_keys=True)
                 handle.write("\n")
                 handle.flush()
                 os.fsync(handle.fileno())
