@@ -18,6 +18,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
+import { statusFor } from '@/lib/searchCopy'
 
 export interface NavItem {
   key: string
@@ -39,11 +40,15 @@ const wide = ref(true)
 let opener: HTMLElement | null = null
 let dropEscape: (() => void) | null = null
 
-const connected = computed(() => Boolean(status.server.value.reachable))
-const statusLabel = computed(() => (connected.value ? 'Connected' : 'Not connected'))
+const connected = computed(() => Boolean(status.server.value?.reachable))
+// The footer's only source is the table's `status` column: a boolean cannot
+// say "Connected, with errors" (a 500) or "Signed out" (a refused token), and
+// this line follows a person between every screen (#251, qa).
+const statusLabel = computed(() => statusFor(status.server.value?.cause)
+  || (connected.value ? 'Connected' : 'Not connected'))
 const statusDetail = computed(() => {
-  if (connected.value) return status.server.value.name || status.server.value.url || ''
-  return status.server.value.error || 'The RomM server did not answer.'
+  if (connected.value) return status.server.value?.name || status.server.value?.url || ''
+  return status.server.value?.error || 'The RomM server did not answer.'
 })
 
 const media = window.matchMedia('(min-width: 700px)')

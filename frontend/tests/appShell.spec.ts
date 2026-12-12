@@ -127,6 +127,31 @@ describe('AppShell', () => {
     expect(css).toMatch(/body\.drawer-open[^{]*\{[^}]*overflow:\s*hidden/)
   })
 
+  it('reads the footer from the table, not from a boolean', async () => {
+    const status = useStatusStore()
+    const rows: Array<[string, string]> = [
+      ['offline', 'Not connected'],
+      ['auth', 'Signed out'],
+      ['server_error', 'Connected, with errors'],
+      ['unavailable', 'Connected'],
+      ['not_configured', 'Not set up'],
+    ]
+    const { wrapper } = mountShell()
+    for (const [cause, label] of rows) {
+      status.status.value = {
+        server: { configured: true, reachable: false, cause, error: 'x' },
+      } as never
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get('.side-status').text(), cause).toContain(label)
+    }
+    // A 500 answered, so "Not connected" would be false; two facts, both said.
+    status.status.value = {
+      server: { configured: true, reachable: true, cause: 'server_error', name: 'box' },
+    } as never
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.side-status').text()).toContain('Connected, with errors')
+  })
+
   it('opens as a drawer below 700 px and closes on its own control', async () => {
     setWide(false)
     const { wrapper } = mountShell()
