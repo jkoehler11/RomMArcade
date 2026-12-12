@@ -796,3 +796,79 @@ class LockAnswerTests(unittest.TestCase):
         # A refusal must not carry a session fact at all: `authorized: false`
         # here would be read as an answer about the lock rather than a failure.
         self.assertNotIn("authorized", payload)
+
+
+class RefusalWordTests(unittest.TestCase):
+    """One lock, one set of sentences, composed beside the numbers.
+
+    Rows three and four differ by their first word on purpose: the attempt that
+    starts a lockout is still a failed attempt, and the next one is not.
+    """
+
+    def test_the_wait_is_whole_human_and_rounded_up(self):
+        table = {
+            1: "1 second",
+            30: "30 seconds",
+            59: "59 seconds",
+            60: "1 minute",
+            61: "2 minutes",
+            90: "2 minutes",
+            120: "2 minutes",
+        }
+        for seconds, expected in table.items():
+            self.assertEqual(kiosk_policy.human_wait(seconds), expected, seconds)
+
+    def test_a_wait_of_zero_has_no_sentence(self):
+        # "Wait 0 seconds" is the sentence contradicting the number.
+        with self.assertRaises(ValueError):
+            kiosk_policy.human_wait(0)
+
+    def test_the_four_rows(self):
+        self.assertEqual(kiosk_policy.refusal_sentence(2, 0), "Wrong PIN. 2 tries left.")
+        self.assertEqual(kiosk_policy.refusal_sentence(1, 0), "Wrong PIN. 1 try left.")
+        self.assertEqual(
+            kiosk_policy.refusal_sentence(0, 30),
+            "Wrong PIN. Wait 30 seconds before trying again.",
+        )
+        self.assertEqual(
+            kiosk_policy.refusal_sentence(None, 30),
+            "Too many tries. Wait 30 seconds before trying again.",
+        )
+
+
+class RefusalWireTests(unittest.TestCase):
+    """The ladder as the wire sends it: 2, 1, 0+wait, then no count at all."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-refusal-")
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        secret = kiosk_policy.hash_pin(PIN)
+        self.store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.store.update({"lock": {"enabled": True}})
+        self.app = App(self.store)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_the_attempt_that_starts_the_lockout_says_so(self):
+        status, _headers, first = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
+        self.assertEqual(status, 401)
+        self.assertEqual(first["error"], "Wrong PIN. 2 tries left.")
+        self.assertEqual(first["retry_after"], 0)
+
+        status, _headers, second = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
+        self.assertEqual(second["error"], "Wrong PIN. 1 try left.")
+
+        status, _headers, third = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
+        self.assertEqual(status, 401)
+        # The row that used to say "try again" while the field was about to die.
+        self.assertEqual(third["attempts_left"], 0)
+        self.assertGreater(third["retry_after"], 0)
+        self.assertTrue(third["error"].startswith("Wrong PIN. Wait "), third["error"])
+        self.assertIn("before trying again.", third["error"])
+
+        # ...and the correct PIN is now a lockout body with no count at all.
+        status, _headers, locked = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": PIN})
+        self.assertEqual(status, 429)
+        self.assertNotIn("attempts_left", locked)
+        self.assertTrue(locked["error"].startswith("Too many tries. Wait "), locked["error"])

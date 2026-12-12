@@ -537,21 +537,23 @@ class App:
             raise HttpError(409, "No PIN is set on this machine.")
         remaining = self.kiosk_locked_until() - time.time()
         if remaining > 0:
+            wait = int(remaining) + 1
             raise HttpError(
                 429,
-                f"Too many tries. Wait {int(remaining) + 1} seconds before trying again.",
-                retry_after=int(remaining) + 1,
+                kiosk_policy.refusal_sentence(None, wait),
+                retry_after=wait,
             )
         kiosk = self.kiosk_config()
         if not kiosk_policy.pin_matches(pin, kiosk.get("pin_salt"), kiosk.get("pin_hash")):
             attempts = self._record_pin_failure()
             self.log(f"kiosk: wrong PIN ({attempts} in a row)")
             retry_after = kiosk_policy.backoff_seconds(attempts)
+            left = max(0, kiosk_policy.MAX_ATTEMPTS - attempts)
             raise HttpError(
                 401,
-                "Wrong PIN. Try again.",
+                kiosk_policy.refusal_sentence(left, retry_after),
                 attempts=attempts,
-                attempts_left=max(0, 3 - attempts),
+                attempts_left=left,
                 retry_after=retry_after,
             )
         self.config.update({"lock": {"failed_attempts": 0, "locked_until": 0}})

@@ -12,6 +12,22 @@ export class ApiError extends Error {
     this.payload = payload
     this.kiosk = Boolean(payload.kiosk)
   }
+
+  /** A number this body may or may not carry, read once and typed. */
+  private count(field: string): number | undefined {
+    const value = this.payload?.[field]
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+  }
+
+  /** Tries left after a wrong PIN; absent on the lockout body, by design. */
+  get attemptsLeft(): number | undefined {
+    return this.count('attempts_left')
+  }
+
+  /** Seconds until the field may be tried again; the only clock there is. */
+  get retryAfter(): number | undefined {
+    return this.count('retry_after')
+  }
 }
 
 export interface RequestOptions {
