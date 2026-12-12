@@ -151,17 +151,35 @@ def _window_kwargs(data: dict) -> dict:
 
 
 def _x11_drag_available() -> bool:
-    """The GTK `button-press` handler is not built; until it is, X11 says no."""
+    """The GTK `button-press` handler is not built; until it is, X11 says no.
+
+    This False is what makes a config flag unable to produce a frameless window
+    on X11: gating on it is why the rule "a frameless window that cannot be
+    moved is not reachable by config alone" is true rather than merely written.
+    """
     return False
 
 
 def _frameless_supported() -> bool:
-    """A frameless window can be moved on X11; on Wayland it cannot."""
+    """Whether this session can host a frameless window *and move it*.
+
+    Chromium's app-region moves a frameless window on Windows.  X11 can move
+    one only through the GTK press handler, which is not built yet, so a
+    frameless X11 window today is a window nobody can move — the state #258
+    forbids by config.  Wayland cannot position a toplevel at all.
+
+    `ROMARCADE_WINDOW_EXPERIMENT=1` is a test affordance, not a setting: it
+    lets the harness measure the window, the controls, double-click and the
+    restore rect before the drag handler exists, and the strip still reports
+    `movable: false`, so it offers no drag and claims nothing it cannot do.
+    """
+    if os.environ.get("ROMARCADE_WINDOW_EXPERIMENT") == "1":
+        return True
     session = os.environ.get("XDG_SESSION_TYPE", "").lower()
     if session == "wayland":
         return False
     if session == "x11":
-        return True
+        return _x11_drag_available()
     # No session type (a plain `serve`, a container): assume the frame is ours
     # only when there is an X display and no Wayland one.
     return bool(os.environ.get("DISPLAY")) and not os.environ.get("WAYLAND_DISPLAY")
