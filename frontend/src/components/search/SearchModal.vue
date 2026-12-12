@@ -8,6 +8,7 @@ import {
   DEBOUNCE_MS,
   MIN_QUERY,
   SKELETON_DELAY_MS,
+  type SearchCause,
   type SearchFetcher,
   type SearchHit,
   type SearchResponse,

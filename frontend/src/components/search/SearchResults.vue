@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { SEARCH_TYPES, type SearchHit, type SearchResponse, type SearchType } from '@/lib/search'
+import { SEARCH_TYPES, type SearchCause, type SearchHit, type SearchResponse, type SearchType } from '@/lib/search'
 import { bannerFor, capabilityNotice, TYPE_LABELS } from '@/lib/searchCopy'
 import { hitKey, rowId } from '@/lib/searchSelection'
 
@@ -35,7 +35,7 @@ const emit = defineEmits<{
   activate: [hit: SearchHit]
   select: [key: string]
   retry: []
-  settings: []
+  settings: [cause?: SearchCause]
   pick: [query: string]
 }>()
 
