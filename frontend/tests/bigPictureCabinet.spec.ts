@@ -24,7 +24,17 @@ vi.mock('@/composables/useStatus', () => ({
     fatal: state.fatal,
     config: ref({}),
     load: async () => {},
-    refreshStatus: async () => {},
+    refreshStatus: async () => {
+      refresh.calls += 1
+      // The real store refetches: after a failed lock the server still says the
+      // session is live, which is the fact the guard has to see.
+      if (apiMock.refreshAuthorized !== undefined) {
+        state.status.value = {
+          configured: true,
+          lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: apiMock.refreshAuthorized },
+        }
+      }
+    },
   }),
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
@@ -36,7 +46,7 @@ vi.mock('@/api/client', () => ({
     kioskLock: async () => {
       lock.calls += 1
       if (apiMock.lockRejects) throw new TypeError('Failed to fetch')
-      return {}
+      return { authorized: false }
     },
     kioskUnlock: async () => ({}),
   },
@@ -57,8 +67,9 @@ vi.mock('@tanstack/vue-query', async () => {
 
 import KioskApp from '@/kiosk/KioskApp.vue'
 
-type ApiMock = { lockRejects: boolean }
-const apiMock = vi.hoisted(() => ({ lockRejects: false }) as unknown as ApiMock)
+type ApiMock = { lockRejects: boolean; refreshAuthorized?: boolean }
+const apiMock = vi.hoisted(() => ({ lockRejects: false, refreshAuthorized: undefined }) as unknown as ApiMock)
+const refresh = vi.hoisted(() => ({ calls: 0 }))
 
 const PLATFORMS = [
   { id: 1, fs_slug: 'snes', display_name: 'SNES', game_count: 4, local: { installed_count: 3 } },
@@ -256,6 +267,33 @@ describe('Big Picture lock gate (#287)', () => {
   function failLock() {
     apiMock.lockRejects = true
   }
+
+  it('does not trust a payload fetched before the attempt', async () => {
+    vi.useFakeTimers()
+    // The store still holds the pre-unlock fact (`authorized: false`) while the
+    // lock call fails: reading it is how a rejected lock toasted success over a
+    // live unlock (#292). The answer has to come from after the attempt.
+    apiMock.lockRejects = true
+    apiMock.refreshAuthorized = true
+    refresh.calls = 0
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    document.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    // The refresh runs even when the call throws: skipping it read the payload
+    // from before the unlock and called a live session "locked".
+    expect(refresh.calls).toBeGreaterThan(0)
+    expect(wrapper.text()).not.toContain('Big Picture locked after inactivity.')
+    expect(wrapper.text()).toContain('Locking did not go through.')
+    apiMock.lockRejects = false
+    apiMock.refreshAuthorized = undefined
+    vi.useRealTimers()
+  })
 
   it('stays put and warns when the lock call fails', async () => {
     vi.useFakeTimers()
