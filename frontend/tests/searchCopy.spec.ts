@@ -54,14 +54,14 @@ describe('search copy', () => {
   it('names RomMArcade for its own switch, and points at the action', () => {
     // The only sentence allowed to name the app: emulation_off is our toggle.
     expect(failureSentence('emulation_off', 'local'))
-      .toBe('Search cannot read saves, states or BIOS: emulator management is turned off in RomMArcade.')
+      .toBe('Saves, states and BIOS could not be read: the emulator manager is turned off in RomMArcade.')
     expect(actionFor('emulation_off')).toBe('settings')
     const banner = bannerFor(body({
       counts: { game: 4, soundtrack: null, save: null, state: null, bios: null, install: 0 },
       unavailable: { save: 'emulation_off', state: 'emulation_off', bios: 'emulation_off' },
     }), { hasRows: true })
     expect(banner?.kind).toBe('some')
-    expect(banner?.sentence).toContain('emulator management is turned off')
+    expect(banner?.sentence).toBe('Saves, BIOS and states could not be read: the emulator manager is turned off in RomMArcade.'.replace('Saves, BIOS and states', 'Saves, states and BIOS'))
     expect(banner?.action).toBe('settings')
     // The three emulation types share one banner and one action, not three.
     expect(banner?.types).toEqual(['save', 'state', 'bios'])
