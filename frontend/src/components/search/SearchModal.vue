@@ -243,6 +243,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Dialog
+    v-if="visible"
     :visible="visible"
     modal
     :draggable="false"
@@ -252,20 +253,28 @@ onBeforeUnmount(() => {
     @update:visible="(value: boolean) => emit('update:visible', value)"
   >
     <div class="search-shell">
-      <input
-        ref="input"
-        v-model="text"
-        type="text"
-        class="search-input"
-        placeholder="Search games, soundtracks, saves, BIOS, installs"
-        autocomplete="off"
-        spellcheck="false"
-        role="combobox"
-        aria-expanded="true"
-        aria-label="Search the library"
-        :aria-activedescendant="activeId"
-        @keydown="onKeydown"
-      >
+      <div class="search-head">
+        <input
+          ref="input"
+          v-model="text"
+          type="text"
+          class="search-input"
+          placeholder="Search games, soundtracks, saves, BIOS, installs"
+          autocomplete="off"
+          spellcheck="false"
+          role="combobox"
+          aria-expanded="true"
+          aria-label="Search the library"
+          :aria-activedescendant="activeId"
+          @keydown="onKeydown"
+        >
+        <button
+          type="button"
+          class="search-close"
+          aria-label="Close search"
+          @click="escape"
+        >✕</button>
+      </div>
       <p v-if="skeleton" class="search-skeleton">Searching…</p>
       <SearchResults
         v-else
@@ -283,9 +292,38 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .search-shell { display: flex; flex-direction: column; gap: 0.5rem; min-height: 120px; }
+.search-head { display: flex; align-items: center; gap: 0.5rem; }
+.search-close {
+  flex: 0 0 44px; width: 44px; height: 44px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line, #22303d); background: transparent; color: inherit;
+  font-size: 1rem; line-height: 1;
+}
 .search-input {
   width: 100%; padding: 0.6rem 0.75rem; border-radius: 6px; font-size: 1rem;
   border: 1px solid var(--line, #22303d); background: var(--panel, #0b1220); color: inherit;
 }
 .search-skeleton { margin: 0; padding: 0.75rem; color: var(--muted, #93a7b8); }
+</style>
+
+<style>
+/* The sheet is full-bleed on a phone-sized window: a centred desktop dialog
+   measured 390 px wide at x = -15 on a 360 px screen, which is a panel wider
+   than the thing it sits on.  Unscoped because PrimeVue teleports the dialog
+   to <body>, outside this component's scope id. */
+@media (max-width: 400px) {
+  .p-dialog.search-modal {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .p-dialog.search-modal .p-dialog-content {
+    border-radius: 0;
+    max-height: 100dvh;
+    overflow-y: auto;
+  }
+}
 </style>
