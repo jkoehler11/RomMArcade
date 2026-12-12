@@ -210,20 +210,32 @@ const lockFailed = ref(false)
 
 async function relock(): Promise<void> {
   lockFailed.value = false
+  let answered: boolean | undefined
   try {
-    await api.kioskLock()
-    await status.refreshStatus()
+    const result = await api.kioskLock()
+    // The route is the thing that revokes the token, so prefer its answer.
+    if (typeof result?.authorized === 'boolean') answered = result.authorized
   } catch {
-    // keep going to the check below: the status tells the truth either way
+    // The refresh below decides; a cache read here is how a rejected lock
+    // toasted success over a live unlock (#292).
+  } finally {
+    try {
+      await status.refreshStatus()
+    } catch {
+      /* keep the last fact: the guard below still fails safe */
+    }
   }
-  if (status.status.value?.lock?.authorized ?? status.status.value?.kiosk?.authorized) {
+  const authorized = answered
+    ?? status.status.value?.lock?.authorized
+    ?? status.status.value?.kiosk?.authorized
+  if (authorized) {
     // The unlock is still live. The shelf is the only thing on screen that
     // says "locked", so it must not be shown over a session that can write.
     lockFailed.value = true
     return
   }
   lockFailed.value = false
-  toasts.toast('Big Picture locked after inactivity.', 'good')
+  toasts.toast('Big Picture locked after inactivity.', 'good', 4000)
   if (route.value.slug) go('')
 }
 
@@ -456,6 +468,6 @@ onBeforeUnmount(() => {
       :busy="exitBusy"
       @submit="confirmExit"
     />
-    <ToastStack />
+    <ToastStack variant="cabinet" />
   </main>
 </template>

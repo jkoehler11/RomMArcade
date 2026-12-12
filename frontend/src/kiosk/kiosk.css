@@ -179,3 +179,18 @@
   font-size: 17px;
 }
 .kiosk-banner button { margin-left: auto; }
+
+/* The cabinet's toaster: the desk one is sized for a monitor and sits in the
+   same bottom band as the key legend (#279). Position, size, dwell and
+   stacking are the only differences: the copy and trigger are shared. */
+.toasts.cabinet {
+  bottom: 48px;
+  width: min(60vw, 900px);
+  gap: 10px;
+}
+.toasts.cabinet .toast {
+  font-size: 22px;
+  padding: 16px 22px;
+  border-radius: 14px;
+}
+.toasts.cabinet .toast .close { font-size: 20px; }
