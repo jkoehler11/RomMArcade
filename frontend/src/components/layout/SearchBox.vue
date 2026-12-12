@@ -54,7 +54,6 @@ onMounted(() => {
       spellcheck="false"
       aria-label="Search the library"
       @input="go"
-      @focus="emit('open', text)"
       @click="emit('open', text)"
       @keydown.enter.prevent="submit"
       @keydown.esc="text = ''; go()"
