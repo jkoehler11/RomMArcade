@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 DEFAULT_PORT = 8790
-CONFIG_VERSION = 1
+CONFIG_VERSION = 2
 
 
 class ConfigError(ValueError):
@@ -212,7 +212,7 @@ CONFIG_SECTIONS = (
     "downloads",
     "save_sync",
     "highscores",
-    "kiosk",
+    "lock",
     "platforms",
     "hardware",
 )
@@ -260,9 +260,12 @@ def default_config() -> dict[str, Any]:
             "java": "",
             "hiscore_dat": "",
         },
-        # Kiosk mode. `pin_salt`/`pin_hash` are written by POST /api/kiosk/* only:
-        # a config PUT that could set them could also clear them.
-        "kiosk": {
+        # The operator lock. `pin_salt`/`pin_hash` are written by POST
+        # /api/kiosk/* only: a config PUT that could set them could also clear
+        # them (the field guard in `_sanitize` enforces that).  `platforms` is a
+        # visibility boundary, not a layout preference — an allowlist that is
+        # *lost* reads as "everything", so it lives with the lock that owns it.
+        "lock": {
             "enabled": False,
             "pin_salt": "",
             "pin_hash": "",
@@ -289,6 +292,23 @@ def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     the provider choice.  Leaving them in place means the next save writes dead
     keys back to disk and a later reader mistakes them for settings that matter.
     """
+    # 0.20.x called the operator lock `kiosk`; it is `lock` from version 2, and
+    # the allowlist moves with it.  The stored values win over the defaults the
+    # merge just laid down, so a curated cabinet stays curated: an allowlist
+    # that goes missing reads as "show everything".
+    legacy = data.pop("kiosk", None)
+    if isinstance(legacy, dict):
+        lock = data.setdefault("lock", {})
+        if isinstance(lock, dict):
+            for key, value in legacy.items():
+                if value in ("", None):
+                    continue
+                # A stored empty allowlist means "everything", so an empty one
+                # must not overwrite a default; non-empty always wins.
+                if key == "platforms" and not value:
+                    continue
+                lock[key] = value
+    data["version"] = CONFIG_VERSION
     data.pop("emudeck", None)
     emulation = data.get("emulation")
     if isinstance(emulation, dict):
@@ -337,7 +357,7 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
                 clean["platform_emulators"] = choices
     elif section == "platforms":
         clean["hidden"] = _slug_list(clean.get("hidden"))
-    elif section == "kiosk":
+    elif section == "lock":
         # The secret fields are already gone: the guard above is keyed on the
         # field so a renamed section cannot carry them through.
         if "platforms" in clean:
@@ -624,7 +644,7 @@ class ConfigStore:
     def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
         """Write the PIN hash.  Only the kiosk endpoints call this."""
         with self._lock:
-            kiosk = self._data.setdefault("kiosk", {})
+            kiosk = self._data.setdefault("lock", {})
             kiosk["pin_salt"] = salt
             kiosk["pin_hash"] = digest
             kiosk["pin_set_at"] = _now()

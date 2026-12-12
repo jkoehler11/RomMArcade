@@ -305,7 +305,7 @@ class App:
         )
         # Kiosk: the operator unlock lives in memory, so a restart re-locks.
         self.operator = kiosk_policy.OperatorSession(
-            int((cfg.get("kiosk") or {}).get("unlock_minutes") or 10)
+            int((cfg.get("lock") or {}).get("unlock_minutes") or 10)
         )
         # A `rommarcade kiosk` launch pins kiosk on for this process only.
         self.kiosk_forced = False
@@ -431,7 +431,7 @@ class App:
 
     # -- kiosk -------------------------------------------------------------
     def kiosk_config(self) -> dict[str, Any]:
-        kiosk = self.config.get().get("kiosk")
+        kiosk = self.config.get().get("lock")
         return kiosk if isinstance(kiosk, dict) else {}
 
     def kiosk_enabled(self) -> bool:
@@ -512,7 +512,7 @@ class App:
         wait = kiosk_policy.backoff_seconds(attempts)
         self.config.update(
             {
-                "kiosk": {
+                "lock": {
                     "failed_attempts": attempts,
                     "locked_until": (time.time() + wait) if wait else 0,
                 }
@@ -542,7 +542,7 @@ class App:
                 attempts_left=max(0, 3 - attempts),
                 retry_after=retry_after,
             )
-        self.config.update({"kiosk": {"failed_attempts": 0, "locked_until": 0}})
+        self.config.update({"lock": {"failed_attempts": 0, "locked_until": 0}})
         self.sync_operator_window()
         token = self.operator.grant()
         self.log("kiosk: unlocked by PIN")
@@ -553,7 +553,7 @@ class App:
             raise ConfigError("A kiosk PIN is four digits.")
         secret = kiosk_policy.hash_pin(str(pin))
         self.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
-        self.config.update({"kiosk": {"enabled": True}})
+        self.config.update({"lock": {"enabled": True}})
         if not self.kiosk_has_pin():
             raise ConfigError("The kiosk PIN could not be stored.")
         self.sync_operator_window()
@@ -562,7 +562,7 @@ class App:
 
     def kiosk_disable(self, pin: Any) -> dict[str, Any]:
         self.kiosk_unlock(pin)
-        self.config.update({"kiosk": {"enabled": False}})
+        self.config.update({"lock": {"enabled": False}})
         self.operator.revoke_all()
         self.log("kiosk: disabled by PIN")
         return {"kiosk": self.kiosk_status(), "config": self.config.masked()}
@@ -588,7 +588,7 @@ class App:
         hidden = {str(slug).lower() for slug in ((cfg.get("platforms") or {}).get("hidden") or [])}
         allow: set[str] = set()
         if self.kiosk_enabled():
-            allow = {str(slug).lower() for slug in ((cfg.get("kiosk") or {}).get("platforms") or [])}
+            allow = {str(slug).lower() for slug in ((cfg.get("lock") or {}).get("platforms") or [])}
         return hidden, allow
 
     @staticmethod
@@ -3884,15 +3884,20 @@ class App:
             else:
                 server = active
             self._cache_clear()
+        if "kiosk" in body and isinstance(body.get("kiosk"), dict):
+            # 0.20.x callers (and a cached frontend bundle) still send the old
+            # section name.  It lands in `lock` rather than being dropped: a
+            # silently ignored allowlist is a cabinet that shows everything.
+            body = {**body, "lock": {**(body.get("lock") or {}), **body.pop("kiosk")}}
         for key in CONFIG_SECTIONS:
             if key in body and isinstance(body[key], dict):
-                if key == "kiosk":
+                if key == "lock":
                     incoming = body[key]
-                    if incoming.get("enabled") and not (cfg.get("kiosk") or {}).get("pin_hash"):
+                    if incoming.get("enabled") and not (cfg.get("lock") or {}).get("pin_hash"):
                         # A kiosk with no PIN is a kiosk a child can leave.
                         raise ConfigError("Set a kiosk PIN before turning kiosk mode on.")
                 self.config.update({key: body[key]})
-                if key == "kiosk":
+                if key == "lock":
                     self.sync_operator_window()
                     cfg = self.config.get()
         if body.get("active_server"):
@@ -3901,7 +3906,7 @@ class App:
         if "emulation" in body or "library" in body:
             self.emulibrary.refresh()
             self._cache_clear()
-        elif "platforms" in body or "kiosk" in body:
+        elif "platforms" in body or "lock" in body:
             # The visible set changed: the library and platform caches still
             # hold answers for the old one.
             self._cache_clear()
