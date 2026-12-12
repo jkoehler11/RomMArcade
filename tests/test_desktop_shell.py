@@ -23,6 +23,8 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from unittest import mock
+
 from rommarcade import desktop
 from rommarcade.config import ConfigStore, config_path
 
@@ -404,3 +406,37 @@ class MissingWebviewTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FramelessGateTests(unittest.TestCase):
+    """A frameless window that cannot be moved must not be reachable by config.
+
+    The rule is enforced where the window is created, not where the strip is
+    drawn: X11 has no drag path yet, so the frame stays until it does.
+    """
+
+    def test_x11_refuses_frameless_until_the_drag_handler_exists(self):
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11"}, clear=False):
+            os.environ.pop("ROMARCADE_WINDOW_EXPERIMENT", None)
+            self.assertFalse(desktop._x11_drag_available())
+            self.assertFalse(desktop._frameless_supported())
+
+    def test_wayland_refuses(self):
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}, clear=False):
+            self.assertFalse(desktop._frameless_supported())
+
+    def test_the_experiment_override_opens_it_for_a_harness(self):
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "ROMARCADE_WINDOW_EXPERIMENT": "1"}, clear=False):
+            self.assertTrue(desktop._frameless_supported())
+        # The override is env-only: the config flag alone still cannot do it.
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11"}, clear=False):
+            os.environ.pop("ROMARCADE_WINDOW_EXPERIMENT", None)
+            kwargs = desktop._window_kwargs({"web": {"window": {"frameless": True}}})
+            self.assertNotIn("frameless", kwargs)
+
+    def test_a_frameless_window_from_the_override_still_says_it_cannot_move(self):
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "ROMARCADE_WINDOW_EXPERIMENT": "1"}, clear=False):
+            kwargs = desktop._window_kwargs({"web": {"window": {"frameless": True}}})
+            self.assertTrue(kwargs.get("frameless"))
+            # movable is derived separately and stays false: no handler, no drag.
+            self.assertFalse(desktop._x11_drag_available())
