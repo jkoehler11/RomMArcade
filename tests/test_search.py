@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from rommarcade import search
+from rommarcade.romm import RomMClient, RomMError
 from rommarcade.search import SearchIndex
 from rommarcade.server import App, HttpError, _AppSearchSources, _state_files
 
@@ -352,6 +353,58 @@ class WarmRankTests(unittest.TestCase):
         print(f"warm rank over 20k rows: p50 {p50:.1f} ms, p95 {p95:.1f} ms "
               f"(budget {WARM_P95_BUDGET_MS:.0f} ms)")
         self.assertLess(p95, WARM_P95_BUDGET_MS)
+
+
+class OfflineProducerTests(unittest.TestCase):
+    """#194: the absence cases, driven through the real client and `cause_of`."""
+
+    def _failure(self, client):
+        with self.assertRaises(RomMError) as caught:
+            client.json("GET", "/api/status")
+        return caught.exception
+
+    def test_a_closed_port_is_offline(self):
+        client = RomMClient("http://127.0.0.1:1", timeout=1.0)
+        self.assertEqual(search.cause_of(self._failure(client)), "offline")
+
+    def test_a_blackholed_address_is_offline(self):
+        # TEST-NET-1 never routes; the connect times out rather than refusing.
+        client = RomMClient("http://192.0.2.1", timeout=0.3)
+        self.assertEqual(search.cause_of(self._failure(client)), "offline")
+
+    def test_a_server_that_accepts_and_never_answers_is_offline(self):
+        import socket
+        import threading
+
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        stop = threading.Event()
+
+        def hang():
+            try:
+                conn, _address = listener.accept()
+                stop.wait(3.0)
+                conn.close()
+            except OSError:
+                pass
+
+        thread = threading.Thread(target=hang, daemon=True)
+        thread.start()
+        try:
+            client = RomMClient(f"http://127.0.0.1:{port}", timeout=0.3)
+            self.assertEqual(search.cause_of(self._failure(client)), "offline")
+        finally:
+            stop.set()
+            listener.close()
+            thread.join(1.0)
+
+    def test_the_kind_survives_the_client_wrapper(self):
+        client = RomMClient("http://127.0.0.1:1", timeout=1.0)
+        failure = self._failure(client)
+        self.assertEqual(failure.status, 0)
+        self.assertEqual(failure.kind, "offline", "the wrapper must record what it erased")
 
 
 class VocabularyTests(unittest.TestCase):
