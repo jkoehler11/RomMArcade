@@ -24,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from rommarcade import kiosk as kiosk_policy
+from rommarcade.kiosk import pin_matches
 from rommarcade.config import ConfigStore, config_path
 from rommarcade.server import App, Handler, Server
 from tests.test_integration import FakeRomM, TOKEN
@@ -136,14 +137,39 @@ class KioskTests(unittest.TestCase):
 
     # -- the PIN ----------------------------------------------------------
     def test_pin_is_hashed_and_never_written_plain(self):
+        """The stored pair is *that* PIN's hash, and no value in the file is the PIN.
+
+        A substring scan over the JSON was the old form: it reds about 1 run in
+        2,300 because the 32-hex salt can contain four digits by chance, and it
+        passes if the PIN were stored verbatim in the hash field — the very bug
+        it was guarding against.  Positive and negative proof instead.
+        """
         self.enable_kiosk()
-        with open(config_path(), "r", encoding="utf-8") as handle:
-            text = handle.read()
-        self.assertNotIn(PIN, text)
-        self.assertIn("pin_hash", text)
         kiosk = self.store.get()["kiosk"]
-        self.assertTrue(kiosk["pin_hash"])
-        self.assertTrue(kiosk["pin_salt"])
+        self.assertTrue(kiosk["pin_hash"], "the PIN is stored as a hash")
+        self.assertTrue(kiosk["pin_salt"], "with a salt")
+        self.assertTrue(pin_matches(PIN, kiosk["pin_salt"], kiosk["pin_hash"]),
+                        "the stored pair is this PIN's hash")
+        self.assertFalse(pin_matches(PIN + "-not", kiosk["pin_salt"], kiosk["pin_hash"]),
+                         "and not the hash of a constant")
+
+        # No scalar anywhere in the document equals the PIN.  Structural, so a
+        # URL that happens to contain the digits is not a failure.
+        with open(config_path(), "r", encoding="utf-8") as handle:
+            document = json.load(handle)
+
+        def scalars(node):
+            if isinstance(node, dict):
+                for value in node.values():
+                    yield from scalars(value)
+            elif isinstance(node, list):
+                for value in node:
+                    yield from scalars(value)
+            else:
+                yield node
+
+        leaked = [value for value in scalars(document) if str(value) == PIN]
+        self.assertEqual(leaked, [], "the PIN itself is not stored, only its salt and hash")
 
     def test_pin_never_reaches_the_browser(self):
         self.enable_kiosk()
