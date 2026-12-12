@@ -48,6 +48,7 @@ EXPECTED = {
     "lock.pin.gate",
     "lock.disable.wrong",
     "lock.kiosk.status",
+    "gate.config",
 }
 SERVER = os.path.join(ROOT, "rommarcade", "server.py")
 
@@ -136,18 +137,27 @@ class LockRouteFixtureTests(unittest.TestCase):
             "tests/fixtures/generate_lock_routes.py",
         )
 
-    def test_the_gate_refusal_is_an_invitation_not_a_failure(self):
+    def test_every_gate_answers_the_same_body(self):
+        # The config gate is the refusal a person meets most (every settings
+        # write) and the one that opens the desktop's PIN sheet.  It is the same
+        # raise, so the body must be identical; a route-specific sentence would
+        # keep a shape-only fixture green while the prompt changed.
         with open(FIXTURE, encoding="utf-8") as handle:
             committed = json.load(handle)
-        for name in ("lock.enable.gate", "lock.pin.gate"):
+        shapes = {}
+        for name in ("gate.config", "lock.enable.gate", "lock.pin.gate"):
             body = committed[name]["body"]
-            self.assertEqual(committed[name]["status"], 403)
-            self.assertEqual(body["pinRequired"], "bool")
-            # The handover flag, until the aliases expire.
-            self.assertEqual(body["kiosk"], "bool")
+            self.assertEqual(committed[name]["status"], 403, name)
+            # The handover flag a bundle in hand reads, until the aliases expire.
+            self.assertEqual(body["kiosk"], "bool", name)
+            # `pinRequired` was removed rather than wired: nothing read it.
+            self.assertNotIn("pinRequired", body, name)
             # `lock` is the session object in every success body: one key with
             # two types is a caller reading `undefined` instead of a type error.
             self.assertNotIn("lock", body, name)
+            shapes[name] = body
+        self.assertEqual(shapes["gate.config"], shapes["lock.enable.gate"])
+        self.assertEqual(shapes["gate.config"], shapes["lock.pin.gate"])
 
     def test_the_exit_route_is_on_the_ladder(self):
         # `disable` reaches the PIN check without an operator session, so it is

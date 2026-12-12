@@ -1,4 +1,13 @@
 {
+  "gate.config": {
+    "body": {
+      "error": "str",
+      "kiosk": "bool"
+    },
+    "method": "PUT",
+    "path": "/api/config",
+    "status": 403
+  },
   "lock.disable.wrong": {
     "body": {
       "attempts": "number",
@@ -13,8 +22,7 @@
   "lock.enable.gate": {
     "body": {
       "error": "str",
-      "kiosk": "bool",
-      "pinRequired": "bool"
+      "kiosk": "bool"
     },
     "method": "POST",
     "path": "/api/kiosk/enable",
@@ -76,8 +84,7 @@
   "lock.pin.gate": {
     "body": {
       "error": "str",
-      "kiosk": "bool",
-      "pinRequired": "bool"
+      "kiosk": "bool"
     },
     "method": "POST",
     "path": "/api/kiosk/pin",

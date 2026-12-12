@@ -517,15 +517,16 @@ class App:
 
     def _require_operator(self, headers: Any) -> None:
         if not self.writes_allowed(_operator_token(headers)):
-            # Two flags for one release: `pinRequired` is the name the UI reads
-            # (its question is "should I prompt?"), `kiosk` is what a bundle
-            # already in hand reads through an update.  `lock` is not a flag:
-            # it is the session object in every success body, and one key with
-            # two types is a caller getting `undefined` instead of a type error.
+            # The gate is desktop-only: the cabinet's writes are the exit and the
+            # idle relock, and both answer the 401 ladder instead.  So the
+            # sentence names the screen the person is actually on — the fourth
+            # use of one idiom — and `kiosk` stays for a bundle in hand.
+            #
+            # `pinRequired` was removed rather than wired: nothing read it, and a
+            # producer with no consumer is deleted, not kept for a someday.
             raise HttpError(
                 403,
-                "Big Picture is locked. Enter the PIN to change anything.",
-                pinRequired=True,
+                "Big Picture is locked. Enter the PIN in Settings to change this.",
                 kiosk=True,
             )
 

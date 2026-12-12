@@ -4,8 +4,6 @@ export class ApiError extends Error {
   readonly status: number
   readonly payload: Record<string, unknown>
   readonly kiosk: boolean
-  /** This refusal is an invitation: open the PIN sheet, consume no attempt. */
-  readonly pinRequired: boolean
 
   constructor(message: string, status = 0, payload: Record<string, unknown> = {}) {
     super(message)
@@ -13,10 +11,6 @@ export class ApiError extends Error {
     this.status = status
     this.payload = payload
     this.kiosk = Boolean(payload.kiosk)
-    // `pinRequired` is the current flag; `kiosk` is what a bundle in hand reads
-    // through an update, and the fallback is what makes the alias a one-line
-    // retirement instead of a cabinet with no PIN prompt (#303).
-    this.pinRequired = Boolean(payload.pinRequired ?? payload.kiosk)
   }
 
   /** A number this body may or may not carry, read once and typed. */
