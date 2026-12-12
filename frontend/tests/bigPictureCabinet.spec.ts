@@ -4,7 +4,7 @@
  * empty.  The first two must not render a full library on a ten-foot screen,
  * and the middle one has to say why it is empty.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { ref } from 'vue'
@@ -33,7 +33,11 @@ vi.mock('@/api/client', () => ({
     platforms: async () => ({ platforms: [] }),
     roms: async () => ({ items: [] }),
     kioskDisable: async () => ({}),
-    kioskLock: async () => { lock.calls += 1; return {} },
+    kioskLock: async () => {
+      lock.calls += 1
+      if (apiMock.lockRejects) throw new TypeError('Failed to fetch')
+      return {}
+    },
     kioskUnlock: async () => ({}),
   },
 }))
@@ -52,6 +56,9 @@ vi.mock('@tanstack/vue-query', async () => {
 })
 
 import KioskApp from '@/kiosk/KioskApp.vue'
+
+type ApiMock = { lockRejects: boolean }
+const apiMock = vi.hoisted(() => ({ lockRejects: false }) as unknown as ApiMock)
 
 const PLATFORMS = [
   { id: 1, fs_slug: 'snes', display_name: 'SNES', game_count: 4, local: { installed_count: 3 } },
@@ -238,5 +245,79 @@ describe('Big Picture idle lock (#287)', () => {
     await vi.advanceTimersByTimeAsync(2100)
     expect(lock.calls).toBe(1)
     vi.useRealTimers()
+  })
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('Big Picture lock gate (#287)', () => {
+  function failLock() {
+    apiMock.lockRejects = true
+  }
+
+  it('stays put and warns when the lock call fails', async () => {
+    vi.useFakeTimers()
+    failLock()
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    document.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(2100)
+    // A failed revoke leaves the cookie live: showing the shelf would be the
+    // screen claiming "locked" over a session that can still write.
+    expect(wrapper.text()).toContain('Locking did not go through. The PIN is still active.')
+    expect(wrapper.text()).toContain('Try again')
+    apiMock.lockRejects = false
+    vi.useRealTimers()
+  })
+
+  it('leaves the shelf only when the session is actually gone', async () => {
+    vi.useFakeTimers()
+    apiMock.lockRejects = false
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    document.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(wrapper.text()).not.toContain('Locking did not go through.')
+    vi.useRealTimers()
+  })
+
+  it('dismisses the Exit dialog on idle instead of cancelling the lock', async () => {
+    vi.useFakeTimers()
+    apiMock.lockRejects = false
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    await wrapper.find('.kiosk-exit').trigger('click')
+    expect(wrapper.findComponent({ name: 'PinDialog' }).props('visible')).toBe(true)
+    await vi.advanceTimersByTimeAsync(2100)
+    // The dialog that disables the lock is the one being read when someone
+    // decides to walk away, so it must not cancel the timer.
+    expect(wrapper.findComponent({ name: 'PinDialog' }).props('visible')).toBe(false)
+    vi.useRealTimers()
+  })
+
+  it('closes the Exit dialog on Escape instead of swallowing the key', async () => {
+    apiMock.lockRejects = false
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 0, authorized: false } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    const wrapper = mountApp()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    await wrapper.find('.kiosk-exit').trigger('click')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(wrapper.findComponent({ name: 'PinDialog' }).props('visible')).toBe(false)
   })
 })
