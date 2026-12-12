@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SEARCH_TYPES, type SearchHit, type SearchResponse, type SearchType } from '@/lib/search'
 import { bannerFor, capabilityNotice, TYPE_LABELS } from '@/lib/searchCopy'
 import { hitKey, rowId } from '@/lib/searchSelection'
@@ -27,7 +27,9 @@ const props = withDefaults(defineProps<{
   activeKey?: string
   /** The types the person asked for; a filter bar narrows this. */
   selectedTypes?: SearchType[]
-}>(), { busy: false, recent: () => [], activeKey: '', selectedTypes: () => [...SEARCH_TYPES] })
+  /** Force the phone layout; the default reads the viewport. */
+  narrow?: boolean
+}>(), { busy: false, recent: () => [], activeKey: '', selectedTypes: () => [...SEARCH_TYPES], narrow: undefined })
 
 const emit = defineEmits<{
   activate: [hit: SearchHit]
@@ -48,6 +50,50 @@ const banner = computed(() => (shortQuery.value
 const noMatches = computed(() => Boolean(
   props.body && props.body.reason === '' && props.body.total === 0 && !banner.value,
 ))
+
+const mediaNarrow = ref(false)
+const narrow = computed(() => props.narrow ?? mediaNarrow.value)
+let media: MediaQueryList | null = null
+const onMedia = (event: MediaQueryListEvent): void => { mediaNarrow.value = event.matches }
+
+onMounted(() => {
+  media = window.matchMedia('(max-width: 399px)')
+  mediaNarrow.value = media.matches
+  media.addEventListener('change', onMedia)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', onMedia))
+
+const capabilityTypes = computed(() => new Set(
+  (Object.keys(props.body?.unavailable ?? {}) as SearchType[])
+    .filter((type) => props.body?.unavailable[type] === 'unavailable'),
+))
+
+const SHORT: Record<SearchType, string> = {
+  game: 'Games', soundtrack: 'Tracks', save: 'Saves', state: 'States', bios: 'BIOS', install: 'Installed',
+}
+
+/**
+ * On a phone the chips repeat the headers a scroll above and most of them say
+ * `0`; the footer's job there is "what kinds matched", so it is non-zero types
+ * only, at most three, capabilities excluded (their header carries the fact).
+ */
+const footerChips = computed<string[]>(() => {
+  const rows = countRows.value
+  if (!narrow.value) return rows.map((row) => (row.count === null ? row.label : `${row.label} ${row.count}`))
+  const nonZero = rows.filter((row) => typeof row.count === 'number' && row.count > 0 && !capabilityTypes.value.has(row.type))
+  const shown = nonZero.slice(0, 3)
+  const rest = nonZero.length - shown.length
+  return [
+    ...shown.map((row) => `${SHORT[row.type] ?? row.label} ${row.count}`),
+    ...(rest > 0 ? [`+${rest}`] : []),
+  ]
+})
+
+const unavailableSummary = computed(() => {
+  if (!banner.value) return ''
+  const down = new Set([...Object.keys(props.body?.unavailable ?? {}), ...Object.keys(props.body?.partial ?? {})])
+  return `${down.size} of ${props.selectedTypes.length} types unavailable`
+})
 
 const countRows = computed(() => {
   const body = props.body
@@ -218,8 +264,14 @@ function activate(hit: SearchHit): void {
       </div>
     </div>
 
-    <footer v-if="body && !shortQuery && countRows.length" class="search-footer">
-      <ul class="search-counts">
+    <footer v-if="body && !shortQuery && (countRows.length || banner)" class="search-footer">
+      <span v-if="narrow && unavailableSummary" class="search-counts-line">{{ unavailableSummary }}</span>
+      <span v-else-if="narrow" class="search-counts-line">
+        <template v-for="(chip, index) in footerChips" :key="chip">
+          <span v-if="index" class="count-sep"> · </span>{{ chip }}
+        </template>
+      </span>
+      <ul v-else-if="countRows.length" class="search-counts">
         <li
           v-for="row in countRows"
           :key="row.type"
@@ -237,7 +289,7 @@ function activate(hit: SearchHit): void {
 </template>
 
 <style scoped>
-.search-panel { display: flex; flex-direction: column; gap: 0.5rem; }
+.search-panel { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .search-banner-row { display: block; }
 .search-banner {
   display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
@@ -288,10 +340,11 @@ function activate(hit: SearchHit): void {
 .search-action.primary {
   border-color: transparent; background: var(--accent, #39e6ff); color: #06121a;
 }
-.search-footer { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.75rem; }
-.search-counts { display: flex; gap: 0.75rem; list-style: none; margin: 0; padding: 0; }
+.search-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; font-size: 0.75rem; min-width: 0; }
+.search-counts { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; list-style: none; margin: 0; padding: 0; min-width: 0; }
 .count-value { margin-left: 0.25rem; color: var(--text, #e8f1f8); }
 .count-label { color: var(--muted, #93a7b8); }
+.search-counts-line { min-width: 0; overflow-wrap: anywhere; color: var(--muted, #93a7b8); }
 .search-recent { list-style: none; margin: 0; padding: 0; }
 .recent-item { background: none; border: 0; color: inherit; padding: 0.25rem 0; }
 .search-hint, .search-empty { margin: 0; color: var(--muted, #93a7b8); font-size: 0.85rem; }

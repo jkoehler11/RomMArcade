@@ -153,6 +153,11 @@ function focusAction(): void {
   action?.focus()
 }
 
+function openEmulators(): void {
+  close()
+  void router.push('/emulators')
+}
+
 function activate(hit: SearchHit): void {
   close()
   void router.push(hit.route)
@@ -284,14 +289,14 @@ onBeforeUnmount(() => {
         @select="activeKey = $event"
         @activate="activate"
         @retry="retry"
-        @settings="emit('update:visible', false)"
+        @settings="openEmulators"
       />
     </div>
   </Dialog>
 </template>
 
 <style scoped>
-.search-shell { display: flex; flex-direction: column; gap: 0.5rem; min-height: 120px; }
+.search-shell { display: flex; flex-direction: column; gap: 0.5rem; min-height: 120px; min-width: 0; }
 .search-head { display: flex; align-items: center; gap: 0.5rem; }
 .search-close {
   flex: 0 0 44px; width: 44px; height: 44px; border-radius: 6px; cursor: pointer;

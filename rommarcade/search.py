@@ -44,7 +44,7 @@ TIER_PLATFORM = 20
 # but has no credentials (#185's hosted source before setup); `budget_spent` is
 # deliberately NOT here, because a spent monthly allowance is a notice, not a
 # failure — it travels in `reason`, not `unavailable`.
-CAUSES = ("offline", "auth", "server_error", "unavailable", "not_configured")
+CAUSES = ("offline", "auth", "server_error", "unavailable", "not_configured", "emulation_off")
 
 # `reason` is a closed set of codes, never prose.  The modal switches on it
 # (#181's "query too short" branch), so a source that returns a sentence of its
@@ -310,6 +310,11 @@ def cause_of(exc: BaseException) -> str:
     kind = str(getattr(exc, "kind", "") or "")
     if kind in CAUSES:
         return kind
+    # An app-local refusal carries its own code: a 409 from our own emulation
+    # guard is not "this server has no such API".
+    code = str((getattr(exc, "extra", None) or {}).get("code") or "")
+    if code in CAUSES:
+        return code
     # A stored server profile that cannot even be parsed is not a server that
     # answered badly: `normalize_url` refused it before any request existed.
     if isinstance(exc, ConfigError):

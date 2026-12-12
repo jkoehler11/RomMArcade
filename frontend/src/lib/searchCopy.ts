@@ -32,6 +32,7 @@ const PLAIN: Record<SearchCause, string> = {
   server_error: 'the RomM server answered with an error',
   unavailable: 'this RomM server does not offer them',
   not_configured: 'search is not configured',
+  emulation_off: 'emulator management is turned off in RomMArcade',
 }
 
 export type BannerAction = 'retry' | 'settings' | 'none'
@@ -39,7 +40,7 @@ export type BannerAction = 'retry' | 'settings' | 'none'
 /** What the cause allows.  Only a cause a retry can change earns a Retry. */
 export function actionFor(cause: SearchCause): BannerAction {
   if (cause === 'offline' || cause === 'server_error') return 'retry'
-  if (cause === 'auth') return 'settings'
+  if (cause === 'auth' || cause === 'emulation_off') return 'settings'
   return 'none'
 }
 
@@ -54,6 +55,11 @@ export function failureSentence(cause: SearchCause, source: SearchSource): strin
   // is never called "offline".
   if (cause === 'server_error') return `Search failed: ${PLAIN[cause]}.`
   if (cause === 'auth') return `Search cannot sign in: ${PLAIN[cause]}.`
+  // The one sentence allowed to name RomMArcade as the thing that did not do
+  // something: this is our switch, and the remedy is a screen in this app.
+  if (cause === 'emulation_off') {
+    return `Search cannot read saves, states or BIOS: ${PLAIN[cause]}.`
+  }
   if (cause === 'unavailable') return 'Search is not available on this RomM server.'
   return `Search is offline: ${PLAIN[cause]}.`
 }

@@ -538,6 +538,15 @@ class NotConfiguredTests(unittest.TestCase):
         result = SearchIndex(Sources()).search("chrono")
         self.assertEqual(result["unavailable"], {"game": "not_configured"})
 
+    def test_an_app_local_409_keeps_its_own_cause(self):
+        # require_emulation's refusal is our switch, not RomM's missing API.
+        self.assertEqual(
+            search.cause_of(HttpError(409, "Emulator management is turned off.", code="emulation_off")),
+            "emulation_off",
+        )
+        # A 409 without that code is still the server-not-offering answer.
+        self.assertEqual(search.cause_of(HttpError(409, "EmuLibrary is unavailable.")), "unavailable")
+
     def test_the_response_names_its_source(self):
         # The copy keys on (cause, source): `not_configured` means "fix the
         # RomM address" locally and "add your keys" for the hosted index.
@@ -611,6 +620,9 @@ class _FakeSearchApp:
 
     def visibility_sets(self):
         return set(), set()
+
+    def require_emulation(self):
+        return {"enabled": True, "provider": "emulibrary"}
 
     def emulibrary_bios(self, platform):
         self.scanned.append(f"bios:{platform}")

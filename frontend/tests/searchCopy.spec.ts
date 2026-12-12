@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchResponse } from '@/lib/search'
-import { bannerFor, failureSentence, typeList } from '@/lib/searchCopy'
+import { actionFor, bannerFor, failureSentence, typeList } from '@/lib/searchCopy'
 
 function body(overrides: Partial<SearchResponse> = {}): SearchResponse {
   return {
@@ -49,6 +49,22 @@ describe('search copy', () => {
     expect(banner?.detail).toContain('revoked in RomM')
     expect(bannerFor(body({ counts: { game: null }, unavailable: { game: 'offline' } }))?.detail)
       .toBeUndefined()
+  })
+
+  it('names RomMArcade for its own switch, and points at the action', () => {
+    // The only sentence allowed to name the app: emulation_off is our toggle.
+    expect(failureSentence('emulation_off', 'local'))
+      .toBe('Search cannot read saves, states or BIOS: emulator management is turned off in RomMArcade.')
+    expect(actionFor('emulation_off')).toBe('settings')
+    const banner = bannerFor(body({
+      counts: { game: 4, soundtrack: null, save: null, state: null, bios: null, install: 0 },
+      unavailable: { save: 'emulation_off', state: 'emulation_off', bios: 'emulation_off' },
+    }), { hasRows: true })
+    expect(banner?.kind).toBe('some')
+    expect(banner?.sentence).toContain('emulator management is turned off')
+    expect(banner?.action).toBe('settings')
+    // The three emulation types share one banner and one action, not three.
+    expect(banner?.types).toEqual(['save', 'state', 'bios'])
   })
 
   it('splits not_configured on the source, because the remedy is a different field', () => {
