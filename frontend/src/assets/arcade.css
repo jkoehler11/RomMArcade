@@ -444,6 +444,14 @@ a { color: inherit; text-decoration: none; }
 .empty h3 { margin: 0; color: var(--text); font-size: 19px; letter-spacing: -.02em; }
 .empty p { margin: 0; max-width: 440px; font-size: 15px; line-height: 1.55; }
 .empty .btn { margin-top: 8px; }
+.empty .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+/* Narrow windows top-align the block: centred, the actions land below a 640 px
+   fold and "which action is primary" becomes a layout question instead of a
+   copy one (#249). */
+@media (max-width: 700px) {
+  .empty { place-content: start center; min-height: 0; padding: 28px 20px; }
+  .empty .row { justify-content: flex-start; }
+}
 /* The empty state when the read failed rather than the library being empty:
    the same block, red frame and glyph, so the two are never mistakable. */
 .empty.bad { border-color: rgba(255, 95, 120, .34); border-style: solid; background: linear-gradient(180deg, rgba(255, 95, 120, .06), rgba(10, 13, 24, .2)); }
