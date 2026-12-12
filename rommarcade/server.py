@@ -48,6 +48,7 @@ from .config import (
 
 from . import audiotags
 from . import mpris as mpris_bridge
+from . import search as searchlib
 from .mpris import PlayerState
 from .music import (
     AUDIO_EXTENSIONS,
@@ -70,10 +71,12 @@ from .highscores import HighScores, game_name as highscore_game_name, is_support
 from . import inputs
 from . import media
 from .launching import apply_display, list_displays, spawn_process
-from .naming import InstallError, bios_target, install_path, rom_file, rom_target_name
+from .naming import InstallError, bios_target, install_path, matches_rom_stem, rom_file, rom_target_name
 from .romm import RomMClient, RomMError
-from .saves import LibrarySaves, SaveSyncError, SaveSyncService
+from .saves import LibrarySaves, SaveSyncError, SaveSyncService, rom_stem
 from .states import (
+    STATE_IMAGE_EXTENSIONS,
+    STATE_SUBDIR_DEPTH,
     StateError,
     clear_local_states,
     download_state,
@@ -260,6 +263,9 @@ class App:
         self._platforms_lock = threading.Lock()
         self._library_lock = threading.Lock()
         self._cache: dict[str, tuple[float, Any]] = {}
+        # The cross-type search pool, rebuilt by anything that clears the cache
+        # and by its own TTL; None until the first keystroke asks for it.
+        self._search_index: Any = None
         # When the cached library last asked RomM how big its list is; see
         # `_library_moved`.
         self._library_probe_at = 0.0
@@ -401,6 +407,7 @@ class App:
     def _cache_clear(self) -> None:
         with self._lock:
             self._cache.clear()
+            self._search_index = None
             self._reachability = None
         self._warm_platforms()
 
@@ -417,6 +424,9 @@ class App:
                 if name == "platforms" or name.startswith(("rom:", "saves:", "states:"))
             ]:
                 self._cache.pop(key, None)
+            # BIOS, save and state rows in the pool come from the mapping this
+            # call just invalidated (bios_folder, saves_root, states_root).
+            self._search_index = None
         self._warm_platforms()
 
     # -- kiosk -------------------------------------------------------------
@@ -1713,6 +1723,27 @@ class App:
     def emulibrary_snapshot(self) -> dict[str, Any]:
         return self.emulation_status()
 
+    # -- search -----------------------------------------------------------
+    def search_index(self) -> searchlib.SearchIndex:
+        """The cached cross-type pool, built on first use per server."""
+        with self._lock:
+            if self._search_index is None:
+                self._search_index = searchlib.SearchIndex(_AppSearchSources(self))
+            return self._search_index
+
+    def search(self, query: str, types: list[str] | None = None, limit: int = searchlib.DEFAULT_LIMIT,
+               fresh: bool = False) -> dict[str, Any]:
+        """One ranked result set over every kind of thing this app holds.
+
+        An unknown `types` value is the caller's error (400); a source that
+        fails is not (200, that type marked unavailable with a cause code).
+        """
+        try:
+            searchlib.parse_types(types)
+        except ValueError as exc:
+            raise HttpError(400, str(exc)) from None
+        return self.search_index().search(query, types=types, limit=int(limit), fresh=fresh)
+
     def library_snapshot(self) -> dict[str, Any]:
         """EmuLibrary's directory layout, with one row per platform worth creating.
 
@@ -2962,6 +2993,20 @@ class App:
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, self.roms(platform, search, limit, offset, sort, fresh=fresh,
                                         genres=_ql(query, "genre"))
+
+        if route == ("GET", "/api/search"):
+            types = _ql(query, "types")
+            try:
+                searchlib.parse_types(types)
+            except ValueError as exc:
+                raise HttpError(400, str(exc)) from None
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.search(
+                _q(query, "q"),
+                types=types,
+                limit=_int(_q(query, "limit"), searchlib.DEFAULT_LIMIT, 1, searchlib.MAX_LIMIT),
+                fresh=fresh,
+            )
 
         if route == ("GET", "/api/genres"):
             return 200, JSON, self.genre_facet(_q(query, "platform") or None)
@@ -6407,6 +6452,151 @@ JSON = {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-
 # TTL only means "ask RomM again when something happened", not "serve stale".
 LIBRARY_TTL = 600.0
 PLATFORMS_TTL = 300.0
+# How many tracks one pool build asks the jukebox for.  RomM pages this
+# endpoint; the cold-build row pins the single read, and a library bigger than
+# this needs paging decided by the scale fixture, not by a guess here.
+TRACK_POOL_LIMIT = 1000
+
+
+class _AppSearchSources:
+    """This app's own endpoints, read once per pool build.
+
+    Games, tracks and installs are one read each.  BIOS, saves and states go
+    through the per-platform routes that already exist, because those routes
+    refuse a request without a platform; the calls this class makes are what
+    `tests/test_search.py` counts in its cold-build row.
+    """
+
+    def __init__(self, app: "App") -> None:
+        self.app = app
+        self._roms: list[dict[str, Any]] | None = None
+        self._by_platform: dict[str, list[dict[str, Any]]] = {}
+        self._stems: dict[str, dict[str, dict[str, Any]]] = {}
+
+    def _shelf(self) -> list[dict[str, Any]]:
+        if self._roms is None:
+            roms = self.app._shelf_roms(None)
+            for rom in roms:
+                slug = str(rom.get("platform_fs_slug") or rom.get("platform_slug") or "").lower()
+                self._by_platform.setdefault(slug, []).append(rom)
+                stem = rom_stem(rom).casefold()
+                if stem:
+                    self._stems.setdefault(slug, {}).setdefault(stem, rom)
+            self._roms = roms
+        return self._roms
+
+    def games(self) -> list[dict[str, Any]]:
+        return self._shelf()
+
+    def tracks(self) -> list[dict[str, Any]]:
+        # Straight at the client, not `App.music_tracks`: that method turns a
+        # RomM 404 into a 502, and the 404 is the fact #183 needs (this server
+        # has no music API), not "the server broke".
+        page = track_page(self.app.client().music_tracks(limit=TRACK_POOL_LIMIT))
+        return list(page.get("items") or [])
+
+    def installs(self) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+        roms = {rom.get("id"): rom for rom in self._shelf()}
+        out: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+        for entry in self.app.game_installs():
+            try:
+                rom_id = int(entry.get("rom_id") or 0)
+            except (TypeError, ValueError):
+                rom_id = 0
+            out.append((entry, roms.get(rom_id)))
+        return out
+
+    def platforms(self) -> list[dict[str, str]]:
+        hidden, allow = self.app.visibility_sets()
+        out: list[dict[str, str]] = []
+        for row in self.app.platforms():
+            if row.get("is_game_platform") is False:
+                continue
+            keys = (row.get("fs_slug"), row.get("slug"), row.get("id"))
+            if not platform_keys_visible(keys, hidden, allow):
+                continue
+            try:
+                count = int(row.get("game_count") or 0)
+            except (TypeError, ValueError):
+                count = 0
+            # A platform with no visible game has nothing to join a save, state
+            # or BIOS row to, and scanning all of them is the fan-out this pool
+            # exists to keep honest.
+            if count <= 0:
+                continue
+            slug = str(row.get("fs_slug") or row.get("slug") or "").lower()
+            if slug:
+                out.append({"slug": slug, "name": str(row.get("name") or slug)})
+        return out
+
+    def bios(self, platform: str) -> list[dict[str, Any]]:
+        data = self.app.emulibrary_bios(platform) or {}
+        rows: list[dict[str, Any]] = []
+        for group in data.get("groups") or []:
+            for entry in group.get("files") or []:
+                if isinstance(entry, dict):
+                    rows.append(entry)
+        return rows
+
+    def saves(self, platform: str) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+        data = self.app.emulibrary_saves(platform) or {}
+        return [
+            (save, self._rom_for(save.get("rom_key"), platform))
+            for save in data.get("saves") or [] if isinstance(save, dict)
+        ]
+
+    def states(self, platform: str) -> list[tuple[dict[str, Any], dict[str, Any] | None]]:
+        root = self.app.emulibrary.state_dir(platform) or ""
+        if not root or not os.path.isdir(root):
+            return []
+        out: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+        for name, path, size in _state_files(root):
+            out.append((
+                {"name": name, "path": path, "size": size},
+                self._rom_for(os.path.splitext(name)[0], platform),
+            ))
+        return out
+
+    def _rom_for(self, key: Any, platform: str) -> dict[str, Any] | None:
+        """The game a save/state file belongs to, by the emulator's naming rule."""
+        folded = str(key or "").strip().casefold()
+        if not folded:
+            return None
+        slug = str(platform or "").lower()
+        self._shelf()
+        exact = (self._stems.get(slug) or {}).get(folded)
+        if exact is not None:
+            return exact
+        for rom in self._by_platform.get(slug) or []:
+            if matches_rom_stem(folded, rom_stem(rom)):
+                return rom
+        return None
+
+
+def _state_files(root: str) -> list[tuple[str, str, int]]:
+    """Every file under a state folder, with the walk rules the States tab uses."""
+    out: list[tuple[str, str, int]] = []
+    root_depth = str(root).rstrip("\\/").count(os.sep)
+    for base, dirs, files in os.walk(root):
+        if str(base).rstrip("\\/").count(os.sep) - root_depth >= STATE_SUBDIR_DEPTH:
+            dirs[:] = []
+            continue
+        dirs[:] = sorted(child for child in dirs if not child.startswith("."))
+        for name in sorted(files):
+            lowered = name.lower()
+            if name.startswith(".") or lowered.endswith((".part", ".tmp", "~", ".entry")):
+                continue
+            if os.path.splitext(name)[1].lower() in STATE_IMAGE_EXTENSIONS:
+                continue
+            path = os.path.join(base, name)
+            try:
+                size = int(os.stat(path).st_size)
+            except OSError:
+                continue
+            out.append((name, path, size))
+    return out
+
+
 # How often a cached library may ask RomM for its entry count, so a scan this
 # app did not queue (RomM's own UI, another device) is noticed while the TTL
 # still has minutes to run.

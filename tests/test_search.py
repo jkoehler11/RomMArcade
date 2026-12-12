@@ -1,0 +1,467 @@
+"""The cross-type search: the ranking table, the field set, and the fan-out.
+
+The ranking table is the contract the modal (#181) and the pane (#182) are built
+against; the cold-build row is the one that decides whether the per-platform
+fan-out for saves, states and BIOS is a design the cabinet can afford.
+"""
+
+from __future__ import annotations
+
+import os
+import statistics
+import sys
+import threading
+import time
+import unittest
+from collections import Counter
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from rommarcade import search
+from rommarcade.search import SearchIndex
+from rommarcade.server import App, HttpError, _AppSearchSources, _state_files
+
+# The call count below is the gate; this wall clock only has to catch an
+# order-of-magnitude blow-up.  The stub builds in ~0.3 ms, so a literal 2x pin
+# (0.6 ms) would redden on shared-runner jitter while telling us nothing: the
+# exact per-platform fan-out is asserted, not inferred from milliseconds.
+COLD_WALL_PIN_SECONDS = 0.05
+# Warm rank: the number the modal actually feels, per #180.
+WARM_P95_BUDGET_MS = 200.0
+
+SKIP_SLOW = os.environ.get("SKIP_SLOW", "") == "1"
+
+
+def _skip_if_slow(test: unittest.TestCase) -> None:
+    if SKIP_SLOW:
+        print(f"skipped: SKIP_SLOW=1 ({test.id().split('.')[-1]})")
+        test.skipTest("skipped: SKIP_SLOW=1")
+
+
+ROM = {
+    "id": 7, "name": "Chrono Trigger", "fs_name": "Chrono Trigger (USA).sfc",
+    "platform_name": "Super Nintendo", "platform_fs_slug": "snes",
+    "platform_slug": "snes", "size": 4 * 1024 * 1024,
+}
+TRACK = {
+    "id": 404, "rom_id": 7, "title": "Chrono Trigger - Main Theme",
+    "artist": "Yasunori Mitsuda", "album": "Chrono Trigger OST", "group": "Chrono Trigger OST",
+    "duration": 95.0, "platform": "Super Nintendo", "platform_slug": "snes",
+    "game": "Chrono Trigger",
+}
+SAVE = {
+    "id": "save-1", "filename": "Chrono Trigger (USA).srm",
+    "rom_key": "Chrono Trigger (USA)", "emulator": "retroarch", "size_bytes": 8192,
+}
+STATE = {"name": "Chrono Trigger (USA).state", "path": "/states/snes/Chrono Trigger (USA).state",
+         "size": 2048}
+BIOS = {"name": "chrono.bin", "status": "valid", "found": {"path": "/bios/snes/chrono.bin"},
+        "required": True}
+INSTALL = {"rom_id": 7, "path": "/games/snes/Chrono Trigger (USA).sfc", "size_bytes": 4 * 1024 * 1024}
+
+
+class StubSources:
+    """A source object whose calls are what the cold-build row counts."""
+
+    def __init__(self, platforms=("snes", "gba"), fail=None, scale=0):
+        self.calls: Counter[str] = Counter()
+        self._platforms = [{"slug": key, "name": key.upper()} for key in platforms]
+        self.fail = set(fail or ())
+        self.scale = int(scale)
+
+    def _count(self, name: str) -> None:
+        self.calls[name] += 1
+        if name in self.fail or name.split(":")[0] in self.fail:
+            raise ConnectionError("RomM did not answer")
+
+    def games(self):
+        self._count("games")
+        rows = [dict(ROM)]
+        for index in range(self.scale):
+            rows.append({**ROM, "id": 10000 + index, "name": f"Filler Game {index:05d}"})
+        return rows
+
+    def tracks(self):
+        self._count("tracks")
+        rows = [dict(TRACK)]
+        for index in range(self.scale):
+            rows.append({**TRACK, "id": 500000 + index, "title": f"Filler Track {index:05d}"})
+        return rows
+
+    def installs(self):
+        self._count("installs")
+        return [(dict(INSTALL), dict(ROM))]
+
+    def platforms(self):
+        return list(self._platforms)
+
+    def bios(self, platform):
+        self._count(f"bios:{platform}")
+        return [dict(BIOS)]
+
+    def saves(self, platform):
+        self._count(f"saves:{platform}")
+        return [(dict(SAVE), dict(ROM))]
+
+    def states(self, platform):
+        self._count(f"states:{platform}")
+        return [(dict(STATE), dict(ROM))]
+
+
+def _tier(ranked):
+    if ranked is None:
+        raise AssertionError("expected a rank, got None")
+    return ranked
+
+
+class RankingTests(unittest.TestCase):
+    """One case per tier of the table in #180, highest first."""
+
+    def test_prefix_on_title_outranks_everything(self):
+        self.assertEqual(_tier(search.rank("chrono", "Chrono Trigger", "Squaresoft", "Sony")),
+                         (search.TIER_TITLE_PREFIX, "title"))
+
+    def test_word_start_on_title(self):
+        self.assertEqual(_tier(search.rank("trigger", "Chrono Trigger", "", "")),
+                         (search.TIER_TITLE_WORD, "title"))
+
+    def test_substring_on_title(self):
+        self.assertEqual(_tier(search.rank("rono", "Chrono Trigger", "", "")),
+                         (search.TIER_TITLE_SUBSTRING, "title"))
+
+    def test_subtitle_match(self):
+        self.assertEqual(_tier(search.rank("mitsuda", "Main Theme", "Yasunori Mitsuda", "SNES")),
+                         (search.TIER_SUBTITLE, "subtitle"))
+
+    def test_platform_match_is_last(self):
+        self.assertEqual(_tier(search.rank("super nintendo", "Chrono Trigger", "", "Super Nintendo")),
+                         (search.TIER_PLATFORM, "platform"))
+
+    def test_no_match_is_none(self):
+        self.assertIsNone(search.rank("zelda", "Chrono Trigger", "Squaresoft", "SNES"))
+
+    def test_prefix_beats_word_start_on_the_same_title(self):
+        # "chrono" is both a prefix and a word start; the higher tier wins.
+        prefix = _tier(search.rank("chrono", "Chrono Trigger"))
+        word = _tier(search.rank("trigger", "Chrono Trigger"))
+        self.assertGreater(prefix[0], word[0])
+
+    def test_a_title_hit_beats_the_same_term_in_a_subtitle(self):
+        title = search.rank("chrono", "Chrono Trigger", "chrono", "chrono")
+        self.assertEqual(title, (search.TIER_TITLE_PREFIX, "title"))
+
+    def test_case_and_whitespace_do_not_matter(self):
+        self.assertEqual(_tier(search.rank("  chrono  ", "  CHRONO   TRIGGER ", "", "")),
+                         (search.TIER_TITLE_PREFIX, "title"))
+
+
+class TieBreakTests(unittest.TestCase):
+    def test_ties_break_by_type_then_name(self):
+        sources = StubSources()
+        sources.games = lambda: [
+            {"id": 2, "name": "Zelda II", "platform_fs_slug": "nes"},
+            {"id": 1, "name": "Zelda", "platform_fs_slug": "nes"},
+        ]
+        index = SearchIndex(sources)
+        result = index.search("zelda", types=["game"])
+        self.assertEqual([hit["title"] for hit in result["groups"][0]["items"]],
+                         ["Zelda", "Zelda II"])
+
+    def test_the_same_query_twice_returns_the_same_order(self):
+        index = SearchIndex(StubSources())
+        first = index.search("chrono")
+        second = index.search("chrono")
+        self.assertEqual(
+            [(group["type"], [hit["id"] for hit in group["items"]]) for group in first["groups"]],
+            [(group["type"], [hit["id"] for hit in group["items"]]) for group in second["groups"]],
+        )
+
+
+class FieldSetTests(unittest.TestCase):
+    def test_a_hit_for_each_of_the_six_types(self):
+        result = SearchIndex(StubSources()).search("chrono")
+        groups = {group["type"]: group for group in result["groups"]}
+        self.assertEqual(set(groups), set(search.TYPES))
+        for kind, group in groups.items():
+            hit = group["items"][0]
+            self.assertEqual(hit["type"], kind)
+            for key in ("id", "title", "subtitle", "platform", "thumb", "route",
+                        "score", "matched_field", "unavailable", "fields"):
+                self.assertIn(key, hit, f"{kind} hit is missing {key}")
+            self.assertIsNone(hit["unavailable"])
+            self.assertIn(hit["matched_field"], ("title", "subtitle", "platform"))
+
+    def test_routes_are_the_deeplinks_the_modal_opens(self):
+        result = SearchIndex(StubSources()).search("chrono")
+        routes = {group["type"]: group["items"][0]["route"] for group in result["groups"]}
+        self.assertEqual(routes["game"], "/game/7")
+        self.assertEqual(routes["soundtrack"], "/game/7/soundtrack")
+        self.assertEqual(routes["save"], "/game/7/saves")
+        self.assertEqual(routes["state"], "/game/7/states")
+        self.assertEqual(routes["install"], "/installed")
+        self.assertEqual(routes["bios"], "/platform/snes")
+
+    def test_every_field_has_two_states(self):
+        # A hit exists because its read returned it, so a field was read: absent
+        # is `none`.  There is no per-row "unread"; failure is type-level.
+        self.assertEqual(search.field("Size", ""), {"label": "Size", "value": "", "state": "none"})
+        self.assertEqual(search.field("Size", "2.0 MB")["state"], "value")
+        self.assertFalse(hasattr(search, "unread"))
+
+
+class QueryTests(unittest.TestCase):
+    def test_types_filter_narrows_the_pool(self):
+        result = SearchIndex(StubSources()).search("chrono", types=["game", "bios"])
+        self.assertEqual({group["type"] for group in result["groups"]}, {"game", "bios"})
+        self.assertEqual(set(result["counts"]), {"game", "bios"})
+
+    def test_an_unknown_type_names_the_allowed_values(self):
+        with self.assertRaises(ValueError) as caught:
+            SearchIndex(StubSources()).search("chrono", types=["game", "dlc"])
+        self.assertIn("dlc", str(caught.exception))
+        self.assertIn("soundtrack", str(caught.exception))
+
+    def test_a_short_query_is_empty_and_says_why(self):
+        result = SearchIndex(StubSources()).search(" c ")
+        self.assertEqual(result["groups"], [])
+        self.assertEqual(result["reason"], "query too short")
+        self.assertEqual(result["total"], 0)
+
+    def test_a_short_query_does_not_build_the_pool(self):
+        sources = StubSources()
+        SearchIndex(sources).search("a")
+        self.assertEqual(sources.calls, Counter(), "no keystroke under 2 chars may read the library")
+
+    def test_a_count_is_sent_for_every_requested_type(self):
+        result = SearchIndex(StubSources()).search("chrono")
+        self.assertEqual(set(result["counts"]), set(search.TYPES))
+        self.assertTrue(all(count >= 1 for count in result["counts"].values()))
+
+
+class FailureTests(unittest.TestCase):
+    def test_one_source_failing_marks_only_that_type(self):
+        index = SearchIndex(StubSources(fail=["tracks"]))
+        result = index.search("chrono")
+        self.assertEqual(result["unavailable"], {"soundtrack": "offline"})
+        self.assertEqual(result["partial"], {})
+        self.assertNotIn("soundtrack", {group["type"] for group in result["groups"]})
+        self.assertIn("game", {group["type"] for group in result["groups"]})
+
+    def test_every_platform_failing_takes_the_rows_with_it(self):
+        # No platform answered, so there is no row to stand behind: the type is
+        # unavailable, not partial.
+        index = SearchIndex(StubSources(fail=["saves"]))
+        result = index.search("chrono")
+        self.assertEqual(result["unavailable"].get("save"), "offline")
+        self.assertNotIn("save", result["partial"])
+        self.assertNotIn("save", {group["type"] for group in result["groups"]})
+        self.assertIsNone(result["counts"]["save"])
+
+    def test_one_platform_failing_keeps_the_rows_and_says_partial(self):
+        # The other platform's saves are real; dropping them would be a second
+        # lie.  The count goes null because it is a floor, not a total.
+        index = SearchIndex(StubSources(platforms=("snes", "gba"), fail=["saves:gba"]))
+        result = index.search("chrono")
+        self.assertEqual(result["partial"], {"save": "offline"})
+        self.assertEqual(result["unavailable"], {})
+        save = next(group for group in result["groups"] if group["type"] == "save")
+        self.assertGreaterEqual(save["count"], 1)
+        self.assertIsNone(result["counts"]["save"], "a partial count must not read as a total")
+        self.assertEqual(result["counts"]["game"], 1)
+
+    def test_auth_and_server_failures_get_their_own_causes(self):
+        class Auth(Exception):
+            status = 403
+
+        class Broken(Exception):
+            status = 502
+
+        self.assertEqual(search.cause_of(Auth()), "auth")
+        self.assertEqual(search.cause_of(Broken()), "server_error")
+        self.assertEqual(search.cause_of(ConnectionError()), "offline")
+
+        class Missing(Exception):
+            status = 404
+
+        self.assertEqual(search.cause_of(Missing()), "unavailable",
+                         "a server without the music API is not a server that did not answer")
+        self.assertEqual(search.cause_of(RuntimeError()), "server_error")
+
+
+class ColdBuildTests(unittest.TestCase):
+    def test_the_fan_out_is_exactly_one_read_per_source_plus_one_per_platform(self):
+        sources = StubSources(platforms=("snes", "gba", "psx"))
+        index = SearchIndex(sources)
+        index.search("chrono")
+        expected = Counter({
+            "games": 1, "tracks": 1, "installs": 1,
+            "bios:snes": 1, "bios:gba": 1, "bios:psx": 1,
+            "saves:snes": 1, "saves:gba": 1, "saves:psx": 1,
+            "states:snes": 1, "states:gba": 1, "states:psx": 1,
+        })
+        self.assertEqual(sources.calls, expected)
+        self.assertEqual(sum(sources.calls.values()), 3 + 3 * 3)
+
+    def test_a_second_keystroke_reads_nothing(self):
+        sources = StubSources()
+        index = SearchIndex(sources)
+        index.search("chrono")
+        first = sum(sources.calls.values())
+        index.search("chrono t")
+        self.assertEqual(sum(sources.calls.values()), first, "the pool must be reused")
+
+    def test_the_pool_expires_and_rebuilds_once(self):
+        now = [100.0]
+        sources = StubSources()
+        index = SearchIndex(sources, ttl=10.0, clock=lambda: now[0])
+        index.search("chrono")
+        index.search("chrono t")
+        now[0] += 11
+        index.search("chrono")
+        self.assertEqual(sources.calls["games"], 2)
+
+    def test_wall_time_is_under_the_pin(self):
+        _skip_if_slow(self)
+        sources = StubSources(platforms=tuple(f"p{index}" for index in range(10)))
+        index = SearchIndex(sources)
+        started = time.perf_counter()
+        index.search("chrono")
+        elapsed = time.perf_counter() - started
+        print(f"cold pool build: {elapsed * 1000:.1f} ms for 3 + 3x10 source reads "
+              f"(pin {COLD_WALL_PIN_SECONDS * 1000:.0f} ms)")
+        self.assertLess(elapsed, COLD_WALL_PIN_SECONDS)
+
+
+class WarmRankTests(unittest.TestCase):
+    def test_p95_on_10k_games_plus_10k_tracks(self):
+        _skip_if_slow(self)
+        index = SearchIndex(StubSources(scale=10_000))
+        index.search("warm")  # build the pool outside the timed loop
+        queries = [f"filler game {index:05d}" if index % 2 else f"filler track {index:05d}"
+                   for index in range(20)]
+        samples = []
+        for query in queries:
+            started = time.perf_counter()
+            result = index.search(query)
+            samples.append((time.perf_counter() - started) * 1000)
+            self.assertTrue(result["groups"])
+        ordered = sorted(samples)
+        p50 = statistics.median(ordered)
+        p95 = ordered[max(0, int(len(ordered) * 0.95) - 1)]
+        print(f"warm rank over 20k rows: p50 {p50:.1f} ms, p95 {p95:.1f} ms "
+              f"(budget {WARM_P95_BUDGET_MS:.0f} ms)")
+        self.assertLess(p95, WARM_P95_BUDGET_MS)
+
+
+class _FakeSearchApp:
+    """The App search surface with its endpoints replaced by canned rows."""
+
+    _lock = threading.RLock()
+    search_index = App.search_index
+    search = App.search
+
+    def __init__(self, platforms=None, states_root=""):
+        self._search_index = None
+        self._platforms = platforms if platforms is not None else [
+            {"id": 1, "name": "Super Nintendo", "fs_slug": "snes", "slug": "snes",
+             "is_game_platform": True, "game_count": 1},
+            {"id": 2, "name": "PlayStation", "fs_slug": "psx", "slug": "psx",
+             "is_game_platform": True, "game_count": 0},
+        ]
+        self._states_root = states_root
+        self.scanned: list[str] = []
+        self.emulibrary = _FakeEmulibrary(self)
+
+    def _shelf_roms(self, platform_key=None):
+        return [dict(ROM)]
+
+    def client(self, server=None):
+        return _FakeClient()
+
+    def game_installs(self):
+        return [dict(INSTALL)]
+
+    def platforms(self):
+        return [dict(row) for row in self._platforms]
+
+    def visibility_sets(self):
+        return set(), set()
+
+    def emulibrary_bios(self, platform):
+        self.scanned.append(f"bios:{platform}")
+        return {"groups": [{"files": [dict(BIOS)]}]}
+
+    def emulibrary_saves(self, platform):
+        self.scanned.append(f"saves:{platform}")
+        return {"saves": [dict(SAVE)]}
+
+
+class _FakeClient:
+    def music_tracks(self, **params):
+        self.params = params
+        return {"items": [dict(TRACK)], "total": 1, "limit": params.get("limit", 1), "offset": 0}
+
+
+class _FakeEmulibrary:
+    def __init__(self, app):
+        self.app = app
+
+    def state_dir(self, platform):
+        self.app.scanned.append(f"states:{platform}")
+        return self.app._states_root
+
+
+class AdapterTests(unittest.TestCase):
+    def _states_root(self):
+        import shutil
+        import tempfile
+
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        with open(os.path.join(root, "Chrono Trigger (USA).state"), "w", encoding="utf-8") as handle:
+            handle.write("x")
+        return root
+
+    def test_the_route_reads_the_apps_own_rows(self):
+        result = _FakeSearchApp(states_root=self._states_root()).search("chrono")
+        groups = {group["type"]: group for group in result["groups"]}
+        self.assertEqual(set(groups), set(search.TYPES))
+        save = groups["save"]["items"][0]
+        self.assertEqual(save["title"], "Chrono Trigger", "the save joins its game by stem")
+        self.assertEqual(save["route"], "/game/7/saves")
+        self.assertEqual(save["platform"], "Super Nintendo")
+        state = groups["state"]["items"][0]
+        self.assertEqual(state["route"], "/game/7/states")
+
+    def test_platforms_without_games_are_not_scanned(self):
+        app = _FakeSearchApp()
+        app.search("chrono")
+        self.assertEqual(app.scanned, ["bios:snes", "saves:snes", "states:snes"],
+                         "a platform with no visible game has nothing to join to")
+
+    def test_an_unknown_type_is_a_400_naming_the_allowed_set(self):
+        with self.assertRaises(HttpError) as caught:
+            _FakeSearchApp().search("chrono", types=["game", "dlc"])
+        self.assertEqual(caught.exception.status, 400)
+        self.assertIn("bios", str(caught.exception))
+
+    def test_state_files_skip_covers_temp_files_and_deep_trees(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as root:
+            nested = os.path.join(root, "Mesen")
+            os.makedirs(nested)
+            for name in ("Game.state", "Game.state.png", "Game.state.tmp", ".hidden.state"):
+                with open(os.path.join(nested, name), "w", encoding="utf-8") as handle:
+                    handle.write("x")
+            deep = os.path.join(root, "a", "b", "c")
+            os.makedirs(deep)
+            with open(os.path.join(deep, "Deep.state"), "w", encoding="utf-8") as handle:
+                handle.write("x")
+            names = sorted(name for name, _path, _size in _state_files(root))
+        self.assertEqual(names, ["Game.state"], "only a real state, and only this shallow")
+
+
+if __name__ == "__main__":
+    unittest.main()
