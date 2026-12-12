@@ -95,6 +95,10 @@ def build(tmp: str) -> dict:
         # PIN is ever compared.  `disable` is the exit path, so it reaches the
         # ladder instead — same family, opposite accounting, and only one of
         # them is a guess.
+        # The gate a person meets most: every gated write, not just the kiosk
+        # family.  Same raise, so same body — and the row that would catch a
+        # route-specific sentence splitting them.
+        record("gate.config", "PUT", "/api/config", {"ui": {"theme": "arcade"}})
         record("lock.enable.gate", "POST", "/api/kiosk/enable", {"pin": PIN})
         record("lock.pin.gate", "POST", "/api/kiosk/pin", {"current": PIN, "pin": "9999"})
         # A fresh cabinet: the exit route's first wrong PIN, not the fourth of

@@ -122,8 +122,11 @@ export const useStatusStore = createGlobalState(() => {
     if (provider) return provider !== 'off' && provider !== 'unavailable'
     return Boolean(emulation.value?.enabled)
   })
-  const kioskOn = computed(() => Boolean(status.value?.kiosk?.enabled))
-  const kioskCabinet = computed(() => Boolean(status.value?.kiosk?.enabled) && !status.value?.kiosk?.authorized)
+  const kioskOn = computed(() => Boolean((status.value?.lock ?? status.value?.kiosk)?.enabled))
+  const kioskCabinet = computed(() => {
+    const lock = status.value?.lock ?? status.value?.kiosk
+    return Boolean(lock?.enabled) && !lock?.authorized
+  })
   const patcherExtensions = computed(() => status.value?.patcher?.extensions ?? [])
   const serverLabel = computed(() => {
     if (!server.value.configured) return 'No server'

@@ -19,7 +19,7 @@ const pinMode = ref<'set' | 'change-current' | 'change-new' | 'enable' | 'disabl
 const pinBusy = ref(false)
 const newPin = ref('')
 
-const kiosk = computed(() => status.status.value?.kiosk || { enabled: false })
+const kiosk = computed(() => status.status.value?.lock ?? status.status.value?.kiosk ?? { enabled: false })
 const enabled = computed(() => Boolean(kiosk.value.enabled))
 const hasPin = computed(() => Boolean(kiosk.value.has_pin))
 const allow = computed(() => new Set(kiosk.value.platforms || []))

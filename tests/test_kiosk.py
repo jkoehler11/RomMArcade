@@ -707,13 +707,13 @@ class HandoverAliasTests(unittest.TestCase):
             self.app.refuse_kiosk_write("PUT", "/api/config", sentinel)
         payload = caught.exception.payload()
         self.assertEqual(caught.exception.status, 403)
-        # `ApiError` reads pinRequired, falling back to `kiosk` for a bundle in
-        # hand mid-update; a renamed flag with no fallback makes a locked refusal
-        # look like an ordinary failure, with no PIN prompt and no remedy named.
-        self.assertTrue(payload["pinRequired"])
+        # `ApiError` reads `kiosk`, which a bundle in hand mid-update relies on;
+        # the sentence names the screen the person is actually on, because the
+        # gate is desktop-only. `lock` is the session object everywhere else.
         self.assertTrue(payload["kiosk"])
-        # `lock` is the session object everywhere else: one key, one type.
+        self.assertIn("Settings", payload["error"])
         self.assertNotIn("lock", payload)
+        self.assertNotIn("pinRequired", payload)
 
     def test_the_renamed_route_family_opens_the_same_door(self):
         status, headers, _payload = self._call("POST", "/api/lock/unlock", {"pin": PIN})
