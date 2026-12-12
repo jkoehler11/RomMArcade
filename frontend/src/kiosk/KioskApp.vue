@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import type { Platform, Rom } from '@/api/types'
@@ -190,11 +190,26 @@ function closeOpenModal(): boolean {
 function touch(): void {
   clearTimeout(idleTimer)
   if (closeOpenModal()) return
-  const seconds = Number(status.status.value?.kiosk?.idle_seconds) || 0
+  const lock = status.status.value?.lock ?? status.status.value?.kiosk
+  const seconds = Number(lock?.idle_seconds) || 0
   if (seconds <= 0) return
   idleTimer = setTimeout(() => {
-    if (!closeOpenModal() && route.value.slug) go('')
+    if (closeOpenModal()) return
+    // "Return to the shelf" is not "locked": the operator cookie outlives the
+    // navigation, so an unattended cabinet used to show the shelf while still
+    // accepting writes. Revoke first, then leave the shelf behind (#287).
+    void relock()
   }, seconds * 1000)
+}
+
+async function relock(): Promise<void> {
+  try {
+    await api.kioskLock()
+    await status.refreshStatus()
+  } catch {
+    /* the cabinet stays on the shelf either way; the next write is refused */
+  }
+  if (route.value.slug) go('')
 }
 
 async function requestExit(): Promise<void> {
@@ -299,6 +314,7 @@ onMounted(async () => {
   if (status.config.value?.ui?.density === 'ten-foot') document.documentElement.dataset.density = 'ten-foot'
   document.addEventListener('keydown', onKey, true)
   for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
+  watch(() => status.status.value, () => touch(), { flush: 'post' })
   window.addEventListener('hashchange', () => {
     route.value = parseHash()
     window.setTimeout(focusFirst, 30)
@@ -342,7 +358,7 @@ onBeforeUnmount(() => {
       <p class="kiosk-sub">{{ playable.length ? `${playable.length} platform${playable.length === 1 ? '' : 's'} with games ready` : '' }}</p>
       <div v-if="serviceDown" class="kiosk-empty kiosk-offline">
         <h2>The RomMArcade service is not answering.</h2>
-        <p>It may be restarting. Nothing on this screen is lost.</p>
+        <p>It may be restarting. Your games are still on the RomM server.</p>
         <button class="btn" type="button" @click="status.load()">Retry</button>
       </div>
       <div v-else-if="connection" class="kiosk-empty kiosk-offline">

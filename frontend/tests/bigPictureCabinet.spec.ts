@@ -9,6 +9,8 @@ import { mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { ref } from 'vue'
 
+const lock = vi.hoisted(() => ({ calls: 0 }))
+
 const state = vi.hoisted(() => ({
   status: null as unknown as { value: Record<string, unknown> | null },
   fatal: null as unknown as { value: string },
@@ -31,6 +33,7 @@ vi.mock('@/api/client', () => ({
     platforms: async () => ({ platforms: [] }),
     roms: async () => ({ items: [] }),
     kioskDisable: async () => ({}),
+    kioskLock: async () => { lock.calls += 1; return {} },
     kioskUnlock: async () => ({}),
   },
 }))
@@ -198,5 +201,42 @@ describe('Big Picture service state', () => {
     await new Promise((resolve) => setTimeout(resolve, 40))
     expect(wrapper.text()).toContain('Reading the shelves')
     expect(wrapper.text()).not.toContain('Retry')
+  })
+})
+
+describe('Big Picture idle lock (#287)', () => {
+  it('revokes the operator unlock when the idle timer returns to the shelf', async () => {
+    vi.useFakeTimers()
+    lock.calls = 0
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2 } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    lock.calls = 0
+    // An input event arms the timer.
+    document.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(2100)
+    // Returning to the shelf is not locking: the cookie outlives the navigation,
+    // so the cabinet used to look locked while still accepting writes.
+    expect(lock.calls).toBe(1)
+    vi.useRealTimers()
+  })
+
+  it('arms the timer when the payload arrives after mount', async () => {
+    vi.useFakeTimers()
+    lock.calls = 0
+    state.status = ref(null)
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    // Mount happened with no payload, so idle_seconds was 0 and nothing armed.
+    state.status.value = { configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2 } }
+    await vi.runOnlyPendingTimersAsync()
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(lock.calls).toBe(1)
+    vi.useRealTimers()
   })
 })
