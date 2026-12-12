@@ -60,12 +60,13 @@ SKIP_SLOW = os.environ.get("SKIP_SLOW", "") == "1"
 
 
 def _load_note() -> str:
-    """The box's own word for "this is not a fair run", or "" when it is.
+    """The box's own word for "the wall clock is not fair here", or "".
 
-    At 20x nproc on this machine the tripwire reds (p95 1191-1748 ms) while the
-    scaling gate stays green, and the cold pin reds at 55.7 ms against 50.  A
-    timing row on a starved box is measuring the neighbours, so it says what it
-    did not run rather than teaching the team to retry red builds (#196).
+    At 20x nproc the tripwire reds (p95 1191-1748 ms) while the scaling gate
+    stays green, and the cold pin red once at 55.7 ms against 50.  A wall clock
+    on a starved box is measuring the neighbours, so only the *absolute*
+    assertions stand down; the scaling assertion and the call counts run
+    everywhere, because those are what catch a regression (#196).
     """
     try:
         load = os.getloadavg()[0]
@@ -81,10 +82,6 @@ def _skip_if_slow(test: unittest.TestCase) -> None:
     if SKIP_SLOW:
         print(f"skipped: SKIP_SLOW=1 ({test.id().split('.')[-1]})")
         test.skipTest("skipped: SKIP_SLOW=1")
-    note = _load_note()
-    if note:
-        print(f"skipped: {note} ({test.id().split('.')[-1]})")
-        test.skipTest(f"skipped: {note}")
 
 
 ROM = {
@@ -376,9 +373,12 @@ class ColdBuildTests(unittest.TestCase):
         started = time.perf_counter()
         index.search("chrono")
         elapsed = time.perf_counter() - started
+        note = _load_note()
         print(f"cold pool build: {elapsed * 1000:.1f} ms for 3 + 3x10 source reads "
-              f"(pin {COLD_WALL_PIN_SECONDS * 1000:.0f} ms)")
-        self.assertLess(elapsed, COLD_WALL_PIN_SECONDS)
+              f"(pin {COLD_WALL_PIN_SECONDS * 1000:.0f} ms"
+              f"{'; pin not asserted: ' + note if note else ''})")
+        if not note:
+            self.assertLess(elapsed, COLD_WALL_PIN_SECONDS)
 
 
 class WarmRankTests(unittest.TestCase):
@@ -390,14 +390,17 @@ class WarmRankTests(unittest.TestCase):
         # from the 25x gate.
         small = _search_p95_ms(1_000, queries=40)
         growth = p95 / small if small else float("inf")
+        note = _load_note()
         print(f"warm rank over 20k rows: p95 {p95:.1f} ms; 2k-row p95 {small:.1f} ms; "
               f"growth {growth:.1f}x (gate {SCALING_GATE:.0f}x, tripwire "
-              f"{ABSOLUTE_TRIPWIRE_MS:.0f} ms, what a person feels {WARM_P95_BUDGET_MS:.0f} ms)")
+              f"{ABSOLUTE_TRIPWIRE_MS:.0f} ms, what a person feels {WARM_P95_BUDGET_MS:.0f} ms"
+              f"{'; tripwire not asserted: ' + note if note else ''})")
         self.assertLess(growth, SCALING_GATE,
                         f"10x the rows costs {growth:.1f}x the time: that is not linear")
-        self.assertLess(p95, ABSOLUTE_TRIPWIRE_MS,
-                        "an order of magnitude past the user budget is a regression, "
-                        "not contention")
+        if not note:
+            self.assertLess(p95, ABSOLUTE_TRIPWIRE_MS,
+                            "an order of magnitude past the user budget is a regression, "
+                            "not contention")
 
 
 class VocabularyTests(unittest.TestCase):
