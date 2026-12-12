@@ -92,6 +92,9 @@ function onDigit(event: KeyboardEvent): void {
 <style scoped>
 .pin-sheet { display: grid; gap: 14px; outline: none; }
 .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+/* The D-pad needs a target it can hit and the eye needs to read the digit at
+   three metres (#279): 72 px under the cabinet's density, 52 px on a desk. */
+[data-density="ten-foot"] .pin-key { height: 72px; font-size: 26px; }
 .pin-key { height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
 </style>

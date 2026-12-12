@@ -11,6 +11,7 @@ import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
+import { nextIndex, padIntent, type PadName } from '@/lib/padIntent'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -305,6 +306,17 @@ function onKey(event: KeyboardEvent): void {
   }
 }
 
+/** D-pad inside a dialog: row-major through its own controls, wrapping. */
+function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
+  const controls = Array.from(
+    document.querySelectorAll<HTMLElement>('.p-dialog .pin-key, .p-dialog .btn'),
+  ).filter((element) => !(element as HTMLButtonElement).disabled)
+  if (!controls.length) return
+  const current = controls.indexOf(document.activeElement as HTMLElement)
+  const step = direction === 'left' || direction === 'up' ? -1 : 1
+  controls[nextIndex(current, controls.length, step)]?.focus()
+}
+
 function pollPad(): void {
   const pads = navigator.getGamepads?.() || []
   for (const pad of pads) {
@@ -312,12 +324,19 @@ function pollPad(): void {
     const axisX = pad.axes[0] || 0
     const axisY = pad.axes[1] || 0
     const pressed = (index: number): boolean => Boolean(pad.buttons[index]?.pressed)
-    const fire = (name: string, active: boolean): void => {
+    const fire = (name: PadName, active: boolean): void => {
       if (active && !padState[name]) {
-        if (name === 'a') (document.activeElement as HTMLElement | null)?.click()
-        else if (name === 'b' && route.value.slug) go('')
-        else if (name === 'exit') void requestExit()
-        else if (name === 'up' || name === 'down' || name === 'left' || name === 'right') move(name)
+        // The keyboard was guarded in #292 and the pad was not: while a dialog
+        // is up, the dialog owns every press and nothing reaches the shelf.
+        const intent = padIntent(name, dialogIsOpen())
+        const direction = DIRECTIONS[name]
+        if (intent === 'dialog-focus' && direction) moveInDialog(direction)
+        else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
+        else if (intent === 'dialog-cancel') dismissDialog()
+        else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
+        else if (intent === 'shelf-back' && route.value.slug) go('')
+        else if (intent === 'shelf-move' && direction) move(direction)
+        else if (intent === 'exit-sheet') void requestExit()
       }
       padState[name] = active
     }
