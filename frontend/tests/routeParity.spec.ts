@@ -1,0 +1,88 @@
+/**
+ * #297: the fixture's consumer half.
+ *
+ * `tests/fixtures/lock_routes.json` is generated from a live dispatch
+ * (`tests/fixtures/generate_lock_routes.py`) and asserted there; this file reads
+ * the same fixture and checks the **field each caller reads** exists at the
+ * level it is sent.
+ *
+ * The defect this exists for: #294's route answered `lock.authorized`, the type
+ * said `authorized?`, and `relock()` read top-level — every test passed and the
+ * caller never saw the fact. A row that only asserts "the route answered" cannot
+ * catch that; a row that names the field the caller reads can.
+ */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+interface RouteEntry {
+  method: string
+  path: string
+  status: number
+  body: Record<string, unknown>
+}
+
+const fixture = JSON.parse(
+  readFileSync(resolve(__dirname, '../../tests/fixtures/lock_routes.json'), 'utf8'),
+) as Record<string, RouteEntry>
+
+/** Every route in the family, so a new one without a fixture entry fails here. */
+const ROUTES = [
+  'lock.status',
+  'lock.unlock',
+  'lock.lock',
+  'lock.refusal.1',
+  'lock.refusal.2',
+  'lock.refusal.3',
+  'lock.refusal.locked',
+]
+
+/** The nested object the cabinet reads a session fact from. */
+const lockBody = (entry: RouteEntry) => entry.body.lock as Record<string, unknown> | undefined
+
+describe('lock route fixture: the caller reads what the route sends', () => {
+  it('has an entry for every route in the family', () => {
+    for (const name of ROUTES) {
+      expect(fixture[name], `no fixture entry for ${name}`).toBeTruthy()
+    }
+    expect(Object.keys(fixture).sort()).toEqual([...ROUTES].sort())
+  })
+
+  it('sends the session fact where relock() reads it', () => {
+    // `relock()`: result.lock.authorized ?? result.kiosk.authorized
+    for (const name of ['lock.unlock', 'lock.lock', 'lock.status']) {
+      const entry = fixture[name] as RouteEntry
+      expect(lockBody(entry), `${name} has no lock object`).toBeTruthy()
+      expect(lockBody(entry)?.authorized, `${name}: lock.authorized absent`).toBe('bool')
+      expect(entry.body.kiosk, `${name} has no kiosk alias`).toBeTruthy()
+    }
+  })
+
+  it('carries the fields the PIN sheet renders', () => {
+    const first = fixture['lock.refusal.1'] as RouteEntry
+    expect(first.body.error).toBe('str')
+    expect(first.body.attempts_left).toBe('number')
+
+    // Third attempt: no count, and `retry_after` is the whole answer.
+    const third = fixture['lock.refusal.3'] as RouteEntry
+    expect(third.body.attempts_left).toBeUndefined()
+    expect(third.body.retry_after).toBe('number')
+
+    // Locked out: same shape, from the other route branch.
+    const locked = fixture['lock.refusal.locked'] as RouteEntry
+    expect(locked.status).toBe(429)
+    expect(locked.body.attempts_left).toBeUndefined()
+    expect(locked.body.retry_after).toBe('number')
+  })
+
+  it('never sends a session fact on a refusal', () => {
+    // #295 made this deliberate: `authorized: false` on a refusal is an answer
+    // about the lock rather than a failed attempt, and a cabinet would render it.
+    for (const name of ['lock.refusal.1', 'lock.refusal.2', 'lock.refusal.3', 'lock.refusal.locked']) {
+      const body = (fixture[name] as RouteEntry).body
+      expect(body.lock, `${name} carries a lock object`).toBeUndefined()
+      expect(body.kiosk, `${name} carries a kiosk object`).toBeUndefined()
+      expect(body.authorized, `${name} carries authorized`).toBeUndefined()
+    }
+  })
+})
