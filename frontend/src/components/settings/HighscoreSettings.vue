@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onActivated, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import InputText from 'primevue/inputtext'
 import ToggleSwitch from 'primevue/toggleswitch'
@@ -8,6 +8,7 @@ import { keys } from '@/api/keys'
 import type { HighScoreStatus } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { useFormDraft } from '@/composables/useFormDraft'
 import AppIcon from '../ui/AppIcon.vue'
 
 const status = useStatusStore()
@@ -16,10 +17,26 @@ const queryClient = useQueryClient()
 
 const section = computed(() => status.config.value?.highscores || {})
 const enabled = computed(() => section.value.enabled !== false)
-const decoder = ref(section.value.decoder || '')
-const definitions = ref(section.value.definitions || '')
-const java = ref(section.value.java || '')
-const hiscoreDat = ref(section.value.hiscore_dat || '')
+// A refused save sends the person to unlock and back (#279): the draft is what
+// makes that trip a remedy.  Clean fields re-seed on activation; dirty ones stay.
+const draft = useFormDraft(() => ({
+  decoder: section.value.decoder || '',
+  definitions: section.value.definitions || '',
+  java: section.value.java || '',
+  hiscore_dat: section.value.hiscore_dat || '',
+}))
+const decoder = field('decoder')
+const definitions = field('definitions')
+const java = field('java')
+const hiscoreDat = field('hiscore_dat')
+onActivated(() => draft.onActivate())
+
+function field(key: 'decoder' | 'definitions' | 'java' | 'hiscore_dat') {
+  return computed({
+    get: () => draft.values.value[key],
+    set: (value: string) => { draft.values.value[key] = value },
+  })
+}
 const saving = ref(false)
 
 const statusQuery = useQuery({
