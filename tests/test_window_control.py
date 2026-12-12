@@ -51,6 +51,13 @@ class WindowActionTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.assertEqual(seen, [("drag", {"x": 120, "y": 14})])
 
+    def test_controls_is_a_fact_about_the_hook(self):
+        _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
+        self.assertFalse(payload["window"]["controls"], "serve has no window hook")
+        self.app.window_control = lambda action, value=None: {"supported": True}
+        _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
+        self.assertTrue(payload["window"]["controls"])
+
     def test_the_browser_ui_says_there_is_no_window(self):
         status, _, payload = self.app.dispatch("POST", "/api/window/close", {}, {})
         self.assertEqual(status, 409)
@@ -60,13 +67,13 @@ class WindowActionTests(unittest.TestCase):
         # A browser has a frame, so `serve` says false even with the config on.
         self.app.config.update({"web": {"window": {"frameless": True}}})
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": False, "movable": False})
+        self.assertEqual(payload["window"], {"frameless": False, "movable": False, "controls": False})
         # The desktop shell sets what it actually created.
         self.app.window_frameless = True
         self.app.window_movable = True
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": True, "movable": True})
+        self.assertEqual(payload["window"], {"frameless": True, "movable": True, "controls": False})
         # A frame without a way to move it is a fact the UI has to see.
         self.app.window_movable = False
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": True, "movable": False})
+        self.assertEqual(payload["window"], {"frameless": True, "movable": False, "controls": False})

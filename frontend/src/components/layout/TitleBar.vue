@@ -17,12 +17,19 @@ import { api } from '@/api/client'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
 
-const props = withDefaults(defineProps<{ narrow?: boolean; movable?: boolean }>(), { narrow: false, movable: false })
+const props = withDefaults(defineProps<{
+  narrow?: boolean
+  movable?: boolean
+  preview?: boolean
+  controls?: boolean
+}>(), { narrow: false, movable: false, preview: false, controls: true })
 const emit = defineEmits<{ menu: [] }>()
 
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
 const downloads = useDownloadsStore()
 const confirming = ref(false)
+// The same sentence the 409 returns, so the hover and the refusal agree.
+const NO_WINDOW = 'Preview mode: the browser owns this window, so this control cannot act.'
 
 /**
  * Native chrome toggles maximise on a double-click of the titlebar; a strip
@@ -96,14 +103,40 @@ function onPointerDown(event: PointerEvent): void {
       <button type="button" data-no-drag class="btn" @click="cancelClose">Keep running</button>
       <button type="button" data-no-drag class="btn primary" @click="confirming = false; run('close')">Close anyway</button>
     </div>
+    <span v-if="props.preview" class="preview-chip" title="Preview mode">Preview</span>
     <div v-if="!confirming" class="window-controls" role="toolbar" aria-label="Window">
-      <button type="button" data-no-drag :disabled="busy !== ''" aria-label="Minimize" @click="run('minimize')">
+      <button
+        type="button"
+        data-no-drag
+        :disabled="busy !== ''"
+        :aria-disabled="props.controls ? undefined : 'true'"
+        :title="props.controls ? undefined : NO_WINDOW"
+        aria-label="Minimize"
+        @click="run('minimize')"
+      >
         <span class="glyph-min" aria-hidden="true" />
       </button>
-      <button type="button" data-no-drag :disabled="busy !== ''" aria-label="Maximize" @click="run('maximize')">
+      <button
+        type="button"
+        data-no-drag
+        :disabled="busy !== ''"
+        :aria-disabled="props.controls ? undefined : 'true'"
+        :title="props.controls ? undefined : NO_WINDOW"
+        aria-label="Maximize"
+        @click="run('maximize')"
+      >
         <span class="glyph-max" aria-hidden="true" />
       </button>
-      <button type="button" data-no-drag class="close" :disabled="busy !== ''" aria-label="Close" @click="requestClose">
+      <button
+        type="button"
+        data-no-drag
+        class="close"
+        :disabled="busy !== ''"
+        :aria-disabled="props.controls ? undefined : 'true'"
+        :title="props.controls ? undefined : NO_WINDOW"
+        aria-label="Close"
+        @click="requestClose"
+      >
         <span class="glyph-close" aria-hidden="true" />
       </button>
     </div>
@@ -128,6 +161,12 @@ function onPointerDown(event: PointerEvent): void {
 .titlebar-brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; color: inherit; font-size: .8125rem; }
 .menu-btn { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
 .window-controls { margin-left: auto; display: flex; gap: 2px; }
+.preview-chip {
+  margin-left: auto; font-family: var(--mono, ui-monospace, monospace); font-size: .6875rem;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #93a7b8);
+  border: 1px solid var(--line, #22303d); border-radius: 999px; padding: 2px 8px;
+}
+.preview-chip + .window-controls { margin-left: 0; }
 .close-confirm {
   margin-left: auto; display: flex; align-items: center; gap: .5rem;
   font-size: .75rem; color: var(--muted, #93a7b8);

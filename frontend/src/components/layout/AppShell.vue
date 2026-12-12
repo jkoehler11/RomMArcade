@@ -57,6 +57,7 @@ const statusDetail = computed(() => {
 // window; the sidebar's brand row gives way to it.
 const frameless = computed(() => status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
 const movable = computed(() => Boolean(status.status.value?.window?.movable))
+const controls = computed(() => Boolean(status.status.value?.window?.controls))
 
 const media = window.matchMedia('(min-width: 700px)')
 const onMedia = (event: MediaQueryListEvent): void => {
@@ -130,7 +131,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!props.kiosk" class="app-frame">
-    <TitleBar v-if="frameless" :narrow="!wide" :movable="movable" @menu="toggleDrawer" />
+    <TitleBar
+      v-if="frameless"
+      :narrow="!wide"
+      :movable="movable"
+      :preview="status.windowPreview.value"
+      :controls="controls"
+      @menu="toggleDrawer"
+    />
     <div class="shell">
     <div
       v-if="drawer && !wide"
