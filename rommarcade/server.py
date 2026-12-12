@@ -2937,7 +2937,13 @@ class App:
                 # Whether *this* window is frameless — the shell decides, since
                 # only it knows the session type.  A browser has a frame, and a
                 # Wayland toplevel cannot be moved, so both say false.
-                "window": {"frameless": bool(getattr(self, "window_frameless", False))},
+                "window": {
+                    "frameless": bool(getattr(self, "window_frameless", False)),
+                    # Separate from the frame: a frameless window that cannot be
+                    # moved is a window nobody can move, and the strip should not
+                    # offer a drag it cannot perform.
+                    "movable": bool(getattr(self, "window_movable", False)),
+                },
                 **version_fields(),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,

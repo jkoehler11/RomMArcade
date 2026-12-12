@@ -32,6 +32,8 @@ export interface ServerStatus {
 export interface WindowStatus {
   /** Whether the desktop shell created a frameless window and draws this bar. */
   frameless?: boolean
+  /** Whether a press on the strip can actually move the window. */
+  movable?: boolean
 }
 
 export interface EmulationStatus {

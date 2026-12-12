@@ -60,8 +60,13 @@ class WindowActionTests(unittest.TestCase):
         # A browser has a frame, so `serve` says false even with the config on.
         self.app.config.update({"web": {"window": {"frameless": True}}})
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": False})
+        self.assertEqual(payload["window"], {"frameless": False, "movable": False})
         # The desktop shell sets what it actually created.
         self.app.window_frameless = True
+        self.app.window_movable = True
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": True})
+        self.assertEqual(payload["window"], {"frameless": True, "movable": True})
+        # A frame without a way to move it is a fact the UI has to see.
+        self.app.window_movable = False
+        _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
+        self.assertEqual(payload["window"], {"frameless": True, "movable": False})

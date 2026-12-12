@@ -150,6 +150,11 @@ def _window_kwargs(data: dict) -> dict:
     return kwargs
 
 
+def _x11_drag_available() -> bool:
+    """The GTK `button-press` handler is not built; until it is, X11 says no."""
+    return False
+
+
 def _frameless_supported() -> bool:
     """A frameless window can be moved on X11; on Wayland it cannot."""
     session = os.environ.get("XDG_SESSION_TYPE", "").lower()
@@ -388,6 +393,14 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # What the UI is told, not what the config asked for: the shell knows
     # whether this session can move a frameless window at all.
     app.window_frameless = bool(window_kwargs.get("frameless"))
+    # Whether a press on the strip can actually move the window.  Chromium's
+    # app-region does it on Windows; X11 needs a GTK press handler that is not
+    # built yet, and Wayland cannot do it at all.  A fact, not a wish: an
+    # operator who turns the flag on should learn this before the strip has no
+    # effect.
+    app.window_movable = bool(app.window_frameless) and (
+        sys.platform.startswith("win") or _x11_drag_available()
+    )
 
     # F11 in the page asks the window, not the document: in the desktop app the
     # webview window owns the screen. `Window` exposes no fullscreen property, so

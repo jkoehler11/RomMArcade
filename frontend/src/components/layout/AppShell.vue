@@ -56,6 +56,7 @@ const statusDetail = computed(() => {
 // The desktop strip is drawn by App.vue when the shell created a frameless
 // window; the sidebar's brand row gives way to it.
 const frameless = computed(() => Boolean(status.status.value?.window?.frameless))
+const movable = computed(() => Boolean(status.status.value?.window?.movable))
 
 const media = window.matchMedia('(min-width: 700px)')
 const onMedia = (event: MediaQueryListEvent): void => {
@@ -129,7 +130,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!props.kiosk" class="app-frame">
-    <TitleBar v-if="frameless" :narrow="!wide" @menu="toggleDrawer" />
+    <TitleBar v-if="frameless" :narrow="!wide" :movable="movable" @menu="toggleDrawer" />
     <div class="shell">
     <div
       v-if="drawer && !wide"

@@ -17,7 +17,7 @@ import { api } from '@/api/client'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
 
-const props = withDefaults(defineProps<{ narrow?: boolean }>(), { narrow: false })
+const props = withDefaults(defineProps<{ narrow?: boolean; movable?: boolean }>(), { narrow: false, movable: false })
 const emit = defineEmits<{ menu: [] }>()
 
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
@@ -62,16 +62,19 @@ async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
 
 /** A press on the strip asks the shell to start moving the window (GTK). */
 function onPointerDown(event: PointerEvent): void {
+  // No drag path, no drag: a press that starts a request nobody answers is a
+  // window that twitches.  The backend says whether the move exists.
+  if (!props.movable) return
   if (event.button !== 0) return
   if ((event.target as HTMLElement).closest('[data-no-drag]')) return
-  void api.windowAction('drag').catch(() => {})
+  void api.windowAction('drag', { x: event.screenX, y: event.screenY }).catch(() => {})
 }
 </script>
 
 <template>
   <div
     class="titlebar"
-    :class="{ narrow: props.narrow }"
+    :class="{ narrow: props.narrow, movable: props.movable }"
     data-drag-region
     @dblclick="onDoubleClick"
     @pointerdown="onPointerDown"
@@ -116,9 +119,11 @@ function onPointerDown(event: PointerEvent): void {
   /* Chromium (the Windows host) drags from here; WebKitGTK ignores the
      property, which is why a press on the strip also asks the shell. */
   -webkit-app-region: drag;
+  cursor: default;
   user-select: none;
 }
 .titlebar.narrow { height: 48px; }
+.titlebar.movable { cursor: move; }
 .titlebar :is(a, button) { -webkit-app-region: no-drag; }
 .titlebar-brand { display: inline-flex; align-items: center; gap: .5rem; text-decoration: none; color: inherit; font-size: .8125rem; }
 .menu-btn { width: 34px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }

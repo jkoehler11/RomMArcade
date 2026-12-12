@@ -7,12 +7,15 @@ import { api } from '@/api/client'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
 
-function mountBar() {
+function mountBar(props: Record<string, unknown> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', name: 'library', component: { template: '<div />' } }],
   })
-  return mount(TitleBar, { global: { plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never] } })
+  return mount(TitleBar, {
+    props,
+    global: { plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never] },
+  })
 }
 
 describe('TitleBar', () => {
@@ -43,6 +46,17 @@ describe('TitleBar', () => {
     call.mockClear()
     await wrapper.get('button[aria-label="Close"]').trigger('dblclick')
     expect(call).not.toHaveBeenCalled()
+  })
+
+  it('does not start a drag the shell cannot perform', async () => {
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const still = mountBar()
+    await still.get('.titlebar').trigger('pointerdown', { button: 0, screenX: 10, screenY: 10 })
+    expect(call).not.toHaveBeenCalled()
+
+    const movable = mountBar({ movable: true })
+    await movable.get('.titlebar').trigger('pointerdown', { button: 0, screenX: 10, screenY: 10 })
+    expect(call).toHaveBeenLastCalledWith('drag', { x: 10, y: 10 })
   })
 
   it('asks before closing over a job, and names the job', async () => {
