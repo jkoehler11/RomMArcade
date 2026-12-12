@@ -902,10 +902,26 @@ class WaitClampTests(unittest.TestCase):
         self.assertNotIn("attempts_left", payload)
         return payload
 
-    def test_a_stamp_a_year_ahead_degrades_to_the_cap(self):
-        payload = self._lock_until(time.time() + 365 * 86400)
+    def test_a_stamp_a_year_ahead_is_repaired_not_refused(self):
+        # Clamping the sentence only turns a visible absurdity into an invisible
+        # permanent lockout: the 429 returns before any PIN is checked, so the
+        # stamp would refuse every attempt forever, politely.
+        self.store.update({"lock": {"locked_until": time.time() + 365 * 86400, "failed_attempts": 3}})
+        status, _headers, payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["lock"]["authorized"])
+        lock = self.store.get()["lock"]
+        self.assertEqual(lock["locked_until"], 0)
+
+    def test_a_repaired_stamp_makes_the_next_miss_the_longest_wait(self):
+        # The counter stays at the cap through the repair, so a wrong PIN after
+        # it costs thirty minutes rather than a fresh three guesses.  (A correct
+        # PIN resets it, which is the one legitimate reset.)
+        self.store.update({"lock": {"locked_until": time.time() + 365 * 86400, "failed_attempts": 3}})
+        status, _headers, payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
+        self.assertEqual(status, 401, payload)
         self.assertEqual(payload["retry_after"], kiosk_policy.MAX_BACKOFF)
-        self.assertEqual(payload["error"], "Too many tries. Wait 30 minutes before trying again.")
+        self.assertNotIn("attempts_left", payload)
 
     def test_a_plausible_wait_is_untouched(self):
         payload = self._lock_until(time.time() + 30)

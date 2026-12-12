@@ -536,6 +536,27 @@ class App:
         if not self.kiosk_has_pin():
             raise HttpError(409, "No PIN is set on this machine.")
         remaining = self.kiosk_locked_until() - time.time()
+        if remaining > kiosk_policy.MAX_BACKOFF:
+            # A stamp beyond the ladder's ceiling cannot be a real penalty: the
+            # longest one is 30 minutes. Repair it rather than clamp the
+            # sentence, or a dead battery leaves a cabinet that refuses every
+            # PIN forever while politely saying "wait 30 minutes" (#300).
+            # `failed_attempts` stays at the cap so the next miss is the longest
+            # wait rather than a fresh three guesses.
+            self.log(
+                f"kiosk: locked_until was {int(remaining)} s ahead, beyond the "
+                f"{kiosk_policy.MAX_BACKOFF} s ceiling; clearing the stamp"
+            )
+            self.config.update({
+                "lock": {
+                    "locked_until": 0,
+                    "failed_attempts": max(
+                        int(self.kiosk_config().get("failed_attempts") or 0),
+                        len(kiosk_policy.BACKOFF_SECONDS) - 1,
+                    ),
+                },
+            })
+            remaining = 0
         if remaining > 0:
             # `locked_until` is a persisted wall-clock stamp, so a dead CMOS
             # battery or a backward NTP step can make this years rather than
