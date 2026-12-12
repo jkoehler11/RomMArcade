@@ -260,6 +260,14 @@ class App:
         self.deeplinks = DeepLinkQueue()
         self.log_file = log_path()
         cfg = self.config.get()
+        # The version this launch found on disk, before the boot overwrites it.
+        # "" means a fresh install: nothing changed for this person to be told.
+        self.previous_version = str((cfg.get("ui") or {}).get("last_seen_version") or "")
+        if self.previous_version != __version__:
+            # Recorded on every start that finds a different version, once, and
+            # before any UI asks. A failed write simply shows the card again next
+            # launch, which is the honest outcome rather than a permanent no-op.
+            self.config.update({"ui": {"last_seen_version": __version__}})
         self._lock = threading.RLock()
         # None until a note write answers whether this token may write them.
         self._notes_writable: dict[str, bool] = {}
@@ -3027,6 +3035,9 @@ class App:
                 # `authorized` is what lets the full app open on a machine whose
                 # kiosk is on: an operator who unlocked it, not a player.
                 **_both_names({**self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))}),
+                # What the launch found, so the card can ask "did this launch
+                # cross a version" rather than "is the stored value old".
+                "previous_version": self.previous_version,
                 "hardware": self.hardware_status(),
                 "started": self.started,
                 "downloads": len([j for j in self.downloads.list() if j["status"] in ("queued", "downloading", "extracting")]),

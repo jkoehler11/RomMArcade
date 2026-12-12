@@ -18,6 +18,7 @@ import AppShell from '@/components/layout/AppShell.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
 import ServerPill from '@/components/layout/ServerPill.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
+import WhatsNewCard from '@/components/layout/WhatsNewCard.vue'
 import UpdatePill from '@/components/layout/UpdatePill.vue'
 import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
@@ -38,6 +39,7 @@ const refreshing = ref(false)
 // The header box seeds the modal rather than navigating: search is one panel
 // from anywhere, and `/search/:query` stays as the deeplink a hit can open.
 const searchOpen = ref(false)
+const whatsNewDismissed = ref(false)
 const searchSeed = ref('')
 
 function openSearch(query = ''): void {
@@ -193,6 +195,12 @@ onMounted(async () => {
     >
       <button class="btn primary" type="button" @click="reload">Try again</button>
     </EmptyState>
+    <!-- Precedence: an apology beats a changelog, and the update banner defers
+         the card a launch. The card is never drawn over `fatal`. -->
+    <WhatsNewCard
+      v-if="!status.fatal.value && !status.status.value?.update?.available"
+      v-model:dismissed="whatsNewDismissed"
+    />
     <RouterView v-else v-slot="{ Component }">
       <RouteError>
         <!-- Settings is cached so a refused write survives the trip to unlock

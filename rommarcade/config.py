@@ -233,7 +233,11 @@ def default_config() -> dict[str, Any]:
             "root": "",
             "bios_root": "",
         },
-        "ui": {"theme": "arcade", "sort": "name", "view": "grid"},
+        # `last_seen_version` is written by the boot, not by the what's-new
+        # card's dismissal: a cabinet never draws the card, so a dismissal-only
+        # write would leave it stale and show the changelog weeks later when the
+        # operator turns Big Picture off.
+        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": ""},
         "launch": {
             "detach": True,
             "keep_open": False,

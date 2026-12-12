@@ -24,6 +24,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from rommarcade import __version__ as app_version
 from rommarcade import kiosk as kiosk_policy
 from rommarcade.kiosk import pin_matches
 from rommarcade.config import ConfigStore, config_path
@@ -931,3 +932,49 @@ class WaitClampTests(unittest.TestCase):
         self.assertGreater(payload["retry_after"], 0)
         self.assertLessEqual(payload["retry_after"], 31)
         self.assertTrue(payload["error"].startswith("Too many tries. Wait "))
+
+
+class WhatsNewBootTests(unittest.TestCase):
+    """The card's trigger is a boot fact, not a dismissal.
+
+    A cabinet never draws the card, so a dismissal-only write leaves its stored
+    version stale and shows the changelog weeks later, when the operator turns
+    Big Picture off (#311).
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-whatsnew-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _boot(self, stored: str) -> App:
+        store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        if stored:
+            store.update({"ui": {"last_seen_version": stored}})
+        return App(store)
+
+    def test_a_fresh_install_has_nothing_to_announce(self):
+        app = self._boot("")
+        self.assertEqual(app.previous_version, "")   # no previous version at all
+        self.assertEqual(app.config.get()["ui"]["last_seen_version"], app_version)
+
+    def test_an_upgrade_remembers_what_it_found_and_records_the_new_one(self):
+        app = self._boot("0.20.5")
+        self.assertEqual(app.previous_version, "0.20.5")
+        self.assertEqual(app.config.get()["ui"]["last_seen_version"], app_version)
+
+    def test_the_same_version_writes_nothing_new(self):
+        app = self._boot(app_version)
+        self.assertEqual(app.previous_version, app_version)
+        self.assertEqual(app.config.get()["ui"]["last_seen_version"], app_version)
+
+    def test_a_cabinet_that_never_dismisses_still_records_the_version(self):
+        # Boot records it whether or not a card is ever drawn, which is the
+        # whole point: leaving Big Picture must not surface an old changelog.
+        store = ConfigStore(os.path.join(self.tmp, "config2.json"))
+        store.update({"ui": {"last_seen_version": "0.20.5"}, "lock": {"enabled": True}})
+        app = App(store)
+        self.assertEqual(app.config.get()["ui"]["last_seen_version"], app_version)
+        status, _headers, payload = app.dispatch("GET", "/api/status", {}, None, {})
+        self.assertEqual(payload["previous_version"], "0.20.5")
