@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createSearchRunner,
+  SEARCH_POLICY,
   SEARCH_TYPES,
   type SearchResponse,
 } from '@/lib/search'
@@ -111,5 +112,32 @@ describe('the search runner', () => {
       throw new Error('service said no')
     })
     await expect(runner.run('zelda')).rejects.toThrow('service said no')
+  })
+
+  it('a cancelled request cannot apply, even if its fetcher ignores the signal', async () => {
+    // The ordering guarantee must not rest on the fetcher's honour.
+    const { calls, fetch } = manualFetcher()
+    const runner = createSearchRunner(fetch)
+    const pending = runner.run('zelda')
+    runner.cancel()
+    calls[0].settle.resolve(body('zelda'))
+    expect(await pending).toBeNull()
+  })
+
+  it('takes its floor from the caller, so a hosted index can ask for three', async () => {
+    const seen: string[] = []
+    const hosted = createSearchRunner(async (query) => {
+      seen.push(query)
+      return body(query)
+    }, { minQuery: 3 })
+    expect(await hosted.run('ze')).toBeNull()
+    expect(seen).toEqual([])
+    expect((await hosted.run('zel'))?.query).toBe('zel')
+    expect(seen).toEqual(['zel'])
+  })
+
+  it('carries the per-source timing #185 needs without a shared constant', () => {
+    expect(SEARCH_POLICY.local).toEqual({ minQuery: 2, debounceMs: 180 })
+    expect(SEARCH_POLICY.hosted).toEqual({ minQuery: 3, debounceMs: 250 })
   })
 })

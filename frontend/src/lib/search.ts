@@ -59,21 +59,44 @@ export interface SearchResponse {
   query: string
   total: number | null
   groups: SearchGroup[]
-  counts: Record<SearchType, number | null>
+  /** Only the types that were asked for: a `types=` request omits the rest. */
+  counts: Partial<Record<SearchType, number | null>>
   unavailable: Partial<Record<SearchType, SearchCause>>
   partial: Partial<Record<SearchType, SearchCause>>
   reason: SearchReason
   source: SearchSource
 }
 
+export interface SearchPolicy {
+  /** Characters before a request is sent at all. */
+  minQuery: number
+  /** How long the view waits after the last keystroke. */
+  debounceMs: number
+}
+
+/**
+ * Per-source timing. A hosted index is metered and the server cannot debounce,
+ * so its floor is higher and its wait longer (#185: 3 characters, 250 ms);
+ * local search answers from a cached pool and can afford 2 and 180.
+ */
+export const SEARCH_POLICY: Record<SearchSource, SearchPolicy> = {
+  local: { minQuery: 2, debounceMs: 180 },
+  hosted: { minQuery: 3, debounceMs: 250 },
+}
+
 /** Under two characters no request is sent at all (`search.py: MIN_QUERY`). */
-export const MIN_QUERY = 2
+export const MIN_QUERY = SEARCH_POLICY.local.minQuery
 /** Long enough that a fast typist sends one request, short enough to feel live. */
-export const DEBOUNCE_MS = 180
+export const DEBOUNCE_MS = SEARCH_POLICY.local.debounceMs
 /** A panel skeleton over a 40-60 ms build is two frames, not feedback. */
 export const SKELETON_DELAY_MS = 150
 
 export type SearchFetcher = (query: string, signal: AbortSignal) => Promise<SearchResponse>
+
+export interface SearchRunnerOptions {
+  /** Defaults to the local floor; pass `SEARCH_POLICY[source].minQuery`. */
+  minQuery?: number
+}
 
 export interface SearchRunner {
   /** Resolves the body to render, or null when this answer must not land. */
@@ -81,20 +104,28 @@ export interface SearchRunner {
   cancel(): void
 }
 
-export function createSearchRunner(fetch: SearchFetcher): SearchRunner {
+export function createSearchRunner(
+  fetch: SearchFetcher,
+  options: SearchRunnerOptions = {},
+): SearchRunner {
+  const minQuery = options.minQuery ?? MIN_QUERY
   let lastSent = ''
   let sequence = 0
   let inFlight: AbortController | null = null
 
   return {
     cancel() {
+      // Bumping the sequence is what makes the guarantee ours: a fetcher that
+      // ignores its signal would otherwise resolve into a cancelled call and
+      // apply, because its `mine` still equals `sequence`.
+      sequence += 1
       inFlight?.abort()
       inFlight = null
     },
 
     async run(raw: string): Promise<SearchResponse | null> {
       const query = raw.trim()
-      if (query.length < MIN_QUERY) {
+      if (query.length < minQuery) {
         // Nothing is asked, so nothing may fail: the caller shows recent
         // searches, and a failure banner here would describe a request that
         // never happened.
