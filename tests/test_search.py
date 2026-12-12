@@ -112,11 +112,16 @@ INSTALL = {"rom_id": 7, "path": "/games/snes/Chrono Trigger (USA).sfc", "size_by
 class StubSources:
     """A source object whose calls are what the cold-build row counts."""
 
-    def __init__(self, platforms=("snes", "gba"), fail=None, scale=0):
+    def __init__(self, platforms=("snes", "gba"), fail=None, scale=0, setup_cause="", empty=()):
         self.calls: Counter[str] = Counter()
         self._platforms = [{"slug": key, "name": key.upper()} for key in platforms]
         self.fail = set(fail or ())
         self.scale = int(scale)
+        # A deck without a configured root is a setup gap, not an empty scan
+        # (#222); `empty` is the opposite state, a deck that read and found
+        # nothing.
+        self._setup_cause = setup_cause
+        self.empty = set(empty or ())
 
     def _count(self, name: str) -> None:
         self.calls[name] += 1
@@ -144,17 +149,20 @@ class StubSources:
     def platforms(self):
         return list(self._platforms)
 
+    def local_setup_cause(self):
+        return self._setup_cause
+
     def bios(self, platform):
         self._count(f"bios:{platform}")
-        return [dict(BIOS)]
+        return [] if "bios" in self.empty else [dict(BIOS)]
 
     def saves(self, platform):
         self._count(f"saves:{platform}")
-        return [(dict(SAVE), dict(ROM))]
+        return [] if "saves" in self.empty else [(dict(SAVE), dict(ROM))]
 
     def states(self, platform):
         self._count(f"states:{platform}")
-        return [(dict(STATE), dict(ROM))]
+        return [] if "states" in self.empty else [(dict(STATE), dict(ROM))]
 
 
 def _tier(ranked):
@@ -578,6 +586,36 @@ class VocabularyTests(unittest.TestCase):
         self.assertIn("not_configured", search.CAUSES)
 
 
+class UnconfiguredDeckTests(unittest.TestCase):
+    """No deck root is an unread type, not an empty one (#222)."""
+
+    def test_no_deck_makes_the_local_types_null_and_skips_their_reads(self):
+        sources = StubSources(setup_cause="not_configured")
+        result = SearchIndex(sources).search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertIsNone(result["counts"][kind])
+            self.assertEqual(result["unavailable"].get(kind), "not_configured")
+            self.assertNotIn(kind, result["partial"])
+        self.assertEqual(result["counts"]["game"], 1, "the RomM side still answers")
+        self.assertIsNone(result["total"], "a sum with an unread type is not a total")
+        scanned = [name for name in sources.calls if name.split(":")[0] in ("saves", "states", "bios")]
+        self.assertEqual(scanned, [], "no root to read means no read")
+
+    def test_a_configured_deck_with_no_files_still_reports_zero(self):
+        sources = StubSources(empty=("saves", "states", "bios"))
+        result = SearchIndex(sources).search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertEqual(result["counts"][kind], 0, "a complete read of nothing is zero")
+            self.assertNotIn(kind, result["unavailable"])
+            self.assertNotIn(kind, result["partial"])
+
+    def test_a_configured_deck_with_files_reports_the_count(self):
+        result = SearchIndex(StubSources(platforms=("snes",))).search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertEqual(result["counts"][kind], 1)
+            self.assertNotIn(kind, result["unavailable"])
+
+
 class _FakeSearchApp:
     """The App search surface with its endpoints replaced by canned rows."""
 
@@ -585,8 +623,9 @@ class _FakeSearchApp:
     search_index = App.search_index
     search = App.search
 
-    def __init__(self, platforms=None, states_root=""):
+    def __init__(self, platforms=None, states_root="", configured=True):
         self._search_index = None
+        self.configured = bool(configured)
         self._platforms = platforms if platforms is not None else [
             {"id": 1, "name": "Super Nintendo", "fs_slug": "snes", "slug": "snes",
              "is_game_platform": True, "game_count": 1},
@@ -631,6 +670,9 @@ class _FakeEmulibrary:
     def __init__(self, app):
         self.app = app
 
+    def layout(self):
+        return {"configured": self.app.configured, "root": "", "bios_root": ""}
+
     def state_dir(self, platform):
         self.app.scanned.append(f"states:{platform}")
         return self.app._states_root
@@ -657,6 +699,25 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(save["platform"], "Super Nintendo")
         state = groups["state"]["items"][0]
         self.assertEqual(state["route"], "/game/7/states")
+
+    def test_no_deck_layout_makes_the_local_types_null_and_scans_nothing(self):
+        app = _FakeSearchApp(states_root=self._states_root(), configured=False)
+        result = app.search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertIsNone(result["counts"][kind])
+            self.assertEqual(result["unavailable"].get(kind), "not_configured",
+                             "the cause names the missing setup, not the server")
+        self.assertEqual(app.scanned, [], "a deck with no root is never scanned")
+        self.assertEqual(result["counts"]["game"], 1, "the RomM side still answers")
+
+    def test_a_configured_deck_with_no_files_reports_zero(self):
+        app = _FakeSearchApp(configured=True)
+        app.emulibrary_bios = lambda platform: {"groups": []}
+        app.emulibrary_saves = lambda platform: {"saves": []}
+        result = app.search("chrono")
+        for kind in ("save", "state", "bios"):
+            self.assertEqual(result["counts"][kind], 0)
+            self.assertNotIn(kind, result["unavailable"])
 
     def test_platforms_without_games_are_not_scanned(self):
         app = _FakeSearchApp()

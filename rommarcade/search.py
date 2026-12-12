@@ -369,6 +369,23 @@ def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str
             unavailable[kind] = cause_of(exc)
             rows[kind] = []
 
+    # A library with no emulation deck configured has not scanned its saves,
+    # states and BIOS files and found none: it has no root to read (#222).
+    # Those three types are unread, not empty, so the count is null and the
+    # cause names the missing setup rather than the server.  A source that
+    # cannot answer the question leaves the per-type reads to report themselves.
+    setup_cause = ""
+    probe = getattr(sources, "local_setup_cause", None)
+    if callable(probe):
+        try:
+            setup_cause = str(probe() or "")
+        except Exception:  # noqa: BLE001 - a failed probe must not kill the search
+            setup_cause = ""
+    if setup_cause:
+        for kind in ("bios", "save", "state"):
+            unavailable.setdefault(kind, setup_cause)
+        return rows, unavailable, partial
+
     try:
         platforms = list(sources.platforms() or [])
     except Exception as exc:  # noqa: BLE001 - no platform list means no per-platform types

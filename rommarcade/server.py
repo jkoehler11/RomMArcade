@@ -6535,6 +6535,23 @@ class _AppSearchSources:
                 out.append({"slug": slug, "name": str(row.get("name") or slug)})
         return out
 
+    def local_setup_cause(self) -> str:
+        """Why the deck-owned types cannot be read, or "" when they can.
+
+        No configured library layout means there is no save, state or BIOS
+        root to scan.  Those three types are then unread, not empty: `null`
+        with `not_configured` is the honest answer, and `0` would claim a
+        scan that never happened (#222).  A layout that raises is left to
+        each route's own failure, which names the real cause.
+        """
+        try:
+            layout = self.app.emulibrary.layout()
+        except Exception:  # noqa: BLE001 - the route's own read reports it
+            return ""
+        if bool(layout.get("configured")):
+            return ""
+        return "not_configured"
+
     def bios(self, platform: str) -> list[dict[str, Any]]:
         data = self.app.emulibrary_bios(platform) or {}
         rows: list[dict[str, Any]] = []
