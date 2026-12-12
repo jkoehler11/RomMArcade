@@ -103,6 +103,45 @@ describe('search modal', () => {
     back.mockRestore()
   })
 
+  it('offers a real close control, not only Escape', async () => {
+    const { wrapper } = mountModal()
+    const close = wrapper.get('.search-close')
+    expect(close.attributes('aria-label')).toBe('Close search')
+    expect(close.attributes('tabindex')).toBeUndefined()
+    await close.trigger('click')
+    expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false])
+  })
+
+  it('removes the panel from the DOM when closed, not just the flag', async () => {
+    // The real Dialog is unmounted by v-if, so a paused compositor cannot leave
+    // a mask up waiting for a transitionend that never fires.
+    const { wrapper } = mountModal()
+    expect(wrapper.find('.search-shell').exists()).toBe(true)
+    await wrapper.setProps({ visible: false })
+    expect(wrapper.find('.search-shell').exists()).toBe(false)
+    expect(wrapper.find('input.search-input').exists()).toBe(false)
+  })
+
+  it('pushes one history entry per open and consumes it on close', async () => {
+    const push = vi.spyOn(window.history, 'pushState')
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    const { wrapper } = mountModal()
+    await wrapper.get('input').trigger('keydown', { key: 'Escape' })
+    await wrapper.setProps({ visible: false })
+    await wrapper.setProps({ visible: true })
+    await wrapper.get('input').trigger('keydown', { key: 'Escape' })
+    expect(push).toHaveBeenCalledTimes(2)
+    expect(back).toHaveBeenCalledTimes(2)
+    push.mockRestore(); back.mockRestore()
+  })
+
+  it('returns focus to BODY when the chord opened it with nothing focused', async () => {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    const { wrapper } = mountModal()
+    await wrapper.setProps({ visible: false })
+    expect(document.activeElement).toBe(document.body)
+  })
+
   it('returns focus to whatever opened it when it closes', async () => {
     const opener = document.createElement('button')
     document.body.appendChild(opener)
