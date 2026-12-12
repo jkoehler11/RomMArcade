@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { SearchCause, SearchResponse } from '@/lib/search'
-import { actionFor, bannerFor, failureSentence, settingsTarget, typeList } from '@/lib/searchCopy'
+import { SEARCH_CAUSES } from '@/lib/search'
+import type { SearchResponse } from '@/lib/search'
+import { actionFor, bannerFor, CAUSE_COPY, failureSentence, settingsTarget, typeList } from '@/lib/searchCopy'
 
 function body(overrides: Partial<SearchResponse> = {}): SearchResponse {
   return {
@@ -80,24 +81,56 @@ describe('search copy', () => {
     expect(banner?.sentence).not.toContain('RomM server')
   })
 
-  it('gives every settings action one label and one route', () => {
-    // Two predicates that must agree is how "Server settings -> #/emulators"
-    // happened; one function is the fix (#230).
-    const causes: SearchCause[] = [
-      'offline', 'auth', 'server_error', 'unavailable',
-      'not_configured', 'emulation_off', 'emulation_not_configured',
-    ]
-    for (const cause of causes) {
-      const target = settingsTarget(cause)
-      if (actionFor(cause) === 'settings') {
-        expect(target.route, cause).toBe(cause.startsWith('emulation_') ? '/emulators' : '/settings')
-        expect(target.label, cause).toBe(cause.startsWith('emulation_') ? 'Open Emulators' : 'Server settings')
-      }
+  it('answers for every cause from one literal table', () => {
+    // A table of answers, not a copy of the rule: a new cause whose remedy the
+    // naming convention does not imply has to be decided here (#230, qa).
+    const ANSWERS: Record<string, { action: string; sentence: string; route?: string; label?: string }> = {
+      offline: {
+        action: 'retry',
+        sentence: 'Search is offline: the RomM server did not answer.',
+      },
+      auth: {
+        action: 'settings',
+        sentence: 'Search cannot sign in: the RomM server rejected the saved token.',
+        route: '/settings', label: 'Server settings',
+      },
+      server_error: {
+        action: 'retry',
+        sentence: 'Search failed: the RomM server answered with an error.',
+      },
+      unavailable: {
+        action: 'none',
+        sentence: 'Search is not available on this RomM server.',
+      },
+      not_configured: {
+        action: 'none',
+        sentence: 'Search is not configured: fix the RomM server address.',
+      },
+      emulation_off: {
+        action: 'settings',
+        sentence: 'Saves, states and BIOS could not be read: the emulator manager is turned off in RomMArcade.',
+        route: '/emulators', label: 'Open Emulators',
+      },
+      emulation_not_configured: {
+        action: 'settings',
+        sentence: 'Saves, states and BIOS could not be read: RomMArcade has no EmuDeck folder set.',
+        route: '/emulators', label: 'Open Emulators',
+      },
     }
-    expect(settingsTarget('auth')).toEqual({ route: '/settings', label: 'Server settings' })
-    expect(settingsTarget('emulation_off')).toEqual({ route: '/emulators', label: 'Open Emulators' })
-    expect(settingsTarget('emulation_not_configured')).toEqual({ route: '/emulators', label: 'Open Emulators' })
-    expect(settingsTarget(undefined)).toEqual({ route: '/settings', label: 'Server settings' })
+    // Completeness against the wire vocabulary, not against a prefix.
+    expect(Object.keys(CAUSE_COPY).sort()).toEqual([...SEARCH_CAUSES].sort())
+    expect(Object.keys(ANSWERS).sort()).toEqual([...SEARCH_CAUSES].sort())
+    for (const cause of SEARCH_CAUSES) {
+      const row = CAUSE_COPY[cause]
+      const answer = ANSWERS[cause]
+      expect(row.action, cause).toBe(answer.action)
+      expect(failureSentence(cause, 'local'), cause).toBe(answer.sentence)
+      expect(settingsTarget(cause), cause).toEqual(answer.route
+        ? { route: answer.route, label: answer.label }
+        : { route: '/settings', label: 'Server settings' })
+      // A target exists exactly when there is a button to carry it.
+      expect(Boolean(row.target), cause).toBe(answer.action === 'settings')
+    }
   })
 
   it('splits not_configured on the source, because the remedy is a different field', () => {
