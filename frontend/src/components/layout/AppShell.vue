@@ -17,6 +17,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useStatusStore } from '@/composables/useStatus'
+import { registerEscape } from '@/composables/useEscapeStack'
 
 export interface NavItem {
   key: string
@@ -36,6 +37,7 @@ const status = useStatusStore()
 const drawer = ref(false)
 const wide = ref(true)
 let opener: HTMLElement | null = null
+let dropEscape: (() => void) | null = null
 
 const connected = computed(() => Boolean(status.server.value.reachable))
 const statusLabel = computed(() => (connected.value ? 'Connected' : 'Not connected'))
@@ -80,6 +82,9 @@ function openDrawer(event: Event): void {
   opener = (event.currentTarget as HTMLElement) ?? null
   drawer.value = true
   lockScroll()
+  // The drawer is a layer; a modal opened over it registers above and takes
+  // Escape first, so closing the modal cannot close the drawer (#247).
+  dropEscape = registerEscape(() => closeDrawer())
   void nextTick(() => {
     (document.querySelector('.shell .drawer-close') as HTMLElement | null)?.focus()
   })
@@ -88,6 +93,8 @@ function openDrawer(event: Event): void {
 function closeDrawer(restore = true): void {
   if (!drawer.value) return
   drawer.value = false
+  dropEscape?.()
+  dropEscape = null
   unlockScroll()
   if (restore) opener?.focus({ preventScroll: true })
 }
@@ -97,20 +104,13 @@ function toggleDrawer(event: Event): void {
   else openDrawer(event)
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && drawer.value) {
-    event.stopPropagation()
-    closeDrawer()
-  }
-}
 
-document.addEventListener('keydown', onKeydown)
 // The fourth way out: navigating from the drawer must not leave it open over
 // the page it navigated to.
 watch(() => route.fullPath, () => closeDrawer(false))
 
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', onKeydown)
+  dropEscape?.()
   media.removeEventListener('change', onMedia)
   unlockScroll()
 })
