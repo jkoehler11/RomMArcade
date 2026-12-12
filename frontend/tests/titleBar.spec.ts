@@ -32,6 +32,16 @@ describe('TitleBar', () => {
     }
   })
 
+  it('maximises on a double-click of the strip, and not from a control', async () => {
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const wrapper = mountBar()
+    await wrapper.get('.titlebar').trigger('dblclick')
+    expect(call).toHaveBeenLastCalledWith('maximize')
+    call.mockClear()
+    await wrapper.get('button[aria-label="Close"]').trigger('dblclick')
+    expect(call).not.toHaveBeenCalled()
+  })
+
   it('keeps the drag region off every control', () => {
     const wrapper = mountBar()
     // A drag region over a control is a control nobody can click: the strip

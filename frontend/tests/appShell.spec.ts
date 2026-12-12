@@ -69,6 +69,18 @@ describe('AppShell', () => {
     }
   })
 
+  it('drops the sidebar brand when the desktop strip owns it', async () => {
+    const status = useStatusStore()
+    const { wrapper } = mountShell()
+    expect(wrapper.find('.brand').exists()).toBe(true)
+    status.status.value = {
+      server: { configured: true, reachable: true },
+      window: { frameless: true },
+    } as never
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.brand').exists()).toBe(false)
+  })
+
   it('renders nothing at all on a cabinet', () => {
     const { wrapper } = mountShell({ kiosk: true })
     expect(wrapper.find('.shell').exists()).toBe(false)
