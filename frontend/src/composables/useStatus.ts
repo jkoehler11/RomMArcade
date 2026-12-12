@@ -51,7 +51,27 @@ export const useStatusStore = createGlobalState(() => {
     })
   }
 
+  /**
+   * `?window=preview` draws the titlebar in a browser, for measuring the strip
+   * without a native window.
+   *
+   * It is read from the page-load query and nowhere else — not from config,
+   * not from a store — so it cannot become a second answer to "is this window
+   * framed".  The controls still post to routes that answer 409 in a browser,
+   * which is the same path a real shell takes when it has no window.
+   */
+  const windowPreview = ref(false)
+
+  function readWindowPreview(): void {
+    try {
+      windowPreview.value = new URLSearchParams(window.location.search).get('window') === 'preview'
+    } catch {
+      windowPreview.value = false
+    }
+  }
+
   async function load(): Promise<void> {
+    readWindowPreview()
     // Both calls go out together: they were sequential, so a slow server paid
     // for each one in turn.
     const statusCall = withDeadline((signal) => api.status({ signal }), 'The RomMArcade service')
@@ -139,6 +159,8 @@ export const useStatusStore = createGlobalState(() => {
     kioskCabinet,
     patcherExtensions,
     serverLabel,
+    windowPreview,
+    readWindowPreview,
     load,
     refreshStatus,
     refreshConfig,

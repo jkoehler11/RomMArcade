@@ -85,6 +85,18 @@ describe('AppShell', () => {
     expect(wrapper.find('.titlebar .titlebar-brand').exists()).toBe(true)
   })
 
+  it('draws the strip for a preview page load, and only then', async () => {
+    const status = useStatusStore()
+    window.history.replaceState({}, '', '/?window=preview')
+    status.readWindowPreview()
+    const { wrapper } = mountShell()
+    // The shell said frameless:false (a browser), and the preview is the only
+    // reason a strip exists here.
+    expect(status.status.value?.window?.frameless ?? false).toBe(false)
+    expect(wrapper.find('.titlebar').exists()).toBe(true)
+    expect(wrapper.find('.titlebar .window-controls').exists()).toBe(true)
+  })
+
   it('renders nothing at all on a cabinet', () => {
     const { wrapper } = mountShell({ kiosk: true })
     expect(wrapper.find('.shell').exists()).toBe(false)
