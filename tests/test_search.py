@@ -297,6 +297,12 @@ class FailureTests(unittest.TestCase):
         self.assertIsNone(save["count"], "the group header must not print a floor (#195)")
         self.assertIsNone(result["counts"]["save"], "a partial count must not read as a total")
         self.assertEqual(result["counts"]["game"], 1)
+        self.assertIsNone(result["total"], "a sum of floors is a floor; #181 renders this")
+
+    def test_a_complete_result_still_sums(self):
+        result = SearchIndex(StubSources()).search("chrono")
+        self.assertEqual(result["total"], sum(result["counts"].values()))
+        self.assertIsInstance(result["total"], int)
 
     def test_a_complete_group_carries_the_same_count_as_counts(self):
         result = SearchIndex(StubSources()).search("chrono")
