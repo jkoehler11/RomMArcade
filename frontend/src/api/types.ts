@@ -29,6 +29,11 @@ export interface ServerStatus {
   cause?: string
 }
 
+export interface WindowStatus {
+  /** Whether the desktop shell created a frameless window and draws this bar. */
+  frameless?: boolean
+}
+
 export interface EmulationStatus {
   enabled: boolean
   provider: 'emulibrary' | 'off' | 'unavailable' | string
@@ -149,6 +154,7 @@ export interface Status {
   tagline?: string
   configured: boolean
   server: ServerStatus
+  window?: WindowStatus
   emulation?: EmulationStatus | null
   emulator_updates?: EmulatorUpdateSummary
   patcher?: { extensions?: string[] }

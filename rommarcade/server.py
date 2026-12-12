@@ -636,6 +636,23 @@ class App:
         return out
 
     # -- launching ---------------------------------------------------------
+    def set_window_action(self, action: str, value: bool | None = None) -> dict[str, Any]:
+        """Ask the desktop shell to resize, minimise or close its window.
+
+        The page cannot do this itself: in the desktop app the thing that owns
+        the screen is the webview window, not the document.  The shell registers
+        one control and names the actions it can carry; `serve` has none and
+        says so rather than pretending.
+        """
+        control = getattr(self, "window_control", None)
+        if control is None:
+            raise HttpError(
+                409,
+                "There is no window to move here: this is the browser UI, where the "
+                "browser owns its own frame.",
+            )
+        return control(action, value)
+
     def set_window_fullscreen(self, fullscreen: bool | None = None) -> dict[str, Any]:
         """Ask the desktop shell for a fullscreen window, or to toggle it.
 
@@ -644,14 +661,7 @@ class App:
         its own chrome.  The shell registers the control; `serve` has none, and
         says so rather than pretending.
         """
-        control = getattr(self, "window_control", None)
-        if control is None:
-            raise HttpError(
-                409,
-                "There is no window to resize here: this is the browser UI, where the "
-                "browser owns fullscreen.",
-            )
-        return control(fullscreen)
+        return self.set_window_action("fullscreen", fullscreen)
 
     def fullscreen_for(self, emulator: Any) -> bool:
         """Per-emulator, defaulting on: a game was asked for, not a desktop."""
@@ -2910,9 +2920,17 @@ class App:
                 None if wanted is None else bool(wanted)
             )
 
+        if route in (("POST", "/api/window/minimize"), ("POST", "/api/window/maximize"), ("POST", "/api/window/close")):
+            return 200, JSON, self.set_window_action(route[1].rsplit("/", 1)[-1])
+
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
+            window_cfg = ((cfg.get("web") or {}).get("window") or {})
             return 200, JSON, {
+                # Whether the desktop shell draws its own titlebar.  Off unless
+                # `web.window.frameless` is set, because a frameless window on a
+                # backend that cannot drag it is a window nobody can move.
+                "window": {"frameless": bool(window_cfg.get("frameless"))},
                 **version_fields(),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,

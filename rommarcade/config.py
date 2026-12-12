@@ -308,7 +308,7 @@ def _merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
 
 
 HARDWARE_TIERS = ("auto", "pi4", "pi5", "desktop")
-WINDOW_KEYS = ("x", "y", "width", "height", "maximized")
+WINDOW_KEYS = ("x", "y", "width", "height", "maximized", "frameless")
 
 
 def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
@@ -376,7 +376,7 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
             for key in WINDOW_KEYS:
                 if key not in window:
                     continue
-                if key in ("maximized", "fullscreen"):
+                if key in ("maximized", "fullscreen", "frameless"):
                     kept[key] = bool(window[key])
                     continue
                 try:
