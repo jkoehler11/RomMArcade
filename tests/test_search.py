@@ -72,7 +72,7 @@ class StubSources:
 
     def _count(self, name: str) -> None:
         self.calls[name] += 1
-        if name.split(":")[0] in self.fail:
+        if name in self.fail or name.split(":")[0] in self.fail:
             raise ConnectionError("RomM did not answer")
 
     def games(self):
@@ -202,11 +202,12 @@ class FieldSetTests(unittest.TestCase):
         self.assertEqual(routes["install"], "/installed")
         self.assertEqual(routes["bios"], "/platform/snes")
 
-    def test_every_field_has_three_states(self):
-        # #183: absent is not zero.  A field that could not be read says so.
+    def test_every_field_has_two_states(self):
+        # A hit exists because its read returned it, so a field was read: absent
+        # is `none`.  There is no per-row "unread"; failure is type-level.
         self.assertEqual(search.field("Size", ""), {"label": "Size", "value": "", "state": "none"})
         self.assertEqual(search.field("Size", "2.0 MB")["state"], "value")
-        self.assertEqual(search.unread("Size")["state"], "unread")
+        self.assertFalse(hasattr(search, "unread"))
 
 
 class QueryTests(unittest.TestCase):
@@ -243,15 +244,31 @@ class FailureTests(unittest.TestCase):
         index = SearchIndex(StubSources(fail=["tracks"]))
         result = index.search("chrono")
         self.assertEqual(result["unavailable"], {"soundtrack": "offline"})
+        self.assertEqual(result["partial"], {})
         self.assertNotIn("soundtrack", {group["type"] for group in result["groups"]})
         self.assertIn("game", {group["type"] for group in result["groups"]})
 
-    def test_a_platform_read_failing_marks_the_whole_type(self):
-        # A half-read saves list would render as complete; #183 calls that a lie.
+    def test_every_platform_failing_takes_the_rows_with_it(self):
+        # No platform answered, so there is no row to stand behind: the type is
+        # unavailable, not partial.
         index = SearchIndex(StubSources(fail=["saves"]))
         result = index.search("chrono")
         self.assertEqual(result["unavailable"].get("save"), "offline")
+        self.assertNotIn("save", result["partial"])
         self.assertNotIn("save", {group["type"] for group in result["groups"]})
+        self.assertIsNone(result["counts"]["save"])
+
+    def test_one_platform_failing_keeps_the_rows_and_says_partial(self):
+        # The other platform's saves are real; dropping them would be a second
+        # lie.  The count goes null because it is a floor, not a total.
+        index = SearchIndex(StubSources(platforms=("snes", "gba"), fail=["saves:gba"]))
+        result = index.search("chrono")
+        self.assertEqual(result["partial"], {"save": "offline"})
+        self.assertEqual(result["unavailable"], {})
+        save = next(group for group in result["groups"] if group["type"] == "save")
+        self.assertGreaterEqual(save["count"], 1)
+        self.assertIsNone(result["counts"]["save"], "a partial count must not read as a total")
+        self.assertEqual(result["counts"]["game"], 1)
 
     def test_auth_and_server_failures_get_their_own_causes(self):
         class Auth(Exception):

@@ -92,20 +92,18 @@ def _rank_folded(term: str, title: Any, subtitle: Any = "", platform: Any = "") 
 
 
 def field(label: str, value: Any) -> dict[str, str]:
-    """One pane field: a value, or `none` when the backend read it and it is absent."""
+    """One pane field: a value, or `none` when the backend read it and it is absent.
+
+    There is deliberately no third field state.  A hit only exists because its
+    source read returned it, so a field on a hit was read; what can fail is the
+    type or the platform read, and that failure is reported once, at the type
+    level (`unavailable` / `partial`), never invented per row.  A per-field
+    "unread" was unreachable by construction and has been removed.
+    """
     text = str(value if value is not None else "").strip()
     if text:
         return {"label": label, "value": text, "state": "value"}
     return {"label": label, "value": "", "state": "none"}
-
-
-def unread(label: str) -> dict[str, str]:
-    """A field whose source failed: not `none`, which would read as "no such file".
-
-    #183's rule is that absent is not zero.  A save whose platform scan raised
-    cannot say how big it is, and the pane must not print `none` for it.
-    """
-    return {"label": label, "value": "", "state": "unread"}
 
 
 def human_size(value: Any) -> str:
@@ -305,19 +303,25 @@ def cause_of(exc: BaseException) -> str:
     return "server_error"
 
 
-def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str], dict[str, str]]:
     """Read every source once.  A failing type is recorded, never fatal.
 
     Games, tracks and installs are one read each.  BIOS, saves and states are
     per platform: `/api/emulation/bios` and `/api/emulation/saves` both refuse a
     request without one, and a state file belongs to a platform's emulator, so
     the pool enumerates the platforms the shelf knows instead of loosening a
-    route's contract.  If any platform's read raises, that whole type is marked
-    unavailable: a partial list that renders as complete is the lie #183 is
-    about.
+    route's contract.
+
+    A failing platform keeps the rows other platforms returned and marks the
+    type `partial`; if every platform read for that type fails, no row survives
+    and the type is `unavailable`.  A partial type's count is a floor, not a
+    total, which is why `counts[type]` goes null for it: a list that renders as
+    complete is the lie #183 is about, but throwing away good rows is a second
+    lie in the other direction.
     """
     rows: dict[str, list[dict[str, Any]]] = {kind: [] for kind in TYPES}
     unavailable: dict[str, str] = {}
+    partial: dict[str, str] = {}
 
     def take(kind: str, rows_out: Iterable[dict[str, Any]]) -> None:
         rows[kind].extend(rows_out)
@@ -339,8 +343,11 @@ def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str
         cause = cause_of(exc)
         for kind in ("bios", "save", "state"):
             unavailable[kind] = cause
-        return rows, unavailable
+        return rows, unavailable, partial
 
+    read: dict[str, int] = {kind: 0 for kind in ("bios", "save", "state")}
+    failed: dict[str, int] = {kind: 0 for kind in ("bios", "save", "state")}
+    cause: dict[str, str] = {}
     for platform in platforms:
         key = str(platform.get("slug") or "")
         name = str(platform.get("name") or key)
@@ -353,12 +360,23 @@ def _build_pool(sources: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str
         ):
             if kind in unavailable:
                 continue
+            read[kind] += 1
             try:
                 take(kind, [mapper(row) for row in reader(key) or []])
             except Exception as exc:  # noqa: BLE001 - one platform must not kill the type
-                unavailable[kind] = cause_of(exc)
-                rows[kind] = []
-    return rows, unavailable
+                failed[kind] += 1
+                cause.setdefault(kind, cause_of(exc))
+
+    for kind in ("bios", "save", "state"):
+        if not failed[kind] or kind in unavailable:
+            continue
+        if read[kind] and failed[kind] < read[kind]:
+            partial[kind] = cause.get(kind, "server_error")
+        else:
+            # Every read for this type failed: there is no row to stand behind.
+            unavailable[kind] = cause.get(kind, "server_error")
+            rows[kind] = []
+    return rows, unavailable, partial
 
 
 class SearchIndex:
@@ -377,25 +395,30 @@ class SearchIndex:
         self._lock = threading.Lock()
         self._rows: dict[str, list[dict[str, Any]]] | None = None
         self._unavailable: dict[str, str] = {}
+        self._partial: dict[str, str] = {}
         self._built_at = 0.0
 
     def invalidate(self) -> None:
         with self._lock:
             self._rows = None
             self._unavailable = {}
+            self._partial = {}
             self._built_at = 0.0
 
-    def pool(self, *, fresh: bool = False) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+    def pool(self, *, fresh: bool = False) -> tuple[
+        dict[str, list[dict[str, Any]]], dict[str, str], dict[str, str]
+    ]:
         with self._lock:
             if (not fresh and self._rows is not None
                     and self.clock() - self._built_at <= self.ttl):
-                return self._rows, self._unavailable
-        rows, unavailable = _build_pool(self.sources)
+                return self._rows, self._unavailable, self._partial
+        rows, unavailable, partial = _build_pool(self.sources)
         with self._lock:
             self._rows = rows
             self._unavailable = unavailable
+            self._partial = partial
             self._built_at = self.clock()
-            return self._rows, self._unavailable
+            return self._rows, self._unavailable, self._partial
 
     def search(self, query: Any, types: Iterable[str] | None = None, limit: int = DEFAULT_LIMIT,
                *, fresh: bool = False) -> dict[str, Any]:
@@ -406,11 +429,11 @@ class SearchIndex:
             return {
                 "query": raw.strip(), "total": 0, "groups": [],
                 "counts": {kind: 0 for kind in selected},
-                "unavailable": {}, "reason": "query too short",
+                "unavailable": {}, "partial": {}, "reason": "query too short",
             }
-        pool, unavailable = self.pool(fresh=fresh)
+        pool, unavailable, partial = self.pool(fresh=fresh)
         groups: list[dict[str, Any]] = []
-        counts: dict[str, int] = {}
+        counts: dict[str, int | None] = {}
         total = 0
         for kind in TYPES:
             if kind not in selected:
@@ -423,13 +446,19 @@ class SearchIndex:
                 score, matched = ranked
                 hits.append({**row, "score": score, "matched_field": matched, "unavailable": None})
             hits.sort(key=lambda hit: (-hit["score"], _fold(hit.get("title")), str(hit.get("id"))))
-            counts[kind] = len(hits)
             total += len(hits)
+            # A count is only a count when every platform answered.  For a
+            # partial or unavailable type this is a floor, and `null` is the
+            # honest word for it: the UI says "some could not be read", not
+            # "Saves 3".
+            complete = kind not in partial and kind not in unavailable
+            counts[kind] = len(hits) if complete else None
             if hits:
                 groups.append({"type": kind, "count": len(hits), "items": hits[:limit]})
         return {
             "query": raw.strip(), "total": total, "groups": groups, "counts": counts,
             "unavailable": {kind: cause for kind, cause in unavailable.items() if kind in selected},
+            "partial": {kind: cause for kind, cause in partial.items() if kind in selected},
             "reason": "",
         }
 
