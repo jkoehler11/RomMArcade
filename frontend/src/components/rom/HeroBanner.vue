@@ -30,18 +30,7 @@ function go(): void {
 </script>
 
 <template>
-  <section v-if="!rom" class="hero">
-    <div class="hero-empty">
-      <p class="eyebrow" style="justify-content:center">No games yet</p>
-      <h1 class="page-title">Your arcade is waiting</h1>
-      <p class="page-sub">Connect RomMArcade to a RomM server with games in it, then install one and play it through your emulation provider.</p>
-      <div class="row" style="justify-content:center">
-        <RouterLink class="btn primary" to="/settings/server"><AppIcon name="server" /> Server settings</RouterLink>
-      </div>
-    </div>
-  </section>
-
-  <section v-else class="hero" :data-rom="rom.id">
+  <section v-if="rom" class="hero" :data-rom="rom.id">
     <div class="hero-art">
       <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
     </div>

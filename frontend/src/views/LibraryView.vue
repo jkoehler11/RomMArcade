@@ -172,13 +172,13 @@ watch([loading, failState], ([busy, state]) => {
 const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.length)
 
 /**
- * With a failed read and nothing to feature, the hero's "no games yet, connect
- * a server" panel contradicts the banner directly above it, which has just
- * said the games exist but could not be read (#87).  Keep the hero when there
- * is a real game to show; drop it otherwise and let the banner carry the
- * caveat.  A genuinely empty library still gets the empty hero.
+ * The hero exists to show what is new, so it renders only when there is a game
+ * to show.  With a failed read the banner above already says the games exist
+ * but could not be read against it (#87); with a successful empty read the
+ * page's own zero-state is the one card that speaks (#249).  One condition,
+ * because two explanations of the same emptiness is the two-banner problem.
  */
-const showHero = computed(() => Boolean(featured.value) || !shownFailure.value.failed.length)
+const showHero = computed(() => Boolean(featured.value))
 
 const isEmpty = computed(() => !loading.value && !shownFailure.value.failed.length
   && !recentQuery.stale.value && !recent.value.length && !installs.value.length)
@@ -300,15 +300,21 @@ function retryFailed(): void {
       />
     </SectionRail>
 
+    <!-- The one zero-state: the server answered, and it has no games for this
+         account.  The wording keeps it distinguishable from the failed read,
+         which says the server did not answer (#249). -->
     <EmptyState
       v-if="isEmpty"
       glyph="cart"
-      title="This library is empty"
-      body="RomM has no games on this server, or this account can't see any. Add games in RomM, then refresh."
+      title="No games yet"
+      body="This RomM server answered, and it has no games for this account. Add games in RomM, or check that this is the server and account you meant."
     >
-      <button class="btn" type="button" @click="recentQuery.refetch(); platformsQuery.refetch(); installsQuery.refetch()">
-        <AppIcon name="refresh" /> Refresh
-      </button>
+      <div class="row">
+        <button class="btn primary" type="button" @click="recentQuery.refetch(); platformsQuery.refetch(); installsQuery.refetch()">
+          <AppIcon name="refresh" /> Refresh
+        </button>
+        <RouterLink class="btn" to="/settings/server"><AppIcon name="server" /> Server settings</RouterLink>
+      </div>
     </EmptyState>
   </template>
 </template>

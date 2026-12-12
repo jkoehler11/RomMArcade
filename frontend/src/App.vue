@@ -100,7 +100,9 @@ async function refresh(): Promise<void> {
     await queryClient.invalidateQueries()
     await status.refreshStatus()
     toasts.toast(
-      typeof result.games === 'number' ? `Library refreshed · ${result.games} games` : 'Library refreshed',
+      // A refresh that found nothing is not a count: `0 games` announces a
+      // successful nothing in the register of a result (#249).
+      typeof result.games === 'number' && result.games > 0 ? `Library refreshed · ${result.games} games` : 'Library refreshed',
       'good',
     )
   } catch (error) {

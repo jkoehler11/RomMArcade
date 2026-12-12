@@ -194,12 +194,19 @@ describe('Library read states', () => {
   it('keeps the true-empty state when every query answered', () => {
     const wrapper = mountView()
 
-    expect(wrapper.text()).toContain('This library is empty')
-    // Copy pass (C1): "in RomM" replaces "to RomM"; still the claim, still the action.
-    expect(wrapper.text()).toContain('Add games in RomM, then refresh.')
+    // The one zero-state (#249): the server answered and has nothing.  The
+    // wording has to keep it distinct from the failed read, which says the
+    // server did not answer.
+    expect(wrapper.text()).toContain('No games yet')
+    expect(wrapper.text()).toContain('This RomM server answered, and it has no games for this account.')
     expect(wrapper.text()).not.toContain("didn't load")
     expect(wrapper.get('.empty').classes()).not.toContain('bad')
-    // A genuinely empty library still gets the empty hero.
-    expect(wrapper.find('hero-banner-stub').exists()).toBe(true)
+    // Both actions exist in the app today: the copy may not name a control
+    // nothing produces.
+    const actions = wrapper.findAll('.empty a, .empty button').map((node) => node.text())
+    expect(actions.join(' ')).toContain('Refresh')
+    expect(actions.join(' ')).toContain('Server settings')
+    // The hero does not render over an empty library: one card, one voice.
+    expect(wrapper.find('hero-banner-stub').exists()).toBe(false)
   })
 })
