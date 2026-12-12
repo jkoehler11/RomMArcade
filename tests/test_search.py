@@ -8,7 +8,6 @@ fan-out for saves, states and BIOS is a design the cabinet can afford.
 from __future__ import annotations
 
 import os
-import statistics
 import sys
 import threading
 import time
@@ -28,8 +27,35 @@ from rommarcade.server import App, HttpError, _AppSearchSources, _state_files
 # (0.6 ms) would redden on shared-runner jitter while telling us nothing: the
 # exact per-platform fan-out is asserted, not inferred from milliseconds.
 COLD_WALL_PIN_SECONDS = 0.05
-# Warm rank: the number the modal actually feels, per #180.
+# Warm rank: the number the modal actually feels, per #180.  It is printed, not
+# asserted absolutely: a shared runner under contention blew past the 2x pin
+# (qa: 273-465 ms), and a CPU-only calibration cannot normalise it either — it
+# moved 6.6 -> 108.8 ms across idle/2x/4x/6x burners while the search moved
+# 27.5 -> 520.5 ms, i.e. the ratio swung 4.2x -> 8.2x -> 7.5x -> 4.8x.  What is
+# stable is scaling: the same query over 2k rows, timed in the same run, held
+# p95(20k)/p95(2k) at 10.3x idle and 14.9-15.8x loaded (±3% loaded), and 6.6x /
+# 12.7x / 5.6x at 2x/4x/6x burners.  So the assertion is growth against a
+# 1/10-size pool, with a loose absolute tripwire.  It catches an
+# order-of-magnitude regression (a per-keystroke fetch, an O(n^2) pass), not a
+# 2x one; a 2x timing gate is not available on a shared box.
 WARM_P95_BUDGET_MS = 200.0
+SCALING_GATE = 25.0
+ABSOLUTE_TRIPWIRE_MS = 1000.0
+
+
+def _search_p95_ms(scale: int, queries: int = 20) -> float:
+    """p95 of the same query shapes over a pool of `scale` games + tracks."""
+    index = SearchIndex(StubSources(scale=scale))
+    index.search("warm")  # build the pool outside the timed loop
+    samples = []
+    for number in range(queries):
+        query = f"filler game {number:05d}" if number % 2 else f"filler track {number:05d}"
+        started = time.perf_counter()
+        result = index.search(query)
+        samples.append((time.perf_counter() - started) * 1000)
+        if not result["groups"]:  # pragma: no cover - the pool always answers this
+            raise AssertionError(f"no hits for {query!r}")
+    return sorted(samples)[max(0, int(queries * 0.95) - 1)]
 
 SKIP_SLOW = os.environ.get("SKIP_SLOW", "") == "1"
 
@@ -344,22 +370,17 @@ class ColdBuildTests(unittest.TestCase):
 class WarmRankTests(unittest.TestCase):
     def test_p95_on_10k_games_plus_10k_tracks(self):
         _skip_if_slow(self)
-        index = SearchIndex(StubSources(scale=10_000))
-        index.search("warm")  # build the pool outside the timed loop
-        queries = [f"filler game {index:05d}" if index % 2 else f"filler track {index:05d}"
-                   for index in range(20)]
-        samples = []
-        for query in queries:
-            started = time.perf_counter()
-            result = index.search(query)
-            samples.append((time.perf_counter() - started) * 1000)
-            self.assertTrue(result["groups"])
-        ordered = sorted(samples)
-        p50 = statistics.median(ordered)
-        p95 = ordered[max(0, int(len(ordered) * 0.95) - 1)]
-        print(f"warm rank over 20k rows: p50 {p50:.1f} ms, p95 {p95:.1f} ms "
-              f"(budget {WARM_P95_BUDGET_MS:.0f} ms)")
-        self.assertLess(p95, WARM_P95_BUDGET_MS)
+        p95 = _search_p95_ms(10_000)
+        small = _search_p95_ms(1_000)
+        growth = p95 / small if small else float("inf")
+        print(f"warm rank over 20k rows: p95 {p95:.1f} ms; 2k-row p95 {small:.1f} ms; "
+              f"growth {growth:.1f}x (gate {SCALING_GATE:.0f}x, tripwire "
+              f"{ABSOLUTE_TRIPWIRE_MS:.0f} ms, what a person feels {WARM_P95_BUDGET_MS:.0f} ms)")
+        self.assertLess(growth, SCALING_GATE,
+                        f"10x the rows costs {growth:.1f}x the time: that is not linear")
+        self.assertLess(p95, ABSOLUTE_TRIPWIRE_MS,
+                        "an order of magnitude past the user budget is a regression, "
+                        "not contention")
 
 
 class OfflineProducerTests(unittest.TestCase):
