@@ -517,7 +517,17 @@ class App:
 
     def _require_operator(self, headers: Any) -> None:
         if not self.writes_allowed(_operator_token(headers)):
-            raise HttpError(403, "Big Picture is locked. Enter the PIN to change anything.", kiosk=True, lock=True)
+            # Two flags for one release: `pinRequired` is the name the UI reads
+            # (its question is "should I prompt?"), `kiosk` is what a bundle
+            # already in hand reads through an update.  `lock` is not a flag:
+            # it is the session object in every success body, and one key with
+            # two types is a caller getting `undefined` instead of a type error.
+            raise HttpError(
+                403,
+                "Big Picture is locked. Enter the PIN to change anything.",
+                pinRequired=True,
+                kiosk=True,
+            )
 
     def _record_pin_failure(self) -> int:
         attempts = int(self.kiosk_config().get("failed_attempts") or 0) + 1

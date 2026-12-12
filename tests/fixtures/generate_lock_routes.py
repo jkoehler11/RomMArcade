@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SERVER = os.path.join(ROOT, "rommarcade", "server.py")
 sys.path.insert(0, ROOT)
 
 from rommarcade import kiosk as kiosk_policy
@@ -29,6 +31,18 @@ PIN = "1234"
 TARGET = os.path.join(ROOT, "tests", "fixtures", "lock_routes.json")
 COUNT_FIELDS = ("attempts", "retry_after", "attempts_left")
 CLOCK_FIELDS = ("expires_in", "locked_until", "idle_seconds", "unlock_minutes", "started", "web_port")
+
+
+def family_routes() -> tuple[str, ...]:
+    """Every `/api/kiosk…` route the server dispatches, read from its own source.
+
+    Derived rather than listed: a hand-written set of names is the same memory
+    as the fixture it checks, so a new route would appear in neither and agree
+    with itself (#303).
+    """
+    source = open(SERVER, encoding="utf-8").read()
+    paths = set(re.findall(r'"/(?:api/kiosk[^"]*)"', source))
+    return tuple(sorted(path.strip('"') for path in paths))
 
 
 def shape(node):
@@ -47,9 +61,10 @@ def shape(node):
     return type(node).__name__
 
 
-def main() -> int:
-    tmp = tempfile.mkdtemp(prefix="rommarcade-fixture-gen-")
-    try:
+def build(tmp: str) -> dict:
+    """The fixture's contents, from a live dispatch.  Used by the writer and by
+    the test that asserts the committed file is not stale."""
+    if True:
         def app_for(name):
             store = ConfigStore(os.path.join(tmp, name))
             secret = kiosk_policy.hash_pin(PIN)
@@ -76,6 +91,21 @@ def main() -> int:
         cookie = headers.get("Set-Cookie", "").split(";")[0]
         record("lock.lock", "POST", "/api/kiosk/lock", {}, {"Cookie": cookie})
 
+        # The gate refusal, and the two routes that are refused by it before a
+        # PIN is ever compared.  `disable` is the exit path, so it reaches the
+        # ladder instead — same family, opposite accounting, and only one of
+        # them is a guess.
+        record("lock.enable.gate", "POST", "/api/kiosk/enable", {"pin": PIN})
+        record("lock.pin.gate", "POST", "/api/kiosk/pin", {"current": PIN, "pin": "9999"})
+        # A fresh cabinet: the exit route's first wrong PIN, not the fourth of
+        # a ladder some other route already climbed.
+        exit_app = app_for("c.json")
+        status, _headers, payload = exit_app.dispatch("POST", "/api/kiosk/disable", {}, {"pin": "9999"})
+        out["lock.disable.wrong"] = {
+            "method": "POST", "path": "/api/kiosk/disable",
+            "status": status, "body": shape(payload),
+        }
+        record("lock.kiosk.status", "GET", "/api/kiosk")
         ladder = app_for("b.json")
         for attempt in (1, 2, 3):
             status, _headers, payload = ladder.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": "9999"})
@@ -89,6 +119,13 @@ def main() -> int:
             "status": status, "body": shape(payload),
         }
 
+        return out
+
+
+def main() -> int:
+    tmp = tempfile.mkdtemp(prefix="rommarcade-fixture-gen-")
+    try:
+        out = build(tmp)
         with open(TARGET, "w", encoding="utf-8") as handle:
             json.dump(out, handle, indent=2, sort_keys=True)
             handle.write("\n")
