@@ -14,6 +14,7 @@ import type { DeeplinkTarget } from '@/api/types'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
+import AppShell from '@/components/layout/AppShell.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
 import ServerPill from '@/components/layout/ServerPill.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
@@ -164,39 +165,23 @@ onMounted(async () => {
     <p v-if="bootSlow" class="boot-note">Still connecting to your RomM server…</p>
   </div>
 
-  <header v-show="booted" class="topbar">
-    <RouterLink class="brand" to="/" aria-label="RomMArcade library">
-      <span class="brand-glyph"><AppIcon name="cart" :size="19" /></span>
-      <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
-    </RouterLink>
-    <nav class="topnav" aria-label="Main">
-      <RouterLink
-        v-for="item in nav"
-        :key="item.key"
-        :to="item.to"
-        :class="{ active: activeNav === item.key }"
-        :aria-current="activeNav === item.key ? 'page' : undefined"
+  <AppShell v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value">
+    <template #header>
+      <SearchBox />
+      <UpdatePill />
+      <ServerPill />
+      <button
+        class="icon-btn"
+        type="button"
+        :disabled="refreshing"
+        :class="{ busy: refreshing }"
+        :title="refreshing ? 'Reading the library from RomM…' : 'Refresh library'"
+        aria-label="Refresh library"
+        @click="refresh"
       >
-        {{ item.label }}
-      </RouterLink>
-    </nav>
-    <SearchBox @open="openSearch" />
-    <UpdatePill />
-    <ServerPill />
-    <button
-      class="icon-btn"
-      type="button"
-      :disabled="refreshing"
-      :class="{ busy: refreshing }"
-      :title="refreshing ? 'Reading the library from RomM…' : 'Refresh library'"
-      aria-label="Refresh library"
-      @click="refresh"
-    >
-      <AppIcon name="refresh" />
-    </button>
-  </header>
-
-  <main v-show="booted" class="view">
+        <AppIcon name="refresh" />
+      </button>
+    </template>
     <EmptyState
       v-if="status.fatal.value"
       glyph="alert"
@@ -211,7 +196,7 @@ onMounted(async () => {
         <component :is="Component" :key="route.fullPath" />
       </RouteError>
     </RouterView>
-  </main>
+  </AppShell>
 
   <DownloadTray />
   <ToastStack />
