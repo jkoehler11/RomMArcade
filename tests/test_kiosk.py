@@ -665,3 +665,63 @@ class LockMigrationTests(unittest.TestCase):
         self.assertTrue(lock["enabled"], "the re-upgrade ratified an unlock")
         self.assertEqual(lock["platforms"], ["snes"])
         self.assertTrue(pin_matches(PIN, lock["pin_salt"], lock["pin_hash"]))
+
+
+class HandoverAliasTests(unittest.TestCase):
+    """An older bundle against the renamed server still sees its allowlist.
+
+    The cabinet reads its scope from the status payload, so a missing key is not
+    a 404 — it is an empty allowlist, and an empty allowlist shows everything.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-alias-")
+        self.path = os.path.join(self.tmp, "config.json")
+        secret = kiosk_policy.hash_pin(PIN)
+        self.store = ConfigStore(self.path)
+        self.store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.store.update({"lock": {"enabled": True, "platforms": ["snes"]}})
+        self.app = App(self.store)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _call(self, method, path, body=None, cookie=None):
+        headers = {"Cookie": cookie} if cookie else {}
+        return self.app.dispatch(method, path, {}, body or {}, headers)
+
+    def test_the_old_status_key_still_carries_a_non_empty_allowlist(self):
+        status, _headers, payload = self._call("GET", "/api/status")
+        self.assertEqual(status, 200)
+        for name in ("kiosk", "lock"):
+            section = payload[name]
+            # assertTrue first: an empty allowlist is a pass in any set comparison.
+            self.assertTrue(section["platforms"], f"{name}.platforms empty on a curated cabinet")
+            self.assertEqual(section["platforms"], ["snes"])
+            self.assertTrue(section["enabled"])
+
+    def test_the_old_403_flag_still_asks_for_the_pin(self):
+        sentinel = object()
+        with self.assertRaises(Exception) as caught:
+            self.app.refuse_kiosk_write("PUT", "/api/config", sentinel)
+        payload = caught.exception.payload()
+        self.assertEqual(caught.exception.status, 403)
+        # `ApiError` reads kiosk; a renamed flag makes a locked refusal look
+        # like an ordinary failure, with no PIN prompt and no remedy named.
+        self.assertTrue(payload["kiosk"])
+        self.assertTrue(payload["lock"])
+
+    def test_the_renamed_route_family_opens_the_same_door(self):
+        status, headers, _payload = self._call("POST", "/api/lock/unlock", {"pin": PIN})
+        self.assertEqual(status, 200)
+        cookie = headers.get("Set-Cookie", "").split(";")[0]
+        self.assertTrue(cookie.startswith("ra_operator="))
+        status, _headers, payload = self._call("GET", "/api/status", cookie=cookie)
+        self.assertTrue(payload["lock"]["authorized"])
+
+    def test_masked_config_carries_both_names_with_the_same_allowlist(self):
+        masked = self.store.masked()
+        self.assertEqual(masked["lock"]["platforms"], ["snes"])
+        self.assertEqual(masked["kiosk"]["platforms"], ["snes"])
+        self.assertTrue(masked["kiosk"]["has_pin"])
+        self.assertNotIn("pin_hash", masked["kiosk"])
