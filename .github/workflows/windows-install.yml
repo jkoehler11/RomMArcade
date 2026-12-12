@@ -28,9 +28,11 @@ on:
         required: true
         type: string
       expect-version:
-        description: 'version the installed build must report'
+        # No default: a default is the previous release's number, and comparing
+        # a correct installer to it reds the row about the harness, not the
+        # asset (#234).  A dispatch has to say what it expects.
+        description: 'version the installed build must report (required, no default - pass the tag''s version)'
         required: true
-        default: '0.20.0'
         type: string
       control-tag:
         description: 'published tag used as the negative control'
@@ -64,6 +66,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo "run-id must be digits only, got '$RUN_ID'" >&2; exit 1; }
+          [[ -n "$EXPECT_VERSION" ]] || {
+            echo "expect-version is empty: pass the version the installer must report," >&2
+            echo "e.g. -f expect-version=0.20.5 (there is deliberately no default, #234)" >&2
+            exit 1
+          }
           for version in "$EXPECT_VERSION" "$CONTROL_VERSION"; do
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.]+)?$ ]] \
               || { echo "not a version like 0.20.0: '$version'" >&2; exit 1; }
