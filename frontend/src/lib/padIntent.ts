@@ -47,3 +47,37 @@ export function nextIndex(current: number, total: number, step: 1 | -1): number 
   if (current < 0) return step > 0 ? 0 : total - 1
   return (current + step + total) % total
 }
+
+/**
+ * The keypad's traversal with its two edge rules (#279): digits and Clear/0/Back
+ * sit in four rows of three, the action row sits below them, and
+ *   down from any bottom-row key -> the action
+ *   up from the action           -> `0`, the middle of that row
+ * so the action is one press away from wherever a person is, and the way back
+ * does not depend on which key they came from.
+ */
+export const KEYPAD_COLUMNS = 3
+export const KEYPAD_DIGITS = 12 // 1-9, Clear, 0, Back
+
+export function nextKeyIndex(
+  current: number,
+  direction: 'up' | 'down' | 'left' | 'right',
+  actionIndex: number,
+): number {
+  const inActionRow = (index: number) => index >= KEYPAD_DIGITS
+  if (current < 0) return 0
+  if (direction === 'down') {
+    if (inActionRow(current)) return current
+    if (current >= KEYPAD_DIGITS - KEYPAD_COLUMNS) return actionIndex
+    return current + KEYPAD_COLUMNS
+  }
+  if (direction === 'up') {
+    if (inActionRow(current)) return KEYPAD_DIGITS - 2 // the middle of the bottom row: `0`
+    return current - KEYPAD_COLUMNS >= 0 ? current - KEYPAD_COLUMNS : current
+  }
+  const step = direction === 'left' ? -1 : 1
+  if (inActionRow(current)) return current
+  const rowStart = Math.floor(current / KEYPAD_COLUMNS) * KEYPAD_COLUMNS
+  const withinRow = (current - rowStart + step + KEYPAD_COLUMNS) % KEYPAD_COLUMNS
+  return rowStart + withinRow
+}

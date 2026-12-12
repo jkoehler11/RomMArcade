@@ -11,14 +11,21 @@ import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
-import { nextIndex, padIntent, type PadName } from '@/lib/padIntent'
+import { KEYPAD_DIGITS, nextIndex, nextKeyIndex, padIntent, type PadName } from '@/lib/padIntent'
 
 const status = useStatusStore()
 const toasts = useToasts()
 
 const route = ref(parseHash())
 const busy = ref(false)
-const exitOpen = ref(false)
+// One source for "which dialog is up": the exit sheet belongs to a live operator
+// session, the PIN sheet to the locked state. `dialogIsOpen()` therefore covers
+// both by construction, and a third dialog cannot be added without this line.
+const openDialog = ref<'exit' | 'pin' | null>(null)
+const exitOpen = computed({
+  get: () => openDialog.value === 'exit',
+  set: (value: boolean) => { openDialog.value = value ? 'exit' : null },
+})
 const exitBusy = ref(false)
 const clock = ref(clockText())
 const unlockedAt = Date.now()
@@ -187,11 +194,18 @@ let frame = 0
 // Informs, never acts: the old name promised a close it did not perform, and
 // the early returns written against it cancelled the idle lock entirely (#287).
 function dialogIsOpen(): boolean {
-  return exitOpen.value
+  return openDialog.value !== null
 }
 
-function dismissDialog(): void {
-  exitOpen.value = false
+/**
+ * Close the dialog a press just dismissed.  The idle timer passes `idle`: a
+ * sheet that belongs to the locked state has nothing to re-lock, so the timer
+ * leaves it alone rather than closing it under someone's hands mid-PIN.
+ */
+function dismissDialog(kind: 'user' | 'idle' = 'user'): void {
+  if (openDialog.value === 'exit') { openDialog.value = null; return }
+  if (kind === 'idle') return
+  openDialog.value = null
 }
 
 function touch(): void {
@@ -202,7 +216,7 @@ function touch(): void {
   idleTimer = setTimeout(() => {
     // A dialog left open is the ordinary end of a maintenance session, not a
     // reason to skip the lock: close it and carry on.
-    if (dialogIsOpen()) dismissDialog()
+    if (dialogIsOpen()) dismissDialog('idle')
     void relock()
   }, seconds * 1000)
 }
@@ -313,6 +327,15 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
   ).filter((element) => !(element as HTMLButtonElement).disabled)
   if (!controls.length) return
   const current = controls.indexOf(document.activeElement as HTMLElement)
+  // The keypad's own grid rules where it applies; a dialog without one falls
+  // back to plain row-major order.
+  const keys = controls.filter((element) => element.classList.contains('pin-key'))
+  if (keys.length > KEYPAD_DIGITS) {
+    const actionIndex = keys.length - 1
+    const target = nextKeyIndex(keys.indexOf(document.activeElement as HTMLElement), direction, actionIndex)
+    keys[target]?.focus()
+    return
+  }
   const step = direction === 'left' || direction === 'up' ? -1 : 1
   controls[nextIndex(current, controls.length, step)]?.focus()
 }
@@ -368,7 +391,9 @@ onMounted(async () => {
     window.location.replace('/')
     return
   }
-  if (status.config.value?.ui?.density === 'ten-foot') document.documentElement.dataset.density = 'ten-foot'
+  // The cabinet is the ten-foot screen; `ui.density` has readers and no writer,
+  // so hanging this on it left the 72 px keypad rule dead on every cabinet.
+  document.documentElement.dataset.density = 'ten-foot'
   document.addEventListener('keydown', onKey, true)
   for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
   watch(() => status.status.value, () => touch(), { flush: 'post' })
