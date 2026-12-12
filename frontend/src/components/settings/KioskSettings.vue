@@ -90,7 +90,7 @@ function openCabinet(): void {
 
 // An empty allowlist means "everything", so clearing the last tick used to be
 // the widest possible setting arrived at by accident.  It is now a choice.
-const CHOOSE_ONE = 'Choose at least one platform, or use All platforms.'
+const CHOOSE_ONE = 'Tick All platforms to show everything, or pick at least one.'
 const allRefused = ref(false)
 
 async function setAllPlatforms(value: boolean): Promise<void> {
@@ -181,7 +181,7 @@ async function savePlatforms(next: string[]): Promise<void> {
       </div>
       <label class="plat-toggle plat-all" style="margin-top:12px;justify-content:flex-start;gap:10px">
         <ToggleSwitch :model-value="allow.size === 0" @update:model-value="(value) => setAllPlatforms(Boolean(value))" />
-        <span><strong>All platforms</strong>: show everything this device has</span>
+        <span><strong>All platforms</strong>: show every platform in your RomM library</span>
       </label>
       <p v-if="allRefused" class="note">{{ CHOOSE_ONE }}</p>
       <div class="plat-list" style="margin-top:12px">
