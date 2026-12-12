@@ -14,6 +14,7 @@ import {
   type SearchResponse,
 } from '@/lib/search'
 import { settingsTarget } from '@/lib/searchCopy'
+import { registerEscape } from '@/composables/useEscapeStack'
 import { hitKey, rowId } from '@/lib/searchSelection'
 import SearchResults from '@/components/search/SearchResults.vue'
 
@@ -187,8 +188,8 @@ function onKeydown(event: KeyboardEvent): void {
       event.preventDefault(); focusAction(); break
     case 'Enter':
       event.preventDefault(); onEnter(); break
-    case 'Escape':
-      event.preventDefault(); escape(); break
+    // Escape is not handled here: the overlay stack owns it, so the panel
+    // cannot close when a layer above it owns the key (#247).
     default:
   }
 }
@@ -198,6 +199,7 @@ function retry(): void {
 }
 
 function escape(): void {
+  if (!props.visible) return
   closingByBack = true
   close()
   if (historyPushed) {
@@ -219,8 +221,11 @@ function onGlobalKey(event: KeyboardEvent): void {
 }
 
 watch(text, schedule)
+let dropEscape: (() => void) | null = null
+
 watch(() => props.visible, (visible) => {
   if (visible) {
+    dropEscape = registerEscape(() => escape())
     // Where focus goes back to; Escape must not leave it on a removed node.
     lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     onVisible(true)
@@ -229,6 +234,8 @@ watch(() => props.visible, (visible) => {
       historyPushed = true
     }
   } else {
+    dropEscape?.()
+    dropEscape = null
     runner.cancel()
     skeleton.value = false
     lastFocus?.focus({ preventScroll: true })
@@ -243,6 +250,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  dropEscape?.()
   window.removeEventListener('keydown', onGlobalKey)
   window.removeEventListener('popstate', onPopState)
   window.clearTimeout(debounceTimer)
@@ -254,6 +262,7 @@ onBeforeUnmount(() => {
   <Dialog
     v-if="visible"
     :visible="visible"
+    :close-on-escape="false"
     modal
     :draggable="false"
     :show-header="false"

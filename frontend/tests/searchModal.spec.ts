@@ -37,11 +37,21 @@ function mountModal(fetcher = vi.fn(async (query: string) => body(query))) {
   const wrapper = mount(SearchModal, {
     props: { visible: true, fetcher },
     global: { stubs: { Dialog: DialogStub }, plugins: [router] },
+    // Escape is answered by a document-level stack, so the tree has to be in
+    // the document for the key to reach it.
+    attachTo: document.body,
   })
+  mounted.push(wrapper)
   return { wrapper, fetcher, router }
 }
 
-afterEach(() => vi.useRealTimers())
+// Each modal registers an Escape layer; leaving one mounted would keep it on
+// top of the stack and answer the next test's key (#247).
+const mounted: Array<{ unmount: () => void }> = []
+afterEach(() => {
+  while (mounted.length) mounted.pop()!.unmount()
+  vi.useRealTimers()
+})
 
 describe('search modal', () => {
   it('debounces the request and keeps the panel skeleton quiet for 150 ms', async () => {

@@ -5,6 +5,7 @@ import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AppShell from '@/components/layout/AppShell.vue'
 import { useStatusStore } from '@/composables/useStatus'
+import { registerEscape } from '@/composables/useEscapeStack'
 
 const NAV = [
   { key: 'library', label: 'Library', to: '/' },
@@ -147,6 +148,25 @@ describe('AppShell', () => {
 
     await wrapper.get('.menu-btn').trigger('click')
     await wrapper.get('.scrim').trigger('click')
+    expect(wrapper.get('.sidebar').classes()).not.toContain('open')
+  })
+
+  it('lets the topmost layer take Escape, so a modal cannot close the drawer under it', async () => {
+    setWide(false)
+    const { wrapper } = mountShell()
+    await wrapper.get('.menu-btn').trigger('click')
+    let modalClosed = 0
+    const dropModal = registerEscape(() => { modalClosed++ })
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(modalClosed).toBe(1)
+    expect(wrapper.get('.sidebar').classes()).toContain('open')
+    expect(document.body.style.position).toBe('fixed')
+
+    // With the layer above gone, the drawer answers again.
+    dropModal()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
     expect(wrapper.get('.sidebar').classes()).not.toContain('open')
   })
 
