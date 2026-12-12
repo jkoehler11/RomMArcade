@@ -51,6 +51,10 @@ const statusDetail = computed(() => {
   return status.server.value?.error || 'The RomM server did not answer.'
 })
 
+// The desktop strip is drawn by App.vue when the shell created a frameless
+// window; the sidebar's brand row gives way to it.
+const frameless = computed(() => Boolean(status.status.value?.window?.frameless))
+
 const media = window.matchMedia('(min-width: 700px)')
 const onMedia = (event: MediaQueryListEvent): void => {
   wide.value = event.matches
@@ -132,7 +136,9 @@ onBeforeUnmount(() => {
          out, so hidden-with-focusable-children is the markup actively lying.
          One attribute removes it from the tab order and the a11y tree. -->
     <aside class="sidebar" :class="{ open: drawer }" :inert="!wide && !drawer ? true : undefined">
-      <RouterLink class="brand" to="/" aria-label="RomMArcade library">
+      <!-- With the desktop titlebar present the strip owns the brand; two
+           wordmarks in one corner is the arrangement the reference avoids. -->
+      <RouterLink v-if="!frameless" class="brand" to="/" aria-label="RomMArcade library">
         <span class="brand-glyph"><AppIcon name="cart" :size="18" /></span>
         <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
       </RouterLink>

@@ -14,6 +14,16 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
 
+/**
+ * Native chrome toggles maximise on a double-click of the titlebar; a strip
+ * that cannot reads as broken in a way the look cannot compensate for.  A
+ * double-click that starts on a control is that control's.
+ */
+function onDoubleClick(event: MouseEvent): void {
+  if ((event.target as HTMLElement).closest('[data-no-drag]')) return
+  void run('maximize')
+}
+
 async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
   busy.value = action === 'minimize' ? 'min' : action === 'maximize' ? 'max' : 'close'
   try {
@@ -25,7 +35,7 @@ async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
 </script>
 
 <template>
-  <div class="titlebar" data-drag-region>
+  <div class="titlebar" data-drag-region @dblclick="onDoubleClick">
     <RouterLink class="titlebar-brand" to="/" aria-label="RomMArcade library" data-no-drag>
       <span class="brand-glyph"><AppIcon name="cart" :size="14" /></span>
       <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
