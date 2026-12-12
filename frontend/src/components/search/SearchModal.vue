@@ -56,6 +56,7 @@ let debounceTimer = 0
 let skeletonTimer = 0
 let historyPushed = false
 let closingByBack = false
+let lastFocus: HTMLElement | null = null
 
 const targets = computed(() => {
   const rows = body.value?.groups.flatMap((group) => group.items) ?? []
@@ -211,6 +212,8 @@ function onGlobalKey(event: KeyboardEvent): void {
 watch(text, schedule)
 watch(() => props.visible, (visible) => {
   if (visible) {
+    // Where focus goes back to; Escape must not leave it on a removed node.
+    lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     onVisible(true)
     if (!historyPushed) {
       window.history.pushState({ rommarcadeSearch: true }, '')
@@ -219,6 +222,8 @@ watch(() => props.visible, (visible) => {
   } else {
     runner.cancel()
     skeleton.value = false
+    lastFocus?.focus({ preventScroll: true })
+    lastFocus = null
   }
 }, { immediate: true })
 watch(() => props.seed, (seed) => { if (props.visible && seed) text.value = seed })

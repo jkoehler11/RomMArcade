@@ -103,6 +103,17 @@ describe('search modal', () => {
     back.mockRestore()
   })
 
+  it('returns focus to whatever opened it when it closes', async () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const { wrapper } = mountModal()
+    await wrapper.setProps({ visible: false })
+    expect(document.activeElement).toBe(opener)
+    wrapper.unmount()
+    opener.remove()
+  })
+
   it('keeps the banner while retrying instead of blanking it', async () => {
     vi.useFakeTimers()
     let calls = 0
