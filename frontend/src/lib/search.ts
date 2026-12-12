@@ -68,24 +68,27 @@ export interface SearchResponse {
 }
 
 export interface SearchPolicy {
-  /** Characters before a request is sent at all. */
-  minQuery: number
+  /** Characters before the UI sends anything at all; 2 under both sources. */
+  uiMinQuery: number
+  /** Characters before a *hosted* call is worth its budget; below it, ask local. */
+  remoteMinQuery: number
   /** How long the view waits after the last keystroke. */
   debounceMs: number
 }
 
 /**
- * Per-source timing. A hosted index is metered and the server cannot debounce,
- * so its floor is higher and its wait longer (#185: 3 characters, 250 ms);
- * local search answers from a cached pool and can afford 2 and 180.
+ * Per-source timing. The UI gate is 2 under both sources — below it nothing is
+ * asked and nothing may fail, so recents render. The remote floor is the
+ * routing rule: a hosted index is metered and the server cannot debounce, so
+ * two characters stay local rather than spending a request (#185).
  */
 export const SEARCH_POLICY: Record<SearchSource, SearchPolicy> = {
-  local: { minQuery: 2, debounceMs: 180 },
-  hosted: { minQuery: 3, debounceMs: 250 },
+  local: { uiMinQuery: 2, remoteMinQuery: 2, debounceMs: 180 },
+  hosted: { uiMinQuery: 2, remoteMinQuery: 3, debounceMs: 250 },
 }
 
 /** Under two characters no request is sent at all (`search.py: MIN_QUERY`). */
-export const MIN_QUERY = SEARCH_POLICY.local.minQuery
+export const MIN_QUERY = SEARCH_POLICY.local.uiMinQuery
 /** Long enough that a fast typist sends one request, short enough to feel live. */
 export const DEBOUNCE_MS = SEARCH_POLICY.local.debounceMs
 /** A panel skeleton over a 40-60 ms build is two frames, not feedback. */
@@ -94,7 +97,7 @@ export const SKELETON_DELAY_MS = 150
 export type SearchFetcher = (query: string, signal: AbortSignal) => Promise<SearchResponse>
 
 export interface SearchRunnerOptions {
-  /** Defaults to the local floor; pass `SEARCH_POLICY[source].minQuery`. */
+  /** Defaults to the UI floor; pass `SEARCH_POLICY[source].remoteMinQuery`. */
   minQuery?: number
 }
 

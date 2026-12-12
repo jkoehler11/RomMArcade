@@ -137,7 +137,10 @@ describe('the search runner', () => {
   })
 
   it('carries the per-source timing #185 needs without a shared constant', () => {
-    expect(SEARCH_POLICY.local).toEqual({ minQuery: 2, debounceMs: 180 })
-    expect(SEARCH_POLICY.hosted).toEqual({ minQuery: 3, debounceMs: 250 })
+    expect(SEARCH_POLICY.local).toEqual({ uiMinQuery: 2, remoteMinQuery: 2, debounceMs: 180 })
+    expect(SEARCH_POLICY.hosted).toEqual({ uiMinQuery: 2, remoteMinQuery: 3, debounceMs: 250 })
+    // The UI gate is two under both: below it nothing is sent and recents render.
+    // Only the *remote* floor differs, because that one spends a hosted request.
+    expect(SEARCH_POLICY.hosted.uiMinQuery).toBe(SEARCH_POLICY.local.uiMinQuery)
   })
 })
