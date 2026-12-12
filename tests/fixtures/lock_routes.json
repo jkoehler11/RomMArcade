@@ -1,4 +1,51 @@
 {
+  "lock.disable.wrong": {
+    "body": {
+      "attempts": "number",
+      "attempts_left": "number",
+      "error": "str",
+      "retry_after": "number"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/disable",
+    "status": 401
+  },
+  "lock.enable.gate": {
+    "body": {
+      "error": "str",
+      "kiosk": "bool",
+      "pinRequired": "bool"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/enable",
+    "status": 403
+  },
+  "lock.kiosk.status": {
+    "body": {
+      "authorized": "bool",
+      "kiosk": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "GET",
+    "path": "/api/kiosk",
+    "status": 200
+  },
   "lock.lock": {
     "body": {
       "kiosk": {
@@ -25,6 +72,16 @@
     "method": "POST",
     "path": "/api/kiosk/lock",
     "status": 200
+  },
+  "lock.pin.gate": {
+    "body": {
+      "error": "str",
+      "kiosk": "bool",
+      "pinRequired": "bool"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/pin",
+    "status": 403
   },
   "lock.refusal.1": {
     "body": {

@@ -707,10 +707,13 @@ class HandoverAliasTests(unittest.TestCase):
             self.app.refuse_kiosk_write("PUT", "/api/config", sentinel)
         payload = caught.exception.payload()
         self.assertEqual(caught.exception.status, 403)
-        # `ApiError` reads kiosk; a renamed flag makes a locked refusal look
-        # like an ordinary failure, with no PIN prompt and no remedy named.
+        # `ApiError` reads pinRequired, falling back to `kiosk` for a bundle in
+        # hand mid-update; a renamed flag with no fallback makes a locked refusal
+        # look like an ordinary failure, with no PIN prompt and no remedy named.
+        self.assertTrue(payload["pinRequired"])
         self.assertTrue(payload["kiosk"])
-        self.assertTrue(payload["lock"])
+        # `lock` is the session object everywhere else: one key, one type.
+        self.assertNotIn("lock", payload)
 
     def test_the_renamed_route_family_opens_the_same_door(self):
         status, headers, _payload = self._call("POST", "/api/lock/unlock", {"pin": PIN})

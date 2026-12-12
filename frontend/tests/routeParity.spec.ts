@@ -29,12 +29,16 @@ const fixture = JSON.parse(
 /** Every route in the family, so a new one without a fixture entry fails here. */
 const ROUTES = [
   'lock.status',
+  'lock.kiosk.status',
   'lock.unlock',
   'lock.lock',
   'lock.refusal.1',
   'lock.refusal.2',
   'lock.refusal.3',
   'lock.refusal.locked',
+  'lock.enable.gate',
+  'lock.pin.gate',
+  'lock.disable.wrong',
 ]
 
 /** The nested object the cabinet reads a session fact from. */
@@ -73,6 +77,24 @@ describe('lock route fixture: the caller reads what the route sends', () => {
     expect(locked.status).toBe(429)
     expect(locked.body.attempts_left).toBeUndefined()
     expect(locked.body.retry_after).toBe('number')
+  })
+
+  it('marks the gate refusal as an invitation, without a session object', () => {
+    // `pinRequired` is the name the UI reads; `kiosk` is the handover flag an
+    // older bundle reads. `lock` stays the session object, so no key has two
+    // types and a caller cannot read `undefined` from `true`.
+    for (const name of ['lock.enable.gate', 'lock.pin.gate']) {
+      const entry = fixture[name] as RouteEntry
+      expect(entry.status).toBe(403)
+      expect(entry.body.pinRequired).toBe('bool')
+      expect(entry.body.kiosk).toBe('bool')
+      expect(entry.body.lock, `${name} carries a lock object`).toBeUndefined()
+    }
+    // The exit route is a guess, not an invitation.
+    const exit = fixture['lock.disable.wrong'] as RouteEntry
+    expect(exit.status).toBe(401)
+    expect(exit.body.attempts_left).toBe('number')
+    expect(exit.body.pinRequired).toBeUndefined()
   })
 
   it('never sends a session fact on a refusal', () => {
