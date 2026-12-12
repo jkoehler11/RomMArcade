@@ -1,0 +1,125 @@
+{
+  "lock.lock": {
+    "body": {
+      "kiosk": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "POST",
+    "path": "/api/kiosk/lock",
+    "status": 200
+  },
+  "lock.refusal.1": {
+    "body": {
+      "attempts": "number",
+      "attempts_left": "number",
+      "error": "str",
+      "retry_after": "number"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/unlock",
+    "status": 401
+  },
+  "lock.refusal.2": {
+    "body": {
+      "attempts": "number",
+      "attempts_left": "number",
+      "error": "str",
+      "retry_after": "number"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/unlock",
+    "status": 401
+  },
+  "lock.refusal.3": {
+    "body": {
+      "attempts": "number",
+      "error": "str",
+      "retry_after": "number"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/unlock",
+    "status": 401
+  },
+  "lock.refusal.locked": {
+    "body": {
+      "error": "str",
+      "retry_after": "number"
+    },
+    "method": "POST",
+    "path": "/api/kiosk/unlock",
+    "status": 429
+  },
+  "lock.status": {
+    "body": {
+      "kiosk": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "GET",
+    "path": "/api/status",
+    "status": 200
+  },
+  "lock.unlock": {
+    "body": {
+      "expires_in": "number",
+      "kiosk": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "POST",
+    "path": "/api/kiosk/unlock",
+    "status": 200
+  }
+}
