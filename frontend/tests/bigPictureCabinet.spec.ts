@@ -59,7 +59,7 @@ function mountApp() {
 }
 
 beforeEach(() => {
-  location.hash = ''
+  if (typeof location !== 'undefined') location.hash = ''
 })
 
 describe('Big Picture scope', () => {
@@ -105,5 +105,61 @@ describe('Big Picture scope', () => {
     const wrapper = mountApp()
     await new Promise((resolve) => setTimeout(resolve, 30))
     expect(wrapper.findAll('[data-kiosk-item]')).toHaveLength(2)
+  })
+})
+
+describe('Big Picture connection states', () => {
+  function mountWith(statusPayload: Record<string, unknown> | null) {
+    state.status = ref(statusPayload)
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    return mountApp()
+  }
+
+  it('stays in the cabinet when the payload has not answered', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { hash: '', replace, assign: vi.fn() })
+    try {
+      const wrapper = mountWith(null)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      // A null payload is not "the mode is off": bouncing here lands the 10-foot
+      // screen on the desktop UI, which is the escape hatch this screen removes.
+      expect(replace).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Reading the shelves')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('redirects only when the payload answered and says the mode is off', async () => {
+    const replace = vi.fn()
+    vi.stubGlobal('location', { hash: '', replace, assign: vi.fn() })
+    try {
+      mountWith({ configured: true, lock: { enabled: false } })
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      expect(replace).toHaveBeenCalledWith('/')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('names the connection in the cabinet, with Retry only where retrying helps', async () => {
+    const offline = mountWith({ configured: true, lock: { enabled: true, platforms: [] }, server: { cause: 'offline' } })
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(offline.text()).toContain('The RomM server did not answer.')
+    expect(offline.text()).toContain('Your games are still on the server.')
+    expect(offline.text()).toContain('Retry')
+
+    const auth = mountWith({ configured: true, lock: { enabled: true, platforms: [] }, server: { cause: 'auth' } })
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(auth.text()).toContain('The RomM server rejected the saved token.')
+    expect(auth.text()).toContain('Fix it in Settings on the desktop.')
+    // Retrying a 401 answers the same way twice, so there is no button.
+    expect(auth.text()).not.toContain('Retry')
+
+    const unset = mountWith({ configured: true, lock: { enabled: true, platforms: [] }, server: { cause: 'not_configured' } })
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(unset.text()).toContain('This cabinet has no RomM server set up.')
+    expect(unset.text()).not.toContain('Retry')
   })
 })

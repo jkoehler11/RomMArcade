@@ -38,6 +38,34 @@ const romsQuery = useQuery({
 // only client consumer of.  Flipping here is how the alias gets retired.
 const allow = computed(() => new Set(status.status.value?.lock?.platforms
   ?? status.status.value?.kiosk?.platforms ?? []))
+// One table for the cabinet's connection states: only the answered-and-off
+// case leaves the cabinet, and Retry appears only where retrying can help.
+const CONNECTION_COPY: Record<string, { title: string; body: string; retry: boolean }> = {
+  offline: {
+    title: 'The RomM server did not answer.',
+    body: 'Your games are still on the server.',
+    retry: true,
+  },
+  server_error: {
+    title: 'The RomM server did not answer.',
+    body: 'Your games are still on the server.',
+    retry: true,
+  },
+  auth: {
+    title: 'The RomM server rejected the saved token.',
+    body: 'Fix it in Settings on the desktop.',
+    retry: false,
+  },
+  not_configured: {
+    title: 'This cabinet has no RomM server set up.',
+    body: 'Set it up on the desktop.',
+    retry: false,
+  },
+}
+const connection = computed(() => {
+  const cause = status.status.value?.server?.cause || ''
+  return CONNECTION_COPY[cause] ?? null
+})
 const scoped = computed(() => allow.value.size > 0)
 // Scoped to platforms this library no longer has: fail-closed, and it has to
 // say so rather than render an empty cabinet that looks like an empty server.
@@ -255,8 +283,12 @@ onMounted(async () => {
   } catch {
     /* the shell shows the service state */
   }
-  const kiosk = status.status.value?.kiosk
-  if (!status.status.value?.configured || !kiosk?.enabled) {
+  // Redirect only when the payload answered and says the mode is off: a null
+  // payload (service restarting, request failed) satisfies "not configured" and
+  // used to bounce the cabinet to the desktop UI, which is the escape hatch
+  // this screen exists to remove (#286).
+  const lock = status.status.value?.lock ?? status.status.value?.kiosk
+  if (status.status.value && (!status.status.value.configured || !lock?.enabled)) {
     window.location.replace('/')
     return
   }
@@ -304,7 +336,12 @@ onBeforeUnmount(() => {
     <section v-if="!route.slug" class="kiosk-shell">
       <h1 class="kiosk-title">Choose a platform</h1>
       <p class="kiosk-sub">{{ playable.length ? `${playable.length} platform${playable.length === 1 ? '' : 's'} with games ready` : '' }}</p>
-      <div v-if="playable.length" class="kiosk-wall">
+      <div v-if="connection" class="kiosk-empty kiosk-offline">
+        <h2>{{ connection.title }}</h2>
+        <p>{{ connection.body }}</p>
+        <button v-if="connection.retry" class="btn" type="button" @click="status.refreshStatus()">Retry</button>
+      </div>
+      <div v-else-if="playable.length" class="kiosk-wall">
         <button
           v-for="entry in playable"
           :key="entry.id"
