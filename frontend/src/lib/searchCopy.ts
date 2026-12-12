@@ -40,6 +40,19 @@ const PLAIN: Record<SearchCause, string> = {
 export type BannerAction = 'retry' | 'settings' | 'none'
 
 /** What the cause allows.  Only a cause a retry can change earns a Retry. */
+/**
+ * Where a `settings` action goes, and what it is called.
+ *
+ * One function because a label and a route that decide separately can disagree
+ * — "Server settings" opening Emulators is exactly that bug (#223, #230).
+ */
+export function settingsTarget(cause?: SearchCause | ''): { route: string; label: string } {
+  const emulators = String(cause ?? '').startsWith('emulation_')
+  return emulators
+    ? { route: '/emulators', label: 'Open Emulators' }
+    : { route: '/settings', label: 'Server settings' }
+}
+
 export function actionFor(cause: SearchCause): BannerAction {
   if (cause === 'offline' || cause === 'server_error') return 'retry'
   if (cause === 'auth' || cause === 'emulation_off' || cause === 'emulation_not_configured') return 'settings'

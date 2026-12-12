@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SEARCH_TYPES, type SearchCause, type SearchHit, type SearchResponse, type SearchType } from '@/lib/search'
-import { bannerFor, capabilityNotice, TYPE_LABELS } from '@/lib/searchCopy'
+import { bannerFor, capabilityNotice, settingsTarget, TYPE_LABELS } from '@/lib/searchCopy'
 import { hitKey, rowId } from '@/lib/searchSelection'
 
 /**
@@ -205,7 +205,7 @@ function activate(hit: SearchHit): void {
             class="banner-action"
             tabindex="-1"
             @click="emit('settings', banner.cause)"
-          >{{ banner.cause && banner.cause.startsWith('emulation_') ? 'Open Emulators' : 'Server settings' }}</button>
+          >{{ settingsTarget(banner.cause).label }}</button>
         </div>
       </div>
 
