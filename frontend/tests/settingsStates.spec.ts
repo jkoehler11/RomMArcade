@@ -75,7 +75,7 @@ describe('PlatformSettings states', () => {
 
     const wrapper = mountView()
 
-    expect(wrapper.text()).toContain('Kiosk mode is on')
+    expect(wrapper.text()).toContain('Big Picture')
     expect(wrapper.find('[data-testid="platforms-empty"]').exists()).toBe(false)
   })
 })

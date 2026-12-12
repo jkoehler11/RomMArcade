@@ -1,4 +1,4 @@
-"""Kiosk mode: the PIN, the attempt policy and the operator session.
+"""The operator lock: the PIN, the attempt policy and the operator session.
 
 The PIN is checked here, on the service, never in the page.  A browser-side
 gate is a suggestion: `curl` does not run JavaScript.  Everything in this
