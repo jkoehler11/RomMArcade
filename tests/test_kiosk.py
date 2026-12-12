@@ -626,3 +626,42 @@ class LockMigrationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(store.get()["lock"]["platforms"], ["nes"])
         self.assertNotIn("kiosk", store.get())
+
+    def test_a_downgrade_still_finds_a_locked_cabinet_and_its_backoff(self):
+        """The mirror is what protects a rollback, and it has to carry the counter."""
+        secret = kiosk_policy.hash_pin(PIN)
+        store = ConfigStore(self.path)
+        # The PIN can only arrive through the endpoint path, by design.
+        store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        store.update({"lock": {
+            "enabled": True, "platforms": ["snes"],
+            "failed_attempts": 3, "locked_until": 9_999_999_999,
+        }})
+        on_disk = json.load(open(self.path, encoding="utf-8"))
+        legacy = on_disk["kiosk"]
+        # Every field, not the three a person remembers: a rollback that clears
+        # the counter hands back a 4-digit PIN rate-limited by nothing.
+        self.assertEqual(set(legacy), set(ConfigStore(self.path).get()["lock"]))
+        self.assertTrue(legacy["enabled"])
+        self.assertEqual(legacy["pin_hash"], secret["pin_hash"])
+        self.assertEqual(legacy["platforms"], ["snes"])
+        self.assertEqual(legacy["failed_attempts"], 3)
+        self.assertEqual(legacy["locked_until"], 9_999_999_999)
+
+    def test_a_re_upgrade_does_not_let_a_downgrades_defaults_unlock_the_cabinet(self):
+        """Round trip: 0.20.6 -> 0.20.5 (writes its defaults) -> 0.20.6."""
+        secret = kiosk_policy.hash_pin(PIN)
+        store = ConfigStore(self.path)
+        store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        store.update({"lock": {"enabled": True, "platforms": ["snes"]}})
+        # A downgrade that did not honour the mirror writes its own defaults beside it.
+        on_disk = json.load(open(self.path, encoding="utf-8"))
+        on_disk["kiosk"] = {"enabled": False, "pin_hash": "", "pin_salt": "", "platforms": [],
+                            "failed_attempts": 0, "locked_until": 0}
+        json.dump(on_disk, open(self.path, "w", encoding="utf-8"))
+        store = ConfigStore(self.path)
+        store.load()
+        lock = store.get()["lock"]
+        self.assertTrue(lock["enabled"], "the re-upgrade ratified an unlock")
+        self.assertEqual(lock["platforms"], ["snes"])
+        self.assertTrue(pin_matches(PIN, lock["pin_salt"], lock["pin_hash"]))
