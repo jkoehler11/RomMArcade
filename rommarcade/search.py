@@ -20,6 +20,8 @@ import threading
 import time
 from typing import Any, Callable, Iterable
 
+from .config import ConfigError
+
 TYPES = ("game", "soundtrack", "save", "state", "bios", "install")
 TYPE_ORDER = {name: index for index, name in enumerate(TYPES)}
 
@@ -291,6 +293,10 @@ def install_candidate(entry: dict[str, Any], rom: dict[str, Any] | None) -> dict
 
 def cause_of(exc: BaseException) -> str:
     """Map an exception to the four-cause vocabulary #183 writes sentences for."""
+    # A stored server profile that cannot even be parsed is not a server that
+    # answered badly: `normalize_url` refused it before any request existed.
+    if isinstance(exc, ConfigError):
+        return "not_configured"
     status = getattr(exc, "status", None)
     try:
         code = int(status)

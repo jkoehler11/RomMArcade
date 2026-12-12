@@ -117,6 +117,16 @@ def normalize_url(raw: str) -> str:
     # with the same untyped error.  `%20` is the working spelling.
     if any(ch.isspace() for ch in parts.path + parts.query):
         raise ConfigError("The server URL can't contain spaces. Replace each space with %20.")
+    # An empty label (`http://romm..local:7676`, an everyday typo) passes
+    # `urlsplit` and dies inside `idna` as `UnicodeEncodeError` before a socket
+    # exists — not an OSError, so the boot route 500'd with the codec's words.
+    # Refuse it here, in the same voice as the other address sentences.
+    try:
+        host = parts.hostname or ""
+    except ValueError:
+        raise ConfigError("The server URL is not a valid web address.") from None
+    if any(not label for label in host.rstrip(".").split(".")):
+        raise ConfigError("The server URL has an empty part in its host name.")
     path = parts.path.rstrip("/")
     if path.lower().endswith("/api"):
         path = path[:-4].rstrip("/")
