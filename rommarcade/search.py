@@ -443,7 +443,7 @@ class SearchIndex:
         pool, unavailable, partial = self.pool(fresh=fresh)
         groups: list[dict[str, Any]] = []
         counts: dict[str, int | None] = {}
-        total = 0
+        total: int | None = 0
         for kind in TYPES:
             if kind not in selected:
                 continue
@@ -455,15 +455,22 @@ class SearchIndex:
                 score, matched = ranked
                 hits.append({**row, "score": score, "matched_field": matched, "unavailable": None})
             hits.sort(key=lambda hit: (-hit["score"], _fold(hit.get("title")), str(hit.get("id"))))
-            total += len(hits)
             # A count is only a count when every platform answered.  For a
             # partial or unavailable type this is a floor, and `null` is the
             # honest word for it: the UI says "some could not be read", not
             # "Saves 3".
             complete = kind not in partial and kind not in unavailable
             counts[kind] = len(hits) if complete else None
+            # `total` is a sum of floors as soon as one type is incomplete, so
+            # it goes null the same way: #181 renders this number.
+            if not complete:
+                total = None
+            elif total is not None:
+                total += len(hits)
             if hits:
-                groups.append({"type": kind, "count": len(hits), "items": hits[:limit]})
+                # The group's count is the same word as `counts[kind]`: a header
+                # built from either must not print a floor as a total (#195).
+                groups.append({"type": kind, "count": counts[kind], "items": hits[:limit]})
         return {
             "query": raw.strip(), "total": total, "groups": groups, "counts": counts,
             "unavailable": {kind: cause for kind, cause in unavailable.items() if kind in selected},

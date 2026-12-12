@@ -266,9 +266,16 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(result["partial"], {"save": "offline"})
         self.assertEqual(result["unavailable"], {})
         save = next(group for group in result["groups"] if group["type"] == "save")
-        self.assertGreaterEqual(save["count"], 1)
+        self.assertTrue(save["items"], "the rows that answered must still be there")
+        self.assertIsNone(save["count"], "the group header must not print a floor (#195)")
         self.assertIsNone(result["counts"]["save"], "a partial count must not read as a total")
         self.assertEqual(result["counts"]["game"], 1)
+        self.assertIsNone(result["total"], "a sum of floors is a floor; #181 renders this")
+
+    def test_a_complete_result_still_sums(self):
+        result = SearchIndex(StubSources()).search("chrono")
+        self.assertEqual(result["total"], sum(result["counts"].values()))
+        self.assertIsInstance(result["total"], int)
 
     def test_auth_and_server_failures_get_their_own_causes(self):
         class Auth(Exception):
