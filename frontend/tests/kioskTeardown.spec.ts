@@ -178,4 +178,40 @@ describe('the cabinet schedules nothing it does not own (#360)', () => {
       !removed.some(([otherKey, otherHandler]) => otherKey === key && otherHandler === handler))
     expect(unremoved.map(([key]) => key)).toEqual([])
   })
+
+  it('stops the boot clock as well as the 20 s one', async () => {
+    // #363: `bootClock` was its own timer, cleared only by the watcher that
+    // stops it once the payload answers.  A screen that goes away while it is
+    // still counting left a 1 s interval whose tick calls `window.clearInterval`
+    // in an environment where `window` no longer exists.
+    const clear = vi.spyOn(window, 'clearInterval')
+    state.status = ref(null)   // nothing has answered: the boot clock is running
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    wrapper.unmount()
+
+    // One cleared interval is the 20 s clock; the boot clock is the second.
+    expect(clear.mock.calls.length).toBeGreaterThanOrEqual(2)
+    const after = vi.getTimerCount()
+    vi.advanceTimersByTime(5_000)
+    expect(vi.getTimerCount()).toBe(after)
+  })
+})
+
+describe('the global teardown (#363)', () => {
+  // Deliberately ordered and deliberately coupled: the first row leaves a
+  // wrapper mounted, and the second asks whether the setup file took it down.
+  // Nothing else can observe this, because the leak it prevents only shows up
+  // on a slow runner - which is how three reds in a row got through.
+  let leftMounted: ReturnType<typeof mountCabinet> | undefined
+
+  it('leaves a tree mounted on purpose', async () => {
+    leftMounted = mountCabinet()
+    await leftMounted.vm.$nextTick()
+    expect(leftMounted.vm.$.isUnmounted).toBe(false)
+  })
+
+  it('has already unmounted it, without the spec asking', () => {
+    expect(leftMounted?.vm.$.isUnmounted, 'tests/setup.ts stopped unmounting').toBe(true)
+  })
 })
