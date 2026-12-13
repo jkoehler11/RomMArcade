@@ -38,6 +38,10 @@ on:
         description: "yes if the subject carries the dismiss focus fix (#344), else no. No default."
         required: true
         type: string
+      card-items:
+        description: "Bullets the card must carry for this crossing, Big Picture off (count them in frontend/src/lib/changes.ts at the tag). No default."
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -76,13 +80,15 @@ jobs:
           PREVIOUS: ${{ inputs.previous }}
           CONTROL_PREVIOUS: ${{ inputs.control-previous }}
           FOCUS_RETURN: ${{ inputs.focus-return }}
+          CARD_ITEMS: ${{ inputs.card-items }}
         run: |
           set -euo pipefail
           for v in "$PREVIOUS" "$CONTROL_PREVIOUS"; do
             [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a bare version: '$v'"; exit 1; }
           done
           case "$FOCUS_RETURN" in yes|no) ;; *) echo "focus-return must be yes or no, got '$FOCUS_RETURN'"; exit 1 ;; esac
-          echo "previous $PREVIOUS / control-previous $CONTROL_PREVIOUS / focus-return $FOCUS_RETURN"
+          [[ "$CARD_ITEMS" =~ ^[0-9]+$ ]] || { echo "card-items must be a number, got '$CARD_ITEMS'"; exit 1; }
+          echo "previous $PREVIOUS / control-previous $CONTROL_PREVIOUS / focus-return $FOCUS_RETURN / card-items $CARD_ITEMS"
 
   subject:
     name: ${{ inputs.tag }} - expect a drawn library
@@ -186,7 +192,8 @@ jobs:
           bash packaging/ci/platform_row_linux.sh \
             --tag "${{ inputs.tag }}" --mode pass --root "$PWD" \
             --previous "${{ inputs.previous }}" \
-            --expect-focus-return "${{ inputs.focus-return }}"
+            --expect-focus-return "${{ inputs.focus-return }}" \
+            --expect-card-items "${{ inputs.card-items }}"
 
       - name: Keep the evidence
         if: always()
