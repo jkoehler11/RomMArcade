@@ -229,9 +229,11 @@ URL="http://127.0.0.1:$APP_PORT/#/"
 DUMPS=()
 for i in 1 2; do
   out="$WORK/dom$i.html"
-  "$CHROME" --headless=new --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
+  # A hung browser must red the row, not hang the job: a headless Chrome under
+  # a loaded box can sit in --dump-dom for minutes.
+  timeout 240 "$CHROME" --headless=new --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
     --user-data-dir="$WORK/chrome$i" --virtual-time-budget=20000 --dump-dom "$URL" \
-    > "$out" 2>"$WORK/chrome$i.err"
+    > "$out" 2>"$WORK/chrome$i.err" || say "note=chrome dump$i exited $?"
   DUMPS+=("$out")
   say "dump$i bytes=$(stat -c%s "$out")"
 done
@@ -288,7 +290,7 @@ if [ "$MODE" = "pass" ]; then
     > "$WORK/chrome-dismiss.log" 2>&1 &
   DISMISS_PID=$!
   PIDS+=("$DISMISS_PID")
-  if python3 "$ROOT/packaging/ci/dom_dismiss.py" "$DBG_PORT" "$URL" > "$DISMISS" 2>"$WORK/dismiss.err"; then
+  if timeout 300 python3 "$ROOT/packaging/ci/dom_dismiss.py" "$DBG_PORT" "$URL" > "$DISMISS" 2>"$WORK/dismiss.err"; then
     DISMISS_OK=true
   fi
   cat "$DISMISS" 2>/dev/null

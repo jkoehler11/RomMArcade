@@ -91,15 +91,31 @@ async def main() -> int:
 
     async with websockets.connect(ws_url, max_size=8 * 1024 * 1024) as ws:
         await ws.send(json.dumps({"id": 100000, "method": "Runtime.enable"}))
+        # A working page paints in stages: the card can be up while the grid is
+        # still empty, and a reader that stops at "card is there" clicks into a
+        # half-drawn page and then reports the empty grid as the dismiss's
+        # fault. Sampled on a hosted runner: card 1, `.view` 2 children,
+        # `.game-card` 0 at the moment of the first read. So wait for the grid
+        # too, and for two consecutive reads that agree before touching it.
         before = None
-        for _ in range(60):
+        last = None
+        previous = None
+        for _ in range(90):
             value = await evaluate(ws, READ)
-            if value and value.get("card") == 1:
-                before = value
-                break
+            if value:
+                last = value
+                painted = (value.get("card") == 1 and (value.get("game_cards") or 0) > 0
+                           and (value.get("view_children") or 0) > 1)
+                if painted and previous and previous.get("game_cards") == value.get("game_cards") \
+                        and previous.get("view_children") == value.get("view_children"):
+                    before = value
+                    break
+                previous = value if painted else None
             await asyncio.sleep(1)
         if not before:
-            print(json.dumps({"ok": False, "error": "the card never rendered"}))
+            print(json.dumps({"ok": False,
+                              "error": "the page never finished painting (card and grid together)",
+                              "last_read": last}))
             return 1
 
         clicked = await evaluate(ws, CLICK)
