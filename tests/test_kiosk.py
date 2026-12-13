@@ -983,6 +983,13 @@ class WhatsNewBootTests(unittest.TestCase):
             )
         app = App(ConfigStore(path))
         self.assertTrue(app.previous_version, "a v1 home is not a fresh install")
+        self.assertEqual(app.previous_version, "0.20.5")
+        # The card's delta rule compares this value against a release, so it has
+        # to parse as a version: a marker like "<0.20.6" turns the first
+        # component into NaN and selects no entries, which is the defect this
+        # row exists for (#324).
+        parts = app.previous_version.split(".")
+        self.assertTrue(all(part.isdigit() for part in parts), app.previous_version)
         self.assertNotEqual(app.previous_version, app_version)
         status, _headers, payload = app.dispatch("GET", "/api/status", {}, None, {})
         self.assertEqual(payload["previous_version"], app.previous_version)
