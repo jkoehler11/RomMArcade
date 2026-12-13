@@ -494,6 +494,19 @@ class App:
     def sync_operator_window(self) -> None:
         self.operator.set_window(self.kiosk_unlock_minutes())
 
+    def kiosk_session(self, token: str | None) -> bool:
+        """Whether a person is present who unlocked this cabinet.
+
+        Not the write gate: `writes_allowed` also answers "may this request
+        write?", which #329 widened to include a keyless lock.  Published as
+        `authorized`, one field with one meaning — a session — so a home with
+        no PIN cannot report a session that was never created, and #329's gate
+        clause cannot change which shell renders (#329).
+        """
+        if not self.kiosk_enabled() or not self.kiosk_has_pin():
+            return False
+        return self.operator.valid(token)
+
     def writes_allowed(self, token: str | None) -> bool:
         """The one predicate every mutating route consults.
 
@@ -501,7 +514,13 @@ class App:
         exactly one answer here and both the config PUT and the launch route
         ask the same question.
         """
-        if not self.kiosk_enabled():
+        # A lock with no key cannot be enforced: an enabled lock that never got
+        # a PIN would refuse every write and offer a remedy that does not exist
+        # ("Enter the PIN in Settings" on a home where Settings has no PIN to
+        # enter).  `_migrate` can produce exactly that from a v1 file that was
+        # enabled before its PIN was written, and #328 makes the state reachable
+        # on screen, so the gate stops pretending it is locked.
+        if not self.kiosk_enabled() or not self.kiosk_has_pin():
             return True
         if self.operator.valid(token):
             self.operator.touch(token)
@@ -2923,7 +2942,7 @@ class App:
         self.refuse_kiosk_write(method, path, headers)
 
         if route == ("GET", "/api/kiosk"):
-            return 200, JSON, {**_both_names(self.kiosk_status()), "authorized": self.writes_allowed(_operator_token(headers))}
+            return 200, JSON, {**_both_names(self.kiosk_status()), "authorized": self.kiosk_session(_operator_token(headers))}
 
         if route == ("POST", "/api/kiosk/unlock"):
             data = body if isinstance(body, dict) else {}
@@ -3034,7 +3053,7 @@ class App:
                 "update": self.updates.snapshot(),
                 # `authorized` is what lets the full app open on a machine whose
                 # kiosk is on: an operator who unlocked it, not a player.
-                **_both_names({**self.kiosk_status(), "authorized": self.writes_allowed(_operator_token(headers))}),
+                **_both_names({**self.kiosk_status(), "authorized": self.kiosk_session(_operator_token(headers))}),
                 # What the launch found, so the card can ask "did this launch
                 # cross a version" rather than "is the stored value old".
                 "previous_version": self.previous_version,

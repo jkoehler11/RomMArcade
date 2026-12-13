@@ -145,12 +145,17 @@ onMounted(async () => {
   await status.load()
   status.applyDisplayMode()
   if (status.fatal.value) return
-  if (!status.status.value?.configured && route.name !== 'setup') {
-    await router.replace('/setup')
-    return
-  }
+  // Big Picture being on decides which shell renders, not whether a server
+  // answers: a locked cabinet with no server is a cabinet that says so, and
+  // the desktop setup screen is a keyboard surface on a pad-only device (#328).
+  // `kioskCabinet` is `enabled && !authorized`, so an unlocked operator still
+  // lands on setup — which is where setup actually happens.
   if (status.kioskCabinet.value) {
     location.replace('/kiosk')
+    return
+  }
+  if (!status.status.value?.configured && route.name !== 'setup') {
+    await router.replace('/setup')
     return
   }
   downloads.start((target) => void handleDeeplink(target))

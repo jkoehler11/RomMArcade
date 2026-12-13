@@ -75,7 +75,11 @@ const CONNECTION_COPY: Record<string, { title: string; body: string; retry: bool
 // given up, so the service being down looked like a slow start (#286).
 const serviceDown = computed(() => Boolean(status.fatal.value) && status.status.value === null)
 const connection = computed(() => {
-  const cause = status.status.value?.server?.cause || ''
+  const payload = status.status.value
+  // `server.cause` is only produced when a server is configured and does not
+  // answer; a home with no server at all reports `configured: false` and no
+  // cause, which is the state this cabinet is now allowed to render (#328).
+  const cause = payload?.server?.cause || (payload?.configured === false ? 'not_configured' : '')
   return CONNECTION_COPY[cause] ?? null
 })
 const scoped = computed(() => allow.value.size > 0)
@@ -265,6 +269,18 @@ async function requestExit(): Promise<void> {
   exitOpen.value = true
 }
 
+/** The exit on an unconfigured cabinet: a PIN only where one exists. */
+async function leaveFromUnconfigured(): Promise<void> {
+  // Asking for a PIN that was never chosen is a locked door with no key, so
+  // the keyless case leaves directly; with a PIN set this opens the same sheet
+  // every other exit uses, and it does not bypass it.
+  if (status.status.value?.lock?.has_pin ?? status.status.value?.kiosk?.has_pin) {
+    await requestExit()
+    return
+  }
+  window.location.replace('/')
+}
+
 async function confirmExit(pin: string): Promise<void> {
   exitBusy.value = true
   try {
@@ -383,7 +399,11 @@ onMounted(async () => {
   // used to bounce the cabinet to the desktop UI, which is the escape hatch
   // this screen exists to remove (#286).
   const lock = status.status.value?.lock ?? status.status.value?.kiosk
-  if (status.status.value && (!status.status.value.configured || !lock?.enabled)) {
+  // Only `!enabled` means "this is not a cabinet".  Treating `!configured` the
+  // same way is what made the cabinet's own `not_configured` sentence dead
+  // code: a `/kiosk` autostart entry hit this guard before the branch could
+  // render, so the screen with words for the state was unreachable (#328).
+  if (status.status.value && !lock?.enabled) {
     window.location.replace('/')
     return
   }
@@ -431,7 +451,10 @@ onBeforeUnmount(() => {
     <header class="kiosk-head">
       <div class="brand"><span>RomM</span><span>Arcade</span></div>
       <div class="clock">{{ clock }}</div>
-      <button class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
+      <!-- One control in a connection state: the header's Exit opens the PIN
+           sheet, which on a keyless home asks for a PIN that does not exist,
+           and the branch below already carries the exit that works (#328). -->
+      <button v-if="!connection" class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
     </header>
 
     <section v-if="!route.slug" class="kiosk-shell">
@@ -446,6 +469,11 @@ onBeforeUnmount(() => {
         <h2>{{ connection.title }}</h2>
         <p>{{ connection.body }}</p>
         <button v-if="connection.retry" class="btn" type="button" @click="status.refreshStatus()">Retry</button>
+        <!-- `not_configured` has no Retry: retrying cannot change the answer.
+             It does get a visible exit, because "set it up on the desktop" is
+             the only remedy on this screen and the chord that would normally
+             leave is deliberately unadvertised (ux's one exception). -->
+        <button v-else class="btn" type="button" @click="leaveFromUnconfigured">Leave Big Picture</button>
       </div>
       <div v-else-if="playable.length" class="kiosk-wall">
         <button
@@ -501,7 +529,9 @@ onBeforeUnmount(() => {
     <!-- Only keys that work on this device: the four keyboard names are not a
          controller, and LB/RB and Hold B are not wired yet, so they are absent
          rather than advertised (see the release notes' limitations). -->
-    <div class="kiosk-hint">
+    <!-- No legend on a screen with nothing to play and no shelves: ux's rule
+         is that an entry appears only while it does something (#328). -->
+    <div v-if="!connection" class="kiosk-hint">
       <AppIcon name="settings" :size="12" />
       <span v-if="padSeen">Move · A play · B back</span>
       <span v-else>Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</span>
