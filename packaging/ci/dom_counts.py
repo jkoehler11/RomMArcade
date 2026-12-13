@@ -28,6 +28,8 @@ class Counts(HTMLParser):
         self.view_found = False
         self.card = False
         self.app: str | None = None
+        self.view_index: int | None = None
+        self.view_closed = False
 
     def handle_starttag(self, tag, attrs):
         d = dict(attrs)
@@ -42,15 +44,26 @@ class Counts(HTMLParser):
         if not self.view_found and "view" in classes:
             self.view_found = True
             self.view_depth = len(self.stack)
-        elif self.view_depth is not None and len(self.stack) == self.view_depth + 1:
+        elif (self.view_found and not self.view_closed
+              and self.view_depth is not None
+              and len(self.stack) == self.view_depth + 1):
             self.view_children += 1
         if tag not in VOID:
             self.stack.append(tag)
+            if self.view_found and self.view_index is None:
+                self.view_index = len(self.stack)
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
 
     def handle_endtag(self, tag):
+        # Stop counting at the close of the element that owns `.view`: the shell
+        # keeps laying out siblings after it, and they sit at the same stack
+        # depth (the jukebox bar's eight <path> elements were counted as route
+        # children before this).
+        if (not self.view_closed and self.view_index is not None
+                and len(self.stack) == self.view_index and self.stack[-1] == tag):
+            self.view_closed = True
         if self.stack and self.stack[-1] == tag:
             self.stack.pop()
         elif tag in self.stack:
