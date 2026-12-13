@@ -227,7 +227,7 @@ function showShelf(index: number): void {
   const count = shelves.value.length
   if (!count) return
   chosenShelf.value = ((index % count) + count) % count
-  window.setTimeout(focusFirst, 0)
+  later(focusFirst, 0)
 }
 
 function cycleShelf(step: 1 | -1): void {
@@ -263,7 +263,7 @@ function parseHash(): { slug: string; romId: number } {
 function go(slug: string): void {
   location.hash = slug ? `#/${encodeURIComponent(slug)}` : '#/'
   route.value = { slug, romId: 0 }
-  window.setTimeout(focusFirst, 30)
+  later(focusFirst, 30)
 }
 
 function clockText(): string {
@@ -297,7 +297,26 @@ function firstLine(text: string, limit = 180): string {
 // ---------------------------------------------------------------- input ---
 // A grid cannot be driven by tab order and a cabinet has four directions and
 // two buttons. Nearest-neighbour on measured rects is enough.
+// Every deferred call goes through one owned scheduler (#360).  Seven bare
+// `setTimeout` calls were seven ways to act on an unmounted component, and a
+// teardown race - not a slow box - is what turned one of them red on CI: the
+// environment's `document` is gone by the time a 120 ms focus call fires.
+const timers = new Set<number>()
+let unmounted = false
+
+function later(callback: () => void, ms: number): void {
+  const id = window.setTimeout(() => {
+    timers.delete(id)
+    if (unmounted) return
+    callback()
+  }, ms)
+  timers.add(id)
+}
+
 function items(): HTMLElement[] {
+  // The room after unmount has no document at all; asking it for elements is
+  // the ReferenceError this guard exists for, not an empty list.
+  if (unmounted || typeof document === 'undefined') return []
   return Array.from(document.querySelectorAll<HTMLElement>('[data-kiosk-item]'))
     .filter((element) => element.offsetParent !== null)
 }
@@ -321,17 +340,19 @@ async function retryConnection(): Promise<void> {
     ])
   } finally {
     retryBusy.value = false
-    window.setTimeout(focusState, 30)
+    later(focusState, 30)
   }
 }
 
 function focusState(): void {
+  if (unmounted) return
   if (items().length) return focusFirst()
   const target = connection.value?.retry ? retryButton.value : exitButton.value
   target?.focus({ preventScroll: true })
 }
 
 function focusFirst(): void {
+  if (unmounted) return
   const list = items()
   const first = list[0]
   if (first) first.focus({ preventScroll: true })
@@ -364,6 +385,16 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): void {
   })
   const next = best >= 0 ? list[best] : undefined
   if (next) next.focus({ preventScroll: false })
+}
+
+/** The listeners whose removal `onBeforeUnmount` owes: every one of them can
+ * reach a dead component, and the hashchange path needs no timer to do it. */
+const POINTER_TYPES = ['pointerdown', 'wheel', 'touchstart'] as const
+
+function onHashChange(): void {
+  if (unmounted) return
+  route.value = parseHash()
+  later(focusFirst, 30)
 }
 
 const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
@@ -639,25 +670,22 @@ onMounted(async () => {
   // The state may already be settled when this mounts (a fast payload, or a
   // watcher that never fires because nothing changed), so place the pad once
   // here as well as on every change (#333).
-  window.setTimeout(focusState, 30)
+  later(focusState, 30)
   document.addEventListener('keydown', onKey, true)
-  for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
+  for (const type of POINTER_TYPES) document.addEventListener(type, touch, { passive: true })
   watch(() => status.status.value, () => {
     touch()
     stopBootClock()
-    window.setTimeout(focusState, 30)
+    later(focusState, 30)
   }, { flush: 'post' })
   // A dialog that was open froze the clock; closing it re-arms instead of
   // leaving the cabinet with no timer at all.
   watch(exitOpen, () => touch())
-  window.addEventListener('hashchange', () => {
-    route.value = parseHash()
-    window.setTimeout(focusFirst, 30)
-  })
+  window.addEventListener('hashchange', onHashChange)
   touch()
   clockTimer = window.setInterval(() => { clock.value = clockText() }, 20_000)
   frame = requestAnimationFrame(() => pollPad())
-  window.setTimeout(focusFirst, 120)
+  later(focusFirst, 120)
   if (route.value.romId) {
     const id = route.value.romId
     go('')
@@ -674,7 +702,16 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  // Order matters: the flag first, so anything already queued stands down, and
+  // every listener this screen added comes back off.  The hashchange handler
+  // and the three pointer listeners were added and never removed, which meant a
+  // navigation after unmount re-entered a component whose document was gone.
+  unmounted = true
+  for (const id of timers) window.clearTimeout(id)
+  timers.clear()
   document.removeEventListener('keydown', onKey, true)
+  for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
+  window.removeEventListener('hashchange', onHashChange)
   cancelAnimationFrame(frame)
   clearTimeout(idleTimer)
   if (clockTimer !== undefined) window.clearInterval(clockTimer)
