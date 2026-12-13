@@ -246,7 +246,10 @@ const showShelves = computed(() => !connection.value
 // once there is a second shelf, and `Hold B` is a real gesture now (#319).
 const padLegend = computed(() => {
   const parts = ['Move', 'A play', 'B back', 'Hold B exit']
-  if (shelves.value.length > 1) parts.push('LB/RB shelves')
+  // Only while there is a tab row to walk: a cabinet with nothing installed
+  // has no shelves, and a legend entry for a key that does nothing is the
+  // shape #328 removed.
+  if (showShelves.value && shelves.value.length > 1) parts.push('LB/RB shelves')
   return parts.join(' · ')
 })
 
@@ -374,6 +377,10 @@ let bPressedAt = 0
 const padSeen = ref(false)
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
+// Held so leaving the screen stops the clock: `serve` renders this app inside
+// another document on the desktop, and a 20 s timer is the kind of thing that
+// survives a teardown and then writes to a component that is gone.
+let clockTimer: number | undefined
 
 // Informs, never acts: the old name promised a close it did not perform, and
 // the early returns written against it cancelled the idle lock entirely (#287).
@@ -648,7 +655,7 @@ onMounted(async () => {
     window.setTimeout(focusFirst, 30)
   })
   touch()
-  window.setInterval(() => { clock.value = clockText() }, 20_000)
+  clockTimer = window.setInterval(() => { clock.value = clockText() }, 20_000)
   frame = requestAnimationFrame(() => pollPad())
   window.setTimeout(focusFirst, 120)
   if (route.value.romId) {
@@ -670,6 +677,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey, true)
   cancelAnimationFrame(frame)
   clearTimeout(idleTimer)
+  if (clockTimer !== undefined) window.clearInterval(clockTimer)
+  clockTimer = undefined
 })
 </script>
 

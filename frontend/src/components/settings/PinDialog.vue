@@ -154,6 +154,15 @@ function onDigit(event: KeyboardEvent): void {
 /* The D-pad needs a target it can hit and the eye needs to read the digit at
    three metres (#279): 72 px under the cabinet's density, 52 px on a desk. */
 [data-density="ten-foot"] .pin-key { height: 72px; font-size: 26px; }
+/* #353, second half: the footer move rescued the action row and left the keypad
+   scrolling.  At 720p the refusal line pushes row four (Clear / 0 / Backspace)
+   past the content box.  Measured 46 px short, so this recovers 52: 12 px off
+   each of four key rows and 4 px off the gaps.  60 px stays above the 56 px
+   legibility floor the small sizes are held to. */
+@media (max-height: 820px) {
+  [data-density="ten-foot"] .pin-key { height: 60px; }
+  [data-density="ten-foot"] .pin-sheet { gap: 10px; }
+}
 /* The countdown is the only visible representation of the remaining time and
    the thing a person presses against, so it is not the smallest type on the
    cabinet: 15 px is a desk size. 20 px for the actions, 22 px for the readout. */

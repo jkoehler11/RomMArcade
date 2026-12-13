@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   pressed: new Set<number>(),
   installs: [] as Array<Record<string, unknown>>,
   history: [] as Array<Record<string, unknown>>,
+  platforms: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('@/composables/useStatus', () => ({
@@ -36,7 +37,7 @@ vi.mock('@/composables/useStatus', () => ({
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
 vi.mock('@/api/client', () => ({
   api: {
-    platforms: async () => ({ platforms: PLATFORMS }),
+    platforms: async () => ({ platforms: state.platforms }),
     roms: async () => ({ items: [] }),
     installs: async () => ({ installs: state.installs, history: state.history }),
     kioskLock: async () => ({ lock: { authorized: false } }),
@@ -56,7 +57,7 @@ vi.mock('@tanstack/vue-query', async () => {
       // own proxies, so the mock tests membership instead.
       const key = options?.queryKey
       const isInstalls = Array.isArray(key) && key.includes('installs')
-      const data = isInstalls ? { installs: state.installs, history: state.history } : { platforms: PLATFORMS }
+      const data = isInstalls ? { installs: state.installs, history: state.history } : { platforms: state.platforms }
       return {
         data: ref(data),
         isPending: ref(false),
@@ -72,6 +73,10 @@ import KioskApp from '@/kiosk/KioskApp.vue'
 
 let frames: Array<() => void> = []
 let clockMs = 1_000_000
+// Mounted trees are unmounted after each row: the cabinet arms a 20 s clock and
+// a rAF loop, and a timer that outlives the environment writes to `document`
+// after vitest has torn it down, which CI counts as a failed run.
+const mounted: Array<{ unmount: () => void }> = []
 
 function fakePad(): Gamepad {
   const pressed = state.pressed
@@ -108,13 +113,15 @@ const PinDialogStub = {
 
 function mountCabinet() {
   const queryClient = new QueryClient()
-  return mount(KioskApp, {
+  const wrapper = mount(KioskApp, {
     attachTo: document.body,
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
       stubs: { PlatformArt: true, CoverImage: true, ToastStack: true, AppIcon: true, PinDialog: PinDialogStub },
     },
   })
+  mounted.push(wrapper)
+  return wrapper
 }
 
 function cardNames(): string[] {
@@ -127,6 +134,7 @@ beforeEach(() => {
     { rom_id: 11, name: 'Chrono Trigger', platform: 'snes', size: 4_194_304 },
     { rom_id: 12, name: 'Advance Wars', platform: 'gba', size: 8_388_608 },
   ]
+  state.platforms = PLATFORMS
   state.history = [
     { rom_id: 12, played_at: '2026-12-13T10:00:00Z' },
     { rom_id: 11, played_at: '2026-12-12T10:00:00Z' },
@@ -153,6 +161,7 @@ function clocckMsReset(): void {
 }
 
 afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
@@ -256,5 +265,21 @@ describe('the shoulders belong to the shelf (#320)', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.kiosk-title').text()).toBe('Recently played')
     expect(sheet.props('visible')).toBe(true)
+  })
+
+  it('advertises the shoulders only while there is a shelf to walk', async () => {
+    // Nothing installed and no platform with games: the shelf area is gone, so
+    // `LB/RB shelves` would be an entry for a key that does nothing (#328).
+    state.installs = []
+    state.history = []
+    state.platforms = []
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    state.pressed = new Set([13])   // any pad edge: the legend flips to the pad's
+    pump()
+    await wrapper.vm.$nextTick()
+    const hint = wrapper.get('.kiosk-hint').text()
+    expect(hint).toContain('Hold B exit')
+    expect(hint).not.toContain('LB/RB')
   })
 })
