@@ -318,14 +318,16 @@ jobs:
             # default branch's latest state when it is missing, which would
             # publish a release whose tag is not the commit CI gated.
             # --target pins it to the SHA this run checked out, belt and braces.
-            # Release candidates are prereleases: GitHub's latest-release
-            # resolution skips them, so 0.18.10 users are never offered an rc.
-            extra=()
-            case "$TAG" in
-              *-*) extra+=(--prerelease) ;;
-            esac
+            # EVERY tag is a prerelease, not only a release candidate. GitHub's
+            # latest-release resolution skips prereleases, so publishing never
+            # makes a build current on its own: the release is run on a real
+            # desktop and in a Windows VM first, and promoting it with
+            # `gh release edit <tag> --prerelease=false --latest` is the only
+            # thing that moves `Latest` (#336). Before this, a plain `vX.Y.Z`
+            # became the current release the moment its assets landed, which is
+            # how 0.20.6 and 0.20.7 reached every user with a blank window.
             gh release create "$TAG" --title "RomMArcade $TAG" --generate-notes \
-              --verify-tag --target "$GITHUB_SHA" "${extra[@]}"
+              --verify-tag --target "$GITHUB_SHA" --prerelease
           fi
           # The human-readable half of the same identity, written before the
           # upload so a failed publish leaves nothing claiming to be released.

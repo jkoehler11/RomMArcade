@@ -48,6 +48,14 @@ describe('changesSince', () => {
     expect(lines.some((line) => line.includes('10-foot shelf'))).toBe(true)
   })
 
+  it('tells a home coming from 0.20.7 why the window was empty', () => {
+    // #335: 0.20.6 and 0.20.7 drew the card instead of the page.  A home that
+    // lived through that reads the reason here, and it is the only line it gets.
+    const lines = texts('0.20.7', '0.20.8')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('drew this card instead of the page')
+  })
+
   it('orders versions numerically, not as strings', () => {
     expect(compareVersions('0.20.10', '0.20.9')).toBe(1)
     expect(compareVersions('0.9.0', '0.10.0')).toBe(-1)

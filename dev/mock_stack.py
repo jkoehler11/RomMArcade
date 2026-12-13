@@ -151,6 +151,7 @@ RELEASES: dict[str, list[str]] = {
     # Bumped, not yet published: the bump commit lands before the tag, and a
     # version with no published build cannot have a body or a sha to record.
     "0.20.7": [],
+    "0.20.8": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
