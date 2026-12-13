@@ -7,6 +7,7 @@ import { keys } from '@/api/keys'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { usePinWait } from '@/composables/usePinWait'
 import AppIcon from '../ui/AppIcon.vue'
 import PinDialog from './PinDialog.vue'
 
@@ -18,6 +19,11 @@ const pinOpen = ref(false)
 const pinMode = ref<'set' | 'change-current' | 'change-new' | 'enable' | 'disable'>('set')
 const pinBusy = ref(false)
 const newPin = ref('')
+// The refusal belongs on the sheet, not in a toast: it is a state that stays
+// true while the person is looking at the keypad, and the countdown beside it
+// is what stops the next press from re-arming the wait (#298).
+const pinRefusal = ref('')
+const { seconds: pinWaitSeconds, engageFrom: engagePinWait, clear: clearPinWait } = usePinWait()
 
 const kiosk = computed(() => status.status.value?.lock ?? status.status.value?.kiosk ?? { enabled: false })
 const enabled = computed(() => Boolean(kiosk.value.enabled))
@@ -46,15 +52,20 @@ const pinNote = computed(() => {
 
 function openPin(mode: typeof pinMode.value): void {
   pinMode.value = mode
+  // A refusal is about the previous attempt; the clock is about the service and
+  // outlives the sheet, so only the sentence is cleared here.
+  pinRefusal.value = ''
   pinOpen.value = true
 }
 
 async function submitPin(pin: string): Promise<void> {
   pinBusy.value = true
+  pinRefusal.value = ''
   try {
     if (pinMode.value === 'set') {
       await api.kioskSetPin('', pin)
       await status.refreshStatus()
+      clearPinWait()
       pinOpen.value = false
       toasts.toast('PIN saved', 'good')
     } else if (pinMode.value === 'change-current') {
@@ -63,22 +74,28 @@ async function submitPin(pin: string): Promise<void> {
     } else if (pinMode.value === 'change-new') {
       await api.kioskSetPin(newPin.value, pin)
       await status.refreshStatus()
+      clearPinWait()
       pinOpen.value = false
       toasts.toast('PIN changed', 'good')
     } else if (pinMode.value === 'enable') {
       await api.kioskEnable(pin)
       await status.refreshStatus()
+      clearPinWait()
       pinOpen.value = false
       toasts.toast('Big Picture is on. Leaving it needs the PIN.', 'good')
       window.location.assign('/bigpicture')
     } else if (pinMode.value === 'disable') {
       await api.kioskDisable(pin)
       await status.refreshStatus()
+      clearPinWait()
       pinOpen.value = false
       toasts.toast('Big Picture is off', 'good')
     }
   } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
+    // One refusal, one place: the sentence the service composed sits on the
+    // sheet, and `retry_after` disables the keypad for exactly as long.
+    pinRefusal.value = error instanceof Error ? error.message : String(error)
+    engagePinWait(error)
   } finally {
     pinBusy.value = false
   }
@@ -203,6 +220,8 @@ async function savePlatforms(next: string[]): Promise<void> {
       :title="pinTitle"
       :note="pinNote"
       :busy="pinBusy"
+      :wait="pinWaitSeconds"
+      :refusal="pinRefusal"
       @submit="submitPin"
     />
   </div>

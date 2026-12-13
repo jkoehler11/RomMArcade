@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -9,7 +9,11 @@ const props = withDefaults(defineProps<{
   note?: string
   busy?: boolean
   closable?: boolean
-}>(), { title: 'Enter the PIN', note: '', busy: false, closable: true })
+  /** Seconds the field stays dead, read from the refusal's `retry_after`. */
+  wait?: number
+  /** The service's own refusal line, rendered verbatim: never recomposed here. */
+  refusal?: string
+}>(), { title: 'Enter the PIN', note: '', busy: false, closable: true, wait: 0, refusal: '' })
 
 const emit = defineEmits<{
   'update:visible': [visible: boolean]
@@ -20,21 +24,29 @@ const pin = ref('')
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back']
 
+// A lockout is the one state where the sheet must refuse input it can see:
+// the keypad is disabled and the submit says how long, because the next press
+// is what re-arms the wait.
+const locked = computed(() => props.wait > 0)
+const submitLabel = computed(() => (props.busy ? 'Checking…' : locked.value ? `${props.wait}s` : 'Unlock'))
+
 watch(() => props.visible, (open) => {
   if (open) pin.value = ''
 })
 
 function press(key: string): void {
+  if (props.busy || locked.value) return
   if (key === 'clear') pin.value = ''
   else if (key === 'back') pin.value = pin.value.slice(0, -1)
   else if (pin.value.length < 4) pin.value += key
 }
 
 function submit(): void {
-  if (pin.value.length === 4 && !props.busy) emit('submit', pin.value)
+  if (pin.value.length === 4 && !props.busy && !locked.value) emit('submit', pin.value)
 }
 
 function onDigit(event: KeyboardEvent): void {
+  if (props.busy || locked.value) return
   if (/^\d$/.test(event.key) && pin.value.length < 4) {
     event.preventDefault()
     pin.value += event.key
@@ -60,6 +72,9 @@ function onDigit(event: KeyboardEvent): void {
   >
     <div class="pin-sheet" tabindex="0" @keydown="onDigit">
       <p v-if="note" class="note">{{ note }}</p>
+      <!-- The service's sentence, verbatim: it is composed where the numbers
+           are, and a second copy here would be the first one to drift. -->
+      <p v-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
       <div class="pin-display" aria-label="PIN">
         <span v-for="n in 4" :key="n" class="pin-dot" :class="{ filled: pin.length >= n }" />
       </div>
@@ -69,6 +84,7 @@ function onDigit(event: KeyboardEvent): void {
           :key="key"
           class="pin-key"
           type="button"
+          :disabled="busy || locked"
           :aria-label="key === 'back' ? 'Backspace' : key === 'clear' ? 'Clear' : key"
           @click="press(key)"
         >
@@ -79,10 +95,16 @@ function onDigit(event: KeyboardEvent): void {
       </div>
       <div class="row end">
         <button v-if="closable" class="btn ghost" type="button" @click="emit('update:visible', false)">Cancel</button>
-        <button class="btn primary" type="button" :disabled="pin.length !== 4 || busy" @click="submit">
+        <button
+          class="btn primary"
+          type="button"
+          :disabled="pin.length !== 4 || busy || locked"
+          :aria-label="locked ? `Try again in ${wait} seconds` : undefined"
+          @click="submit"
+        >
           <span v-if="busy" class="spinner" />
           <AppIcon v-else name="check" />
-          {{ busy ? 'Checking…' : 'Unlock' }}
+          {{ submitLabel }}
         </button>
       </div>
     </div>
@@ -97,4 +119,6 @@ function onDigit(event: KeyboardEvent): void {
 [data-density="ten-foot"] .pin-key { height: 72px; font-size: 26px; }
 .pin-key { height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
+.pin-key:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--text); }
+.refusal { margin: 0; color: var(--red); font-size: 14px; }
 </style>

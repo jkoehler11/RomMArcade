@@ -5,6 +5,7 @@ import { api } from '@/api/client'
 import type { Platform, Rom } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { usePinWait } from '@/composables/usePinWait'
 import { fmtBytes } from '@/lib/format'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import CoverImage from '@/components/ui/CoverImage.vue'
@@ -27,6 +28,10 @@ const exitOpen = computed({
   set: (value: boolean) => { openDialog.value = value ? 'exit' : null },
 })
 const exitBusy = ref(false)
+// The exit sheet spends the refusal the same way the settings sheet does: the
+// service's sentence stays on the sheet and `retry_after` is the clock (#298).
+const exitRefusal = ref('')
+const { seconds: exitWaitSeconds, engageFrom: engageExitWait, clear: clearExitWait } = usePinWait()
 const clock = ref(clockText())
 const unlockedAt = Date.now()
 
@@ -339,11 +344,14 @@ async function requestExit(): Promise<void> {
 
 async function confirmExit(pin: string): Promise<void> {
   exitBusy.value = true
+  exitRefusal.value = ''
   try {
     await api.kioskDisable(pin)
+    clearExitWait()
     window.location.replace('/')
   } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
+    exitRefusal.value = error instanceof Error ? error.message : String(error)
+    engageExitWait(error)
   } finally {
     exitBusy.value = false
   }
@@ -622,6 +630,8 @@ onBeforeUnmount(() => {
       title="Leave Big Picture"
       note="The PIN is asked for again when you come back. Enter it to leave Big Picture on this machine."
       :busy="exitBusy"
+      :wait="exitWaitSeconds"
+      :refusal="exitRefusal"
       @submit="confirmExit"
     />
     <ToastStack variant="cabinet" />
