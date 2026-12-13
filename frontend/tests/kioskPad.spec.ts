@@ -175,10 +175,10 @@ describe('hint bar follows the device (#321)', () => {
     pump()
     await wrapper.vm.$nextTick()
     const hint = wrapper.get('.kiosk-hint').text()
-    // `LB`/`RB` and `Hold B` are not wired, so they must not be advertised.
-    expect(hint).toContain('Move · A play · B back')
+    // #319/#320 are wired in this build, so the bar names them - and still
+    // does not name the four keyboard keys.
+    expect(hint).toContain('Move · A play · B back · Hold B exit · LB/RB shelves')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
-    expect(hint).not.toContain('LB')
   })
 
   it('stays on the pad line when a keyboard key follows', async () => {

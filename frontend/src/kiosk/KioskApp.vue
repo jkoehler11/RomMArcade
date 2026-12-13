@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
-import type { Platform, Rom } from '@/api/types'
+import type { InstalledRom, Platform, Rom } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
@@ -12,7 +12,7 @@ import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
-import { KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
+import { HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -133,6 +133,123 @@ const platform = computed(() => (platformsQuery.data.value?.platforms || [])
   .find((entry) => (entry.fs_slug || entry.slug) === route.value.slug || entry.slug === route.value.slug))
 const ready = computed<Rom[]>(() => (romsQuery.data.value?.items || []).filter((rom) => rom.installed))
 
+// --------------------------------------------------------------- shelves ---
+// #279: the platform wall was the whole screen.  A cabinet now opens on what
+// this machine played, then what it has, then the wall - three shelves in one
+// grid each, cycled by LB/RB and by the tabs above them.  Every row is a fact
+// the service already answers: `GET /api/installs` carries both the install
+// list and the play history, so the top two shelves are one request, and the
+// wall stays `GET /api/platforms`.
+//
+// `Installed only` is the cabinet's own limit, stated rather than implied: a
+// game in the history that is no longer installed cannot be played here, so it
+// is not drawn - and the note says so instead of leaving a dead tile.
+type ShelfKind = 'games' | 'platforms'
+interface Shelf {
+  id: 'recent' | 'installed' | 'platforms'
+  title: string
+  note: string
+  kind: ShelfKind
+}
+
+const installsQuery = useQuery({
+  queryKey: ['kiosk', 'installs'],
+  queryFn: () => api.installs(),
+  staleTime: 20_000,
+})
+const installs = computed<InstalledRom[]>(() => installsQuery.data.value?.installs || [])
+
+/** An install row as the card component reads it: `id` and `cover` only. */
+function cardOf(entry: InstalledRom): Rom {
+  return {
+    id: entry.rom_id,
+    name: entry.name,
+    title: entry.name,
+    cover: entry.cover,
+    size: entry.size,
+    platform_slug: entry.platform,
+    platform_fs_slug: entry.platform,
+    plays: 0,
+    total: 0,
+    items: [],
+    installed: true,
+  } as unknown as Rom
+}
+
+/** Recently played, joined to what is still installed and de-duplicated. */
+const recentCards = computed<Rom[]>(() => {
+  const byId = new Map(installs.value.map((entry) => [entry.rom_id, entry]))
+  const seen = new Set<number>()
+  const rows: Rom[] = []
+  for (const played of installsQuery.data.value?.history || []) {
+    const entry = byId.get(played.rom_id)
+    if (!entry || seen.has(played.rom_id)) continue
+    seen.add(played.rom_id)
+    rows.push(cardOf(entry))
+  }
+  return rows.slice(0, 12)
+})
+
+const installedCards = computed<Rom[]>(() => [...installs.value]
+  .sort((left, right) => left.name.localeCompare(right.name))
+  .map(cardOf))
+
+const shelves = computed<Shelf[]>(() => [
+  { id: 'recent', title: 'Recently played', note: 'Installed only', kind: 'games' },
+  {
+    id: 'installed',
+    title: 'Installed',
+    note: `${installedCards.value.length} game${installedCards.value.length === 1 ? '' : 's'} on this machine`,
+    kind: 'games',
+  },
+  {
+    id: 'platforms',
+    title: 'Platforms',
+    note: `${playable.value.length} platform${playable.value.length === 1 ? '' : 's'} with games ready`,
+    kind: 'platforms',
+  },
+])
+
+// A cabinet that has never played anything must not open on an empty shelf:
+// the landing shelf is the first one with content, and a press overrides it.
+// Platforms is the fallback, which is the screen every earlier version opened.
+const chosenShelf = ref<number | null>(null)
+const landingShelf = computed(() => {
+  if (recentCards.value.length) return 0
+  if (installedCards.value.length) return 1
+  return 2
+})
+const shelfIndex = computed(() => chosenShelf.value ?? landingShelf.value)
+const shelf = computed<Shelf>(() => shelves.value[shelfIndex.value] ?? shelves.value[0] as Shelf)
+const shelfCards = computed<Rom[]>(() => (shelf.value?.id === 'installed' ? installedCards.value : recentCards.value))
+
+function showShelf(index: number): void {
+  const count = shelves.value.length
+  if (!count) return
+  chosenShelf.value = ((index % count) + count) % count
+  window.setTimeout(focusFirst, 0)
+}
+
+function cycleShelf(step: 1 | -1): void {
+  showShelf(shelfIndex.value + step)
+}
+
+// The shelves are the screen when nothing is wrong with the connection: the
+// state card and the shelf tabs would otherwise describe two different pages.
+const showShelves = computed(() => !connection.value
+  && !serviceDown.value
+  && status.status.value !== null
+  && !scopedEmpty.value
+  && playable.value.length > 0)
+
+// An entry appears only while it does something (#328): the shoulders exist
+// once there is a second shelf, and `Hold B` is a real gesture now (#319).
+const padLegend = computed(() => {
+  const parts = ['Move', 'A play', 'B back', 'Hold B exit']
+  if (shelves.value.length > 1) parts.push('LB/RB shelves')
+  return parts.join(' · ')
+})
+
 function parseHash(): { slug: string; romId: number } {
   const raw = location.hash.replace(/^#\/?/, '')
   const romMatch = raw.match(/^rom\/(\d+)/)
@@ -250,6 +367,7 @@ const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 }
 const padState: Record<string, boolean> = {}
+let bPressedAt = 0
 // Set on the first pad edge and never cleared: the bar names the device that is
 // in hand, and a keyboard nudge at the cabinet must not flip it back. `touch()`
 // cannot answer this — it fires for keyboard input too.
@@ -454,6 +572,18 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
       || Array.from(pad.buttons).some((button) => button.pressed)) touch()
     for (const name of padEdges(pad, padState)) {
       padSeen.value = true
+      // `B` is a tap or a hold, and only the clock can tell them apart (#319).
+      // A dialog still owns both: it dismisses on a tap, and holding on a PIN
+      // prompt must not open the exit sheet behind it.
+      if (name === 'b-press') { bPressedAt = Date.now(); continue }
+      if (name === 'b-release') {
+        const held = bPressedAt ? Date.now() - bPressedAt : 0
+        bPressedAt = 0
+        if (dialogIsOpen()) dismissDialog()
+        else if (held >= HOLD_B_MS) void requestExit()
+        else if (route.value.slug) go('')
+        continue
+      }
       // The keyboard was guarded in #292 and the pad was not: while a dialog is
       // up, the dialog owns every press and nothing reaches the shelf.
       const intent = padIntent(name, dialogIsOpen())
@@ -465,6 +595,8 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
       else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
       else if (intent === 'shelf-back' && route.value.slug) go('')
       else if (intent === 'shelf-move' && direction) move(direction)
+      else if (intent === 'shelf-prev') cycleShelf(-1)
+      else if (intent === 'shelf-next') cycleShelf(1)
       else if (intent === 'exit-sheet') void requestExit()
     }
   }
@@ -554,8 +686,23 @@ onBeforeUnmount(() => {
     </header>
 
     <section v-if="!route.slug" class="kiosk-shell">
-      <h1 class="kiosk-title">Choose a platform</h1>
-      <p class="kiosk-sub">{{ playable.length ? `${playable.length} platform${playable.length === 1 ? '' : 's'} with games ready` : '' }}</p>
+      <!-- LB/RB walk these (#320); the tabs are the same list for a pointer.
+           `aria-selected` rather than a class alone, because the shelf is a
+           panel and a screen reader has to be told which one is showing. -->
+      <nav v-if="showShelves" class="kiosk-shelves" role="tablist" aria-label="Shelves">
+        <button
+          v-for="(entry, index) in shelves"
+          :key="entry.id"
+          class="kiosk-shelf-tab"
+          :class="{ on: index === shelfIndex }"
+          type="button"
+          role="tab"
+          :aria-selected="index === shelfIndex"
+          @click="showShelf(index)"
+        >{{ entry.title }}</button>
+      </nav>
+      <h1 class="kiosk-title">{{ showShelves ? shelf.title : 'Choose a platform' }}</h1>
+      <p class="kiosk-sub">{{ showShelves ? shelf.note : '' }}</p>
       <div v-if="serviceDown" class="kiosk-empty kiosk-offline">
         <h2>The RomMArcade service is not answering.</h2>
         <p>It may be restarting. Your games are still on the RomM server.</p>
@@ -567,6 +714,25 @@ onBeforeUnmount(() => {
         <h2>{{ connection.title }}</h2>
         <p>{{ connection.body }}</p>
         <button v-if="connection.retry" ref="retryButton" class="btn" type="button" @click="status.refreshStatus()">Retry</button>
+      </div>
+      <div v-else-if="showShelves && shelf.kind === 'games' && shelfCards.length" class="kiosk-grid">
+        <button
+          v-for="rom in shelfCards"
+          :key="rom.id"
+          class="kiosk-card"
+          type="button"
+          data-kiosk-item
+          :title="`Play ${rom.name}`"
+          @click="launch(rom)"
+        >
+          <CoverImage :rom="rom" size="large" loading="lazy" />
+          <span class="n">{{ rom.name }}</span>
+          <span class="s">{{ rom.size ? fmtBytes(rom.size) : 'Ready to play' }}</span>
+        </button>
+      </div>
+      <div v-else-if="showShelves && shelf.kind === 'games'" class="kiosk-empty">
+        <h2>{{ shelf.id === 'recent' ? 'Nothing played on this cabinet yet.' : 'Nothing installed on this machine yet.' }}</h2>
+        <p>Move to another shelf with LB or RB, or an operator can install games from the library.</p>
       </div>
       <div v-else-if="playable.length" class="kiosk-wall">
         <button
@@ -637,7 +803,7 @@ onBeforeUnmount(() => {
          is that an entry appears only while it does something (#328). -->
     <div v-if="!connection" class="kiosk-hint">
       <AppIcon name="settings" :size="12" />
-      <span v-if="padSeen">Move · A play · B back</span>
+      <span v-if="padSeen">{{ padLegend }}</span>
       <span v-else>Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</span>
     </div>
 

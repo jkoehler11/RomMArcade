@@ -118,6 +118,13 @@ function onDigit(event: KeyboardEvent): void {
           <span v-else>{{ key }}</span>
         </button>
       </div>
+    </div>
+    <!-- The action row is the dialog's footer, outside the scrolling content:
+         at 720p the sheet overflowed by 40 px and the countdown button was the
+         element below the fold, on a screen with no way to scroll to it (#353).
+         A primary action inside a scroll box clips again the first time a line
+         of copy is added. -->
+    <template #footer>
       <div class="row end">
         <button v-if="closable" class="btn ghost" type="button" @click="emit('update:visible', false)">Cancel</button>
         <button
@@ -137,7 +144,7 @@ function onDigit(event: KeyboardEvent): void {
           <span v-else>{{ submitLabel }}</span>
         </button>
       </div>
-    </div>
+    </template>
   </Dialog>
 </template>
 

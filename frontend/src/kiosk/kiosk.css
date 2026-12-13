@@ -197,3 +197,12 @@
   border-radius: 14px;
 }
 .toasts.cabinet .toast .close { font-size: 20px; }
+
+/* --------------------------------------------------------------- shelves ---
+   #279: three shelves behind tabs, cycled by LB/RB on a pad.  The tab row is
+   the pointer affordance for the same list the shoulders walk, so it is a
+   tablist rather than a second navigation. */
+.kiosk-shelves { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.kiosk-shelf-tab { height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 16px; font-weight: 600; cursor: pointer; }
+.kiosk-shelf-tab.on { color: var(--text); border-color: var(--cyan); background: rgba(34, 211, 238, .08); }
+[data-density="ten-foot"] .kiosk-shelf-tab { height: 52px; font-size: 18px; }
