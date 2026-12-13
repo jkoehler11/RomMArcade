@@ -189,7 +189,11 @@ if (-not $chunk) { throw "cannot verify the served bundle: $chunkError" }
 Say "chunk_expected=$chunk source=artifact"
 
 $countsPath = Join-Path $work 'counts.json'
-$pythonArgs = @((Join-Path $Root 'packaging/ci/dom_counts.py')) + $dumps + @('--chunk', $chunk)
+# `--card` is not decoration: the control's whole claim is that the card was
+# drawn *instead of* the page, and a blank window is also what a cabinet screen
+# and a failed fetch look like. Without the card facts the fail branch below can
+# only say "empty", which is the assertion that stayed green through 0.20.6.
+$pythonArgs = @((Join-Path $Root 'packaging/ci/dom_counts.py')) + $dumps + @('--chunk', $chunk, '--card')
 $countsJson = & python @pythonArgs
 $countsJson | Set-Content -Path $countsPath -Encoding utf8
 Write-Output $countsJson
@@ -204,19 +208,33 @@ if ($Mode -eq 'pass') {
   Say "assert stable got=$($counts.stable)"
   Say "assert chunk_matches got=$($counts.chunk_matches)"
   Say "assert version got=$($status.version) want=$version"
-  Say "assert previous_version got=$($status.previous_version) want=0.20.5"
+  # The sentinel, not the tag: this home is seeded with no `ui.last_seen_version`
+  # and a legacy `kiosk` block, so `previous_version` is whatever
+  # `config.MIGRATED_SEEN_VERSION` writes. That literal now exists in three
+  # places - `rommarcade/config.py:308`, `frontend/src/lib/changes.ts:54` and
+  # here - and only the frontend copy is pinned by a test
+  # (`frontend/tests/changes.spec.ts:39`, against its own literal). A sentinel
+  # bump therefore reds this row at the next dispatch and nothing before it.
+  Say "assert previous_version got=$($status.previous_version) want=0.20.5 (MIGRATED_SEEN_VERSION)"
+  Say "assert kiosk_screen got=$($d.card_facts.kiosk) want=false"
   $ok = (-not [bool]$status.update.available) -and $d.game_cards -gt 0 `
     -and $d.view_children -gt 1 -and $d.card -and $counts.stable `
     -and $counts.chunk_matches -and $status.version -eq $version `
-    -and $status.previous_version -eq '0.20.5'
+    -and $status.previous_version -eq '0.20.5' -and (-not [bool]$d.card_facts.kiosk)
 } else {
   # The control shipped the card *instead of* the route: with a card selected
   # `.view` holds the card alone, without one it holds nothing. Either way the
   # library is not there, which is the defect, so the assertion is about cards.
   Say "assert cards==0 got=$($d.game_cards)"
   Say "assert view_children<=1 got=$($d.view_children)"
+  Say "assert card_drawn got=$($d.card) (the defect: the card *instead of* the page)"
   Say "assert stable got=$($counts.stable)"
-  $ok = $d.game_cards -eq 0 -and $d.view_children -le 1 -and $counts.stable
+  Say "assert kiosk_screen got=$($d.card_facts.kiosk) want=false"
+  # Blank is not the claim. A cabinet screen and an unrendered page are both 0
+  # cards / <=1 child; the card being present is what separates the defect from
+  # every other empty page, and it is what the Linux control already asserts.
+  $ok = $d.game_cards -eq 0 -and $d.view_children -le 1 -and $counts.stable `
+    -and [bool]$d.card -and (-not [bool]$d.card_facts.kiosk)
 }
 
 try { Stop-Process -Id $app.Id -Force } catch {}
