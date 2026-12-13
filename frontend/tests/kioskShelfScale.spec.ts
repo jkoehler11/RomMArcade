@@ -16,6 +16,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const CSS = readFileSync(resolve(process.cwd(), 'src/kiosk/kiosk.css'), 'utf8')
+const SHEET = readFileSync(resolve(process.cwd(), 'src/components/settings/PinDialog.vue'), 'utf8')
 
 /** Every `selector { body }` block, with comments stripped. */
 function rules(): Array<{ selector: string; body: string }> {
@@ -69,5 +70,33 @@ describe('the ten-foot shelf type scale (#356)', () => {
       }
     }
     expect(offenders).toEqual([])
+  })
+
+  it('bounds the card box so a long title cannot set the shelf height', () => {
+    // Measured: a 53-character RomM name grew a 720p card 86 px and put it
+    // under the legend, on a screen with no scroll input.  Every card in a row
+    // is the same height now, whatever the library contains.
+    const card = tenFoot('.kiosk-card .n')
+    expect(card).toContain('-webkit-line-clamp: 3')
+    expect(card).toContain('overflow: hidden')
+    const short = CSS.match(/@media \(max-height: 820px\)\s*\{[^}]*\.kiosk-card \.n[^}]*\}/)?.[0] ?? ''
+    expect(short).toContain('-webkit-line-clamp: 2')
+  })
+
+  it('keeps the legend inside a broadcast safe area', () => {
+    // `position: fixed; bottom: 14px` is 14 px off the edge of a television,
+    // where most sets overscan and crop it.  Headless 1080p has no overscan,
+    // so no rendered row can see this.
+    const hint = rules().find((entry) => entry.selector === '.kiosk-hint')
+    expect(hint?.body).toContain('bottom: max(14px, 4vh)')
+    expect(hint?.body).not.toContain('bottom: 14px')
+  })
+
+  it('shrinks the keypad on short heights instead of letting row four clip', () => {
+    // #353's second half: the footer move rescued the action row and left the
+    // keypad scrolling, by 46 px measured at 720p during a wait.
+    const short = SHEET.match(/@media \(max-height: 820px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(short).toContain('[data-density="ten-foot"] .pin-key { height: 60px; }')
+    expect(short).toContain('[data-density="ten-foot"] .pin-sheet { gap: 10px; }')
   })
 })

@@ -151,7 +151,9 @@
 .kiosk-hint {
   position: fixed;
   left: 50%;
-  bottom: 14px;
+  /* Broadcast safe area: most sets overscan 1.5-3% and this is the string that
+     teaches Hold B, so 14 px off the bottom edge is where a real TV crops it. */
+  bottom: max(14px, 4vh);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -213,7 +215,22 @@
    legend that teaches `Hold B` and `LB/RB` (#319, #320) rendered at 10.5 px at
    the bottom edge of a screen three metres away.  A hold can only be learned by
    being told, so that string is a discovery path, not furniture. */
-[data-density="ten-foot"] .kiosk-card .n { font-size: 22px; }
+/* Bound the box, not the content.  At 22 px with no clamp the tile's height is
+   set by the longest title in the library: a 4-line RomM name (region and
+   version suffixes are routine) grew a card 86 px at 720p, which had 16 px to
+   give, and put it under the legend on a screen with no scroll input.  Every
+   card in a row is the same height now, whatever the library contains. */
+[data-density="ten-foot"] .kiosk-card .n {
+  font-size: 22px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+/* Three lines where there is room; two inside #353's short-height block. */
+@media (max-height: 820px) {
+  [data-density="ten-foot"] .kiosk-card .n { -webkit-line-clamp: 2; }
+}
 [data-density="ten-foot"] .kiosk-sub { font-size: 18px; }
 [data-density="ten-foot"] .kiosk-hint { font-size: 18px; color: var(--muted); opacity: 1; }
 /* A file size says nothing to a person holding a controller: on a desk it sits
