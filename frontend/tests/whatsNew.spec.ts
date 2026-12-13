@@ -60,12 +60,27 @@ describe('what’s-new card', () => {
     expect(on.findAll('li')).toHaveLength(3)
   })
 
+  it('draws nothing when the release has nothing to say', () => {
+    // #325: 0.20.7 is a suppressed card, a fixture and a migration fix.  A home
+    // already at 0.20.6 must not be told the 0.20.6 story again.
+    state.status = ref({ version: '0.20.7', previous_version: '0.20.6', lock: { enabled: false } })
+    expect(mountCard().find('.whats-new').exists()).toBe(false)
+  })
+
+  it('keeps the quiet tier: no accent, no primary button', () => {
+    // ux: on a not-connected home this card shares the page with the zero
+    // state's `Server settings`, and a changelog must not out-shout it.
+    const wrapper = mountCard()
+    expect(wrapper.find('button.primary').exists()).toBe(false)
+    expect(wrapper.get('button').classes()).not.toContain('primary')
+  })
+
   it('dismisses on one action and links the notes it names', async () => {
     const wrapper = mountCard()
     // Read the link before dismissing: the click closes the card, which is
     // what "dismissible in one action" means.
     expect(wrapper.get('a').attributes('href')).toContain('/releases/tag/v0.20.6')
-    await wrapper.get('button.primary').trigger('click')
+    await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('update:dismissed')?.[0]).toEqual([true])
   })
 })

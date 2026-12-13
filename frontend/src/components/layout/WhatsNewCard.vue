@@ -11,6 +11,7 @@
 import { computed } from 'vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useStatusStore } from '@/composables/useStatus'
+import { changesSince } from '@/lib/changes'
 
 const status = useStatusStore()
 const dismissed = defineModel<boolean>('dismissed', { default: false })
@@ -19,31 +20,20 @@ const lock = computed(() => status.status.value?.lock ?? status.status.value?.ki
 const bigPicture = computed(() => Boolean(lock.value?.enabled))
 
 /**
- * Bullets are filtered by the install: telling someone about a mode they never
- * turned on, with a PIN they do not have, is two-thirds noise on a card whose
- * budget is three lines.  The layout bullet is for everyone.
+ * The bullets come from `lib/changes`, which selects every release newer than
+ * the version this home was last on — so a 0.20.5 home sees 0.20.6's and
+ * 0.21.0's lines in one card instead of only the latest (#325).  An empty list
+ * means "nothing you can see", and draws nothing.
  */
-const bullets = computed(() => {
-  const lines = [
-    'A new layout: a sidebar, a cover grid, and a facts panel on the game page.',
-  ]
-  if (bigPicture.value) {
-    lines.push(
-      'Kiosk mode is now Big Picture, with a proper 10-foot layout.',
-      'Big Picture asks for your PIN again when it has been left alone.',
-    )
-  }
-  return lines
-})
+const bullets = computed(() =>
+  changesSince({
+    previous: status.status.value?.previous_version ?? '',
+    current: status.status.value?.version ?? '',
+    bigPicture: bigPicture.value,
+  }),
+)
 
-/** The proven path: a fresh install has nothing to have changed. */
-const upgraded = computed(() => {
-  const previous = status.status.value?.previous_version ?? ''
-  const current = status.status.value?.version ?? ''
-  return previous !== '' && previous !== current
-})
-
-const show = computed(() => upgraded.value && !dismissed.value)
+const show = computed(() => bullets.value.length > 0 && !dismissed.value)
 </script>
 
 <template>
@@ -53,10 +43,13 @@ const show = computed(() => upgraded.value && !dismissed.value)
       <strong>What's new in {{ status.status.value?.version }}</strong>
     </div>
     <ul>
-      <li v-for="line in bullets" :key="line">{{ line }}</li>
+      <li v-for="line in bullets" :key="line.text">{{ line.text }}</li>
     </ul>
     <div class="wn-actions">
-      <button class="btn small primary" type="button" @click="dismissed = true">Got it</button>
+      <!-- Quiet on purpose: on a not-connected home this card shares the page
+           with the zero state's `Server settings`, and a changelog must never
+           out-shout the control that gets a server connected (ux). -->
+      <button class="btn small" type="button" @click="dismissed = true">Got it</button>
       <!-- A plain link: offline it opens nothing, and a changelog must never be
            the thing standing between a person and their library. -->
       <a class="wn-link" :href="`https://github.com/jkoehler11/RomMArcade/releases/tag/v${status.status.value?.version}`" target="_blank" rel="noreferrer">
@@ -73,7 +66,6 @@ const show = computed(() => upgraded.value && !dismissed.value)
   margin: 0 auto 14px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--cyan);
   border-radius: 10px;
   background: rgba(16, 21, 40, 0.9);
   display: grid;

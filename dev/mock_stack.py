@@ -143,9 +143,11 @@ RELEASES: dict[str, list[str]] = {
     # Published 2026-12-12T07:07Z: the tag is `v0.20.5`, its `BUILD` asset reads
     # this sha, and `dev/fixtures/release-0.20.5.md` is the body off the page.
     "0.20.5": ["1b11faf"],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.20.6": [],
+    # Published 2026-12-13T02:47Z: the tag is `v0.20.6`, its `BUILD` asset reads
+    # this sha, and `dev/fixtures/release-0.20.6.md` is the body off the page
+    # (#312 — until this entry existed the mock described 0.20.6 as
+    # known-with-no-build while the page carried an AppImage and a body).
+    "0.20.6": ["5328d42"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".

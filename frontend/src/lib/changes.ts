@@ -1,0 +1,94 @@
+/**
+ * #325: what the card says is data, not a template.
+ *
+ * A card's bullets describe what changed **since the version the person was
+ * last on**, not since the previous release — a home upgrading from 0.20.5 to
+ * 0.21.0 never saw the 0.20.6 card and still needs to be told why the app looks
+ * different.  Keeping the bullets in a table makes that fall out of the data,
+ * and gives the empty list a meaning: "this release changes nothing you can
+ * see", which draws no card at all rather than a card about the card.
+ *
+ * A release without an entry here draws nothing, which is the failure this
+ * shape is meant to have: a stale banner is worse than a missing one.
+ */
+
+/** One line on the card, and what the install has to have for it to matter. */
+export interface Change {
+  text: string
+  /** Only for people who have Big Picture on — a PIN they do not have is noise. */
+  bigPicture?: boolean
+}
+
+/** Keyed by the release that introduced the change. */
+export const CHANGES: Record<string, Change[]> = {
+  '0.20.6': [
+    { text: 'A new layout: a sidebar, a cover grid, and a facts panel on the game page.' },
+    { text: 'Kiosk mode is now Big Picture, with a proper 10-foot layout.', bigPicture: true },
+    { text: 'Big Picture asks for your PIN again when it has been left alone.', bigPicture: true },
+  ],
+  // Designed, not shipped: listed here so the both-halves rule is exercised by
+  // a row, and selected only by a build that is at 0.21.0 or later.
+  '0.21.0': [
+    { text: 'Big Picture gets the 10-foot shelf layout: one shelf per screen, a detail bar and a key legend.' },
+    { text: 'The PIN lock shows its ladder: how many tries are left and how long the next wait is.', bigPicture: true },
+  ],
+  // Shipped with no user-visible change: a suppressed card, a release fixture
+  // and a migration fix.  The empty list is the point (#325).
+  '0.20.7': [],
+}
+
+/**
+ * The value `rommarcade/config.py` writes when it upgrades a config that
+ * predates `ui.last_seen_version`.  Kept in step with `MIGRATED_SEEN_VERSION`
+ * by a row in `tests/whatsNew.spec.ts`, since two memories that agree with each
+ * other are not a test.
+ */
+export const MIGRATED_SEEN_VERSION = '0.20.5'
+
+function parts(version: string): number[] | null {
+  const cleaned = version.trim().replace(/^v/, '')
+  if (!/^\d+(\.\d+)*$/.test(cleaned)) return null
+  return cleaned.split('.').map(Number)
+}
+
+/** -1, 0 or 1; unparseable versions sort below everything so they select all. */
+export function compareVersions(left: string, right: string): number {
+  const a = parts(left)
+  const b = parts(right)
+  if (!a || !b) return a ? 1 : b ? -1 : 0
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const one = a[index] ?? 0
+    const other = b[index] ?? 0
+    if (one !== other) return one < other ? -1 : 1
+  }
+  return 0
+}
+
+export interface ChangesQuery {
+  previous: string
+  current: string
+  bigPicture?: boolean
+}
+
+/**
+ * Every line this person has not been told yet, or `[]` when there is nothing
+ * to say — a fresh install, the same version twice, or a release whose list is
+ * empty.  The caller draws no card for `[]`.
+ */
+export function changesSince({ previous, current, bigPicture = false }: ChangesQuery): Change[] {
+  const before = previous.trim()
+  if (!before || !current.trim()) return []
+  if (before === current.trim()) return []
+  const picked: Change[] = []
+  for (const [version, lines] of Object.entries(CHANGES)) {
+    // Entries newer than the version they were on, and not newer than the one
+    // running: an unreleased entry must not be shown by an older build.
+    if (compareVersions(version, before) <= 0) continue
+    if (compareVersions(version, current) > 0) continue
+    for (const line of lines) {
+      if (line.bigPicture && !bigPicture) continue
+      picked.push(line)
+    }
+  }
+  return picked
+}
