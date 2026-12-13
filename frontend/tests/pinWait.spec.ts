@@ -11,6 +11,8 @@
  * carries no `attempts_left` at all, so waiting is a presence check on
  * `retry_after`, never on "we are in an error state".
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
@@ -213,5 +215,30 @@ describe('the PIN sheet under a lockout', () => {
     expect(press(cancel).defaultPrevented).toBe(false)
     const key = wrapper.findAll('.pin-key').at(0)?.element as Element
     expect(press(key).defaultPrevented).toBe(false)
+  })
+
+  it('puts the countdown in its own readout, sized for the cabinet', async () => {
+    const lockedSheet = mountSheet({ wait: 30 })
+    const readout = lockedSheet.find('.wait-readout')
+    expect(readout.exists()).toBe(true)
+    expect(readout.text()).toBe('30s')
+    // Unlocked, there is no readout to hold a width: the button is a button.
+    const openSheet = mountSheet({ wait: 0 })
+    expect(openSheet.find('.wait-readout').exists()).toBe(false)
+    expect(openSheet.find('.btn.primary').text()).toContain('Unlock')
+  })
+
+  it('declares both halves of the width rule, in one block', async () => {
+    // jsdom has no layout (every rect is 0x0), so the width equality itself is
+    // a live measurement. What can be gated here is the declaration: dropping
+    // either half leaves the readout moving and looks identical from the DOM.
+    const source = readFileSync(resolve(process.cwd(), 'src/components/settings/PinDialog.vue'), 'utf8')
+    const rule = source.match(/\.wait-readout\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(rule).toContain('min-width: 3ch')
+    expect(rule).toContain('font-variant-numeric: tabular-nums')
+    // And the ten-foot sizes, which is the finding: 15 px was invisible in a
+    // DOM dump and obvious three metres from the screen.
+    expect(source).toContain('[data-density="ten-foot"] .wait-readout { font-size: 22px; font-weight: 700; }')
+    expect(source).toContain('[data-density="ten-foot"] .pin-sheet .btn { font-size: 20px; }')
   })
 })

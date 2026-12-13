@@ -38,7 +38,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back']
 // the keypad is disabled and the submit says how long, because the next press
 // is what re-arms the wait.
 const locked = computed(() => props.wait > 0)
-const submitLabel = computed(() => (props.busy ? 'Checking…' : locked.value ? `${props.wait}s` : 'Unlock'))
+const submitLabel = computed(() => (props.busy ? 'Checking…' : 'Unlock'))
 // The accessible name has to contain the visible label (2.5.3): voice and
 // switch control say what they read, and they read "30s".
 const submitName = computed(() => {
@@ -129,7 +129,12 @@ function onDigit(event: KeyboardEvent): void {
         >
           <span v-if="busy" class="spinner" />
           <AppIcon v-else name="check" />
-          {{ submitLabel }}
+          <!-- The readout is its own span so it can hold its width while the
+               button text stays Cancel's size: `30s` is three glyphs and `9s`
+               is two, and a label that re-narrows every second is a blink at
+               three metres. -->
+          <span v-if="locked" class="wait-readout">{{ wait }}s</span>
+          <span v-else>{{ submitLabel }}</span>
         </button>
       </div>
     </div>
@@ -142,6 +147,14 @@ function onDigit(event: KeyboardEvent): void {
 /* The D-pad needs a target it can hit and the eye needs to read the digit at
    three metres (#279): 72 px under the cabinet's density, 52 px on a desk. */
 [data-density="ten-foot"] .pin-key { height: 72px; font-size: 26px; }
+/* The countdown is the only visible representation of the remaining time and
+   the thing a person presses against, so it is not the smallest type on the
+   cabinet: 15 px is a desk size. 20 px for the actions, 22 px for the readout. */
+[data-density="ten-foot"] .pin-sheet .btn { font-size: 20px; }
+/* Both halves are needed and neither covers the other: `min-width: 3ch` holds
+   `9s` against `30s`, `tabular-nums` holds `29s` against `30s`. */
+.wait-readout { display: inline-block; min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+[data-density="ten-foot"] .wait-readout { font-size: 22px; font-weight: 700; }
 .pin-key { height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
 .pin-key:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--text); }
