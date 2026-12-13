@@ -175,8 +175,25 @@ function items(): HTMLElement[] {
 // Where the pad lands on a state with no tiles (#333): `offline` focuses the
 // remedy, everything else focuses the exit.  Without this, `A` pressed on a
 // connection state clicks BODY and the only control is pointer-only.
+// A refusal that returns in 5 ms is pixel-identical to a press that never
+// landed, so the control shows that it was received: disabled for at least
+// 400 ms, which is a floor on the *press*, not a phase on the screen (#333).
+const retryBusy = ref(false)
 const exitButton = ref<HTMLButtonElement | null>(null)
 const retryButton = ref<HTMLButtonElement | null>(null)
+
+async function retryConnection(): Promise<void> {
+  retryBusy.value = true
+  try {
+    await Promise.all([
+      status.refreshStatus(),
+      new Promise((resolve) => setTimeout(resolve, 400)),
+    ])
+  } finally {
+    retryBusy.value = false
+    window.setTimeout(focusState, 30)
+  }
+}
 
 function focusState(): void {
   if (items().length) return focusFirst()
@@ -307,7 +324,14 @@ const hasPin = computed(() => Boolean(status.status.value?.lock?.has_pin
  */
 async function requestExit(): Promise<void> {
   if (!hasPin.value) {
-    await confirmExit('')
+    // No PIN, so there is nothing to check — and nothing to destroy: mint the
+    // session and let the desktop render with the mode still on (#333).
+    try {
+      await api.kioskUnlock('')
+      window.location.replace('/')
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
+    }
     return
   }
   exitOpen.value = true
@@ -507,7 +531,9 @@ onBeforeUnmount(() => {
       <div v-if="serviceDown" class="kiosk-empty kiosk-offline">
         <h2>The RomMArcade service is not answering.</h2>
         <p>It may be restarting. Your games are still on the RomM server.</p>
-        <button ref="retryButton" class="btn" type="button" @click="status.load()">Retry</button>
+        <button ref="retryButton" class="btn" type="button" :disabled="retryBusy" @click="retryConnection()">
+          {{ retryBusy ? 'Retrying…' : 'Retry' }}
+        </button>
       </div>
       <div v-else-if="connection" class="kiosk-empty kiosk-offline">
         <h2>{{ connection.title }}</h2>

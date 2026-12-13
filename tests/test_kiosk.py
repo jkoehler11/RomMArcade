@@ -581,11 +581,23 @@ class LockMigrationTests(unittest.TestCase):
         # The status payload carries the session under `lock`; there is no
         # top-level copy, so the row reads the field the client reads.
         self.assertFalse(payload["lock"]["authorized"])
-        # And leaving works without a PIN to enter: "leave" used to fail on the
-        # half-configured home it exists for (#333).
-        status, _headers, payload = app.dispatch("POST", "/api/kiosk/disable", {}, {"pin": ""}, {})
+        # And leaving works without a PIN to enter (#333): it mints the session
+        # the person is entitled to rather than disabling Big Picture, so the
+        # mode survives and the desktop still renders.
+        status, headers, payload = app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": ""}, {})
         self.assertEqual(status, 200, payload)
-        self.assertFalse(app.kiosk_enabled())
+        self.assertTrue(payload["lock"]["authorized"])
+        # The session arrives as the cookie the browser would keep, which is
+        # what the client sends back on the next request.
+        token = headers["Set-Cookie"].split(";")[0].split("=", 1)[1]
+        self.assertTrue(app.kiosk_session(token))
+        # The shell reads `authorized` from the status payload, sent with the
+        # cookie the unlock just handed out.
+        status, _headers, payload = app.dispatch(
+            "GET", "/api/status", {}, None, {"Cookie": f"ra_operator={token}"}
+        )
+        self.assertTrue(payload["lock"]["authorized"], "the session reaches the shell")
+        self.assertTrue(app.kiosk_enabled(), "leaving must not turn Big Picture off")
 
     def test_an_old_config_boots_locked_with_the_same_pin(self):
         old = self._write_v1()

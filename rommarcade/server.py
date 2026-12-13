@@ -503,8 +503,13 @@ class App:
         no PIN cannot report a session that was never created, and #329's gate
         clause cannot change which shell renders (#329).
         """
-        if not self.kiosk_enabled() or not self.kiosk_has_pin():
+        if not self.kiosk_enabled():
             return False
+        # No `has_pin` here: a keyless home has no gate, so the session it can
+        # mint is the whole answer (#333).  It is still a session — false until
+        # somebody asks — which is the distinction #329 lost by publishing the
+        # write gate, and the reason this is "did a person unlock", not "may
+        # this request write".
         return self.operator.valid(token)
 
     def writes_allowed(self, token: str | None) -> bool:
@@ -574,7 +579,15 @@ class App:
 
     def kiosk_unlock(self, pin: Any) -> dict[str, Any]:
         if not self.kiosk_has_pin():
-            raise HttpError(409, "No PIN is set on this machine.")
+            # Nothing to check, and nothing to destroy: mint the session the
+            # person is entitled to and let the desktop render, rather than
+            # disabling Big Picture to reach it (#333).
+            token = self.operator.grant()
+            self.operator.touch(token)
+            # Same shape as the PIN path: the route reads `token` and
+            # `expires_in` for the cookie, and the status block rides along.
+            return {**_both_names({**self.kiosk_status(), "authorized": True}),
+                    "token": token, "expires_in": self.operator.window}
         remaining = self.kiosk_locked_until() - time.time()
         if remaining > kiosk_policy.MAX_BACKOFF:
             # A stamp beyond the ladder's ceiling cannot be a real penalty: the
