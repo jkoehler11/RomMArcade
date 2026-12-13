@@ -501,7 +501,13 @@ class App:
         exactly one answer here and both the config PUT and the launch route
         ask the same question.
         """
-        if not self.kiosk_enabled():
+        # A lock with no key cannot be enforced: an enabled lock that never got
+        # a PIN would refuse every write and offer a remedy that does not exist
+        # ("Enter the PIN in Settings" on a home where Settings has no PIN to
+        # enter).  `_migrate` can produce exactly that from a v1 file that was
+        # enabled before its PIN was written, and #328 makes the state reachable
+        # on screen, so the gate stops pretending it is locked.
+        if not self.kiosk_enabled() or not self.kiosk_has_pin():
             return True
         if self.operator.valid(token):
             self.operator.touch(token)

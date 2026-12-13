@@ -197,6 +197,48 @@ describe('Big Picture connection states', () => {
     await new Promise((resolve) => setTimeout(resolve, 40))
     expect(unset.text()).toContain('This cabinet has no RomM server set up.')
     expect(unset.text()).not.toContain('Retry')
+    // #328: the sentence's remedy is the only one on this screen, and the
+    // chord that normally leaves is unadvertised — so the exit is visible.
+    expect(unset.text()).toContain('Leave Big Picture')
+  })
+
+  it('names the missing server when there is no cause to read (#328)', async () => {
+    // A home with no server reports `configured: false` and no `server.cause`,
+    // so keying the table on the cause alone left this state showing "no games
+    // installed" — the empty-shelf sentence for a cabinet with no server.
+    const wrapper = mountWith({ configured: false, lock: { enabled: true, platforms: [] }, server: { cause: null } })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(wrapper.text()).toContain('This cabinet has no RomM server set up.')
+    expect(wrapper.text()).toContain('Leave Big Picture')
+    expect(wrapper.text()).not.toContain('no games installed')
+    // No legend where no key acts, and one control: the header's Exit would
+    // open a PIN sheet on a home where no PIN exists.
+    expect(wrapper.find('.kiosk-hint').exists()).toBe(false)
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Leave Big Picture'])
+  })
+
+  it('renders the unconfigured cabinet instead of bouncing to the desktop (#328)', async () => {
+    // The mount guard treated `!configured` as "not a cabinet", which made the
+    // sentence above dead code: `/kiosk` left before the branch could render.
+    const replaced: string[] = []
+    vi.spyOn(window.location, 'replace').mockImplementation(((url: string) => { replaced.push(url) }) as never)
+    const unset = mountWith({
+      configured: false,
+      lock: { enabled: true, platforms: [], has_pin: true },
+      server: { cause: 'not_configured' },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(unset.text()).toContain('This cabinet has no RomM server set up.')
+    expect(replaced).toEqual([])
+  })
+
+  it('still leaves when Big Picture itself is off', async () => {
+    // The half of the guard that has to survive: mode off is not a cabinet.
+    const replaced: string[] = []
+    vi.spyOn(window.location, 'replace').mockImplementation(((url: string) => { replaced.push(url) }) as never)
+    mountWith({ configured: true, lock: { enabled: false, platforms: [] } })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(replaced).toEqual(['/'])
   })
 })
 

@@ -552,6 +552,26 @@ class LockMigrationTests(unittest.TestCase):
             json.dump({"version": 1, "kiosk": section}, handle)
         return section
 
+    def test_a_lock_with_no_pin_does_not_refuse_writes(self):
+        """A lock with no key cannot be enforced (#328).
+
+        `_migrate` copies `kiosk.enabled` across and has no rule about
+        `pin_hash`, so a v1 file that was enabled before its PIN was written
+        arrives enabled and keyless.  The gate used to refuse every write and
+        answer "Enter the PIN in Settings" — on a home where Settings has no
+        PIN to enter, and which #328 now renders as a cabinet.
+        """
+        store = ConfigStore(self.path)
+        store.update({"lock": {"enabled": True}})
+        app = App(store)
+        self.assertTrue(app.kiosk_enabled())
+        self.assertFalse(app.kiosk_has_pin())
+        self.assertTrue(app.writes_allowed(None))
+        status, _headers, payload = app.dispatch(
+            "PUT", "/api/config", {}, {"ui": {"theme": "dark"}}, {}
+        )
+        self.assertEqual(status, 200, payload)
+
     def test_an_old_config_boots_locked_with_the_same_pin(self):
         old = self._write_v1()
         store = ConfigStore(self.path)
