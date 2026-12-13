@@ -293,6 +293,20 @@ def default_config() -> dict[str, Any]:
 # future move enumerate from this rather than from what a person remembers.
 LOCK_FIELDS = tuple(default_config()["lock"])
 
+# What `ui.last_seen_version` becomes when a config predates the field.  A real
+# version rather than a marker like "<0.20.6", because the next reader compares
+# it: the what's-new card selects the entries newer than this value, and a
+# string whose first component parses as NaN would silently select none for
+# exactly the migrating home the card exists for.
+#
+# 0.20.5 is the newest release that wrote config version 1 — 0.20.6 introduced
+# version 2 and this field — so it is a fact the schema records rather than a
+# guess.  The cost, stated rather than hidden: a v1 file from an older 0.20.x
+# build is treated as 0.20.5, so any future entry keyed to 0.20.2-0.20.5 would
+# be skipped for it.  The table starts at 0.20.6, so the error is invisible
+# today and stays bounded rather than compounding.
+MIGRATED_SEEN_VERSION = "0.20.5"
+
 
 def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Drop sections a previous version owned and this one does not.
@@ -307,6 +321,15 @@ def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     # that goes missing reads as "show everything".
     legacy = data.pop("kiosk", None)
     if isinstance(legacy, dict):
+        # A file that still calls the lock `kiosk` was written by a build that
+        # predates `ui.last_seen_version`, and this person was here before:
+        # leaving the key empty reads as "fresh install" and suppresses the
+        # card the upgrade exists to show (#323).  A sentinel rather than a
+        # version, because only its inequality with the running version
+        # matters and a guessed number could be wrong.
+        ui = data.setdefault("ui", {})
+        if isinstance(ui, dict) and not ui.get("last_seen_version"):
+            ui["last_seen_version"] = MIGRATED_SEEN_VERSION
         lock = data.setdefault("lock", {})
         if isinstance(lock, dict):
             # A `lock` that already holds a PIN is this version's own record: a

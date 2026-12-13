@@ -964,6 +964,36 @@ class WhatsNewBootTests(unittest.TestCase):
         self.assertEqual(app.previous_version, "0.20.5")
         self.assertEqual(app.config.get()["ui"]["last_seen_version"], app_version)
 
+    def test_a_version_one_home_from_the_previous_release_has_a_previous_version(self):
+        """The row that seeds nothing, which is what hid the defect (#323).
+
+        A real 0.20.5 config cannot contain `ui.last_seen_version` — the field
+        did not exist — so a row that writes it into the fixture passes while
+        every actual 0.20.5 home boots as a fresh install and never draws the
+        card.  Here the file is written by hand in the 0.20.x shape.
+        """
+        path = os.path.join(self.tmp, "legacy.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(
+                {
+                    "version": 1,
+                    "kiosk": {"enabled": True, "platforms": ["snes"], "idle_minutes": 2},
+                },
+                handle,
+            )
+        app = App(ConfigStore(path))
+        self.assertTrue(app.previous_version, "a v1 home is not a fresh install")
+        self.assertEqual(app.previous_version, "0.20.5")
+        # The card's delta rule compares this value against a release, so it has
+        # to parse as a version: a marker like "<0.20.6" turns the first
+        # component into NaN and selects no entries, which is the defect this
+        # row exists for (#324).
+        parts = app.previous_version.split(".")
+        self.assertTrue(all(part.isdigit() for part in parts), app.previous_version)
+        self.assertNotEqual(app.previous_version, app_version)
+        status, _headers, payload = app.dispatch("GET", "/api/status", {}, None, {})
+        self.assertEqual(payload["previous_version"], app.previous_version)
+
     def test_the_same_version_writes_nothing_new(self):
         app = self._boot(app_version)
         self.assertEqual(app.previous_version, app_version)
