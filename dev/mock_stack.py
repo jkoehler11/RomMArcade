@@ -19,6 +19,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -1083,9 +1084,79 @@ class MockRomM(BaseHTTPRequestHandler):
         return self._json({"detail": "not found"}, 404)
 
 
+MOCK_PIN = "1234"
+
+
+def seed_installed_roms(app, emu_root: str, big_picture: bool = False) -> list[dict]:
+    """Put a couple of games on disk, as an install, so the cabinet has a shelf.
+
+    The cabinet's shelves need `rom.installed` and `platform.local.installed_count`,
+    and neither is a fixture field: `enrich_rom` reads `state.install_for(rom_id)`,
+    which only answers for an install that was *recorded* and still exists on
+    disk.  Writing `"installed": true` into the mock's rom dict is overwritten by
+    the app, and the cabinet then renders its empty state while the row measures
+    nothing (#318).
+
+    One game on two platforms, so a shelf cycle has somewhere to go.
+    """
+    from rommarcade import kiosk as kiosk_policy
+
+    seeded = []
+    for slug in ("snes", "gba"):
+        rom = next((row for row in ROMS if row.get("platform_slug") == slug), None)
+        if rom is None:
+            continue
+        folder = os.path.join(emu_root, "roms", slug)
+        os.makedirs(folder, exist_ok=True)
+        name = f"{rom['name']} (Mock).zip"
+        path = os.path.join(folder, name)
+        with open(path, "wb") as handle:
+            # A zip magic number and a few bytes: the scan asks whether the file
+            # is there, not whether it launches.
+            handle.write(b"PK\x03\x04mock-rom-payload")
+        app.state.record_install(rom, path, os.path.getsize(path), slug)
+        seeded.append(rom)
+    if seeded:
+        # `installed_count` is only counted while the emulation provider is on:
+        # the mapping is EmuLibrary's, and with it off every count is zero (the
+        # cabinet then shows "no games installed" no matter what is on disk).
+        app.config.update({"emulation": {"enabled": True}})
+        if big_picture:
+            # Off by default: enabling the lock turns every mutating route into a
+            # 403 for any harness that shares this stack (the upload race does),
+            # and a fixture that silently gates writes is a fixture that breaks
+            # other people's rows.  `--bigpicture` turns it on for a cabinet run.
+            secret = kiosk_policy.hash_pin(MOCK_PIN)
+            app.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+            app.config.update({"lock": {"enabled": True}})
+        # The platform list carries `installed_count` from the install state and
+        # is cached for 90 s, and the warm thread may already have built it.  Drop
+        # the caches and rebuild once, synchronously, so the first request cannot
+        # serve a list that predates the seed.
+        # `_cache_clear()` is what the config route calls after a change: it
+        # drops the platform list and warms it, so the first request cannot be
+        # answered from a list built before the seed.
+        try:
+            # The config route does both after an emulation change: refresh the
+            # EmuLibrary catalogue, then drop and warm the platform list.  The
+            # provider's availability settles on a background probe, so read it
+            # once before the rebuild or the first list is built as "off".
+            app.emulation_status()
+            time.sleep(0.3)
+            app.emulibrary.refresh()
+            app._cache_clear()
+            app.platforms()
+        except Exception as exc:  # noqa: BLE001 - a fixture must not fail the stack
+            print(f"mock: platform warm after seed failed: {exc}", flush=True)
+    return seeded
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8791)
+    # Seed an installed shelf (and, with --bigpicture, the lock a cabinet needs).
+    parser.add_argument("--bigpicture", action="store_true", default=False,
+                        help="turn Big Picture on so /kiosk renders (operator PIN 1234)")
     # The fake RomM normally takes an ephemeral port; pinning it lets a test
     # drive the fake directly instead of guessing which port is which.
     parser.add_argument("--fake-port", type=int, default=0)
@@ -1186,11 +1257,18 @@ def main():
         "states_root": os.path.join(emu, "states"),
         "tools_root": os.path.join(emu, "tools"),
     }, create=True)
+    # A cabinet with no shelf cannot be measured: the pad, the legend and the
+    # focus ring all need one tile to act on.
+    seeded = seed_installed_roms(app, emu, big_picture=args.bigpicture)
     httpd = Server(("127.0.0.1", args.port), Handler, app)
     print(f"RomMArcade mock stack on http://127.0.0.1:{args.port}  (RomM {fake_port}, EmuLibrary {emu})")
     # The fixture lives in this process, on this port: a separate `rommarcade
     # serve` against the same config would show the real service and none of it.
     print(f"open http://127.0.0.1:{args.port}/#/settings/about for the About card")
+    if seeded:
+        print("seeded installs: " + ", ".join(row["name"] for row in seeded), flush=True)
+        if args.bigpicture:
+            print(f"Big Picture is on; the operator PIN is {MOCK_PIN}", flush=True)
     print(f"MOCK_ROMM_PORT={fake_port}", flush=True)
     if updates_state:
         print(f"MOCK_UPDATES={updates_state}", flush=True)
