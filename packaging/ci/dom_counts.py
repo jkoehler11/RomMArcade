@@ -11,8 +11,50 @@ that paints in stages is the reading that reported a working build as blank.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from html.parser import HTMLParser
+
+TAG_RE = re.compile(r"<[^>]+>")
+ENTITIES = {"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'",
+            "&apos;": "'", "&nbsp;": " "}
+
+
+def _text(html: str) -> str:
+    plain = TAG_RE.sub(" ", html)
+    for entity, char in ENTITIES.items():
+        plain = plain.replace(entity, char)
+    return " ".join(plain.split())
+
+
+def card_facts(html: str) -> dict:
+    """What the what's-new card says, and whether the page is the cabinet.
+
+    A cabinet screen is also `0` game cards, so a control row that only counts
+    cards passes on a page that has nothing to do with the defect. These are
+    the facts that decide which screen was measured.
+    """
+    facts = {"present": False, "heading": None, "items": [], "href": None,
+             "kiosk": bool(re.search(r'class="kiosk[\s"]', html))}
+    idx = html.find('class="whats-new')
+    if idx == -1:
+        return facts
+    end = html.find("</section>", idx)
+    seg = html[idx:end if end != -1 else len(html)]
+    facts["present"] = True
+    m = re.search(r"<strong[^>]*>(.*?)</strong>", seg, re.S)
+    if m:
+        facts["heading"] = _text(m.group(1))
+    facts["items"] = [_text(item) for item in re.findall(r"<li[^>]*>(.*?)</li>", seg, re.S)]
+    for anchor in re.findall(r"<a\b[^>]*>", seg):
+        if "wn-link" not in anchor:
+            continue
+        href = re.search(r'href="([^"]*)"', anchor)
+        if href:
+            facts["href"] = href.group(1)
+            break
+    return facts
+
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
         "meta", "param", "source", "track", "wbr"}
@@ -85,13 +127,21 @@ def main() -> int:
         i = args.index("--chunk")
         chunk = args[i + 1]
         del args[i:i + 2]
+    want_card = "--card" in args
+    if want_card:
+        del args[args.index("--card")]
     dumps = args
     out: dict = {"dumps": []}
     for path in dumps:
         c = read(path)
-        out["dumps"].append({"file": path, "game_cards": c.game_cards,
-                             "view_children": c.view_children, "card": c.card,
-                             "view_found": c.view_found, "app": c.app})
+        entry = {"file": path, "game_cards": c.game_cards,
+                 "view_children": c.view_children, "card": c.card,
+                 "view_found": c.view_found, "app": c.app}
+        if want_card:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                entry["card_facts"] = card_facts(fh.read())
+        out["dumps"].append(entry)
+
     if len(dumps) > 1:
         a, b = out["dumps"][0], out["dumps"][1]
         out["stable"] = (a["game_cards"] == b["game_cards"]
