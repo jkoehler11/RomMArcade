@@ -152,6 +152,10 @@ RELEASES: dict[str, list[str]] = {
     # version with no published build cannot have a body or a sha to record.
     "0.20.7": [],
     "0.20.8": [],
+    # Bumped, not yet published: same window as 0.20.7/0.20.8 above.  The
+    # fixture must know the version this tree reports, or every card that names
+    # a build describes a release the mock says does not exist.
+    "0.21.0": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
