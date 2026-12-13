@@ -94,13 +94,16 @@ let bootClock: number | undefined
 function startBootClock(): void {
   if (bootClock !== undefined) return
   bootClock = window.setInterval(() => {
+    // A tick can land after the environment is gone (#363): `window` is the
+    // first thing to disappear, and the interval is the last thing to stop.
+    if (typeof window === 'undefined' || unmounted) return
     if (status.status.value === null && !status.fatal.value) bootElapsed.value += 1
     else stopBootClock()
   }, 1000)
 }
 function stopBootClock(): void {
   if (bootClock === undefined) return
-  window.clearInterval(bootClock)
+  if (typeof window !== 'undefined') window.clearInterval(bootClock)
   bootClock = undefined
 }
 const connection = computed(() => {
@@ -714,6 +717,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('hashchange', onHashChange)
   cancelAnimationFrame(frame)
   clearTimeout(idleTimer)
+  // The boot clock is a fifth timer and was cleared only by its own watcher,
+  // which never runs if the screen goes away while it is still counting (#363).
+  stopBootClock()
   if (clockTimer !== undefined) window.clearInterval(clockTimer)
   clockTimer = undefined
 })
