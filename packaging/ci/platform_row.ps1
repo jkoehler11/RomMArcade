@@ -19,7 +19,12 @@
 param(
   [Parameter(Mandatory)] [string] $Tag,
   [Parameter(Mandatory)] [ValidateSet('pass', 'fail')] [string] $Mode,
-  [Parameter(Mandatory)] [string] $Root
+  [Parameter(Mandatory)] [string] $Root,
+  # The version the user came from. Only the control uses it (it seeds
+  # `ui.last_seen_version`); the subject deliberately relies on the migration
+  # sentinel instead. Required rather than defaulted: a guessed crossing
+  # compares a correct artifact against the wrong number.
+  [Parameter(Mandatory)] [string] $Previous
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,8 +102,19 @@ $config = [ordered]@{
   emulation     = @{ enabled = $true; platform_emulators = @{} }
   web           = @{ bind = '127.0.0.1'; port = 8790; window = @{} }
 }
+# The control has to reproduce the *card instead of the page*, and with no
+# `ui.last_seen_version` v0.20.6 selects no card at all: measured on run
+# 49153235398, its window held the shell, "Connected / Up to date", the jukebox
+# bar and `<main class="view"><!----><!----></main>` — blank, but with no card,
+# so the row's own claim was not what it measured. Seeding the crossing gives it
+# the state the defect is about. The subject keeps the sentinel path, so both
+# shapes stay covered across the two jobs.
+if ($Mode -eq 'fail') {
+  $config['ui'] = @{ last_seen_version = $Previous }
+}
 ($config | ConvertTo-Json -Depth 6) | Set-Content -Path (Join-Path $appHome 'config.json') -Encoding utf8
-Say "home_seeded=server,kiosk,no_ui_key"
+if ($Mode -eq 'fail') { Say "home_seeded=server,kiosk,ui.last_seen_version=$Previous" }
+else { Say "home_seeded=server,kiosk,no_ui_key (migration sentinel path)" }
 
 # 4b. Pin the update check at a local "latest" that names the running version.
 #     Without this the row measures whatever GitHub's latest happens to be: with
@@ -229,12 +245,14 @@ if ($Mode -eq 'pass') {
   Say "assert view_children<=1 got=$($d.view_children)"
   Say "assert card_drawn got=$($d.card) (the defect: the card *instead of* the page)"
   Say "assert stable got=$($counts.stable)"
+  Say "assert previous_version got=$($status.previous_version) want=$Previous"
   Say "assert kiosk_screen got=$($d.card_facts.kiosk) want=false"
   # Blank is not the claim. A cabinet screen and an unrendered page are both 0
   # cards / <=1 child; the card being present is what separates the defect from
   # every other empty page, and it is what the Linux control already asserts.
   $ok = $d.game_cards -eq 0 -and $d.view_children -le 1 -and $counts.stable `
-    -and [bool]$d.card -and (-not [bool]$d.card_facts.kiosk)
+    -and [bool]$d.card -and (-not [bool]$d.card_facts.kiosk) `
+    -and $status.previous_version -eq $Previous
 }
 
 try { Stop-Process -Id $app.Id -Force } catch {}

@@ -115,7 +115,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./packaging/ci/platform_row.ps1 -Tag '${{ inputs.tag }}' -Mode pass -Root (Get-Location)
+        run: ./packaging/ci/platform_row.ps1 -Tag '${{ inputs.tag }}' -Mode pass -Root (Get-Location) -Previous '${{ inputs.previous }}'
 
       - name: Keep the evidence
         if: always()
@@ -150,7 +150,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./packaging/ci/platform_row.ps1 -Tag '${{ inputs.control-tag }}' -Mode fail -Root (Get-Location)
+        run: ./packaging/ci/platform_row.ps1 -Tag '${{ inputs.control-tag }}' -Mode fail -Root (Get-Location) -Previous '${{ inputs.control-previous }}'
 
       - name: Keep the evidence
         if: always()
