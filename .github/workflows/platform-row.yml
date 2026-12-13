@@ -56,9 +56,11 @@ jobs:
     needs: validate
     runs-on: windows-2022
     steps:
+      # The scripts come from the default branch, not from the tag: a tag cut
+      # before this row existed has no copy of it, and a row must never run its
+      # own assertions out of the tree it is judging.  The *artifact* is
+      # downloaded from the tag by the script, which is the thing under test.
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag }}
 
       - uses: actions/setup-python@v5
         with:
@@ -95,8 +97,6 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.control-tag }}
 
       - uses: actions/setup-python@v5
         with:
