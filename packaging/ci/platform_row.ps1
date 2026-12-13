@@ -160,14 +160,20 @@ for ($i = 1; $i -le 2; $i++) {
   Say "dump$i bytes=$((Get-Item $out).Length)"
 }
 
-# 7. What the release says this build's bundle is.
-$index = Join-Path $Root 'rommarcade/web/index.html'
+# 7. What bundle the *served page* must be carrying.
+#    Read it from the artifact's own HTTP surface, never from this checkout:
+#    `$Root/rommarcade/web/index.html` is the default branch, so the moment
+#    `main` moves past the tag the row compares a correct artifact against the
+#    next release's chunk and goes red forever. Measured on run 49123554297:
+#    chunk_expected=assets/app-B-OFKwXU.js (main) against an artifact serving
+#    app-CdzSbzIg.js, with every other assertion green.
 $chunk = ''
-if (Test-Path $index) {
-  $m = [regex]::Match((Get-Content $index -Raw), 'assets/app-[A-Za-z0-9_-]+\.js')
+try {
+  $indexHtml = (Invoke-WebRequest -Uri 'http://127.0.0.1:8790/' -TimeoutSec 10 -UseBasicParsing).Content
+  $m = [regex]::Match($indexHtml, 'assets/app-[A-Za-z0-9_-]+\.js')
   if ($m.Success) { $chunk = $m.Value }
-}
-Say "chunk_expected=$chunk"
+} catch {}
+Say "chunk_expected=$chunk source=artifact"
 
 $countsPath = Join-Path $work 'counts.json'
 $pythonArgs = @((Join-Path $Root 'packaging/ci/dom_counts.py')) + $dumps
