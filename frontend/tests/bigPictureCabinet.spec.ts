@@ -86,6 +86,7 @@ const PLATFORMS = [
 function mountApp() {
   const queryClient = new QueryClient()
   return mount(KioskApp, {
+    attachTo: document.body,
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
       stubs: { PlatformArt: true, CoverImage: true, PinDialog: true, ToastStack: true },
@@ -199,7 +200,7 @@ describe('Big Picture connection states', () => {
     expect(unset.text()).not.toContain('Retry')
     // #328: the sentence's remedy is the only one on this screen, and the
     // chord that normally leaves is unadvertised — so the exit is visible.
-    expect(unset.text()).toContain('Leave Big Picture')
+    expect(unset.findAll('button').map((button) => button.text())).toEqual(['Exit'])
   })
 
   it('names the missing server when there is no cause to read (#328)', async () => {
@@ -209,12 +210,11 @@ describe('Big Picture connection states', () => {
     const wrapper = mountWith({ configured: false, lock: { enabled: true, platforms: [] }, server: { cause: null } })
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(wrapper.text()).toContain('This cabinet has no RomM server set up.')
-    expect(wrapper.text()).toContain('Leave Big Picture')
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Exit'])
     expect(wrapper.text()).not.toContain('no games installed')
-    // No legend where no key acts, and one control: the header's Exit would
-    // open a PIN sheet on a home where no PIN exists.
+    // No legend where no key acts, and exactly one exit on the screen (#333).
     expect(wrapper.find('.kiosk-hint').exists()).toBe(false)
-    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Leave Big Picture'])
+    expect(wrapper.findAll('button').map((button) => button.text())).toEqual(['Exit'])
   })
 
   it('renders the unconfigured cabinet instead of bouncing to the desktop (#328)', async () => {
@@ -239,6 +239,39 @@ describe('Big Picture connection states', () => {
     mountWith({ configured: true, lock: { enabled: false, platforms: [] } })
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(replaced).toEqual(['/'])
+  })
+})
+
+describe('one exit per screen (#333)', () => {
+  it('keeps an exit on every connection state, and only `offline` also retries', async () => {
+    for (const cause of ['offline', 'auth', 'not_configured']) {
+      state.status = ref({ configured: true, previous_version: '', lock: { enabled: true, platforms: [], has_pin: true }, server: { cause } })
+      const wrapper = mountApp()
+      await new Promise((resolve) => setTimeout(resolve, 180))
+      const labels = wrapper.findAll('button').map((button) => button.text())
+      // `offline` is the state a person reaches after ten seconds of waiting,
+      // and it used to be the only cause with no way out at all.
+      expect(labels.filter((label) => label === 'Exit'), cause).toHaveLength(1)
+      expect(labels.includes('Retry'), cause).toBe(cause === 'offline')
+      expect(labels.includes('Leave Big Picture'), cause).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
+  it('puts the pad on the remedy, so `A` is not a click on BODY', async () => {
+    state.status = ref({ configured: true, previous_version: '', lock: { enabled: true, platforms: [], has_pin: true }, server: { cause: 'offline' } })
+    const wrapper = mountApp()
+    await new Promise((resolve) => setTimeout(resolve, 180))
+    // `Retry` is the primary control on offline, so focus goes there; every
+    // other state focuses the exit.
+    expect(document.activeElement?.textContent?.trim()).toBe('Retry')
+    wrapper.unmount()
+
+    state.status = ref({ configured: false, previous_version: '', lock: { enabled: true, platforms: [], has_pin: true }, server: { cause: null } })
+    const second = mountApp()
+    await new Promise((resolve) => setTimeout(resolve, 180))
+    expect(document.activeElement?.textContent?.trim()).toBe('Exit')
+    second.unmount()
   })
 })
 
@@ -419,7 +452,9 @@ describe('Big Picture lock gate (#287)', () => {
   it('dismisses the Exit dialog on idle instead of cancelling the lock', async () => {
     vi.useFakeTimers()
     apiMock.lockRejects = false
-    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    // `has_pin` is what decides whether the exit asks: a keyless home leaves
+    // without a sheet it could not fill (#333).
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false, has_pin: true } })
     state.platforms = ref({ platforms: PLATFORMS })
     state.roms = ref({ items: [] })
     const wrapper = mountApp()

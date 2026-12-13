@@ -98,7 +98,9 @@ function mountCabinet() {
 
 beforeEach(() => {
   state.pressed = new Set()
-  state.status = ref({ configured: true, lock: { enabled: true, platforms: [] } })
+  // A PIN exists: without one the exit leaves directly instead of opening a
+  // sheet it could not fill (#333), and these rows are about the sheet.
+  state.status = ref({ configured: true, lock: { enabled: true, platforms: [], has_pin: true } })
   frames = []
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
     frames.push(callback)
