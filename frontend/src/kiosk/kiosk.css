@@ -204,5 +204,18 @@
    tablist rather than a second navigation. */
 .kiosk-shelves { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .kiosk-shelf-tab { height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 16px; font-weight: 600; cursor: pointer; }
-.kiosk-shelf-tab.on { color: var(--text); border-color: var(--cyan); background: rgba(34, 211, 238, .08); }
+.kiosk-shelf-tab.on { color: var(--text); border-color: var(--cyan); background: rgba(34, 211, 238, .14); font-weight: 700; }
 [data-density="ten-foot"] .kiosk-shelf-tab { height: 52px; font-size: 18px; }
+
+/* --------------------------------------------------------- ten-foot shelf ---
+   #356: the shelf kept the desktop scale under a 46 px heading, so the game
+   name - the choice - was smaller than the tab describing the shelf, and the
+   legend that teaches `Hold B` and `LB/RB` (#319, #320) rendered at 10.5 px at
+   the bottom edge of a screen three metres away.  A hold can only be learned by
+   being told, so that string is a discovery path, not furniture. */
+[data-density="ten-foot"] .kiosk-card .n { font-size: 22px; }
+[data-density="ten-foot"] .kiosk-sub { font-size: 18px; }
+[data-density="ten-foot"] .kiosk-hint { font-size: 18px; color: var(--muted); opacity: 1; }
+/* A file size says nothing to a person holding a controller: on a desk it sits
+   beside a detail panel and a pointer, here it costs a line under the title. */
+[data-density="ten-foot"] .kiosk-card .s { display: none; }

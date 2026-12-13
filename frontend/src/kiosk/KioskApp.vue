@@ -246,7 +246,10 @@ const showShelves = computed(() => !connection.value
 // once there is a second shelf, and `Hold B` is a real gesture now (#319).
 const padLegend = computed(() => {
   const parts = ['Move', 'A play', 'B back', 'Hold B exit']
-  if (shelves.value.length > 1) parts.push('LB/RB shelves')
+  // Only while there is a tab row to walk: a cabinet with nothing installed
+  // has no shelves, and a legend entry for a key that does nothing is the
+  // shape #328 removed.
+  if (showShelves.value && shelves.value.length > 1) parts.push('LB/RB shelves')
   return parts.join(' · ')
 })
 
