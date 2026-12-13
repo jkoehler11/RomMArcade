@@ -126,6 +126,31 @@ async function openExitSheet(wrapper: ReturnType<typeof mountCabinet>) {
   return Array.from(document.querySelectorAll<HTMLElement>('.pin-key'))
 }
 
+describe('hint bar follows the device (#321)', () => {
+  it('names the keyboard until a pad has actually been used', async () => {
+    const wrapper = mountCabinet()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    pump()
+    const hint = wrapper.get('.kiosk-hint').text()
+    expect(hint).toContain('Arrows to move')
+    expect(hint).not.toContain('D-pad move')
+  })
+
+  it('switches to the three keys that work once a pad is seen', async () => {
+    const wrapper = mountCabinet()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    pump()
+    state.pressed = new Set([15])   // any pad edge
+    pump()
+    await wrapper.vm.$nextTick()
+    const hint = wrapper.get('.kiosk-hint').text()
+    // `LB`/`RB` and `Hold B` are not wired, so they must not be advertised.
+    expect(hint).toContain('D-pad move · A play · B back')
+    expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
+    expect(hint).not.toContain('LB')
+  })
+})
+
 describe('pad wiring in the cabinet (#316)', () => {
   it('moves focus inside a dialog when a direction is pressed', async () => {
     const wrapper = mountCabinet()

@@ -188,6 +188,10 @@ const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 }
 const padState: Record<string, boolean> = {}
+// Set on the first pad edge, so the hint bar stops telling a controller user to
+// press Ctrl+Alt+Shift+Q. `touch()` cannot answer this: it fires for keyboard
+// input too.
+const padSeen = ref(false)
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
 
@@ -349,6 +353,7 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
     if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
       || Array.from(pad.buttons).some((button) => button.pressed)) touch()
     for (const name of padEdges(pad, padState)) {
+      padSeen.value = true
       // The keyboard was guarded in #292 and the pad was not: while a dialog is
       // up, the dialog owns every press and nothing reaches the shelf.
       const intent = padIntent(name, dialogIsOpen())
@@ -493,7 +498,14 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="kiosk-hint"><AppIcon name="settings" :size="12" /> Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</div>
+    <!-- Only keys that work on this device: the four keyboard names are not a
+         controller, and LB/RB and Hold B are not wired yet, so they are absent
+         rather than advertised (see the release notes' limitations). -->
+    <div class="kiosk-hint">
+      <AppIcon name="settings" :size="12" />
+      <span v-if="padSeen">D-pad move · A play · B back</span>
+      <span v-else>Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</span>
+    </div>
 
     <div v-if="lockFailed" class="kiosk-banner" role="alert">
       <span>Locking did not go through. The PIN is still active.</span>
