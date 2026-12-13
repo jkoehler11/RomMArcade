@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -40,6 +40,19 @@ const refreshing = ref(false)
 // from anywhere, and `/search/:query` stays as the deeplink a hit can open.
 const searchOpen = ref(false)
 const whatsNewDismissed = ref(false)
+// Dismissing the card unmounts the section holding the focused button, so
+// focus falls to `<body>` and the next Tab starts at the top of the document —
+// on the one launch where the layout moved and the card was the explanation
+// (#343). The shell owns the page region, so it owns the landing spot.
+const shell = ref<InstanceType<typeof AppShell> | null>(null)
+
+watch(whatsNewDismissed, async (dismissed, was) => {
+  // Only on the transition the card itself makes, and only after it has gone:
+  // no focus move on mount, and none on a launch that had no card to dismiss.
+  if (!dismissed || was) return
+  await nextTick()
+  shell.value?.focusView()
+})
 const searchSeed = ref('')
 
 function openSearch(query = ''): void {
@@ -174,7 +187,7 @@ onMounted(async () => {
     <p v-if="bootSlow" class="boot-note">Still connecting to your RomM server…</p>
   </div>
 
-  <AppShell v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
+  <AppShell ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
     <template #header>
       <SearchBox />
       <UpdatePill />

@@ -12,8 +12,8 @@
  * flag: the card was behaving the whole time, the page was missing.  A test on
  * the flag passes on the broken tree.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { VueQueryPlugin } from '@tanstack/vue-query'
@@ -83,7 +83,10 @@ async function mountApp() {
   // wrong reason on a fixed tree and fail for the wrong one on the broken tree.
   await router.push('/')
   await router.isReady()
-  return mount(App, {
+  const wrapper = mount(App, {
+    // Attached on purpose: a detached tree's `focus()` is a no-op in jsdom, so a
+    // focus row there passes for a reason nobody would accept as proof.
+    attachTo: document.body,
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never],
       stubs: {
@@ -99,7 +102,20 @@ async function mountApp() {
       },
     },
   })
+  mounted.push(wrapper)
+  return wrapper
 }
+
+/**
+ * A mounted shell keeps its watchers and its `document` listeners alive, so an
+ * unmounted wrapper answers the next row's click.  Every mount is tracked and
+ * torn down between rows.
+ */
+const mounted: Array<{ unmount: () => void }> = []
+
+afterEach(() => {
+  while (mounted.length) mounted.pop()?.unmount()
+})
 
 function baseStatus(overrides: Record<string, unknown> = {}) {
   return {
@@ -161,5 +177,54 @@ describe('the page renders whatever else the launch draws', () => {
 
     expect(wrapper.get('.view').text()).toContain("RomMArcade can't start")
     expect(wrapper.get('.view').find('.route-page').exists()).toBe(true)
+  })
+})
+
+describe('dismissing the card leaves the person somewhere', () => {
+  // #343: clicking `Got it` unmounts the `<section>` that holds the focused
+  // button, so focus fell to `<body>` and the next Tab started at the top of the
+  // document — on the one launch where the layout moved under them and the card
+  // is the thing explaining why.
+  const crossing = () => ref(baseStatus({ version: '0.20.6', previous_version: '0.20.5' }))
+
+  it('moves focus to the page when the card is dismissed', async () => {
+    state.status = crossing()
+    const wrapper = await mountApp()
+    await nextTick()
+    await nextTick()
+
+    const card = wrapper.get('.whats-new')
+    await card.get('button').trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.whats-new').exists()).toBe(false)
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(wrapper.get('.view').element)
+    // The page is still there after the card goes: the dismissal is a removal
+    // of one child, not a toggle of the route.
+    expect(wrapper.get('.view').find('.route-page').exists()).toBe(true)
+  })
+
+  it('does not take focus on mount, even when the card is drawn', async () => {
+    // The card is a `role="status"`: it announces without stealing focus. Moving
+    // focus on mount would turn a notice into a modal for every keyboard user.
+    state.status = crossing()
+    const wrapper = await mountApp()
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.whats-new').exists()).toBe(true)
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('leaves focus alone on a launch with no card', async () => {
+    state.status = ref(baseStatus())
+    const wrapper = await mountApp()
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.whats-new').exists()).toBe(false)
+    expect(document.activeElement).toBe(document.body)
   })
 })
