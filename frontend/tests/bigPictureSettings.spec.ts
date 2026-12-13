@@ -5,7 +5,7 @@
  * refused in words rather than silently meaning "all".
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 
@@ -16,9 +16,39 @@ const state = vi.hoisted(() => ({
 }))
 
 const saveConfig = vi.fn(async (_body: unknown) => ({}))
+const kioskDisable = vi.fn(async (_pin: string) => ({}))
 
 vi.mock('@/composables/queries', () => ({ usePlatformsQuery: () => state }))
-vi.mock('@/api/client', () => ({ api: { saveConfig: (body: unknown) => saveConfig(body) } }))
+// `ApiError` travels with the api: the sheet's wait clock reads the refusal's
+// `retry_after` through `instanceof`, so a mock without the class would make
+// every refusal path throw a TypeError instead of showing a sentence.
+vi.mock('@/api/client', () => {
+  class ApiError extends Error {
+    status: number
+    payload: Record<string, unknown>
+    constructor(message: string, status = 0, payload: Record<string, unknown> = {}) {
+      super(message)
+      this.name = 'ApiError'
+      this.status = status
+      this.payload = payload
+    }
+    get attemptsLeft(): number | undefined {
+      const value = this.payload.attempts_left
+      return typeof value === 'number' ? value : undefined
+    }
+    get retryAfter(): number | undefined {
+      const value = this.payload.retry_after
+      return typeof value === 'number' ? value : undefined
+    }
+  }
+  return {
+    ApiError,
+    api: {
+      saveConfig: (body: unknown) => saveConfig(body),
+      kioskDisable: (pin: string) => kioskDisable(pin),
+    },
+  }
+})
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
@@ -48,6 +78,8 @@ function mountView(kiosk: Record<string, unknown>) {
 
 beforeEach(() => {
   saveConfig.mockClear()
+  kioskDisable.mockClear()
+  kioskDisable.mockImplementation(async () => ({}))
 })
 
 describe('Big Picture settings', () => {
@@ -85,5 +117,49 @@ describe('Big Picture settings', () => {
     const all = wrapper.findAllComponents({ name: 'ToggleSwitch' }).at(0)
     await all?.vm.$emit('update:modelValue', true)
     expect(saveConfig).toHaveBeenCalledWith({ lock: { platforms: [] } })
+  })
+
+  it('puts the refusal and the wait it names onto the sheet itself', async () => {
+    const wrapper = mountView({ enabled: true, has_pin: true, platforms: [] })
+    // Turn off (PIN) is the one control that submits a PIN in this state.
+    const off = wrapper.findAll('button').find((button) => button.text().includes('Turn off'))
+    await off?.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    expect(sheet.props('visible')).toBe(true)
+
+    const { ApiError } = await import('@/api/client')
+    const sentence = 'Wrong PIN. Wait 30 seconds before trying again.'
+    kioskDisable.mockImplementation(async () => {
+      throw new ApiError(sentence, 401, { attempts: 3, retry_after: 30 })
+    })
+    sheet.vm.$emit('submit', '9999')
+    await flushPromises()
+
+    // The sentence is the service's; the wait is the number beside it. Both
+    // reach the widget that disables the keypad, which is the half #298 left
+    // unbuilt: a toast alone left a live keypad on a refused attempt.
+    expect(sheet.props('refusal')).toBe(sentence)
+    expect(sheet.props('wait')).toBe(30)
+    expect(sheet.props('visible')).toBe(true)
+  })
+
+  it('leaves the keypad live on a refusal that names no wait', async () => {
+    const wrapper = mountView({ enabled: true, has_pin: true, platforms: [] })
+    const off = wrapper.findAll('button').find((button) => button.text().includes('Turn off'))
+    await off?.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+
+    const { ApiError } = await import('@/api/client')
+    const sentence = 'Wrong PIN. 2 tries left.'
+    kioskDisable.mockImplementation(async () => {
+      throw new ApiError(sentence, 401, { attempts: 1, retry_after: 0, attempts_left: 2 })
+    })
+    sheet.vm.$emit('submit', '9999')
+    await flushPromises()
+
+    expect(sheet.props('refusal')).toBe(sentence)
+    // `retry_after: 0` is a number, not an absence: the first three misses
+    // must not lock the sheet.
+    expect(sheet.props('wait')).toBe(0)
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -9,7 +9,21 @@ const props = withDefaults(defineProps<{
   note?: string
   busy?: boolean
   closable?: boolean
-}>(), { title: 'Enter the PIN', note: '', busy: false, closable: true })
+  /** Seconds the field stays dead, read from the refusal's `retry_after`. */
+  wait?: number
+  /** The service's own refusal line, rendered verbatim: never recomposed here. */
+  refusal?: string
+  /** The wait this refusal asked for is over, so the field is live again. */
+  available?: boolean
+}>(), {
+  title: 'Enter the PIN',
+  note: '',
+  busy: false,
+  closable: true,
+  wait: 0,
+  refusal: '',
+  available: false,
+})
 
 const emit = defineEmits<{
   'update:visible': [visible: boolean]
@@ -20,21 +34,36 @@ const pin = ref('')
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back']
 
+// A lockout is the one state where the sheet must refuse input it can see:
+// the keypad is disabled and the submit says how long, because the next press
+// is what re-arms the wait.
+const locked = computed(() => props.wait > 0)
+const submitLabel = computed(() => (props.busy ? 'Checking…' : 'Unlock'))
+// The accessible name has to contain the visible label (2.5.3): voice and
+// switch control say what they read, and they read "30s".
+const submitName = computed(() => {
+  if (!locked.value) return undefined
+  const unit = props.wait === 1 ? 'second' : 'seconds'
+  return `${props.wait}s, try again in ${props.wait} ${unit}`
+})
+
 watch(() => props.visible, (open) => {
   if (open) pin.value = ''
 })
 
 function press(key: string): void {
+  if (props.busy || locked.value) return
   if (key === 'clear') pin.value = ''
   else if (key === 'back') pin.value = pin.value.slice(0, -1)
   else if (pin.value.length < 4) pin.value += key
 }
 
 function submit(): void {
-  if (pin.value.length === 4 && !props.busy) emit('submit', pin.value)
+  if (pin.value.length === 4 && !props.busy && !locked.value) emit('submit', pin.value)
 }
 
 function onDigit(event: KeyboardEvent): void {
+  if (props.busy || locked.value) return
   if (/^\d$/.test(event.key) && pin.value.length < 4) {
     event.preventDefault()
     pin.value += event.key
@@ -42,6 +71,10 @@ function onDigit(event: KeyboardEvent): void {
     event.preventDefault()
     pin.value = pin.value.slice(0, -1)
   } else if (event.key === 'Enter') {
+    // Enter is the sheet's submit only when the sheet itself has focus. On a
+    // button it is that button's key: swallowing it here made Enter do nothing
+    // on Cancel and on every digit (#351).
+    if (event.target !== event.currentTarget) return
     event.preventDefault()
     submit()
   }
@@ -60,6 +93,13 @@ function onDigit(event: KeyboardEvent): void {
   >
     <div class="pin-sheet" tabindex="0" @keydown="onDigit">
       <p v-if="note" class="note">{{ note }}</p>
+      <!-- One line, always true of the field. While the wait runs it is the
+           service's sentence, verbatim, because it is composed where the
+           numbers are and a second copy would be the first to drift. Once the
+           wait is over it states the field instead: the alarm is gone, and a
+           silent return to a live keypad is the same defect wearing calm. -->
+      <p v-if="refusal && available" class="available" role="status">You can try again.</p>
+      <p v-else-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
       <div class="pin-display" aria-label="PIN">
         <span v-for="n in 4" :key="n" class="pin-dot" :class="{ filled: pin.length >= n }" />
       </div>
@@ -69,6 +109,7 @@ function onDigit(event: KeyboardEvent): void {
           :key="key"
           class="pin-key"
           type="button"
+          :disabled="busy || locked"
           :aria-label="key === 'back' ? 'Backspace' : key === 'clear' ? 'Clear' : key"
           @click="press(key)"
         >
@@ -79,10 +120,21 @@ function onDigit(event: KeyboardEvent): void {
       </div>
       <div class="row end">
         <button v-if="closable" class="btn ghost" type="button" @click="emit('update:visible', false)">Cancel</button>
-        <button class="btn primary" type="button" :disabled="pin.length !== 4 || busy" @click="submit">
+        <button
+          class="btn primary"
+          type="button"
+          :disabled="pin.length !== 4 || busy || locked"
+          :aria-label="submitName"
+          @click="submit"
+        >
           <span v-if="busy" class="spinner" />
           <AppIcon v-else name="check" />
-          {{ busy ? 'Checking…' : 'Unlock' }}
+          <!-- The readout is its own span so it can hold its width while the
+               button text stays Cancel's size: `30s` is three glyphs and `9s`
+               is two, and a label that re-narrows every second is a blink at
+               three metres. -->
+          <span v-if="locked" class="wait-readout">{{ wait }}s</span>
+          <span v-else>{{ submitLabel }}</span>
         </button>
       </div>
     </div>
@@ -95,6 +147,28 @@ function onDigit(event: KeyboardEvent): void {
 /* The D-pad needs a target it can hit and the eye needs to read the digit at
    three metres (#279): 72 px under the cabinet's density, 52 px on a desk. */
 [data-density="ten-foot"] .pin-key { height: 72px; font-size: 26px; }
+/* The countdown is the only visible representation of the remaining time and
+   the thing a person presses against, so it is not the smallest type on the
+   cabinet: 15 px is a desk size. 20 px for the actions, 22 px for the readout. */
+[data-density="ten-foot"] .pin-sheet .btn { font-size: 20px; }
+/* The width is the load-bearing part and `5ch` is the value: measured live,
+   `3ch` holds `9s` against `30s` but the ladder climbs to 30 minutes
+   (`BACKOFF_SECONDS` ends at 1800), and `1800s` is five glyphs, so the button
+   grew 28 px mid-countdown and its width tracked the number every time the wait
+   crossed a decade. `5ch` is 76.5 px at this weight and covers the top of the
+   ladder, so the button is one size from the first wait to the clamp.
+   `tabular-nums` is declared and inert in Inter (measured: `111s` and `888s`
+   are identical with it forced to `normal`); it is kept because the fallback
+   face on another machine may differ, and credited with nothing. */
+.wait-readout { display: inline-block; min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
+[data-density="ten-foot"] .wait-readout { font-size: 22px; font-weight: 700; }
 .pin-key { height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
+.pin-key:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--text); }
+.refusal { margin: 0; color: var(--red); font-size: 14px; }
+/* The one line a person has to read to stop pressing keys: at three metres it
+   was 14 px beside 26 px digits, smaller than the note it contradicts. */
+.available { margin: 0; color: var(--muted); font-size: 14px; }
+[data-density="ten-foot"] .refusal,
+[data-density="ten-foot"] .available { font-size: 21px; line-height: 1.4; }
 </style>
