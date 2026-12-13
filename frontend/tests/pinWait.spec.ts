@@ -234,7 +234,10 @@ describe('the PIN sheet under a lockout', () => {
     // either half leaves the readout moving and looks identical from the DOM.
     const source = readFileSync(resolve(process.cwd(), 'src/components/settings/PinDialog.vue'), 'utf8')
     const rule = source.match(/\.wait-readout\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(rule).toContain('min-width: 3ch')
+    // The value, not the property name: the ladder ends at 1800 s, which is
+    // five glyphs, and `3ch` held only the `9s` against `30s` step. A row
+    // pinning `min-width:` alone let `3ch -> 1ch` through.
+    expect(rule).toContain('min-width: 5ch')
     expect(rule).toContain('font-variant-numeric: tabular-nums')
     // And the ten-foot sizes, which is the finding: 15 px was invisible in a
     // DOM dump and obvious three metres from the screen.

@@ -151,9 +151,16 @@ function onDigit(event: KeyboardEvent): void {
    the thing a person presses against, so it is not the smallest type on the
    cabinet: 15 px is a desk size. 20 px for the actions, 22 px for the readout. */
 [data-density="ten-foot"] .pin-sheet .btn { font-size: 20px; }
-/* Both halves are needed and neither covers the other: `min-width: 3ch` holds
-   `9s` against `30s`, `tabular-nums` holds `29s` against `30s`. */
-.wait-readout { display: inline-block; min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+/* The width is the load-bearing part and `5ch` is the value: measured live,
+   `3ch` holds `9s` against `30s` but the ladder climbs to 30 minutes
+   (`BACKOFF_SECONDS` ends at 1800), and `1800s` is five glyphs, so the button
+   grew 28 px mid-countdown and its width tracked the number every time the wait
+   crossed a decade. `5ch` is 76.5 px at this weight and covers the top of the
+   ladder, so the button is one size from the first wait to the clamp.
+   `tabular-nums` is declared and inert in Inter (measured: `111s` and `888s`
+   are identical with it forced to `normal`); it is kept because the fallback
+   face on another machine may differ, and credited with nothing. */
+.wait-readout { display: inline-block; min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 [data-density="ten-foot"] .wait-readout { font-size: 22px; font-weight: 700; }
 .pin-key { height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
