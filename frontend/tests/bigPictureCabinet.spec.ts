@@ -242,6 +242,44 @@ describe('Big Picture connection states', () => {
   })
 })
 
+describe('the waiting state has a phase (#330)', () => {
+  it('adds a second line at four seconds and never a Retry while asking', async () => {
+    // The deadline is the app's own `BOOT_DEADLINE_MS`; this is one sentence
+    // inside one state, not a second timer.
+    vi.useFakeTimers()
+    try {
+      state.status = ref(null)
+      state.fatal = ref('')
+      const wrapper = mountApp()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(wrapper.text()).toContain('Reading the shelves')
+      expect(wrapper.text()).not.toContain('Taking longer than usual')
+      expect(wrapper.text()).not.toContain('Retry')
+
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.text()).toContain('Taking longer than usual')
+      // Retry belongs to the fatal sentence only: a button offered while the
+      // request is in flight competes with it.
+      expect(wrapper.text()).not.toContain('Retry')
+      expect(wrapper.find('.kiosk-empty').attributes('data-boot-elapsed')).toBe('5')
+      expect(wrapper.find('.kiosk-empty').attributes('data-fatal')).toBe('empty')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names the fatal branch in the DOM so the next report can tell them apart', async () => {
+    state.status = ref(null)
+    state.fatal = ref('RomMArcade did not answer in time. Is the service running?')
+    const wrapper = mountApp()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    // serviceDown renders its own block, which is the half a screenshot of
+    // "Reading the shelves…" could not distinguish.
+    expect(wrapper.text()).toContain('The RomMArcade service is not answering.')
+    expect(wrapper.text()).toContain('Retry')
+  })
+})
+
 describe('Big Picture service state', () => {
   it('says the service is not answering instead of loading forever', async () => {
     state.status = ref(null)

@@ -74,6 +74,25 @@ const CONNECTION_COPY: Record<string, { title: string; body: string; retry: bool
 // used to render the same loading line whether the query was pending or had
 // given up, so the service being down looked like a slow start (#286).
 const serviceDown = computed(() => Boolean(status.fatal.value) && status.status.value === null)
+// Waiting has a phase, not a second deadline (#330): one line for the first
+// four seconds, then a second line, then the fatal sentence at the app's own
+// `BOOT_DEADLINE_MS`.  4 s is invisible on a healthy boot (about a second) and
+// visible before impatience.
+const bootElapsed = ref(0)
+const bootSlow = computed(() => bootElapsed.value >= 4)
+let bootClock: number | undefined
+function startBootClock(): void {
+  if (bootClock !== undefined) return
+  bootClock = window.setInterval(() => {
+    if (status.status.value === null && !status.fatal.value) bootElapsed.value += 1
+    else stopBootClock()
+  }, 1000)
+}
+function stopBootClock(): void {
+  if (bootClock === undefined) return
+  window.clearInterval(bootClock)
+  bootClock = undefined
+}
 const connection = computed(() => {
   const payload = status.status.value
   // `server.cause` is only produced when a server is configured and does not
@@ -389,6 +408,9 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
 
 // ---------------------------------------------------------------- boot ---
 onMounted(async () => {
+  // Before the load: a status call that never answers is exactly the state this
+  // clock exists for, and starting it after the await meant it never ran (#330).
+  startBootClock()
   try {
     await status.load()
   } catch {
@@ -412,7 +434,10 @@ onMounted(async () => {
   document.documentElement.dataset.density = 'ten-foot'
   document.addEventListener('keydown', onKey, true)
   for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
-  watch(() => status.status.value, () => touch(), { flush: 'post' })
+  watch(() => status.status.value, () => {
+    touch()
+    stopBootClock()
+  }, { flush: 'post' })
   // A dialog that was open froze the clock; closing it re-arms instead of
   // leaving the cabinet with no timer at all.
   watch(exitOpen, () => touch())
@@ -489,7 +514,18 @@ onBeforeUnmount(() => {
           <span class="c">{{ entry.local?.installed_count || 0 }} ready to play</span>
         </button>
       </div>
-      <div v-else-if="status.status.value === null" class="kiosk-empty">Reading the shelves…</div>
+      <!-- `data-boot-elapsed` and `data-fatal` are for the next report: a
+           screenshot of this line at t+18 could not say whether the deadline
+           had fired or the payload was a different null (#330). -->
+      <div
+        v-else-if="status.status.value === null"
+        class="kiosk-empty"
+        :data-boot-elapsed="bootElapsed"
+        :data-fatal="status.fatal.value ? 'set' : 'empty'"
+      >
+        <p>Reading the shelves…</p>
+        <p v-if="bootSlow" class="kiosk-slow">Taking longer than usual.</p>
+      </div>
       <div v-else-if="scopedEmpty" class="kiosk-empty">
         <h2>This Big Picture is limited to platforms your RomM library no longer has.</h2>
         <p>Change it in Settings on the desktop.</p>
