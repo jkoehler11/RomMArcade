@@ -1,0 +1,56 @@
+/**
+ * #325: the card's bullet set is data, and this is the rule the data obeys —
+ * what changed since the version this person was last on.
+ */
+import { describe, expect, it } from 'vitest'
+import { CHANGES, MIGRATED_SEEN_VERSION, changesSince, compareVersions } from '@/lib/changes'
+
+function texts(previous: string, current: string, bigPicture = false): string[] {
+  return changesSince({ previous, current, bigPicture }).map((line) => line.text)
+}
+
+describe('changesSince', () => {
+  it('tells a home coming from 0.20.5 what 0.20.6 changed', () => {
+    const lines = texts('0.20.5', '0.20.6')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('A new layout')
+  })
+
+  it('says nothing between 0.20.6 and 0.20.7, because 0.20.7 changes nothing visible', () => {
+    expect(CHANGES['0.20.7']).toEqual([])
+    expect(texts('0.20.6', '0.20.7')).toEqual([])
+  })
+
+  it('says nothing on a fresh install or on the same version twice', () => {
+    expect(texts('', '0.20.7')).toEqual([])
+    expect(texts('0.20.6', '0.20.6')).toEqual([])
+  })
+
+  it('does not show an entry from a release newer than the one running', () => {
+    // 0.21.0's lines exist in the table before 0.21.0 ships; a 0.20.7 build
+    // must not read them out.
+    expect(texts('0.20.5', '0.20.7').join(' ')).not.toContain('10-foot shelf')
+  })
+
+  it('treats the migrated sentinel as the version it stores', () => {
+    // `rommarcade/config.py` writes MIGRATED_SEEN_VERSION for a config that
+    // predates the field; if the two drift, a migrating home reads the wrong
+    // bullets silently.
+    expect(MIGRATED_SEEN_VERSION).toBe('0.20.5')
+    expect(texts(MIGRATED_SEEN_VERSION, '0.20.6')).toEqual(texts('0.20.5', '0.20.6'))
+  })
+
+  it('gives a 0.20.5 home both releases when it upgrades straight to 0.21.0', () => {
+    // ux's both-halves rule: the person never saw the 0.20.6 card, so one card
+    // has to explain the layout they are looking at and the one that arrives.
+    const lines = texts('0.20.5', '0.21.0')
+    expect(lines.some((line) => line.includes('A new layout'))).toBe(true)
+    expect(lines.some((line) => line.includes('10-foot shelf'))).toBe(true)
+  })
+
+  it('orders versions numerically, not as strings', () => {
+    expect(compareVersions('0.20.10', '0.20.9')).toBe(1)
+    expect(compareVersions('0.9.0', '0.10.0')).toBe(-1)
+    expect(compareVersions('v0.20.6', '0.20.6')).toBe(0)
+  })
+})
