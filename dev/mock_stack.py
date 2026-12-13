@@ -148,6 +148,9 @@ RELEASES: dict[str, list[str]] = {
     # (#312 — until this entry existed the mock described 0.20.6 as
     # known-with-no-build while the page carried an AppImage and a body).
     "0.20.6": ["5328d42"],
+    # Bumped, not yet published: the bump commit lands before the tag, and a
+    # version with no published build cannot have a body or a sha to record.
+    "0.20.7": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
