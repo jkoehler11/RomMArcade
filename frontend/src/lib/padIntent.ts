@@ -81,3 +81,42 @@ export function nextKeyIndex(
   const withinRow = (current - rowStart + step + KEYPAD_COLUMNS) % KEYPAD_COLUMNS
   return rowStart + withinRow
 }
+
+/** The four directional names, so a pad name can be narrowed to one. */
+export function directionOf(name: PadName): 'up' | 'down' | 'left' | 'right' | undefined {
+  return DIRECTIONS.has(name) ? (name as 'up' | 'down' | 'left' | 'right') : undefined
+}
+
+/** The subset of a Gamepad this file needs, so a spec can hand one in. */
+export interface PadLike {
+  axes: ArrayLike<number>
+  buttons: ArrayLike<{ pressed?: boolean }>
+}
+
+/**
+ * Edges for one frame: which intents this pad produced, given the previous
+ * state.  Pure, so the mapping is testable without hardware — the wiring was
+ * where a direction press became `undefined` for a whole release (#316).
+ *
+ * One press is one intent: a held button fires once and clears on release.
+ */
+export function padEdges(pad: PadLike, state: Record<string, boolean>): PadName[] {
+  const axisX = pad.axes[0] || 0
+  const axisY = pad.axes[1] || 0
+  const pressed = (index: number): boolean => Boolean(pad.buttons[index]?.pressed)
+  const signals: Array<[PadName, boolean]> = [
+    ['left', axisX < -0.6 || pressed(14)],
+    ['right', axisX > 0.6 || pressed(15)],
+    ['up', axisY < -0.6 || pressed(12)],
+    ['down', axisY > 0.6 || pressed(13)],
+    ['a', pressed(0)],
+    ['b', pressed(1)],
+    ['exit', pressed(8) && pressed(9)],
+  ]
+  const fired: PadName[] = []
+  for (const [name, active] of signals) {
+    if (active && !state[name]) fired.push(name)
+    state[name] = active
+  }
+  return fired
+}
