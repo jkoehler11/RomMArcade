@@ -73,6 +73,10 @@ import KioskApp from '@/kiosk/KioskApp.vue'
 
 let frames: Array<() => void> = []
 let clockMs = 1_000_000
+// Mounted trees are unmounted after each row: the cabinet arms a 20 s clock and
+// a rAF loop, and a timer that outlives the environment writes to `document`
+// after vitest has torn it down, which CI counts as a failed run.
+const mounted: Array<{ unmount: () => void }> = []
 
 function fakePad(): Gamepad {
   const pressed = state.pressed
@@ -109,13 +113,15 @@ const PinDialogStub = {
 
 function mountCabinet() {
   const queryClient = new QueryClient()
-  return mount(KioskApp, {
+  const wrapper = mount(KioskApp, {
     attachTo: document.body,
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
       stubs: { PlatformArt: true, CoverImage: true, ToastStack: true, AppIcon: true, PinDialog: PinDialogStub },
     },
   })
+  mounted.push(wrapper)
+  return wrapper
 }
 
 function cardNames(): string[] {
@@ -155,6 +161,7 @@ function clocckMsReset(): void {
 }
 
 afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   document.body.innerHTML = ''
