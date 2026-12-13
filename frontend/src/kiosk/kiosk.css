@@ -144,6 +144,9 @@
 }
 .kiosk-empty h2 { margin: 0; font-size: clamp(20px, 2.2vw, 28px); }
 .kiosk-empty p { margin: 0; color: var(--muted); }
+/* The slow-boot line: quieter than the first, so a healthy cabinet never looks
+   like it is complaining (#330). */
+.kiosk-slow { font-size: clamp(13px, 1.1vw, 16px); opacity: 0.75; }
 
 .kiosk-hint {
   position: fixed;
