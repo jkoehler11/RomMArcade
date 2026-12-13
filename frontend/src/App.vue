@@ -191,6 +191,11 @@ onMounted(async () => {
         <AppIcon name="refresh" />
       </button>
     </template>
+    <!-- These three are siblings, never a chain. `v-if`/`v-else` here is what
+         shipped 0.20.6 and 0.20.7: the card took the `v-else` that belonged to
+         the route, so on every launch with nothing to announce the card drew a
+         comment and the page with it (#335). An apology and a changelog may
+         only *add* themselves above the view. -->
     <EmptyState
       v-if="status.fatal.value"
       glyph="alert"
@@ -206,7 +211,7 @@ onMounted(async () => {
       v-if="!status.fatal.value && !status.status.value?.update?.available"
       v-model:dismissed="whatsNewDismissed"
     />
-    <RouterView v-else v-slot="{ Component }">
+    <RouterView v-slot="{ Component }">
       <RouteError>
         <!-- Settings is cached so a refused write survives the trip to unlock
              and back; the screen itself re-seeds when its draft is clean, so a
