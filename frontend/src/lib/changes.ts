@@ -29,7 +29,7 @@ export const CHANGES: Record<string, Change[]> = {
   // Designed, not shipped: listed here so the both-halves rule is exercised by
   // a row, and selected only by a build that is at 0.21.0 or later.
   '0.21.0': [
-    { text: 'Big Picture gets the 10-foot shelf layout: one shelf per screen, a detail bar and a key legend.' },
+    { text: 'Big Picture is now a 10-foot shelf layout: Recently played, Installed and Platforms, one per screen, with LB/RB to switch and a key legend.' },
     { text: 'The PIN lock shows its ladder: how many tries are left and how long the next wait is.', bigPicture: true },
   ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
