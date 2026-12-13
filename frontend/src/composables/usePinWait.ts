@@ -29,6 +29,10 @@ export function usePinWait() {
   // Wall-clock milliseconds the field may be tried again; 0 means "now".
   const until = ref(0)
   const now = ref(Date.now())
+  // True once a wait has run out: the refusal that caused it is no longer true
+  // of the field, and the sheet says so instead of leaving a stale alarm on a
+  // live keypad (#352).
+  const expired = ref(false)
   let timer: ReturnType<typeof setInterval> | undefined
 
   const seconds = computed(() => {
@@ -48,17 +52,25 @@ export function usePinWait() {
     stop()
     until.value = 0
     now.value = Date.now()
+    expired.value = false
   }
 
   function engage(secondsLeft: number | undefined): void {
-    // Zero is a number: "three tries left" arrives as `retry_after: 0`.
+    // Zero is a number: "two tries left" arrives as `retry_after: 0`.
     if (secondsLeft === undefined || !Number.isFinite(secondsLeft) || secondsLeft <= 0) return
     stop()
     now.value = Date.now()
+    expired.value = false
     until.value = now.value + Math.ceil(secondsLeft) * 1000
     timer = setInterval(() => {
       now.value = Date.now()
-      if (until.value <= now.value) clear()
+      if (until.value <= now.value) {
+        // Run out rather than cleared: the wait happened, so the sheet owes a
+        // word about the field being live again.
+        stop()
+        until.value = 0
+        expired.value = true
+      }
     }, 1000)
   }
 
@@ -68,5 +80,5 @@ export function usePinWait() {
   }
 
   onBeforeUnmount(stop)
-  return { seconds, waiting, engage, engageFrom, clear }
+  return { seconds, waiting, expired, engage, engageFrom, clear }
 }

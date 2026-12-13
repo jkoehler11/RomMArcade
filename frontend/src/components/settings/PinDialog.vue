@@ -13,7 +13,17 @@ const props = withDefaults(defineProps<{
   wait?: number
   /** The service's own refusal line, rendered verbatim: never recomposed here. */
   refusal?: string
-}>(), { title: 'Enter the PIN', note: '', busy: false, closable: true, wait: 0, refusal: '' })
+  /** The wait this refusal asked for is over, so the field is live again. */
+  available?: boolean
+}>(), {
+  title: 'Enter the PIN',
+  note: '',
+  busy: false,
+  closable: true,
+  wait: 0,
+  refusal: '',
+  available: false,
+})
 
 const emit = defineEmits<{
   'update:visible': [visible: boolean]
@@ -29,6 +39,13 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back']
 // is what re-arms the wait.
 const locked = computed(() => props.wait > 0)
 const submitLabel = computed(() => (props.busy ? 'Checking…' : locked.value ? `${props.wait}s` : 'Unlock'))
+// The accessible name has to contain the visible label (2.5.3): voice and
+// switch control say what they read, and they read "30s".
+const submitName = computed(() => {
+  if (!locked.value) return undefined
+  const unit = props.wait === 1 ? 'second' : 'seconds'
+  return `${props.wait}s, try again in ${props.wait} ${unit}`
+})
 
 watch(() => props.visible, (open) => {
   if (open) pin.value = ''
@@ -54,6 +71,10 @@ function onDigit(event: KeyboardEvent): void {
     event.preventDefault()
     pin.value = pin.value.slice(0, -1)
   } else if (event.key === 'Enter') {
+    // Enter is the sheet's submit only when the sheet itself has focus. On a
+    // button it is that button's key: swallowing it here made Enter do nothing
+    // on Cancel and on every digit (#351).
+    if (event.target !== event.currentTarget) return
     event.preventDefault()
     submit()
   }
@@ -72,9 +93,13 @@ function onDigit(event: KeyboardEvent): void {
   >
     <div class="pin-sheet" tabindex="0" @keydown="onDigit">
       <p v-if="note" class="note">{{ note }}</p>
-      <!-- The service's sentence, verbatim: it is composed where the numbers
-           are, and a second copy here would be the first one to drift. -->
-      <p v-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
+      <!-- One line, always true of the field. While the wait runs it is the
+           service's sentence, verbatim, because it is composed where the
+           numbers are and a second copy would be the first to drift. Once the
+           wait is over it states the field instead: the alarm is gone, and a
+           silent return to a live keypad is the same defect wearing calm. -->
+      <p v-if="refusal && available" class="available" role="status">You can try again.</p>
+      <p v-else-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
       <div class="pin-display" aria-label="PIN">
         <span v-for="n in 4" :key="n" class="pin-dot" :class="{ filled: pin.length >= n }" />
       </div>
@@ -99,7 +124,7 @@ function onDigit(event: KeyboardEvent): void {
           class="btn primary"
           type="button"
           :disabled="pin.length !== 4 || busy || locked"
-          :aria-label="locked ? `Try again in ${wait} seconds` : undefined"
+          :aria-label="submitName"
           @click="submit"
         >
           <span v-if="busy" class="spinner" />
@@ -121,4 +146,9 @@ function onDigit(event: KeyboardEvent): void {
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
 .pin-key:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--text); }
 .refusal { margin: 0; color: var(--red); font-size: 14px; }
+/* The one line a person has to read to stop pressing keys: at three metres it
+   was 14 px beside 26 px digits, smaller than the note it contradicts. */
+.available { margin: 0; color: var(--muted); font-size: 14px; }
+[data-density="ten-foot"] .refusal,
+[data-density="ten-foot"] .available { font-size: 21px; line-height: 1.4; }
 </style>

@@ -70,11 +70,14 @@ describe('the PIN wait clock', () => {
     wait.engage(30)
     expect(wait.seconds.value).toBe(30)
     expect(wait.waiting.value).toBe(true)
+    expect(wait.expired.value).toBe(false)
     vi.advanceTimersByTime(1000)
     expect(wait.seconds.value).toBe(29)
     vi.advanceTimersByTime(29_000)
     expect(wait.seconds.value).toBe(0)
     expect(wait.waiting.value).toBe(false)
+    // Ran out, rather than cleared: the sheet owes a word about the field.
+    expect(wait.expired.value).toBe(true)
   })
 
   it('engages from the refusal body, and only from a number it carries', () => {
@@ -90,6 +93,15 @@ describe('the PIN wait clock', () => {
     // Nothing to spend: an ordinary error must not disable the keypad.
     wait.engageFrom(new ApiError('Wrong PIN. 2 tries left.', 401, { attempts_left: 2 }))
     expect(wait.waiting.value).toBe(false)
+  })
+
+  it('clears the expired fact on a fresh attempt', () => {
+    const wait = mountWait()
+    wait.engage(5)
+    vi.advanceTimersByTime(5_000)
+    expect(wait.expired.value).toBe(true)
+    wait.clear()
+    expect(wait.expired.value).toBe(false)
   })
 
   it('replaces a running wait rather than adding to it', () => {
@@ -113,7 +125,8 @@ describe('the PIN sheet under a lockout', () => {
     const submit = wrapper.find('.btn.primary')
     expect(submit.attributes('disabled')).toBeDefined()
     expect(submit.text()).toContain('30s')
-    expect(submit.attributes('aria-label')).toBe('Try again in 30 seconds')
+    // The name contains what the eye reads, so voice control can say "30s".
+    expect(submit.attributes('aria-label')).toBe('30s, try again in 30 seconds')
   })
 
   it('renders the service sentence verbatim, as the alert it is', async () => {
@@ -124,6 +137,33 @@ describe('the PIN sheet under a lockout', () => {
     // No second composer: the sheet must not add its own attempts copy beside
     // the sentence the server built from the same numbers.
     expect(wrapper.text()).not.toContain('tries left')
+  })
+
+  it('states the field, not the expired wait, once the clock is done', async () => {
+    const wrapper = mountSheet({ wait: 0, refusal: SENTENCE, available: true })
+    const line = wrapper.find('.available')
+    expect(line.attributes('role')).toBe('status')
+    expect(line.text()).toBe('You can try again.')
+    // One line, never two: the alarm is gone with the state it described.
+    expect(wrapper.find('.refusal').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Wait 30 seconds')
+  })
+
+  it('keeps the service sentence while a refusal has no wait to outlive', async () => {
+    // A wrong PIN with tries left: `available` is only set when a clock ran out.
+    const wrapper = mountSheet({ wait: 0, refusal: 'Wrong PIN. 2 tries left.', available: false })
+    expect(wrapper.find('.refusal').attributes('role')).toBe('alert')
+    expect(wrapper.find('.available').exists()).toBe(false)
+  })
+
+  it('puts the visible seconds in the submit accessible name', async () => {
+    const thirty = mountSheet({ wait: 30 })
+    expect(thirty.find('.btn.primary').attributes('aria-label'))
+      .toBe('30s, try again in 30 seconds')
+    const one = mountSheet({ wait: 1 })
+    expect(one.find('.btn.primary').text()).toContain('1s')
+    expect(one.find('.btn.primary').attributes('aria-label'))
+      .toBe('1s, try again in 1 second')
   })
 
   it('accepts no input while the wait runs', async () => {
@@ -148,5 +188,30 @@ describe('the PIN sheet under a lockout', () => {
     expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(4)
     await wrapper.find('.btn.primary').trigger('click')
     expect(wrapper.emitted('submit')?.[0]).toEqual(['1234'])
+  })
+
+  it('leaves Enter alone on a control that owns it', async () => {
+    const wrapper = mountSheet({ wait: 0 })
+    for (const digit of ['1', '2', '3', '4']) {
+      await wrapper.findAll('.pin-key').find((key) => key.text() === digit)?.trigger('click')
+    }
+    const sheet = wrapper.get('.pin-sheet').element
+    const press = (target: Element): KeyboardEvent => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      target.dispatchEvent(event)
+      return event
+    }
+
+    // On the sheet itself Enter is the submit.
+    const own = press(sheet)
+    expect(own.defaultPrevented).toBe(true)
+    expect(wrapper.emitted('submit')?.[0]).toEqual(['1234'])
+
+    // On a control, Enter belongs to that control. Swallowing it here is why
+    // Enter did nothing on Cancel and on every digit (#351).
+    const cancel = wrapper.get('.btn.ghost').element
+    expect(press(cancel).defaultPrevented).toBe(false)
+    const key = wrapper.findAll('.pin-key').at(0)?.element as Element
+    expect(press(key).defaultPrevented).toBe(false)
   })
 })

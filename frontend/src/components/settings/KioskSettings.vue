@@ -23,7 +23,12 @@ const newPin = ref('')
 // true while the person is looking at the keypad, and the countdown beside it
 // is what stops the next press from re-arming the wait (#298).
 const pinRefusal = ref('')
-const { seconds: pinWaitSeconds, engageFrom: engagePinWait, clear: clearPinWait } = usePinWait()
+const {
+  seconds: pinWaitSeconds,
+  expired: pinWaitExpired,
+  engageFrom: engagePinWait,
+  clear: clearPinWait,
+} = usePinWait()
 
 const kiosk = computed(() => status.status.value?.lock ?? status.status.value?.kiosk ?? { enabled: false })
 const enabled = computed(() => Boolean(kiosk.value.enabled))
@@ -52,9 +57,8 @@ const pinNote = computed(() => {
 
 function openPin(mode: typeof pinMode.value): void {
   pinMode.value = mode
-  // A refusal is about the previous attempt; the clock is about the service and
-  // outlives the sheet, so only the sentence is cleared here.
-  pinRefusal.value = ''
+  // The refusal is kept: closing the sheet does not end the wait, so reopening
+  // mid-wait must show why the keypad is still dead instead of a blank sheet.
   pinOpen.value = true
 }
 
@@ -66,6 +70,7 @@ async function submitPin(pin: string): Promise<void> {
       await api.kioskSetPin('', pin)
       await status.refreshStatus()
       clearPinWait()
+      pinRefusal.value = ''
       pinOpen.value = false
       toasts.toast('PIN saved', 'good')
     } else if (pinMode.value === 'change-current') {
@@ -75,12 +80,14 @@ async function submitPin(pin: string): Promise<void> {
       await api.kioskSetPin(newPin.value, pin)
       await status.refreshStatus()
       clearPinWait()
+      pinRefusal.value = ''
       pinOpen.value = false
       toasts.toast('PIN changed', 'good')
     } else if (pinMode.value === 'enable') {
       await api.kioskEnable(pin)
       await status.refreshStatus()
       clearPinWait()
+      pinRefusal.value = ''
       pinOpen.value = false
       toasts.toast('Big Picture is on. Leaving it needs the PIN.', 'good')
       window.location.assign('/bigpicture')
@@ -88,6 +95,7 @@ async function submitPin(pin: string): Promise<void> {
       await api.kioskDisable(pin)
       await status.refreshStatus()
       clearPinWait()
+      pinRefusal.value = ''
       pinOpen.value = false
       toasts.toast('Big Picture is off', 'good')
     }
@@ -222,6 +230,7 @@ async function savePlatforms(next: string[]): Promise<void> {
       :busy="pinBusy"
       :wait="pinWaitSeconds"
       :refusal="pinRefusal"
+      :available="pinWaitExpired"
       @submit="submitPin"
     />
   </div>

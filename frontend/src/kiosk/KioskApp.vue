@@ -31,7 +31,12 @@ const exitBusy = ref(false)
 // The exit sheet spends the refusal the same way the settings sheet does: the
 // service's sentence stays on the sheet and `retry_after` is the clock (#298).
 const exitRefusal = ref('')
-const { seconds: exitWaitSeconds, engageFrom: engageExitWait, clear: clearExitWait } = usePinWait()
+const {
+  seconds: exitWaitSeconds,
+  expired: exitWaitExpired,
+  engageFrom: engageExitWait,
+  clear: clearExitWait,
+} = usePinWait()
 const clock = ref(clockText())
 const unlockedAt = Date.now()
 
@@ -404,11 +409,26 @@ function onKey(event: KeyboardEvent): void {
   }
 }
 
+/**
+ * What the focus trap counts as a tab stop, rather than what this screen calls
+ * its controls.  A class whitelist disagreed with the trap: the header Close is
+ * a `button.p-button`, so focus entered the dialog at a control the pad could
+ * not name, and renaming `.pin-key` or rendering an action as `.p-button` moved
+ * the traversal without moving the trap (#352).  Disabled controls stay out: a
+ * pad user must never land on a key the lockout has switched off.
+ */
+const DIALOG_FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+function dialogControls(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>(`.p-dialog ${DIALOG_FOCUSABLE}`))
+    .filter((element) => !(element as HTMLButtonElement).disabled
+      && !element.hidden
+      && element.getAttribute('aria-hidden') !== 'true')
+}
+
 /** D-pad inside a dialog: row-major through its own controls, wrapping. */
 function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
-  const controls = Array.from(
-    document.querySelectorAll<HTMLElement>('.p-dialog .pin-key, .p-dialog .btn'),
-  ).filter((element) => !(element as HTMLButtonElement).disabled)
+  const controls = dialogControls()
   if (!controls.length) return
   const current = controls.indexOf(document.activeElement as HTMLElement)
   // The keypad's own grid rules where it applies; a dialog without one falls
@@ -632,6 +652,7 @@ onBeforeUnmount(() => {
       :busy="exitBusy"
       :wait="exitWaitSeconds"
       :refusal="exitRefusal"
+      :available="exitWaitExpired"
       @submit="confirmExit"
     />
     <ToastStack variant="cabinet" />
