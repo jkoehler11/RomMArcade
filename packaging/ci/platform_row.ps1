@@ -167,17 +167,29 @@ for ($i = 1; $i -le 2; $i++) {
 #    next release's chunk and goes red forever. Measured on run 49123554297:
 #    chunk_expected=assets/app-B-OFKwXU.js (main) against an artifact serving
 #    app-CdzSbzIg.js, with every other assertion green.
+#
+#    The throw is the point of this block, not the fetch. `dom_counts.py` emits
+#    `chunk_matches` only when it is handed `--chunk`, and the pass assertion
+#    reads that key, so an empty chunk does fail the row — but only because two
+#    files agree about a missing key, and `catch {}` beside an `if ($chunk)`
+#    reads like a silent skip to the next person, who will "fix" it into a
+#    warning. Say the reason here instead, and pass `--chunk` unconditionally
+#    below: an unreadable index means the row cannot prove which program it
+#    measured, which is never a warning.
 $chunk = ''
+$chunkError = ''
 try {
   $indexHtml = (Invoke-WebRequest -Uri 'http://127.0.0.1:8790/' -TimeoutSec 10 -UseBasicParsing).Content
   $m = [regex]::Match($indexHtml, 'assets/app-[A-Za-z0-9_-]+\.js')
-  if ($m.Success) { $chunk = $m.Value }
-} catch {}
+  if ($m.Success) { $chunk = $m.Value } else { $chunkError = 'the served index.html names no assets/app-*.js' }
+} catch {
+  $chunkError = "GET / on 8790 failed: $($_.Exception.Message)"
+}
+if (-not $chunk) { throw "cannot verify the served bundle: $chunkError" }
 Say "chunk_expected=$chunk source=artifact"
 
 $countsPath = Join-Path $work 'counts.json'
-$pythonArgs = @((Join-Path $Root 'packaging/ci/dom_counts.py')) + $dumps
-if ($chunk) { $pythonArgs += @('--chunk', $chunk) }
+$pythonArgs = @((Join-Path $Root 'packaging/ci/dom_counts.py')) + $dumps + @('--chunk', $chunk)
 $countsJson = & python @pythonArgs
 $countsJson | Set-Content -Path $countsPath -Encoding utf8
 Write-Output $countsJson
