@@ -48,7 +48,10 @@ describe('pad wiring (#316)', () => {
   it('keeps the buttons that already worked', () => {
     const state: Record<string, boolean> = {}
     expect(padEdges(pad({ buttons: [0] }), state)).toEqual(['a'])
-    expect(padEdges(pad({ buttons: [1] }), state)).toEqual(['b'])
+    // #319: a tap goes back and a hold leaves, so B reports both edges and the
+    // screen - the only side with a clock - decides which one it was.
+    expect(padEdges(pad({ buttons: [1] }), state)).toEqual(['b-press'])
+    expect(padEdges(pad({ buttons: [] }), state)).toEqual(['b-release'])
     expect(padEdges(pad({ buttons: [8, 9] }), state)).toEqual(['exit'])
   })
 })

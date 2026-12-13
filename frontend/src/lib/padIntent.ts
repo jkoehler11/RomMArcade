@@ -6,7 +6,18 @@
  * The decision is a pure function so the rule can be asserted without a
  * gamepad: who owns this press, the dialog or the shelf.
  */
-export type PadName = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'exit'
+export type PadName = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'lb' | 'rb' | 'exit'
+
+/**
+ * `B` cannot be one event: a tap goes back and a hold leaves (#319), and which
+ * one it was is only knowable on release.  So the edge function reports the
+ * press and the release, and the screen - the only place with a clock - decides
+ * which intent a short release means.
+ */
+export type PadEvent = PadName | 'b-press' | 'b-release'
+
+/** How long `B` has to be held to leave instead of going back (#319). */
+export const HOLD_B_MS = 800
 
 export type PadIntent =
   | 'dialog-focus'   // move focus inside the dialog's own controls
@@ -15,6 +26,8 @@ export type PadIntent =
   | 'shelf-move'
   | 'shelf-open'     // A on the shelf
   | 'shelf-back'
+  | 'shelf-prev'     // LB
+  | 'shelf-next'     // RB
   | 'exit-sheet'
   | 'ignored'
 
@@ -28,11 +41,15 @@ export function padIntent(name: PadName, dialogOpen: boolean): PadIntent {
     if (DIRECTIONS.has(name)) return 'dialog-focus'
     if (name === 'a') return 'dialog-press'
     if (name === 'b') return 'dialog-cancel'
+    // The shoulders are on the shelf, not in the sheet: a press that changed
+    // the shelf behind a PIN prompt would move the page under the person.
     return 'ignored'
   }
   if (DIRECTIONS.has(name)) return 'shelf-move'
   if (name === 'a') return 'shelf-open'
   if (name === 'b') return 'shelf-back'
+  if (name === 'lb') return 'shelf-prev'
+  if (name === 'rb') return 'shelf-next'
   if (name === 'exit') return 'exit-sheet'
   return 'ignored'
 }
@@ -100,7 +117,7 @@ export interface PadLike {
  *
  * One press is one intent: a held button fires once and clears on release.
  */
-export function padEdges(pad: PadLike, state: Record<string, boolean>): PadName[] {
+export function padEdges(pad: PadLike, state: Record<string, boolean>): PadEvent[] {
   const axisX = pad.axes[0] || 0
   const axisY = pad.axes[1] || 0
   const pressed = (index: number): boolean => Boolean(pad.buttons[index]?.pressed)
@@ -110,13 +127,19 @@ export function padEdges(pad: PadLike, state: Record<string, boolean>): PadName[
     ['up', axisY < -0.6 || pressed(12)],
     ['down', axisY > 0.6 || pressed(13)],
     ['a', pressed(0)],
-    ['b', pressed(1)],
+    ['lb', pressed(4)],
+    ['rb', pressed(5)],
     ['exit', pressed(8) && pressed(9)],
   ]
-  const fired: PadName[] = []
+  const fired: PadEvent[] = []
   for (const [name, active] of signals) {
     if (active && !state[name]) fired.push(name)
     state[name] = active
   }
+  // `B` is reported on both edges; the screen turns a short release into a tap.
+  const b = pressed(1)
+  if (b && !state.b) fired.push('b-press')
+  if (!b && state.b) fired.push('b-release')
+  state.b = b
   return fired
 }

@@ -20,12 +20,17 @@ import { ApiError } from '@/api/client'
 import { usePinWait } from '@/composables/usePinWait'
 import PinDialog from '@/components/settings/PinDialog.vue'
 
-/** The sheet's own dialog, without PrimeVue's portal: the pad is the subject. */
+/** The sheet's own dialog, without PrimeVue's portal: the pad is the subject.
+ * The two slots are separate shells so a row can tell the scrolling content
+ * from the pinned footer (#353). */
 const DialogStub = {
   name: 'Dialog',
   props: ['visible', 'header', 'modal', 'draggable', 'style', 'closable'],
   emits: ['update:visible'],
-  template: '<div v-if="visible" class="dialog-stub"><slot /></div>',
+  template:
+    '<div v-if="visible" class="dialog-stub">'
+    + '<div class="dialog-content"><slot /></div>'
+    + '<div class="dialog-footer"><slot name="footer" /></div></div>',
 }
 
 function mountSheet(props: Record<string, unknown> = {}) {
@@ -243,5 +248,17 @@ describe('the PIN sheet under a lockout', () => {
     // DOM dump and obvious three metres from the screen.
     expect(source).toContain('[data-density="ten-foot"] .wait-readout { font-size: 22px; font-weight: 700; }')
     expect(source).toContain('[data-density="ten-foot"] .pin-sheet .btn { font-size: 20px; }')
+  })
+
+  it('keeps the action row out of the scrolling content', async () => {
+    // #353: at 720p the sheet overflowed and the countdown button was the
+    // element below the fold, on a screen with no way to scroll to it.
+    const wrapper = mountSheet({ wait: 30 })
+    expect(wrapper.find('.dialog-content .pin-key').exists()).toBe(true)
+    expect(wrapper.find('.dialog-content .btn.primary').exists()).toBe(false)
+    const footer = wrapper.find('.dialog-footer .btn.primary')
+    expect(footer.exists()).toBe(true)
+    expect(footer.text()).toContain('30s')
+    expect(wrapper.find('.dialog-footer .btn.ghost').exists()).toBe(true)
   })
 })
