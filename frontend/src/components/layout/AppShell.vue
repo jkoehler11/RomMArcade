@@ -37,6 +37,12 @@ const route = useRoute()
 const emit = defineEmits<{ search: [] }>()
 const status = useStatusStore()
 
+// The page region is a focus target, not a tab stop: `tabindex="-1"` lets the
+// shell move focus here when something above the page unmounts under the
+// person's hands (#343), and keeps it out of the Tab order everywhere else.
+const viewEl = ref<HTMLElement | null>(null)
+defineExpose({ focusView: () => viewEl.value?.focus({ preventScroll: true }) })
+
 const drawer = ref(false)
 const wide = ref(true)
 let opener: HTMLElement | null = null
@@ -206,7 +212,7 @@ onBeforeUnmount(() => {
       </header>
       <!-- While the drawer is open the page behind it is not operable: body
            lock stops the wheel, inert stops Tab. -->
-      <main class="view" :inert="drawer && !wide ? true : undefined">
+      <main ref="viewEl" class="view" tabindex="-1" :inert="drawer && !wide ? true : undefined">
         <slot />
       </main>
     </div>
@@ -239,6 +245,9 @@ onBeforeUnmount(() => {
    scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
    that behaviour rather than teaching every view a new rule. */
 .view { width: 100%; min-width: 0; }
+/* Programmatic focus only: a ring around the whole page reads as a broken
+   layout, and the landmark's own name is what announces the move. */
+.view:focus { outline: none; }
 .topbar { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
 .search-trigger { width: 44px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
 @media (max-width: 699px) {
