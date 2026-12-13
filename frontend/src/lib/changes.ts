@@ -35,6 +35,14 @@ export const CHANGES: Record<string, Change[]> = {
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
+  // One line, and it earns its place: a home coming from 0.20.6 or 0.20.7 has
+  // been looking at this card over an empty window, and this is where it reads
+  // why the window was empty and why it isn't now.  A home coming from 0.20.5
+  // skips both releases; the second sentence is still true for it, so the line
+  // is written about the releases, not about what the reader saw.
+  '0.20.8': [
+    { text: '0.20.6 and 0.20.7 drew this card instead of the page. The page draws now, with the card above it.' },
+  ],
 }
 
 /**

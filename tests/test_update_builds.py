@@ -129,6 +129,28 @@ class PublishJobIdentity(unittest.TestCase):
                 f"guard and parser disagree on {sample!r}",
             )
 
+    def test_every_tag_publishes_as_a_prerelease_until_it_is_promoted(self) -> None:
+        """`Latest` is a decision, not a side effect of pushing a tag.
+
+        0.20.6 and 0.20.7 were current the moment their assets landed, both
+        with a window that drew nothing (#335). The gate (#336) is that a tag
+        publishes a prerelease, the build is run on a desktop and in a Windows
+        VM, and only then does someone run
+        `gh release edit <tag> --prerelease=false --latest`. Asserted on the
+        invocation rather than on the comment above it: the flag is the
+        behaviour, and the conditional that used to be here is how a plain
+        `vX.Y.Z` published itself.
+        """
+        job = _workflow()
+        found = re.search(r"gh release create.*?\bfi\b", job, re.S)
+        if found is None:
+            self.fail("the publish step no longer creates a release")
+        command = " ".join(found.group(0).split())
+        self.assertIn("--prerelease", command, "the publish job must create a prerelease")
+        self.assertNotIn("--latest", command, "the publish job must not make a build current")
+        self.assertNotIn('case "$TAG" in', job,
+                         "a tag-shape conditional is how a plain tag published itself")
+
     def test_the_skip_branch_says_so(self) -> None:
         job = _workflow()
         self.assertIn("already names a commit; leaving its notes alone", job)
