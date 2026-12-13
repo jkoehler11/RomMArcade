@@ -645,7 +645,11 @@ class App:
         return {**_both_names(self.kiosk_status()), "config": self.config.masked()}
 
     def kiosk_disable(self, pin: Any) -> dict[str, Any]:
-        self.kiosk_unlock(pin)
+        # A lock with no key cannot be enforced, so there is nothing to unlock
+        # before disabling it: asking for a PIN that was never set made "leave"
+        # fail on exactly the half-configured home it exists for (#333).
+        if self.kiosk_has_pin():
+            self.kiosk_unlock(pin)
         self.config.update({"lock": {"enabled": False}})
         self.operator.revoke_all()
         self.log("kiosk: disabled by PIN")

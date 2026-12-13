@@ -172,6 +172,18 @@ function items(): HTMLElement[] {
     .filter((element) => element.offsetParent !== null)
 }
 
+// Where the pad lands on a state with no tiles (#333): `offline` focuses the
+// remedy, everything else focuses the exit.  Without this, `A` pressed on a
+// connection state clicks BODY and the only control is pointer-only.
+const exitButton = ref<HTMLButtonElement | null>(null)
+const retryButton = ref<HTMLButtonElement | null>(null)
+
+function focusState(): void {
+  if (items().length) return focusFirst()
+  const target = connection.value?.retry ? retryButton.value : exitButton.value
+  target?.focus({ preventScroll: true })
+}
+
 function focusFirst(): void {
   const list = items()
   const first = list[0]
@@ -284,20 +296,21 @@ async function relock(): Promise<void> {
   if (route.value.slug) go('')
 }
 
-async function requestExit(): Promise<void> {
-  exitOpen.value = true
-}
+const hasPin = computed(() => Boolean(status.status.value?.lock?.has_pin
+  ?? status.status.value?.kiosk?.has_pin))
 
-/** The exit on an unconfigured cabinet: a PIN only where one exists. */
-async function leaveFromUnconfigured(): Promise<void> {
-  // Asking for a PIN that was never chosen is a locked door with no key, so
-  // the keyless case leaves directly; with a PIN set this opens the same sheet
-  // every other exit uses, and it does not bypass it.
-  if (status.status.value?.lock?.has_pin ?? status.status.value?.kiosk?.has_pin) {
-    await requestExit()
+/**
+ * The one exit (#333).  A PIN only where one exists: a keyless home has no
+ * sheet to fill, and asking for a PIN that was never chosen is a locked door
+ * with no key.  Leaving is disabling Big Picture, not navigating to `/` —
+ * `/` redirects straight back to a cabinet whose mode is still on.
+ */
+async function requestExit(): Promise<void> {
+  if (!hasPin.value) {
+    await confirmExit('')
     return
   }
-  window.location.replace('/')
+  exitOpen.value = true
 }
 
 async function confirmExit(pin: string): Promise<void> {
@@ -432,11 +445,16 @@ onMounted(async () => {
   // The cabinet is the ten-foot screen; `ui.density` has readers and no writer,
   // so hanging this on it left the 72 px keypad rule dead on every cabinet.
   document.documentElement.dataset.density = 'ten-foot'
+  // The state may already be settled when this mounts (a fast payload, or a
+  // watcher that never fires because nothing changed), so place the pad once
+  // here as well as on every change (#333).
+  window.setTimeout(focusState, 30)
   document.addEventListener('keydown', onKey, true)
   for (const type of ['pointerdown', 'wheel', 'touchstart']) document.addEventListener(type, touch, { passive: true })
   watch(() => status.status.value, () => {
     touch()
     stopBootClock()
+    window.setTimeout(focusState, 30)
   }, { flush: 'post' })
   // A dialog that was open froze the clock; closing it re-arms instead of
   // leaving the cabinet with no timer at all.
@@ -476,10 +494,11 @@ onBeforeUnmount(() => {
     <header class="kiosk-head">
       <div class="brand"><span>RomM</span><span>Arcade</span></div>
       <div class="clock">{{ clock }}</div>
-      <!-- One control in a connection state: the header's Exit opens the PIN
-           sheet, which on a keyless home asks for a PIN that does not exist,
-           and the branch below already carries the exit that works (#328). -->
-      <button v-if="!connection" class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
+      <!-- One exit per screen, from the shell (#333): the cause table decides
+           the sentence and whether `Retry` exists, never whether a person can
+           leave.  The in-block exits this replaces were a second control for
+           the same act, and `offline` had none at all. -->
+      <button ref="exitButton" class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
     </header>
 
     <section v-if="!route.slug" class="kiosk-shell">
@@ -488,17 +507,12 @@ onBeforeUnmount(() => {
       <div v-if="serviceDown" class="kiosk-empty kiosk-offline">
         <h2>The RomMArcade service is not answering.</h2>
         <p>It may be restarting. Your games are still on the RomM server.</p>
-        <button class="btn" type="button" @click="status.load()">Retry</button>
+        <button ref="retryButton" class="btn" type="button" @click="status.load()">Retry</button>
       </div>
       <div v-else-if="connection" class="kiosk-empty kiosk-offline">
         <h2>{{ connection.title }}</h2>
         <p>{{ connection.body }}</p>
-        <button v-if="connection.retry" class="btn" type="button" @click="status.refreshStatus()">Retry</button>
-        <!-- `not_configured` has no Retry: retrying cannot change the answer.
-             It does get a visible exit, because "set it up on the desktop" is
-             the only remedy on this screen and the chord that would normally
-             leave is deliberately unadvertised (ux's one exception). -->
-        <button v-else class="btn" type="button" @click="leaveFromUnconfigured">Leave Big Picture</button>
+        <button v-if="connection.retry" ref="retryButton" class="btn" type="button" @click="status.refreshStatus()">Retry</button>
       </div>
       <div v-else-if="playable.length" class="kiosk-wall">
         <button

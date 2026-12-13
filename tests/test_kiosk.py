@@ -581,6 +581,11 @@ class LockMigrationTests(unittest.TestCase):
         # The status payload carries the session under `lock`; there is no
         # top-level copy, so the row reads the field the client reads.
         self.assertFalse(payload["lock"]["authorized"])
+        # And leaving works without a PIN to enter: "leave" used to fail on the
+        # half-configured home it exists for (#333).
+        status, _headers, payload = app.dispatch("POST", "/api/kiosk/disable", {}, {"pin": ""}, {})
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(app.kiosk_enabled())
 
     def test_an_old_config_boots_locked_with_the_same_pin(self):
         old = self._write_v1()
