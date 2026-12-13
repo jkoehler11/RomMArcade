@@ -78,8 +78,8 @@ Say "mock_romm=127.0.0.1:$fakePort"
 #    MIGRATED_SEEN_VERSION sentinel inside the kiosk->lock migration, so a config
 #    with no `kiosk` reads as a fresh install (`previous_version` "") and no card
 #    can ever be selected (#325). Measured both ways on 0.20.8.
-$home = Join-Path $work 'home'
-New-Item -ItemType Directory -Force -Path $home | Out-Null
+$appHome = Join-Path $work 'home'
+New-Item -ItemType Directory -Force -Path $appHome | Out-Null
 $config = [ordered]@{
   version       = 1
   active_server = 'qa-mock'
@@ -97,7 +97,7 @@ $config = [ordered]@{
   emulation     = @{ enabled = $true; platform_emulators = @{} }
   web           = @{ bind = '127.0.0.1'; port = 8790; window = @{} }
 }
-($config | ConvertTo-Json -Depth 6) | Set-Content -Path (Join-Path $home 'config.json') -Encoding utf8
+($config | ConvertTo-Json -Depth 6) | Set-Content -Path (Join-Path $appHome 'config.json') -Encoding utf8
 Say "home_seeded=server,kiosk,no_ui_key"
 
 # 4b. Pin the update check at a local "latest" that names the running version.
@@ -126,7 +126,7 @@ $env:ROMMARCADE_UPDATE_API = "http://127.0.0.1:$apiPort/releases/latest.json"
 Say "update_api=$($env:ROMMARCADE_UPDATE_API) names=$Tag"
 
 # 5. Serve the installed build with its own bundle.
-$env:ROMARCADE_HOME = $home
+$env:ROMARCADE_HOME = $appHome
 $appLog = Join-Path $work 'app.log'
 $app = Start-Process -FilePath $exe -PassThru -NoNewWindow `
   -RedirectStandardOutput $appLog -RedirectStandardError (Join-Path $work 'app.err') `
