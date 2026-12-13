@@ -37,6 +37,7 @@ MODE=""
 ROOT=""
 PREVIOUS=""
 FOCUS_RETURN=""
+CARD_ITEMS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --tag) TAG="${2:-}"; shift 2 ;;
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
     --root) ROOT="${2:-}"; shift 2 ;;
     --previous) PREVIOUS="${2:-}"; shift 2 ;;
     --expect-focus-return) FOCUS_RETURN="${2:-}"; shift 2 ;;
+    --expect-card-items) CARD_ITEMS="${2:-}"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -58,6 +60,16 @@ die() { echo "ROW $*" >&2; exit 1; }
 if [ "$MODE" = "pass" ]; then
   [ -n "$FOCUS_RETURN" ] || die "missing --expect-focus-return yes|no (pass mode: does this release carry the dismiss focus fix?)"
   case "$FOCUS_RETURN" in yes|no) ;; *) die "--expect-focus-return must be yes or no, got $FOCUS_RETURN" ;; esac
+  # How many bullets the card must carry for THIS crossing, counted from the
+  # artifact's own change table with Big Picture off (frontend/src/lib/changes.ts
+  # at the tagged commit: every entry newer than --previous and no newer than
+  # the tag, minus the bigPicture-only lines). A literal here expires the first
+  # time a release adds or gates a line: 0.20.5 -> 0.20.8 is 2, and
+  # 0.20.8 -> 0.21.0 is 1 because that release's second line is Big Picture
+  # only. No default, because a guessed count compares a correct artifact
+  # against the wrong number.
+  [ -n "$CARD_ITEMS" ] || die "missing --expect-card-items: count the bullets for this crossing in frontend/src/lib/changes.ts at the tag"
+  case "$CARD_ITEMS" in ''|*[!0-9]*) die "--expect-card-items must be a number, got '$CARD_ITEMS'" ;; esac
 fi
 case "$MODE" in pass|fail) ;; *) die "mode must be pass or fail, got $MODE" ;; esac
 case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) die "not a release tag: $TAG" ;; esac
@@ -324,7 +336,7 @@ PY
   say "assert stable got=$STABLE"
   say "assert chunk_matches got=$CHUNK_MATCHES"
   say "assert card_heading got=$HEADING want=What's new in $VERSION"
-  say "assert card_items got=$ITEMS want=2"
+  say "assert card_items got=$ITEMS want=$CARD_ITEMS"
   say "assert card_href got=$HREF want=…/tag/$TAG"
   say "assert kiosk_screen got=$KIOSK want=false"
   say "assert api_roms_reads>0 got=$ROMS_READS"
@@ -347,7 +359,7 @@ PY
   [ "$STABLE" = "True" ] || OK=false
   [ "$CHUNK_MATCHES" = "True" ] || OK=false
   [ "$HEADING" = "What's new in $VERSION" ] || OK=false
-  [ "$ITEMS" = "2" ] || OK=false
+  [ "$ITEMS" = "$CARD_ITEMS" ] || OK=false
   case "$HREF" in *"/tag/$TAG") ;; *) OK=false ;; esac
   [ "$KIOSK" = "False" ] || OK=false
   [ "${ROMS_READS:-0}" -gt 0 ] 2>/dev/null || OK=false
