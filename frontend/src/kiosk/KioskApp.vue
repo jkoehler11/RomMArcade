@@ -188,9 +188,9 @@ const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 }
 const padState: Record<string, boolean> = {}
-// Set on the first pad edge, so the hint bar stops telling a controller user to
-// press Ctrl+Alt+Shift+Q. `touch()` cannot answer this: it fires for keyboard
-// input too.
+// Set on the first pad edge and never cleared: the bar names the device that is
+// in hand, and a keyboard nudge at the cabinet must not flip it back. `touch()`
+// cannot answer this — it fires for keyboard input too.
 const padSeen = ref(false)
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
@@ -503,7 +503,7 @@ onBeforeUnmount(() => {
          rather than advertised (see the release notes' limitations). -->
     <div class="kiosk-hint">
       <AppIcon name="settings" :size="12" />
-      <span v-if="padSeen">D-pad move · A play · B back</span>
+      <span v-if="padSeen">Move · A play · B back</span>
       <span v-else>Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</span>
     </div>
 

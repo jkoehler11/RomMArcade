@@ -293,6 +293,10 @@ def default_config() -> dict[str, Any]:
 # future move enumerate from this rather than from what a person remembers.
 LOCK_FIELDS = tuple(default_config()["lock"])
 
+# What `ui.last_seen_version` becomes when a config predates the field: older
+# than any release that has shipped, so the delta rule selects every card.
+MIGRATED_SEEN_SENTINEL = "<0.20.6"
+
 
 def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     """Drop sections a previous version owned and this one does not.
@@ -307,6 +311,15 @@ def _migrate(data: dict[str, Any]) -> dict[str, Any]:
     # that goes missing reads as "show everything".
     legacy = data.pop("kiosk", None)
     if isinstance(legacy, dict):
+        # A file that still calls the lock `kiosk` was written by a build that
+        # predates `ui.last_seen_version`, and this person was here before:
+        # leaving the key empty reads as "fresh install" and suppresses the
+        # card the upgrade exists to show (#323).  A sentinel rather than a
+        # version, because only its inequality with the running version
+        # matters and a guessed number could be wrong.
+        ui = data.setdefault("ui", {})
+        if isinstance(ui, dict) and not ui.get("last_seen_version"):
+            ui["last_seen_version"] = MIGRATED_SEEN_SENTINEL
         lock = data.setdefault("lock", {})
         if isinstance(lock, dict):
             # A `lock` that already holds a PIN is this version's own record: a

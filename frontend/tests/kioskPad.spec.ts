@@ -133,7 +133,7 @@ describe('hint bar follows the device (#321)', () => {
     pump()
     const hint = wrapper.get('.kiosk-hint').text()
     expect(hint).toContain('Arrows to move')
-    expect(hint).not.toContain('D-pad move')
+    expect(hint).not.toContain('Move · A play')
   })
 
   it('switches to the three keys that work once a pad is seen', async () => {
@@ -145,9 +145,24 @@ describe('hint bar follows the device (#321)', () => {
     await wrapper.vm.$nextTick()
     const hint = wrapper.get('.kiosk-hint').text()
     // `LB`/`RB` and `Hold B` are not wired, so they must not be advertised.
-    expect(hint).toContain('D-pad move · A play · B back')
+    expect(hint).toContain('Move · A play · B back')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
     expect(hint).not.toContain('LB')
+  })
+
+  it('stays on the pad line when a keyboard key follows', async () => {
+    const wrapper = mountCabinet()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    pump()
+    state.pressed = new Set([15])
+    pump()
+    await wrapper.vm.$nextTick()
+    const onPad = wrapper.get('.kiosk-hint').text()
+    // An operator nudging a keyboard must not flip the bar in front of a player.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-hint').text()).toBe(onPad)
+    expect(onPad).toContain('Move · A play · B back')
   })
 })
 
