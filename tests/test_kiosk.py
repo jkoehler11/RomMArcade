@@ -571,6 +571,16 @@ class LockMigrationTests(unittest.TestCase):
             "PUT", "/api/config", {}, {"ui": {"theme": "dark"}}, {}
         )
         self.assertEqual(status, 200, payload)
+        # And the session fact stays false: `authorized` is "a person unlocked
+        # this", not "this request may write".  Publishing the gate here made a
+        # keyless home report a session that was never created, which is also
+        # what told the idle timer an operator was present.
+        self.assertFalse(app.kiosk_session(None))
+        status, _headers, payload = app.dispatch("GET", "/api/status", {}, None, {})
+        self.assertEqual(status, 200)
+        # The status payload carries the session under `lock`; there is no
+        # top-level copy, so the row reads the field the client reads.
+        self.assertFalse(payload["lock"]["authorized"])
 
     def test_an_old_config_boots_locked_with_the_same_pin(self):
         old = self._write_v1()
