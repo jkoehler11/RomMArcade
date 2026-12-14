@@ -32,6 +32,14 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture is now a 10-foot shelf layout: Recently played, Installed and Platforms, one per screen, with LB/RB to switch and a key legend.' },
     { text: 'The PIN lock shows its ladder: how many tries are left and how long the next wait is.', bigPicture: true },
   ],
+  // The pad release.  Both lines earn their place: the first describes a
+  // controller that was invisible on the 0.21.0 build, the second a shelf that
+  // could only be left with shoulder buttons.  A cabinet with Big Picture off
+  // is not told about either.
+  '0.21.1': [
+    { text: 'A controller plugged in before Big Picture opens is now seen, so a cold-booted cabinet has its pad from the first press.', bigPicture: true },
+    { text: 'The shelves answer to the arrows, so a pad without shoulder buttons can still switch between them.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
