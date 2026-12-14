@@ -172,8 +172,9 @@ describe('hint bar follows the device (#321)', () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
     pump()
     const hint = wrapper.get('.kiosk-hint').text()
-    expect(hint).toContain('Arrows to move')
+    expect(hint).toBe('Arrows to move · Enter to play · Esc to go back')
     expect(hint).not.toContain('Move · A play')
+    expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
   })
 
   it('switches to the three keys that work once a pad is seen', async () => {
@@ -186,7 +187,8 @@ describe('hint bar follows the device (#321)', () => {
     const hint = wrapper.get('.kiosk-hint').text()
     // #319/#320 are wired in this build, so the bar names them - and still
     // does not name the four keyboard keys.
-    expect(hint).toContain('Move · A play · B back · Hold B exit · LB/RB shelves')
+    expect(hint).toBe('Move · A play · B back · Hold B exit')
+    expect(hint).not.toContain('LB/RB')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
   })
 

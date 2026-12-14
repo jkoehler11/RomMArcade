@@ -174,8 +174,11 @@ describe('pad edges pushed in from the shell (#366)', () => {
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
-    // Before any pad event the bar teaches the keyboard.
-    expect(wrapper.get('.kiosk-hint').text()).toContain('Ctrl+Alt+Shift+Q')
+    // Before any pad event the bar teaches the keyboard, and names no chord
+    // that Exit on screen makes redundant (#369).
+    const keyboardHint = wrapper.get('.kiosk-hint').text()
+    expect(keyboardHint).toContain('Esc to go back')
+    expect(keyboardHint).not.toContain('Ctrl+Alt+Shift+Q')
     bridge('a')
     await wrapper.vm.$nextTick()
     // The keyboard legend names four keys a cabinet does not have; the pad form

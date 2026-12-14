@@ -7,7 +7,6 @@ import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
 import { fmtBytes } from '@/lib/format'
-import AppIcon from '@/components/ui/AppIcon.vue'
 import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
@@ -246,16 +245,10 @@ const showShelves = computed(() => !connection.value
   && !scopedEmpty.value
   && playable.value.length > 0)
 
-// An entry appears only while it does something (#328): the shoulders exist
-// once there is a second shelf, and `Hold B` is a real gesture now (#319).
-const padLegend = computed(() => {
-  const parts = ['Move', 'A play', 'B back', 'Hold B exit']
-  // Only while there is a tab row to walk: a cabinet with nothing installed
-  // has no shelves, and a legend entry for a key that does nothing is the
-  // shape #328 removed.
-  if (showShelves.value && shelves.value.length > 1) parts.push('LB/RB shelves')
-  return parts.join(' · ')
-})
+// An entry exists only while it does something no other affordance does
+// (#328, #369): the shoulders are a shortcut the strip no longer needs, so the
+// pad line names the four actions a standard-mapping pad performs.
+const padLegend = 'Move · A play · B back · Hold B exit'
 
 function parseHash(): { slug: string; romId: number } {
   const raw = location.hash.replace(/^#\/?/, '')
@@ -376,8 +369,18 @@ function focusFirst(): boolean {
  */
 function tabStrip(): HTMLElement[] {
   if (unmounted || typeof document === 'undefined') return []
+  // No `offsetParent` visibility filter (#369): it is null inside a fixed or
+  // transformed ancestor, which would silently turn the strip into a dead band.
+  // `v-if="showShelves"` already decides whether the strip exists.
   return Array.from(document.querySelectorAll<HTMLElement>('[data-kiosk-tab]'))
-    .filter((element) => element.offsetParent !== null)
+}
+
+/** Put the ring on the Exit band, the top band above the shelf strip. */
+function focusExit(): boolean {
+  const target = exitButton.value
+  if (!target) return false
+  target.focus({ preventScroll: true })
+  return true
 }
 
 /**
@@ -391,8 +394,17 @@ function tabStrip(): HTMLElement[] {
 function move(direction: 'left' | 'right' | 'up' | 'down'): boolean {
   const active = document.activeElement as HTMLElement | null
   const tabs = tabStrip()
+  // Exit is a band of its own, never a scoring candidate from the card grid
+  // and never `items()[0]` (#369).  Up moves nothing (it is the top band);
+  // down returns to the first card, like the strip's down.
+  if (active?.hasAttribute('data-kiosk-exit')) {
+    if (direction === 'down') return focusFirst()
+    return false
+  }
   if (active?.hasAttribute('data-kiosk-tab')) {
-    if (direction === 'up') return false          // there is nothing above the strip
+    // Bands are consulted in order: strip first, then Exit above it.  Up from
+    // the strip lands on Exit; up from Exit moves nothing (#369).
+    if (direction === 'up') return focusExit()
     if (direction === 'down') return focusFirst() // back into the grid, at its first card
     const index = tabs.indexOf(active)
     const next = tabs[nextIndex(index, tabs.length, direction === 'left' ? -1 : 1)]
@@ -430,13 +442,17 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): boolean {
     return true
   }
   // Nothing above the grid: up lands on the shelf's own tab, so a controller
-  // without shoulders can still reach the other shelves.
-  if (direction === 'up' && tabs.length) {
-    const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]
-    if (selected) {
-      selected.focus()
-      return true
+  // without shoulders can still reach the other shelves; with no strip on this
+  // screen, the band above the grid is Exit (#369).
+  if (direction === 'up') {
+    if (tabs.length) {
+      const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]
+      if (selected) {
+        selected.focus()
+        return true
+      }
     }
+    if (focusExit()) return true
   }
   return false
 }
@@ -1097,15 +1113,12 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- Only keys that work on this device: the four keyboard names are not a
-         controller, and LB/RB and Hold B are not wired yet, so they are absent
-         rather than advertised (see the release notes' limitations). -->
-    <!-- No legend on a screen with nothing to play and no shelves: ux's rule
-         is that an entry appears only while it does something (#328). -->
+    <!-- Only keys that work on this device, and only entries nothing else on
+         screen teaches (#328, #369): both strings are ux's verbatim copy.  No
+         cog glyph: it names a control that is not on a cabinet. -->
     <div v-if="!connection" class="kiosk-hint">
-      <AppIcon name="settings" :size="12" />
       <span v-if="padInHand">{{ padLegend }}</span>
-      <span v-else>Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</span>
+      <span v-else>Arrows to move · Enter to play · Esc to go back</span>
     </div>
 
     <div v-if="lockFailed" class="kiosk-banner" role="alert">
@@ -1125,6 +1138,6 @@ onBeforeUnmount(() => {
     <ToastStack variant="cabinet" />
     <!-- Last in DOM order, so the keyboard reaches the games before the way
          out (#357); the absolute position keeps it where it always was. -->
-    <button ref="exitButton" class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
+    <button ref="exitButton" class="btn small ghost kiosk-exit" type="button" data-kiosk-exit @click="requestExit">Exit</button>
   </main>
 </template>
