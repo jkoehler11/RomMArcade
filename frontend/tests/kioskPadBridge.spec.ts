@@ -133,6 +133,9 @@ beforeEach(() => {
     value: () => (state.padAvailable ? [fakePad()] : []),
   })
   vi.spyOn(Date, 'now').mockImplementation(() => clockMs)
+  // The hold is timed by the page's monotonic clock since #375: the press is
+  // stamped where the kernel edge happened, not where the wall clock stood.
+  vi.spyOn(performance, 'now').mockImplementation(() => clockMs)
 })
 
 afterEach(() => {
@@ -160,6 +163,14 @@ describe('pad edges pushed in from the shell (#366)', () => {
   })
 
   it('latches the legend to the pad on the first edge', async () => {
+    // A shell that can push edges is the bridged one, and `/api/status` says so:
+    // the bar flips on presence for the engine and on the bridge for this path
+    // (#375), so a row with no `pad` block describes a session that cannot push.
+    state.status = ref({
+      configured: true,
+      lock: { enabled: true, platforms: [], has_pin: true },
+      pad: { bridge: true, pads: 1 },
+    })
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
@@ -272,5 +283,62 @@ describe('pad edges pushed in from the shell (#366)', () => {
     // suspends, so this line is exactly the state a press during boot meets.
     expect((window as unknown as { __rommarcadePad?: unknown }).__rommarcadePad).toBeTypeOf('function')
     await wrapper.vm.$nextTick()
+  })
+})
+
+/*
+ * #375: the clock `Hold B` depends on, and the pair that produces it.
+ *
+ * Both rows are page facts, so they run through the same hook the shell calls.
+ * What they pin is that a held B is a gesture on a visible cabinet and nothing
+ * else — the release is not allowed to invent a duration it did not measure.
+ */
+describe('the hold clock and its pair (#375)', () => {
+  function setVisibility(state: 'hidden' | 'visible'): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  it('does not turn a release after a hidden window into a hold', async () => {
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+
+    // Pressed, then the window goes away for 3.8 s: the person held B in
+    // another window, so the release on restore is not a hold on this one.
+    bridge('b-press')
+    setVisibility('hidden')
+    clockMs += 3_800
+    setVisibility('visible')
+    bridge('b-release')
+    await wrapper.vm.$nextTick()
+    expect(sheet.props('visible'), 'a hold across a hidden window opened the sheet').toBe(false)
+
+    // And the pad still works afterwards: the guard drops one gesture, not the
+    // device.
+    bridge('b-press')
+    clockMs += 1_200
+    bridge('b-release')
+    await wrapper.vm.$nextTick()
+    expect(sheet.props('visible'), 'the pad stopped holding after a hidden window').toBe(true)
+  })
+
+  it('ignores a release with no press the page saw', async () => {
+    // A platform page, so a spurious tap has somewhere to go: `held = 0` is the
+    // tap branch, and on this route a tap navigates back off the shelf.
+    window.location.hash = '#/snes'
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    await wrapper.vm.$nextTick()
+    const before = wrapper.get('.kiosk-title').text()
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    // A reader restart, an unplug, or a hidden window can lose the press.
+    bridge('b-release')
+    await wrapper.vm.$nextTick()
+    expect(sheet.props('visible')).toBe(false)
+    expect(wrapper.get('.kiosk-title').text(), 'a release with no press navigated back').toBe(before)
+    window.location.hash = ''
   })
 })

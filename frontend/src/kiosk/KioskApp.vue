@@ -460,12 +460,23 @@ function onHashChange(): void {
 const DIRECTIONS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 }
-const padState: Record<string, boolean> = {}
+// One held-button table per pad, not one for all of them.  `padEdges` writes the
+// flags it reads, so a shared table let an idle pad clear the flag a pressed pad
+// had just set: with two controllers attached the pair re-fired `b-press` on
+// every frame and never fired `b-release`, so `Hold B exit` did nothing and a
+// held B read as a tap (#375).  Keyed by `index:id` rather than by the array
+// slot or the index alone, so a replacement pad on the same slot starts clean.
+const padStates = new Map<string, Record<string, boolean>>()
 let bPressedAt = 0
 // Set on the first pad edge and never cleared: the bar names the device that is
 // in hand, and a keyboard nudge at the cabinet must not flip it back. `touch()`
 // cannot answer this — it fires for keyboard input too.
 const padSeen = ref(false)
+// Presence, which is a different fact from the latch above: a pad the *engine*
+// reports right now.  Without it the bar kept naming `A play · B back` on a
+// cabinet whose pad had been unplugged, which is the status block's lie one
+// layer up (#375).
+const enginePadInHand = ref(false)
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
 // Held so leaving the screen stops the clock: `serve` renders this app inside
@@ -671,15 +682,25 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
  * `window.__rommarcadePad(name)`.  Both sources speak this function, so there
  * is one router and one set of rules rather than two that agree by accident.
  */
-function applyPadEvent(name: string): void {
+function applyPadEvent(name: string, ageMs = 0): void {
   padSeen.value = true
   touch()
   // `B` is a tap or a hold, and only the clock can tell them apart (#319).
   // A dialog still owns both: it dismisses on a tap, and holding on a PIN
   // prompt must not open the exit sheet behind it.
-  if (name === 'b-press') { bPressedAt = Date.now(); return }
+  //
+  // The clock is the page's own and the press is stamped where it happened:
+  // `ageMs` is how long the edge waited before it reached the page, so an edge
+  // that arrived late is not a gesture that lasted longer.  `performance.now()`
+  // rather than `Date.now()` because a wall-clock step across a hold produces
+  // the same inflated `held` a minimised window used to (#375).
+  if (name === 'b-press') { bPressedAt = performance.now() - Math.max(0, ageMs); return }
   if (name === 'b-release') {
-    const held = bPressedAt ? Date.now() - bPressedAt : 0
+    // A release with no press the page saw is not a tap.  An unplug, a hidden
+    // window and a reader restart all clear the stamp, and reading the remnant
+    // as `held = 0` navigated back from a press nobody made (#375).
+    if (!bPressedAt) return
+    const held = performance.now() - bPressedAt
     bPressedAt = 0
     if (dialogIsOpen()) dismissDialog()
     else if (held >= HOLD_B_MS) void requestExit()
@@ -719,17 +740,70 @@ const padBridgeLive = computed(() => {
   return Boolean(pad?.bridge) && Number(pad?.pads || 0) > 0
 })
 
+/**
+ * Whether the bar should name a pad at all.
+ *
+ * One source owns the bar, exactly as one source owns the edges: with a bridge
+ * present the engine is not consulted, because WebKitGTK reports zero pads with
+ * one attached — the fact #366 exists for.  Commit 1 keeps the bridge branch on
+ * the latch, since `readers` only becomes renderable once the reader clears its
+ * own `opened` flag (#375).
+ */
+const padInHand = computed(() => padSeen.value
+  && (Boolean(status.status.value?.pad?.bridge) || enginePadInHand.value))
+
+/** The key one pad's held-button table lives under. */
+function padStateKey(pad: Gamepad): string {
+  const index = typeof pad.index === 'number' ? pad.index : 0
+  return `${index}:${pad.id ?? ''}`
+}
+
+function padStateFor(pad: Gamepad): Record<string, boolean> {
+  const key = padStateKey(pad)
+  let held = padStates.get(key)
+  if (!held) {
+    held = {}
+    padStates.set(key, held)
+  }
+  return held
+}
+
+/** A pad the engine reported is not necessarily still there (#375). */
+function unlatchEnginePad(): void {
+  if (unmounted) return
+  enginePadInHand.value = false
+}
+
+/**
+ * A hidden window owns none of the clock: `bPressedAt` is cleared so the
+ * release that lands after restore is not read as a hold held across the
+ * minimise.  The bar keeps its pad form — the device did not leave, the
+ * window did.
+ */
+function onVisibilityChange(): void {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') bPressedAt = 0
+}
+
 // A defaulted parameter rather than an inline read: a spec can hand in a
 // standard-mapping pad, so "the pad moves the selection" is a row instead of a
 // thing someone has to plug in (#316).
 function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?.() || [])): void {
+  const present = new Set<string>()
   if (!padBridgeLive.value) {
     for (const pad of pads as Array<Gamepad | null>) {
       if (!pad) continue
+      present.add(padStateKey(pad))
       if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
         || Array.from(pad.buttons).some((button) => button.pressed)) touch()
-      for (const name of padEdges(pad, padState)) applyPadEvent(name)
+      for (const name of padEdges(pad, padStateFor(pad))) applyPadEvent(name)
     }
+    enginePadInHand.value = present.size > 0
+  }
+  // A table for a pad that is gone is state a re-plug would inherit: forget it
+  // with the pad, so a button still held at unplug does not arrive as a press
+  // on the next one (#375).
+  for (const key of Array.from(padStates.keys())) {
+    if (!present.has(key)) padStates.delete(key)
   }
   frame = requestAnimationFrame(() => pollPad())
 }
@@ -739,7 +813,10 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
 // setup rather than after the first `await` in `onMounted`: a press that lands
 // while the status request is in flight is a press on a cabinet that is already
 // drawing, and dropping it looked exactly like a bridge that never delivered.
-;(window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad = applyPadEvent
+// The shell's bridge calls this with one edge name (#366), and with how long
+// that edge waited before it got here (#375) — the second argument is optional
+// so a build that only pushes names still speaks this hook.
+;(window as unknown as { __rommarcadePad?: (name: string, ageMs?: number) => void }).__rommarcadePad = applyPadEvent
 
 onMounted(async () => {
   // Before the load: a status call that never answers is exactly the state this
@@ -785,6 +862,11 @@ onMounted(async () => {
   // A pad the engine does report (Windows, macOS, a browser) means the person
   // in front of the cabinet is holding one, so the legend stops naming keys.
   window.addEventListener('gamepadconnected', latchPadSeen)
+  // Presence is a different fact from the latch: a pad that leaves takes the
+  // bar's pad form with it, and a hidden window returns the clock it does not
+  // own (#375).
+  window.addEventListener('gamepaddisconnected', unlatchEnginePad)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   clockTimer = window.setInterval(() => { clock.value = clockText() }, 20_000)
   frame = requestAnimationFrame(() => pollPad())
   later(focusFirst, 120)
@@ -815,7 +897,9 @@ onBeforeUnmount(() => {
   for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('gamepadconnected', latchPadSeen)
-  delete (window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad
+  window.removeEventListener('gamepaddisconnected', unlatchEnginePad)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  delete (window as unknown as { __rommarcadePad?: (name: string, ageMs?: number) => void }).__rommarcadePad
   cancelAnimationFrame(frame)
   clearTimeout(idleTimer)
   // The boot clock is a fifth timer and was cleared only by its own watcher,
@@ -957,7 +1041,7 @@ onBeforeUnmount(() => {
          is that an entry appears only while it does something (#328). -->
     <div v-if="!connection" class="kiosk-hint">
       <AppIcon name="settings" :size="12" />
-      <span v-if="padSeen">{{ padLegend }}</span>
+      <span v-if="padInHand">{{ padLegend }}</span>
       <span v-else>Arrows to move · Enter to play · Esc to go back · Ctrl+Alt+Shift+Q to exit</span>
     </div>
 
