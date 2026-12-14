@@ -194,29 +194,46 @@ class VocabularyTests(unittest.TestCase):
 class DeliveryTests(unittest.TestCase):
     """The wire, which is the half the packaged app failed without a trace."""
 
-    def bridge(self, emit) -> padbridge.PadBridge:  # noqa: ANN001
-        return padbridge.PadBridge(emit, log=lambda _m: None)
+    def bridge(self, emit, **kwargs) -> padbridge.PadBridge:  # noqa: ANN001
+        return padbridge.PadBridge(emit, log=kwargs.pop("log", lambda _m: None), **kwargs)
+
+    def settle(self, bridge: padbridge.PadBridge, edges: int, timeout: float = 3.0) -> dict[str, object]:
+        """Give the emitter thread its moment, then read the registers.
+
+        Delivery is a queue and a thread since #375, so a row reads the counters
+        after the work rather than from the return value of a call the reader no
+        longer makes.
+        """
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            status = bridge.status()
+            if int(status["delivered"]) + int(status["dropped"]) >= edges:
+                return status
+            time.sleep(0.01)
+        return bridge.status()
 
     def test_a_delivered_edge_is_counted_and_a_missing_hook_is_not(self) -> None:
         bridge = self.bridge(lambda name: True)
-        self.assertTrue(bridge.send("a"))
-        self.assertEqual(bridge.status()["delivered"], 1)
-        self.assertEqual(bridge.status()["dropped"], 0)
+        bridge.deliver("a")
+        status = self.settle(bridge, 1)
+        self.assertEqual(status["delivered"], 1)
+        self.assertEqual(status["dropped"], 0)
 
         # `False` is the page saying "no hook yet": the edge did not arrive,
         # whatever the caller believes.
         bridge = self.bridge(lambda name: False)
-        self.assertFalse(bridge.send("a"))
-        self.assertEqual(bridge.status()["delivered"], 0)
-        self.assertEqual(bridge.status()["dropped"], 1)
+        bridge.deliver("a")
+        status = self.settle(bridge, 1)
+        self.assertEqual(status["delivered"], 0)
+        self.assertEqual(status["dropped"], 1)
 
     def test_a_delivery_that_raises_is_recorded_rather_than_swallowed(self) -> None:
         def boom(name: str) -> bool:
             raise RuntimeError("evaluate_js: window is closing")
 
         bridge = self.bridge(boom)
-        self.assertFalse(bridge.send("b-press"))
-        status = bridge.status()
+        bridge.deliver("b-press")
+        status = self.settle(bridge, 1)
         self.assertEqual(status["dropped"], 1)
         self.assertIn("window is closing", str(status["last_error"]))
 
@@ -228,14 +245,14 @@ class DeliveryTests(unittest.TestCase):
 
         bridge = padbridge.PadBridge(boom, log=lines.append)
         for _ in range(5):
-            bridge.send("a")
+            bridge.deliver("a")
+        self.assertEqual(self.settle(bridge, 5)["dropped"], 5)
         self.assertEqual(len([line for line in lines if "delivery failed" in line]), 1)
-        self.assertEqual(bridge.status()["dropped"], 5)
 
     def test_readers_counts_open_devices_not_visible_nodes(self) -> None:
         bridge = self.bridge(lambda name: True)
-        reader = padbridge.PadReader("/dev/input/event99", bridge.send)
-        bridge._readers = [reader]
+        reader = padbridge.PadReader("/dev/input/event99", bridge.deliver)
+        bridge._readers = {"/dev/input/event99": reader}
         bridge.pads = ["/dev/input/event11", "/dev/input/event12"]
         # Two nodes, one reader, and the reader never opened: the status has to
         # say that rather than repeat the kernel's view.
@@ -243,6 +260,154 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(bridge.status()["readers"], 0)
         reader.opened = True
         self.assertEqual(bridge.status()["readers"], 1)
+        # A reader that has left is not reading (#375): the field used to say
+        # "open" for as long as the node stayed in sysfs.
+        reader.opened = False
+        self.assertEqual(bridge.status()["readers"], 0)
+
+
+class ReaderLivenessTests(unittest.TestCase):
+    """A pad whose reader leaves gets another one (#375).
+
+    @hermes' fixture measured the shape: a node still in `find_pads()` whose
+    reader had exited reported `pads 1, readers 1` with zero `pad-*` threads, and
+    nothing ever started a reader again.  A directory is the portable version of
+    "open succeeds, read fails" - the ACL revocation without the root.
+    """
+
+    def test_a_reader_that_left_clears_opened(self) -> None:
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            handle.write(event(1, padbridge.BTN_SOUTH, 1))
+            path = handle.name
+        reader = padbridge.PadReader(path, lambda name: None)
+        thread = threading.Thread(target=reader.run, daemon=True)
+        thread.start()
+        time.sleep(0.1)
+        self.assertTrue(reader.opened, "the reader never opened a readable file")
+        reader.stop()
+        thread.join(timeout=1.0)
+        self.assertFalse(reader.opened, "a reader that has left still reported open")
+        os.unlink(path)
+
+    def test_the_scan_loop_is_what_replaces_it(self) -> None:
+        # The row above drives `_supervise` directly, so it proves the policy and
+        # not that the running bridge applies it: a scan loop that never called
+        # it would pass that row and still leave the pad dead for the session.
+        node = tempfile.mkdtemp()
+        lines: list[str] = []
+        bridge = padbridge.PadBridge(
+            lambda name: True, log=lines.append, poll=0.02, backoff_cap=0.05,
+            discover=lambda root: [node],
+        )
+        bridge.BACKOFF = 0.05
+        bridge.start()
+        try:
+            time.sleep(0.5)
+            retries = [line for line in lines if "lost its reader" in line]
+            self.assertGreaterEqual(len(retries), 2, lines)
+            self.assertIn("controller(s) visible to the kernel", "\n".join(lines))
+        finally:
+            bridge.stop()
+            os.rmdir(node)
+
+    def test_a_dead_reader_is_replaced_and_the_retry_backs_off(self) -> None:
+        node = tempfile.mkdtemp()
+        clock = [1_000.0]
+        lines: list[str] = []
+        bridge = padbridge.PadBridge(
+            lambda name: True,
+            log=lines.append,
+            clock=lambda: clock[0],
+            backoff_cap=60.0,
+            discover=lambda root: [node],
+        )
+        bridge.pads = [node]
+
+        bridge._supervise()                     # first reader, which dies at once
+        time.sleep(0.15)
+        bridge._supervise()
+        retries = [line for line in lines if "lost its reader" in line]
+        self.assertEqual(len(retries), 1, lines)
+        self.assertIn("retrying in 2s", retries[0])
+        # The backoff holds the next attempt: a node that fails every time must
+        # not become a spin on a four-core cabinet.
+        bridge._supervise()
+        self.assertEqual(len([line for line in lines if "lost its reader" in line]), 1, lines)
+
+        clock[0] += 3.0
+        bridge._supervise()                     # now allowed, and it fails again
+        time.sleep(0.15)
+        bridge._supervise()
+        retries = [line for line in lines if "lost its reader" in line]
+        self.assertEqual(len(retries), 2, lines)
+        self.assertIn("retrying in 4s", retries[1], "the delay did not double")
+        self.assertEqual(bridge.status()["readers"], 0)
+        os.rmdir(node)
+
+
+class StallTests(unittest.TestCase):
+    """An `emit` that does not return costs the edge, not the pad (#375).
+
+    Nobody has measured a real wedge on a display seat, so this is a suite row
+    rather than a seat row: an emitter that sleeps past the deadline is the
+    failure mode, and all three of its consequences are assertions here.
+    """
+
+    def recorded(self, *events: bytes) -> str:
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            for payload in events:
+                handle.write(payload)
+            return handle.name
+
+    def test_a_sleeping_emit_does_not_stop_the_reader(self) -> None:
+        path = self.recorded(
+            event(1, padbridge.BTN_SOUTH, 1),
+            event(1, padbridge.BTN_EAST, 1),
+            event(3, padbridge.ABS_HAT0X, 1),
+        )
+        calls: list[str] = []
+
+        def slow(name: str) -> bool:
+            calls.append(name)
+            time.sleep(0.4)
+            return True
+
+        bridge = padbridge.PadBridge(
+            slow, log=lambda _m: None, emit_deadline=0.05, poll=0.02,
+            discover=lambda root: [path],
+        )
+        bridge.start()
+        time.sleep(0.25)
+        status = bridge.status()
+        # One call outstanding and two edges already read from the kernel and
+        # waiting: the reader is not the thread that is stuck.
+        self.assertEqual(status["inflight"], "a")
+        self.assertGreaterEqual(int(status["age_ms"]), 50)
+        self.assertEqual(status["queued"], 2)
+        self.assertTrue(status["wedged"], status)
+        self.assertIn("wedged", str(status["last_error"]))
+        # And the stuck call was never re-entered.
+        self.assertEqual(calls, ["a"])
+
+        time.sleep(0.4)
+        after = bridge.status()
+        self.assertEqual(after["delivered"], 1)
+        self.assertEqual(after["dropped"], 2, "the edges behind the stall were not counted")
+        self.assertEqual(calls, ["a"])
+        bridge.stop()
+        os.unlink(path)
+
+    def test_an_edge_arriving_while_the_wire_is_wedged_is_counted_dropped(self) -> None:
+        bridge = padbridge.PadBridge(
+            lambda name: time.sleep(0.5) or True, log=lambda _m: None, emit_deadline=0.05,
+        )
+        bridge.deliver("a")
+        time.sleep(0.1)
+        bridge.deliver("b-press")            # the status check has run by now
+        status = bridge.status()
+        self.assertTrue(status["wedged"], status)
+        self.assertEqual(status["dropped"], 1)
+        self.assertEqual(status["inflight"], "a")
 
 
 class StatusTests(unittest.TestCase):
