@@ -12,7 +12,7 @@
  * brand moves into the drawer: the strip has no room for a wordmark, and the
  * app has no page title to put beside it (pm's IA call, ux's 92 px shape).
  */
-import { ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { api } from '@/api/client'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
@@ -22,14 +22,31 @@ const props = withDefaults(defineProps<{
   movable?: boolean
   preview?: boolean
   controls?: boolean
-}>(), { narrow: false, movable: false, preview: false, controls: true })
+  /** True when the shell draws a system title bar beside this one. */
+  framed?: boolean
+}>(), { narrow: false, movable: false, preview: false, controls: true, framed: false })
 const emit = defineEmits<{ menu: [] }>()
 
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
 const downloads = useDownloadsStore()
 const confirming = ref(false)
+const notClosed = ref(false)
+const closeBtn = ref<HTMLButtonElement | null>(null)
+const keepRunningBtn = ref<HTMLButtonElement | null>(null)
 // The same sentence the 409 returns, so the hover and the refusal agree.
 const NO_WINDOW = 'Preview mode: the browser owns this window, so this control cannot act.'
+// State-5 copy (#386), verbatim from audit/ux/window-close-states.md.  A
+// frameless window is the only one carrying this strip, so the framed sentence
+// is only reached by a shell that mounts it beside a system title bar.
+const NOT_CLOSED_FRAMELESS = 'The window did not close. Try again.'
+const NOT_CLOSED_FRAMED = 'The window did not close. Try again, or close it from the system title bar.'
+//: A close that has not taken the window down by then is reported, not retried
+//: silently: the request resolved and the page is still alive.
+const CLOSE_WATCHDOG_MS = 1500
+//: The alert clears itself so a stuck window does not keep a sentence forever.
+const NOT_CLOSED_CLEAR_MS = 8000
+let watchdog: number | undefined
+let alertTimer: number | undefined
 
 /**
  * Native chrome toggles maximise on a double-click of the titlebar; a strip
@@ -53,6 +70,9 @@ function requestClose(): void {
   if (!props.controls) return
   if (downloads.busy.value) {
     confirming.value = true
+    // The dialog replaces the ✕ in the DOM, so focus has to be placed inside
+    // it or it falls to the document and the next Tab starts at the page top.
+    void nextTick(() => keepRunningBtn.value?.focus())
     return
   }
   void run('close')
@@ -60,6 +80,34 @@ function requestClose(): void {
 
 function cancelClose(): void {
   confirming.value = false
+  void nextTick(() => closeBtn.value?.focus())
+}
+
+function confirmClose(): void {
+  confirming.value = false
+  void run('close')
+}
+
+function clearAlert(): void {
+  notClosed.value = false
+  if (alertTimer !== undefined) window.clearTimeout(alertTimer)
+  alertTimer = undefined
+}
+
+function showAlert(): void {
+  notClosed.value = true
+  if (alertTimer !== undefined) window.clearTimeout(alertTimer)
+  alertTimer = window.setTimeout(() => { notClosed.value = false; alertTimer = undefined }, NOT_CLOSED_CLEAR_MS)
+}
+
+function settleClose(supported: boolean): void {
+  if (supported) return
+  if (watchdog !== undefined) window.clearTimeout(watchdog)
+  watchdog = undefined
+  busy.value = ''
+  showAlert()
+  // The alert is announced while focus stays on the control that failed.
+  void nextTick(() => closeBtn.value?.focus())
 }
 
 async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
@@ -67,13 +115,36 @@ async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
   // confirmation and the double-click — so a control announced unavailable
   // never acts, and a refactor that moves a handler cannot lose the check.
   if (!props.controls) return
+  if (action === 'close') {
+    // A retry clears the previous failure while the new request is pending.
+    clearAlert()
+    if (watchdog !== undefined) window.clearTimeout(watchdog)
+    watchdog = window.setTimeout(() => {
+      watchdog = undefined
+      // Still alive after the watchdog: the request did not close the window.
+      settleClose(false)
+    }, CLOSE_WATCHDOG_MS)
+  }
   busy.value = action === 'minimize' ? 'min' : action === 'maximize' ? 'max' : 'close'
   try {
-    await api.windowAction(action)
+    const result = await api.windowAction(action)
+    if (action === 'close' && result && result.supported === false) {
+      // The shell answered that it cannot close: no point waiting out the
+      // watchdog to say so.
+      settleClose(false)
+    }
+  } catch (error) {
+    if (action === 'close') settleClose(false)
+    else throw error
   } finally {
-    busy.value = ''
+    if (action !== 'close') busy.value = ''
   }
 }
+
+onBeforeUnmount(() => {
+  if (watchdog !== undefined) window.clearTimeout(watchdog)
+  if (alertTimer !== undefined) window.clearTimeout(alertTimer)
+})
 
 /** A press on the strip asks the shell to start moving the window (GTK). */
 function onPointerDown(event: PointerEvent): void {
@@ -106,11 +177,19 @@ function onPointerDown(event: PointerEvent): void {
       <span class="brand-glyph"><AppIcon name="cart" :size="14" /></span>
       <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
     </RouterLink>
-    <div v-if="confirming" class="close-confirm" role="alertdialog" aria-labelledby="close-confirm-text">
+    <div
+      v-if="confirming"
+      class="close-confirm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="close-confirm-text"
+      @keydown.esc.stop.prevent="cancelClose"
+    >
       <span id="close-confirm-text">A download is still running. Close anyway?</span>
-      <button type="button" data-no-drag class="btn" @click="cancelClose">Keep running</button>
-      <button type="button" data-no-drag class="btn primary" @click="confirming = false; run('close')">Close anyway</button>
+      <button ref="keepRunningBtn" type="button" data-no-drag class="btn" @click="cancelClose">Keep running</button>
+      <button type="button" data-no-drag class="btn primary" @click="confirmClose">Close anyway</button>
     </div>
+    <span v-if="notClosed" class="close-alert" role="alert">{{ props.framed ? NOT_CLOSED_FRAMED : NOT_CLOSED_FRAMELESS }}</span>
     <span v-if="props.preview" class="preview-chip" title="Preview mode">Preview</span>
     <!-- Announced, not hovered: a title is a mouse affordance and is read
          unreliably; the control points here while it cannot act. -->
@@ -141,10 +220,12 @@ function onPointerDown(event: PointerEvent): void {
         <span class="glyph-max" aria-hidden="true" />
       </button>
       <button
+        ref="closeBtn"
         type="button"
         data-no-drag
         class="close"
         :disabled="busy !== ''"
+        :aria-busy="busy === 'close' ? 'true' : undefined"
         :aria-disabled="props.controls ? undefined : 'true'"
         :aria-describedby="props.controls ? undefined : 'no-window-note'"
         :title="props.controls ? undefined : NO_WINDOW"
@@ -186,6 +267,10 @@ function onPointerDown(event: PointerEvent): void {
   font-size: .75rem; color: var(--muted, #93a7b8);
 }
 .close-confirm .btn { height: 28px; padding: 0 .75rem; font-size: .75rem; }
+.close-alert {
+  margin-left: auto; font-size: .75rem; color: var(--warn, #e8b93f);
+}
+.close-alert + .window-controls { margin-left: .25rem; }
 .window-controls button {
   width: 42px; height: 34px; border: 0; border-radius: 10px; cursor: pointer;
   background: transparent; color: var(--muted, #93a7b8); display: grid; place-items: center;
