@@ -145,11 +145,20 @@ def _window_kwargs(data: dict) -> dict:
     # carry — so Wayland keeps the frame the compositor drew.
     if window.get("frameless") and _frameless_supported():
         kwargs["frameless"] = True
-    for key in ("x", "y"):
-        value = window.get(key)
-        if isinstance(value, int):
-            kwargs[key] = value
+    # Wayland cannot position a toplevel, so a saved x/y is a value the
+    # compositor ignores; passing it anyway reopens at a position only an X11
+    # session honours (#391).
+    if not _wayland_session():
+        for key in ("x", "y"):
+            value = window.get(key)
+            if isinstance(value, int):
+                kwargs[key] = value
     return kwargs
+
+
+def _wayland_session() -> bool:
+    """Whether this session is Wayland, where a toplevel cannot be positioned."""
+    return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
 
 
 def _x11_drag_available() -> bool:
@@ -177,9 +186,9 @@ def _frameless_supported() -> bool:
     """
     if os.environ.get("ROMARCADE_WINDOW_EXPERIMENT") == "1":
         return True
-    session = os.environ.get("XDG_SESSION_TYPE", "").lower()
-    if session == "wayland":
+    if _wayland_session():
         return False
+    session = os.environ.get("XDG_SESSION_TYPE", "").lower()
     if session == "x11":
         return _x11_drag_available()
     # No session type (a plain `serve`, a container): assume the frame is ours
@@ -287,11 +296,12 @@ class GeometrySaver:
         """
         width, height = self._size if self._size is not None else (None, None)
         x, y = self._position if self._position is not None else (None, None)
+        wayland = _wayland_session()
         if live:
             if width is None or height is None:
                 width = getattr(self.window, "width", None)
                 height = getattr(self.window, "height", None)
-            if x is None or y is None:
+            if not wayland and (x is None or y is None):
                 x = getattr(self.window, "x", None)
                 y = getattr(self.window, "y", None)
         elif width is None or height is None:
@@ -311,6 +321,10 @@ class GeometrySaver:
                 return
             state: dict = {"maximized": False}
             for key, value in (("x", x), ("y", y), ("width", width), ("height", height)):
+                # Wayland has no position memory: the compositor chose where
+                # the window sat, and the app cannot reproduce it (#391).
+                if key in ("x", "y") and wayland:
+                    continue
                 if isinstance(value, int) and value > 0:
                     state[key] = value
             self.cfg.update({"web": {"window": state}})
