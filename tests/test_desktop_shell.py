@@ -534,6 +534,36 @@ class DesktopShellTests(unittest.TestCase):
         self.assertFalse(saver.flush(), "a write that already landed is not pending")
         self.assertFalse(window.events.closing.vetoed)
 
+    def test_the_update_shutdown_closes_without_asking_the_window_anything(self):
+        # `_shut_down()` destroys the window, which on GTK is the same
+        # `close_window` -> `closing.set()` path as the titlebar close.  On the
+        # seat that path only ended because of the 5 s `os._exit(0)` backstop;
+        # the handlers must return on their own and touch no geometry getter.
+        class DestroyingWindow(BlockingGeometryWindow):
+            destroyed = 0
+
+            def destroy(self):
+                type(self).destroyed += 1
+                self.events.closing.fire()
+
+        window = DestroyingWindow("RomMArcade", "http://127.0.0.1:1", width=1200, height=800)
+        window.events.resized.fire(1200, 800)
+        window.events.moved.fire(30, 40)
+        saver = desktop.GeometrySaver(ConfigStore(), window)
+        saver.bind()
+        view = types.SimpleNamespace(windows=[window])
+        with mock.patch.object(desktop.threading, "Timer") as timer, \
+                mock.patch.dict(sys.modules, {"gi": None, "gi.repository": None}):
+            desktop._shut_down(view)
+        self.assertEqual(DestroyingWindow.destroyed, 1)
+        self.assertFalse(window.events.closing.vetoed, "the close was vetoed, not permitted")
+        self.assertEqual(window.reads, [], "the shutdown asked the main loop it blocks")
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual((saved.get("width"), saved.get("height")), (1200, 800), saved)
+        self.assertEqual((saved.get("x"), saved.get("y")), (30, 40), saved)
+        self.assertTrue(timer.return_value.start.called, "the backstop stays armed")
+        saver.cancel()
+
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)
         window = self.fake.windows[-1]
