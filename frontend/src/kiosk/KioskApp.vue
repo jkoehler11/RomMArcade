@@ -977,7 +977,11 @@ onBeforeUnmount(() => {
            the sentence and whether `Retry` exists, never whether a person can
            leave.  The in-block exits this replaces were a second control for
            the same act, and `offline` had none at all. -->
-      <button ref="exitButton" class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
+      <!-- A disabled mirror of the Exit button reserves its box in the header
+           row: Exit itself is last in DOM order (#357) so Tab starts on the
+           shelf, while the strip keeps its top-right Exit and the clock keeps
+           the same spacing. -->
+      <button class="btn small ghost kiosk-exit-slot" type="button" disabled aria-hidden="true" tabindex="-1">Exit</button>
     </header>
 
     <section v-if="!route.slug" class="kiosk-shell">
@@ -1118,5 +1122,8 @@ onBeforeUnmount(() => {
       @submit="confirmExit"
     />
     <ToastStack variant="cabinet" />
+    <!-- Last in DOM order, so the keyboard reaches the games before the way
+         out (#357); the absolute position keeps it where it always was. -->
+    <button ref="exitButton" class="btn small ghost kiosk-exit" type="button" @click="requestExit">Exit</button>
   </main>
 </template>
