@@ -36,17 +36,32 @@ def _free_port() -> int:
 
 
 class FakeEvent:
+    """A pywebview event, with the return-value semantics that matter.
+
+    `Event.set` in pywebview collects handler returns and reports `True` from
+    the GTK close path when any of them is `False`, which cancels the close.
+    `fire` keeps that contract so a test can tell a handler that permits the
+    close from one that vetoes it (#377; the old fake discarded returns, which
+    is why the suite could not see the veto).
+    """
+
     def __init__(self, registry, name):
         self._registry = registry
         self._name = name
+        self.returns: list = []
 
     def __iadd__(self, handler):
         self._registry.setdefault(self._name, []).append(handler)
         return self
 
     def fire(self, *args):
-        for handler in list(self._registry.get(self._name, [])):
-            handler(*args)
+        self.returns = [handler(*args) for handler in list(self._registry.get(self._name, []))]
+        return self.returns
+
+    @property
+    def vetoed(self) -> bool:
+        """True when pywebview would cancel the event -- any `False` return."""
+        return any(value is False for value in self.returns)
 
 
 class FakeWindow:
@@ -379,6 +394,47 @@ class DesktopShellTests(unittest.TestCase):
         saver.cancel()
         self.assertFalse(saver.flush(), "nothing is pending after cancel")
         self.assertEqual(ConfigStore().get().get("web", {}).get("window", {}), {})
+        # And the close still goes: a cancelled write is not a vetoed close.
+        # Binding `flush` here is what left every Wayland window unclosable
+        # (#377), because its False answer is pywebview's cancel signal.
+        window.events.closing.fire()
+        self.assertFalse(window.events.closing.vetoed, "a cancelled write must not cancel the close")
+
+    def test_a_false_closing_handler_would_veto_the_close(self):
+        # The fake has to be able to express pywebview's veto or the rows below
+        # prove nothing: `Event.set` reports True when any handler returns
+        # False, and GTK's `close_window` then keeps the window mapped.
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window.events.closing.__iadd__(lambda *_: False)
+        window.events.closing.fire()
+        self.assertTrue(window.events.closing.vetoed,
+                        "the fake cannot express the cancel path #377 was")
+
+    def test_the_closing_handler_permits_the_close_with_nothing_pending(self):
+        # On Wayland no resize or move save is ever armed, so `flush` answered
+        # False on every close and the window refused to go (#377).  The bound
+        # handler must return no value at all in that state.
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        returns = window.events.closing.fire()
+        self.assertEqual(returns, [None], "the app's closing handler must return nothing")
+        self.assertFalse(window.events.closing.vetoed)
+        self.assertEqual(ConfigStore().get().get("web", {}).get("window", {}), {},
+                         "no write was pending, so none is written")
+
+    def test_the_closing_handler_permits_the_close_and_still_writes(self):
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window.width, window.height = 1560, 900
+        window.x, window.y = 8, 16
+        window.events.resized.fire()
+        window.events.closing.fire()
+        self.assertFalse(window.events.closing.vetoed,
+                         "a pending write must not turn the close into a veto")
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual(saved.get("width"), 1560, saved)
+        self.assertEqual((saved.get("x"), saved.get("y")), (8, 16))
 
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)

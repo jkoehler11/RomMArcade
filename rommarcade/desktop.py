@@ -291,7 +291,12 @@ class GeometrySaver:
         timer.start()
 
     def flush(self, *_args) -> bool:  # noqa: ANN002
-        """Write a pending change now.  True when there was one to write."""
+        """Write a pending change now.  True when there was one to write.
+
+        The answer is for callers and tests, not for pywebview: `False` means
+        "nothing was pending", and a `closing` handler that returns it is read
+        as a veto.  Bind `on_closing`, never this.  See #377.
+        """
         timer = self._timer
         self._timer = None
         if timer is None:
@@ -299,6 +304,18 @@ class GeometrySaver:
         timer.cancel()
         self.save()
         return True
+
+    def on_closing(self, *_args) -> None:  # noqa: ANN002
+        """The `closing` handler, which returns no value on purpose.
+
+        pywebview's `Event.set` cancels the close when any handler returns
+        `False` (`any(value is False for value in return_values)`), and GTK's
+        `close_window` then keeps the window mapped.  `flush` answers `False`
+        whenever no geometry write is armed, and on Wayland no resize or move
+        save is ever armed, so binding `flush` refused every close there while
+        X11's early write made it look healthy (#377).
+        """
+        self.flush()
 
     def cancel(self) -> None:
         timer = self._timer
@@ -314,8 +331,10 @@ class GeometrySaver:
                 pass
         # Closing flushes rather than debouncing: the process is about to exit,
         # so a 0.6 s timer is a write that never happens.
+        # `on_closing`, not `flush`: pywebview reads a `False` return as a veto,
+        # and `flush` is False whenever no write is pending (#377).
         try:
-            self.window.events.closing.__iadd__(self.flush)
+            self.window.events.closing.__iadd__(self.on_closing)
         except Exception:  # noqa: BLE001 - a backend without it still closes
             pass
 
