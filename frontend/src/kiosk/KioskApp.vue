@@ -12,6 +12,7 @@ import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
+import type { PadName } from '@/lib/padIntent'
 import { HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
 
 const status = useStatusStore()
@@ -394,6 +395,12 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): void {
  * reach a dead component, and the hashchange path needs no timer to do it. */
 const POINTER_TYPES = ['pointerdown', 'wheel', 'touchstart'] as const
 
+/** A pad the engine reports is a pad in hand, even before its first edge. */
+function latchPadSeen(): void {
+  if (unmounted) return
+  padSeen.value = true
+}
+
 function onHashChange(): void {
   if (unmounted) return
   route.value = parseHash()
@@ -603,6 +610,48 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
   controls[nextIndex(current, controls.length, step)]?.focus()
 }
 
+/**
+ * One pad edge, whatever produced it: the page's own `getGamepads()` poll, or
+ * the shell pushing an edge in from below the engine (#366).
+ *
+ * WebKitGTK never reports a pad that was attached before the page loaded - a
+ * reload, a second WebView and a fresh page in the same process all stay at
+ * zero pads - so the shipped window reads the kernel instead and calls
+ * `window.__rommarcadePad(name)`.  Both sources speak this function, so there
+ * is one router and one set of rules rather than two that agree by accident.
+ */
+function applyPadEvent(name: string): void {
+  padSeen.value = true
+  touch()
+  // `B` is a tap or a hold, and only the clock can tell them apart (#319).
+  // A dialog still owns both: it dismisses on a tap, and holding on a PIN
+  // prompt must not open the exit sheet behind it.
+  if (name === 'b-press') { bPressedAt = Date.now(); return }
+  if (name === 'b-release') {
+    const held = bPressedAt ? Date.now() - bPressedAt : 0
+    bPressedAt = 0
+    if (dialogIsOpen()) dismissDialog()
+    else if (held >= HOLD_B_MS) void requestExit()
+    else if (route.value.slug) go('')
+    return
+  }
+  const padName = name as PadName
+  // The keyboard was guarded in #292 and the pad was not: while a dialog is
+  // up, the dialog owns every press and nothing reaches the shelf.
+  const intent = padIntent(padName, dialogIsOpen())
+  // The pad's own names *are* the directions; the keyboard map is separate.
+  const direction = directionOf(padName)
+  if (intent === 'dialog-focus' && direction) moveInDialog(direction)
+  else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
+  else if (intent === 'dialog-cancel') dismissDialog()
+  else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
+  else if (intent === 'shelf-back' && route.value.slug) go('')
+  else if (intent === 'shelf-move' && direction) move(direction)
+  else if (intent === 'shelf-prev') cycleShelf(-1)
+  else if (intent === 'shelf-next') cycleShelf(1)
+  else if (intent === 'exit-sheet') void requestExit()
+}
+
 // A defaulted parameter rather than an inline read: a spec can hand in a
 // standard-mapping pad, so "the pad moves the selection" is a row instead of a
 // thing someone has to plug in (#316).
@@ -611,35 +660,7 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
     if (!pad) continue
     if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
       || Array.from(pad.buttons).some((button) => button.pressed)) touch()
-    for (const name of padEdges(pad, padState)) {
-      padSeen.value = true
-      // `B` is a tap or a hold, and only the clock can tell them apart (#319).
-      // A dialog still owns both: it dismisses on a tap, and holding on a PIN
-      // prompt must not open the exit sheet behind it.
-      if (name === 'b-press') { bPressedAt = Date.now(); continue }
-      if (name === 'b-release') {
-        const held = bPressedAt ? Date.now() - bPressedAt : 0
-        bPressedAt = 0
-        if (dialogIsOpen()) dismissDialog()
-        else if (held >= HOLD_B_MS) void requestExit()
-        else if (route.value.slug) go('')
-        continue
-      }
-      // The keyboard was guarded in #292 and the pad was not: while a dialog is
-      // up, the dialog owns every press and nothing reaches the shelf.
-      const intent = padIntent(name, dialogIsOpen())
-      // The pad's own names *are* the directions; the keyboard map is separate.
-      const direction = directionOf(name)
-      if (intent === 'dialog-focus' && direction) moveInDialog(direction)
-      else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
-      else if (intent === 'dialog-cancel') dismissDialog()
-      else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
-      else if (intent === 'shelf-back' && route.value.slug) go('')
-      else if (intent === 'shelf-move' && direction) move(direction)
-      else if (intent === 'shelf-prev') cycleShelf(-1)
-      else if (intent === 'shelf-next') cycleShelf(1)
-      else if (intent === 'exit-sheet') void requestExit()
-    }
+    for (const name of padEdges(pad, padState)) applyPadEvent(name)
   }
   frame = requestAnimationFrame(() => pollPad())
 }
@@ -686,6 +707,13 @@ onMounted(async () => {
   watch(exitOpen, () => touch())
   window.addEventListener('hashchange', onHashChange)
   touch()
+  // The shell's bridge calls this with one edge name (#366).  It is installed
+  // unconditionally and removed on unmount: a browser simply never calls it,
+  // and a spec can drive the whole router by calling it directly.
+  ;(window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad = applyPadEvent
+  // A pad the engine does report (Windows, macOS, a browser) means the person
+  // in front of the cabinet is holding one, so the legend stops naming keys.
+  window.addEventListener('gamepadconnected', latchPadSeen)
   clockTimer = window.setInterval(() => { clock.value = clockText() }, 20_000)
   frame = requestAnimationFrame(() => pollPad())
   later(focusFirst, 120)
@@ -715,6 +743,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey, true)
   for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
   window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('gamepadconnected', latchPadSeen)
+  delete (window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad
   cancelAnimationFrame(frame)
   clearTimeout(idleTimer)
   // The boot clock is a fifth timer and was cleared only by its own watcher,

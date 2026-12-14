@@ -20,6 +20,7 @@ import webbrowser
 
 from . import PRODUCT, PRODUCT_TAGLINE, __version__
 from .config import ConfigStore, config_dir, data_dir
+from .padbridge import PadBridge
 from .server import App, Handler, Server
 
 
@@ -411,6 +412,25 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # What the UI is told, not what the config asked for: the shell knows
     # whether this session can move a frameless window at all.
     app.window_frameless = bool(window_kwargs.get("frameless"))
+
+    # The cabinet's controller, read below the engine (#366).  WebKitGTK never
+    # exposes a pad that was already attached when the page loaded: a reload, a
+    # second WebView and a fresh page in the same process all stay at zero, so
+    # nothing inside the app can recover it.  The edges come from the kernel and
+    # are pushed into the page; `web.pad.bridge = false` turns it off for a
+    # build that would rather keep the DOM as the only source.
+    pad_bridge: PadBridge | None = None
+    if bool(data.get("web", {}).get("pad", {}).get("bridge", True)):
+        def pad_emit(name: str) -> None:
+            try:
+                window.evaluate_js(
+                    f"window.__rommarcadePad && window.__rommarcadePad({json.dumps(name)})")
+            except Exception:  # noqa: BLE001 - a window closing mid-press is not an error
+                pass
+
+        pad_bridge = PadBridge(pad_emit, log=app.log)
+        pad_bridge.start()
+        app.pad_hook = pad_bridge.status
     # Whether a press on the strip can actually move the window.  Chromium's
     # app-region does it on Windows; X11 needs a GTK press handler that is not
     # built yet, and Wayland cannot do it at all.  A fact, not a wish: an
@@ -509,6 +529,8 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
                 time.sleep(1)
         except KeyboardInterrupt:
             pass
+    if pad_bridge is not None:
+        pad_bridge.stop()
     httpd.shutdown()
     httpd.server_close()
     app.updates.stop()
