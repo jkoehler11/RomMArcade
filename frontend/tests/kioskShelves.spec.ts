@@ -154,6 +154,10 @@ beforeEach(() => {
     value: () => [fakePad()],
   })
   vi.spyOn(Date, 'now').mockImplementation(() => clockMs)
+  // `Hold B` is timed by the page's monotonic clock since #375: an edge that
+  // arrived late is not a longer gesture, and a wall-clock step is not one at
+  // all.
+  vi.spyOn(performance, 'now').mockImplementation(() => clockMs)
 })
 
 function clocckMsReset(): void {
