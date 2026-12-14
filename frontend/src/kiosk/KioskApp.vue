@@ -735,6 +735,12 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
 }
 
 // ---------------------------------------------------------------- boot ---
+// The shell's bridge calls this with one edge name (#366).  Installed during
+// setup rather than after the first `await` in `onMounted`: a press that lands
+// while the status request is in flight is a press on a cabinet that is already
+// drawing, and dropping it looked exactly like a bridge that never delivered.
+;(window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad = applyPadEvent
+
 onMounted(async () => {
   // Before the load: a status call that never answers is exactly the state this
   // clock exists for, and starting it after the await meant it never ran (#330).
@@ -776,10 +782,6 @@ onMounted(async () => {
   watch(exitOpen, () => touch())
   window.addEventListener('hashchange', onHashChange)
   touch()
-  // The shell's bridge calls this with one edge name (#366).  It is installed
-  // unconditionally and removed on unmount: a browser simply never calls it,
-  // and a spec can drive the whole router by calling it directly.
-  ;(window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad = applyPadEvent
   // A pad the engine does report (Windows, macOS, a browser) means the person
   // in front of the cabinet is holding one, so the legend stops naming keys.
   window.addEventListener('gamepadconnected', latchPadSeen)

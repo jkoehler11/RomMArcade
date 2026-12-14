@@ -421,12 +421,23 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # build that would rather keep the DOM as the only source.
     pad_bridge: PadBridge | None = None
     if bool(data.get("web", {}).get("pad", {}).get("bridge", True)):
-        def pad_emit(name: str) -> None:
-            try:
-                window.evaluate_js(
-                    f"window.__rommarcadePad && window.__rommarcadePad({json.dumps(name)})")
-            except Exception:  # noqa: BLE001 - a window closing mid-press is not an error
-                pass
+        def pad_emit(name: str) -> bool:
+            """Push one edge into the page and say whether it arrived.
+
+            Called from the reader's own thread, never from the GTK main loop:
+            pywebview's GTK `evaluate_js` posts to that loop and then blocks the
+            caller on a semaphore, so calling it *from* a main-loop callback
+            deadlocks the UI silently.  A background thread is the shape that
+            works (measured on webkit2gtk 2.54.4), and it is also the thread the
+            kernel edges arrive on.
+
+            The expression returns `true` only when the page's handler ran, so
+            "delivered" means delivered: before the cabinet has installed its
+            hook, edges are counted as dropped instead of disappearing into a
+            swallowed exception.
+            """
+            return bool(window.evaluate_js(
+                f"window.__rommarcadePad ? (window.__rommarcadePad({json.dumps(name)}), true) : false"))
 
         pad_bridge = PadBridge(pad_emit, log=app.log)
         pad_bridge.start()

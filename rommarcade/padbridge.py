@@ -193,6 +193,11 @@ class PadReader:
         self.log = log or (lambda _message: None)
         self._state: dict[str, object] = {}
         self._stop = threading.Event()
+        #: Whether the device is actually open.  `find_pads()` counts nodes;
+        #: this counts devices, and the two disagree the moment permissions or
+        #: a busy node stop an open - which is a state the status described as
+        #: healthy (`pads: n`) while nothing was read.
+        self.opened = False
 
     def stop(self) -> None:
         self._stop.set()
@@ -203,6 +208,7 @@ class PadReader:
         except OSError as exc:
             self.log(f"pad: cannot open {self.path}: {exc}")
             return
+        self.opened = True
         self.log(f"pad: reading {self.path}")
         try:
             while not self._stop.is_set():
@@ -245,6 +251,15 @@ class PadBridge:
         self.poll = poll
         self.pads: list[str] = []
         self.started = 0
+        #: What the page was told, and what actually happened to each edge:
+        #: `pads` is "visible to the kernel", `readers` is "open and reading",
+        #: and `delivered`/`dropped` are the wire.  A bridge that finds pads and
+        #: delivers nothing is the failure this exists to make visible - the
+        #: first packaged run reported `pads: 2` and never reached the page.
+        self.delivered = 0
+        self.dropped = 0
+        self.last_error = ""
+        self._dropped_logged = False
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._readers: list[PadReader] = []
@@ -265,14 +280,47 @@ class PadBridge:
             self._thread = None
 
     def status(self) -> dict[str, object]:
-        return {"bridge": True, "pads": len(self.pads)}
+        return {
+            "bridge": True,
+            "pads": len(self.pads),
+            "readers": sum(1 for reader in self._readers if reader.opened),
+            "delivered": self.delivered,
+            "dropped": self.dropped,
+            "last_error": self.last_error,
+        }
+
+    def send(self, name: str) -> bool:
+        """Deliver one edge, and say whether it arrived.
+
+        Counted rather than trusted: the packaged app reported `pads: 2` while
+        the page never latched a pad, and a bare `except: pass` around the
+        delivery is why that was invisible from every row that existed.
+        """
+        try:
+            ok = bool(self.emit(name))
+        except Exception as exc:  # noqa: BLE001 - a delivery failure is data
+            self.dropped += 1
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            if not self._dropped_logged:
+                self._dropped_logged = True
+                self.log(f"pad: delivery failed for {name!r}: {self.last_error}")
+            return False
+        if ok:
+            self.delivered += 1
+        else:
+            self.dropped += 1
+            if not self._dropped_logged:
+                self._dropped_logged = True
+                self.log("pad: the page has no edge hook yet; edges are being dropped")
+        return ok
 
     def _run(self) -> None:
         while not self._stop.is_set():
             found = find_pads(self.root)
             if found != self.pads:
                 self.pads = found
-                self.log(f"pad: {len(found)} controller(s) visible to the kernel")
+                names = ", ".join(os.path.basename(path) for path in found) or "none"
+                self.log(f"pad: {len(found)} controller(s) visible to the kernel ({names})")
                 for reader in list(self._readers):
                     if reader.path not in found:
                         reader.stop()
@@ -280,7 +328,7 @@ class PadBridge:
                 for path in found:
                     if any(reader.path == path for reader in self._readers):
                         continue
-                    reader = PadReader(path, self.emit, self.log)
+                    reader = PadReader(path, self.send, self.log)
                     thread = threading.Thread(target=reader.run, daemon=True, name=f"pad-{os.path.basename(path)}")
                     thread.start()
                     self._readers.append(reader)

@@ -261,4 +261,16 @@ describe('pad edges pushed in from the shell (#366)', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
   })
+
+  it('installs the hook before the status request answers', async () => {
+    // A press that lands while the payload is in flight used to be dropped on
+    // the floor: the hook was installed after the first await in onMounted, so
+    // a bridge delivering into a cabinet that was already drawing got `false`
+    // back and the status counted it as dropped (#366).
+    const wrapper = mountCabinet()
+    // `mount()` returns as soon as the first `await` inside `onMounted`
+    // suspends, so this line is exactly the state a press during boot meets.
+    expect((window as unknown as { __rommarcadePad?: unknown }).__rommarcadePad).toBeTypeOf('function')
+    await wrapper.vm.$nextTick()
+  })
 })
