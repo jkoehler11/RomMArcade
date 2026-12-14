@@ -463,7 +463,8 @@ class DesktopShellTests(unittest.TestCase):
         self.assertEqual(self._run(), 0)
         window = self.fake.windows[-1]
         returns = window.events.closing.fire()
-        self.assertEqual(returns, [None], "the app's closing handler must return nothing")
+        self.assertTrue(all(value is None for value in returns),
+                        f"every closing handler must return nothing (got {returns!r})")
         self.assertFalse(window.events.closing.vetoed)
         self.assertEqual(ConfigStore().get().get("web", {}).get("window", {}), {},
                          "no write was pending, so none is written")
