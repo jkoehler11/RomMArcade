@@ -1433,7 +1433,10 @@ def _windows_restart_script(setup: str, exe: str, from_version: str = "",
     after the relaunch, #398).  Setup's own log and that exit code are written
     beside each other in the temp folder; the script then relaunches
     unconditionally, because a failed update still leaves a working copy
-    behind, and deletes itself.  The helper's exit code is never acted on here.
+    behind, and deletes itself.  The relaunch uses `start ""` so cmd returns
+    and the script deletes itself while the app is up — a `.cmd` blocks on a GUI
+    exe, which is right for Setup and wrong for the app.  The helper's exit
+    code is never acted on here.
     """
     folder = tempfile.gettempdir()
     path = os.path.join(folder, f"rommarcade-update-{os.getpid()}.cmd")
@@ -1446,7 +1449,9 @@ def _windows_restart_script(setup: str, exe: str, from_version: str = "",
         f'{_cmd_quote(setup)} {" ".join(_WINDOWS_SETUP_FLAGS)} /LOG={_cmd_quote(log_path)}',
         'set "rc=%ERRORLEVEL%"',
         f'>{_cmd_quote(result_path)} echo {payload}',
-        f'{_cmd_quote(exe)}',
+        # Non-blocking: a .cmd blocks on a GUI exe, so invoking the app directly
+        # would keep cmd alive (and this script on disk) until the app closes.
+        f'start "" {_cmd_quote(exe)}',
         'del "%~f0" >nul 2>&1',
         "",
     ]
