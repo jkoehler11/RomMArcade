@@ -547,10 +547,10 @@ class DesktopShellTests(unittest.TestCase):
                 self.events.closing.fire()
 
         window = DestroyingWindow("RomMArcade", "http://127.0.0.1:1", width=1200, height=800)
-        window.events.resized.fire(1200, 800)
-        window.events.moved.fire(30, 40)
         saver = desktop.GeometrySaver(ConfigStore(), window)
         saver.bind()
+        window.events.resized.fire(1200, 800)
+        window.events.moved.fire(30, 40)
         view = types.SimpleNamespace(windows=[window])
         with mock.patch.object(desktop.threading, "Timer") as timer, \
                 mock.patch.dict(sys.modules, {"gi": None, "gi.repository": None}):
