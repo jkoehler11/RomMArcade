@@ -1199,6 +1199,7 @@ class WindowsInstallerTests(unittest.TestCase):
         self.service = UpdateService(
             state_path=os.path.join(self.tmp, "update-state.json"),
             download_dir=os.path.join(self.tmp, "updates"),
+            result_path=os.path.join(self.tmp, "rommarcade-update.result"),
         )
         self.calls: list[list[str]] = []
         self.timers: list[tuple[float, object]] = []
@@ -1230,9 +1231,16 @@ class WindowsInstallerTests(unittest.TestCase):
         setup = os.path.join(self.tmp, "RomMArcade-9.9.9-windows-x64-setup.exe")
         open(setup, "wb").close()
 
+        self.service._job = {"status": "installing", "version": "9.9.9"}
         message = self.service._install_windows(setup)
 
         self.assertIn("reopens", message)
+        self.assertEqual(
+            message,
+            "Updating to 9.9.9. The window closes while Setup installs it, "
+            "and RomMArcade reopens by itself when Setup finishes.",
+        )
+        self.assertEqual(self.service._job["message"], message)
         self.assertEqual(len(self.calls), 1)
         runner = self.calls[0]
         self.assertEqual(runner[:2], ["cmd", "/c"], "a .cmd helper needs cmd.exe")
@@ -1243,16 +1251,23 @@ class WindowsInstallerTests(unittest.TestCase):
             script = handle.read()
 
         lines = [line for line in script.splitlines() if line.strip() and not line.startswith("@") and not line.startswith("rem")]
-        self.assertTrue(lines[0].startswith('start "" /wait "'), "the app waits for the setup")
-        self.assertIn(setup, lines[0])
+        self.assertEqual(lines[0].split(" /")[0], '"' + setup + '"', "the helper invokes Setup directly")
+        self.assertTrue(lines[0].startswith('"' + setup + '"'), "the app waits for the setup")
         self.assertIn("/VERYSILENT", lines[0])
         self.assertIn("/SUPPRESSMSGBOXES", lines[0])
         self.assertIn("/NORESTART", lines[0])
+        self.assertIn("/LOG=", lines[0])
+        self.assertIn("rommarcade-update.log", lines[0])
         self.assertNotIn("/RESTARTAPPLICATIONS", script, "Setup never closed the app, so it cannot restart it")
-        self.assertEqual(lines[1], 'start "" "' + sys.executable + '"', "the app is started after the setup exits")
+        # The exit code is captured before the relaunch and written in between.
+        self.assertIn('set "rc=%ERRORLEVEL%"', lines[1])
+        self.assertIn("rommarcade-update.result", lines[2])
+        self.assertIn('"exit":%rc%', lines[2])
+        self.assertEqual(lines[3], '"' + sys.executable + '"', "the app is started after Setup exits")
         self.assertTrue(any(line.strip().startswith("del ") for line in script.splitlines()), "the helper removes itself")
 
         self.assertEqual(len(self.timers), 1, "the running copy still quits so the exe unlocks")
+        self.assertEqual(self.service._job["status"], "restarting")
 
     def test_a_source_checkout_just_runs_the_setup(self):
         setup = os.path.join(self.tmp, "setup.exe")
@@ -1264,6 +1279,126 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn("/VERYSILENT", self.calls[0])
         self.assertIn("/SUPPRESSMSGBOXES", self.calls[0])
 
+
+
+class UpdateFailureResultTests(unittest.TestCase):
+    """The next launch reads the helper's result once and says what happened (#398)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-update-result-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.result = os.path.join(self.tmp, "rommarcade-update.result")
+        self.log = os.path.join(self.tmp, "rommarcade-update.log")
+
+    def service(self, current="0.21.4", **kwargs):  # noqa: ANN001, ANN003, ANN202
+        return updates_mod.UpdateService(
+            current=current,
+            state_path=os.path.join(self.tmp, "update-state.json"),
+            download_dir=os.path.join(self.tmp, "updates"),
+            result_path=self.result,
+            **kwargs,
+        )
+
+    def write(self, raw: str) -> None:
+        with open(self.result, "w", encoding="utf-8") as handle:
+            handle.write(raw)
+
+    def test_a_failed_update_result_yields_the_banner_state_and_is_unlinked(self) -> None:
+        import json
+        with open(self.log, "w", encoding="utf-8") as handle:
+            handle.write("Install failed")
+        self.write(json.dumps({"from": "0.21.4", "to": "0.21.5", "exit": 2}))
+        service = self.service(current="0.21.4")
+        failed = service.snapshot()["failed_update"]
+        self.assertEqual(failed, {
+            "from": "0.21.4", "to": "0.21.5", "exit": 2,
+            "log": self.log, "log_exists": True,
+        })
+        self.assertFalse(os.path.exists(self.result), "the result file must be shown once")
+        # A second boot has nothing to show.
+        self.assertIsNone(self.service(current="0.21.4").snapshot()["failed_update"])
+
+    def test_a_zero_exit_that_did_not_install_still_shows(self) -> None:
+        # QA's condition: showing is decided by the running version, not by the
+        # exit code — a zero exit on a silent no-op is still a failed update.
+        self.write('{"from": "0.21.4", "to": "0.21.5", "exit": 0}')
+        failed = self.service(current="0.21.4").snapshot()["failed_update"]
+        self.assertEqual(failed["exit"], 0)
+        self.assertEqual(failed["to"], "0.21.5")
+        self.assertFalse(failed["log_exists"])
+        self.assertFalse(os.path.exists(self.result))
+
+    def test_a_nonzero_exit_on_an_upgrade_that_landed_shows_nothing(self) -> None:
+        self.write('{"from": "0.21.4", "to": "0.21.5", "exit": 1}')
+        service = self.service(current="0.21.5")
+        self.assertIsNone(service.snapshot()["failed_update"])
+        self.assertFalse(os.path.exists(self.result), "the result is unlinked even when not shown")
+
+    def test_an_unparseable_result_is_unlinked_and_ignored(self) -> None:
+        self.write("not json at all")
+        service = self.service(current="0.21.4")
+        self.assertIsNone(service.snapshot()["failed_update"])
+        self.assertFalse(os.path.exists(self.result))
+
+    def test_a_missing_result_file_is_not_an_error(self) -> None:
+        service = self.service(current="0.21.4")
+        self.assertIsNone(service.snapshot()["failed_update"])
+
+    def test_a_result_without_a_readable_code_keeps_the_banner(self) -> None:
+        self.write('{"from": "0.21.4", "to": "0.21.5", "exit": "garbage"}')
+        failed = self.service(current="0.21.4").snapshot()["failed_update"]
+        self.assertIsNotNone(failed)
+        self.assertIsNone(failed["exit"])
+
+    def test_the_helper_writes_from_to_and_exit_before_the_relaunch(self) -> None:
+        script = updates_mod._windows_restart_script(
+            r"C:\updates\RomMArcade-0.21.5-windows-x64-setup.exe",
+            r"C:\Programs\RomMArcade\RomMArcade.exe",
+            from_version="0.21.4", to_version="0.21.5",
+            result_path=self.result, log_path=self.log,
+        )
+        try:
+            with open(script, encoding="utf-8") as handle:
+                text = handle.read()
+        finally:
+            os.unlink(script)
+        lines = [line for line in text.splitlines() if line.strip() and not line.startswith("@") and not line.startswith("rem")]
+        self.assertIn('"from": "0.21.4"', lines[2])
+        self.assertIn('"to": "0.21.5"', lines[2])
+        self.assertIn('"exit":%rc%', lines[2])
+        self.assertLess(lines.index(next(l for l in lines if "rommarcade-update.result" in l)),
+                        lines.index(next(l for l in lines if "RomMArcade.exe" in l and "echo" not in l and "result" not in l)))
+
+    def test_old_windows_setups_are_pruned_and_the_current_one_kept(self) -> None:
+        folder = os.path.join(self.tmp, "updates")
+        os.makedirs(folder)
+        old = os.path.join(folder, "RomMArcade-0.18.2-windows-x64-setup.exe")
+        current = os.path.join(folder, "RomMArcade-0.21.5-windows-x64-setup.exe")
+        for path, mtime in ((old, 1000.0), (current, 2000.0)):
+            with open(path, "wb") as handle:
+                handle.write(b"exe")
+            os.utime(path, (mtime, mtime))
+        stale_part = os.path.join(folder, "RomMArcade-0.21.6-windows-x64-setup.exe.part")
+        with open(stale_part, "wb") as handle:
+            handle.write(b"part")
+        service = self.service(current="0.21.4")
+        self.assertFalse(os.path.exists(old), "an older downloaded setup should be removed on boot")
+        self.assertTrue(os.path.exists(current), "the newest setup is kept for the helper that may still need it")
+        self.assertFalse(os.path.exists(stale_part))
+        self.assertTrue(os.path.isdir(folder))
+
+    def test_snapshot_includes_the_installer_url_in_the_asset(self) -> None:
+        service = self.service(current="0.21.4")
+        release = {
+            "version": "0.21.5", "build": "abc1234", "name": "RomMArcade 0.21.5",
+            "notes": "notes", "url": "https://example/release", "published_at": "",
+            "asset": {"name": "RomMArcade-0.21.5-windows-x64-setup.exe", "size": 10,
+                      "url": "https://example/download.exe", "digest": ""},
+        }
+        service._state.update({"checked_at": time.time(), "checked_version": "0.21.4",
+                               "checked_build": "", "release": release})
+        asset = service.snapshot()["asset"]
+        self.assertEqual(asset["url"], "https://example/download.exe")
 
 class UpdateApiTests(unittest.TestCase):
     @classmethod

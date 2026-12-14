@@ -5,7 +5,7 @@ import type { UpdateInfo } from '@/api/types'
 
 // The card reads the update store and the status snapshot. Only the snapshot
 // the card is handed matters, so both answer with the smallest shape.
-const state = vi.hoisted(() => ({ info: null as UpdateInfo | null, status: null as unknown as { value: Record<string, unknown> } }))
+const state = vi.hoisted(() => ({ info: null as UpdateInfo | null, status: null as unknown as { value: Record<string, unknown> }, hideFailed: null as unknown as () => void }))
 
 vi.mock('@/composables/useUpdates', () => ({
   useUpdatesStore: () => ({
@@ -15,6 +15,8 @@ vi.mock('@/composables/useUpdates', () => ({
     check: vi.fn(),
     install: vi.fn(),
     dismiss: vi.fn(),
+    failedHidden: ref(false),
+    hideFailed: () => state.hideFailed(),
   }),
 }))
 
@@ -88,6 +90,53 @@ describe('the app update card', () => {
     expect(box.classes('bad')).toBe(true)
     expect(box.text()).toContain('The download was cut off.')
     expect(box.findAll('button').map((button) => button.text())).toContain('Try again')
+  })
+
+  it("shows the failed Windows update banner with ux's copy and three actions", () => {
+    state.hideFailed = vi.fn()
+    const wrapper = card({
+      current: '0.21.4',
+      latest: '0.21.5',
+      available: true,
+      install_kind: 'windows',
+      asset: { name: 'RomMArcade-0.21.5-windows-x64-setup.exe', size: 10, url: 'https://example/setup.exe' },
+      failed_update: {
+        from: '0.21.4', to: '0.21.5', exit: 2,
+        log: 'C:\\Users\\j\\AppData\\Local\\Temp\\rommarcade-update.log', log_exists: true,
+      },
+    })
+    const box = wrapper.find('.bios-banner')
+    expect(box.classes('warn')).toBe(true)
+    expect(box.text()).toContain("The update to 0.21.5 didn't finish")
+    expect(box.text()).toContain('Setup exited before it finished installing 0.21.5, so RomMArcade reopened on 0.21.4. Try again, or run the installer yourself.')
+    expect(box.text()).toContain('Setup exit code 2 · installer log: C:\\Users\\j\\AppData\\Local\\Temp\\rommarcade-update.log')
+    expect(box.findAll('button').map((b) => b.text())).toEqual(expect.arrayContaining(['Try again', 'Hide']))
+    const link = box.find('a')
+    expect(link.text()).toBe('Download installer')
+    expect(link.attributes('href')).toBe('https://example/setup.exe')
+    const hide = box.findAll('button').find((b) => b.text() === 'Hide')
+    hide?.trigger('click')
+    expect(state.hideFailed).toHaveBeenCalled()
+  })
+
+  it('says the exit code is unknown when the result had none', () => {
+    const wrapper = card({
+      current: '0.21.4', latest: '0.21.5', available: true, install_kind: 'windows',
+      failed_update: { from: '0.21.4', to: '0.21.5', exit: null, log: 'C:\\Temp\\rommarcade-update.log', log_exists: false },
+    })
+    expect(wrapper.find('.bios-banner').text()).toContain('Setup exit code unknown · installer log: C:\\Temp\\rommarcade-update.log')
+  })
+
+  it('explains the Windows gap under the progress bar while Setup runs', () => {
+    const wrapper = card({
+      current: '0.21.4', latest: '0.21.5', available: true, install_kind: 'windows',
+      job: {
+        status: 'restarting', progress: 1,
+        message: 'Updating to 0.21.5. The window closes while Setup installs it, and RomMArcade reopens by itself when Setup finishes.',
+      } as UpdateInfo['job'],
+    })
+    expect(wrapper.find('.update-state').text()).toBe('Updating to 0.21.5. The window closes while Setup installs it, and RomMArcade reopens by itself when Setup finishes.')
+    expect(wrapper.text()).toContain("Setup usually takes about a minute. If it can't finish, RomMArcade reopens on 0.21.4 and says so here.")
   })
 
   it('calls an older build of the same version a newer build, not "up to date"', () => {

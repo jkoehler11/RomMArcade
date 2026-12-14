@@ -46,6 +46,10 @@ ASSET_SUFFIX = {"linux": ".appimage", "darwin": ".pkg", "win32": ".exe"}
 ASSET_WORDS = {"linux": ("linux",), "darwin": ("macos", "darwin", "osx"), "win32": ("windows", "win")}
 
 ACTIVE_JOB_STATES = ("downloading", "installing", "restarting")
+#: Where the Windows update helper writes Setup's exit code and Inno's own
+#: install log, both beside each other in the temp folder (#398).
+UPDATE_RESULT_NAME = "rommarcade-update.result"
+UPDATE_LOG_NAME = "rommarcade-update.log"
 
 
 class UpdateError(Exception):
@@ -446,6 +450,7 @@ class UpdateService:
         busy: Callable[[], bool] | None = None,
         on_exit: Callable[[], None] | None = None,
         can_exit: Callable[[], bool] | None = None,
+        result_path: str | None = None,
     ) -> None:
         self._log = log or (lambda message: None)
         self._api = api_url or os.environ.get("ROMMARCADE_UPDATE_API") or DEFAULT_API
@@ -467,6 +472,87 @@ class UpdateService:
         self._thread: threading.Thread | None = None
         self._job: dict[str, Any] | None = None
         self._state = self._load()
+        #: The Windows update helper leaves these two files in the temp folder.
+        #: The result is read and unlinked once on boot; the log stays for the
+        #: Details line and for anyone opening it by hand.
+        self._result_path = result_path or os.path.join(tempfile.gettempdir(), UPDATE_RESULT_NAME)
+        self._log_path = os.path.join(os.path.dirname(self._result_path), UPDATE_LOG_NAME)
+        self._failed_update = self._read_update_result()
+        self._prune_windows_setups()
+
+    def _read_update_result(self) -> dict[str, Any] | None:
+        """The previous Windows update's outcome, read and removed once (#398).
+
+        The helper writes `{from, to, exit}` before relaunching.  The banner
+        belongs only when this process is still the version that ran the
+        update — a nonzero exit on an upgrade that did land is not a failure,
+        and a zero exit on a silent no-op still is.  The file is unlinked in
+        every case, so the banner appears once.
+        """
+        path = self._result_path
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                raw = handle.read(4096)
+        except OSError:
+            return None
+        finally:
+            _unlink(path)
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        frm = str(data.get("from") or "")
+        to = str(data.get("to") or "")
+        try:
+            code: int | None = int(data.get("exit"))
+        except (TypeError, ValueError):
+            code = None
+        if not frm or self._current != frm or self._current == to:
+            return None
+        return {
+            "from": frm,
+            "to": to,
+            "exit": code,
+            "log": self._log_path,
+            "log_exists": os.path.isfile(self._log_path),
+        }
+
+    def _prune_windows_setups(self, keep: str = "") -> None:
+        """Old downloaded setup executables are not removed by `_run` (#398).
+
+        The current update's setup has to survive the relaunch, so cleanup
+        happens on the next service start and on the next download: every
+        `*-setup.exe` in the updates folder except the one being kept (the
+        newest, or `keep`) is removed.
+        """
+        folder = self._download_dir
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        candidates = []
+        for name in names:
+            if name.endswith(".part") and name.startswith("RomMArcade-"):
+                _unlink(os.path.join(folder, name))
+                continue
+            if name.lower().endswith(".exe"):
+                candidates.append(name)
+        if not candidates:
+            return
+        if not keep:
+            def mtime(name: str) -> float:
+                try:
+                    return os.path.getmtime(os.path.join(folder, name))
+                except OSError:
+                    return 0.0
+            keep = os.path.join(folder, max(candidates, key=mtime))
+        for name in candidates:
+            path = os.path.join(folder, name)
+            if os.path.realpath(path) == os.path.realpath(keep):
+                continue
+            _unlink(path)
 
     # -- persisted state --------------------------------------------------
     def _load(self) -> dict[str, Any]:
@@ -587,12 +673,19 @@ class UpdateService:
             "url": release.get("url") or RELEASES_PAGE,
             "published_at": release.get("published_at") or "",
             "notes": release.get("notes") or "",
-            "asset": {"name": asset.get("name"), "size": int(asset.get("size") or 0)} if asset else None,
+            "asset": {
+                "name": asset.get("name"),
+                "size": int(asset.get("size") or 0),
+                # The direct installer URL, so the failure banner's
+                # "Download installer" can point at the `-setup.exe` itself.
+                "url": str(asset.get("url") or ""),
+            } if asset else None,
             "install_kind": plan["kind"],
             "can_install": can_install,
             "install_note": note,
             "state_note": state_note,
             "job": job,
+            "failed_update": self._failed_update,
         }
 
     def dismiss(self, version: str = "") -> dict[str, Any]:
@@ -938,6 +1031,10 @@ class UpdateService:
         else:
             self._log("GitHub published no checksum for this asset; sizes were verified instead")
         os.replace(partial, target)
+        if target.lower().endswith(".exe"):
+            # The helper launches this one; older setups in the folder are dead
+            # weight and are not removed anywhere else (#398).
+            self._prune_windows_setups(keep=target)
         return target
 
     def _apply(self, plan: dict[str, Any], download: str) -> str:
@@ -1187,10 +1284,17 @@ class UpdateService:
         cmd helper therefore waits for Setup to exit (whatever it answered) and
         starts the freshly installed executable.
         """
-        argv = [download, *_WINDOWS_SETUP_FLAGS]
+        to_version = str((self._job or {}).get("version") or "")
+        argv = [download, *_windows_setup_flags(self._log_path)]
         try:
             if platform_key() == "win32" and getattr(sys, "frozen", False):
-                script = _windows_restart_script(download, sys.executable)
+                script = _windows_restart_script(
+                    download, sys.executable,
+                    from_version=self._current,
+                    to_version=to_version,
+                    result_path=self._result_path,
+                    log_path=self._log_path,
+                )
                 subprocess.Popen(["cmd", "/c", script], close_fds=True,
                                  cwd=os.path.dirname(download) or None)
                 self._log("the setup will reopen RomMArcade when it finishes")
@@ -1203,9 +1307,10 @@ class UpdateService:
             # claiming "restarting" parked the job there for ever.
             return ("The setup is running. This process is still running the old build. "
                     "Restart RomMArcade to run the new one.")
-        self._job_update(status="restarting", message="RomMArcade is restarting\u2026")
+        sentence = _windows_updating_message(to_version)
+        self._job_update(status="restarting", message=sentence)
         threading.Timer(2.5, self._on_exit).start()
-        return "The setup is running; RomMArcade reopens when it finishes."
+        return sentence
 
     #: How an installed update reaches the person.  One decision, two readers:
     #: `_hand_over` words it and `install()` records it on the job, so the card
@@ -1300,22 +1405,48 @@ class UpdateService:
 _WINDOWS_SETUP_FLAGS = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
 
 
-def _windows_restart_script(setup: str, exe: str) -> str:
+def _windows_setup_flags(log_path: str = "") -> list[str]:
+    """The flag list for a Setup run, with Inno's own log when given a path."""
+    flags = list(_WINDOWS_SETUP_FLAGS)
+    if log_path:
+        flags.append(f"/LOG={log_path}")
+    return flags
+
+
+def _windows_updating_message(to_version: str) -> str:
+    """The job sentence while Setup installs on Windows (ux copy, #398)."""
+    if to_version:
+        return (f"Updating to {to_version}. The window closes while Setup installs it, "
+                "and RomMArcade reopens by itself when Setup finishes.")
+    return ("Updating RomMArcade. The window closes while Setup installs it, "
+            "and RomMArcade reopens by itself when Setup finishes.")
+
+
+def _windows_restart_script(setup: str, exe: str, from_version: str = "",
+                            to_version: str = "", result_path: str = "",
+                            log_path: str = "") -> str:
     """Write the cmd helper that reinstalls silently and starts the app again.
 
-    `start /wait` blocks until Setup exits, so the app is only started on the
-    new build; `&`-free line order keeps the restart unconditional — an update
-    that failed still leaves a working copy behind, and the person asked for the
-    app back, not for the installer's exit code.  The script deletes itself and
-    lives in the temp folder so a failed run leaves nothing behind.
+    The setup is invoked directly rather than through `start /wait`: a `.cmd`
+    run via `cmd /c` already blocks on a GUI exe, and the direct call makes
+    `%ERRORLEVEL%` reliable (a nonzero code is what the failure banner reads
+    after the relaunch, #398).  Setup's own log and that exit code are written
+    beside each other in the temp folder; the script then relaunches
+    unconditionally, because a failed update still leaves a working copy
+    behind, and deletes itself.  The helper's exit code is never acted on here.
     """
     folder = tempfile.gettempdir()
     path = os.path.join(folder, f"rommarcade-update-{os.getpid()}.cmd")
+    result_path = result_path or os.path.join(folder, UPDATE_RESULT_NAME)
+    log_path = log_path or os.path.join(folder, UPDATE_LOG_NAME)
+    payload = json.dumps({"from": from_version, "to": to_version})[:-1] + ',"exit":%rc%}'
     lines = [
         "@echo off",
         "rem Written by RomMArcade: finish the silent update, then reopen the app.",
-        f'start "" /wait {_cmd_quote(setup)} {" ".join(_WINDOWS_SETUP_FLAGS)}',
-        f'start "" {_cmd_quote(exe)}',
+        f'{_cmd_quote(setup)} {" ".join(_WINDOWS_SETUP_FLAGS)} /LOG={_cmd_quote(log_path)}',
+        'set "rc=%ERRORLEVEL%"',
+        f'>{_cmd_quote(result_path)} echo {payload}',
+        f'{_cmd_quote(exe)}',
         'del "%~f0" >nul 2>&1',
         "",
     ]

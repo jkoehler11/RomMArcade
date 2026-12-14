@@ -112,6 +112,14 @@ export interface UpdateJob {
   restart_required?: boolean
 }
 
+export interface FailedUpdate {
+  from: string
+  to: string
+  exit: number | null
+  log: string
+  log_exists: boolean
+}
+
 export interface UpdateInfo {
   current?: string
   /** Commit this copy was built from; empty in a checkout or a pre-0.19.1 bundle. */
@@ -129,6 +137,8 @@ export interface UpdateInfo {
   error?: string
   /** The machine's own words, for the Details disclosure only. */
   error_detail?: string
+  /** The last Windows in-app update's helper result, read once on boot (#398). */
+  failed_update?: FailedUpdate | null
   url?: string
   published_at?: string
   notes?: string
