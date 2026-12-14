@@ -257,10 +257,46 @@ class GeometrySaver:
     def __init__(self, cfg: ConfigStore, window, screen=None) -> None:  # noqa: ANN001
         self.cfg, self.window, self.screen = cfg, window, screen
         self._timer: threading.Timer | None = None
+        # The last geometry the window reported in an event.  On GTK every
+        # `window.width` / `.height` / `.x` / `.y` is `glib.idle_add(...)` followed
+        # by `semaphore.acquire()` -- a question only the main loop can answer.
+        # The `closing` handler runs *on* that loop, so asking from there blocks
+        # it forever and the close never completes (measured on a cage seat:
+        # main thread parked in `gtk.get_size` under `on_closing`).  The
+        # resized/moved events carry the numbers, so remember them and never
+        # need to ask.
+        self._size: tuple[int, int] | None = None
+        self._position: tuple[int, int] | None = None
 
-    def save(self, *_args) -> None:  # noqa: ANN002
-        width = getattr(self.window, "width", None)
-        height = getattr(self.window, "height", None)
+    def _on_resized(self, width=None, height=None) -> None:  # noqa: ANN001
+        if isinstance(width, int) and isinstance(height, int):
+            self._size = (width, height)
+        self.later()
+
+    def _on_moved(self, x=None, y=None) -> None:  # noqa: ANN001
+        if isinstance(x, int) and isinstance(y, int):
+            self._position = (x, y)
+        self.later()
+
+    def save(self, *_args, live: bool = True) -> None:  # noqa: ANN002
+        """Write the remembered geometry.  `live=False` never asks the window.
+
+        Only the closing path passes `live=False`: it is the one caller that
+        runs on the backend's UI thread, where a blocking getter is a deadlock.
+        """
+        width, height = self._size if self._size is not None else (None, None)
+        x, y = self._position if self._position is not None else (None, None)
+        if live:
+            if width is None or height is None:
+                width = getattr(self.window, "width", None)
+                height = getattr(self.window, "height", None)
+            if x is None or y is None:
+                x = getattr(self.window, "x", None)
+                y = getattr(self.window, "y", None)
+        elif width is None or height is None:
+            # Nothing has reported a size and asking is what deadlocks: there is
+            # nothing truthful to write, so write nothing.
+            return
         screen = self.screen
         fills = bool(
             screen
@@ -273,8 +309,7 @@ class GeometrySaver:
                 self.cfg.update({"web": {"window": {"maximized": True}}})
                 return
             state: dict = {"maximized": False}
-            for key in ("x", "y", "width", "height"):
-                value = getattr(self.window, key, None)
+            for key, value in (("x", x), ("y", y), ("width", width), ("height", height)):
                 if isinstance(value, int) and value > 0:
                     state[key] = value
             self.cfg.update({"web": {"window": state}})
@@ -283,14 +318,26 @@ class GeometrySaver:
             # directory looked like an unrelated test failing one place later.
             print(f"{PRODUCT}: could not save the window geometry: {exc}", file=sys.stderr)
 
+    def _fire(self, timer: threading.Timer) -> None:
+        """The debounce timer: write, and forget the timer that wrote.
+
+        Forgetting it is what keeps a later `flush()` from redoing a write that
+        already landed, which is also what used to put a blocking geometry read
+        on the closing path after any resize at all.
+        """
+        if self._timer is timer:
+            self._timer = None
+        self.save()
+
     def later(self, *_args) -> None:  # noqa: ANN002
         self.cancel()
-        timer = threading.Timer(self.DELAY, self.save)
+        timer = threading.Timer(self.DELAY, self._fire)
+        timer.args = (timer,)
         timer.daemon = True
         self._timer = timer
         timer.start()
 
-    def flush(self, *_args) -> bool:  # noqa: ANN002
+    def flush(self, *_args, live: bool = True) -> bool:  # noqa: ANN002
         """Write a pending change now.  True when there was one to write.
 
         The answer is for callers and tests, not for pywebview: `False` means
@@ -302,7 +349,7 @@ class GeometrySaver:
         if timer is None:
             return False
         timer.cancel()
-        self.save()
+        self.save(live=live)
         return True
 
     def on_closing(self, *_args) -> None:  # noqa: ANN002
@@ -314,8 +361,12 @@ class GeometrySaver:
         whenever no geometry write is armed, and on Wayland no resize or move
         save is ever armed, so binding `flush` refused every close there while
         X11's early write made it look healthy (#377).
+
+        It also runs on the backend's UI thread, so the flush asks the window
+        for nothing (`live=False`); a getter there deadlocks the main loop and
+        the close never lands either (#377, measured on a seat).
         """
-        self.flush()
+        self.flush(live=False)
 
     def cancel(self) -> None:
         timer = self._timer
@@ -324,9 +375,14 @@ class GeometrySaver:
             timer.cancel()
 
     def bind(self, events=("resized", "moved", "maximized", "restored")) -> None:
+        handlers = {
+            "resized": self._on_resized,
+            "moved": self._on_moved,
+        }
         for name in events:
+            handler = handlers.get(name, self.later)
             try:
-                getattr(self.window.events, name).__iadd__(self.later)
+                getattr(self.window.events, name).__iadd__(handler)
             except Exception:  # noqa: BLE001 - a backend without that event still runs
                 pass
         # Closing flushes rather than debouncing: the process is about to exit,

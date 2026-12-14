@@ -102,6 +102,60 @@ class FakeScreen:
         self.height = height
 
 
+class BlockingGeometryWindow(FakeWindow):
+    """A GTK-shaped window: its geometry getters need the main loop to answer.
+
+    `pywebview.platforms.gtk.get_size` does `glib.idle_add(...)` and then
+    `semaphore.acquire()`, so reading `width` from the `closing` handler -- which
+    runs on that same main loop -- parks the loop for good and the window never
+    closes.  This fake raises instead of hanging so the row fails loudly.
+    """
+
+    def __init__(self, title, url, **kwargs):
+        self._width = kwargs.get("width")
+        self._height = kwargs.get("height")
+        self._x = kwargs.get("x")
+        self._y = kwargs.get("y")
+        self.reads: list[str] = []
+        super().__init__(title, url, **kwargs)
+
+    def _ask(self, name):
+        self.reads.append(name)
+        raise AssertionError(f"window.{name} blocked the main loop from inside it")
+
+    @property
+    def width(self):
+        return self._ask("width")
+
+    @width.setter
+    def width(self, value):
+        self._width = value
+
+    @property
+    def height(self):
+        return self._ask("height")
+
+    @height.setter
+    def height(self, value):
+        self._height = value
+
+    @property
+    def x(self):
+        return self._ask("x")
+
+    @x.setter
+    def x(self, value):
+        self._x = value
+
+    @property
+    def y(self):
+        return self._ask("y")
+
+    @y.setter
+    def y(self, value):
+        self._y = value
+
+
 class FakeWebview(types.ModuleType):
     """pywebview 5 shape: no `maximized=` on create_window."""
 
@@ -435,6 +489,48 @@ class DesktopShellTests(unittest.TestCase):
         saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertEqual(saved.get("width"), 1560, saved)
         self.assertEqual((saved.get("x"), saved.get("y")), (8, 16))
+
+    def test_closing_never_asks_the_window_for_geometry(self):
+        # Measured on a seat: the main thread parked in `gtk.get_size` under
+        # `on_closing`, so POST /api/window/close answered 200 and the process
+        # stayed up.  The resized/moved events already carry the numbers; the
+        # close path must write those and touch no getter.
+        class BlockingWebview(FakeWebview):
+            def create_window(self, title, url, **kwargs):
+                window = BlockingGeometryWindow(title, url, **kwargs)
+                self.windows.append(window)
+                return window
+
+        view = BlockingWebview()
+        self.fake = view
+        sys.modules["webview"] = view
+        self.assertEqual(self._run(), 0)
+        window = view.windows[-1]
+        window.events.resized.fire(1288, 742)
+        window.events.moved.fire(12, 34)
+        window.events.closing.fire()
+        self.assertFalse(window.events.closing.vetoed)
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual((saved.get("width"), saved.get("height")), (1288, 742), saved)
+        self.assertEqual((saved.get("x"), saved.get("y")), (12, 34), saved)
+        self.assertEqual(window.reads, [], "the closing path asked the main loop it blocks")
+
+    def test_a_close_after_the_debounce_landed_arms_nothing(self):
+        # The debounce timer used to leave `_timer` set after it wrote, so the
+        # close re-ran `save()` -- and that second save is what asked GTK for
+        # the size from the main loop.  A write that already landed is not
+        # pending, and the close must see that.
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window.width, window.height = 1200, 800
+        window.x, window.y = 30, 40
+        window.events.resized.fire()
+        saver = window.geometry_saver
+        saver._fire(saver._timer)  # what the debounce timer calls
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual((saved.get("width"), saved.get("height")), (1200, 800), saved)
+        self.assertFalse(saver.flush(), "a write that already landed is not pending")
+        self.assertFalse(window.events.closing.vetoed)
 
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)
