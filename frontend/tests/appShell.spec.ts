@@ -53,9 +53,17 @@ function mountShell(props: Record<string, unknown> = {}) {
 
 describe('AppShell', () => {
   beforeEach(() => {
+    // Each row states its own width: a `setWide()` spy from the previous test
+    // otherwise leaks into the next one and a row asserting wide behaviour
+    // reads the narrow branch under --sequence.shuffle (#365).
+    vi.restoreAllMocks()
     document.body.className = ''
+    // The preview query string is window state too: a row that loaded
+    // `?window=preview` must not hand the next row a frameless window (#365).
+    window.history.replaceState({}, '', '/')
     const status = useStatusStore()
     status.status.value = { server: { configured: true, reachable: true, name: 'Mock RomM' } } as never
+    status.readWindowPreview()
   })
 
   it('carries the six destinations that already exist, and only those', () => {
@@ -72,6 +80,7 @@ describe('AppShell', () => {
   })
 
   it('drops the sidebar brand when the desktop strip owns it', async () => {
+    setWide(true)
     const status = useStatusStore()
     const { wrapper } = mountShell()
     expect(wrapper.find('.brand').exists()).toBe(true)
