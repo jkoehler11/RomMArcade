@@ -52,6 +52,11 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'The window now closes on KDE Wayland, from the titlebar or the compositor, instead of staying open.' },
     { text: 'Closing the window before the page loads exits cleanly instead of leaving a second browser tab and a process that would not end.' },
   ],
+  // The 0.21.3 pre-release parked every close in the browser fallback, so a home
+  // on 0.21.3 needs this line; a home coming from 0.21.0 reads it with 0.21.3's two.
+  '0.21.4': [
+    { text: 'Closing the window now exits the app, instead of opening a browser tab and leaving the process running.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
