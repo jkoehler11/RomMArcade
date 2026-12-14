@@ -141,17 +141,78 @@ describe('the shelf tabs are in the ring (#368)', () => {
     expect(document.activeElement).toBe(selectedTab())
   })
 
-  it('up from the tab row moves nothing and is not consumed', async () => {
+  it('up from the strip lands on Exit and consumes; up from Exit moves nothing', async () => {
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
     selectedTab()?.focus()
-    const before = document.activeElement
 
-    // The defect the keyboard reported: the handler consumed the key and did
-    // nothing, so the press looked dead and invited a second one.
+    // Re-specified by #369: Exit is the band above the strip, so the keyboard
+    // reaches the way out from the games without a modifier chord.
+    expect(arrow('ArrowUp')).toBe(true)
+    expect(document.activeElement?.hasAttribute('data-kiosk-exit')).toBe(true)
+    expect(document.activeElement?.textContent?.trim()).toBe('Exit')
+
+    // Exit is the top band: up here moves nothing and is not consumed.
     expect(arrow('ArrowUp')).toBe(false)
-    expect(document.activeElement).toBe(before)
+    expect(document.activeElement?.hasAttribute('data-kiosk-exit')).toBe(true)
+
+    // Down from Exit is the first card, like down from the strip.
+    expect(arrow('ArrowDown')).toBe(true)
+    expect(document.activeElement?.hasAttribute('data-kiosk-item')).toBe(true)
+  })
+
+  it('reaches Exit from cards with arrows only, and Enter opens the PIN sheet', async () => {
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    const card = document.querySelector<HTMLElement>('[data-kiosk-item]')
+    card?.focus()
+    expect(arrow('ArrowUp')).toBe(true)
+    expect(document.activeElement?.hasAttribute('data-kiosk-tab')).toBe(true)
+    expect(arrow('ArrowUp')).toBe(true)
+    const exit = document.activeElement as HTMLElement
+    expect(exit.hasAttribute('data-kiosk-exit')).toBe(true)
+    // Enter on a focused button is a native click; the key map leaves it alone.
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    exit.dispatchEvent(event)
+    exit.click()
+    await wrapper.vm.$nextTick()
+    expect(document.querySelector('.p-dialog')).not.toBeNull()
+  })
+
+  it('still reaches the strip on up when a fixed container makes offsetParent null', async () => {
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    // A fullscreen cabinet eventually lands on position: fixed or a transform,
+    // where offsetParent is null for everything inside it (#369).
+    const root = wrapper.element as HTMLElement
+    root.style.position = 'fixed'
+    Object.defineProperty(root, 'offsetParent', { configurable: true, get: () => null })
+    for (const tab of Array.from(document.querySelectorAll<HTMLElement>('[data-kiosk-tab]'))) {
+      Object.defineProperty(tab, 'offsetParent', { configurable: true, get: () => null })
+    }
+    const card = document.querySelector<HTMLElement>('[data-kiosk-item]')
+    card?.focus()
+    expect(arrow('ArrowUp')).toBe(true)
+    expect(document.activeElement?.hasAttribute('data-kiosk-tab')).toBe(true)
+  })
+
+  it('the legend names only wired controls and drops the cog glyph', async () => {
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    pump()
+    const hint = wrapper.get('.kiosk-hint')
+    expect(hint.text()).toBe('Arrows to move · Enter to play · Esc to go back')
+    expect(hint.text()).not.toContain('Ctrl+Alt+Shift+Q')
+    expect(hint.find('span').exists()).toBe(true)
+    // Exit is a band, not an item: focusFirst must never land on it.
+    const exit = document.querySelector<HTMLElement>('.kiosk-exit')
+    expect(exit?.hasAttribute('data-kiosk-item')).toBe(false)
+    expect(document.activeElement?.hasAttribute('data-kiosk-item')).toBe(true)
   })
 
   it('left and right walk the tab row, wrapping at both ends', async () => {

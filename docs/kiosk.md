@@ -117,6 +117,15 @@ A cabinet has a stick and two buttons, so the cabinet view is built for that:
 The PIN dialog is an on-screen numpad for the same reason: there is no keyboard
 to summon.
 
+### The legend
+
+The hint along the bottom names the device in hand:
+
+- Pad: `Move · A play · B back · Hold B exit`
+- Keyboard: `Arrows to move · Enter to play · Esc to go back`
+
+Exit is reachable by direction from the shelf strip and by click.
+
 ## What the cabinet shows
 
 Settings, Kiosk has a per-platform allowlist. An empty list means every platform
