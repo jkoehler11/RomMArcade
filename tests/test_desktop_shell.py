@@ -104,6 +104,60 @@ class FakeScreen:
         self.height = height
 
 
+class BlockingGeometryWindow(FakeWindow):
+    """A GTK-shaped window: its geometry getters need the main loop to answer.
+
+    `pywebview.platforms.gtk.get_size` does `glib.idle_add(...)` and then
+    `semaphore.acquire()`, so reading `width` from the `closing` handler -- which
+    runs on that same main loop -- parks the loop for good and the window never
+    closes.  This fake raises instead of hanging so the row fails loudly.
+    """
+
+    def __init__(self, title, url, **kwargs):
+        self._width = kwargs.get("width")
+        self._height = kwargs.get("height")
+        self._x = kwargs.get("x")
+        self._y = kwargs.get("y")
+        self.reads: list[str] = []
+        super().__init__(title, url, **kwargs)
+
+    def _ask(self, name):
+        self.reads.append(name)
+        raise AssertionError(f"window.{name} blocked the main loop from inside it")
+
+    @property
+    def width(self):
+        return self._ask("width")
+
+    @width.setter
+    def width(self, value):
+        self._width = value
+
+    @property
+    def height(self):
+        return self._ask("height")
+
+    @height.setter
+    def height(self, value):
+        self._height = value
+
+    @property
+    def x(self):
+        return self._ask("x")
+
+    @x.setter
+    def x(self, value):
+        self._x = value
+
+    @property
+    def y(self):
+        return self._ask("y")
+
+    @y.setter
+    def y(self, value):
+        self._y = value
+
+
 class FakeWebview(types.ModuleType):
     """pywebview 5 shape: no `maximized=` on create_window."""
 
@@ -419,7 +473,8 @@ class DesktopShellTests(unittest.TestCase):
         window = self.fake.windows[-1]
         window.width, window.height = 1288, 742
         window.x, window.y = 12, 34
-        window.events.resized.fire()
+        window.events.resized.fire(1288, 742)
+        window.events.moved.fire(12, 34)
         window.events.closing.fire()
         saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertEqual(saved.get("width"), 1288, saved)
@@ -476,7 +531,8 @@ class DesktopShellTests(unittest.TestCase):
         window = self.fake.windows[-1]
         window.width, window.height = 1560, 900
         window.x, window.y = 8, 16
-        window.events.resized.fire()
+        window.events.resized.fire(1560, 900)
+        window.events.moved.fire(8, 16)
         window.events.closing.fire()
         self.assertFalse(window.events.closing.vetoed,
                          "a pending write must not turn the close into a veto")
@@ -548,6 +604,78 @@ class DesktopShellTests(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGTERM), before,
                          "the handler outlived the fallback")
         self.assertFalse(os.path.exists(desktop._port_file()), "the cleanup never ran")
+
+    def test_closing_never_asks_the_window_for_geometry(self):
+        # Measured on a seat: the main thread parked in `gtk.get_size` under
+        # `on_closing`, so POST /api/window/close answered 200 and the process
+        # stayed up.  The resized/moved events already carry the numbers; the
+        # close path must write those and touch no getter.
+        class BlockingWebview(FakeWebview):
+            def create_window(self, title, url, **kwargs):
+                window = BlockingGeometryWindow(title, url, **kwargs)
+                self.windows.append(window)
+                return window
+
+        view = BlockingWebview()
+        self.fake = view
+        sys.modules["webview"] = view
+        self.assertEqual(self._run(), 0)
+        window = view.windows[-1]
+        window.events.resized.fire(1288, 742)
+        window.events.moved.fire(12, 34)
+        window.events.closing.fire()
+        self.assertFalse(window.events.closing.vetoed)
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual((saved.get("width"), saved.get("height")), (1288, 742), saved)
+        self.assertEqual((saved.get("x"), saved.get("y")), (12, 34), saved)
+        self.assertEqual(window.reads, [], "the closing path asked the main loop it blocks")
+
+    def test_a_close_after_the_debounce_landed_arms_nothing(self):
+        # The debounce timer used to leave `_timer` set after it wrote, so the
+        # close re-ran `save()` -- and that second save is what asked GTK for
+        # the size from the main loop.  A write that already landed is not
+        # pending, and the close must see that.
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        window.width, window.height = 1200, 800
+        window.x, window.y = 30, 40
+        window.events.resized.fire()
+        saver = window.geometry_saver
+        saver._fire(saver._timer)  # what the debounce timer calls
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual((saved.get("width"), saved.get("height")), (1200, 800), saved)
+        self.assertFalse(saver.flush(), "a write that already landed is not pending")
+        self.assertFalse(window.events.closing.vetoed)
+
+    def test_the_update_shutdown_closes_without_asking_the_window_anything(self):
+        # `_shut_down()` destroys the window, which on GTK is the same
+        # `close_window` -> `closing.set()` path as the titlebar close.  On the
+        # seat that path only ended because of the 5 s `os._exit(0)` backstop;
+        # the handlers must return on their own and touch no geometry getter.
+        class DestroyingWindow(BlockingGeometryWindow):
+            destroyed = 0
+
+            def destroy(self):
+                type(self).destroyed += 1
+                self.events.closing.fire()
+
+        window = DestroyingWindow("RomMArcade", "http://127.0.0.1:1", width=1200, height=800)
+        saver = desktop.GeometrySaver(ConfigStore(), window)
+        saver.bind()
+        window.events.resized.fire(1200, 800)
+        window.events.moved.fire(30, 40)
+        view = types.SimpleNamespace(windows=[window])
+        with mock.patch.object(desktop.threading, "Timer") as timer, \
+                mock.patch.dict(sys.modules, {"gi": None, "gi.repository": None}):
+            desktop._shut_down(view)
+        self.assertEqual(DestroyingWindow.destroyed, 1)
+        self.assertFalse(window.events.closing.vetoed, "the close was vetoed, not permitted")
+        self.assertEqual(window.reads, [], "the shutdown asked the main loop it blocks")
+        saved = ConfigStore().get().get("web", {}).get("window", {})
+        self.assertEqual((saved.get("width"), saved.get("height")), (1200, 800), saved)
+        self.assertEqual((saved.get("x"), saved.get("y")), (30, 40), saved)
+        self.assertTrue(timer.return_value.start.called, "the backstop stays armed")
+        saver.cancel()
 
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)
