@@ -48,6 +48,9 @@ export const useUpdatesStore = createGlobalState(() => {
   const open = ref(false)
   const emulatorUpdates = ref<EmulatorUpdates | null>(null)
   const emulatorUpdatesLoading = ref(false)
+  // "Hide" on the failed-update banner lasts for this session, and one flag
+  // covers both places the card appears (the updates sheet and About).
+  const failedHidden = ref(false)
 
   const info = computed<UpdateInfo | null>(() => statusStore.status.value?.update ?? null)
   const jobActive = computed(() => Boolean(info.value?.job && ACTIVE.includes(info.value.job.status)))
@@ -72,6 +75,10 @@ export const useUpdatesStore = createGlobalState(() => {
 
   function apply(next: UpdateInfo): void {
     if (statusStore.status.value) statusStore.status.value.update = next
+  }
+
+  function hideFailed(): void {
+    failedHidden.value = true
   }
 
   async function check({ force = true, quiet = false } = {}): Promise<void> {
@@ -184,6 +191,7 @@ export const useUpdatesStore = createGlobalState(() => {
     if (jobActive.value && job) {
       if (job.status === 'downloading') return `Updating ${Math.max(1, Math.round(Number(job.progress) || 0))}%`
       if (job.status === 'installing') return 'Installing…'
+      if (job.status === 'restarting' && current?.install_kind === 'windows') return 'Updating…'
       return 'Restarting…'
     }
     if (checking.value) return 'Checking…'
@@ -254,5 +262,7 @@ export const useUpdatesStore = createGlobalState(() => {
     loadEmulatorUpdates,
     startEmulatorUpdate,
     apply,
+    failedHidden,
+    hideFailed,
   }
 })

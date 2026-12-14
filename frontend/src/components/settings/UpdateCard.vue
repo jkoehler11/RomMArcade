@@ -36,6 +36,16 @@ const shownBuild = computed(() => (
 ))
 const shownVersionLine = computed(() => versionLine(shownVersion.value, shownBuild.value))
 const pct = computed(() => Math.max(0, Math.min(100, Math.round(Number(job.value?.progress || 0) * 100))))
+// The previous Windows in-app update's helper result, read once on boot (#398).
+// Its title, text and detail are ux's copy verbatim.
+const failed = computed(() => info.value?.failed_update ?? null)
+const failedDetail = computed(() => {
+  const f = failed.value
+  if (!f) return ''
+  const code = typeof f.exit === 'number' ? `Setup exit code ${f.exit}` : 'Setup exit code unknown'
+  return `${code} · installer log: ${f.log}`
+})
+const installerUrl = computed(() => info.value?.asset?.url || releaseUrl.value)
 function reload(): void {
   location.reload()
 }
@@ -62,13 +72,32 @@ function reload(): void {
       </span>
     </div>
 
+    <Banner
+      v-if="failed && !updates.failedHidden.value"
+      tone="warn"
+      :title="`The update to ${failed.to} didn't finish`"
+      :text="`Setup exited before it finished installing ${failed.to}, so RomMArcade reopened on ${failed.from}. Try again, or run the installer yourself.`"
+      :detail="failedDetail"
+    >
+      <template #action>
+        <div class="row">
+          <button class="btn small primary" type="button" @click="updates.install()"><AppIcon name="download" /> Try again</button>
+          <a class="btn small ghost" :href="installerUrl" target="_blank" rel="noopener noreferrer">Download installer</a>
+          <button class="btn small ghost" type="button" @click="updates.hideFailed()">Hide</button>
+        </div>
+      </template>
+    </Banner>
+
     <template v-if="updates.jobActive.value && job">
       <p class="update-state">{{ job.message || 'Working…' }}</p>
       <div class="update-progress">
         <i :style="{ width: `${job.status === 'downloading' ? Math.max(4, pct) : 100}%` }" />
       </div>
       <p class="hint">
-        <template v-if="job.status === 'restarting'">The window reopens by itself once the new copy starts. This page reloads when it does.</template>
+        <template v-if="job.status === 'restarting'">
+          <template v-if="info?.install_kind === 'windows'">Setup usually takes about a minute. If it can't finish, RomMArcade reopens on {{ info?.current || '' }} and says so here.</template>
+          <template v-else>The window reopens by itself once the new copy starts. This page reloads when it does.</template>
+        </template>
         <template v-else-if="job.status === 'downloading'">{{ pct }}%<template v-if="job.total"> · {{ fmtBytes(job.received) }} of {{ fmtBytes(job.total) }}</template></template>
         <template v-else>Replacing the files…</template>
       </p>
