@@ -35,6 +35,14 @@ export interface PadStatus {
   /** How many controllers the shell's reader can see; 0 is the state that
    *  looks healthy and reads nothing (#366). */
   pads?: number
+  /** How many of those are open and reading: counting is not opening. */
+  readers?: number
+  /** Edges that reached the page, and edges that did not. */
+  delivered?: number
+  dropped?: number
+  /** The first delivery failure, verbatim: the packaged app reported pads and
+   *  delivered nothing, and a swallowed exception is why it was invisible. */
+  last_error?: string
 }
 
 export interface WindowStatus {

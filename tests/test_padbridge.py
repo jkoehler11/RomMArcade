@@ -191,6 +191,60 @@ class VocabularyTests(unittest.TestCase):
         self.assertTrue({"up", "down", "left", "right"} <= page)
 
 
+class DeliveryTests(unittest.TestCase):
+    """The wire, which is the half the packaged app failed without a trace."""
+
+    def bridge(self, emit) -> padbridge.PadBridge:  # noqa: ANN001
+        return padbridge.PadBridge(emit, log=lambda _m: None)
+
+    def test_a_delivered_edge_is_counted_and_a_missing_hook_is_not(self) -> None:
+        bridge = self.bridge(lambda name: True)
+        self.assertTrue(bridge.send("a"))
+        self.assertEqual(bridge.status()["delivered"], 1)
+        self.assertEqual(bridge.status()["dropped"], 0)
+
+        # `False` is the page saying "no hook yet": the edge did not arrive,
+        # whatever the caller believes.
+        bridge = self.bridge(lambda name: False)
+        self.assertFalse(bridge.send("a"))
+        self.assertEqual(bridge.status()["delivered"], 0)
+        self.assertEqual(bridge.status()["dropped"], 1)
+
+    def test_a_delivery_that_raises_is_recorded_rather_than_swallowed(self) -> None:
+        def boom(name: str) -> bool:
+            raise RuntimeError("evaluate_js: window is closing")
+
+        bridge = self.bridge(boom)
+        self.assertFalse(bridge.send("b-press"))
+        status = bridge.status()
+        self.assertEqual(status["dropped"], 1)
+        self.assertIn("window is closing", str(status["last_error"]))
+
+    def test_the_failure_is_logged_once_not_per_edge(self) -> None:
+        lines: list[str] = []
+
+        def boom(name: str) -> bool:
+            raise RuntimeError("nope")
+
+        bridge = padbridge.PadBridge(boom, log=lines.append)
+        for _ in range(5):
+            bridge.send("a")
+        self.assertEqual(len([line for line in lines if "delivery failed" in line]), 1)
+        self.assertEqual(bridge.status()["dropped"], 5)
+
+    def test_readers_counts_open_devices_not_visible_nodes(self) -> None:
+        bridge = self.bridge(lambda name: True)
+        reader = padbridge.PadReader("/dev/input/event99", bridge.send)
+        bridge._readers = [reader]
+        bridge.pads = ["/dev/input/event11", "/dev/input/event12"]
+        # Two nodes, one reader, and the reader never opened: the status has to
+        # say that rather than repeat the kernel's view.
+        self.assertEqual(bridge.status()["pads"], 2)
+        self.assertEqual(bridge.status()["readers"], 0)
+        reader.opened = True
+        self.assertEqual(bridge.status()["readers"], 1)
+
+
 class StatusTests(unittest.TestCase):
     """What the page is told, which decides whether it expects pushed edges."""
 
