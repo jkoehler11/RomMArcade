@@ -977,11 +977,12 @@ onBeforeUnmount(() => {
            the sentence and whether `Retry` exists, never whether a person can
            leave.  The in-block exits this replaces were a second control for
            the same act, and `offline` had none at all. -->
-      <!-- A disabled mirror of the Exit button reserves its box in the header
-           row: Exit itself is last in DOM order (#357) so Tab starts on the
-           shelf, while the strip keeps its top-right Exit and the clock keeps
-           the same spacing. -->
-      <button class="btn small ghost kiosk-exit-slot" type="button" disabled aria-hidden="true" tabindex="-1">Exit</button>
+      <!-- A hidden mirror reserves the Exit button's box in the header row:
+           Exit itself is last in DOM order (#357) so Tab starts on the shelf,
+           while the strip keeps its top-right Exit and the clock keeps the
+           same spacing.  A span, not a button, so the cabinet still has exactly
+           one Exit control. -->
+      <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">Exit</span>
     </header>
 
     <section v-if="!route.slug" class="kiosk-shell">
