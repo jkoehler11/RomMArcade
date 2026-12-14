@@ -12,11 +12,15 @@ function mountBar(props: Record<string, unknown> = {}) {
     history: createMemoryHistory(),
     routes: [{ path: '/', name: 'library', component: { template: '<div />' } }],
   })
-  return mount(TitleBar, {
+  const wrapper = mount(TitleBar, {
     props,
     attachTo: document.body,
     global: { plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never] },
   })
+  // Every row starts with no running job: a row that sets one must not leave
+  // the next row's Close press opening the confirm dialog (#365).
+  useDownloadsStore().jobs.value = []
+  return wrapper
 }
 
 describe('TitleBar', () => {
@@ -141,7 +145,6 @@ describe('TitleBar', () => {
   describe('the close control has a not-closed state and a keyboard dialog (#386)', () => {
     beforeEach(() => {
       vi.useFakeTimers()
-      useDownloadsStore().jobs.value = []
     })
     afterEach(() => {
       vi.useRealTimers()

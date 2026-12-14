@@ -57,6 +57,12 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      # A spec that reads a precondition another spec set passes in file order
+      # and fails under shuffle (#365).  The fixed seed is the reproduction.
+      - name: Frontend unit tests (shuffled)
+        working-directory: frontend
+        run: npx vitest run --sequence.shuffle --sequence.seed=2101
+
       - name: Typecheck
         working-directory: frontend
         run: npm run typecheck
