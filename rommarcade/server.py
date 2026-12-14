@@ -3056,6 +3056,31 @@ class App:
                 "drag", {"x": point.get("x"), "y": point.get("y")},
             )
 
+        if route == ("GET", "/api/pad/edges"):
+            # The cabinet long-polls its controller edges here instead of the
+            # shell pushing them into the page through `evaluate_js` (#375).
+            # `since` is the cursor the page last applied and acknowledges
+            # everything up to it; `wait` is milliseconds to hold the request
+            # open; `readonly` reads without acknowledging.  A build with no
+            # bridge answers with an empty edge list, so a browser page does
+            # not have to guess from a 404.
+            hook = getattr(self, "pad_edges", None)
+            if hook is None:
+                return 200, JSON, {"edges": [], "cursor": 0, "wait_ms": 0, "bridge": False}
+            try:
+                since = int(_q(query, "since") or 0)
+                wait = int(_q(query, "wait") or 0)
+            except ValueError:
+                return 400, JSON, {"error": "since and wait must be integers."}
+            readonly = _q(query, "readonly") in ("1", "true", "yes")
+            visible = _q(query, "visible") not in ("0", "false", "no")
+            try:
+                result = hook(since, wait, client=_q(query, "client") or "",
+                              readonly=readonly, visible=visible)
+            except Exception:  # noqa: BLE001 - a dead reader is not a 500
+                result = {"edges": [], "cursor": 0, "wait_ms": 0}
+            return 200, JSON, {**result, "bridge": True}
+
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
             return 200, JSON, {

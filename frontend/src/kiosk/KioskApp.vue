@@ -700,7 +700,10 @@ function applyPadEvent(name: string, ageMs = 0): void {
     // window and a reader restart all clear the stamp, and reading the remnant
     // as `held = 0` navigated back from a press nobody made (#375).
     if (!bPressedAt) return
-    const held = performance.now() - bPressedAt
+    // The release is stamped at its own kernel read time, not at arrival: a
+    // press and release delivered in the same poll batch would otherwise read
+    // as a 0 ms tap and turn a real hold into back-navigation (#375).
+    const held = performance.now() - Math.max(0, ageMs) - bPressedAt
     bPressedAt = 0
     if (dialogIsOpen()) dismissDialog()
     else if (held >= HOLD_B_MS) void requestExit()
@@ -722,6 +725,56 @@ function applyPadEvent(name: string, ageMs = 0): void {
   else if (intent === 'shelf-prev') cycleShelf(-1)
   else if (intent === 'shelf-next') cycleShelf(1)
   else if (intent === 'exit-sheet') void requestExit()
+}
+
+// ------------------------------------------------------- bridge pull ---
+// #375: the shell no longer pushes edges into the page through
+// `evaluate_js` — a wedged engine call lost every later press.  The page pulls
+// them from `GET /api/pad/edges` instead; the request long-polls up to 250 ms
+// server-side, and naming `since` is what acknowledges the cursor the page has
+// applied.  `visible` keeps a hidden window from being reported as a page that
+// stopped answering.
+let bridgeStopped = false
+let bridgeCursor = 0
+let bridgeTimer: ReturnType<typeof setTimeout> | undefined
+const bridgeClient = `kiosk-${Math.random().toString(36).slice(2)}-${Date.now()}`
+
+function bridgePadActive(): boolean {
+  return Boolean(status.status.value?.pad?.bridge)
+}
+
+async function pollBridgePad(): Promise<void> {
+  if (unmounted || bridgeStopped) return
+  if (!bridgePadActive()) {
+    // The status payload has not said there is a bridge yet (or this is a
+    // browser): look again shortly rather than polling a route that has none.
+    bridgeTimer = setTimeout(() => { void pollBridgePad() }, 250)
+    return
+  }
+  let failed = false
+  try {
+    const visible = document.visibilityState === 'hidden' ? '0' : '1'
+    const response = await fetch(
+      `/api/pad/edges?since=${bridgeCursor}&wait=250&client=${encodeURIComponent(bridgeClient)}&visible=${visible}`,
+      { headers: { Accept: 'application/json' } },
+    )
+    if (response.ok) {
+      const data = await response.json() as {
+        edges?: Array<{ seq?: number; name?: string; age_ms?: number }>
+      }
+      for (const edge of data?.edges || []) {
+        if (typeof edge.name === 'string') applyPadEvent(edge.name, Number(edge.age_ms) || 0)
+        if (typeof edge.seq === 'number' && edge.seq > bridgeCursor) bridgeCursor = edge.seq
+      }
+    } else {
+      failed = true
+    }
+  } catch {
+    // A closed window or a server that is still booting: retry, never throw.
+    failed = true
+  }
+  if (unmounted || bridgeStopped) return
+  bridgeTimer = setTimeout(() => { void pollBridgePad() }, failed ? 500 : 0)
 }
 
 /**
@@ -869,6 +922,8 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', onVisibilityChange)
   clockTimer = window.setInterval(() => { clock.value = clockText() }, 20_000)
   frame = requestAnimationFrame(() => pollPad())
+  bridgeStopped = false
+  void pollBridgePad()
   later(focusFirst, 120)
   if (route.value.romId) {
     const id = route.value.romId
@@ -907,6 +962,9 @@ onBeforeUnmount(() => {
   stopBootClock()
   if (clockTimer !== undefined) window.clearInterval(clockTimer)
   clockTimer = undefined
+  bridgeStopped = true
+  if (bridgeTimer !== undefined) window.clearTimeout(bridgeTimer)
+  bridgeTimer = undefined
 })
 </script>
 

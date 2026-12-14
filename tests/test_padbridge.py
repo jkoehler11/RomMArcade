@@ -162,7 +162,7 @@ class ReaderTests(unittest.TestCase):
             handle.write(event(1, padbridge.BTN_SOUTH, 0))
             path = handle.name
         fired: list[str] = []
-        reader = padbridge.PadReader(path, fired.append)
+        reader = padbridge.PadReader(path, lambda name, _at: fired.append(name))
         thread = threading.Thread(target=reader.run, daemon=True)
         thread.start()
         time.sleep(0.2)
@@ -192,65 +192,93 @@ class VocabularyTests(unittest.TestCase):
 
 
 class DeliveryTests(unittest.TestCase):
-    """The wire, which is the half the packaged app failed without a trace."""
+    """The ring the page pulls from, and the cursor it acknowledges (#375)."""
 
-    def bridge(self, emit, **kwargs) -> padbridge.PadBridge:  # noqa: ANN001
-        return padbridge.PadBridge(emit, log=kwargs.pop("log", lambda _m: None), **kwargs)
+    def bridge(self, **kwargs) -> padbridge.PadBridge:  # noqa: ANN001
+        return padbridge.PadBridge(log=kwargs.pop("log", lambda _m: None), **kwargs)
 
-    def settle(self, bridge: padbridge.PadBridge, edges: int, timeout: float = 3.0) -> dict[str, object]:
-        """Give the emitter thread its moment, then read the registers.
-
-        Delivery is a queue and a thread since #375, so a row reads the counters
-        after the work rather than from the return value of a call the reader no
-        longer makes.
-        """
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            status = bridge.status()
-            if int(status["delivered"]) + int(status["dropped"]) >= edges:
-                return status
-            time.sleep(0.01)
-        return bridge.status()
-
-    def test_a_delivered_edge_is_counted_and_a_missing_hook_is_not(self) -> None:
-        bridge = self.bridge(lambda name: True)
+    def test_an_edge_waits_in_the_ring_until_the_page_pulls_it(self) -> None:
+        bridge = self.bridge()
         bridge.deliver("a")
-        status = self.settle(bridge, 1)
-        self.assertEqual(status["delivered"], 1)
-        self.assertEqual(status["dropped"], 0)
-
-        # `False` is the page saying "no hook yet": the edge did not arrive,
-        # whatever the caller believes.
-        bridge = self.bridge(lambda name: False)
-        bridge.deliver("a")
-        status = self.settle(bridge, 1)
+        status = bridge.status()
+        # Read from the kernel but not yet acknowledged by the page.
         self.assertEqual(status["delivered"], 0)
-        self.assertEqual(status["dropped"], 1)
+        self.assertEqual(status["queued"], 1)
+        self.assertEqual(status["inflight"], "a")
+        self.assertEqual(status["dropped"], 0)
+        result = bridge.poll(since=0, wait=0, client="c1")
+        self.assertEqual([edge["name"] for edge in result["edges"]], ["a"])
+        self.assertEqual(result["edges"][0]["seq"], 1)
+        self.assertGreaterEqual(result["edges"][0]["age_ms"], 0)
+        # Naming the cursor in the next poll is the ack.
+        bridge.poll(since=1, wait=0, client="c1")
+        status = bridge.status()
+        self.assertEqual(status["delivered"], 1)
+        self.assertEqual(status["queued"], 0)
+        self.assertEqual(status["inflight"], "")
 
-    def test_a_delivery_that_raises_is_recorded_rather_than_swallowed(self) -> None:
-        def boom(name: str) -> bool:
-            raise RuntimeError("evaluate_js: window is closing")
+    def test_the_ring_is_bounded_and_eviction_is_counted_dropped(self) -> None:
+        bridge = self.bridge(ring=2)
+        bridge.deliver("a")
+        bridge.deliver("b")
+        bridge.deliver("c")
+        result = bridge.poll(since=0, wait=0, client="c1")
+        self.assertEqual([edge["name"] for edge in result["edges"]], ["b", "c"])
+        self.assertEqual(bridge.status()["dropped"], 1)
 
-        bridge = self.bridge(boom)
+    def test_a_readonly_poll_does_not_acknowledge(self) -> None:
+        bridge = self.bridge()
+        bridge.deliver("a")
+        bridge.poll(since=1, wait=0, readonly=True)
+        self.assertEqual(bridge.status()["delivered"], 0)
+
+    def test_no_ack_for_two_seconds_names_the_oldest_edge(self) -> None:
+        clock = [100.0]
+        bridge = self.bridge(clock=lambda: clock[0], stale=2.0)
         bridge.deliver("b-press")
-        status = self.settle(bridge, 1)
-        self.assertEqual(status["dropped"], 1)
-        self.assertIn("window is closing", str(status["last_error"]))
+        clock[0] += 2.5
+        status = bridge.status()
+        self.assertEqual(status["inflight"], "b-press")
+        self.assertGreaterEqual(int(status["age_ms"]), 2500)
+        self.assertIn("no ack for", str(status["last_error"]))
+        self.assertTrue(status["wedged"])
+        # A later poll that acks clears the warning.
+        bridge.poll(since=1, wait=0, client="c1")
+        after = bridge.status()
+        self.assertEqual(after["last_error"], "")
+        self.assertFalse(after["wedged"])
 
-    def test_the_failure_is_logged_once_not_per_edge(self) -> None:
+    def test_a_hidden_window_is_not_reported_as_no_ack(self) -> None:
+        clock = [100.0]
+        bridge = self.bridge(clock=lambda: clock[0], stale=2.0)
+        bridge.poll(since=0, wait=0, client="c1", visible=False)
+        bridge.deliver("a")
+        clock[0] += 5.0
+        status = bridge.status()
+        self.assertEqual(status["last_error"], "")
+        self.assertFalse(status["wedged"])
+
+    def test_a_waiting_poll_returns_as_soon_as_an_edge_arrives(self) -> None:
+        bridge = self.bridge()
+        threading.Timer(0.05, lambda: bridge.deliver("a")).start()
+        started = time.monotonic()
+        result = bridge.poll(since=0, wait=500, client="c1")
+        elapsed = time.monotonic() - started
+        self.assertEqual([edge["name"] for edge in result["edges"]], ["a"])
+        self.assertLess(elapsed, 0.4, "the long-poll slept past the edge")
+
+    def test_the_drop_log_latch_resets_after_an_ack(self) -> None:
         lines: list[str] = []
-
-        def boom(name: str) -> bool:
-            raise RuntimeError("nope")
-
-        bridge = padbridge.PadBridge(boom, log=lines.append)
-        for _ in range(5):
-            bridge.deliver("a")
-        self.assertEqual(self.settle(bridge, 5)["dropped"], 5)
-        self.assertEqual(len([line for line in lines if "delivery failed" in line]), 1)
+        bridge = self.bridge(ring=1, log=lines.append)
+        bridge.deliver("a")
+        bridge.deliver("b")            # evicts a -> one log line
+        bridge.poll(since=2, wait=0, client="c1")
+        bridge.deliver("c")            # a fresh drop after recovery logs again
+        bridge.deliver("d")
+        self.assertEqual(len([line for line in lines if "fell behind" in line]), 2)
 
     def test_readers_counts_open_devices_not_visible_nodes(self) -> None:
-        bridge = self.bridge(lambda name: True)
+        bridge = self.bridge()
         reader = padbridge.PadReader("/dev/input/event99", bridge.deliver)
         bridge._readers = {"/dev/input/event99": reader}
         bridge.pads = ["/dev/input/event11", "/dev/input/event12"]
@@ -264,6 +292,16 @@ class DeliveryTests(unittest.TestCase):
         # "open" for as long as the node stayed in sysfs.
         reader.opened = False
         self.assertEqual(bridge.status()["readers"], 0)
+
+    def test_edges_carry_their_kernel_read_time(self) -> None:
+        clock = [500.0]
+        bridge = self.bridge(clock=lambda: clock[0])
+        bridge.deliver("b-press", at=500.0)
+        clock[0] += 0.8
+        result = bridge.poll(since=0, wait=0, client="c1")
+        # An edge that waited 800 ms before being pulled says so, so the page
+        # can measure a hold from the kernel event rather than its arrival.
+        self.assertGreaterEqual(result["edges"][0]["age_ms"], 800)
 
 
 class ReaderLivenessTests(unittest.TestCase):
@@ -279,7 +317,7 @@ class ReaderLivenessTests(unittest.TestCase):
         with tempfile.NamedTemporaryFile(delete=False) as handle:
             handle.write(event(1, padbridge.BTN_SOUTH, 1))
             path = handle.name
-        reader = padbridge.PadReader(path, lambda name: None)
+        reader = padbridge.PadReader(path, lambda name, _at: None)
         thread = threading.Thread(target=reader.run, daemon=True)
         thread.start()
         time.sleep(0.1)
@@ -296,7 +334,7 @@ class ReaderLivenessTests(unittest.TestCase):
         node = tempfile.mkdtemp()
         lines: list[str] = []
         bridge = padbridge.PadBridge(
-            lambda name: True, log=lines.append, poll=0.02, backoff_cap=0.05,
+            log=lines.append, poll=0.02, backoff_cap=0.05,
             discover=lambda root: [node],
         )
         bridge.BACKOFF = 0.05
@@ -315,7 +353,6 @@ class ReaderLivenessTests(unittest.TestCase):
         clock = [1_000.0]
         lines: list[str] = []
         bridge = padbridge.PadBridge(
-            lambda name: True,
             log=lines.append,
             clock=lambda: clock[0],
             backoff_cap=60.0,
@@ -345,69 +382,26 @@ class ReaderLivenessTests(unittest.TestCase):
         os.rmdir(node)
 
 
-class StallTests(unittest.TestCase):
-    """An `emit` that does not return costs the edge, not the pad (#375).
+class SynDroppedTests(unittest.TestCase):
+    """The kernel's own overflow marker clears held state (#375)."""
 
-    Nobody has measured a real wedge on a display seat, so this is a suite row
-    rather than a seat row: an emitter that sleeps past the deadline is the
-    failure mode, and all three of its consequences are assertions here.
-    """
-
-    def recorded(self, *events: bytes) -> str:
+    def test_syn_dropped_clears_held_state_and_the_next_press_fires(self) -> None:
         with tempfile.NamedTemporaryFile(delete=False) as handle:
-            for payload in events:
-                handle.write(payload)
-            return handle.name
-
-    def test_a_sleeping_emit_does_not_stop_the_reader(self) -> None:
-        path = self.recorded(
-            event(1, padbridge.BTN_SOUTH, 1),
-            event(1, padbridge.BTN_EAST, 1),
-            event(3, padbridge.ABS_HAT0X, 1),
-        )
-        calls: list[str] = []
-
-        def slow(name: str) -> bool:
-            calls.append(name)
-            time.sleep(0.4)
-            return True
-
-        bridge = padbridge.PadBridge(
-            slow, log=lambda _m: None, emit_deadline=0.05, poll=0.02,
-            discover=lambda root: [path],
-        )
-        bridge.start()
-        time.sleep(0.25)
-        status = bridge.status()
-        # One call outstanding and two edges already read from the kernel and
-        # waiting: the reader is not the thread that is stuck.
-        self.assertEqual(status["inflight"], "a")
-        self.assertGreaterEqual(int(status["age_ms"]), 50)
-        self.assertEqual(status["queued"], 2)
-        self.assertTrue(status["wedged"], status)
-        self.assertIn("wedged", str(status["last_error"]))
-        # And the stuck call was never re-entered.
-        self.assertEqual(calls, ["a"])
-
-        time.sleep(0.4)
-        after = bridge.status()
-        self.assertEqual(after["delivered"], 1)
-        self.assertEqual(after["dropped"], 2, "the edges behind the stall were not counted")
-        self.assertEqual(calls, ["a"])
-        bridge.stop()
+            handle.write(event(1, padbridge.BTN_SOUTH, 1))
+            handle.write(padbridge.EVENT.pack(0, 0, padbridge.EV_SYN, padbridge.SYN_DROPPED, 0))
+            handle.write(event(1, padbridge.BTN_SOUTH, 1))
+            path = handle.name
+        fired: list[str] = []
+        reader = padbridge.PadReader(path, lambda name, _at: fired.append(name))
+        thread = threading.Thread(target=reader.run, daemon=True)
+        thread.start()
+        time.sleep(0.2)
+        reader.stop()
+        thread.join(timeout=1.0)
         os.unlink(path)
-
-    def test_an_edge_arriving_while_the_wire_is_wedged_is_counted_dropped(self) -> None:
-        bridge = padbridge.PadBridge(
-            lambda name: time.sleep(0.5) or True, log=lambda _m: None, emit_deadline=0.05,
-        )
-        bridge.deliver("a")
-        time.sleep(0.1)
-        bridge.deliver("b-press")            # the status check has run by now
-        status = bridge.status()
-        self.assertTrue(status["wedged"], status)
-        self.assertEqual(status["dropped"], 1)
-        self.assertEqual(status["inflight"], "a")
+        # Without the clear, the second BTN_SOUTH press is suppressed because
+        # the state still believes the button is held.
+        self.assertEqual(fired, ["a", "a"])
 
 
 class StatusTests(unittest.TestCase):
@@ -436,6 +430,56 @@ class StatusTests(unittest.TestCase):
 
         app.pad_hook = boom
         self.assertEqual(app.pad_status(), {"bridge": False, "pads": 0})
+
+
+class PadEdgesRouteTests(unittest.TestCase):
+    """`GET /api/pad/edges` is the wire the page pulls (#375)."""
+
+    def setUp(self) -> None:
+        import shutil
+        from unittest import mock
+
+        from rommarcade.config import ConfigStore
+        from rommarcade.server import App
+
+        self.home = tempfile.mkdtemp(prefix="rommarcade-pad-edges-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patcher = mock.patch.dict(os.environ, {"ROMARCADE_HOME": self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.app = App(ConfigStore())
+        self.addCleanup(self.app.downloads.shutdown)
+        self.addCleanup(self.app.updates.stop)
+
+    def test_a_build_without_a_bridge_answers_an_empty_list(self) -> None:
+        status, _, payload = self.app.dispatch("GET", "/api/pad/edges", {"since": ["0"]}, None)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["edges"], [])
+        self.assertFalse(payload["bridge"])
+
+    def test_the_route_polls_the_bridge_hook_and_passes_since_and_wait(self) -> None:
+        seen: list[tuple[object, ...]] = []
+
+        def fake(since=0, wait=0, client="", readonly=False, visible=True):
+            seen.append((since, wait, client, readonly, visible))
+            return {"edges": [{"seq": 3, "name": "a", "age_ms": 12}], "cursor": 3, "wait_ms": 250}
+
+        self.app.pad_edges = fake
+        status, _, payload = self.app.dispatch(
+            "GET", "/api/pad/edges",
+            {"since": ["2"], "wait": ["250"], "client": ["c1"], "readonly": ["1"], "visible": ["0"]},
+            None,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(seen, [(2, 250, "c1", True, False)])
+        self.assertEqual(payload["edges"][0]["name"], "a")
+        self.assertTrue(payload["bridge"])
+
+    def test_non_numeric_query_is_a_400_not_a_500(self) -> None:
+        self.app.pad_edges = lambda *a, **k: {}
+        status, _, payload = self.app.dispatch("GET", "/api/pad/edges", {"since": ["x"]}, None)
+        self.assertEqual(status, 400)
+        self.assertIn("error", payload)
 
 
 if __name__ == "__main__":

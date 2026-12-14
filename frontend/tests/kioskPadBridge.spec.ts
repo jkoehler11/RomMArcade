@@ -342,3 +342,39 @@ describe('the hold clock and its pair (#375)', () => {
     window.location.hash = ''
   })
 })
+
+/*
+ * #375: the page pulls edges from `GET /api/pad/edges` instead of the shell
+ * pushing them through `evaluate_js`, and each edge carries how long it waited.
+ * A press and release delivered in the same poll batch is still an 800 ms hold
+ * when the edge ages say so — the whole point of the age field.
+ */
+describe('pad edges pulled from the bridge (#375)', () => {
+  it('measures a same-batch hold from the edge ages, not arrival', async () => {
+    state.status = ref({
+      configured: true,
+      pad: { bridge: true, pads: 1 },
+      lock: { enabled: true, platforms: [], has_pin: true },
+    })
+    const calls: string[] = []
+    let first = true
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(String(url))
+      const payload = first
+        ? { edges: [{ seq: 1, name: 'b-press', age_ms: 800 }, { seq: 2, name: 'b-release', age_ms: 0 }], cursor: 2 }
+        : { edges: [], cursor: 2 }
+      first = false
+      return { ok: true, json: async () => payload }
+    }))
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    for (let i = 0; i < 4; i += 1) await Promise.resolve()
+    await wrapper.vm.$nextTick()
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    expect(sheet.props('visible'), 'a same-batch 800 ms hold read as a tap').toBe(true)
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls[0]).toContain('/api/pad/edges?since=0')
+    wrapper.unmount()
+  })
+})
