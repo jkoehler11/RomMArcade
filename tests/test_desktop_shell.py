@@ -465,6 +465,8 @@ class DesktopShellTests(unittest.TestCase):
         returns = window.events.closing.fire()
         self.assertTrue(all(value is None for value in returns),
                         f"every closing handler must return nothing (got {returns!r})")
+        self.assertIsNone(window.geometry_saver.on_closing(),
+                          "the bound handler must return, and return nothing")
         self.assertFalse(window.events.closing.vetoed)
         self.assertEqual(ConfigStore().get().get("web", {}).get("window", {}), {},
                          "no write was pending, so none is written")
