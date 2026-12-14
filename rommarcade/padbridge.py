@@ -129,20 +129,46 @@ def edges_for(kind: int, code: int, value: int, state: dict[str, object]) -> lis
     return fired
 
 
-def _capabilities(root: str, node: str) -> int:
-    """The key bitmask a sysfs input node advertises, as one integer."""
+def _bitmap(root: str, node: str, name: str) -> int:
+    """One sysfs capability bitmap, as an integer.
+
+    sysfs prints these **most-significant word first**: the first word of
+    `KEY=7cdb000000000000 0 0 0 0` holds bits 256-319, not 0-63.  Reading it as
+    the low word scrambles every mask, and the shipped version of this function
+    found no pads at all on a machine with one attached - while `status()`
+    still reported `{"bridge": true, "pads": 0}`, which is the worst shape of
+    the three because nothing looks wrong.
+    """
     try:
-        with open(os.path.join(root, node, "device", "capabilities", "key"), encoding="utf-8") as handle:
+        with open(os.path.join(root, node, "device", "capabilities", name), encoding="utf-8") as handle:
             words = [int(word, 16) for word in handle.read().split()]
     except (OSError, ValueError):
         return 0
-    # Little-endian words from sysfs: the first word is the low bits.
-    return sum(word << (64 * index) for index, word in enumerate(words))
+    value = 0
+    # Printed most-significant first, so shift left as we go: the first word
+    # ends up 64*(n-1) bits up, which is where its bits belong.
+    for word in words:
+        value = (value << 64) | word
+    return value
+
+
+def _capabilities(root: str, node: str) -> int:
+    return _bitmap(root, node, "key")
+
+
+def _axes(root: str, node: str) -> int:
+    return _bitmap(root, node, "abs")
 
 
 def is_pad(root: str, node: str) -> bool:
-    """A node that reports a gamepad's south button is a gamepad."""
-    return bool(_capabilities(root, node) >> BTN_SOUTH & 1)
+    """A node that reports a gamepad's south button *and* an absolute axis.
+
+    The key bit alone is not enough: a virtual keyboard announces every key
+    code, `BTN_SOUTH` included, so on this machine `RustDesk UInput Keyboard`
+    matched.  What a pad has and a keyboard does not is the hat - and the hat is
+    the only thing this module reads for directions anyway.
+    """
+    return bool(_capabilities(root, node) >> BTN_SOUTH & 1) and bool(_axes(root, node) >> ABS_HAT0X & 1)
 
 
 def find_pads(root: str = "/sys/class/input") -> list[str]:

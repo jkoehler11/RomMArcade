@@ -29,6 +29,14 @@ export interface ServerStatus {
   cause?: string
 }
 
+export interface PadStatus {
+  /** Whether the shell reads the pad below the engine and pushes edges in. */
+  bridge?: boolean
+  /** How many controllers the shell's reader can see; 0 is the state that
+   *  looks healthy and reads nothing (#366). */
+  pads?: number
+}
+
 export interface WindowStatus {
   /** Whether the desktop shell created a frameless window and draws this bar. */
   frameless?: boolean
@@ -159,6 +167,8 @@ export interface Status {
   configured: boolean
   server: ServerStatus
   window?: WindowStatus
+  /** Where the cabinet's pad edges come from (#366). */
+  pad?: PadStatus
   emulation?: EmulationStatus | null
   emulator_updates?: EmulatorUpdateSummary
   patcher?: { extensions?: string[] }

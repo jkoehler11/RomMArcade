@@ -652,15 +652,33 @@ function applyPadEvent(name: string): void {
   else if (intent === 'exit-sheet') void requestExit()
 }
 
+/**
+ * Which source owns the pad this session.
+ *
+ * The bridge is exclusive once it can see a pad (#366).  On Linux a hot-plug
+ * makes the engine speak too - it is the workaround 0.21.0 documents - and two
+ * sources for one press is not noise: one B tap goes back two levels, one RB
+ * skips a shelf, and a hold never registers because the second press pair
+ * lands inside the hold window.  Reconciling the two would be reconciling a
+ * source that is known-empty on this engine with one that is not; the switch is
+ * the fix, not a timestamp.
+ */
+const padBridgeLive = computed(() => {
+  const pad = status.status.value?.pad
+  return Boolean(pad?.bridge) && Number(pad?.pads || 0) > 0
+})
+
 // A defaulted parameter rather than an inline read: a spec can hand in a
 // standard-mapping pad, so "the pad moves the selection" is a row instead of a
 // thing someone has to plug in (#316).
 function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?.() || [])): void {
-  for (const pad of pads as Array<Gamepad | null>) {
-    if (!pad) continue
-    if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
-      || Array.from(pad.buttons).some((button) => button.pressed)) touch()
-    for (const name of padEdges(pad, padState)) applyPadEvent(name)
+  if (!padBridgeLive.value) {
+    for (const pad of pads as Array<Gamepad | null>) {
+      if (!pad) continue
+      if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
+        || Array.from(pad.buttons).some((button) => button.pressed)) touch()
+      for (const name of padEdges(pad, padState)) applyPadEvent(name)
+    }
   }
   frame = requestAnimationFrame(() => pollPad())
 }

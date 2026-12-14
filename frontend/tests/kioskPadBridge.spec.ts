@@ -24,6 +24,7 @@ const PLATFORMS = [
 const state = vi.hoisted(() => ({
   status: null as unknown as { value: Record<string, unknown> | null },
   pressed: new Set<number>(),
+  padAvailable: false,
 }))
 
 vi.mock('@/composables/useStatus', () => ({
@@ -92,6 +93,16 @@ function mountCabinet() {
   })
 }
 
+/** A standard-mapping pad whose pressed buttons are `state.pressed`. */
+function fakePad(): Gamepad {
+  const pressed = state.pressed
+  return {
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, (_, index) => ({ pressed: pressed.has(index) })),
+    mapping: 'standard',
+  } as unknown as Gamepad
+}
+
 /** The hook the desktop shell calls. */
 function bridge(name: string): void {
   const call = (window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad
@@ -112,9 +123,15 @@ beforeEach(() => {
     frames.push(callback)
     return frames.length
   })
-  // No Gamepad API at all: this is the engine that reports nothing, which is
-  // the whole reason the bridge exists.
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: undefined })
+  // No Gamepad API at all by default: this is the engine that reports nothing,
+  // which is the whole reason the bridge exists.  The rows about the
+  // two-source state turn it on per test.
+  // A function, not a captured value: the rows that need the engine turn it on
+  // inside the test, after this hook runs.
+  Object.defineProperty(navigator, 'getGamepads', {
+    configurable: true,
+    value: () => (state.padAvailable ? [fakePad()] : []),
+  })
   vi.spyOn(Date, 'now').mockImplementation(() => clockMs)
 })
 
@@ -198,5 +215,50 @@ describe('pad edges pushed in from the shell (#366)', () => {
     // A shell that pushes an edge into a screen that is gone must find nothing
     // to call, not a router holding a dead tree.
     expect((window as unknown as { __rommarcadePad?: unknown }).__rommarcadePad).toBeUndefined()
+  })
+
+  it('ignores the engine while the bridge can see a pad', async () => {
+    // The two-source session is real on Linux: a hot-plug makes the engine
+    // speak, and that is the workaround 0.21.0 documents.  One press from two
+    // sources is not noise - a B tap goes back twice, an RB press skips a
+    // shelf, and a hold never registers because a second press pair lands
+    // inside the hold window.
+    state.padAvailable = true
+    state.status = ref({
+      configured: true,
+      pad: { bridge: true, pads: 1 },
+      lock: { enabled: true, platforms: [], has_pin: true },
+    })
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.kiosk-tile'))
+    tiles[0]?.focus()
+
+    // The engine reports A held; the router must not act on it.
+    state.pressed = new Set([0])
+    pump()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
+
+    // The bridge's own edge still acts, once.
+    bridge('a')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
+  })
+
+  it('uses the engine when no bridge is attached', async () => {
+    // A browser, or a build with `web.pad.bridge` off: the DOM is the source.
+    state.padAvailable = true
+    const wrapper = mountCabinet()
+    await wrapper.vm.$nextTick()
+    pump()
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.kiosk-tile'))
+    tiles[0]?.focus()
+
+    state.pressed = new Set([0])   // A
+    pump()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
   })
 })

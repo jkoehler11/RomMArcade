@@ -84,24 +84,65 @@ class MappingTests(unittest.TestCase):
 
 
 class DiscoveryTests(unittest.TestCase):
-    def _node(self, root: Path, name: str, capabilities: str | None) -> None:
+    """The half that failed on real hardware, from captured lines.
+
+    Both masks below are copies of what sysfs printed on the machine that
+    found the bug, not fixtures written to suit the parser: a hand-built
+    low-word-first mask reproduces the shipped bug and passes.
+    """
+
+    #: `event11`, the X-Box 360 pad.
+    PAD_KEY = "7cdb000000000000 0 0 0 0"
+    PAD_ABS = "3003f"
+    #: `event4`, `RustDesk UInput Keyboard`: a key-only node.  A virtual
+    #: keyboard can announce BTN_SOUTH as well, which is why the key mask alone
+    #: is not a pad; the row below uses this node's shape rather than a mask
+    #: typed to suit the parser.
+    KEYBOARD_KEY = "1000f400 10000000 0 0 0 0 0"
+
+    def _node(self, root: Path, name: str, key: str | None, abs_: str | None = None) -> None:
         node = root / name / "device" / "capabilities"
         node.mkdir(parents=True)
-        if capabilities is not None:
-            (node / "key").write_text(capabilities, encoding="utf-8")
+        if key is not None:
+            (node / "key").write_text(key, encoding="utf-8")
+        if abs_ is not None:
+            (node / "abs").write_text(abs_, encoding="utf-8")
 
-    def test_finds_the_node_that_advertises_a_gamepad_button(self) -> None:
+    def test_the_captured_pad_line_has_its_south_button_set(self) -> None:
+        # sysfs prints most-significant word first: 0x7cdb000000000000 is bits
+        # 256-319, so BTN_SOUTH (304) is bit 48 *of that first word*.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # Word 4 holds bits 256-319, so 0x130 is the fourth word's bit 48.
-            # BTN_SOUTH is 0x130 = 304, which is bit 48 of the fifth word.
-            pad_caps = "0 0 0 0 1000000000000 0 0 0"
-            self._node(root, "event0", "0 0 0 0 0 0 0 0")
-            self._node(root, "event1", "0 0 0 0 10000000000 0 0 0")
+            self._node(root, "event11", self.PAD_KEY, self.PAD_ABS)
+            self.assertTrue(padbridge._capabilities(str(root), "event11") >> padbridge.BTN_SOUTH & 1,
+                            "BTN_SOUTH is not set in the captured pad line")
+            self.assertTrue(padbridge.is_pad(str(root), "event11"))
+
+    def test_the_south_button_alone_is_not_a_pad(self) -> None:
+        # The pad's own captured key mask, with no absolute axis: the exact
+        # shape a virtual keyboard that announces every key code presents.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._node(root, "event4", self.PAD_KEY)   # no `abs` file
+            self.assertTrue(padbridge._capabilities(str(root), "event4") >> padbridge.BTN_SOUTH & 1,
+                            "the row needs BTN_SOUTH set, or it proves nothing")
+            self.assertFalse(padbridge.is_pad(str(root), "event4"))
+
+    def test_a_key_with_no_axes_is_not_a_pad(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._node(root, "event11", self.PAD_KEY)   # no `abs` file
+            self.assertFalse(padbridge.is_pad(str(root), "event11"))
+
+    def test_finds_only_the_node_that_is_a_pad(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._node(root, "event4", self.KEYBOARD_KEY)
+            self._node(root, "event0", "0 0 0 0 0 0 0 0", self.PAD_ABS)
             self.assertEqual(padbridge.find_pads(str(root)), [])
 
-            self._node(root, "event2", pad_caps)
-            self.assertEqual(padbridge.find_pads(str(root)), ["/dev/input/event2"])
+            self._node(root, "event11", self.PAD_KEY, self.PAD_ABS)
+            self.assertEqual(padbridge.find_pads(str(root)), ["/dev/input/event11"])
 
     def test_a_node_with_no_capability_file_is_not_a_pad(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
