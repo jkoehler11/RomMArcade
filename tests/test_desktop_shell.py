@@ -428,7 +428,8 @@ class DesktopShellTests(unittest.TestCase):
         window = self.fake.windows[-1]
         window.width, window.height = 1288, 742
         window.x, window.y = 12, 34
-        window.events.resized.fire()
+        window.events.resized.fire(1288, 742)
+        window.events.moved.fire(12, 34)
         window.events.closing.fire()
         saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertEqual(saved.get("width"), 1288, saved)
@@ -482,7 +483,8 @@ class DesktopShellTests(unittest.TestCase):
         window = self.fake.windows[-1]
         window.width, window.height = 1560, 900
         window.x, window.y = 8, 16
-        window.events.resized.fire()
+        window.events.resized.fire(1560, 900)
+        window.events.moved.fire(8, 16)
         window.events.closing.fire()
         self.assertFalse(window.events.closing.vetoed,
                          "a pending write must not turn the close into a veto")
