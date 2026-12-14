@@ -39,12 +39,25 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back']
 // is what re-arms the wait.
 const locked = computed(() => props.wait > 0)
 const submitLabel = computed(() => (props.busy ? 'Checking…' : 'Unlock'))
-// The accessible name has to contain the visible label (2.5.3): voice and
-// switch control say what they read, and they read "30s".
+/**
+ * The countdown as a person reads it (#354): seconds under a minute, `m:ss`
+ * past it, so 327 becomes `5:43` and 1800 becomes `30:00`.  One formatter:
+ * the accessible name is built from this same visible string rather than
+ * composing a second figure from the raw seconds.
+ */
+function waitLabel(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0))
+  if (total < 60) return `${total}s`
+  const minutes = Math.floor(total / 60)
+  const rest = total % 60
+  return `${minutes}:${String(rest).padStart(2, '0')}`
+}
+// The accessible name has to contain the visible label (2.5.3) and carries
+// exactly one figure: the visible countdown plus words, never a second
+// composition of the wait (#354).
 const submitName = computed(() => {
   if (!locked.value) return undefined
-  const unit = props.wait === 1 ? 'second' : 'seconds'
-  return `${props.wait}s, try again in ${props.wait} ${unit}`
+  return `${waitLabel(props.wait)}, try again when the countdown ends`
 })
 
 watch(() => props.visible, (open) => {
@@ -151,7 +164,7 @@ function onDigit(event: KeyboardEvent): void {
                button text stays Cancel's size: `30s` is three glyphs and `9s`
                is two, and a label that re-narrows every second is a blink at
                three metres. -->
-          <span v-if="locked" class="wait-readout">{{ wait }}s</span>
+          <span v-if="locked" class="wait-readout">{{ waitLabel(wait) }}</span>
           <span v-else>{{ submitLabel }}</span>
         </button>
       </div>
@@ -191,10 +204,9 @@ function onDigit(event: KeyboardEvent): void {
 [data-density="ten-foot"] .pin-sheet .btn { font-size: 20px; }
 /* The width is the load-bearing part and `5ch` is the value: measured live,
    `3ch` holds `9s` against `30s` but the ladder climbs to 30 minutes
-   (`BACKOFF_SECONDS` ends at 1800), and `1800s` is five glyphs, so the button
-   grew 28 px mid-countdown and its width tracked the number every time the wait
-   crossed a decade. `5ch` is 76.5 px at this weight and covers the top of the
-   ladder, so the button is one size from the first wait to the clamp.
+   (`BACKOFF_SECONDS` ends at 1800). `5ch` is 76.5 px at this weight and still
+   holds the top of the ladder in `m:ss` (`30:00`, five glyphs since #354), so
+   the button is one size from the first wait to the clamp.
    `tabular-nums` is declared and inert in Inter (measured: `111s` and `888s`
    are identical with it forced to `normal`); it is kept because the fallback
    face on another machine may differ, and credited with nothing. */
