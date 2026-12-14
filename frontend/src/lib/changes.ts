@@ -46,6 +46,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Hold B works on a cabinet with two controllers attached, instead of reading as a tap.', bigPicture: true },
     { text: 'Coming back to a minimised cabinet no longer opens the exit sheet by itself.', bigPicture: true },
   ],
+  // Both lines are for every home, not only a cabinet: the close defect was on
+  // every KDE Wayland desktop, and a home coming from 0.21.0 has seen neither.
+  '0.21.3': [
+    { text: 'The window now closes on KDE Wayland, from the titlebar or the compositor, instead of staying open.' },
+    { text: 'Closing the window before the page loads exits cleanly instead of leaving a second browser tab and a process that would not end.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
