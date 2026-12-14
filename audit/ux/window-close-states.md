@@ -4,7 +4,10 @@ Scope: the `✕` in `frontend/src/components/layout/TitleBar.vue`. It is the onl
 close affordance when the shell draws its own titlebar (`window.frameless`) and
 in kiosk fullscreen, so it is the quit control, not a decoration.
 
-Measured against `origin/main` at `6131fa3`.
+Measured against `origin/main` at `6131fa3`. The deadlock described below was
+fixed in #384 (`4153e4c`, on `main` in `7351743`); the section stays because it
+is the reason the state in §5 exists — an unpermitted close and a failed one
+look the same from the page.
 
 ## What ships today
 
@@ -95,6 +98,8 @@ strip is not a rAF surface.
    the dialog's confirm, the double-click), and the note is in the DOM.
 6. With the shell fixed, the window closes and state 5 is never painted.
 
-Not a 0.21.3 gate row: the UI half cannot be exercised on the build this fixes,
-because the close kills the page it would be observed in. Backend fix and gate
-row stay in #373 / #377.
+Not a 0.21.3 gate row: this PR is docs only. Checks 1–6 belong to the TitleBar
+change that implements state 5, and the build to run them on is the artifact
+carrying #384 (`7351743`) — there the close works and the page survives long
+enough to show the alert only when the shell refuses. Backend fix and gate row
+stay in #373 / #377.
