@@ -160,6 +160,9 @@ RELEASES: dict[str, list[str]] = {
     # is `test_mock_updates.py::test_the_running_version_is_recorded`, and it
     # fired on the 0.21.1 bump PR before this line existed.
     "0.21.1": [],
+    # Bumped, not yet published: the same window again, and the same row caught
+    # it on the 0.21.1 cut.
+    "0.21.2": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".

@@ -40,6 +40,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'A controller plugged in before Big Picture opens is now seen, so a cold-booted cabinet has its pad from the first press.', bigPicture: true },
     { text: 'The shelves answer to the arrows, so a pad without shoulder buttons can still switch between them.', bigPicture: true },
   ],
+  // Both lines are true of this build: the two defects are the exit path's,
+  // and 0.21.1's Python reader is unchanged here.
+  '0.21.2': [
+    { text: 'Hold B works on a cabinet with two controllers attached, instead of reading as a tap.', bigPicture: true },
+    { text: 'Coming back to a minimised cabinet no longer opens the exit sheet by itself.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
