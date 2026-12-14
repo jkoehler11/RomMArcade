@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import signal
 import socket
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -26,7 +28,7 @@ sys.path.insert(0, ROOT)
 from unittest import mock
 
 from rommarcade import desktop
-from rommarcade.config import ConfigStore, config_path
+from rommarcade.config import ConfigStore, config_path, log_path
 
 
 def _free_port() -> int:
@@ -71,7 +73,7 @@ class FakeWindow:
         self.kwargs = kwargs
         self.events = types.SimpleNamespace()
         self._handlers: dict[str, list] = {}
-        for name in ("resized", "moved", "maximized", "restored", "closing"):
+        for name in ("resized", "moved", "maximized", "restored", "closing", "closed"):
             setattr(self.events, name, FakeEvent(self._handlers, name))
         self.maximized_calls = 0
         self._maximized = False
@@ -146,6 +148,29 @@ class FakeWebviewStorage(FakeWebview6):
             func()
 
 
+class ClosedBeforeLoadedWebview(FakeWebview):
+    """A window that goes away before the page's `loaded` event fires (#378).
+
+    Which close events a backend reports is the point of the row: a WM close
+    fires `closing` and then `closed`, while `window.destroy()` from the titlebar
+    can arrive as `closed` alone.  Both must read as "the window was closed",
+    not as "the page never painted".
+    """
+
+    def __init__(self, events=("closing", "closed")):
+        super().__init__()
+        self._close_events = events
+
+    def start(self, func=None, debug=False):
+        self.start_calls.append({"func": func, "debug": debug})
+        if func is not None:
+            func()
+        for window in self.windows:
+            for name in self._close_events:
+                getattr(window.events, name).fire()
+        # `loaded` never fires: the close landed before the page painted.
+
+
 class DesktopShellTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="rommarcade-shell-")
@@ -186,6 +211,26 @@ class DesktopShellTests(unittest.TestCase):
                          "run() returned without creating a window: agents below would then "
                          "act on the previous test's window and fail one test later (#156)")
         return code
+
+    def _run_and_log(self, **kwargs):
+        """Run the shell with the browser fallback enabled; return (code, log lines).
+
+        The rows below turn on what the fallback decision reads (#378), so they
+        need both the exit code and the app's own log -- the decision is only
+        visible as a sentence in `rommarcade.log`.
+        """
+        try:
+            os.unlink(log_path())
+        except OSError:
+            pass
+        with mock.patch.object(desktop.App, "start_media_bridge"):
+            code = desktop.run(port=kwargs.pop("port", _free_port()), reuse=False, **kwargs)
+        try:
+            with open(log_path(), "r", encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+        except OSError:
+            lines = []
+        return code, lines
 
     def test_a_window_that_never_shows_falls_back_to_the_browser(self):
         """WebKitGTK in a frozen build can return before the page shows: exit 0, no window."""
@@ -435,6 +480,71 @@ class DesktopShellTests(unittest.TestCase):
         saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertEqual(saved.get("width"), 1560, saved)
         self.assertEqual((saved.get("x"), saved.get("y")), (8, 16))
+
+    def test_a_close_before_the_page_loads_exits_instead_of_falling_back(self):
+        # #378: a close in the first second looks exactly like a page that never
+        # painted, so the shell opened a browser and parked in a loop no close
+        # could end.  `closing` then `closed` is the WM close; `closed` alone is
+        # the titlebar's destroy on a backend that skips the cancelable event.
+        # Both mean the operator asked for the window to go.
+        for events in (("closing", "closed"), ("closed",)):
+            with self.subTest(events=events):
+                self.fake = ClosedBeforeLoadedWebview(events)
+                sys.modules["webview"] = self.fake
+                opened: list = []
+                real_browser = desktop.webbrowser
+                desktop.webbrowser = types.SimpleNamespace(open=opened.append)
+                try:
+                    code, lines = self._run_and_log()
+                finally:
+                    desktop.webbrowser = real_browser
+                self.assertEqual(code, 0)
+                self.assertEqual(opened, [], "a closed window is not a page that never painted")
+                self.assertTrue(any("closed before the page loaded" in line for line in lines),
+                                lines)
+                # The cleanup ran rather than the fallback: only the exit path
+                # forgets the remembered port, and the fallback's loop never
+                # returns to it.
+                self.assertFalse(os.path.exists(desktop._port_file()),
+                                 "the fallback loop was entered instead of the cleanup")
+
+    def test_the_browser_fallback_is_endable_by_a_signal(self):
+        # #378's other half: the loop behind the browser fallback had no exit
+        # condition, so ending that process took SIGKILL.  A person's SIGTERM
+        # must end the loop, let the cleanup run, and not be left installed.
+        opened: list = []
+        ticks: list = []
+        seen: dict = {}
+        before = signal.getsignal(signal.SIGTERM)
+        real_browser, real_sleep = desktop.webbrowser, desktop.time.sleep
+
+        def tick(seconds):
+            if threading.current_thread() is not threading.main_thread():
+                real_sleep(0.01)  # updates/downloads threads keep their own sleep
+                return
+            ticks.append(1)
+            handler = signal.getsignal(signal.SIGTERM)
+            seen["handler"] = handler
+            if callable(handler):
+                handler(signal.SIGTERM, None)
+            if len(ticks) > 3:
+                raise KeyboardInterrupt("the signal did not end the fallback loop")
+
+        desktop.webbrowser = types.SimpleNamespace(open=opened.append)
+        desktop.time.sleep = tick
+        try:
+            code, lines = self._run_and_log()
+        finally:
+            desktop.webbrowser, desktop.time.sleep = real_browser, real_sleep
+        self.assertEqual(code, 0)
+        self.assertEqual(len(opened), 1, "the fallback still serves the browser")
+        self.assertTrue(callable(seen.get("handler")),
+                        "no SIGTERM handler was installed: the fallback cannot be ended")
+        self.assertEqual(len(ticks), 1, "the loop kept sleeping after SIGTERM")
+        self.assertTrue(any("signal 15" in line for line in lines), lines)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before,
+                         "the handler outlived the fallback")
+        self.assertFalse(os.path.exists(desktop._port_file()), "the cleanup never ran")
 
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)

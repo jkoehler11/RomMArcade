@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -528,7 +529,25 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         return {"fullscreen": want, "supported": True}
 
     app.window_control = window_control
-    showed = {"loaded": False}
+    showed = {"loaded": False, "closed": False}
+
+    def note_closed(*_args) -> None:  # noqa: ANN002
+        """Record that this window was asked to go away.
+
+        A close that lands before `loaded` fires is indistinguishable from a
+        page that never painted, and the fallback below is what turns the
+        former into a process no close can end (#378).  Both events are bound
+        because the two close paths report differently: a WM close fires
+        `closing` and then `closed`, while `window.destroy()` from the titlebar
+        can arrive on the backend as `closed` alone.
+        """
+        showed["closed"] = True
+
+    try:
+        window.events.closing.__iadd__(note_closed)
+        window.events.closed.__iadd__(note_closed)
+    except Exception:  # noqa: BLE001 - an older backend reports nothing either way
+        pass
     try:
         window.events.loaded += lambda *_: showed.update(loaded=True)
     except Exception:  # noqa: BLE001 - an older backend reports nothing either way
@@ -538,7 +557,14 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.
         print(f"{PRODUCT}: the desktop window could not open: {exc}", file=sys.stderr)
         return 2
-    if fallback_to_browser and not showed["loaded"]:
+    closed_early = showed["closed"] and not showed["loaded"]
+    if closed_early:
+        # The operator closed the window before the page finished loading.  That
+        # is not "the page never painted": there is nothing to fall back to, and
+        # parking in the browser loop below is how the process outlived its only
+        # close (#378).  Fall through to the cleanup.
+        app.log("window: closed before the page loaded; exiting without the browser fallback")
+    elif fallback_to_browser:
         # WebKitGTK inside a frozen bundle can return from the loop before the page
         # is ever shown: the process prints its banner and exits 0, which reads as
         # an app that does nothing. The service is up either way, so open the same
@@ -554,11 +580,36 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
             webbrowser.open(base)
         except Exception:  # noqa: BLE001 - a headless box has no browser either
             pass
+        # Serving for a browser must still be endable: a barrier with no exit
+        # condition needed SIGKILL (#378), so a signal ends the loop and the
+        # cleanup below runs.  Handlers are restored afterwards, because this
+        # process can outlive the fallback only through them.
+        stop = threading.Event()
+
+        def stop_serving(signum, _frame) -> None:  # noqa: ANN001
+            app.log(f"window: signal {signum} while serving the browser fallback; exiting")
+            stop.set()
+
+        restored: dict = {}
+        for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+            number = getattr(signal, name, None)
+            if number is None:
+                continue
+            try:
+                restored[number] = signal.signal(number, stop_serving)
+            except (ValueError, OSError):  # not the main thread: no handler here
+                pass
         try:
-            while True:
-                time.sleep(1)
+            while not stop.is_set():
+                time.sleep(1.0)
         except KeyboardInterrupt:
-            pass
+            app.log("window: interrupted while serving the browser fallback; exiting")
+        finally:
+            for number, handler in restored.items():
+                try:
+                    signal.signal(number, handler)
+                except (ValueError, OSError):
+                    pass
     if pad_bridge is not None:
         pad_bridge.stop()
     httpd.shutdown()
