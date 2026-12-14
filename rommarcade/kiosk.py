@@ -44,6 +44,10 @@ def human_wait(seconds: int) -> str:
         raise ValueError("human_wait needs a positive wait")
     if total < 60:
         return f"{total} second" if total == 1 else f"{total} seconds"
+    # The ceiling is deliberate and is not to be floored to match the client's
+    # countdown readout (#354): the penalty must not end before the field says
+    # it will, and a second rounding rule next to the server's would disagree
+    # with the control it is attached to.
     minutes = -(-total // 60)  # ceil
     return f"{minutes} minute" if minutes == 1 else f"{minutes} minutes"
 

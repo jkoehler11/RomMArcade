@@ -134,7 +134,7 @@ describe('the PIN sheet under a lockout', () => {
     expect(submit.attributes('disabled')).toBeDefined()
     expect(submit.text()).toContain('30s')
     // The name contains what the eye reads, so voice control can say "30s".
-    expect(submit.attributes('aria-label')).toBe('30s, try again in 30 seconds')
+    expect(submit.attributes('aria-label')).toBe('30s, try again when the countdown ends')
   })
 
   it('renders the service sentence verbatim, as the alert it is', async () => {
@@ -167,11 +167,11 @@ describe('the PIN sheet under a lockout', () => {
   it('puts the visible seconds in the submit accessible name', async () => {
     const thirty = mountSheet({ wait: 30 })
     expect(thirty.find('.btn.primary').attributes('aria-label'))
-      .toBe('30s, try again in 30 seconds')
+      .toBe('30s, try again when the countdown ends')
     const one = mountSheet({ wait: 1 })
     expect(one.find('.btn.primary').text()).toContain('1s')
     expect(one.find('.btn.primary').attributes('aria-label'))
-      .toBe('1s, try again in 1 second')
+      .toBe('1s, try again when the countdown ends')
   })
 
   it('accepts no input while the wait runs', async () => {
@@ -285,5 +285,23 @@ describe('the PIN sheet under a lockout', () => {
     const header = wrapper.get('.dialog-header')
     expect(header.get('[role="status"]').text()).toBe('You can try again.')
     expect(wrapper.find('.dialog-content .available').exists()).toBe(false)
+  })
+
+
+  it('renders m:ss past a minute and keeps one figure in the accessible name (#354)', () => {
+    const five = mountSheet({ wait: 327 })
+    expect(five.get('.wait-readout').text()).toBe('5:27')
+    const submit = five.get('.btn.primary')
+    expect(submit.attributes('aria-label')).toBe('5:27, try again when the countdown ends')
+    expect(submit.attributes('aria-label')).not.toContain('327')
+
+    const half = mountSheet({ wait: 1800 })
+    expect(half.get('.wait-readout').text()).toBe('30:00')
+    expect(half.get('.btn.primary').attributes('aria-label')).toBe('30:00, try again when the countdown ends')
+
+    // Under 60 s nothing changes.
+    const under = mountSheet({ wait: 45 })
+    expect(under.get('.wait-readout').text()).toBe('45s')
+    expect(under.get('.btn.primary').attributes('aria-label')).toBe('45s, try again when the countdown ends')
   })
 })
