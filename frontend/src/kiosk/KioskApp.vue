@@ -12,6 +12,7 @@ import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
+import type { PadName } from '@/lib/padIntent'
 import { HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
 
 const status = useStatusStore()
@@ -347,24 +348,61 @@ async function retryConnection(): Promise<void> {
   }
 }
 
-function focusState(): void {
-  if (unmounted) return
+function focusState(): boolean {
+  if (unmounted) return false
   if (items().length) return focusFirst()
   const target = connection.value?.retry ? retryButton.value : exitButton.value
   target?.focus({ preventScroll: true })
+  return Boolean(target)
 }
 
-function focusFirst(): void {
-  if (unmounted) return
+function focusFirst(): boolean {
+  if (unmounted) return false
   const list = items()
   const first = list[0]
-  if (first) first.focus({ preventScroll: true })
+  if (!first) return false
+  first.focus({ preventScroll: true })
+  return true
 }
 
-function move(direction: 'left' | 'right' | 'up' | 'down'): void {
+/**
+ * The shelf tabs, as their own row (#368).
+ *
+ * Deliberately **not** `[data-kiosk-item]`: `focusFirst()` is `items()[0]`, so
+ * marking the tabs as items would make the first thing a cabinet focuses
+ * "Recently played" instead of a game, and change the focus-return contract the
+ * release rows were measured against.  The strip is a row above the grid, not
+ * part of it.
+ */
+function tabStrip(): HTMLElement[] {
+  if (unmounted || typeof document === 'undefined') return []
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-kiosk-tab]'))
+    .filter((element) => element.offsetParent !== null)
+}
+
+/**
+ * One direction press, and whether it moved the ring.
+ *
+ * The return value is load-bearing: `onKey` used to consume every arrow before
+ * asking whether anything moved, so a keyboard user pressing up on the top row
+ * got no movement *and* no default - the shape that reads as a dead control and
+ * invites a second press.  The default is now gated on the answer.
+ */
+function move(direction: 'left' | 'right' | 'up' | 'down'): boolean {
+  const active = document.activeElement as HTMLElement | null
+  const tabs = tabStrip()
+  if (active?.hasAttribute('data-kiosk-tab')) {
+    if (direction === 'up') return false          // there is nothing above the strip
+    if (direction === 'down') return focusFirst() // back into the grid, at its first card
+    const index = tabs.indexOf(active)
+    const next = tabs[nextIndex(index, tabs.length, direction === 'left' ? -1 : 1)]
+    if (!next) return false
+    next.focus()
+    return true
+  }
   const list = items()
-  if (!list.length) return
-  const index = list.indexOf(document.activeElement as HTMLElement)
+  if (!list.length) return false
+  const index = list.indexOf(active as HTMLElement)
   if (index < 0) return focusFirst()
   const anchor = list[index]
   if (!anchor) return focusFirst()
@@ -387,12 +425,31 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): void {
     }
   })
   const next = best >= 0 ? list[best] : undefined
-  if (next) next.focus({ preventScroll: false })
+  if (next) {
+    next.focus({ preventScroll: false })
+    return true
+  }
+  // Nothing above the grid: up lands on the shelf's own tab, so a controller
+  // without shoulders can still reach the other shelves.
+  if (direction === 'up' && tabs.length) {
+    const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]
+    if (selected) {
+      selected.focus()
+      return true
+    }
+  }
+  return false
 }
 
 /** The listeners whose removal `onBeforeUnmount` owes: every one of them can
  * reach a dead component, and the hashchange path needs no timer to do it. */
 const POINTER_TYPES = ['pointerdown', 'wheel', 'touchstart'] as const
+
+/** A pad the engine reports is a pad in hand, even before its first edge. */
+function latchPadSeen(): void {
+  if (unmounted) return
+  padSeen.value = true
+}
 
 function onHashChange(): void {
   if (unmounted) return
@@ -556,8 +613,9 @@ function onKey(event: KeyboardEvent): void {
   }
   const direction = DIRECTIONS[event.key]
   if (direction) {
-    event.preventDefault()
-    move(direction)
+    // Only consume the key when the ring actually moved: swallowing an arrow
+    // that had nowhere to go is the dead-control shape (#368).
+    if (move(direction)) event.preventDefault()
     return
   }
   if (event.key === 'Escape' || event.key === 'Backspace') {
@@ -603,42 +661,74 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
   controls[nextIndex(current, controls.length, step)]?.focus()
 }
 
+/**
+ * One pad edge, whatever produced it: the page's own `getGamepads()` poll, or
+ * the shell pushing an edge in from below the engine (#366).
+ *
+ * WebKitGTK never reports a pad that was attached before the page loaded - a
+ * reload, a second WebView and a fresh page in the same process all stay at
+ * zero pads - so the shipped window reads the kernel instead and calls
+ * `window.__rommarcadePad(name)`.  Both sources speak this function, so there
+ * is one router and one set of rules rather than two that agree by accident.
+ */
+function applyPadEvent(name: string): void {
+  padSeen.value = true
+  touch()
+  // `B` is a tap or a hold, and only the clock can tell them apart (#319).
+  // A dialog still owns both: it dismisses on a tap, and holding on a PIN
+  // prompt must not open the exit sheet behind it.
+  if (name === 'b-press') { bPressedAt = Date.now(); return }
+  if (name === 'b-release') {
+    const held = bPressedAt ? Date.now() - bPressedAt : 0
+    bPressedAt = 0
+    if (dialogIsOpen()) dismissDialog()
+    else if (held >= HOLD_B_MS) void requestExit()
+    else if (route.value.slug) go('')
+    return
+  }
+  const padName = name as PadName
+  // The keyboard was guarded in #292 and the pad was not: while a dialog is
+  // up, the dialog owns every press and nothing reaches the shelf.
+  const intent = padIntent(padName, dialogIsOpen())
+  // The pad's own names *are* the directions; the keyboard map is separate.
+  const direction = directionOf(padName)
+  if (intent === 'dialog-focus' && direction) moveInDialog(direction)
+  else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
+  else if (intent === 'dialog-cancel') dismissDialog()
+  else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
+  else if (intent === 'shelf-back' && route.value.slug) go('')
+  else if (intent === 'shelf-move' && direction) move(direction)
+  else if (intent === 'shelf-prev') cycleShelf(-1)
+  else if (intent === 'shelf-next') cycleShelf(1)
+  else if (intent === 'exit-sheet') void requestExit()
+}
+
+/**
+ * Which source owns the pad this session.
+ *
+ * The bridge is exclusive once it can see a pad (#366).  On Linux a hot-plug
+ * makes the engine speak too - it is the workaround 0.21.0 documents - and two
+ * sources for one press is not noise: one B tap goes back two levels, one RB
+ * skips a shelf, and a hold never registers because the second press pair
+ * lands inside the hold window.  Reconciling the two would be reconciling a
+ * source that is known-empty on this engine with one that is not; the switch is
+ * the fix, not a timestamp.
+ */
+const padBridgeLive = computed(() => {
+  const pad = status.status.value?.pad
+  return Boolean(pad?.bridge) && Number(pad?.pads || 0) > 0
+})
+
 // A defaulted parameter rather than an inline read: a spec can hand in a
 // standard-mapping pad, so "the pad moves the selection" is a row instead of a
 // thing someone has to plug in (#316).
 function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?.() || [])): void {
-  for (const pad of pads as Array<Gamepad | null>) {
-    if (!pad) continue
-    if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
-      || Array.from(pad.buttons).some((button) => button.pressed)) touch()
-    for (const name of padEdges(pad, padState)) {
-      padSeen.value = true
-      // `B` is a tap or a hold, and only the clock can tell them apart (#319).
-      // A dialog still owns both: it dismisses on a tap, and holding on a PIN
-      // prompt must not open the exit sheet behind it.
-      if (name === 'b-press') { bPressedAt = Date.now(); continue }
-      if (name === 'b-release') {
-        const held = bPressedAt ? Date.now() - bPressedAt : 0
-        bPressedAt = 0
-        if (dialogIsOpen()) dismissDialog()
-        else if (held >= HOLD_B_MS) void requestExit()
-        else if (route.value.slug) go('')
-        continue
-      }
-      // The keyboard was guarded in #292 and the pad was not: while a dialog is
-      // up, the dialog owns every press and nothing reaches the shelf.
-      const intent = padIntent(name, dialogIsOpen())
-      // The pad's own names *are* the directions; the keyboard map is separate.
-      const direction = directionOf(name)
-      if (intent === 'dialog-focus' && direction) moveInDialog(direction)
-      else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
-      else if (intent === 'dialog-cancel') dismissDialog()
-      else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
-      else if (intent === 'shelf-back' && route.value.slug) go('')
-      else if (intent === 'shelf-move' && direction) move(direction)
-      else if (intent === 'shelf-prev') cycleShelf(-1)
-      else if (intent === 'shelf-next') cycleShelf(1)
-      else if (intent === 'exit-sheet') void requestExit()
+  if (!padBridgeLive.value) {
+    for (const pad of pads as Array<Gamepad | null>) {
+      if (!pad) continue
+      if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
+        || Array.from(pad.buttons).some((button) => button.pressed)) touch()
+      for (const name of padEdges(pad, padState)) applyPadEvent(name)
     }
   }
   frame = requestAnimationFrame(() => pollPad())
@@ -686,6 +776,13 @@ onMounted(async () => {
   watch(exitOpen, () => touch())
   window.addEventListener('hashchange', onHashChange)
   touch()
+  // The shell's bridge calls this with one edge name (#366).  It is installed
+  // unconditionally and removed on unmount: a browser simply never calls it,
+  // and a spec can drive the whole router by calling it directly.
+  ;(window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad = applyPadEvent
+  // A pad the engine does report (Windows, macOS, a browser) means the person
+  // in front of the cabinet is holding one, so the legend stops naming keys.
+  window.addEventListener('gamepadconnected', latchPadSeen)
   clockTimer = window.setInterval(() => { clock.value = clockText() }, 20_000)
   frame = requestAnimationFrame(() => pollPad())
   later(focusFirst, 120)
@@ -715,6 +812,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey, true)
   for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
   window.removeEventListener('hashchange', onHashChange)
+  window.removeEventListener('gamepadconnected', latchPadSeen)
+  delete (window as unknown as { __rommarcadePad?: (name: string) => void }).__rommarcadePad
   cancelAnimationFrame(frame)
   clearTimeout(idleTimer)
   // The boot clock is a fifth timer and was cleared only by its own watcher,
@@ -746,6 +845,7 @@ onBeforeUnmount(() => {
           v-for="(entry, index) in shelves"
           :key="entry.id"
           class="kiosk-shelf-tab"
+          data-kiosk-tab
           :class="{ on: index === shelfIndex }"
           type="button"
           role="tab"

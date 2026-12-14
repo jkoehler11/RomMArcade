@@ -224,7 +224,7 @@ def default_config() -> dict[str, Any]:
         "version": CONFIG_VERSION,
         "active_server": "",
         "servers": [],
-        "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0", "window": {}},
+        "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0", "window": {}, "pad": {"bridge": True}},
         # `platform_emulators` remembers the emulator picked for a platform
         # (`psx` -> `retroarch`).  Empty means the library's own choice.
         "emulation": {"enabled": True, "platform_emulators": {}},
@@ -433,6 +433,12 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
                 if str(name).strip()
             }
     elif section == "web":
+        pad = clean.get("pad")
+        if isinstance(pad, dict):
+            # One switch, and it defaults on: the DOM path is known-empty on the
+            # engine the AppImage ships (#366), so a cabinet with the bridge off
+            # has no controller at all.
+            clean["pad"] = {"bridge": bool(pad.get("bridge", True))}
         window = clean.get("window")
         if isinstance(window, dict):
             kept: dict[str, Any] = {}

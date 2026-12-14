@@ -467,6 +467,23 @@ class App:
         except (TypeError, ValueError):
             return 0.0
 
+    def pad_status(self) -> dict[str, Any]:
+        """Whether the cabinet's pad edges are pushed in from below the engine.
+
+        A hook the desktop shell sets when it starts its reader; `bridge: false`
+        is a browser, or a build without one, where the page's own
+        `navigator.getGamepads()` is the only source.  On Linux it is known to
+        report nothing for a pad attached before load (#366), which is why the
+        bridge exists at all.
+        """
+        status = getattr(self, "pad_hook", None)
+        if status is None:
+            return {"bridge": False, "pads": 0}
+        try:
+            return status()
+        except Exception:  # noqa: BLE001 - a reader that died is not a 500
+            return {"bridge": False, "pads": 0}
+
     def kiosk_status(self) -> dict[str, Any]:
         kiosk = self.kiosk_config()
         return {
@@ -3057,6 +3074,12 @@ class App:
                     "controls": getattr(self, "window_control", None) is not None,
                 },
                 **version_fields(),
+                # Where the cabinet's pad edges come from.  WebKitGTK never
+                # exposes a pad that was attached before the page loaded (#366),
+                # so on Linux the shell reads it below the engine and pushes
+                # edges in; `bridge: false` is a browser or a build without it,
+                # where `navigator.getGamepads()` is the whole story.
+                "pad": self.pad_status(),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,
                 "configured": bool(self.active_server()),
