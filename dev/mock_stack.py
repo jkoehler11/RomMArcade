@@ -156,6 +156,10 @@ RELEASES: dict[str, list[str]] = {
     # fixture must know the version this tree reports, or every card that names
     # a build describes a release the mock says does not exist.
     "0.21.0": [],
+    # Bumped, not yet published: same window again.  The row that catches this
+    # is `test_mock_updates.py::test_the_running_version_is_recorded`, and it
+    # fired on the 0.21.1 bump PR before this line existed.
+    "0.21.1": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
