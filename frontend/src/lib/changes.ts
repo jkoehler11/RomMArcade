@@ -66,6 +66,14 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.5': [
     { text: 'Every controller press now reaches Big Picture, instead of only the first, and Hold B is timed from the press itself.', bigPicture: true },
   ],
+  // 0.21.6 is the UI batch.  The first line is for every home (the titlebar
+  // close control is on every desktop window); the two cabinet lines are Big
+  // Picture only.  Crossing from 0.21.5 with Big Picture off draws one item.
+  '0.21.6': [
+    { text: 'When the window does not close, the titlebar close button now says so instead of going quiet, and the confirm dialog keeps keyboard focus and closes on Escape.' },
+    { text: 'Big Picture: the controller legend is down to Move · A play · B back · Hold B exit, and Exit is reachable with the arrows from the shelf strip.', bigPicture: true },
+    { text: "Big Picture's PIN sheet shows the refusal above the keypad on small screens, counts a wait past a minute as m:ss, and shows a clock while the keypad is locked.", bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
