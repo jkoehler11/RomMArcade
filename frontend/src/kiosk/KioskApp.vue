@@ -348,24 +348,61 @@ async function retryConnection(): Promise<void> {
   }
 }
 
-function focusState(): void {
-  if (unmounted) return
+function focusState(): boolean {
+  if (unmounted) return false
   if (items().length) return focusFirst()
   const target = connection.value?.retry ? retryButton.value : exitButton.value
   target?.focus({ preventScroll: true })
+  return Boolean(target)
 }
 
-function focusFirst(): void {
-  if (unmounted) return
+function focusFirst(): boolean {
+  if (unmounted) return false
   const list = items()
   const first = list[0]
-  if (first) first.focus({ preventScroll: true })
+  if (!first) return false
+  first.focus({ preventScroll: true })
+  return true
 }
 
-function move(direction: 'left' | 'right' | 'up' | 'down'): void {
+/**
+ * The shelf tabs, as their own row (#368).
+ *
+ * Deliberately **not** `[data-kiosk-item]`: `focusFirst()` is `items()[0]`, so
+ * marking the tabs as items would make the first thing a cabinet focuses
+ * "Recently played" instead of a game, and change the focus-return contract the
+ * release rows were measured against.  The strip is a row above the grid, not
+ * part of it.
+ */
+function tabStrip(): HTMLElement[] {
+  if (unmounted || typeof document === 'undefined') return []
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-kiosk-tab]'))
+    .filter((element) => element.offsetParent !== null)
+}
+
+/**
+ * One direction press, and whether it moved the ring.
+ *
+ * The return value is load-bearing: `onKey` used to consume every arrow before
+ * asking whether anything moved, so a keyboard user pressing up on the top row
+ * got no movement *and* no default - the shape that reads as a dead control and
+ * invites a second press.  The default is now gated on the answer.
+ */
+function move(direction: 'left' | 'right' | 'up' | 'down'): boolean {
+  const active = document.activeElement as HTMLElement | null
+  const tabs = tabStrip()
+  if (active?.hasAttribute('data-kiosk-tab')) {
+    if (direction === 'up') return false          // there is nothing above the strip
+    if (direction === 'down') return focusFirst() // back into the grid, at its first card
+    const index = tabs.indexOf(active)
+    const next = tabs[nextIndex(index, tabs.length, direction === 'left' ? -1 : 1)]
+    if (!next) return false
+    next.focus()
+    return true
+  }
   const list = items()
-  if (!list.length) return
-  const index = list.indexOf(document.activeElement as HTMLElement)
+  if (!list.length) return false
+  const index = list.indexOf(active as HTMLElement)
   if (index < 0) return focusFirst()
   const anchor = list[index]
   if (!anchor) return focusFirst()
@@ -388,7 +425,20 @@ function move(direction: 'left' | 'right' | 'up' | 'down'): void {
     }
   })
   const next = best >= 0 ? list[best] : undefined
-  if (next) next.focus({ preventScroll: false })
+  if (next) {
+    next.focus({ preventScroll: false })
+    return true
+  }
+  // Nothing above the grid: up lands on the shelf's own tab, so a controller
+  // without shoulders can still reach the other shelves.
+  if (direction === 'up' && tabs.length) {
+    const selected = tabs.find((tab) => tab.getAttribute('aria-selected') === 'true') ?? tabs[0]
+    if (selected) {
+      selected.focus()
+      return true
+    }
+  }
+  return false
 }
 
 /** The listeners whose removal `onBeforeUnmount` owes: every one of them can
@@ -563,8 +613,9 @@ function onKey(event: KeyboardEvent): void {
   }
   const direction = DIRECTIONS[event.key]
   if (direction) {
-    event.preventDefault()
-    move(direction)
+    // Only consume the key when the ring actually moved: swallowing an arrow
+    // that had nowhere to go is the dead-control shape (#368).
+    if (move(direction)) event.preventDefault()
     return
   }
   if (event.key === 'Escape' || event.key === 'Backspace') {
@@ -794,6 +845,7 @@ onBeforeUnmount(() => {
           v-for="(entry, index) in shelves"
           :key="entry.id"
           class="kiosk-shelf-tab"
+          data-kiosk-tab
           :class="{ on: index === shelfIndex }"
           type="button"
           role="tab"
