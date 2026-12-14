@@ -1263,7 +1263,7 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn('set "rc=%ERRORLEVEL%"', lines[1])
         self.assertIn("rommarcade-update.result", lines[2])
         self.assertIn('"exit":%rc%', lines[2])
-        self.assertEqual(lines[3], '"' + sys.executable + '"', "the app is started after Setup exits")
+        self.assertEqual(lines[3], 'start "" "' + sys.executable + '"', "the app is started without blocking the helper")
         self.assertTrue(any(line.strip().startswith("del ") for line in script.splitlines()), "the helper removes itself")
 
         self.assertEqual(len(self.timers), 1, "the running copy still quits so the exe unlocks")
