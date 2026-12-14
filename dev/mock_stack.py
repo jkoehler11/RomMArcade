@@ -364,6 +364,9 @@ def update_fixture(state: str) -> dict:
         # the chip (#114).
         "state_note": "",
         "job": None,
+        # The Windows helper's last result, read once on boot (#398); the mock
+        # describes a Linux copy, so there is never one to show.
+        "failed_update": None,
     }
 
     def release(release_version: str, build: str) -> dict:
