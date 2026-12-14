@@ -57,6 +57,15 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.4': [
     { text: 'Closing the window now exits the app, instead of opening a browser tab and leaving the process running.' },
   ],
+  // One line, Big Picture only: the only change a person can see crossing
+  // 0.21.4 -> 0.21.5 is in the cabinet.  The flag is a gate condition, not
+  // styling: it keeps that crossing drawing no card on a desktop home, and it
+  // is what makes the platform-row dispatch's card-items=3 right from
+  // previous=0.21.0 (#394).  The Windows update flags and failure banner are in
+  // this build but first run on a 0.21.5 -> 0.21.6 update, so they earn no line.
+  '0.21.5': [
+    { text: 'Every controller press now reaches Big Picture, instead of only the first, and Hold B is timed from the press itself.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
