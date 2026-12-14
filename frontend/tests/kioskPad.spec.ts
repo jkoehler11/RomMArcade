@@ -21,6 +21,10 @@ const state = vi.hoisted(() => ({
   status: null as unknown as { value: Record<string, unknown> | null },
   pressed: new Set<number>(),
   disableError: null as unknown,
+  // `null` means "the engine sees the default single pad": the rows that need a
+  // second pad, or none at all, set this instead (#375).
+  pads: null as unknown as Gamepad[] | null,
+  clock: 1_000_000,
 }))
 
 vi.mock('@/composables/useStatus', () => ({
@@ -82,11 +86,12 @@ import KioskApp from '@/kiosk/KioskApp.vue'
 
 let frames: Array<() => void> = []
 
-function fakePad(): Gamepad {
-  const pressed = state.pressed
+function fakePad(index = 0, pressed = state.pressed): Gamepad {
   return {
+    index,
+    id: `pad-${index}`,
     axes: [0, 0, 0, 0],
-    buttons: Array.from({ length: 17 }, (_, index) => ({ pressed: pressed.has(index) })),
+    buttons: Array.from({ length: 17 }, (_, button) => ({ pressed: pressed.has(button) })),
     mapping: 'standard',
   } as unknown as Gamepad
 }
@@ -127,6 +132,8 @@ function mountCabinet() {
 beforeEach(() => {
   state.pressed = new Set()
   state.disableError = null
+  state.pads = null
+  state.clock = 1_000_000
   // A PIN exists: without one the exit leaves directly instead of opening a
   // sheet it could not fill (#333), and these rows are about the sheet.
   state.status = ref({ configured: true, lock: { enabled: true, platforms: [], has_pin: true } })
@@ -138,8 +145,10 @@ beforeEach(() => {
   // jsdom has no Gamepad API, which is part of why no row could see this.
   Object.defineProperty(navigator, 'getGamepads', {
     configurable: true,
-    value: () => [fakePad()],
+    value: () => (state.pads === null ? [fakePad()] : state.pads),
   })
+  // The hold is timed by the page's monotonic clock (#375), so the rows own it.
+  vi.spyOn(performance, 'now').mockImplementation(() => state.clock)
 })
 
 afterEach(() => {
@@ -278,5 +287,71 @@ describe('pad wiring in the cabinet (#316)', () => {
     pump()
     expect(document.activeElement).toBe(close)
     expect(afterDown).not.toBe(close)
+  })
+})
+
+/*
+ * #375: the page half of three defects that all live in the pad's state.
+ *
+ * None of these needs a controller: two pads is an array, an unplug is an
+ * event, and a hold is the clock the row owns.
+ */
+describe('pad state on a two-pad cabinet (#375)', () => {
+  it('reads a hold on one pad as a hold when a second pad is idle', async () => {
+    const wrapper = mountCabinet()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    // Two pads, and only the second is pressing B.  With one shared table the
+    // idle pad's snapshot cleared the flag the pressed pad had just set, so the
+    // pair re-fired `b-press`/`b-release` every frame and the release always
+    // computed `held = 0` — a hold read as a tap, forever.
+    const idle = fakePad(0, new Set())
+    const holding = fakePad(1, new Set([1]))
+    state.pads = [idle, holding]
+    pump()
+    await wrapper.vm.$nextTick()
+
+    state.clock += 1_200
+    // Released on one pad, the other still idle: the release is the edge.
+    state.pads = [idle, fakePad(1, new Set())]
+    pump()
+    await wrapper.vm.$nextTick()
+
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    expect(sheet.props('visible'), 'a 1.2 s hold on a two-pad cabinet opened nothing').toBe(true)
+  })
+
+  it('does not read the idle pad as a tap on its own', async () => {
+    const wrapper = mountCabinet()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    // Only the idle pad is released here, and it never pressed: with a shared
+    // table its release was the pair half that turned the other pad's hold into
+    // a tap.  Nothing may open.
+    state.pads = [fakePad(0, new Set()), fakePad(1, new Set())]
+    pump()
+    pump()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent({ name: 'PinDialog' }).props('visible')).toBe(false)
+  })
+})
+
+describe('presence, not the latch (#375)', () => {
+  it('goes back to the keyboard form when the engine pad leaves', async () => {
+    const wrapper = mountCabinet()
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    pump()
+    state.pressed = new Set([15])
+    pump()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-hint').text()).toContain('Move · A play')
+
+    // The pad is gone and the engine says so: the bar named `A play · B back`
+    // on a cabinet with nothing in hand, which is the status block's lie one
+    // layer up.
+    state.pressed = new Set()
+    state.pads = []
+    window.dispatchEvent(new Event('gamepaddisconnected'))
+    pump()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-hint').text()).toContain('Arrows to move')
   })
 })
