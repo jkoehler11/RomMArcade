@@ -28,7 +28,8 @@ const DialogStub = {
   props: ['visible', 'header', 'modal', 'draggable', 'style', 'closable'],
   emits: ['update:visible'],
   template:
-    '<div v-if="visible" class="dialog-stub">'
+    '<div v-if="visible" class="dialog-stub" v-bind="$attrs">'
+    + '<div class="dialog-header"><slot name="header" /></div>'
     + '<div class="dialog-content"><slot /></div>'
     + '<div class="dialog-footer"><slot name="footer" /></div></div>',
 }
@@ -260,5 +261,29 @@ describe('the PIN sheet under a lockout', () => {
     expect(footer.exists()).toBe(true)
     expect(footer.text()).toContain('30s')
     expect(wrapper.find('.dialog-footer .btn.ghost').exists()).toBe(true)
+  })
+
+
+  it('renders the refusal above the scrolling content box and owns its label id (#359)', () => {
+    const wrapper = mountSheet({ busy: false, wait: 30, refusal: 'Too many wrong PINs. Try again in 30 seconds.' })
+    const dialog = wrapper.get('.dialog-stub')
+    // The dialog's accessible name resolves to an element this component renders.
+    expect(dialog.attributes('aria-labelledby')).toBe('pin-sheet-title')
+    const title = wrapper.get('#pin-sheet-title')
+    expect(title.text()).toBe('Enter the PIN')
+    // The refusal is in the header, outside .dialog-content, so the keypad is
+    // not pushed past the fold by a sentence about the countdown.
+    const header = wrapper.get('.dialog-header')
+    expect(header.get('[role="alert"]').text()).toBe('Too many wrong PINs. Try again in 30 seconds.')
+    expect(wrapper.find('.dialog-content .refusal').exists()).toBe(false)
+    expect(wrapper.find('.dialog-content .available').exists()).toBe(false)
+    expect(wrapper.findAll('.dialog-content .pin-key').length).toBe(12)
+  })
+
+  it('states the field is live again in the header once the wait expires (#359)', () => {
+    const wrapper = mountSheet({ wait: 0, available: true, refusal: 'Too many wrong PINs. Try again in 30 seconds.' })
+    const header = wrapper.get('.dialog-header')
+    expect(header.get('[role="status"]').text()).toBe('You can try again.')
+    expect(wrapper.find('.dialog-content .available').exists()).toBe(false)
   })
 })

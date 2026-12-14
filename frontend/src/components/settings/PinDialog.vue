@@ -85,21 +85,32 @@ function onDigit(event: KeyboardEvent): void {
   <Dialog
     :visible="visible"
     modal
-    :header="title"
+    aria-labelledby="pin-sheet-title"
     :style="{ width: 'min(380px, calc(100vw - 28px))' }"
     :draggable="false"
     :closable="closable"
     @update:visible="closable && emit('update:visible', $event)"
   >
+    <!-- The header slot is owned here so the refusal line can sit above the
+         scrolling content box (#359) and so aria-labelledby points at an
+         element this component renders: PrimeVue's default title id vanishes
+         the moment a header slot replaces its title span. -->
+    <template #header>
+      <div class="pin-head">
+        <span id="pin-sheet-title" class="pin-sheet-title">{{ title }}</span>
+        <!-- One line, always true of the field. While the wait runs it is the
+             service's sentence, verbatim, because it is composed where the
+             numbers are and a second copy would be the first to drift. Once
+             the wait is over it states the field instead: the alarm is gone,
+             and a silent return to a live keypad is the same defect wearing
+             calm. Above the content box, so the digits are not pushed past
+             the fold by a sentence about the countdown (#359). -->
+        <p v-if="refusal && available" class="available" role="status">You can try again.</p>
+        <p v-else-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
+      </div>
+    </template>
     <div class="pin-sheet" tabindex="0" @keydown="onDigit">
       <p v-if="note" class="note">{{ note }}</p>
-      <!-- One line, always true of the field. While the wait runs it is the
-           service's sentence, verbatim, because it is composed where the
-           numbers are and a second copy would be the first to drift. Once the
-           wait is over it states the field instead: the alarm is gone, and a
-           silent return to a live keypad is the same defect wearing calm. -->
-      <p v-if="refusal && available" class="available" role="status">You can try again.</p>
-      <p v-else-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
       <div class="pin-display" aria-label="PIN">
         <span v-for="n in 4" :key="n" class="pin-dot" :class="{ filled: pin.length >= n }" />
       </div>
@@ -149,6 +160,8 @@ function onDigit(event: KeyboardEvent): void {
 </template>
 
 <style scoped>
+.pin-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; text-align: left; }
+.pin-sheet-title { font-weight: 800; letter-spacing: -.02em; font-size: 16px; }
 .pin-sheet { display: grid; gap: 14px; outline: none; }
 .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 /* The D-pad needs a target it can hit and the eye needs to read the digit at
@@ -162,6 +175,15 @@ function onDigit(event: KeyboardEvent): void {
 @media (max-height: 820px) {
   [data-density="ten-foot"] .pin-key { height: 60px; }
   [data-density="ten-foot"] .pin-sheet { gap: 10px; }
+}
+/* #359: at 1024x600 the keypad still overflowed its content box by 94 px.
+   With the refusal line above the content box the sheet needs the last 40 px
+   from the short-height ladder: the 56 px legibility floor stays the floor
+   (keys 60 -> 56, gaps 10 -> 8, keypad gap 8 -> 6 under 700 px). */
+@media (max-height: 700px) {
+  [data-density="ten-foot"] .pin-key { height: 56px; }
+  [data-density="ten-foot"] .pin-sheet { gap: 8px; }
+  [data-density="ten-foot"] .pin-pad { gap: 6px; }
 }
 /* The countdown is the only visible representation of the remaining time and
    the thing a person presses against, so it is not the smallest type on the
