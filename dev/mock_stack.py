@@ -163,6 +163,8 @@ RELEASES: dict[str, list[str]] = {
     # Bumped, not yet published: the same window again, and the same row caught
     # it on the 0.21.1 cut.
     "0.21.2": [],
+    # Bumped, not yet published: same window again.
+    "0.21.3": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
