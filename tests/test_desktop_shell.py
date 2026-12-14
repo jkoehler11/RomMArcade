@@ -789,6 +789,62 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class WaylandGeometryTests(unittest.TestCase):
+    """Wayland saves and passes no x/y; X11 keeps position memory (#391)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-wayland-geometry-")
+        self._env = {key: os.environ.get(key) for key in ("ROMARCADE_HOME", "HOME")}
+        os.environ["ROMARCADE_HOME"] = os.path.join(self.tmp, "home")
+        os.environ["HOME"] = os.path.join(self.tmp, "user")
+        os.makedirs(os.environ["HOME"], exist_ok=True)
+
+    def tearDown(self):
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _save(self, session: str) -> dict:
+        window = types.SimpleNamespace(width=1200, height=800, x=60, y=40)
+        saver = desktop.GeometrySaver(ConfigStore(), window)
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": session}, clear=False):
+            saver._on_resized(1200, 800)
+            saver._on_moved(60, 40)
+            if saver._timer is not None:
+                saver._timer.cancel()
+            saver._timer = None  # the events armed a debounce timer; write now
+            saver.save(live=False)
+        return ConfigStore().get().get("web", {}).get("window", {})
+
+    def test_a_wayland_save_writes_no_x_or_y(self):
+        saved = self._save("wayland")
+        self.assertEqual((saved.get("width"), saved.get("height")), (1200, 800))
+        self.assertNotIn("x", saved)
+        self.assertNotIn("y", saved)
+
+    def test_an_x11_save_still_writes_x_and_y(self):
+        saved = self._save("x11")
+        self.assertEqual((saved.get("x"), saved.get("y")), (60, 40))
+        self.assertEqual((saved.get("width"), saved.get("height")), (1200, 800))
+
+    def test_wayland_launch_ignores_a_saved_position(self):
+        data = {"web": {"window": {"width": 1200, "height": 800, "x": 60, "y": 40}}}
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}, clear=False):
+            kwargs = desktop._window_kwargs(data)
+        self.assertNotIn("x", kwargs)
+        self.assertNotIn("y", kwargs)
+        self.assertEqual((kwargs["width"], kwargs["height"]), (1200, 800))
+
+    def test_x11_launch_reopens_at_the_seeded_position(self):
+        data = {"web": {"window": {"width": 1200, "height": 800, "x": 60, "y": 40}}}
+        with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11"}, clear=False):
+            kwargs = desktop._window_kwargs(data)
+        self.assertEqual((kwargs["x"], kwargs["y"]), (60, 40))
+
+
 class FramelessGateTests(unittest.TestCase):
     """A frameless window that cannot be moved must not be reachable by config.
 
