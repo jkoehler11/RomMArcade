@@ -148,25 +148,35 @@ RELEASES: dict[str, list[str]] = {
     # (#312 — until this entry existed the mock described 0.20.6 as
     # known-with-no-build while the page carried an AppImage and a body).
     "0.20.6": ["5328d42"],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.20.7": [],
-    "0.20.8": [],
-    # Bumped, not yet published: same window as 0.20.7/0.20.8 above.  The
-    # fixture must know the version this tree reports, or every card that names
-    # a build describes a release the mock says does not exist.
-    "0.21.0": [],
-    # Bumped, not yet published: same window again.  The row that catches this
-    # is `test_mock_updates.py::test_the_running_version_is_recorded`, and it
-    # fired on the 0.21.1 bump PR before this line existed.
-    "0.21.1": [],
-    # Bumped, not yet published: the same window again, and the same row caught
-    # it on the 0.21.1 cut.
-    "0.21.2": [],
-    # Bumped, not yet published: same window again.
-    "0.21.3": [],
-    # Bumped, not yet published: same window again.
-    "0.21.4": [],
+    # Published 2026-12-13T04:41Z as a pre-release: the tag is `v0.20.7`, its
+    # `BUILD` asset reads this sha, and `dev/fixtures/release-0.20.7.md` is the
+    # body off the page.  The body opens with the blank-window warning, so this
+    # build exists and was never current.
+    "0.20.7": ["80ac515"],
+    # Published 2026-12-13T08:44Z: the tag is `v0.20.8`, its `BUILD` asset reads
+    # this sha, and `dev/fixtures/release-0.20.8.md` is the body off the page.
+    "0.20.8": ["4188761"],
+    # Published 2026-12-13T23:40Z: the tag is `v0.21.0`, its `BUILD` asset reads
+    # this sha, and `dev/fixtures/release-0.21.0.md` is the body off the page.
+    "0.21.0": ["02c60db"],
+    # Published 2026-12-14T03:12Z as a pre-release: the tag is `v0.21.1`, its
+    # `BUILD` asset reads this sha, and `dev/fixtures/release-0.21.1.md` is the
+    # body off the page.  Never promoted; 0.21.2 superseded it.
+    "0.21.1": ["7e19dfd"],
+    # Published 2026-12-14T06:29Z as a pre-release: the tag is `v0.21.2`, its
+    # `BUILD` asset reads this sha, and `dev/fixtures/release-0.21.2.md` is the
+    # body off the page.  Never promoted; 0.21.3 carried its content plus the
+    # close-path fixes.
+    "0.21.2": ["bd4aac0"],
+    # Published 2026-12-14T16:16Z as a pre-release: the tag is `v0.21.3`, its
+    # `BUILD` asset reads this sha, and `dev/fixtures/release-0.21.3.md` is the
+    # body off the page.  Never promoted; the close parked in the fallback and
+    # 0.21.4 restored the guard.
+    "0.21.3": ["364deeb"],
+    # Published 2026-12-14T17:58Z: the tag is `v0.21.4`, its `BUILD` asset reads
+    # this sha, and `dev/fixtures/release-0.21.4.md` is the body off the page.
+    # Promoted to latest after the four artifact rows on #373.
+    "0.21.4": ["af60a40"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
