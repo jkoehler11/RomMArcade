@@ -620,11 +620,15 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         # parking in the browser loop below is how the process outlived its only
         # close (#378).  Fall through to the cleanup.
         app.log("window: closed before the page loaded; exiting without the browser fallback")
-    elif fallback_to_browser:
-        # WebKitGTK inside a frozen bundle can return from the loop before the page
-        # is ever shown: the process prints its banner and exits 0, which reads as
-        # an app that does nothing. The service is up either way, so open the same
-        # UI in the browser and keep serving until this process is stopped.
+    elif fallback_to_browser and not showed["loaded"]:
+        # Only a page that never showed is a reason to fall back.  A close after
+        # `loaded` is the ordinary exit: without the guard here every close on
+        # the app parked the process and opened a browser tab (#387).
+        # WebKitGTK inside a frozen bundle can return from the loop before the
+        # page is ever shown: the process prints its banner and exits 0, which
+        # reads as an app that does nothing. The service is up either way, so
+        # open the same UI in the browser and keep serving until this process
+        # is stopped.
         app.log(f"window: the page never showed; serving {base} for the browser")
         # There is no window to close and nothing to start the new copy: the
         # loop below runs until the process is stopped.  The hook set before

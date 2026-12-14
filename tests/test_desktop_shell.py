@@ -73,7 +73,7 @@ class FakeWindow:
         self.kwargs = kwargs
         self.events = types.SimpleNamespace()
         self._handlers: dict[str, list] = {}
-        for name in ("resized", "moved", "maximized", "restored", "closing", "closed"):
+        for name in ("resized", "moved", "maximized", "restored", "closing", "closed", "loaded"):
             setattr(self.events, name, FakeEvent(self._handlers, name))
         self.maximized_calls = 0
         self._maximized = False
@@ -223,6 +223,28 @@ class ClosedBeforeLoadedWebview(FakeWebview):
             for name in self._close_events:
                 getattr(window.events, name).fire()
         # `loaded` never fires: the close landed before the page painted.
+
+
+class LoadedThenClosedWebview(FakeWebview):
+    """A window whose page loaded and was then closed by the operator (#387).
+
+    This is the ordinary exit -- distinct from a page that never painted --
+    and it used to take the browser fallback because the `loaded` guard had
+    been lost from the `elif fallback_to_browser:` branch.
+    """
+
+    def __init__(self, events=("closing", "closed")):
+        super().__init__()
+        self._close_events = events
+
+    def start(self, func=None, debug=False):
+        self.start_calls.append({"func": func, "debug": debug})
+        if func is not None:
+            func()
+        for window in self.windows:
+            window.events.loaded.fire()
+            for name in self._close_events:
+                getattr(window.events, name).fire()
 
 
 class DesktopShellTests(unittest.TestCase):
@@ -564,6 +586,33 @@ class DesktopShellTests(unittest.TestCase):
                 # The cleanup ran rather than the fallback: only the exit path
                 # forgets the remembered port, and the fallback's loop never
                 # returns to it.
+                self.assertFalse(os.path.exists(desktop._port_file()),
+                                 "the fallback loop was entered instead of the cleanup")
+
+    def test_a_close_after_the_page_loaded_exits_without_the_browser_fallback(self):
+        # #387: the #378 change turned `if fallback_to_browser and not
+        # showed["loaded"]:` into a bare `elif fallback_to_browser:`, so every
+        # close after `loaded` parked the process and opened a browser tab.
+        # That is the normal desktop close on every platform.
+        for events in (("closing", "closed"), ("closed",)):
+            with self.subTest(events=events):
+                self.fake = LoadedThenClosedWebview(events)
+                sys.modules["webview"] = self.fake
+                opened: list = []
+                real_browser = desktop.webbrowser
+                real_sleep = desktop.time.sleep
+                desktop.webbrowser = types.SimpleNamespace(open=opened.append)
+                # On the buggy tree this close entered the fallback loop, which
+                # has no exit; make the first sleep break the loop so the row
+                # fails on its assertions instead of hanging the job.
+                desktop.time.sleep = lambda seconds: (_ for _ in ()).throw(KeyboardInterrupt)
+                try:
+                    code, lines = self._run_and_log()
+                finally:
+                    desktop.webbrowser, desktop.time.sleep = real_browser, real_sleep
+                self.assertEqual(code, 0)
+                self.assertEqual(opened, [], "a close after load opened a browser tab")
+                self.assertFalse(any("never showed" in line for line in lines), lines)
                 self.assertFalse(os.path.exists(desktop._port_file()),
                                  "the fallback loop was entered instead of the cleanup")
 
