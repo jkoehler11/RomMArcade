@@ -2,6 +2,7 @@
    buttons come from main.css; this file owns the wall, the tiles and the grid. */
 
 .kiosk-view {
+  position: relative;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -24,6 +25,12 @@
 }
 .kiosk-head .brand span:first-child { font-weight: 800; }
 .kiosk-head .brand span:last-child { color: var(--cyan); font-style: italic; }
+.kiosk-exit {
+  position: absolute;
+  top: clamp(16px, 2.4vw, 32px);
+  right: clamp(16px, 2.4vw, 32px);
+}
+.kiosk-exit-slot { visibility: hidden; pointer-events: none; }
 .kiosk-head .clock {
   margin-left: auto;
   font-family: var(--mono);
