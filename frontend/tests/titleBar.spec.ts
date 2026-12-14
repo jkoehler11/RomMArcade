@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import TitleBar from '@/components/layout/TitleBar.vue'
@@ -14,6 +14,7 @@ function mountBar(props: Record<string, unknown> = {}) {
   })
   return mount(TitleBar, {
     props,
+    attachTo: document.body,
     global: { plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never] },
   })
 }
@@ -135,5 +136,120 @@ describe('TitleBar', () => {
     for (const node of wrapper.findAll('a, button')) {
       expect(node.attributes('data-no-drag'), node.text()).toBeDefined()
     }
+  })
+
+  describe('the close control has a not-closed state and a keyboard dialog (#386)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      useDownloadsStore().jobs.value = []
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      document.body.innerHTML = ''
+    })
+
+    it('holds the button disabled and busy for 1500 ms, then reports the window did not close', async () => {
+      const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+      const wrapper = mountBar()
+      const close = wrapper.get('button[aria-label="Close"]')
+      await close.trigger('click')
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(call).toHaveBeenLastCalledWith('close')
+      expect(close.attributes('disabled')).toBeDefined()
+      expect(close.attributes('aria-busy')).toBe('true')
+      vi.advanceTimersByTime(1499)
+      await wrapper.vm.$nextTick()
+      expect(close.attributes('disabled')).toBeDefined()
+      vi.advanceTimersByTime(1)
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      const button = wrapper.get('button[aria-label="Close"]')
+      expect(button.attributes('disabled')).toBeUndefined()
+      expect(button.attributes('aria-busy')).toBeUndefined()
+      const alert = wrapper.get('[role="alert"]')
+      expect(alert.text()).toBe('The window did not close. Try again.')
+      expect(document.activeElement).toBe(button.element)
+      wrapper.unmount()
+    })
+
+    it('uses the framed sentence when the shell has a system title bar, and clears the alert after 8 s', async () => {
+      vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+      const wrapper = mountBar({ framed: true })
+      await wrapper.get('button[aria-label="Close"]').trigger('click')
+      vi.advanceTimersByTime(1500)
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get('[role="alert"]').text()).toBe(
+        'The window did not close. Try again, or close it from the system title bar.',
+      )
+      vi.advanceTimersByTime(8000)
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('a second press while the alert is shown sends the request again and clears the alert', async () => {
+      const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+      const wrapper = mountBar()
+      await wrapper.get('button[aria-label="Close"]').trigger('click')
+      vi.advanceTimersByTime(1500)
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+      await wrapper.get('button[aria-label="Close"]').trigger('click')
+      expect(call).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.get('button[aria-label="Close"]').attributes('aria-busy')).toBe('true')
+      vi.advanceTimersByTime(1500)
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('reports a shell that answers supported:false without waiting for the watchdog', async () => {
+      vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: false })
+      const wrapper = mountBar()
+      await wrapper.get('button[aria-label="Close"]').trigger('click')
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.get('[role="alert"]').text()).toBe('The window did not close. Try again.')
+      expect(wrapper.get('button[aria-label="Close"]').attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('focuses Keep running, dismisses on Escape with no request, and returns focus to Close', async () => {
+      const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+      const wrapper = mountBar()
+      useDownloadsStore().jobs.value = [{ id: 1, rom_id: 2, name: 'Big Game', status: 'downloading' } as never]
+      await wrapper.get('button[aria-label="Close"]').trigger('click')
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      const dialog = wrapper.get('.close-confirm')
+      expect(dialog.attributes('role')).toBe('alertdialog')
+      expect(dialog.attributes('aria-modal')).toBe('true')
+      expect(dialog.text()).toContain('A download is still running. Close anyway?')
+      const keepRunning = wrapper.findAll('.close-confirm button')[0]
+      expect(keepRunning.text()).toBe('Keep running')
+      expect(document.activeElement).toBe(keepRunning.element)
+      await dialog.trigger('keydown', { key: 'Escape' })
+      await wrapper.vm.$nextTick()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.close-confirm').exists()).toBe(false)
+      expect(call).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(wrapper.get('button[aria-label="Close"]').element)
+      wrapper.unmount()
+    })
+
+    it('sends no close request from the dialog confirm when controls cannot act', async () => {
+      const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+      const wrapper = mountBar({ controls: false })
+      useDownloadsStore().jobs.value = [{ id: 1, rom_id: 2, name: 'Big Game', status: 'downloading' } as never]
+      await wrapper.get('button[aria-label="Close"]').trigger('click')
+      expect(wrapper.find('.close-confirm').exists()).toBe(false)
+      expect(wrapper.find('#no-window-note').exists()).toBe(true)
+      expect(call).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
   })
 })
