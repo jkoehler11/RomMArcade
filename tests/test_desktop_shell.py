@@ -247,6 +247,23 @@ class LoadedThenClosedWebview(FakeWebview):
                 getattr(window.events, name).fire()
 
 
+class LoadedNoCloseWebview(FakeWebview):
+    """The page loaded and the loop returned without a close event (#387).
+
+    A backend that never delivers `closing`/`closed` (the bind above is inside
+    a try) is the fourth state of the fallback decision: loaded, not closed.
+    It is an ordinary exit -- falling back would park the process and open a
+    browser tab for a page that did paint.
+    """
+
+    def start(self, func=None, debug=False):
+        self.start_calls.append({"func": func, "debug": debug})
+        if func is not None:
+            func()
+        for window in self.windows:
+            window.events.loaded.fire()
+
+
 class DesktopShellTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="rommarcade-shell-")
@@ -725,6 +742,24 @@ class DesktopShellTests(unittest.TestCase):
         self.assertEqual((saved.get("x"), saved.get("y")), (30, 40), saved)
         self.assertTrue(timer.return_value.start.called, "the backstop stays armed")
         saver.cancel()
+
+    def test_a_loaded_page_that_ends_without_a_close_event_exits(self):
+        # Fourth state of (loaded, closed): the page painted and the loop
+        # returned with no close event at all.  With the `loaded` guard this is
+        # the ordinary exit; without it the fallback opens a tab and parks.
+        self.fake = LoadedNoCloseWebview()
+        sys.modules["webview"] = self.fake
+        opened: list = []
+        real_browser = desktop.webbrowser
+        desktop.webbrowser = types.SimpleNamespace(open=opened.append)
+        try:
+            code, lines = self._run_and_log()
+        finally:
+            desktop.webbrowser = real_browser
+        self.assertEqual(code, 0)
+        self.assertEqual(opened, [], "a page that painted is not a page that never showed")
+        self.assertFalse(any("never showed" in line for line in lines), lines)
+        self.assertFalse(os.path.exists(desktop._port_file()), "the cleanup never ran")
 
     def test_a_window_filling_the_screen_is_stored_as_maximized(self):
         self.assertEqual(self._run(), 0)

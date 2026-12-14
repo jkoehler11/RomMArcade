@@ -613,6 +613,11 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     except Exception as exc:  # noqa: BLE001 - no display, broken webview, etc.
         print(f"{PRODUCT}: the desktop window could not open: {exc}", file=sys.stderr)
         return 2
+    # Two facts decide what a returned loop means: did the page load, and was
+    # the window closed?  Only (not loaded, not closed) is the "never painted"
+    # case the browser fallback exists for; a close is an exit whether or not
+    # the page got that far (#378, #387), and a page that loaded is never a
+    # reason to fall back.
     closed_early = showed["closed"] and not showed["loaded"]
     if closed_early:
         # The operator closed the window before the page finished loading.  That
