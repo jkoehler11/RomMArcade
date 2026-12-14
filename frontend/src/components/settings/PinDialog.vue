@@ -41,7 +41,7 @@ const locked = computed(() => props.wait > 0)
 const submitLabel = computed(() => (props.busy ? 'Checking…' : 'Unlock'))
 /**
  * The countdown as a person reads it (#354): seconds under a minute, `m:ss`
- * past it, so 327 becomes `5:43` and 1800 becomes `30:00`.  One formatter:
+ * past it, so 327 becomes `5:27` and 1800 becomes `30:00`.  One formatter:
  * the accessible name is built from this same visible string rather than
  * composing a second figure from the raw seconds.
  */
@@ -159,6 +159,11 @@ function onDigit(event: KeyboardEvent): void {
           @click="submit"
         >
           <span v-if="busy" class="spinner" />
+          <!-- While the wait runs the button is refusing input, so its glyph is
+               a timer (`clock`), not the success `check` (#409).  Swapping keeps
+               the icon slot occupied, so the button width does not jump when
+               the lock engages or ends. -->
+          <AppIcon v-else-if="locked" name="clock" />
           <AppIcon v-else name="check" />
           <!-- The readout is its own span so it can hold its width while the
                button text stays Cancel's size: `30s` is three glyphs and `9s`

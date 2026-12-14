@@ -37,7 +37,12 @@ const DialogStub = {
 function mountSheet(props: Record<string, unknown> = {}) {
   return mount(PinDialog, {
     props: { visible: true, ...props },
-    global: { stubs: { Dialog: DialogStub, AppIcon: true } },
+    global: {
+      stubs: {
+        Dialog: DialogStub,
+        AppIcon: { props: ['name'], template: '<i class="icon" :data-name="name" />' },
+      },
+    },
   })
 }
 
@@ -303,5 +308,18 @@ describe('the PIN sheet under a lockout', () => {
     const under = mountSheet({ wait: 45 })
     expect(under.get('.wait-readout').text()).toBe('45s')
     expect(under.get('.btn.primary').attributes('aria-label')).toBe('45s, try again when the countdown ends')
+  })
+
+
+  it('shows the clock glyph while locked and the check glyph when idle (#409)', () => {
+    const lockedSheet = mountSheet({ wait: 30 })
+    expect(lockedSheet.find('.btn.primary .icon[data-name="clock"]').exists()).toBe(true)
+    expect(lockedSheet.find('.btn.primary .icon[data-name="check"]').exists()).toBe(false)
+    expect(lockedSheet.get('.btn.primary .wait-readout').text()).toBe('30s')
+
+    const idle = mountSheet({ wait: 0 })
+    expect(idle.find('.btn.primary .icon[data-name="check"]').exists()).toBe(true)
+    expect(idle.find('.btn.primary .icon[data-name="clock"]').exists()).toBe(false)
+    expect(idle.get('.btn.primary').text()).toContain('Unlock')
   })
 })
