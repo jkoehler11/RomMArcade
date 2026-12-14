@@ -1187,7 +1187,7 @@ class UpdateService:
         cmd helper therefore waits for Setup to exit (whatever it answered) and
         starts the freshly installed executable.
         """
-        argv = [download, "/SILENT", "/CLOSEAPPLICATIONS"]
+        argv = [download, *_WINDOWS_SETUP_FLAGS]
         try:
             if platform_key() == "win32" and getattr(sys, "frozen", False):
                 script = _windows_restart_script(download, sys.executable)
@@ -1291,6 +1291,15 @@ class UpdateService:
             self._log(f"could not schedule the restart: {exc}")
 
 
+#: Setup flags for an in-place update.  `/SILENT` hides the wizard but not a
+#: message box: a file-in-use or failed-replace box would sit over a closed app
+#: for ever, so `/SUPPRESSMSGBOXES` and `/NORESTART` are required — the helper
+#: blocks on Setup and relaunches only after it exits, whatever it answered.
+#: `/SP-` skips the "This will install…" prompt.  Same set as the CI install row
+#: (`packaging/ci/verify_windows_install.ps1`).
+_WINDOWS_SETUP_FLAGS = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"]
+
+
 def _windows_restart_script(setup: str, exe: str) -> str:
     """Write the cmd helper that reinstalls silently and starts the app again.
 
@@ -1305,7 +1314,7 @@ def _windows_restart_script(setup: str, exe: str) -> str:
     lines = [
         "@echo off",
         "rem Written by RomMArcade: finish the silent update, then reopen the app.",
-        f'start "" /wait {_cmd_quote(setup)} /SILENT /CLOSEAPPLICATIONS',
+        f'start "" /wait {_cmd_quote(setup)} {" ".join(_WINDOWS_SETUP_FLAGS)}',
         f'start "" {_cmd_quote(exe)}',
         'del "%~f0" >nul 2>&1',
         "",

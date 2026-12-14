@@ -1245,7 +1245,9 @@ class WindowsInstallerTests(unittest.TestCase):
         lines = [line for line in script.splitlines() if line.strip() and not line.startswith("@") and not line.startswith("rem")]
         self.assertTrue(lines[0].startswith('start "" /wait "'), "the app waits for the setup")
         self.assertIn(setup, lines[0])
-        self.assertIn("/SILENT", lines[0])
+        self.assertIn("/VERYSILENT", lines[0])
+        self.assertIn("/SUPPRESSMSGBOXES", lines[0])
+        self.assertIn("/NORESTART", lines[0])
         self.assertNotIn("/RESTARTAPPLICATIONS", script, "Setup never closed the app, so it cannot restart it")
         self.assertEqual(lines[1], 'start "" "' + sys.executable + '"', "the app is started after the setup exits")
         self.assertTrue(any(line.strip().startswith("del ") for line in script.splitlines()), "the helper removes itself")
@@ -1259,7 +1261,8 @@ class WindowsInstallerTests(unittest.TestCase):
             self.service._install_windows(setup)
 
         self.assertEqual(self.calls[0][0], setup)
-        self.assertIn("/SILENT", self.calls[0])
+        self.assertIn("/VERYSILENT", self.calls[0])
+        self.assertIn("/SUPPRESSMSGBOXES", self.calls[0])
 
 
 class UpdateApiTests(unittest.TestCase):
