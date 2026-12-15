@@ -2,8 +2,10 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Rom } from '@/api/types'
+import { useGameMenu } from '@/composables/useGameMenu'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
+import AppIcon from '../ui/AppIcon.vue'
 import CoverImage from './../ui/CoverImage.vue'
 import PlayControl from './PlayControl.vue'
 
@@ -15,7 +17,20 @@ const props = withDefaults(defineProps<{
 }>(), { showPlay: true, eager: false, playedAt: '' })
 
 const router = useRouter()
+const menu = useGameMenu()
 const state = computed(() => gameState(props.rom))
+
+function openMenu(event: MouseEvent): void {
+  event.preventDefault()
+  event.stopPropagation()
+  menu.openFromPointer(props.rom, event)
+}
+
+function openMore(event: MouseEvent): void {
+  event.preventDefault()
+  event.stopPropagation()
+  menu.openFromButton(props.rom, event.currentTarget as HTMLElement)
+}
 
 function open(event: Event): void {
   const target = event.target as HTMLElement | null
@@ -42,9 +57,20 @@ const subtitle = computed(() => props.rom.platform_name || props.rom.platform_fs
     :aria-label="rom.name"
     @click="open"
     @keydown="onKey"
+    @contextmenu="openMenu"
   >
     <CoverImage :rom="rom" size="small" :loading="eager ? 'eager' : 'lazy'">
       <PlayControl :rom="rom" :show-play="showPlay" />
+      <button
+        class="card-more"
+        type="button"
+        data-stop
+        :aria-label="`Actions for ${rom.name}`"
+        aria-haspopup="menu"
+        @click="openMore"
+      >
+        <AppIcon name="more" :size="15" />
+      </button>
     </CoverImage>
     <div class="meta">
       <h3 class="game-name">{{ rom.name }}</h3>

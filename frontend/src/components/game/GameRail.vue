@@ -7,7 +7,9 @@ import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { PlatformMapping, RomDetail } from '@/api/types'
+import { useGameMenu } from '@/composables/useGameMenu'
 import { useRomActions } from '@/composables/useRomActions'
+import { useRomWrites } from '@/composables/useRomWrites'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes, installLabel } from '@/lib/format'
@@ -35,6 +37,8 @@ const router = useRouter()
 const confirm = useConfirm()
 const queryClient = useQueryClient()
 const actions = useRomActions()
+const writes = useRomWrites()
+const menu = useGameMenu()
 const status = useStatusStore()
 const toasts = useToasts()
 
@@ -118,46 +122,22 @@ async function toggleFavorite(): Promise<void> {
   if (starBusy.value) return
   starBusy.value = true
   const next = !favorite.value
-  try {
-    await api.setFavorite(props.rom.id, next)
-    favorite.value = next
-    toasts.toast(next ? `${props.rom.name} added to Favorites` : `${props.rom.name} removed from Favorites`, 'good', 3500)
-    await queryClient.invalidateQueries({ queryKey: keys.rom(props.rom.id) })
-    await queryClient.invalidateQueries({ queryKey: keys.collections })
-    await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
-  } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
-  } finally {
-    starBusy.value = false
-  }
+  const ok = await writes.setFavorite(props.rom, next)
+  if (ok) favorite.value = next
+  starBusy.value = false
 }
 
 async function togglePlayNext(): Promise<void> {
   if (queueBusy.value) return
   queueBusy.value = true
   const next = !queued.value
-  try {
-    const result = await api.setPlayNext(props.rom.id, next)
-    queued.value = result.queued
-    if (next) {
-      toasts.toast(
-        result.created
-          ? `Play Next created; ${props.rom.name} is first in the queue`
-          : `${props.rom.name} added to Play Next`,
-        'good',
-        3500,
-      )
-    } else {
-      toasts.toast(`${props.rom.name} removed from Play Next`, 'good', 3500)
-    }
-    await queryClient.invalidateQueries({ queryKey: keys.rom(props.rom.id) })
-    await queryClient.invalidateQueries({ queryKey: keys.collections })
-    await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
-  } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
-  } finally {
-    queueBusy.value = false
-  }
+  const result = await writes.setPlayNext(props.rom, next)
+  if (result.ok) queued.value = result.queued
+  queueBusy.value = false
+}
+
+function openMore(event: MouseEvent): void {
+  menu.openFromButton(props.rom, event.currentTarget as HTMLElement)
 }
 
 function install(play: boolean): void {
@@ -277,6 +257,15 @@ void activeTab
       <a v-if="steamLink" class="btn ghost wide" :href="steamLink" title="Open this game in the Steam client">
         Open in Steam <AppIcon name="external" :size="14" />
       </a>
+      <button
+        class="btn ghost wide rail-more"
+        type="button"
+        aria-haspopup="menu"
+        :aria-label="`More actions for ${rom.name}`"
+        @click="openMore"
+      >
+        <AppIcon name="more" :size="15" /> More actions
+      </button>
     </div>
 
     <div v-if="saveNote" class="rail-line rail-save" :title="saveNote.title || ''">
