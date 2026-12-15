@@ -259,7 +259,7 @@ function onPointerDown(event: PointerEvent): void {
 .preview-chip {
   margin-left: auto; font-family: var(--mono, ui-monospace, monospace); font-size: .6875rem;
   letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #93a7b8);
-  border: 1px solid var(--line, #22303d); border-radius: 999px; padding: 2px 8px;
+  border: 1px solid var(--line, #22303d); border-radius: 8px; padding: 2px 8px;
 }
 .preview-chip + .window-controls { margin-left: 0; }
 .close-confirm {

@@ -1,18 +1,41 @@
 # The game page
 
-Everything RomM knows about a title lives on one page. Three surfaces are worth knowing in
-detail: the Overview's metadata grid, Similar games, and the Patcher.
+Everything RomM knows about a title lives on one page: a hero across the top, then a reading column
+with the tabs and a rail on the right that never scrolls away. Three surfaces are worth knowing in
+detail: the rail, the Overview's metadata grid, and the Patcher.
+
+The page uses two columns wherever the window can hold them (`--side-w` rail plus a reading column,
+so from about 1100px wide). Below that the rail stacks under the hero, because a 320px column beside
+a 400px one is two columns of nothing.
 
 ## Header
 
-The header carries the cover, title, and a row of facts about the file: size, whether the game is
-multi-file, how many versions there are, whether it is installed here, the year, and — with RomM
-5.5 — the file's **release type** (`Hack`, `Translation`, `Prototype`, `Demo`, `Mod`, `Update`,
-`DLC`, `Patch`) and the parsed **version** from the file name. A plain game file gets no release
-chip; only the unusual ones are labelled.
+The header carries the cover, title, and the facts that change what the rest of the page is about:
+how many versions there are, whether the game is multi-file, and — with RomM 5.5 — the file's
+**release type** (`Hack`, `Translation`, `Prototype`, `Demo`, `Mod`, `Update`, `DLC`, `Patch`). A
+plain game file gets no release chip; only the unusual ones are labelled. Size, year, version and
+where the file lives are facts about the file and sit in the rail instead, so the header stays a
+heading rather than a row of chips.
 
-**Open in RomM** opens the game in RomM's web UI. A Steam-matched game also gets **Open in Steam**,
-which hands `steam://rungameid/<id>` to the Steam client — RomM fills that id during a scan.
+## The rail
+
+The right-hand rail is the page's action and metadata panel. It is sticky: switching tabs never
+moves the thing you press, and a scroll through the Overview never takes Play off screen.
+
+- **The primary action first** — **Play**, **Install & play**, **Install game**, or **Turn on
+  emulation**, whichever the state calls for. A blocked launch says why in the button's title.
+- **Then the secondary actions**: **Install only**, **Favorite**, **Play next**, **Manage
+  emulator**, and full-width rows for **Open in RomM** and **Open in Steam** when RomM has a Steam
+  match. Favorites and Play Next are RomM collections, so a press only flips the button once RomM
+  has answered.
+- **Launch line** — the emulator and core, and the **Play with** picker when EmuLibrary offers more
+  than one emulator for the platform. The choice is saved per platform and rebuilds the page in
+  place. See [emulibrary.md](emulibrary.md#choosing-the-emulator).
+- **Save line** — how fresh the save you are about to use is, and whether this machine and RomM hold
+  the same one.
+- **This file** — platform, year, size, version, whether it is installed here, how many files, the
+  file name, the game folder and the install path. Label at the left edge, value at the right; the
+  path gets the full width because a path is read left to right.
 
 ## Overview
 

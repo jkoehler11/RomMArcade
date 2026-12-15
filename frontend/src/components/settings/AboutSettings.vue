@@ -80,6 +80,6 @@ rommarcade://open?rom=168&amp;play=1</pre>
 </template>
 
 <style scoped>
-.log-view { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 10.5px; line-height: 1.5; color: var(--muted); background: #0a0d1a; border: 1px solid var(--line); border-radius: 9px; padding: 12px; margin: 0; }
+.log-view { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--muted); background: #08101c; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; }
 .stack { display: grid; gap: 12px; }
 </style>

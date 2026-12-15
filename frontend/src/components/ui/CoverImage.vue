@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Rom } from '@/api/types'
-import AppIcon from './AppIcon.vue'
 
 const props = withDefaults(defineProps<{
   rom: Rom
@@ -12,6 +11,8 @@ const props = withDefaults(defineProps<{
 
 const failed = ref(false)
 watch(() => props.rom.id, () => { failed.value = false })
+/** No cover is a state, not a hole: the platform plate scans by system. */
+const plate = computed(() => String(props.rom.platform_fs_slug || props.rom.platform_name || 'ROM').toUpperCase())
 </script>
 
 <template>
@@ -25,7 +26,7 @@ watch(() => props.rom.id, () => { failed.value = false })
       @error="failed = true"
     >
     <div v-else class="cover-fallback">
-      <div class="glyph"><AppIcon name="cart" :size="30" /></div>
+      <div class="mono-plate">{{ plate }}</div>
       <div class="name">{{ rom.name || rom.platform_name || 'RomM' }}</div>
     </div>
     <slot />

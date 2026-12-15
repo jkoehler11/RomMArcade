@@ -305,7 +305,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
 .setup-head { text-align: center; display: grid; gap: 10px; justify-items: center; padding-top: 24px; }
 .setup-head .boot-mark { font-size: 30px; }
 .setup-steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 6px 0 0; }
-.setup-steps li { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
+.setup-steps li { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; }
 .setup-steps li.active { color: var(--cyan); border-color: rgba(57,230,255,.4); }
 .setup-steps li.done { color: var(--green); border-color: rgba(85,242,164,.3); }
 .setup-card { padding: 24px; }
