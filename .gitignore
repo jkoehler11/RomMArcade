@@ -23,3 +23,6 @@ frontend/.vite/
 
 # Local plans and agent scratch (see .hermes/plans).
 .hermes/
+
+# Tauri CLI dependencies at the repository root.
+/node_modules/

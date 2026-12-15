@@ -1,0 +1,114 @@
+# Building the Tauri shell
+
+Phase 0 of the Tauri 2 rewrite (#264, issue #265) adds a small Tauri application in
+`src-tauri/`. It replaces pywebview as the desktop window in the `-tauri` build; the
+Python service and the PyInstaller release stay the default until the later phases
+flip the domains and cut over.
+
+The Tauri window loads the committed Vue bundle from `rommarcade/web`, which is the
+same `frontendDist` the Python desktop shell serves. In Phase 0 the shell starts
+without a Python process and answers one command, `app_status`:
+
+```json
+{ "version": "0.21.8", "build": "", "runtime": "tauri" }
+```
+
+`version` is read from `pyproject.toml` and `build` from `rommarcade/_build.py` — the
+same stamp `packaging/stamp_build.py` writes before the Python build. The frontend
+logs the answer once on boot, and the same value is printed to the terminal when the
+shell starts.
+
+## What is in the bundle
+
+- `src-tauri/`: Tauri 2 config, capabilities, Rust sources and icons.
+- The main window is frameless (`decorations: false`) with a drag strip
+  (`TitleBar`), eight invisible resize edges (`TauriResizeEdges`), F11 fullscreen
+  through the shell, single-instance focus and `rommarcade://` deep links.
+- `src-tauri/tauri.conf.json` ships `rommarcade/native/libemulibrary.so`,
+  `emulibrary.dll` and `libemulibrary.dylib` as resources under `native/`.
+  `cargo test` checks those source files are present.
+
+## Prerequisites
+
+- Node.js 22.12 or newer (the same requirement as `frontend/package.json`).
+- Rust stable with `rustfmt` and `clippy`.
+- Linux: WebKitGTK 4.1, GTK 3, librsvg and the usual Tauri build tools. On Arch:
+
+  ```bash
+  sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 librsvg patchelf \
+    xdotool openssl
+  ```
+
+  On Ubuntu 24.04:
+
+  ```bash
+  sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+    patchelf build-essential curl wget file libxdo-dev libssl-dev \
+    libayatana-appindicator3-dev
+  ```
+
+- Windows: the MSVC build tools with the Windows SDK, WebView2 (included with
+  Windows 10/11) and the Rust MSVC toolchain.
+
+## Build locally
+
+From the repository root:
+
+```bash
+npm ci                          # Tauri CLI
+(cd frontend && npm ci)         # Vue build dependencies
+python packaging/stamp_build.py # optional: stamp the commit into the shell
+npx tauri build --bundles appimage   # Linux
+npx tauri build --bundles nsis       # Windows
+```
+
+The bundle links the committed `rommarcade/web` output; rebuild the UI first with
+`(cd frontend && npm run build)` after changing `frontend/`.
+
+Artifacts:
+
+- Linux: `src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage`
+- Windows: `src-tauri/target/release/bundle/nsis/RomMArcade_*-setup.exe`
+
+Run the Linux build:
+
+```bash
+chmod +x src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
+./src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
+```
+
+In Phase 0 the existing Vue page loads from the bundle and reports that its local
+service is not running, which is expected: the Python service is not sidecarred
+yet. The window itself is the deliverable. Drag the titlebar, drag any edge to
+resize, press F11 to toggle fullscreen, and launch the binary a second time to see
+the first window raise and focus. With a desktop launcher or `xdg-open`, open
+`rommarcade://game/1`; the running console prints `rommarcade: deep link [...]`.
+
+## CI
+
+`.github/workflows/desktop.yml` has a `tauri` job (matrix `Tauri Linux x86_64` and
+`Tauri Windows x64`) that runs on pull requests, `main`, release branches and tags:
+
+- `npm ci`, `npm test` and `npm run typecheck` in `frontend/`
+- `npm ci` at the root for the Tauri CLI
+- `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`
+- `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
+- `cargo test --manifest-path src-tauri/Cargo.toml`
+- `python packaging/stamp_build.py`, then `npx tauri build --bundles <appimage|nsis>`
+
+Each leg uploads its installer as `RomMArcade-tauri-linux-x86_64` or
+`RomMArcade-tauri-windows-x64`. The existing PyInstaller `build` and `release` jobs
+are unchanged and still produce the default release assets.
+
+## Testing the Rust side alone
+
+```bash
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+The tests cover `app_status` (version shape, build stamp and runtime name) and the
+three native resource paths. `app_status` can also be called from the webview's
+console as `window.__TAURI__.core.invoke('app_status')` thanks to
+`withGlobalTauri`.

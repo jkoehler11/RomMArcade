@@ -1,4 +1,5 @@
 import { endLoading, beginLoading } from '@/lib/loading'
+import { isTauri, tauriWindowAction, tauriWindowFullscreen } from '@/lib/tauri'
 
 export class ApiError extends Error {
   readonly status: number
@@ -531,13 +532,17 @@ export const api = {
   pushDeeplink: (url: string) => request<Record<string, unknown>>('/api/deeplink', { method: 'POST', body: { url } }),
   history: () => request<{ history: import('./types').HistoryEntry[] }>('/api/history'),
 
-  windowFullscreen: (fullscreen: boolean | null = null) =>
-    request<{ supported?: boolean; fullscreen?: boolean }>('/api/window/fullscreen', {
+  windowFullscreen: async (fullscreen: boolean | null = null) => {
+    if (isTauri()) return tauriWindowFullscreen()
+    return request<{ supported?: boolean; fullscreen?: boolean }>('/api/window/fullscreen', {
       method: 'POST',
       body: { fullscreen },
-    }),
-  windowAction: (action: 'minimize' | 'maximize' | 'close' | 'drag', point?: { x: number; y: number }) =>
-    request<{ supported: boolean }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} }),
+    })
+  },
+  windowAction: async (action: 'minimize' | 'maximize' | 'close' | 'drag', point?: { x: number; y: number }) => {
+    if (isTauri()) return tauriWindowAction(action)
+    return request<{ supported: boolean }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} })
+  },
   kiosk: () => request<import('./types').KioskStatus>('/api/kiosk'),
   kioskUnlock: (pin: string) =>
     // The route answers with the session it just granted, so the caller never

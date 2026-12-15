@@ -22,6 +22,8 @@ import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
 import TitleBar from '@/components/layout/TitleBar.vue'
+import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
+import { isTauri } from '@/lib/tauri'
 
 export interface NavItem {
   key: string
@@ -85,10 +87,12 @@ const statusDetail = computed(() => {
 const settingsActive = computed(() => route.path.startsWith('/settings') || route.path === '/setup')
 
 // The desktop strip is drawn by App.vue when the shell created a frameless
-// window; the sidebar's brand row gives way to it.
-const frameless = computed(() => status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
-const movable = computed(() => Boolean(status.status.value?.window?.movable))
-const controls = computed(() => Boolean(status.status.value?.window?.controls))
+// window; the sidebar's brand row gives way to it.  The Tauri shell (Phase 0
+// of #264) always creates a frameless window and owns its own controls.
+const tauriShell = isTauri()
+const frameless = computed(() => tauriShell || status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
+const movable = computed(() => tauriShell || Boolean(status.status.value?.window?.movable))
+const controls = computed(() => tauriShell || Boolean(status.status.value?.window?.controls))
 
 const media = window.matchMedia('(min-width: 700px)')
 const onMedia = (event: MediaQueryListEvent): void => {
@@ -185,6 +189,7 @@ onBeforeUnmount(() => {
       :controls="controls"
       @menu="toggleDrawer"
     />
+    <TauriResizeEdges />
     <div class="shell">
     <div
       v-if="drawer && !wide"
