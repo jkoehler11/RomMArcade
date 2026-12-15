@@ -25,44 +25,57 @@ function coverUrl(id: number): string {
 <template>
   <nav v-if="pinned.length" class="side-pinned" aria-label="Pinned games">
     <p class="side-pinned-title"><AppIcon name="pin" :size="11" /> Pinned</p>
-    <div
-      v-for="game in pinned"
-      :key="game.id"
-      class="side-pin"
-      :class="{ active: isCurrent(game.id) }"
-    >
-      <RouterLink
-        class="side-pin-link"
-        :to="`/game/${game.id}`"
-        :title="game.name"
-        :aria-current="isCurrent(game.id) ? 'page' : undefined"
+    <div class="side-pinned-list">
+      <div
+        v-for="game in pinned"
+        :key="game.id"
+        class="side-pin"
+        :class="{ active: isCurrent(game.id) }"
       >
-        <span class="side-pin-cover" aria-hidden="true">
-          <img v-if="game.cover" :src="coverUrl(game.id)" alt="" loading="lazy" decoding="async">
-          <AppIcon v-else name="cart" :size="12" />
-        </span>
-        <span class="side-pin-name">{{ game.name }}</span>
-      </RouterLink>
-      <button
-        class="side-pin-unpin"
-        type="button"
-        :aria-label="`Unpin ${game.name}`"
-        :title="`Unpin ${game.name}`"
-        @click="pins.unpin(game.id)"
-      >
-        <AppIcon name="close" :size="12" />
-      </button>
+        <RouterLink
+          class="side-pin-link"
+          :to="`/game/${game.id}`"
+          :title="game.name"
+          :aria-current="isCurrent(game.id) ? 'page' : undefined"
+        >
+          <span class="side-pin-cover" aria-hidden="true">
+            <img v-if="game.cover" :src="coverUrl(game.id)" alt="" loading="lazy" decoding="async">
+            <AppIcon v-else name="cart" :size="12" />
+          </span>
+          <span class="side-pin-name">{{ game.name }}</span>
+        </RouterLink>
+        <button
+          class="side-pin-unpin"
+          type="button"
+          :aria-label="`Unpin ${game.name}`"
+          :title="`Unpin ${game.name}`"
+          @click="pins.unpin(game.id)"
+        >
+          <AppIcon name="close" :size="12" />
+        </button>
+      </div>
     </div>
   </nav>
 </template>
 
 <style scoped>
-.side-pinned { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+/* The pinned list is the one part of the static sidebar that scrolls: it
+   takes the free height between the nav and the footer, keeps its heading in
+   place and scrolls its own rows when there are more than fit. */
+.side-pinned {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+  min-width: 0; margin-top: .45rem; margin-bottom: .2rem;
+}
 .side-pinned-title {
-  display: flex; align-items: center; gap: .4rem;
-  margin: .15rem .75rem .25rem;
+  flex: none; display: flex; align-items: center; gap: .4rem;
+  margin: .35rem .75rem .45rem;
   font-family: var(--mono, ui-monospace, monospace); font-size: 11px;
   letter-spacing: .12em; text-transform: uppercase; color: var(--muted-2, #68769c);
+}
+.side-pinned-list {
+  display: flex; flex-direction: column; gap: .2rem;
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; padding-bottom: .35rem;
 }
 .side-pin { display: flex; align-items: center; gap: .15rem; min-width: 0; border-radius: 8px; }
 .side-pin-link {
