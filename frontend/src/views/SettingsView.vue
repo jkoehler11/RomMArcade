@@ -20,7 +20,7 @@ const TABS: Array<{ key: string; label: string; icon: IconName }> = [
   { key: 'server', label: 'Server', icon: 'server' },
   { key: 'emulators', label: 'Emulators', icon: 'cart' },
   { key: 'highscores', label: 'Highscores', icon: 'trophy' },
-  { key: 'kiosk', label: 'Big Picture', icon: 'settings' },
+  { key: 'kiosk', label: 'Kiosk', icon: 'settings' },
   { key: 'platforms', label: 'Platforms', icon: 'grid' },
   { key: 'about', label: 'About', icon: 'info' },
 ]
@@ -35,7 +35,7 @@ const tab = computed(() => {
   <PageHeader
     eyebrow="Setup"
     title="Settings"
-    sub="Server, emulator display, Big Picture and how RomMArcade behaves on this machine."
+    sub="Server, emulator display, Kiosk mode and how RomMArcade behaves on this machine."
   >
     <template #actions>
       <RouterLink class="btn" to="/setup" title="Reopen the first-run wizard for the server, sign-in and game folders">

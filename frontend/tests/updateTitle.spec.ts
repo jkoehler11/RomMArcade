@@ -24,7 +24,6 @@ vi.mock('@/api/client', () => ({
 
 import { useUpdatesStore } from '@/composables/useUpdates'
 import { useStatusStore } from '@/composables/useStatus'
-import { toast } from '@/composables/useToasts'
 
 const status = useStatusStore().status as Ref<Record<string, unknown> | null>
 
@@ -47,9 +46,13 @@ describe('the update tooltip', () => {
     expect(title).toBe('GitHub could not be reached. Click to try again.')
   })
 
-  it('names the place to install an available update', () => {
-    status.value = { update: { current: '0.19.1', latest: '0.20.0', available: true, checked_at: '' } }
-    useUpdatesStore().announce()
-    expect(toast).toHaveBeenCalledWith('RomMArcade 0.20.0 is available. Install it from Settings, About.', 'info', 9000)
+  it('counts the app update and emulator updates for the Updates badge', () => {
+    status.value = {
+      update: { current: '0.19.1', latest: '0.20.0', available: true, checked_at: '' },
+      emulator_updates: { checked: true, count: 2, checked_at: '2026-01-01T00:00:00Z' },
+    }
+    const store = useUpdatesStore()
+    expect(store.availableCount.value).toBe(3)
+    expect(store.badgeTitle.value).toBe('RomMArcade 0.20.0 update · 2 emulator updates')
   })
 })

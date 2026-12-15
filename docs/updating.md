@@ -1,25 +1,23 @@
 # Updating
 
 RomMArcade updates itself from its own GitHub releases, and it can update the emulators
-EmuLibrary installed. The button in the top right answers both questions: it is always
-there and always says what is true right now.
+EmuLibrary installed. Both live on the **Updates** page in the left sidebar. When anything is
+waiting, the sidebar entry carries a count badge — the app release plus any emulator updates —
+and the badge disappears when there is nothing to install.
 
-| Button | What it means | Clicking it |
-| --- | --- | --- |
-| ✓ **Up to date** | this copy is the newest release and no emulator is behind; the tooltip says when it last asked | opens the updates sheet |
-| **Checking…** with a spinner | it is asking GitHub; the button is disabled until the answer arrives | — |
-| ⬇ **Update 0.10.0** | a newer release exists | opens the updates sheet, where the notes and the install button are |
-| ⬇ **2 emulator updates** | EmuLibrary-installed emulators are behind their upstream release | opens the updates sheet |
-| ⚠ **Check failed** | the check did not finish; the tooltip carries the reason | tries again |
-| **Updating 42%** / Installing… / Restarting… | a download or install is running | opens the updates sheet |
+On launch, if a RomMArcade release is waiting, a modal announces it with the version route, the
+release notes, the install action and live download progress. **Dismiss** (or the close control)
+hides it and records the same "Remind me later" decision as the card, so the next launch does not
+reopen that release. The update stays listed on the **Updates** page with its badge and a **Show
+the notice again** control, and its install progress stays there even after the modal is dismissed.
 
 The app also asks once per launch, a second or two after the window appears, so a
 release does not sit unnoticed for weeks. That check reuses the server's cache, so
-restarting the app does not hammer GitHub; a click always asks now.
+restarting the app does not hammer GitHub; a check button always asks now.
 
-## The updates sheet
+## The Updates page
 
-Every update in one place. The sheet has two sections:
+Every update in one place. The page has two sections:
 
 - **RomMArcade** — the current version, the latest release, the notes, and the install button.
   This copy's install kind decides what that button does (see below).
@@ -39,7 +37,7 @@ guessed at. The answer is cached with the file's size and mtime, so a check does
 AppImages every time.
 
 The **Check** buttons ask again now; the rest of the time the answer is cached for five minutes so
-opening the sheet is instant.
+opening the page is instant.
 
 ## Updating an emulator before playing
 

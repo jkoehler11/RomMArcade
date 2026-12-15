@@ -21,6 +21,13 @@ It is also not a lock on RomM. RomM's own permissions, collections and age
 limits still decide what the *library* contains; see "Content, not capability"
 below.
 
+The cabinet screen itself is **Big Picture**, and it is not locked by itself: the
+**Big Picture** button in the lower-left sidebar opens it directly with no PIN, and its
+**Exit** button returns to the library app. Kiosk mode is what puts the PIN lock on
+that screen, and it lives only under Settings → Kiosk; enabling it still requires a
+PIN, and a kiosk-locked machine keeps its PIN rules even if the Big Picture link is
+typed by hand.
+
 ## The cabinet page
 
 Kiosk mode is a page, not a state of the library app: `/kiosk` serves

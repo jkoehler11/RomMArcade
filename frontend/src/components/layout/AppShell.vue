@@ -15,6 +15,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { useLocalStorage } from '@vueuse/core'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useStatusStore } from '@/composables/useStatus'
@@ -38,6 +39,7 @@ const NAV_ICONS: Record<string, IconName> = {
   platforms: 'cart',
   installed: 'check',
   downloads: 'download',
+  updates: 'refresh',
   collections: 'folder',
   jukebox: 'music',
   emulators: 'chip',
@@ -95,6 +97,21 @@ const onMedia = (event: MediaQueryListEvent): void => {
 }
 wide.value = media.matches
 media.addEventListener('change', onMedia)
+
+// The desktop rail folds to icons only and remembers that choice.  A phone
+// keeps the full drawer labels even if the rail was folded on the desktop:
+// the drawer opens rarely, and only getting icons would make it a guessing game.
+const collapsed = useLocalStorage<boolean>('rommarcade.sidebar.collapsed', false)
+const rail = computed(() => collapsed.value && wide.value)
+function toggleCollapsed(): void {
+  collapsed.value = !collapsed.value
+}
+function linkTitle(item: NavItem): string | undefined {
+  if (!rail.value) return undefined
+  if (item.badgeTitle) return `${item.label} · ${item.badgeTitle}`
+  if (item.badge) return `${item.label} · ${item.badge}`
+  return item.label
+}
 
 // Scrolling is locked by taking the body out of flow at the offset it was at.
 // `overflow: hidden` alone leaves the root scroller live to `scrollTo`, which is
@@ -177,7 +194,7 @@ onBeforeUnmount(() => {
     <!-- inert, not aria-hidden: the shut drawer is off-screen but still laid
          out, so hidden-with-focusable-children is the markup actively lying.
          One attribute removes it from the tab order and the a11y tree. -->
-    <aside class="sidebar" :class="{ open: drawer }" :inert="!wide && !drawer ? true : undefined">
+    <aside class="sidebar" :class="{ open: drawer, collapsed: rail }" :inert="!wide && !drawer ? true : undefined">
       <!-- With the desktop titlebar present the strip owns the brand; two
            wordmarks in one corner is the arrangement the reference avoids. -->
       <RouterLink v-if="!frameless || !wide" class="brand" to="/" aria-label="RomMArcade library">
@@ -198,6 +215,8 @@ onBeforeUnmount(() => {
           :to="item.to"
           :class="{ active: props.active === item.key }"
           :aria-current="props.active === item.key ? 'page' : undefined"
+          :title="linkTitle(item)"
+          :aria-label="rail ? linkTitle(item) : undefined"
         >
           <AppIcon :name="iconFor(item.key)" :size="16" />
           <span class="nav-label">{{ item.label }}</span>
@@ -209,19 +228,41 @@ onBeforeUnmount(() => {
         </RouterLink>
       </nav>
       <slot name="pinned" />
-      <nav class="side-util" aria-label="Settings">
+      <nav class="side-util" aria-label="Workspace">
+        <a
+          class="side-bigpicture"
+          href="/bigpicture?free=1"
+          :title="rail ? 'Big Picture' : undefined"
+          :aria-label="rail ? 'Big Picture' : undefined"
+        >
+          <AppIcon name="bigpicture" :size="16" />
+          <span class="nav-label">Big Picture</span>
+        </a>
         <RouterLink
           to="/settings"
           :class="{ active: settingsActive }"
           :aria-current="settingsActive ? 'page' : undefined"
+          :title="rail ? 'Settings' : undefined"
+          :aria-label="rail ? 'Settings' : undefined"
         >
           <AppIcon name="settings" :size="16" />
-          <span>Settings</span>
+          <span class="nav-label">Settings</span>
         </RouterLink>
+        <button
+          class="side-collapse"
+          type="button"
+          :aria-label="rail ? 'Expand navigation' : 'Collapse navigation'"
+          :aria-expanded="!rail"
+          :title="rail ? 'Expand navigation' : 'Collapse navigation'"
+          @click="toggleCollapsed"
+        >
+          <AppIcon :name="rail ? 'expand' : 'collapse'" :size="16" />
+          <span class="nav-label">{{ rail ? 'Expand' : 'Collapse' }}</span>
+        </button>
       </nav>
       <p class="side-status" :class="{ bad: !connected }" :title="statusDetail">
         <i aria-hidden="true" />
-        {{ statusLabel }}
+        <span class="nav-label">{{ statusLabel }}</span>
       </p>
     </aside>
 
@@ -274,14 +315,18 @@ onBeforeUnmount(() => {
   height: 100vh; max-height: 100vh; overflow: hidden;
 }
 .side-nav { flex: none; display: flex; flex-direction: column; gap: .25rem; }
-.side-nav a, .side-util a {
+.side-nav a, .side-util a, .side-util button {
   display: flex; align-items: center; gap: .6rem;
   padding: .55rem .75rem; border-radius: 8px; text-decoration: none;
   color: var(--muted, #93a7b8); font-size: .875rem; font-weight: 600;
   transition: color .15s, background .15s;
 }
+.side-util button {
+  width: 100%; border: 0; background: none; font: inherit; font-size: .875rem;
+  font-weight: 600; cursor: pointer; text-align: left;
+}
 .side-nav :deep(.icon), .side-util :deep(.icon) { width: 16px; height: 16px; flex: none; }
-.side-nav .nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-nav .nav-label, .side-util .nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-nav .nav-count {
   flex: none; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex;
   align-items: center; justify-content: center; border-radius: 9px;
@@ -291,7 +336,7 @@ onBeforeUnmount(() => {
 .side-nav a.active .nav-count { background: var(--cyan); color: #04141a; }
 /* One accent per screen: the row you are on is the tinted one, in the accent
    colour, and everything else is quiet until hovered. */
-.side-nav a:hover, .side-util a:hover { color: var(--text); background: rgb(255 255 255 / .05); }
+.side-nav a:hover, .side-util a:hover, .side-util button:hover { color: var(--text); background: rgb(255 255 255 / .05); }
 .side-nav a.active, .side-util a.active { color: var(--cyan); background: rgba(52, 242, 232, .12); }
 .side-util {
   flex: none; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line, #22303d);
@@ -343,4 +388,25 @@ onBeforeUnmount(() => {
 @media (min-width: 700px) and (max-width: 1023px) {
   .sidebar { flex-basis: 212px; }
 }
+
+/* The folded rail: icons only, labels hidden, badges tucked onto the icon's
+   corner, tooltips naming each destination.  Persisted in localStorage and
+   applied only while wide, so the mobile drawer keeps its labels. */
+.sidebar.collapsed { flex-basis: 68px; padding: 1.25rem .55rem; }
+.sidebar.collapsed .brand { justify-content: center; }
+.sidebar.collapsed .brand-text { display: none; }
+.sidebar.collapsed .side-nav a,
+.sidebar.collapsed .side-util a,
+.sidebar.collapsed .side-util button {
+  justify-content: center; gap: 0; padding: .6rem .45rem;
+}
+.sidebar.collapsed .nav-label { display: none; }
+.sidebar.collapsed .side-nav a { position: relative; }
+.sidebar.collapsed .side-nav .nav-count {
+  position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px;
+  padding: 0 3px; border-radius: 7px; font-size: 9px;
+}
+.sidebar.collapsed :deep(.side-pinned) { display: none; }
+.sidebar.collapsed .side-status { justify-content: center; padding: 0; }
+.sidebar.collapsed .side-collapse { color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(52, 242, 232, .45); }
 </style>
