@@ -14,6 +14,7 @@ const actions = vi.hoisted(() => ({
   isBusy: vi.fn(() => false),
   playRom: vi.fn(async () => {}),
   installRom: vi.fn(async () => {}),
+  cancelInstall: vi.fn(async () => {}),
 }))
 
 vi.mock('vue-router', () => ({
@@ -104,10 +105,14 @@ describe('GameHero primary action', () => {
   })
 
   it('shows the job progress on a disabled primary button while installing', () => {
-    const wrapper = mountHero(detail({ install_job: { rom_id: 116, status: 'downloading', progress: 0.42 } }))
+    const wrapper = mountHero(detail({ install_job: { rom_id: 116, id: 'j-cancel-1', status: 'downloading', progress: 0.42 } }))
     const primary = wrapper.get('.game-hero-actions .btn.primary')
     expect(primary.attributes('disabled')).toBeDefined()
     expect(primary.text()).toContain('Installing 42%')
+    const cancel = wrapper.get('.game-hero-actions .install-cancel')
+    expect(cancel.text()).toBe('Cancel')
+    cancel.trigger('click')
+    expect(actions.cancelInstall).toHaveBeenCalledWith('j-cancel-1')
   })
 
   it('links to emulation settings when emulation is off or no emulator is mapped', () => {

@@ -84,6 +84,11 @@ function install(play: boolean): void {
   void actions.installRom(props.rom, { play })
 }
 
+function cancelInstall(): void {
+  const id = state.value.job?.id
+  if (id) void actions.cancelInstall(id)
+}
+
 function play(): void {
   void actions.playRom(props.rom.id)
 }
@@ -150,6 +155,12 @@ function openMore(event: MouseEvent): void {
           <button class="btn primary installing" type="button" disabled>
             <span class="spinner" /> {{ installLabel(state.job) }}
           </button>
+          <button
+            class="btn ghost install-cancel"
+            type="button"
+            :aria-label="`Cancel installing ${rom.name}`"
+            @click="cancelInstall"
+          >Cancel</button>
         </template>
         <template v-else-if="state.installed">
           <button

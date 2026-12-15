@@ -20,6 +20,8 @@ heading rather than a row of chips.
 The hero's right side carries the page's one primary action — **Play**, **Install & play**,
 **Install game**, **Turn on emulation** or **Manage emulator**, whichever the state calls for —
 beside the `…` button that opens the action menu. A blocked launch says why in the button's title.
+While an install is in flight the primary button shows its progress and a **Cancel** button sits
+beside it, so the transfer can be stopped without leaving the page.
 
 ## The rail
 
