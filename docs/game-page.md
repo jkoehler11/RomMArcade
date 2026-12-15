@@ -47,10 +47,11 @@ the Overview never takes Play off screen.
 
 Below the summary, the page shows what RomM scraped:
 
-- **Players** and **Age rating** as labelled rows. Ratings are labelled with their provider
+- **Players** and **Age rating** as labelled cards. Ratings are labelled with their provider
   (`PEGI: 12`, `ACB: MA 15+`, `ESRB: T`) when RomM's provider metadata carries the category;
   an unrecognised value stays as its raw text.
-- **Genres, Developers, Publishers, Companies, Franchises, Collections** as chip groups.
+- **Genres, Developers, Publishers, Companies, Franchises, Collections** as chip groups in the
+  same card grid.
   Developers and publishers are shown when RomM has them; otherwise the merged **Companies**
   list takes their place, exactly as RomM's own page does.
 - **How long to beat** (main story, main + extra, completionist, all styles) when RomM has

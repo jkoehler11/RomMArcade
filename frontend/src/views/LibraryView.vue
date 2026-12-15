@@ -62,10 +62,10 @@ const genreOptions = computed(() => [
 ])
 
 const sortOptions = [
-  { label: 'Name A–Z', value: 'name' },
-  { label: 'Newest first', value: 'newest' },
-  { label: 'Largest first', value: 'size' },
-  { label: 'Platform A–Z', value: 'platform' },
+  { label: 'A–Z', name: 'Name A–Z', value: 'name' },
+  { label: 'Newest', name: 'Newest first', value: 'newest' },
+  { label: 'Largest', name: 'Largest first', value: 'size' },
+  { label: 'Platform', name: 'Platform A–Z', value: 'platform' },
 ]
 
 const romsQuery = useInfiniteQuery({
@@ -167,15 +167,23 @@ function refreshLibrary(): void {
       style="width:180px"
       @update:model-value="setGenre"
     />
-    <Select
-      :model-value="sort"
-      :options="sortOptions"
-      option-label="label"
-      option-value="value"
-      aria-label="Sort games"
-      style="width:168px"
-      @update:model-value="setSort"
-    />
+    <div class="sort-group">
+      <span class="strip-label" aria-hidden="true">Sort</span>
+      <div class="sort-pills" role="group" aria-label="Sort games">
+        <button
+          v-for="option in sortOptions"
+          :key="option.value"
+          class="sort-pill"
+          :class="{ active: sort === option.value }"
+          type="button"
+          :title="option.name"
+          :aria-pressed="sort === option.value"
+          @click="setSort(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+    </div>
     <button v-if="hasFilters" class="btn small ghost" type="button" @click="clearFilters">
       <AppIcon name="close" :size="13" /> Clear filters
     </button>

@@ -43,19 +43,17 @@ const hasContent = computed(() => rows.value.length || sections.value.length)
 </script>
 
 <template>
-  <section v-if="hasContent" class="game-info">
-    <div v-if="rows.length" class="info-rows">
-      <div v-for="[label, value] in rows" :key="label" class="info-row">
+  <section v-if="hasContent" class="game-info" aria-label="Game metadata">
+    <div class="info-cards">
+      <div v-for="[label, value] in rows" :key="label" class="info-card">
         <span class="k">{{ label }}</span>
         <span v-if="Array.isArray(value)" class="chips">
           <span v-for="item in value" :key="item" class="info-chip">{{ item }}</span>
         </span>
         <span v-else class="v">{{ value }}</span>
       </div>
-    </div>
-    <div v-if="sections.length" class="info-grid">
-      <div v-for="[label, values] in sections" :key="label" class="info-section">
-        <div class="k">{{ label }}</div>
+      <div v-for="[label, values] in sections" :key="label" class="info-card">
+        <span class="k">{{ label }}</span>
         <span class="chips">
           <span v-for="value in values" :key="value" class="info-chip">{{ value }}</span>
         </span>
