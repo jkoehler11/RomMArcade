@@ -153,15 +153,19 @@ describe('LibraryView catalog', () => {
     const wrapper = mountView()
     await nextTick()
     const selects = wrapper.findAllComponents({ name: 'Select' })
-    expect(selects).toHaveLength(2)
+    expect(selects).toHaveLength(1)
     const genreOptions = selects[0]!.props('options') as Array<{ label: string; value: string }>
     expect(genreOptions[0]).toEqual({ label: 'All genres', value: '' })
     expect(genreOptions[1]).toEqual({ label: 'Action · 6', value: 'Action' })
 
     selects[0]!.vm.$emit('update:model-value', 'Action')
     await nextTick()
-    selects[1]!.vm.$emit('update:model-value', 'newest')
+    const newest = wrapper.findAll('.sort-pill').find((pill) => pill.text() === 'Newest')!
+    expect(wrapper.findAll('.sort-pill')).toHaveLength(4)
+    expect(wrapper.findAll('.sort-pill')[0]!.attributes('aria-pressed')).toBe('true')
+    await newest.trigger('click')
     await nextTick()
+    expect(newest.attributes('aria-pressed')).toBe('true')
 
     const options = h.lastOptions as { queryFn: (ctx: { pageParam: number }) => Promise<unknown> }
     await options.queryFn({ pageParam: 150 })
@@ -228,5 +232,9 @@ describe('LibraryView catalog', () => {
     const more = wrapper.findAll('button').find((button) => button.text().startsWith('Load 3 more'))!
     await more.trigger('click')
     expect((h.roms as { fetchNextPage: ReturnType<typeof vi.fn> }).fetchNextPage).toHaveBeenCalled()
+
+    await wrapper.findAll('.sort-pill').find((pill) => pill.text() === 'Platform')!.trigger('click')
+    await nextTick()
+    expect(wrapper.get('.grid-stub').attributes('data-sort')).toBe('platform')
   })
 })

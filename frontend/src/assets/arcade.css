@@ -514,13 +514,13 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .rail-fact.path .v { text-align: left; }
 
 /* ---------- game info, HLTB, similar games ---------- */
-.game-info { display: grid; gap: 16px; margin: 26px 0 24px; }
-.info-rows { display: grid; gap: 10px; }
-.info-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center; }
-.info-row .k, .info-section .k { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.info-row .v { font-size: 14px; font-weight: 600; }
-.info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px 24px; }
-.info-section { display: grid; gap: 7px; min-width: 0; }
+/* Scraped metadata as small labelled cards (the launcher's info-card grid):
+   label above the value or chip group, one card per fact. */
+.game-info { margin: 26px 0 24px; }
+.info-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.info-card { display: grid; gap: 8px; align-content: start; min-width: 0; min-height: 76px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(15, 24, 41, .5); }
+.info-card .k { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.info-card .v { font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .info-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: rgba(20, 31, 51, .55); font-family: var(--mono); font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .hltb-block { margin: 0 0 24px; }
@@ -653,6 +653,13 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .filter-pills { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1 1 300px; min-width: 0; padding-bottom: 1px; }
 .filter-pills::-webkit-scrollbar { display: none; }
 .filter-pills .chip-btn { flex: none; }
+.sort-group { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.strip-label { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.sort-pills { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-soft); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.sort-pills::-webkit-scrollbar { display: none; }
+.sort-pill { flex: none; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.sort-pill:hover { color: var(--text); }
+.sort-pill.active { color: #0b1220; background: var(--text); }
 .filter-strip .select { min-width: 150px; }
 
 /* ---------- genre filter ---------- */
