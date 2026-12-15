@@ -74,6 +74,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture: the controller legend is down to Move · A play · B back · Hold B exit, and Exit is reachable with the arrows from the shelf strip.', bigPicture: true },
     { text: "Big Picture's PIN sheet shows the refusal above the keypad on small screens, counts a wait past a minute as m:ss, and shows a clock while the keypad is locked.", bigPicture: true },
   ],
+  // The 0.21.6 pre-release clipped three PIN keys at 1024x600 with a two-line
+  // refusal (#359); this is the fix-forward.  Big Picture only, so the crossing
+  // from 0.21.5 still draws the one universal 0.21.6 line (card-items=1).
+  '0.21.7': [
+    { text: 'On a 1024x600 cabinet the PIN sheet now fits its whole keypad while a long lockout message is showing.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
