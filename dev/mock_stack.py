@@ -182,6 +182,8 @@ RELEASES: dict[str, list[str]] = {
     "0.21.5": [],
     # Bumped, not yet published: same window again.
     "0.21.6": [],
+    # Bumped, not yet published: same window again.
+    "0.21.7": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
