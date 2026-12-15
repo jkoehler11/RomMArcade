@@ -52,6 +52,11 @@ you have is the setup that plays.
   Cancel button and a link to each game. The **Downloads** sidebar entry carries a count of active
   downloads and uploads, so the number disappears when nothing is moving. Unfinished work still
   resumes after a restart.
+- **Updates, in the sidebar.** The **Updates** page holds RomMArcade and emulator updates,
+  including live install progress. Its sidebar entry carries a count badge of everything waiting
+  (the app release plus emulator updates) and clears when there is nothing to install. On launch,
+  an available RomMArcade release opens an update modal with its notes, install action and
+  progress; **Dismiss** closes it and the update stays available under Updates.
 - **A trophy case.** The **Achievements** page reads RetroAchievements across the whole library
   through RomM: achievements and points earned, hardcore count, games started and completed, and
   one progress row per game filtered by All / In progress / Completed / Not started. Each row opens
@@ -96,6 +101,8 @@ you have is the setup that plays.
   every game to add or remove it. See [docs/collections.md](docs/collections.md).
 - **A cabinet mode.** Kiosk mode turns the window into a wall of platforms and Play, with every
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
+  **Big Picture** in the lower-left sidebar opens the same cabinet view freely, with no PIN;
+  **Kiosk** under Settings is the PIN lock. The sidebar also folds to an icon rail and remembers it.
   See [docs/kiosk.md](docs/kiosk.md).
 - **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
   emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.

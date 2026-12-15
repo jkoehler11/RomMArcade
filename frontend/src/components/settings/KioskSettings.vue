@@ -38,8 +38,8 @@ const platforms = computed(() => platformsQuery.platforms.value.filter((platform
 
 const pinTitle = computed(() => {
   switch (pinMode.value) {
-    case 'enable': return 'Turn on Big Picture'
-    case 'disable': return 'Turn off Big Picture'
+    case 'enable': return 'Turn on Kiosk mode'
+    case 'disable': return 'Turn off Kiosk mode'
     case 'change-current': return 'Enter the current PIN'
     case 'change-new': return 'Choose a new PIN'
     default: return 'Set a PIN'
@@ -89,7 +89,7 @@ async function submitPin(pin: string): Promise<void> {
       clearPinWait()
       pinRefusal.value = ''
       pinOpen.value = false
-      toasts.toast('Big Picture is on. Leaving it needs the PIN.', 'good')
+      toasts.toast('Kiosk mode is on. Leaving Big Picture needs the PIN.', 'good')
       window.location.assign('/bigpicture')
     } else if (pinMode.value === 'disable') {
       await api.kioskDisable(pin)
@@ -97,7 +97,7 @@ async function submitPin(pin: string): Promise<void> {
       clearPinWait()
       pinRefusal.value = ''
       pinOpen.value = false
-      toasts.toast('Big Picture is off', 'good')
+      toasts.toast('Kiosk mode is off', 'good')
     }
   } catch (error) {
     // One refusal, one place: the sentence the service composed sits on the
@@ -165,16 +165,17 @@ async function savePlatforms(next: string[]): Promise<void> {
     <div class="card">
       <div class="card-head">
         <div class="grow">
-          <h3>Big Picture</h3>
+          <h3>Kiosk mode</h3>
           <p class="sub">{{ enabled
-            ? 'On: only the platform wall and Play. Changing anything needs the PIN.'
-            : 'Off: the full app. Turning it on locks this machine to the game shelf.' }}</p>
+            ? 'On: locked to Big Picture, with only the platform wall and Play. Changing anything needs the PIN.'
+            : 'Off: the full app, and Big Picture is free to open. Turning Kiosk mode on locks this machine to Big Picture with a PIN.' }}</p>
         </div>
         <span class="chip" :class="enabled ? 'ok' : ''">{{ enabled ? 'On' : 'Off' }}</span>
       </div>
       <p class="hint">
-        Full-screen, controller-first. A PIN keeps it from being left or changed without you. It is
-        not a security boundary: anyone with this computer's files can still edit the config.
+        For cabinets and kiosks: full-screen and controller-first, with a PIN keeping Big Picture from
+        being left or changed without you. It is not a security boundary: anyone with this computer's
+        files can still edit the config.
       </p>
       <div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap">
         <template v-if="!enabled">
@@ -182,7 +183,7 @@ async function savePlatforms(next: string[]): Promise<void> {
             <AppIcon name="settings" /> {{ hasPin ? 'Change PIN' : 'Set a PIN' }}
           </button>
           <button v-if="hasPin" class="btn" type="button" @click="openPin('enable')">
-            <AppIcon name="play" /> Turn on Big Picture
+            <AppIcon name="play" /> Turn on Kiosk mode
           </button>
         </template>
         <template v-else>
@@ -194,7 +195,7 @@ async function savePlatforms(next: string[]): Promise<void> {
           </button>
         </template>
       </div>
-      <p v-if="!hasPin" class="note">Big Picture cannot be turned on without a PIN.</p>
+      <p v-if="!hasPin" class="note">Kiosk mode cannot be turned on without a PIN.</p>
     </div>
 
     <div class="card" style="margin-top:16px">

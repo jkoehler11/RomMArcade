@@ -18,6 +18,19 @@ const status = useStatusStore()
 const toasts = useToasts()
 
 const route = ref(parseHash())
+
+// Big Picture from the sidebar is a view, not a locked kiosk.  The `free=1`
+// query marks that visit and only takes effect while kiosk mode is off: a real
+// kiosk lock keeps its PIN rules even if the link is typed by hand.
+const freeEntry = (() => {
+  try {
+    return new URLSearchParams(String(window.location.search || '')).get('free') === '1'
+  } catch {
+    return false
+  }
+})()
+const kioskEnabled = computed(() => Boolean((status.status.value?.lock ?? status.status.value?.kiosk)?.enabled))
+const freeMode = computed(() => freeEntry && !kioskEnabled.value)
 const busy = ref(false)
 // One source for "which dialog is up": the exit sheet belongs to a live operator
 // session, the PIN sheet to the locked state. `dialogIsOpen()` therefore covers
@@ -519,6 +532,9 @@ function dismissDialog(kind: 'user' | 'idle' = 'user'): void {
 
 function touch(): void {
   clearTimeout(idleTimer)
+  // A free Big Picture visit is not a locked kiosk: there is no session to
+  // re-lock, so the idle timer stays off.
+  if (freeMode.value) return
   const lock = status.status.value?.lock ?? status.status.value?.kiosk
   const seconds = Number(lock?.idle_seconds) || 0
   if (seconds <= 0) return
@@ -533,6 +549,7 @@ function touch(): void {
 const lockFailed = ref(false)
 
 async function relock(): Promise<void> {
+  if (freeMode.value) return
   lockFailed.value = false
   let answered: boolean | undefined
   try {
@@ -576,6 +593,12 @@ const hasPin = computed(() => Boolean(status.status.value?.lock?.has_pin
  * `/` redirects straight back to a cabinet whose mode is still on.
  */
 async function requestExit(): Promise<void> {
+  if (freeMode.value) {
+    // Nothing was locked, so there is nothing to disable or ask for: leave the
+    // view the sidebar opened and go back to the app.
+    window.location.replace('/')
+    return
+  }
   if (!hasPin.value) {
     // No PIN, so there is nothing to check — and nothing to destroy: mint the
     // session and let the desktop render with the mode still on (#333).
@@ -905,7 +928,7 @@ onMounted(async () => {
   // same way is what made the cabinet's own `not_configured` sentence dead
   // code: a `/kiosk` autostart entry hit this guard before the branch could
   // render, so the screen with words for the state was unreachable (#328).
-  if (status.status.value && !lock?.enabled) {
+  if (status.status.value && !lock?.enabled && !freeMode.value) {
     window.location.replace('/')
     return
   }
@@ -1138,6 +1161,13 @@ onBeforeUnmount(() => {
     <ToastStack variant="cabinet" />
     <!-- Last in DOM order, so the keyboard reaches the games before the way
          out (#357); the absolute position keeps it where it always was. -->
-    <button ref="exitButton" class="btn small ghost kiosk-exit" type="button" data-kiosk-exit @click="requestExit">Exit</button>
+    <button
+      ref="exitButton"
+      class="btn small ghost kiosk-exit"
+      type="button"
+      data-kiosk-exit
+      :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
+      @click="requestExit"
+    >Exit</button>
   </main>
 </template>

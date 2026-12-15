@@ -65,6 +65,7 @@ describe('AppShell', () => {
     // The preview query string is window state too: a row that loaded
     // `?window=preview` must not hand the next row a frameless window (#365).
     window.history.replaceState({}, '', '/')
+    localStorage.removeItem('rommarcade.sidebar.collapsed')
     const status = useStatusStore()
     status.status.value = { server: { configured: true, reachable: true, name: 'Mock RomM' } } as never
     status.readWindowPreview()
@@ -85,15 +86,49 @@ describe('AppShell', () => {
 
   it('pins Settings to the foot of the sidebar and marks it on settings routes', async () => {
     const { wrapper, router } = mountShell()
-    const settings = wrapper.get('.side-util a')
+    const settings = wrapper.get('.side-util a[href="/settings"]')
     expect(settings.text()).toContain('Settings')
     expect(settings.attributes('href')).toBe('/settings')
     expect(settings.classes()).not.toContain('active')
 
     await router.push('/settings/server')
     await nextTick()
-    expect(wrapper.get('.side-util a').classes()).toContain('active')
-    expect(wrapper.get('.side-util a').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('.side-util a[href="/settings"]').classes()).toContain('active')
+    expect(wrapper.get('.side-util a[href="/settings"]').attributes('aria-current')).toBe('page')
+  })
+
+  it('offers Big Picture in the lower left as a plain view, not the locked kiosk', () => {
+    const { wrapper } = mountShell()
+    const link = wrapper.get('.side-util a.side-bigpicture')
+    expect(link.text()).toBe('Big Picture')
+    expect(link.attributes('href')).toBe('/bigpicture?free=1')
+  })
+
+  it('folds the desktop sidebar to an icon rail and remembers the choice', async () => {
+    setWide(true)
+    const { wrapper } = mountShell()
+    const toggle = () => wrapper.get('.side-util button.side-collapse')
+    expect(wrapper.get('.sidebar').classes()).not.toContain('collapsed')
+    expect(toggle().attributes('aria-expanded')).toBe('true')
+    expect(toggle().attributes('aria-label')).toBe('Collapse navigation')
+
+    await toggle().trigger('click')
+    expect(wrapper.get('.sidebar').classes()).toContain('collapsed')
+    expect(toggle().attributes('aria-expanded')).toBe('false')
+    expect(toggle().attributes('aria-label')).toBe('Expand navigation')
+    expect(wrapper.get('.side-nav a[href="/library"]').attributes('title')).toBe('Library')
+    expect(localStorage.getItem('rommarcade.sidebar.collapsed')).toBe('true')
+
+    await toggle().trigger('click')
+    expect(wrapper.get('.sidebar').classes()).not.toContain('collapsed')
+  })
+
+  it('keeps the mobile drawer labelled even when the desktop rail was folded', () => {
+    localStorage.setItem('rommarcade.sidebar.collapsed', 'true')
+    setWide(false)
+    const { wrapper } = mountShell()
+    expect(wrapper.get('.sidebar').classes()).not.toContain('collapsed')
+    expect(wrapper.get('.side-nav a[href="/library"] .nav-label').text()).toBe('Library')
   })
 
   it('drops the sidebar brand when the desktop strip owns it', async () => {

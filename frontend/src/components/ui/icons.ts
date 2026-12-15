@@ -43,6 +43,12 @@ export const icons = {
   // A bar, not a cross: the tray's close control becomes this while a transfer
   // is running, because that press folds the panel away instead of ending it.
   minus: ['M4 11h16v2H4z'],
+  // Sidebar toggle: a framed panel with a rail and a chevron pointing the way
+  // the sidebar will move (left folds it, right opens it).
+  collapse: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5z', 'M8 6h2v12H8z', 'M14.8 8 16.2 9.4 13.6 12l2.6 2.6-1.4 1.4L10.8 12z'],
+  expand: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5z', 'M8 6h2v12H8z', 'M9.2 8 7.8 9.4 10.4 12l-2.6 2.6 1.4 1.4L13.2 12z'],
+  // Ten-foot mode: a screen with a play mark, like the Big Picture button.
+  bigpicture: ['M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H8v-2h3v-2H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h14V6H5z', 'M10.5 7.5v4l3.5-2z'],
 } as const
 
 export type IconName = keyof typeof icons

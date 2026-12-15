@@ -10,7 +10,7 @@ const updates = useUpdatesStore()
 const status = useStatusStore()
 // The Updates dialog names this card for the app it updates; the About tab,
 // where it is the only card, keeps the plain title.
-const props = withDefaults(defineProps<{ heading?: string }>(), { heading: 'Updates' })
+const props = withDefaults(defineProps<{ heading?: string; remind?: boolean }>(), { heading: 'Updates', remind: true })
 const info = computed(() => updates.info.value)
 const job = computed(() => info.value?.job ?? null)
 
@@ -143,7 +143,7 @@ function reload(): void {
           <AppIcon name="download" /> {{ actionLabel }}
         </button>
         <a class="btn small ghost" :href="releaseUrl" target="_blank" rel="noopener noreferrer">Release notes <AppIcon name="external" /></a>
-        <button class="btn small ghost" type="button" @click="updates.dismiss(!info.dismissed)">
+        <button v-if="props.remind" class="btn small ghost" type="button" @click="updates.dismiss(!info.dismissed)">
           {{ info.dismissed ? 'Show the notice again' : 'Remind me later' }}
         </button>
       </div>

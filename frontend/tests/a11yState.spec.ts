@@ -82,7 +82,12 @@ vi.mock('@/composables/useUploads', () => ({
   useUploadsStore: () => ({ items: ref([]) }),
 }))
 vi.mock('@/composables/useUpdates', () => ({
-  useUpdatesStore: () => ({ check: async () => {}, loadEmulatorUpdates: async () => {} }),
+  useUpdatesStore: () => ({
+    check: async () => {},
+    loadEmulatorUpdates: async () => {},
+    availableCount: ref(0),
+    badgeTitle: ref(''),
+  }),
 }))
 vi.mock('@/api/client', () => ({
   ApiError: class ApiError extends Error {},
@@ -172,12 +177,11 @@ describe('App nav state', () => {
             props: ['to'],
             template: '<a :href="String(to)" v-bind="$attrs"><slot /></a>',
           },
-          UpdatePill: true,
+          UpdateAnnouncementModal: true,
           ServerPill: true,
           SearchBox: true,
           DownloadTray: true,
           ToastStack: true,
-          UpdatesDialog: true,
           PlayerBar: true,
         },
       },
@@ -188,7 +192,7 @@ describe('App nav state', () => {
     // The nav moved into AppShell (#240); App still owns which destination is
     // current, so the assertion follows the prop rather than a DOM node.
     const shell = wrapper.get('.shell-stub')
-    expect(shell.attributes('data-count')).toBe('9')
+    expect(shell.attributes('data-count')).toBe('10')
     expect(shell.attributes('data-active')).toBe('library')
   })
 })

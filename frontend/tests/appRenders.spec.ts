@@ -59,6 +59,8 @@ vi.mock('@/composables/useUpdates', () => ({
     classes: ref({}),
     check: async () => {},
     loadEmulatorUpdates: async () => {},
+    availableCount: ref(0),
+    badgeTitle: ref(''),
   }),
 }))
 vi.mock('@/api/client', () => ({
@@ -93,12 +95,11 @@ async function mountApp() {
     global: {
       plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never],
       stubs: {
-        UpdatePill: true,
+        UpdateAnnouncementModal: true,
         ServerPill: true,
         SearchBox: true,
         DownloadTray: true,
         ToastStack: true,
-        UpdatesDialog: true,
         PlayerBar: true,
         SearchModal: true,
         ConfirmDialog: true,

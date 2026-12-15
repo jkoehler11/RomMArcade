@@ -1,5 +1,5 @@
 import { createGlobalState } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import type { EmulationJob, EmulatorUpdates, UpdateInfo } from '@/api/types'
 import { sinceLabel } from '@/lib/format'
@@ -44,8 +44,6 @@ export const useUpdatesStore = createGlobalState(() => {
   const statusStore = useStatusStore()
   const checking = ref(false)
   const error = ref('')
-  const announced = ref('')
-  const open = ref(false)
   const emulatorUpdates = ref<EmulatorUpdates | null>(null)
   const emulatorUpdatesLoading = ref(false)
   // "Hide" on the failed-update banner lasts for this session, and one flag
@@ -66,16 +64,52 @@ export const useUpdatesStore = createGlobalState(() => {
     return Number(snapshot?.count ?? 0)
   })
 
-  function announce(): void {
-    const current = info.value
-    if (!current?.available || current.dismissed || announced.value === current.latest) return
-    announced.value = current.latest || ''
-    toast(`RomMArcade ${current.latest} is available. Install it from Settings, About.`, 'info', 9000)
-  }
+  // The Updates destination carries the number of things waiting: the app
+  // release itself when there is one, plus every emulator behind its channel.
+  // It counts an app update even after "Remind me later" - the badge says an
+  // update exists, not that the notice was dismissed.
+  const appUpdateCount = computed(() => (info.value?.available ? 1 : 0))
+  const availableCount = computed(() => appUpdateCount.value + emulatorCount.value)
+  const badgeTitle = computed(() => {
+    const parts: string[] = []
+    if (appUpdateCount.value) {
+      parts.push(`RomMArcade ${info.value?.latest ? `${info.value.latest} ` : ''}update`)
+    }
+    if (emulatorCount.value) {
+      parts.push(`${emulatorCount.value} emulator update${emulatorCount.value === 1 ? '' : 's'}`)
+    }
+    return parts.join(' · ')
+  })
 
   function apply(next: UpdateInfo): void {
     if (statusStore.status.value) statusStore.status.value.update = next
   }
+
+  // The service downloads an update on a worker thread and writes its bytes
+  // into `job`; one install response is only the 0% first frame.  Follow the
+  // job while it is active so the modal and the Updates tab show real
+  // progress (and so a failure or a finished download lands without a reload).
+  let following = false
+  async function followJob(): Promise<void> {
+    if (following) return
+    following = true
+    try {
+      while (jobActive.value) {
+        await new Promise((resolve) => setTimeout(resolve, 900))
+        try {
+          apply((await api.update()).update)
+        } catch {
+          // The service is restarting under the job; waitForRestart owns the
+          // reload and the next poll can try again.
+        }
+      }
+    } finally {
+      following = false
+    }
+  }
+  watch(jobActive, (active) => {
+    if (active) void followJob()
+  }, { immediate: true })
 
   function hideFailed(): void {
     failedHidden.value = true
@@ -89,10 +123,13 @@ export const useUpdatesStore = createGlobalState(() => {
       apply(result.update)
       error.value = ''
       const current = info.value
-      if (current?.available && !current.dismissed) announce()
-      else if (!quiet) {
-        toast(current?.error ? `Update check failed: ${current.error}` : 'RomMArcade is up to date',
-          current?.error ? 'bad' : 'good', 5000)
+      if (!quiet) {
+        if (current?.available && !current.dismissed) {
+          toast(`RomMArcade ${current.latest} is available. Open Updates to install it.`, 'info', 6000)
+        } else {
+          toast(current?.error ? `Update check failed: ${current.error}` : 'RomMArcade is up to date',
+            current?.error ? 'bad' : 'good', 5000)
+        }
       }
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
@@ -246,16 +283,16 @@ export const useUpdatesStore = createGlobalState(() => {
     checking,
     error,
     info,
-    open,
     emulatorUpdates,
     emulatorUpdatesLoading,
     emulatorCount,
+    availableCount,
+    badgeTitle,
     jobActive,
     label,
     glyph,
     classes,
     title,
-    announce,
     check,
     install,
     dismiss,

@@ -44,7 +44,7 @@ describe('SettingsView tab strip', () => {
 
     const links = nav.findAll('a.tab')
     expect(links.map((link) => link.text())).toEqual([
-      'Server', 'Emulators', 'Highscores', 'Big Picture', 'Platforms', 'About',
+      'Server', 'Emulators', 'Highscores', 'Kiosk', 'Platforms', 'About',
     ])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/settings/server', '/settings/emulators', '/settings/highscores',

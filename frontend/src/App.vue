@@ -20,8 +20,7 @@ import SearchBox from '@/components/layout/SearchBox.vue'
 import ServerPill from '@/components/layout/ServerPill.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
 import WhatsNewCard from '@/components/layout/WhatsNewCard.vue'
-import UpdatePill from '@/components/layout/UpdatePill.vue'
-import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
+import UpdateAnnouncementModal from '@/components/layout/UpdateAnnouncementModal.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
 import RouteError from '@/components/layout/RouteError.vue'
 import SearchModal from '@/components/search/SearchModal.vue'
@@ -75,6 +74,13 @@ const nav = computed<NavItem[]>(() => [
     to: '/downloads',
     badge: transfers.count.value || undefined,
     badgeTitle: transfers.title.value || undefined,
+  },
+  {
+    key: 'updates',
+    label: 'Updates',
+    to: '/updates',
+    badge: updates.availableCount.value || undefined,
+    badgeTitle: updates.badgeTitle.value || undefined,
   },
   { key: 'collections', label: 'Collections', to: '/collections' },
   { key: 'jukebox', label: 'Jukebox', to: '/jukebox' },
@@ -198,7 +204,6 @@ onMounted(async () => {
   <AppShell ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
     <template #header>
       <SearchBox />
-      <UpdatePill />
       <ServerPill />
       <button
         class="icon-btn"
@@ -249,7 +254,7 @@ onMounted(async () => {
 
   <DownloadTray />
   <ToastStack />
-  <UpdatesDialog />
+  <UpdateAnnouncementModal />
   <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
   <ConfirmDialog />
   <GameActionMenu />
