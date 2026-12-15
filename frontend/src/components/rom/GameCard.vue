@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Rom } from '@/api/types'
 import { useGameMenu } from '@/composables/useGameMenu'
-import { fmtBytes, timeAgo } from '@/lib/format'
+import { fmtBytes, installLabel, timeAgo } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 import CoverImage from './../ui/CoverImage.vue'
@@ -19,6 +19,7 @@ const props = withDefaults(defineProps<{
 const router = useRouter()
 const menu = useGameMenu()
 const state = computed(() => gameState(props.rom))
+const installPct = computed(() => Math.max(0, Math.min(100, Math.round(Number(state.value.job?.progress || 0) * 100))))
 
 function openMenu(event: MouseEvent): void {
   event.preventDefault()
@@ -61,6 +62,15 @@ const subtitle = computed(() => props.rom.platform_name || props.rom.platform_fs
   >
     <CoverImage :rom="rom" size="small" :loading="eager ? 'eager' : 'lazy'">
       <PlayControl :rom="rom" :show-play="showPlay" />
+      <span v-if="state.installed" class="card-badge">
+        <AppIcon name="check" :size="11" /> Installed
+      </span>
+      <span v-else-if="state.installing" class="card-badge installing">
+        <span class="spinner" aria-hidden="true" /> {{ installLabel(state.job) }}
+      </span>
+      <span v-if="state.installing" class="card-progress" aria-hidden="true">
+        <i :style="{ width: `${installPct}%` }" />
+      </span>
       <button
         class="card-more"
         type="button"

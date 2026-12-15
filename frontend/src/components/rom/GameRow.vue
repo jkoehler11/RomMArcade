@@ -59,6 +59,7 @@ function onKey(event: KeyboardEvent): void {
       <h3 class="game-name">{{ rom.name }}</h3>
       <p class="game-sub">
         <span>{{ rom.platform_name || rom.platform_fs_slug || 'Unknown' }}</span>
+        <span v-if="state.installed" class="row-state">Installed</span>
         <span class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
         <span v-if="playedAt" class="played">{{ timeAgo(playedAt) }}</span>
       </p>
