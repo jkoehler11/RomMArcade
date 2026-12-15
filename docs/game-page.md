@@ -19,8 +19,10 @@ heading rather than a row of chips.
 
 ## The rail
 
-The right-hand rail is the page's action and metadata panel. It is sticky: switching tabs never
-moves the thing you press, and a scroll through the Overview never takes Play off screen.
+The right-hand rail is the page's action and metadata panel, drawn as two stacked cards like a
+launcher's action rail beside a specs panel: the actions card first, then the save, launch and
+file details. It is sticky: switching tabs never moves the thing you press, and a scroll through
+the Overview never takes Play off screen.
 
 - **The primary action first** — **Play**, **Install & play**, **Install game**, or **Turn on
   emulation**, whichever the state calls for. A blocked launch says why in the button's title.

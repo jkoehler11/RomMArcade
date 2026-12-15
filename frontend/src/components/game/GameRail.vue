@@ -179,7 +179,8 @@ void activeTab
 </script>
 
 <template>
-  <section class="rail-card" aria-label="Play and file details">
+  <div class="rail-stack">
+  <section class="rail-card rail-action-card" aria-label="Game actions">
     <div class="rail-actions">
       <template v-if="!emuOn">
         <RouterLink class="btn wide" :to="emulatorsRoute"><AppIcon name="settings" /> Turn on emulation</RouterLink>
@@ -267,7 +268,9 @@ void activeTab
         <AppIcon name="more" :size="15" /> More actions
       </button>
     </div>
+  </section>
 
+  <section class="rail-card rail-info-card" aria-label="Save and file details">
     <div v-if="saveNote" class="rail-line rail-save" :title="saveNote.title || ''">
       <AppIcon name="clock" :size="14" />
       <span>{{ saveNote.text }}</span>
@@ -311,4 +314,5 @@ void activeTab
       <div v-if="installPath" class="rail-fact path"><dt class="k">Path</dt><dd class="v mono">{{ installPath }}</dd></div>
     </dl>
   </section>
+  </div>
 </template>

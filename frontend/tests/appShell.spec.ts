@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AppShell from '@/components/layout/AppShell.vue'
@@ -30,6 +31,7 @@ function makeRouter() {
       { path: '/collections', name: 'collections', component: { template: '<div />' } },
       { path: '/jukebox', name: 'jukebox', component: { template: '<div />' } },
       { path: '/emulators', name: 'emulators', component: { template: '<div />' } },
+      { path: '/settings/:tab?', name: 'settings', component: { template: '<div />' } },
     ],
   })
 }
@@ -79,6 +81,19 @@ describe('AppShell', () => {
     for (const item of NAV) {
       expect(router.resolve(item.to).matched.length, item.to).toBeGreaterThan(0)
     }
+  })
+
+  it('pins Settings to the foot of the sidebar and marks it on settings routes', async () => {
+    const { wrapper, router } = mountShell()
+    const settings = wrapper.get('.side-util a')
+    expect(settings.text()).toContain('Settings')
+    expect(settings.attributes('href')).toBe('/settings')
+    expect(settings.classes()).not.toContain('active')
+
+    await router.push('/settings/server')
+    await nextTick()
+    expect(wrapper.get('.side-util a').classes()).toContain('active')
+    expect(wrapper.get('.side-util a').attributes('aria-current')).toBe('page')
   })
 
   it('drops the sidebar brand when the desktop strip owns it', async () => {

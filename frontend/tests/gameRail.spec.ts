@@ -136,6 +136,12 @@ describe('GameRail', () => {
 
   it('prints the facts that describe the file beside the actions', () => {
     const wrapper = mountRail(rom(), { text: 'Current save last used 2 days ago.', synced: true })
+    const cards = wrapper.findAll('.rail-card')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.classes()).toContain('rail-action-card')
+    expect(cards[0]!.find('.rail-actions').exists()).toBe(true)
+    expect(cards[1]!.classes()).toContain('rail-info-card')
+    expect(cards[1]!.find('.rail-facts').exists()).toBe(true)
     const facts = wrapper.get('.rail-facts').text()
     expect(facts).toContain('Platform')
     expect(facts).toContain('Super Nintendo Entertainment System')

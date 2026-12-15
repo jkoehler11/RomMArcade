@@ -3,7 +3,7 @@
  * The window's frame: a sidebar of destinations, a header for status and
  * search, and the view in the remaining space.
  *
- * Layout only — the six entries are the routes that already exist, and no view
+ * Layout only — the entries are the routes that already exist, and no view
  * changes because it sits inside this.  A cabinet has no sidebar, so `kiosk`
  * renders nothing at all rather than a narrow variant: the kiosk keeps its own
  * layout, and mounting this by accident must not put a nav on a cabinet.
@@ -36,7 +36,7 @@ const NAV_ICONS: Record<string, IconName> = {
   installed: 'download',
   collections: 'folder',
   jukebox: 'music',
-  emulators: 'settings',
+  emulators: 'chip',
 }
 function iconFor(key: string): IconName {
   return NAV_ICONS[key] || 'grid'
@@ -73,6 +73,9 @@ const statusDetail = computed(() => {
   if (connected.value) return status.server.value?.name || status.server.value?.url || ''
   return status.server.value?.error || 'The RomM server did not answer.'
 })
+// Settings is pinned to the foot of the sidebar (the launcher places it there),
+// with setup still counting as the same destination while someone is on it.
+const settingsActive = computed(() => route.path.startsWith('/settings') || route.path === '/setup')
 
 // The desktop strip is drawn by App.vue when the shell created a frameless
 // window; the sidebar's brand row gives way to it.
@@ -195,6 +198,16 @@ onBeforeUnmount(() => {
           <span>{{ item.label }}</span>
         </RouterLink>
       </nav>
+      <nav class="side-util" aria-label="Settings">
+        <RouterLink
+          to="/settings"
+          :class="{ active: settingsActive }"
+          :aria-current="settingsActive ? 'page' : undefined"
+        >
+          <AppIcon name="settings" :size="16" />
+          <span>Settings</span>
+        </RouterLink>
+      </nav>
       <p class="side-status" :class="{ bad: !connected }" :title="statusDetail">
         <i aria-hidden="true" />
         {{ statusLabel }}
@@ -244,19 +257,23 @@ onBeforeUnmount(() => {
   background: var(--panel, #0b1219); min-width: 0;
 }
 .side-nav { display: flex; flex-direction: column; gap: .25rem; }
-.side-nav a {
+.side-nav a, .side-util a {
   display: flex; align-items: center; gap: .6rem;
   padding: .55rem .75rem; border-radius: 8px; text-decoration: none;
   color: var(--muted, #93a7b8); font-size: .875rem; font-weight: 600;
   transition: color .15s, background .15s;
 }
-.side-nav :deep(.icon) { width: 16px; height: 16px; flex: none; }
+.side-nav :deep(.icon), .side-util :deep(.icon) { width: 16px; height: 16px; flex: none; }
 /* One accent per screen: the row you are on is the tinted one, in the accent
    colour, and everything else is quiet until hovered. */
-.side-nav a:hover { color: var(--text); background: rgb(255 255 255 / .05); }
-.side-nav a.active { color: var(--cyan); background: rgba(52, 242, 232, .12); }
+.side-nav a:hover, .side-util a:hover { color: var(--text); background: rgb(255 255 255 / .05); }
+.side-nav a.active, .side-util a.active { color: var(--cyan); background: rgba(52, 242, 232, .12); }
+.side-util {
+  margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line, #22303d);
+  display: flex; flex-direction: column; gap: .25rem;
+}
 .side-status {
-  margin-top: auto; display: flex; align-items: center; gap: .5rem;
+  display: flex; align-items: center; gap: .5rem; padding: 0 .75rem;
   font-size: .75rem; color: var(--muted, #93a7b8);
 }
 .side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
