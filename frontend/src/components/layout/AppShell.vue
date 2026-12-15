@@ -26,6 +26,9 @@ export interface NavItem {
   key: string
   label: string
   to: string
+  /** Small count pill on the right, e.g. active transfers on Downloads. */
+  badge?: number
+  badgeTitle?: string
 }
 
 /** One line glyph per destination: a sidebar item is an icon and a name. */
@@ -197,7 +200,12 @@ onBeforeUnmount(() => {
           :aria-current="props.active === item.key ? 'page' : undefined"
         >
           <AppIcon :name="iconFor(item.key)" :size="16" />
-          <span>{{ item.label }}</span>
+          <span class="nav-label">{{ item.label }}</span>
+          <span
+            v-if="item.badge"
+            class="nav-count"
+            :title="item.badgeTitle || `${item.badge} active`"
+          >{{ item.badge > 99 ? '99+' : item.badge }}</span>
         </RouterLink>
       </nav>
       <slot name="pinned" />
@@ -273,6 +281,14 @@ onBeforeUnmount(() => {
   transition: color .15s, background .15s;
 }
 .side-nav :deep(.icon), .side-util :deep(.icon) { width: 16px; height: 16px; flex: none; }
+.side-nav .nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-nav .nav-count {
+  flex: none; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex;
+  align-items: center; justify-content: center; border-radius: 9px;
+  background: var(--cyan); color: #04141a;
+  font-family: var(--mono); font-size: 11px; font-weight: 700; line-height: 1;
+}
+.side-nav a.active .nav-count { background: var(--cyan); color: #04141a; }
 /* One accent per screen: the row you are on is the tinted one, in the accent
    colour, and everything else is quiet until hovered. */
 .side-nav a:hover, .side-util a:hover { color: var(--text); background: rgb(255 255 255 / .05); }

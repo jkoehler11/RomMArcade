@@ -12,6 +12,7 @@ const pulse = vi.hoisted(() => ({
   calls: 0,
 }))
 const invalidated = vi.hoisted(() => ({ keys: [] as unknown[][] }))
+const said = vi.hoisted(() => ({ toasts: [] as string[] }))
 
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: () => ({
@@ -26,9 +27,13 @@ vi.mock('@/api/client', () => ({
       pulse.calls += 1
       return { downloads: pulse.jobs }
     },
+    downloads: async () => ({ downloads: pulse.jobs }),
+    cancelDownload: async () => ({}),
   },
 }))
-vi.mock('@/composables/useToasts', () => ({ toast: () => {} }))
+vi.mock('@/composables/useToasts', () => ({
+  toast: (message: string) => { said.toasts.push(message) },
+}))
 
 import { useDownloadsStore } from '@/composables/useDownloads'
 
@@ -37,6 +42,7 @@ describe('the install pulse', () => {
     pulse.jobs = []
     pulse.calls = 0
     invalidated.keys = []
+    said.toasts = []
   })
 
   it('invalidates the library when the queue empties, not on every idle pulse', async () => {
@@ -60,5 +66,31 @@ describe('the install pulse', () => {
     await store.pollPulse()
     expect(invalidated.keys.length).toBe(afterEmptying)
     expect(pulse.calls).toBe(4)
+  })
+
+  it('announces a canceled job once and never again on later pulses', async () => {
+    const store = useDownloadsStore()
+    pulse.jobs = [{ id: 'job-cancel-a', name: 'Contra', status: 'downloading' }]
+    await store.pollPulse()
+    said.toasts = []
+
+    pulse.jobs = [{ id: 'job-cancel-a', name: 'Contra', status: 'canceled' }]
+    await store.pollPulse()
+    await store.pollPulse()
+    await store.pollPulse()
+    expect(said.toasts.filter((line) => line.includes('Contra cancelled'))).toEqual(['Contra cancelled'])
+  })
+
+  it('cancel() toasts once even though the refresh returns the canceled row', async () => {
+    const store = useDownloadsStore()
+    pulse.jobs = [{ id: 'job-cancel-b', name: 'ActRaiser', status: 'downloading' }]
+    await store.pollPulse()
+    said.toasts = []
+
+    pulse.jobs = [{ id: 'job-cancel-b', name: 'ActRaiser', status: 'canceled' }]
+    await store.cancel('job-cancel-b')
+    await store.pollPulse()
+    await store.pollPulse()
+    expect(said.toasts.filter((line) => line.includes('cancelled'))).toEqual(['ActRaiser cancelled'])
   })
 })

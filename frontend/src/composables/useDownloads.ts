@@ -20,6 +20,8 @@ export const useDownloadsStore = createGlobalState(() => {
   const primed = ref(false)
   const seenDone = new Set<string>()
   const seenError = new Set<string>()
+  const seenCanceled = new Set<string>()
+  const announcedCanceled = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
   const doneHandlers = new Set<(job: InstallJob) => void>()
@@ -50,8 +52,18 @@ export const useDownloadsStore = createGlobalState(() => {
         seenError.add(key)
         toast(job.error || `${job.name || 'Game'} could not be installed`, 'bad', 7000)
       }
-      if (job.status === 'canceled' && primed.value) {
-        toast(`${job.name || 'Install'} cancelled`, 'info')
+      if (job.status === 'canceled') {
+        // Cancel is a terminal state like done/error, and the job stays in the
+        // list until restart: without remembering it this toasted on every
+        // 5 s pulse, forever.
+        const key = `${job.id}:${job.status}`
+        if (!seenCanceled.has(key)) {
+          seenCanceled.add(key)
+          if (primed.value) {
+            announcedCanceled.add(key)
+            toast(`${job.name || 'Install'} cancelled`, 'info')
+          }
+        }
       }
     }
     // Only the pulse that empties the queue means "the install finished"; an
@@ -104,9 +116,16 @@ export const useDownloadsStore = createGlobalState(() => {
 
   async function cancel(id: string): Promise<void> {
     try {
+      const name = jobs.value.find((job) => job.id === id)?.name || ''
       await api.cancelDownload(id)
+      // Claim the announcement before refresh() applies the canceled row, so
+      // the poll path cannot toast the same cancel a second time.
+      const key = `${id}:canceled`
+      const alreadyAnnounced = announcedCanceled.has(key)
+      seenCanceled.add(key)
+      announcedCanceled.add(key)
       await refresh()
-      toast('Install cancelled', 'info')
+      if (!alreadyAnnounced) toast(`${name || 'Install'} cancelled`, 'info')
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'bad')
     }

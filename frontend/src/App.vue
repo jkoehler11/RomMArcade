@@ -9,12 +9,13 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { useTransferSummary } from '@/composables/useTransfers'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import type { DeeplinkTarget } from '@/api/types'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
-import AppShell from '@/components/layout/AppShell.vue'
+import AppShell, { type NavItem } from '@/components/layout/AppShell.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
 import ServerPill from '@/components/layout/ServerPill.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
@@ -30,6 +31,7 @@ import GameActionMenu from '@/components/game/GameActionMenu.vue'
 const status = useStatusStore()
 const updates = useUpdatesStore()
 const downloads = useDownloadsStore()
+const transfers = useTransferSummary()
 const actions = useRomActions()
 const toasts = useToasts()
 const queryClient = useQueryClient()
@@ -62,17 +64,23 @@ function openSearch(query = ''): void {
   searchOpen.value = true
 }
 
-const nav = [
+const nav = computed<NavItem[]>(() => [
   { key: 'home', label: 'Home', to: '/' },
   { key: 'library', label: 'Library', to: '/library' },
   { key: 'platforms', label: 'Platforms', to: '/platforms' },
   { key: 'installed', label: 'Installed', to: '/installed' },
-  { key: 'downloads', label: 'Downloads', to: '/downloads' },
+  {
+    key: 'downloads',
+    label: 'Downloads',
+    to: '/downloads',
+    badge: transfers.count.value || undefined,
+    badgeTitle: transfers.title.value || undefined,
+  },
   { key: 'collections', label: 'Collections', to: '/collections' },
   { key: 'jukebox', label: 'Jukebox', to: '/jukebox' },
   { key: 'emulators', label: 'Emulators', to: '/emulators' },
   { key: 'achievements', label: 'Achievements', to: '/achievements' },
-]
+])
 
 const activeNav = computed(() => String(route.meta.nav || ''))
 
