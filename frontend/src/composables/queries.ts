@@ -77,6 +77,18 @@ export function useGenresQuery(platform: MaybeRefOrGetter<string> = '') {
   return { ...query, options: computed(() => query.data.value?.genres ?? []) }
 }
 
+/** RetroAchievements progress across the library, for the Achievements page. */
+export function useAchievementsQuery() {
+  const query = useQuery({
+    queryKey: keys.achievements,
+    queryFn: () => api.achievements(),
+    staleTime: 60_000,
+    refetchInterval: LIBRARY_POLL_MS,
+  })
+  const overview = computed(() => query.data.value ?? null)
+  return { ...query, overview }
+}
+
 /** The home screen's genre rows, ordered by what this machine plays. */
 export function useGenreShelvesQuery(params: { limit?: number; per?: number } = {}) {
   const query = useQuery({

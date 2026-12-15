@@ -577,7 +577,8 @@ export interface InstallJob {
   id: string
   rom_id: number
   name?: string
-  status: 'queued' | 'downloading' | 'extracting' | 'done' | 'error' | 'canceled' | string
+  kind?: 'rom' | 'bios' | string
+  status: 'queued' | 'downloading' | 'verifying' | 'extracting' | 'done' | 'error' | 'canceled' | string
   progress?: number
   received?: number
   total?: number
@@ -585,6 +586,9 @@ export interface InstallJob {
   message?: string
   error?: string
   platform?: string
+  dest?: string
+  started_at?: number
+  finished_at?: number | null
   created_at?: string
 }
 
@@ -713,6 +717,43 @@ export interface AchievementsResponse {
   locked: number
   types: Record<'progression' | 'missable' | 'win_condition' | string, number>
   achievements: Achievement[]
+}
+
+export interface AchievementGameProgress {
+  id: number
+  name: string
+  platform_name?: string
+  platform_fs_slug?: string
+  cover?: boolean
+  ra_id: number
+  earned: number
+  total: number
+  hardcore: number
+  points: number
+  points_earned: number
+  percent: number
+  completed: boolean
+  last_awarded?: string
+}
+
+export interface AchievementTotals {
+  games: number
+  played: number
+  completed: number
+  earned: number
+  total: number
+  hardcore: number
+  points: number
+  points_earned: number
+  percent: number
+  points_percent: number
+}
+
+export interface AchievementsOverview {
+  ra_username: string
+  linked: boolean
+  totals: AchievementTotals
+  games: AchievementGameProgress[]
 }
 
 export interface SaveRow {

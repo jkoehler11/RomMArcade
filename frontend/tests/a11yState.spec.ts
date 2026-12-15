@@ -185,7 +185,7 @@ describe('App nav state', () => {
     // The nav moved into AppShell (#240); App still owns which destination is
     // current, so the assertion follows the prop rather than a DOM node.
     const shell = wrapper.get('.shell-stub')
-    expect(shell.attributes('data-count')).toBe('7')
+    expect(shell.attributes('data-count')).toBe('9')
     expect(shell.attributes('data-active')).toBe('library')
   })
 })

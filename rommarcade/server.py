@@ -3835,6 +3835,10 @@ class App:
             payload["deeplink"] = target
             return 200, JSON, payload
 
+        if route == ("GET", "/api/achievements"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.achievements_overview(fresh=fresh)
+
         if route == ("GET", "/api/downloads"):
             return 200, JSON, self.downloads_payload()
 
@@ -6096,6 +6100,106 @@ class App:
         }
         return self._cache_set(key, data)
 
+    def achievements_overview(self, fresh: bool = False) -> dict[str, Any]:
+        """RetroAchievements progress across the library, for the Achievements page.
+
+        RomM already holds both halves: the library rows carry each game's
+        RetroAchievements set (``ra_id`` and ``merged_ra_metadata``) and
+        ``/api/users/me`` carries the account's earned progress.  Matching the two
+        on ``ra_id`` gives the trophy-case totals and one row per game without
+        asking RomM for a single game detail.
+        """
+        server_id = self.config.get().get('active_server')
+        key = f"achoverview:{server_id}:overview"
+        if not fresh:
+            cached = self._cache_get(key, 120)
+            if cached is not None:
+                return cached
+        try:
+            library = self.library_roms()
+        except RomMError as exc:
+            raise HttpError(502, str(exc)) from None
+        me = self._me()
+        by_ra = {row['rom_ra_id']: row for row in _progression_results(me.get('ra_progression'))}
+        games: list[dict[str, Any]] = []
+        for rom in library:
+            if rom.get('hidden_sibling'):
+                continue
+            ra_id = int(rom.get('ra_id') or 0)
+            prog = by_ra.get(ra_id) if ra_id else None
+            total = _achievement_count(rom)
+            if prog:
+                total = max(total, int(prog.get('max_possible') or 0))
+            if not total and not prog:
+                continue
+            earned_ids: dict[int, dict[str, Any]] = {}
+            if prog:
+                for got in prog.get('earned_achievements') or []:
+                    if not isinstance(got, dict):
+                        continue
+                    try:
+                        ident = int(got.get('ra_id') or got.get('id') or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if ident:
+                        earned_ids[ident] = got
+            earned = int(prog.get('num_awarded') or 0) if prog else 0
+            if prog and not earned:
+                earned = len(earned_ids)
+            earned = max(0, min(earned, total) if total else earned)
+            hardcore = int(prog.get('num_awarded_hardcore') or 0) if prog else 0
+            meta = rom.get('merged_ra_metadata') if isinstance(rom.get('merged_ra_metadata'), dict) else {}
+            rows = [row for row in meta.get('achievements') or [] if isinstance(row, dict)]
+            points = sum(int(row.get('points') or 0) for row in rows)
+            points_earned = sum(
+                int(row.get('points') or 0) for row in rows
+                if int(row.get('ra_id') or 0) in earned_ids
+            )
+            games.append({
+                'id': int(rom.get('id') or 0),
+                'name': str(rom.get('name') or rom.get('fs_name') or ''),
+                'platform_name': str(rom.get('platform_display_name') or rom.get('platform_name') or ''),
+                'platform_fs_slug': str(rom.get('platform_fs_slug') or ''),
+                'cover': bool(rom.get('path_cover_large') or rom.get('url_cover')),
+                'ra_id': ra_id,
+                'earned': earned,
+                'total': total,
+                'hardcore': max(0, min(hardcore, total) if total else hardcore),
+                'points': points,
+                'points_earned': points_earned,
+                'percent': int(earned * 100 / total + 0.5) if total else 0,
+                'completed': bool(total) and earned >= total,
+                'last_awarded': str(prog.get('most_recent_awarded_date') or '') if prog else '',
+            })
+        games.sort(key=lambda row: (
+            0 if row['earned'] > 0 else 1,
+            -row['percent'],
+            row['name'].casefold(),
+            row['id'],
+        ))
+        earned_total = sum(row['earned'] for row in games)
+        total_all = sum(row['total'] for row in games)
+        points_total = sum(row['points'] for row in games)
+        points_earned_total = sum(row['points_earned'] for row in games)
+        data = {
+            'ra_username': str(me.get('ra_username') or ''),
+            'linked': bool(me.get('ra_username')),
+            'totals': {
+                'games': len(games),
+                'played': len([row for row in games if row['earned'] > 0]),
+                'completed': len([row for row in games if row['completed']]),
+                'earned': earned_total,
+                'total': total_all,
+                'hardcore': sum(row['hardcore'] for row in games),
+                'points': points_total,
+                'points_earned': points_earned_total,
+                'percent': int(earned_total * 100 / total_all + 0.5) if total_all else 0,
+                'points_percent': int(points_earned_total * 100 / points_total + 0.5) if points_total else 0,
+            },
+            'games': games,
+        }
+        return self._cache_set(key, data)
+
     def watch_achievements_after_play(self, process, rom: dict[str, Any]) -> None:
         """Ask RomM to re-read RetroAchievements once the emulator has closed.
 
@@ -7988,6 +8092,31 @@ def soundtrack_tags_from_name(file_name: str, *, album: str = "", artist: str = 
     if year:
         fields["year"] = str(year)
     return fields
+
+
+def _progression_results(progression: Any) -> list[dict[str, Any]]:
+    """Normalise RomM's RetroAchievements progression into one row per RA game.
+
+    RomM stores `{total, results: [...]}` and older rows hold that list as a
+    mapping keyed by RA id, so both shapes are read here.  Each returned row is
+    a dict with an integer `rom_ra_id`; rows without one are dropped.
+    """
+    results = progression.get("results") if isinstance(progression, dict) else progression
+    if isinstance(results, dict):
+        results = list(results.values())
+    if not isinstance(results, list):
+        return []
+    rows: list[dict[str, Any]] = []
+    for entry in results:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            ra_id = int(entry.get("rom_ra_id") or entry.get("ra_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if ra_id:
+            rows.append({**entry, "rom_ra_id": ra_id})
+    return rows
 
 
 def _earned_achievements(progression: Any, ra_id: int) -> dict[int, dict[str, Any]]:

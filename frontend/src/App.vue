@@ -67,9 +67,11 @@ const nav = [
   { key: 'library', label: 'Library', to: '/library' },
   { key: 'platforms', label: 'Platforms', to: '/platforms' },
   { key: 'installed', label: 'Installed', to: '/installed' },
+  { key: 'downloads', label: 'Downloads', to: '/downloads' },
   { key: 'collections', label: 'Collections', to: '/collections' },
   { key: 'jukebox', label: 'Jukebox', to: '/jukebox' },
   { key: 'emulators', label: 'Emulators', to: '/emulators' },
+  { key: 'achievements', label: 'Achievements', to: '/achievements' },
 ]
 
 const activeNav = computed(() => String(route.meta.nav || ''))
