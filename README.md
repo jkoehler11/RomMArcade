@@ -39,6 +39,10 @@ you have is the setup that plays.
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
   page that tells you exactly what will open the game. Long lists switch between cover art and a
   compact row layout from the grid/list control on any full listing.
+- **One action menu everywhere.** Right-clicking a game card (or pressing its `…` button) and the
+  **More actions** button on a game page open the same list: Play/Install, Game page, Favorites,
+  Play Next, Saves, Achievements, Open in RomM, Uninstall — plus Update when a launch found an
+  emulator update pending.
 - **A catalog with the whole library in one grid.** **Home** is the shelf view — the featured game,
   continued plays, platform and genre rails. **Library** opens the whole catalog as one cover grid
   with a filter strip above it: platform pills, a genre picker with counts, and sort, remembered

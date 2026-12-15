@@ -599,6 +599,32 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .platform-layout .chip-btn { display: inline-flex; align-items: center; gap: 6px; }
 .platform-filter-note { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 
+/* ---------- action menu (card right-click + game page `...`) ---------- */
+.game-menu { position: fixed; z-index: 1600; min-width: 228px; max-width: 300px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel-2); box-shadow: 0 18px 44px rgba(0, 0, 0, .5); opacity: 0; }
+.game-menu.placed { opacity: 1; }
+.game-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
+.game-menu-item:hover, .game-menu-item:focus-visible { background: rgba(255, 255, 255, .06); outline: none; }
+.game-menu-item:focus-visible { box-shadow: inset 0 0 0 1.5px var(--cyan); }
+.game-menu-item:disabled { opacity: .5; cursor: default; }
+.game-menu-item.danger { color: #ff8f8f; }
+.game-menu-item.danger:hover, .game-menu-item.danger:focus-visible { background: rgba(255, 122, 122, .1); }
+.game-menu-item > .icon { width: 15px; height: 15px; flex: none; opacity: .85; }
+.game-menu-label { flex: 1; min-width: 0; }
+.game-menu-hint { font-family: var(--mono); font-size: 11px; color: var(--muted-2); font-weight: 500; white-space: nowrap; }
+.game-menu-sep { height: 1px; margin: 5px 6px; background: var(--line-soft); }
+
+/* The `...` trigger on cards and rows: quiet until the card is hovered or
+   focused, like the play button it shares the cover with. */
+.card-more { position: absolute; top: 8px; right: 8px; z-index: 3; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: rgba(7, 12, 22, .82); color: var(--text); cursor: pointer; opacity: 0; transition: opacity .15s, border-color .15s, color .15s; }
+.card-more .icon { width: 15px; height: 15px; }
+.game-card:hover .card-more, .game-card:focus-within .card-more, .card-more:focus-visible { opacity: 1; }
+.card-more:hover { border-color: var(--cyan); color: var(--cyan); }
+@media (hover: none) { .card-more { opacity: 1; } }
+.row-more { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .15s, color .15s, border-color .15s; }
+.row-more .icon { width: 15px; height: 15px; }
+.row-more:hover, .row-more:focus-visible { opacity: 1; color: var(--text); border-color: var(--line-strong); }
+.game-row:hover .row-more, .game-row:focus-within .row-more { opacity: 1; }
+
 /* ---------- catalog filter strip ---------- */
 /* One strip above the catalog grid: platform pills that scroll sideways, a
    genre picker and a sort picker.  Every control writes a parameter the local

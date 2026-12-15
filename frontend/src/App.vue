@@ -24,6 +24,7 @@ import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
 import RouteError from '@/components/layout/RouteError.vue'
 import SearchModal from '@/components/search/SearchModal.vue'
+import GameActionMenu from '@/components/game/GameActionMenu.vue'
 
 const status = useStatusStore()
 const updates = useUpdatesStore()
@@ -237,6 +238,7 @@ onMounted(async () => {
   <UpdatesDialog />
   <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
   <ConfirmDialog />
+  <GameActionMenu />
   <PlayerBar />
 </template>
 
