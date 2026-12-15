@@ -258,11 +258,12 @@ onBeforeUnmount(() => {
   background: var(--panel, #0b1219); min-width: 0;
   /* The nav is a fixed-height rail of its own: the page on the right scrolls
      under it, so the destination list and the status footer never drift off
-     the bottom of a long catalogue. */
+     the bottom of a long catalogue.  The sidebar itself never scrolls; the
+     Pinned list scrolls inside its own section when it outgrows the rail. */
   position: sticky; top: 0; align-self: flex-start;
-  height: 100vh; max-height: 100vh; overflow-y: auto;
+  height: 100vh; max-height: 100vh; overflow: hidden;
 }
-.side-nav { display: flex; flex-direction: column; gap: .25rem; }
+.side-nav { flex: none; display: flex; flex-direction: column; gap: .25rem; }
 .side-nav a, .side-util a {
   display: flex; align-items: center; gap: .6rem;
   padding: .55rem .75rem; border-radius: 8px; text-decoration: none;
@@ -275,7 +276,7 @@ onBeforeUnmount(() => {
 .side-nav a:hover, .side-util a:hover { color: var(--text); background: rgb(255 255 255 / .05); }
 .side-nav a.active, .side-util a.active { color: var(--cyan); background: rgba(52, 242, 232, .12); }
 .side-util {
-  margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line, #22303d);
+  flex: none; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line, #22303d);
   display: flex; flex-direction: column; gap: .25rem;
 }
 .side-status {

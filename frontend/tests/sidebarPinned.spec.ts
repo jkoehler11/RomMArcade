@@ -74,6 +74,7 @@ describe('SidebarPinned', () => {
     expect(wrapper.get('.side-pinned-title').text().trim()).toBe('Pinned')
     const rows = wrapper.findAll('.side-pin')
     expect(rows).toHaveLength(2)
+    expect(wrapper.get('.side-pinned-list').findAll('.side-pin')).toHaveLength(2)
     expect(rows[0]!.text()).toContain('ActRaiser')
     expect(rows[0]!.find('img').attributes('src')).toBe('/api/cover/116?size=small')
     expect(rows[1]!.text()).toContain('Super Metroid')
