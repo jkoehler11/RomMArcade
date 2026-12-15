@@ -80,6 +80,18 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.7': [
     { text: 'On a 1024x600 cabinet the PIN sheet now fits its whole keypad while a long lockout message is showing.', bigPicture: true },
   ],
+  // The UI batch after 0.21.7: the RecompLauncher-shaped shell, the catalog
+  // Library, the action menu and game page, the Downloads/Achievements/Updates
+  // destinations, play time and troubleshooting.  Every line is visible on a
+  // desktop home (no Big Picture flag), so a crossing from 0.21.5 draws one
+  // 0.21.6 line plus these.
+  '0.21.8': [
+    { text: 'A new launcher-shaped layout: a collapsible sidebar, a catalog Library with filters, a reworked game page, and one action menu on every card and game page.' },
+    { text: 'Downloads and Achievements are sidebar pages, and Updates moved into the sidebar with a launch notice.' },
+    { text: 'Games show a Your Play Time card and offer Troubleshoot and Reset Play Time in their action menu.' },
+    { text: 'Big Picture has its own sidebar button, Settings sits on one tab strip, and the top bar is trimmed back.' },
+    { text: 'Jukebox playback names the missing GStreamer package instead of hanging, and Downloads can clear finished rows.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
