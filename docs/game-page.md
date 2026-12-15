@@ -17,6 +17,10 @@ plain game file gets no release chip; only the unusual ones are labelled. Size, 
 where the file lives are facts about the file and sit in the rail instead, so the header stays a
 heading rather than a row of chips.
 
+The hero's right side carries the page's one primary action — **Play**, **Install & play**,
+**Install game**, **Turn on emulation** or **Manage emulator**, whichever the state calls for —
+beside the `…` button that opens the action menu. A blocked launch says why in the button's title.
+
 ## The rail
 
 The right-hand rail is the page's action and metadata panel, drawn as two stacked cards like a
@@ -24,16 +28,14 @@ launcher's action rail beside a specs panel: the actions card first, then the sa
 file details. It is sticky: switching tabs never moves the thing you press, and a scroll through
 the Overview never takes Play off screen.
 
-- **The primary action first** — **Play**, **Install & play**, **Install game**, or **Turn on
-  emulation**, whichever the state calls for. A blocked launch says why in the button's title.
-- **Then the secondary actions**: **Install only**, **Favorite**, **Play next**, **Manage
-  emulator**, and full-width rows for **Open in RomM** and **Open in Steam** when RomM has a Steam
-  match. Favorites and Play Next are RomM collections, so a press only flips the button once RomM
-  has answered.
-- **More actions** opens the same menu a card's right-click (or its `…` button) opens: Play/Install,
-  Game page, Add/Remove from Favorites, Queue in/Remove from Play Next, Saves, Achievements, Open
-  in RomM and Uninstall — plus **Update <emulator>** when a launch stopped on a pending emulator
-  update. Both surfaces read one registry, so the list and its order are identical.
+- **The secondary actions**: **Install only** while the game is not installed, **Favorite**,
+  **Play next**, **Uninstall** when installed, **Manage emulator**, and full-width rows for **Open
+  in RomM** and **Open in Steam** when RomM has a Steam match. Favorites and Play Next are RomM
+  collections, so a press only flips the button once RomM has answered. The hero's `…` button opens
+  the same action menu a card's right-click (or its `…` button) opens: Play/Install, Game page,
+  Add/Remove from Favorites, Queue in/Remove from Play Next, Saves, Achievements, Open in RomM and
+  Uninstall — plus **Update <emulator>** when a launch stopped on a pending emulator update. Both
+  surfaces read one registry, so the list and its order are identical.
 - **Launch line** — the emulator and core, and the **Play with** picker when EmuLibrary offers more
   than one emulator for the platform. The choice is saved per platform and rebuilds the page in
   place. See [emulibrary.md](emulibrary.md#choosing-the-emulator).

@@ -2,7 +2,11 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Select from 'primevue/select'
-import type { RomDetail } from '@/api/types'
+import type { PlatformMapping, RomDetail } from '@/api/types'
+import { useGameMenu } from '@/composables/useGameMenu'
+import { useRomActions } from '@/composables/useRomActions'
+import { installLabel } from '@/lib/format'
+import { gameState, playBlocker } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 
 /**
@@ -21,6 +25,33 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const actions = useRomActions()
+const menu = useGameMenu()
+
+const state = computed(() => gameState(props.rom))
+const mapping = computed<PlatformMapping>(() => props.rom.mapping || {})
+const emuOn = computed(() => mapping.value.enabled !== false)
+const blocker = computed(() => playBlocker(mapping.value))
+const canPlay = computed(() => blocker.value === '')
+const missingEmulator = computed(() => emuOn.value && blocker.value === 'emulator')
+const missingCore = computed(() => emuOn.value && blocker.value === 'core')
+const busy = computed(() => actions.isBusy(props.rom.id))
+const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
+const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
+const playHint = computed(() => {
+  if (blocker.value === 'emulator') return `Install ${launcherName.value} first`
+  if (blocker.value === 'core') {
+    return coreNames.value
+      ? `Install the ${coreNames.value} core for ${launcherName.value} first`
+      : `Install a core for ${launcherName.value} first`
+  }
+  return 'No emulator is mapped for this platform'
+})
+const installable = computed(() => Boolean(mapping.value.path && mapping.value.launcher))
+const emulatorsRoute = computed(() => ({
+  path: '/emulators',
+  query: props.platformSlug ? { platform: props.platformSlug } : {},
+}))
 
 const company = computed(() => String(props.rom.platform_company || ''))
 const companyHref = computed(() => `/company/${encodeURIComponent(company.value)}`)
@@ -48,6 +79,18 @@ const activeTab = computed(() => String(route.params.tab || 'overview'))
 function changeVersion(value: number): void {
   void router.push(`/game/${value}/${activeTab.value}`)
 }
+
+function install(play: boolean): void {
+  void actions.installRom(props.rom, { play })
+}
+
+function play(): void {
+  void actions.playRom(props.rom.id)
+}
+
+function openMore(event: MouseEvent): void {
+  menu.openFromButton(props.rom, event.currentTarget as HTMLElement)
+}
 </script>
 
 <template>
@@ -74,27 +117,80 @@ function changeVersion(value: number): void {
       <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
       <div v-else class="cover-fallback"><div class="mono-plate">{{ (rom.platform_fs_slug || rom.platform_name || 'ROM').toUpperCase() }}</div><div class="name">{{ rom.name }}</div></div>
     </div>
-    <div>
-      <p class="eyebrow">{{ rom.platform_name || 'Game' }}<template v-if="genreText"> · {{ genreText }}</template></p>
-      <h1 class="game-title">{{ rom.name }}</h1>
-      <p v-if="rom.summary" class="game-hero-summary">{{ rom.summary }}</p>
+    <div class="game-hero-body">
+      <div class="game-hero-info">
+        <p class="eyebrow">{{ rom.platform_name || 'Game' }}<template v-if="genreText"> · {{ genreText }}</template></p>
+        <h1 class="game-title">{{ rom.name }}</h1>
+        <p v-if="rom.summary" class="game-hero-summary">{{ rom.summary }}</p>
 
-      <div v-if="versions.length > 1" class="version-pick">
-        <span>Version</span>
-        <Select
-          :model-value="rom.id"
-          :options="versions"
-          option-label="file_name"
-          option-value="id"
-          style="min-width:240px"
-          @update:model-value="changeVersion"
-        />
+        <div v-if="versions.length > 1" class="version-pick">
+          <span>Version</span>
+          <Select
+            :model-value="rom.id"
+            :options="versions"
+            option-label="file_name"
+            option-value="id"
+            style="min-width:240px"
+            @update:model-value="changeVersion"
+          />
+        </div>
+
+        <div v-if="versions.length > 1 || rom.has_multiple_files || releaseLabel" class="game-meta">
+          <span v-if="versions.length > 1" class="chip">{{ versions.length }} versions</span>
+          <span v-if="rom.has_multiple_files" class="chip">Multi-file</span>
+          <span v-if="releaseLabel" class="chip warn">{{ releaseLabel }}</span>
+        </div>
       </div>
 
-      <div v-if="versions.length > 1 || rom.has_multiple_files || releaseLabel" class="game-meta">
-        <span v-if="versions.length > 1" class="chip">{{ versions.length }} versions</span>
-        <span v-if="rom.has_multiple_files" class="chip">Multi-file</span>
-        <span v-if="releaseLabel" class="chip warn">{{ releaseLabel }}</span>
+      <div class="game-hero-actions">
+        <template v-if="!emuOn">
+          <RouterLink class="btn primary" :to="emulatorsRoute"><AppIcon name="settings" /> Turn on emulation</RouterLink>
+        </template>
+        <template v-else-if="state.installing">
+          <button class="btn primary installing" type="button" disabled>
+            <span class="spinner" /> {{ installLabel(state.job) }}
+          </button>
+        </template>
+        <template v-else-if="state.installed">
+          <button
+            class="btn primary"
+            type="button"
+            :disabled="!canPlay || busy"
+            :title="!canPlay ? playHint : 'Play'"
+            @click="play"
+          >
+            <span v-if="busy" class="spinner" />
+            <AppIcon v-else name="play" />
+            {{ busy ? 'Syncing saves…' : 'Play' }}
+          </button>
+        </template>
+        <template v-else-if="installable">
+          <button v-if="missingEmulator || missingCore" class="btn primary" type="button" @click="install(false)">
+            <AppIcon name="download" /> Install game
+          </button>
+          <button v-else class="btn primary" type="button" @click="install(true)">
+            <AppIcon name="download" /> Install &amp; play
+          </button>
+        </template>
+        <template v-else-if="mapping.path">
+          <button class="btn primary" type="button" @click="install(false)">
+            <AppIcon name="download" /> Install game
+          </button>
+        </template>
+        <RouterLink v-else class="btn primary" :to="emulatorsRoute">
+          <AppIcon name="settings" /> Manage emulator
+        </RouterLink>
+
+        <button
+          class="btn hero-more"
+          type="button"
+          aria-haspopup="menu"
+          :aria-label="`More actions for ${rom.name}`"
+          title="More actions"
+          @click="openMore"
+        >
+          <AppIcon name="more" :size="16" />
+        </button>
       </div>
     </div>
   </div>

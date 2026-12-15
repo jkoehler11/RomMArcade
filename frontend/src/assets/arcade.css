@@ -450,6 +450,13 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .game-hero { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr); gap: clamp(18px, 2.6vw, 30px); align-items: start;
   padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .game-hero .art { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--line-soft); aspect-ratio: 3 / 4; background: var(--panel-2); }
+/* The hero's right side carries the page's one primary action beside the
+   overflow button, the way a launcher puts its CTA on the banner's baseline. */
+.game-hero-body { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-width: 0; }
+.game-hero-info { flex: 1 1 auto; min-width: 0; }
+.game-hero-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; flex: none; padding-bottom: 4px; }
+.game-hero-actions .btn { height: 42px; padding: 0 16px; font-size: 14.5px; }
+.game-hero-actions .btn.hero-more { width: 42px; padding: 0; justify-content: center; }
 .game-hero .art img { width: 100%; height: 100%; object-fit: cover; }
 .game-title { margin: 4px 0 10px; font-size: clamp(24px, 3.4vw, 40px); line-height: 1.03; letter-spacing: -.04em; font-weight: 850; }
 .game-hero-summary { margin: 0 0 14px; max-width: 68ch; color: var(--muted); font-size: 14.5px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1298,9 +1305,15 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   .topnav { display: none; }
   .topbar { gap: 12px; }
   .game-hero { grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 14px; padding: 14px; }
+  .game-hero-body { flex-direction: column; align-items: stretch; gap: 12px; }
+  .game-hero-actions { justify-content: flex-start; padding-bottom: 0; }
   .form-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
+  /* The hero's action cluster needs the full column at phone width, so the
+     cover goes above the title instead of beside it. */
+  .game-hero { grid-template-columns: minmax(0, 1fr); }
+  .game-hero .art { width: 128px; }
   .topbar { height: 58px; }
   .brand-text { font-size: 17px; }
   .searchbox { width: 100%; max-width: 200px; }

@@ -7,13 +7,12 @@ import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { PlatformMapping, RomDetail } from '@/api/types'
-import { useGameMenu } from '@/composables/useGameMenu'
 import { useRomActions } from '@/composables/useRomActions'
 import { useRomWrites } from '@/composables/useRomWrites'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
-import { fmtBytes, installLabel } from '@/lib/format'
-import { gameState, playBlocker, romRoute } from '@/lib/rom'
+import { fmtBytes } from '@/lib/format'
+import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 
 /**
@@ -38,29 +37,13 @@ const confirm = useConfirm()
 const queryClient = useQueryClient()
 const actions = useRomActions()
 const writes = useRomWrites()
-const menu = useGameMenu()
 const status = useStatusStore()
 const toasts = useToasts()
 
 const state = computed(() => gameState(props.rom))
 const mapping = computed<PlatformMapping>(() => props.rom.mapping || {})
 const emuOn = computed(() => mapping.value.enabled !== false)
-const blocker = computed(() => playBlocker(mapping.value))
-const canPlay = computed(() => blocker.value === '')
-const missingEmulator = computed(() => emuOn.value && blocker.value === 'emulator')
-const missingCore = computed(() => emuOn.value && blocker.value === 'core')
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
-const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
-const playHint = computed(() => {
-  if (blocker.value === 'emulator') return `Install ${launcherName.value} first`
-  if (blocker.value === 'core') {
-    return coreNames.value
-      ? `Install the ${coreNames.value} core for ${launcherName.value} first`
-      : `Install a core for ${launcherName.value} first`
-  }
-  return 'No emulator is mapped for this platform'
-})
-const busy = computed(() => actions.isBusy(props.rom.id))
 /**
  * Favorites are a collection in RomM, so the star is its own little write:
  * flip it optimistically only after RomM answers, and refresh the game so a
@@ -136,16 +119,8 @@ async function togglePlayNext(): Promise<void> {
   queueBusy.value = false
 }
 
-function openMore(event: MouseEvent): void {
-  menu.openFromButton(props.rom, event.currentTarget as HTMLElement)
-}
-
-function install(play: boolean): void {
-  void actions.installRom(props.rom, { play })
-}
-
-function play(): void {
-  void actions.playRom(props.rom.id)
+function installOnly(): void {
+  void actions.installRom(props.rom, { play: false })
 }
 
 function uninstall(): void {
@@ -182,34 +157,14 @@ void activeTab
   <div class="rail-stack">
   <section class="rail-card rail-action-card" aria-label="Game actions">
     <div class="rail-actions">
-      <template v-if="!emuOn">
-        <RouterLink class="btn wide" :to="emulatorsRoute"><AppIcon name="settings" /> Turn on emulation</RouterLink>
-      </template>
-      <template v-else-if="state.installing">
-        <button class="btn primary wide installing" type="button" disabled>
-          <span class="spinner" /> {{ installLabel(state.job) }}
-        </button>
-      </template>
-      <template v-else-if="state.installed">
-        <button class="btn primary wide" type="button" :disabled="!canPlay || busy" :title="!canPlay ? playHint : 'Play'" @click="play">
-          <span v-if="busy" class="spinner" />
-          <AppIcon v-else name="play" />
-          {{ busy ? 'Syncing saves…' : 'Play' }}
-        </button>
-      </template>
-      <template v-else-if="mapping.path && mapping.launcher">
-        <button v-if="missingEmulator || missingCore" class="btn primary wide" type="button" @click="install(false)">
-          <AppIcon name="download" /> Install game
-        </button>
-        <button v-else class="btn primary wide" type="button" @click="install(true)">
-          <AppIcon name="download" /> Install &amp; play
-        </button>
-        <button class="btn wide" type="button" @click="install(false)">Install only</button>
-      </template>
-      <template v-else-if="mapping.path">
-        <button class="btn primary wide" type="button" @click="install(false)"><AppIcon name="download" /> Install game</button>
-      </template>
-      <RouterLink v-else class="btn wide" :to="emulatorsRoute"><AppIcon name="settings" /> Manage emulator</RouterLink>
+      <button
+        v-if="!state.installed && !state.installing && mapping.path && mapping.launcher"
+        class="btn wide"
+        type="button"
+        @click="installOnly"
+      >
+        <AppIcon name="download" /> Install only
+      </button>
 
       <button
         class="btn star"
@@ -258,15 +213,6 @@ void activeTab
       <a v-if="steamLink" class="btn ghost wide" :href="steamLink" title="Open this game in the Steam client">
         Open in Steam <AppIcon name="external" :size="14" />
       </a>
-      <button
-        class="btn ghost wide rail-more"
-        type="button"
-        aria-haspopup="menu"
-        :aria-label="`More actions for ${rom.name}`"
-        @click="openMore"
-      >
-        <AppIcon name="more" :size="15" /> More actions
-      </button>
     </div>
   </section>
 

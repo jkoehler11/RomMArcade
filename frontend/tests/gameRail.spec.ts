@@ -1,8 +1,9 @@
 /**
- * The game page's right rail is the page's action and metadata panel: one
- * primary action that matches the game's state, the secondary verbs beside it,
- * and the file's facts underneath.  These rows pin that state machine and the
- * three-state facts the rail replaced the Overview grid with.
+ * The game page's right rail holds the secondary verbs and the file's facts;
+ * the hero now carries the one primary action (#266).  These rows pin what is
+ * left in the rail — Install only, the collection buttons, Uninstall, Manage
+ * emulator, the external links and the facts — and that the primary verb was
+ * moved out rather than duplicated.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -90,25 +91,21 @@ describe('GameRail', () => {
     actions.uninstall.mockResolvedValue(true)
   })
 
-  it('offers Install & play as the primary action when the game is not installed', async () => {
+  it('keeps Install only in the rail while the hero carries the primary verb', async () => {
     const wrapper = mountRail(rom())
-    const primary = wrapper.get('.btn.primary')
-    expect(primary.text()).toContain('Install & play')
-    await primary.trigger('click')
-    expect(actions.installRom).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), { play: true })
-
+    expect(wrapper.find('.btn.primary').exists()).toBe(false)
     const only = wrapper.findAll('button').find((button) => button.text().trim() === 'Install only')
     expect(only).toBeTruthy()
     await only!.trigger('click')
-    expect(actions.installRom).toHaveBeenLastCalledWith(expect.objectContaining({ id: 116 }), { play: false })
+    expect(actions.installRom).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), { play: false })
+    expect(wrapper.find('.btn.star').exists()).toBe(true)
+    expect(wrapper.find('.btn.queue').exists()).toBe(true)
   })
 
-  it('offers Play and Uninstall once the game is installed', async () => {
+  it('keeps Uninstall and the collection buttons once the game is installed', async () => {
     const wrapper = mountRail(rom({ installed: { rom_id: 116, name: 'ActRaiser', platform: 'snes' } as never }))
-    const primary = wrapper.get('.btn.primary')
-    expect(primary.text()).toContain('Play')
-    await primary.trigger('click')
-    expect(actions.playRom).toHaveBeenCalledWith(116)
+    expect(wrapper.find('.btn.primary').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Install only')
 
     const uninstall = wrapper.get('.btn.danger')
     expect(uninstall.text()).toContain('Uninstall')
@@ -117,20 +114,24 @@ describe('GameRail', () => {
     const options = confirmRequire.mock.calls[0]![0] as { accept: () => Promise<void> }
     await options.accept()
     expect(actions.uninstall).toHaveBeenCalledWith(116, true)
+
+    const star = wrapper.get('.btn.star')
+    await star.trigger('click')
+    await Promise.resolve()
+    expect(apiMock.setFavorite).toHaveBeenCalledWith(116, true)
   })
 
-  it('shows the running job on the disabled primary control instead of a second install', () => {
+  it('drops Install only while the install job is in flight', () => {
     const wrapper = mountRail(rom({ install_job: { rom_id: 116, status: 'downloading', progress: 0.42 } as never }))
-    const primary = wrapper.get('button.btn.primary')
-    expect(primary.attributes('disabled')).toBeDefined()
-    expect(primary.text()).toContain('Installing 42%')
-    expect(wrapper.findAll('.btn.primary')).toHaveLength(1)
+    expect(wrapper.find('.btn.primary').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Install only')
+    expect(wrapper.find('.btn.star').exists()).toBe(true)
   })
 
-  it('does not offer a launch when emulation is off', () => {
+  it('reads emulation as off without offering a launch in the rail', () => {
     const wrapper = mountRail(rom({ mapping: { enabled: false } }))
-    expect(wrapper.text()).toContain('Turn on emulation')
     expect(wrapper.text()).toContain('Emulator management is off')
+    expect(wrapper.text()).not.toContain('Turn on emulation')
     expect(wrapper.find('.btn.primary').exists()).toBe(false)
   })
 
