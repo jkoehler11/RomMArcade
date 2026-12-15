@@ -5,17 +5,21 @@ import { useConfirm } from 'primevue/useconfirm'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { RomDetail, Track } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
 import { usePlayer } from '@/composables/usePlayer'
 import { useToasts } from '@/composables/useToasts'
 import { fmtMinutes } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
+import JukeboxAudioNotice from '../jukebox/JukeboxAudioNotice.vue'
 
 const props = defineProps<{ rom: RomDetail }>()
 const confirm = useConfirm()
 const queryClient = useQueryClient()
 const player = usePlayer()
+const status = useStatusStore()
 const toasts = useToasts()
+const blocked = computed(() => !status.jukeboxReady.value)
 
 const tracksQuery = useQuery({
   queryKey: computed(() => keys.romSoundtracks(props.rom.id)),
@@ -36,12 +40,14 @@ function clock(seconds: number | undefined): string {
 }
 
 function play(start = 0, shuffle = false): void {
+  if (blocked.value) return
   if (shuffle) player.shuffle.value = true
   else player.shuffle.value = false
   void player.playQueue(tracks.value, start, props.rom.name)
 }
 
 function playTrack(track: Track): void {
+  if (blocked.value) return
   const index = tracks.value.findIndex((entry) => entry.id === track.id)
   void player.playQueue(tracks.value, Math.max(0, index), props.rom.name)
 }
@@ -89,14 +95,27 @@ async function star(track: Track): Promise<void> {
       <RouterLink class="btn primary" to="/jukebox">Open the Jukebox</RouterLink>
     </EmptyState>
     <template v-else>
+      <JukeboxAudioNotice compact />
       <div class="soundtrack-head">
         <div class="grow">
           <div class="saves-title">Soundtrack <span class="chip">{{ tracks.length }} tracks</span> <span class="chip">{{ fmtMinutes(totalSeconds) }}</span></div>
           <p class="note">RomM reads tags and serves the files; the player bar follows the queue across pages.</p>
         </div>
         <div class="row">
-          <button class="btn primary" type="button" @click="play(0, false)"><AppIcon name="play" /> Play all</button>
-          <button class="btn" type="button" @click="play(0, true)"><AppIcon name="shuffle" /> Shuffle</button>
+          <button
+            class="btn primary"
+            type="button"
+            :disabled="blocked"
+            :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : undefined"
+            @click="play(0, false)"
+          ><AppIcon name="play" /> Play all</button>
+          <button
+            class="btn"
+            type="button"
+            :disabled="blocked"
+            :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : undefined"
+            @click="play(0, true)"
+          ><AppIcon name="shuffle" /> Shuffle</button>
         </div>
       </div>
 
@@ -109,7 +128,14 @@ async function star(track: Track): Promise<void> {
           @click="playTrack(track)"
         >
           <span class="jukebox-index">{{ track.disc && Number(track.disc) > 1 ? `${track.disc}-${index + 1}` : index + 1 }}</span>
-          <button class="jukebox-row-play" type="button" :aria-label="`Play ${track.title || 'track'}`" @click.stop="playTrack(track)">
+          <button
+            class="jukebox-row-play"
+            type="button"
+            :disabled="blocked"
+            :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : undefined"
+            :aria-label="`Play ${track.title || 'track'}`"
+            @click.stop="playTrack(track)"
+          >
             <AppIcon :name="Number(track.id) === currentId && player.playing.value ? 'pause' : 'play'" :size="13" />
           </button>
           <div class="jukebox-track-main">

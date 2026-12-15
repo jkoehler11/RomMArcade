@@ -17,7 +17,7 @@ import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any, Callable, List
 
 from . import media
 from .naming import InstallError, bios_target, install_path, is_multi_file, rom_file, sanitize_name
@@ -268,6 +268,27 @@ class DownloadManager:
     def active(self) -> bool:
         with self._lock:
             return any(j["status"] in ("queued", "downloading", "extracting") for j in self._jobs.values())
+
+    def clear_finished(self) -> List[str]:
+        """Drop completed and canceled jobs; active and failed rows stay.
+
+        Done and canceled jobs only live for this run, so clearing them is a
+        queue-list operation and touches no file on disk.  Error rows stay so
+        a failed download is still there to read after the cleanup.
+        """
+        with self._lock:
+            removed = [
+                job_id
+                for job_id, job in self._jobs.items()
+                if job.get("status") in ("done", "canceled")
+            ]
+            for job_id in removed:
+                self._jobs.pop(job_id, None)
+                self._cancels.pop(job_id, None)
+                self._responses.pop(job_id, None)
+        if removed:
+            self._persist()
+        return removed
 
     def cancel(self, job_id: str) -> dict[str, Any] | None:
         """Stop a job now: it reads as canceled before this returns.

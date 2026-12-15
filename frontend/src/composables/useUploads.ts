@@ -175,6 +175,11 @@ export const useUploadsStore = createGlobalState(() => {
     items.value = items.value.filter((entry) => entry !== item)
   }
 
+  /** Drop finished and canceled uploads; failed and live rows stay. */
+  function clearFinished(): void {
+    items.value = items.value.filter((entry: UploadItem) => !['done', 'canceled'].includes(entry.state))
+  }
+
   function send(item: UploadItem): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest()
@@ -365,5 +370,5 @@ export const useUploadsStore = createGlobalState(() => {
     return { uploaded, failed, skipped }
   }
 
-  return { items, active, forget, queueFor, addToQueue, remove, cancel, dismiss, uploadAll }
+  return { items, active, forget, queueFor, addToQueue, remove, cancel, dismiss, clearFinished, uploadAll }
 })

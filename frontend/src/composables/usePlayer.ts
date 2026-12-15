@@ -2,6 +2,7 @@ import { createGlobalState, useLocalStorage } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
 import type { Track } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
 import { toast } from '@/composables/useToasts'
 
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -12,6 +13,8 @@ export type RepeatMode = 'off' | 'all' | 'one'
  * router, and the OS media widget gets the same state through the service.
  */
 export const usePlayer = createGlobalState(() => {
+  const status = useStatusStore()
+  const blocked = computed(() => !status.jukeboxReady.value)
   const queue = useLocalStorage<Track[]>('rommarcade.player.queue', [])
   const index = useLocalStorage<number>('rommarcade.player.index', 0)
   const volume = useLocalStorage<number>('rommarcade.player.volume', 0.85)
@@ -253,6 +256,7 @@ export const usePlayer = createGlobalState(() => {
   }
 
   async function playQueue(tracks: Track[], start = 0, name = ''): Promise<void> {
+    if (blocked.value) return
     const playable = tracks.filter((track) => track && track.stream)
     if (!playable.length) {
       toast('Nothing to play: this album has no tracks RomM can stream.', 'bad')
@@ -266,6 +270,7 @@ export const usePlayer = createGlobalState(() => {
   }
 
   async function playCurrent(): Promise<void> {
+    if (blocked.value) return
     const track = current.value
     if (!track) return
     const element = init()
@@ -283,6 +288,7 @@ export const usePlayer = createGlobalState(() => {
   }
 
   async function toggle(): Promise<void> {
+    if (blocked.value) return
     if (!current.value) return
     const element = init()
     if (!element.src) setSource(current.value)

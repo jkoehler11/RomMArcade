@@ -7,16 +7,30 @@ const state = vi.hoisted(() => ({
   items: null as unknown as { value: Record<string, unknown>[] },
   forgotten: [] as string[],
   pushed: [] as unknown[],
+  clearedDownloads: 0,
+  clearedUploads: 0,
 }))
 
 vi.mock('@/composables/useDownloads', () => ({
-  useDownloadsStore: () => ({ jobs: state.jobs, cancel: () => {} }),
+  useDownloadsStore: () => ({
+    jobs: state.jobs,
+    cancel: () => {},
+    clearFinished: async () => {
+      state.clearedDownloads += 1
+      state.jobs.value = state.jobs.value.filter((job: Record<string, unknown>) => !['done', 'canceled'].includes(String(job.status)))
+      return 1
+    },
+  }),
 }))
 vi.mock('@/composables/useUploads', () => ({
   useUploadsStore: () => ({
     items: state.items,
     dismiss: () => {},
     cancel: () => {},
+    clearFinished: () => {
+      state.clearedUploads += 1
+      state.items.value = state.items.value.filter((item: Record<string, unknown>) => !['done', 'canceled'].includes(String(item.state)))
+    },
     forget: (item: { platform: string }) => {
       state.forgotten.push(item.platform)
       return item.platform
@@ -41,6 +55,8 @@ describe('DownloadTray speed label', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     localStorage.clear()
+    state.clearedDownloads = 0
+    state.clearedUploads = 0
     state.jobs = ref([
       { id: 'job-1', name: 'Game', status: 'downloading', progress: 0.1, received: 10 * MB, total: 100 * MB, speed: 10 * MB },
     ])
@@ -128,6 +144,8 @@ describe('DownloadTray close', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     localStorage.clear()
+    state.clearedDownloads = 0
+    state.clearedUploads = 0
     state.jobs = ref([])
     state.items = ref([])
   })
@@ -280,6 +298,51 @@ describe('DownloadTray close', () => {
     await nextTick()
     expect(wrapper.find('.tray').exists()).toBe(false)
     expect(wrapper.find('.tray-pill').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('offers Clear All that drops done and canceled rows but keeps failures and active work', async () => {
+    state.jobs.value = [
+      { id: 'job-active', name: 'Active', status: 'downloading', progress: 0.2, received: MB, total: 5 * MB, speed: MB },
+      { id: 'job-done', name: 'Done', status: 'done', progress: 1, received: MB, total: MB, speed: 0 },
+      { id: 'job-canceled', name: 'Canceled', status: 'canceled', progress: 0, received: 0, total: MB, speed: 0 },
+      { id: 'job-failed', name: 'Failed', status: 'error', error: 'Disk full', progress: 0.1, received: 0, total: MB },
+    ]
+    state.items.value = [
+      { id: 'up-done', name: 'Upload done', state: 'done', percent: 100, sent: MB, size: MB, speed: 0 },
+      { id: 'up-canceled', name: 'Upload canceled', state: 'canceled', percent: 0, sent: 0, size: MB, speed: 0 },
+      { id: 'up-error', name: 'Upload failed', state: 'error', percent: 0, sent: 0, size: MB, speed: 0 },
+      { id: 'up-live', name: 'Upload live', state: 'uploading', percent: 10, sent: MB, size: 2 * MB, speed: MB },
+    ]
+    const wrapper = mountTray()
+    await nextTick()
+    const clear = () => wrapper.findAll('.tray-head button').find((button: { text: () => string }) => button.text().includes('Clear All'))!
+    expect(clear().attributes('disabled')).toBeUndefined()
+
+    await clear().trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(state.clearedDownloads).toBe(1)
+    expect(state.clearedUploads).toBe(1)
+    expect(state.jobs.value.map((job: Record<string, unknown>) => job.id)).toEqual(['job-active', 'job-failed'])
+    expect(state.items.value.map((item: Record<string, unknown>) => item.id)).toEqual(['up-error', 'up-live'])
+    expect(clear().attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('disables Clear All while only active or failed rows are present', async () => {
+    state.jobs.value = [
+      { id: 'job-active', name: 'Active', status: 'downloading', progress: 0.2, received: MB, total: 5 * MB, speed: MB },
+      { id: 'job-failed', name: 'Failed', status: 'error', error: 'Disk full', progress: 0, received: 0, total: MB },
+    ]
+    state.items.value = []
+    const wrapper = mountTray()
+    await nextTick()
+    const clear = wrapper.findAll('.tray-head button').find((button: { text: () => string }) => button.text().includes('Clear All'))!
+    expect(clear.attributes('disabled')).toBeDefined()
+    await clear.trigger('click')
+    expect(state.clearedDownloads).toBe(0)
+    expect(state.clearedUploads).toBe(0)
     wrapper.unmount()
   })
 })

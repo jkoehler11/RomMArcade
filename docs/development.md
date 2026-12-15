@@ -26,10 +26,11 @@ Local builds print the bare version. To see what a packaged app shows for a stam
 `rommarcade/_build.py`, so restore it afterwards (`git checkout -- rommarcade/_build.py`) — a
 committed sha would make every later build claim that commit, and the stamp test fails on it.
 
-Linux also needs WebKitGTK and PyGObject from the distribution, for example on Arch:
+Linux also needs WebKitGTK and PyGObject from the distribution, plus GStreamer's good plugins for
+Jukebox audio, for example on Arch:
 
 ```bash
-sudo pacman -S webkit2gtk-4.1 python-gobject
+sudo pacman -S webkit2gtk-4.1 python-gobject gst-plugins-good
 ```
 
 Run the app:

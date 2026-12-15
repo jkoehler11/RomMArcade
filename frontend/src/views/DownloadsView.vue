@@ -102,6 +102,19 @@ async function cancel(job: InstallJob): Promise<void> {
   }
 }
 
+const clearable = computed(() => jobs.value.filter((job: InstallJob) => ['done', 'canceled'].includes(job.status)).length)
+const clearing = ref(false)
+
+async function clearAll(): Promise<void> {
+  if (!clearable.value) return
+  clearing.value = true
+  try {
+    await downloads.clearFinished()
+  } finally {
+    clearing.value = false
+  }
+}
+
 onMounted(() => {
   void refresh()
 })
@@ -112,6 +125,15 @@ onMounted(() => {
     <template #actions>
       <button class="btn small" type="button" :disabled="refreshing" @click="refresh">
         <AppIcon name="refresh" :size="14" /> Refresh
+      </button>
+      <button
+        class="btn small"
+        type="button"
+        :disabled="clearing || !clearable"
+        :title="clearable ? 'Remove completed and cancelled downloads from this list' : 'Nothing finished or cancelled to clear'"
+        @click="clearAll"
+      >
+        <AppIcon name="trash" :size="14" /> {{ clearing ? 'Clearing…' : 'Clear All' }}
       </button>
     </template>
   </PageHeader>

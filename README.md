@@ -50,8 +50,9 @@ you have is the setup that plays.
 - **Downloads, in full.** The **Downloads** page shows the live install queue — active downloads
   with progress, byte counts and speed, then recent completed, failed and cancelled jobs — with a
   Cancel button and a link to each game. The **Downloads** sidebar entry carries a count of active
-  downloads and uploads, so the number disappears when nothing is moving. Unfinished work still
-  resumes after a restart.
+  downloads and uploads, so the number disappears when nothing is moving. **Clear All**, on the page
+  and the Activities tray, removes completed and cancelled rows only; active work and failures stay.
+  Unfinished work still resumes after a restart.
 - **Updates, in the sidebar.** The **Updates** page holds RomMArcade and emulator updates,
   including live install progress. Its sidebar entry carries a count badge of everything waiting
   (the app release plus emulator updates) and clears when there is nothing to install. On launch,
@@ -199,7 +200,7 @@ WebKitGTK 4.1 from the distribution, and nothing has run it there.
 
 | Platform | Install |
 | --- | --- |
-| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, and FUSE (`fuse3`) to mount. |
+| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, GStreamer's good plugins (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian) for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 | **macOS** | No `.pkg` ships with a release. The macOS build is run by hand and is Intel-only, so an Apple Silicon Mac needs Rosetta 2, or build it from source. |
@@ -211,8 +212,10 @@ back off again.
 On Arch Linux, the Linux runtime dependencies are:
 
 ```bash
-sudo pacman -S webkit2gtk-4.1 python-gobject
+sudo pacman -S webkit2gtk-4.1 python-gobject gst-plugins-good
 ```
+
+The Jukebox on Linux plays through WebKitGTK's GStreamer backend. Without the good plugin set the desktop window can lock up when a track starts, so RomMArcade checks the audio elements before offering Play, keeps Play disabled while they are missing, and names the package to install in a message box.
 
 Building from source is a separate, short guide: [Development](docs/development.md).
 

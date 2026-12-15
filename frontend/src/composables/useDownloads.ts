@@ -131,7 +131,29 @@ export const useDownloadsStore = createGlobalState(() => {
     }
   }
 
-  return { jobs, busy, apply, pollPulse, start, stop, refresh, cancel, onJobDone }
+  /** Drop completed and canceled rows on the server and in this store. */
+  async function clearFinished(): Promise<number> {
+    try {
+      const removed = jobs.value
+        .filter((job: InstallJob) => ['done', 'canceled'].includes(job.status))
+        .map((job: InstallJob) => job.id)
+      const result = await api.clearDownloads()
+      apply(result.downloads || [])
+      for (const id of removed) {
+        for (const set of [seenDone, seenError, seenCanceled, announcedCanceled]) {
+          for (const key of [...set]) {
+            if (key.startsWith(`${id}:`)) set.delete(key)
+          }
+        }
+      }
+      return Number(result.cleared ?? removed.length) || 0
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'bad')
+      return 0
+    }
+  }
+
+  return { jobs, busy, apply, pollPulse, start, stop, refresh, cancel, clearFinished, onJobDone }
 
   function onJobDone(handler: (job: InstallJob) => void): () => void {
     doneHandlers.add(handler)

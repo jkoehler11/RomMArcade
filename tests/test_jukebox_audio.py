@@ -1,0 +1,164 @@
+"""The Jukebox's Linux webview audio check.
+
+WebKitGTK plays audio through host GStreamer plugins and wedges the window
+when `autoaudiosink` is missing.  These tests pin the element-to-package
+mapping and the probe's parsing without needing GStreamer installed.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from rommarcade import audio_requirements  # noqa: E402
+from rommarcade.server import App  # noqa: E402
+
+
+def all_present() -> dict[str, bool]:
+    elements = [name for name, _family in audio_requirements.ELEMENT_REQUIREMENTS]
+    elements += [option for _label, options, _family in audio_requirements.DECODER_GROUPS for option in options]
+    return {element: True for element in elements}
+
+
+class EvaluateTests(unittest.TestCase):
+    def test_the_laptops_missing_good_plugins_name_one_package(self) -> None:
+        present = all_present()
+        for element in ("autoaudiosink", "mpegaudioparse", "id3demux", "flacparse", "wavparse", "qtdemux"):
+            present[element] = False
+        result = audio_requirements.evaluate(present, "pacman")
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["missing_packages"], ["gst-plugins-good"])
+        self.assertEqual(result["install_command"], "sudo pacman -S --needed gst-plugins-good")
+        self.assertIn("autoaudiosink", result["missing_elements"])
+        self.assertIn("flacparse", result["missing_elements"])
+
+    def test_everything_present_is_ready_with_nothing_to_install(self) -> None:
+        result = audio_requirements.evaluate(all_present(), "pacman")
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["missing_elements"], [])
+        self.assertEqual(result["missing_packages"], [])
+        self.assertEqual(result["install_command"], "")
+
+    def test_missing_core_elements_ask_for_base(self) -> None:
+        present = all_present()
+        present["playbin"] = False
+        result = audio_requirements.evaluate(present, "apt-get")
+        self.assertEqual(result["missing_packages"], ["gstreamer1.0-plugins-base"])
+        self.assertEqual(result["install_command"],
+                         "sudo apt install gstreamer1.0-plugins-base")
+
+    def test_missing_mp3_decoder_asks_for_libav(self) -> None:
+        present = all_present()
+        for option in ("avdec_mp3", "mpg123audiodec", "mad"):
+            present[option] = False
+        result = audio_requirements.evaluate(present, "pacman")
+        self.assertIn("gst-libav", result["missing_packages"])
+        self.assertIn("MP3 decoder", result["missing_elements"])
+
+    def test_an_unknown_distro_lists_generic_names_without_a_command(self) -> None:
+        present = all_present()
+        present["autoaudiosink"] = False
+        result = audio_requirements.evaluate(present, "")
+        self.assertEqual(result["missing_packages"], ["GStreamer good plugins"])
+        self.assertEqual(result["install_command"], "")
+
+    def test_package_names_follow_each_manager(self) -> None:
+        self.assertEqual(audio_requirements.package_name("good", "dnf"), "gstreamer1-plugins-good")
+        self.assertEqual(audio_requirements.package_name("good", "zypper"), "gstreamer-plugins-good")
+        self.assertEqual(audio_requirements.package_name("good", "apk"), "gst-plugins-good")
+
+
+class ProbeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        audio_requirements._cached = None
+        audio_requirements._cached_at = 0.0
+
+    def test_listing_parses_plugin_and_element_lines(self) -> None:
+        listing = (
+            "playback:  playbin: Playbin\n"
+            "playback:  decodebin: Decodebin\n"
+            "app:  appsink: Appsink\n"
+            "typefindfunctions: audio/x-spc: spc\n"
+            "autodetect:  autoaudiosink: Auto audio sink\n"
+        )
+        found = audio_requirements._elements_from_listing(listing)
+        self.assertIn("playbin", found)
+        self.assertIn("autoaudiosink", found)
+        self.assertNotIn("audio/x-spc", found)
+
+    def test_probe_reads_one_listing_and_reports_the_missing_package(self) -> None:
+        listing = "\n".join(
+            f"plugin:  {element}: {element}"
+            for element, _family in audio_requirements.ELEMENT_REQUIREMENTS
+            if element != "autoaudiosink"
+        ) + "\n"
+        listing += "libav:  avdec_mp3: mp3\nlibav:  avdec_aac: aac\nlibav:  avdec_flac: flac\n"
+        completed = mock.Mock(returncode=0, stdout=listing)
+        with mock.patch.object(audio_requirements.shutil, "which",
+                               side_effect=lambda name: "/usr/bin/pacman" if name == "pacman"
+                               else "/usr/bin/gst-inspect-1.0" if name == "gst-inspect-1.0" else None), \
+                mock.patch.object(audio_requirements.subprocess, "run", return_value=completed) as run:
+            result = audio_requirements.check(fresh=True)
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["missing_packages"], ["gst-plugins-good"])
+        self.assertEqual(run.call_count, 1, "the probe uses one gst-inspect listing")
+        env = run.call_args.kwargs.get("env") or {}
+        self.assertNotIn("LD_LIBRARY_PATH", env)
+
+    def test_fresh_recheck_clears_the_cached_failure(self) -> None:
+        missing = mock.Mock(returncode=0, stdout="playback:  playbin: p\n")
+        fixed = mock.Mock(returncode=0, stdout="\n".join(
+            f"plugin:  {element}: {element}"
+            for element, _family in audio_requirements.ELEMENT_REQUIREMENTS
+        ) + "\nlibav:  avdec_mp3: mp3\nlibav:  avdec_aac: aac\nlibav:  avdec_flac: flac\n")
+        with mock.patch.object(audio_requirements.shutil, "which",
+                               side_effect=lambda name: "/usr/bin/pacman" if name == "pacman"
+                               else "/usr/bin/gst-inspect-1.0" if name == "gst-inspect-1.0" else None), \
+                mock.patch.object(audio_requirements.subprocess, "run", side_effect=[missing, fixed]):
+            first = audio_requirements.check(fresh=True)
+            self.assertFalse(first["ready"])
+            second = audio_requirements.check(fresh=True)
+        self.assertTrue(second["ready"])
+        self.assertEqual(second["missing_packages"], [])
+
+
+class AppStatusTests(unittest.TestCase):
+    def test_browser_mode_never_probes_the_host(self) -> None:
+        app = App.__new__(App)
+        app.jukebox_audio_check = False
+        with mock.patch.object(audio_requirements, "check") as probe:
+            self.assertEqual(app.jukebox_status(), {"ready": True})
+        probe.assert_not_called()
+
+    def test_linux_shell_reports_and_logs_the_missing_package(self) -> None:
+        app = App.__new__(App)
+        app.jukebox_audio_check = True
+        logged: list[str] = []
+
+        def log(message: str) -> None:
+            logged.append(message)
+
+        app.log = log
+        info = {
+            "ready": False,
+            "missing_elements": ["autoaudiosink"],
+            "missing_packages": ["gst-plugins-good"],
+            "install_command": "sudo pacman -S --needed gst-plugins-good",
+            "manager": "pacman",
+        }
+        with mock.patch.object(audio_requirements, "check", return_value=info) as probe:
+            result = app.jukebox_status(fresh=True)
+            app.jukebox_status(fresh=True)
+        self.assertEqual(result["missing_packages"], ["gst-plugins-good"])
+        self.assertEqual(probe.call_args.kwargs.get("fresh"), True)
+        self.assertEqual(len(logged), 1, "the missing-plugin line is logged once")
+        self.assertIn("gst-plugins-good", logged[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

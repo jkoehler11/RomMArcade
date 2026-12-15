@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   jobs: { value: [] as InstallJob[] },
   refresh: null as unknown as ReturnType<typeof vi.fn>,
   cancel: null as unknown as ReturnType<typeof vi.fn>,
+  clearFinished: null as unknown as ReturnType<typeof vi.fn>,
 }))
 vi.mock('@/composables/useDownloads', () => ({
   useDownloadsStore: () => state,
@@ -46,6 +47,7 @@ describe('DownloadsView', () => {
     state.jobs = { value: [] }
     state.refresh = vi.fn(async () => {})
     state.cancel = vi.fn(async () => {})
+    state.clearFinished = vi.fn(async () => 0)
   })
 
   it('shows the empty state with a way into the library and refreshes on mount', async () => {
@@ -130,5 +132,34 @@ describe('DownloadsView', () => {
     expect(rows[0]!.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('100')
     expect(rows[1]!.text()).toContain('Queued')
     expect(rows[1]!.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('0')
+  })
+
+  it('offers Clear All only when done or canceled rows exist, and clears them', async () => {
+    state.jobs = {
+      value: [
+        job({ id: 'j-a', status: 'downloading' }),
+        job({ id: 'j-b', name: 'Contra', status: 'error', error: 'Disk full' }),
+      ],
+    }
+    const wrapper = mountView()
+    await flushPromises()
+    const clear = () => wrapper.findAll('button').find((button: { text: () => string }) => button.text().includes('Clear All'))!
+    expect(clear().attributes('disabled')).toBeDefined()
+
+    state.jobs = {
+      value: [
+        job({ id: 'j-a', status: 'downloading' }),
+        job({ id: 'j-b', name: 'Contra', status: 'error', error: 'Disk full' }),
+        job({ id: 'j-c', name: 'Done', status: 'done', progress: 1 }),
+        job({ id: 'j-d', name: 'Canceled', status: 'canceled', progress: 0 }),
+      ],
+    }
+    const second = mountView()
+    await flushPromises()
+    const filled = second.findAll('button').find((button: { text: () => string }) => button.text().includes('Clear All'))!
+    expect(filled.attributes('disabled')).toBeUndefined()
+    await filled.trigger('click')
+    await flushPromises()
+    expect(state.clearFinished).toHaveBeenCalledTimes(1)
   })
 })

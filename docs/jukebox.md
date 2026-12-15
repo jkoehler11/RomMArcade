@@ -46,6 +46,11 @@ media widget work:
   play/pause/next/previous/stop keys drive it, and the widget shows the title,
   artist, album, cover art, position and length. If you have no session bus (a bare
   terminal, a headless box), the service simply does not start.
+  WebKitGTK also plays audio through the host's GStreamer plugins. When the good plugin
+  set (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian or Ubuntu) is
+  missing, starting a track locks up the window, so the Jukebox page opens a message box
+  naming the package and install command, and keeps every Play control disabled until
+  **Check again** sees the plugins. The Soundtrack tab shows the same requirement.
 - **Windows and macOS** — the page uses the browser's Media Session API, which is
   what those systems read for the media overlay and the keyboard's media keys.
 

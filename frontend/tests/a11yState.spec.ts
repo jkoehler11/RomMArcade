@@ -178,7 +178,6 @@ describe('App nav state', () => {
             template: '<a :href="String(to)" v-bind="$attrs"><slot /></a>',
           },
           UpdateAnnouncementModal: true,
-          ServerPill: true,
           SearchBox: true,
           DownloadTray: true,
           ToastStack: true,

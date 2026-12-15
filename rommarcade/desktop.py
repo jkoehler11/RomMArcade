@@ -474,6 +474,10 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     host = "127.0.0.1"
     wanted = int(port or data.get("web", {}).get("port") or 8790)
     app = App(cfg)
+    # WebKitGTK plays audio through the host's GStreamer plugins.  Ask the
+    # service to check them before the page offers Play: without the "good"
+    # plugin set, starting playback wedges the window instead of failing.
+    app.jukebox_audio_check = sys.platform.startswith("linux")
     if kiosk:
         # For this process only: the persisted flag is what the PIN unlocks, and
         # a launch flag must never become a way to clear it.
@@ -641,6 +645,9 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         # the window opened would make an update believe it can hand over, so
         # the job would park at "Restarting…" while the file is already new.
         app.exit_hook = None
+        # The page now runs in the user's browser, which has its own audio
+        # stack; the webview's GStreamer check no longer applies.
+        app.jukebox_audio_check = False
         print(f"{PRODUCT}: the window did not appear — opening {base} in your browser.")
         try:
             webbrowser.open(base)

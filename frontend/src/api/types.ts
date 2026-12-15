@@ -165,6 +165,21 @@ export interface HardwareStatus {
   label?: string
 }
 
+/** Whether this window can play the Jukebox.  The Linux desktop shell asks
+ *  before Play is offered because WebKitGTK plays through host GStreamer
+ *  plugins and locks the window up when the audio sink is missing. */
+export interface JukeboxStatus {
+  ready: boolean
+  /** GStreamer elements WebKitGTK could not resolve. */
+  missing_elements?: string[]
+  /** Packages that supply the missing pieces, named for this distribution. */
+  missing_packages?: string[]
+  /** One-line install command for this machine, empty when unknown. */
+  install_command?: string
+  /** The package manager the package names belong to (pacman, apt-get, …). */
+  manager?: string
+}
+
 export interface KioskStatus {
   enabled: boolean
   forced?: boolean
@@ -187,6 +202,8 @@ export interface Status {
   window?: WindowStatus
   /** Where the cabinet's pad edges come from (#366). */
   pad?: PadStatus
+  /** Whether the Jukebox can play through this shell's webview. */
+  jukebox?: JukeboxStatus
   emulation?: EmulationStatus | null
   emulator_updates?: EmulatorUpdateSummary
   patcher?: { extensions?: string[] }
