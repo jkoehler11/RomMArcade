@@ -284,7 +284,8 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
 </template>
 
 <style scoped>
-.server-settings { display: grid; gap: 16px; }
+.server-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.server-settings > * { min-width: 0; }
 .server-list { display: grid; gap: 6px; margin-bottom: 6px; }
 .server-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
 .server-row .info { flex: 1; min-width: 0; }

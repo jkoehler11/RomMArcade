@@ -44,7 +44,7 @@ const tab = computed(() => {
     </template>
   </PageHeader>
 
-  <div class="settings-grid">
+  <div class="settings-layout">
     <nav class="tabs" aria-label="Settings">
       <RouterLink
         v-for="entry in TABS"
@@ -52,8 +52,9 @@ const tab = computed(() => {
         class="tab"
         :class="{ active: tab === entry.key }"
         :to="`/settings/${entry.key}`"
+        :aria-current="tab === entry.key ? 'page' : undefined"
       >
-        <AppIcon :name="entry.icon" :size="16" />
+        <AppIcon :name="entry.icon" :size="15" />
         {{ entry.label }}
       </RouterLink>
     </nav>

@@ -1013,17 +1013,25 @@ body.has-player .toasts { bottom: 96px; }
 .bios-banner.compact .txt { font-size: 13px; line-height: 1.45; }
 
 /* ---------- settings ---------- */
-.settings-grid { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
-.tabs { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 90px; }
+/* One horizontal segmented strip over the page, like the game page's tabs:
+   the old two-column layout stacked a second sidebar beside the first and
+   made Settings read like a separate admin console. */
+.settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
+.tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 2px;
+  margin: 0; padding: 4px; border: 1px solid var(--line-soft); border-radius: 10px;
+  background: var(--bg-soft); position: sticky; top: 70px; z-index: 20; }
+.tabs::-webkit-scrollbar { display: none; }
 .tab {
-  display: flex; align-items: center; gap: 10px; padding: 10px 13px; border-radius: 9px;
-  border: 1px solid transparent; background: none; color: var(--muted); font-size: 15px;
-  font-weight: 600; cursor: pointer; text-align: left;
+  flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px;
+  border: 0; border-radius: 6px; background: none; color: var(--muted);
+  font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left;
+  text-decoration: none; white-space: nowrap;
 }
-.tab:hover { color: var(--text); background: rgba(255, 255, 255, .03); }
-.tab.active { color: var(--text); background: var(--panel-2); border-color: var(--line); }
-.tab .icon { width: 16px; height: 16px; }
-.settings-body { display: grid; gap: 18px; min-width: 0; }
+.tab:hover { color: var(--text); }
+.tab.active { color: #0b1220; background: var(--text); }
+.tab .icon { width: 15px; height: 15px; }
+.settings-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
+.settings-body > * { min-width: 0; }
 /* One platform's emulator manager: the game page's tab and the Platform sheet. */
 .emu-manager { display: grid; gap: 16px; min-width: 0; }
 /* A grid item will not shrink below a wide table unless told to: without this
@@ -1276,9 +1284,6 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 /* ---------- responsive ---------- */
 @media (max-width: 1080px) {
   .hero { grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); gap: 18px; }
-  .settings-grid { grid-template-columns: 1fr; }
-  .tabs { flex-direction: row; position: static; overflow-x: auto; }
-  .tab { white-space: nowrap; }
 }
 /* ---------- W1-min: keep the shell inside the window ----------
    Not an IA change: the six destinations, the search box and all three status
@@ -1307,7 +1312,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   .game-hero { grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 14px; padding: 14px; }
   .game-hero-body { flex-direction: column; align-items: stretch; gap: 12px; }
   .game-hero-actions { justify-content: flex-start; padding-bottom: 0; }
-  .form-grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 620px) {
   /* The hero's action cluster needs the full column at phone width, so the
