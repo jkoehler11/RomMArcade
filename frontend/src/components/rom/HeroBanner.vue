@@ -31,6 +31,9 @@ function go(): void {
 
 <template>
   <section v-if="rom" class="hero" :data-rom="rom.id">
+    <div v-if="rom.cover" class="hero-aura" aria-hidden="true">
+      <img :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
+    </div>
     <div class="hero-art">
       <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
     </div>

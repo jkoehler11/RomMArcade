@@ -67,6 +67,9 @@ function changeVersion(value: number): void {
   </nav>
 
   <div class="game-hero">
+    <div v-if="rom.cover" class="hero-aura" aria-hidden="true">
+      <img :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
+    </div>
     <div class="art">
       <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
       <div v-else class="cover-fallback"><div class="mono-plate">{{ (rom.platform_fs_slug || rom.platform_name || 'ROM').toUpperCase() }}</div><div class="name">{{ rom.name }}</div></div>
