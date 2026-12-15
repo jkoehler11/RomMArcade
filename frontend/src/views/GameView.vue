@@ -9,7 +9,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { usePlatformsQuery, useRomQuery } from '@/composables/queries'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
-import { fmtBytes, shortDate } from '@/lib/format'
+import { shortDate } from '@/lib/format'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -18,6 +18,7 @@ import GameAchievementsTab from '@/components/game/GameAchievementsTab.vue'
 import GameCollections from '@/components/game/GameCollections.vue'
 import GameFilesTab from '@/components/game/GameFilesTab.vue'
 import GameHero from '@/components/game/GameHero.vue'
+import GameRail from '@/components/game/GameRail.vue'
 import GameHighscoresTab from '@/components/game/GameHighscoresTab.vue'
 import GameInfoBlock from '@/components/game/GameInfoBlock.vue'
 import GameMediaTab from '@/components/game/GameMediaTab.vue'
@@ -157,7 +158,7 @@ watch(id, () => {
   </EmptyState>
 
   <template v-else>
-    <GameHero :rom="rom" :platform-slug="platformSlug" :save-note="saveNote" />
+    <GameHero :rom="rom" :platform-slug="platformSlug" />
 
     <div class="game-messages">
       <Banner
@@ -198,58 +199,54 @@ watch(id, () => {
       </Banner>
     </div>
 
-    <div class="game-tabs" role="tablist" aria-label="Game details">
-      <button
-        v-for="tab in tabs"
-        :id="`tab-${tab.id}`"
-        :key="tab.id"
-        class="game-tab"
-        :class="{ active: activeTab === tab.id }"
-        type="button"
-        role="tab"
-        :aria-selected="activeTab === tab.id"
-        :aria-controls="`panel-${tab.id}`"
-        @click="selectTab(tab.id)"
-      >
-        {{ tab.label }}
-      </button>
-    </div>
-
-    <div
-      class="game-panel active"
-      :id="`panel-${activeTab}`"
-      role="tabpanel"
-      :aria-labelledby="`tab-${activeTab}`"
-    >
-      <template v-if="activeTab === 'overview'">
-        <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
-        <GameInfoBlock :rom="rom" />
-        <HltbStrip :rom="rom" />
-        <SimilarGames :rom="rom" />
-        <div class="facts">
-          <div class="fact"><div class="k">Platform</div><div class="v">{{ rom.platform_name || rom.platform_fs_slug || '—' }}</div></div>
-          <div class="fact"><div class="k">Size</div><div class="v">{{ rom.size ? fmtBytes(rom.size) : 'Unknown' }}</div></div>
-          <div class="fact"><div class="k">Game folder</div><div class="v">{{ mapping.dir ? `${mapping.dir}${mapping.exists ? '' : ' · created on install'}` : 'Unmapped' }}</div></div>
-          <div class="fact"><div class="k">Launcher</div><div class="v">{{ mapping.launcher_name || mapping.launcher || 'Not set' }}</div></div>
-          <div class="fact"><div class="k">Core</div><div class="v">{{ mapping.core || (mapping.core_required ? 'Missing' : mapping.launcher === 'retroarch' ? 'Auto' : '—') }}</div></div>
-          <div class="fact"><div class="k">File</div><div class="v mono">{{ rom.target_name || rom.file_name || '—' }}</div></div>
-          <div class="fact wide"><div class="k">Install path</div><div class="v mono">{{ rom.target || '—' }}</div></div>
-          <div class="fact"><div class="k">Files</div><div class="v">{{ (rom.files || []).length }}</div></div>
+    <div class="game-layout">
+      <div class="game-main">
+        <div class="game-tabs" role="tablist" aria-label="Game details">
+          <button
+            v-for="tab in tabs"
+            :id="`tab-${tab.id}`"
+            :key="tab.id"
+            class="game-tab"
+            :class="{ active: activeTab === tab.id }"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.id"
+            :aria-controls="`panel-${tab.id}`"
+            @click="selectTab(tab.id)"
+          >
+            {{ tab.label }}
+          </button>
         </div>
-        <GameCollections :rom="rom" />
-      </template>
 
-      <GameSavesTab v-else-if="activeTab === 'saves'" :rom="rom" />
-      <GameStatesTab v-else-if="activeTab === 'states'" :rom="rom" />
-      <GameNotesTab v-else-if="activeTab === 'notes'" :rom="rom" />
-      <GameAchievementsTab v-else-if="activeTab === 'achievements'" :rom="rom" />
-      <GameHighscoresTab v-else-if="activeTab === 'highscores'" :rom="rom" />
-      <GameSoundtrackTab v-else-if="activeTab === 'soundtrack'" :rom="rom" />
-      <GameFilesTab v-else-if="activeTab === 'files'" :rom="rom" />
-      <GameMediaTab v-else-if="activeTab === 'media'" :rom="rom" :initial-pane="String(route.params.sub || '')" />
-      <GamePatcherTab v-else-if="activeTab === 'patcher'" :rom="rom" />
+        <div
+          class="game-panel active"
+          :id="`panel-${activeTab}`"
+          role="tabpanel"
+          :aria-labelledby="`tab-${activeTab}`"
+        >
+          <template v-if="activeTab === 'overview'">
+            <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
+            <GameInfoBlock :rom="rom" />
+            <HltbStrip :rom="rom" />
+            <SimilarGames :rom="rom" />
+            <GameCollections :rom="rom" />
+          </template>
 
+          <GameSavesTab v-else-if="activeTab === 'saves'" :rom="rom" />
+          <GameStatesTab v-else-if="activeTab === 'states'" :rom="rom" />
+          <GameNotesTab v-else-if="activeTab === 'notes'" :rom="rom" />
+          <GameAchievementsTab v-else-if="activeTab === 'achievements'" :rom="rom" />
+          <GameHighscoresTab v-else-if="activeTab === 'highscores'" :rom="rom" />
+          <GameSoundtrackTab v-else-if="activeTab === 'soundtrack'" :rom="rom" />
+          <GameFilesTab v-else-if="activeTab === 'files'" :rom="rom" />
+          <GameMediaTab v-else-if="activeTab === 'media'" :rom="rom" :initial-pane="String(route.params.sub || '')" />
+          <GamePatcherTab v-else-if="activeTab === 'patcher'" :rom="rom" />
+        </div>
+      </div>
+
+      <aside class="game-rail">
+        <GameRail :rom="rom" :platform-slug="platformSlug" :save-note="saveNote" />
+      </aside>
     </div>
-
   </template>
 </template>

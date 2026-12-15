@@ -16,6 +16,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import type { IconName } from '@/components/ui/icons'
 import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
@@ -25,6 +26,19 @@ export interface NavItem {
   key: string
   label: string
   to: string
+}
+
+/** One line glyph per destination: a sidebar item is an icon and a name. */
+const NAV_ICONS: Record<string, IconName> = {
+  library: 'grid',
+  platforms: 'cart',
+  installed: 'download',
+  collections: 'folder',
+  jukebox: 'music',
+  emulators: 'settings',
+}
+function iconFor(key: string): IconName {
+  return NAV_ICONS[key] || 'grid'
 }
 
 const props = withDefaults(defineProps<{
@@ -176,7 +190,8 @@ onBeforeUnmount(() => {
           :class="{ active: props.active === item.key }"
           :aria-current="props.active === item.key ? 'page' : undefined"
         >
-          {{ item.label }}
+          <AppIcon :name="iconFor(item.key)" :size="16" />
+          <span>{{ item.label }}</span>
         </RouterLink>
       </nav>
       <p class="side-status" :class="{ bad: !connected }" :title="statusDetail">
@@ -229,10 +244,16 @@ onBeforeUnmount(() => {
 }
 .side-nav { display: flex; flex-direction: column; gap: .25rem; }
 .side-nav a {
-  display: block; padding: .5rem .75rem; border-radius: 6px; text-decoration: none;
-  color: var(--muted, #93a7b8); font-size: .875rem;
+  display: flex; align-items: center; gap: .6rem;
+  padding: .55rem .75rem; border-radius: 8px; text-decoration: none;
+  color: var(--muted, #93a7b8); font-size: .875rem; font-weight: 600;
+  transition: color .15s, background .15s;
 }
-.side-nav a.active { color: inherit; background: rgb(255 255 255 / .06); }
+.side-nav :deep(.icon) { width: 16px; height: 16px; flex: none; }
+/* One accent per screen: the row you are on is the tinted one, in the accent
+   colour, and everything else is quiet until hovered. */
+.side-nav a:hover { color: var(--text); background: rgb(255 255 255 / .05); }
+.side-nav a.active { color: var(--cyan); background: rgba(52, 242, 232, .12); }
 .side-status {
   margin-top: auto; display: flex; align-items: center; gap: .5rem;
   font-size: .75rem; color: var(--muted, #93a7b8);
