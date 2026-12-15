@@ -322,4 +322,18 @@ describe('the PIN sheet under a lockout', () => {
     expect(idle.find('.btn.primary .icon[data-name="clock"]').exists()).toBe(false)
     expect(idle.get('.btn.primary').text()).toContain('Unlock')
   })
+
+
+  it('declares the short-height 1024x600 rules and marks the dialog for them (#359)', () => {
+    const wrapper = mountSheet({ wait: 1800, refusal: 'Too many tries. Wait 30 minutes before trying again.' })
+    // The dialog carries the hook class main.css needs to reach PrimeVue's
+    // teleported header/content padding.
+    expect(wrapper.get('.dialog-stub').classes()).toContain('pin-dialog')
+    const sheet = readFileSync(resolve(process.cwd(), 'src/components/settings/PinDialog.vue'), 'utf8')
+    const shortRule = sheet.slice(sheet.indexOf('@media (max-height: 700px)'))
+    expect(shortRule).toContain('font-size: 18px; line-height: 1.3;')
+    const mainCss = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8')
+    expect(mainCss).toContain('html[data-density="ten-foot"] .pin-dialog .p-dialog-header { padding-top: 12px; padding-bottom: 12px; }')
+    expect(mainCss).toContain('html[data-density="ten-foot"] .pin-dialog .p-dialog-content { padding-bottom: 12px; }')
+  })
 })

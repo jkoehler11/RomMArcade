@@ -98,6 +98,7 @@ function onDigit(event: KeyboardEvent): void {
   <Dialog
     :visible="visible"
     modal
+    class="pin-dialog"
     aria-labelledby="pin-sheet-title"
     :style="{ width: 'min(380px, calc(100vw - 28px))' }"
     :draggable="false"
@@ -226,4 +227,13 @@ function onDigit(event: KeyboardEvent): void {
 .available { margin: 0; color: var(--muted); font-size: 14px; }
 [data-density="ten-foot"] .refusal,
 [data-density="ten-foot"] .available { font-size: 21px; line-height: 1.4; }
+/* #359 fix-forward: at 1024x600 the two-line 30-minute refusal in the header
+   left the keypad 27.8 px over the content box.  At <=700 px the ten-foot
+   refusal line drops to 18 px / 1.3 (-12 px over two lines; still body size at
+   ten feet), and main.css trims the dialog header/content vertical padding for
+   another 24 px.  The 56 px keys stay the floor. */
+@media (max-height: 700px) {
+  [data-density="ten-foot"] .refusal,
+  [data-density="ten-foot"] .available { font-size: 18px; line-height: 1.3; }
+}
 </style>
