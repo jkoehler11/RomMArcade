@@ -24,6 +24,7 @@ import UpdatesDialog from '@/components/layout/UpdatesDialog.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
 import RouteError from '@/components/layout/RouteError.vue'
 import SearchModal from '@/components/search/SearchModal.vue'
+import SidebarPinned from '@/components/layout/SidebarPinned.vue'
 import GameActionMenu from '@/components/game/GameActionMenu.vue'
 
 const status = useStatusStore()
@@ -200,6 +201,9 @@ onMounted(async () => {
       >
         <AppIcon name="refresh" />
       </button>
+    </template>
+    <template #pinned>
+      <SidebarPinned />
     </template>
     <!-- These three are siblings, never a chain. `v-if`/`v-else` here is what
          shipped 0.20.6 and 0.20.7: the card took the `v-else` that belonged to

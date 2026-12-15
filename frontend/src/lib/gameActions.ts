@@ -21,6 +21,8 @@ export interface GameActionEnv {
   install: (play: boolean) => void
   uninstall: () => void
   toggleFavorite: () => void
+  pinned: boolean
+  togglePin: () => void
   togglePlayNext: () => void
   go: (path: string) => void
   openInRomM: (url: string) => void
@@ -42,8 +44,10 @@ export interface GameActionItem {
 /**
  * The one action registry (#266).  A card's right-click menu and the game
  * page's `...` button both render exactly this list, in this order, calling
- * the same surfaces the existing buttons call.  Items are gated on producers
- * that exist: no hide, no artwork edit, no GitHub link.
+ * the same surfaces the existing buttons call.  Pinned games are a local
+ * sidebar shortcut (the RecompLauncher shape), not the RomM Favorites
+ * collection.  Items are gated on producers that exist: no hide, no artwork
+ * edit, no GitHub link.
  *
  * Achievements is offered when the game page would offer its tab; a card
  * summary carries no achievement count, so only a known zero hides it.
@@ -101,6 +105,12 @@ export function gameActions(rom: Rom, env: GameActionEnv): GameActionItem[] {
     icon: 'star',
     divider: true,
     run: env.toggleFavorite,
+  })
+  items.push({
+    id: 'pin',
+    label: env.pinned ? 'Unpin from sidebar' : 'Pin to sidebar',
+    icon: 'pin',
+    run: env.togglePin,
   })
   items.push({
     id: 'queue',

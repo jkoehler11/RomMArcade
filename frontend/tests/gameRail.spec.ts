@@ -46,6 +46,9 @@ vi.mock('@/composables/useStatus', () => ({
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
 
 import GameRail from '@/components/game/GameRail.vue'
+import { usePinnedGames } from '@/composables/usePinnedGames'
+
+const pins = usePinnedGames()
 
 function rom(over: Partial<RomDetail> = {}): RomDetail {
   return {
@@ -89,6 +92,7 @@ describe('GameRail', () => {
     vi.clearAllMocks()
     actions.isBusy.mockReturnValue(false)
     actions.uninstall.mockResolvedValue(true)
+    for (const game of [...pins.pinned.value]) pins.unpin(game.id)
   })
 
   it('keeps Install only in the rail while the hero carries the primary verb', async () => {
@@ -100,6 +104,20 @@ describe('GameRail', () => {
     expect(actions.installRom).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), { play: false })
     expect(wrapper.find('.btn.star').exists()).toBe(true)
     expect(wrapper.find('.btn.queue').exists()).toBe(true)
+  })
+
+  it('pins the game to the sidebar and flips its label', async () => {
+    const wrapper = mountRail(rom())
+    const pin = wrapper.get('.btn.pin')
+    expect(pin.text()).toContain('Pin to sidebar')
+    expect(pin.attributes('aria-pressed')).toBe('false')
+    await pin.trigger('click')
+    expect(pins.isPinned(116)).toBe(true)
+    expect(pins.pinned.value[0]).toMatchObject({ id: 116, name: 'ActRaiser' })
+    expect(wrapper.get('.btn.pin').text()).toContain('Pinned to sidebar')
+    expect(wrapper.get('.btn.pin').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('.btn.pin').trigger('click')
+    expect(pins.isPinned(116)).toBe(false)
   })
 
   it('keeps Uninstall and the collection buttons once the game is installed', async () => {

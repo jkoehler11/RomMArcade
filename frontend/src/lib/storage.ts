@@ -6,6 +6,7 @@ export const STORAGE_KEYS = {
   view: 'rommarcade.view',
   genres: 'rommarcade.genres',
   catalog: 'rommarcade.catalog',
+  pinned: 'rommarcade.pinned',
   similarSource: 'rommarcade.similar.source',
   virtualKind: 'rommarcade.virtualKind',
   player: 'rommarcade.player',

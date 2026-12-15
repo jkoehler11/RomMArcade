@@ -7,6 +7,7 @@ import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { PlatformMapping, RomDetail } from '@/api/types'
+import { usePinnedGames } from '@/composables/usePinnedGames'
 import { useRomActions } from '@/composables/useRomActions'
 import { useRomWrites } from '@/composables/useRomWrites'
 import { useStatusStore } from '@/composables/useStatus'
@@ -37,6 +38,7 @@ const confirm = useConfirm()
 const queryClient = useQueryClient()
 const actions = useRomActions()
 const writes = useRomWrites()
+const pins = usePinnedGames()
 const status = useStatusStore()
 const toasts = useToasts()
 
@@ -61,6 +63,16 @@ watch(() => props.rom.favorite, (value) => { favorite.value = Boolean(value) })
 const queued = ref(Boolean(props.rom.play_next))
 const queueBusy = ref(false)
 watch(() => props.rom.play_next, (value) => { queued.value = Boolean(value) })
+/** Pins are local sidebar shortcuts, not RomM collections. */
+const pinned = computed(() => pins.isPinned(props.rom.id))
+function togglePin(): void {
+  const next = pins.toggle(props.rom)
+  toasts.toast(
+    next ? `${props.rom.name} pinned to the sidebar` : `${props.rom.name} unpinned from the sidebar`,
+    'good',
+    3500,
+  )
+}
 /** A Steam-matched game can be opened in the Steam client instead of an emulator. */
 const steamLink = computed(() => (props.rom.steam_id ? `steam://rungameid/${props.rom.steam_id}` : ''))
 const activeTab = computed(() => String(route.params.tab || 'overview'))
@@ -192,6 +204,18 @@ void activeTab
         <span v-if="queueBusy" class="spinner" />
         <AppIcon v-else :name="queued ? 'check' : 'plus'" :size="15" />
         {{ queued ? 'In Play Next' : 'Play next' }}
+      </button>
+
+      <button
+        class="btn pin"
+        :class="{ on: pinned }"
+        type="button"
+        :aria-pressed="pinned"
+        :title="pinned ? 'Remove from the sidebar pins' : 'Keep this game in the sidebar'"
+        @click="togglePin"
+      >
+        <AppIcon name="pin" :size="15" />
+        {{ pinned ? 'Pinned to sidebar' : 'Pin to sidebar' }}
       </button>
 
       <button v-if="state.installed" class="btn danger wide" type="button" @click="uninstall">

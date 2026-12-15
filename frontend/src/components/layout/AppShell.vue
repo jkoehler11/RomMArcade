@@ -198,6 +198,7 @@ onBeforeUnmount(() => {
           <span>{{ item.label }}</span>
         </RouterLink>
       </nav>
+      <slot name="pinned" />
       <nav class="side-util" aria-label="Settings">
         <RouterLink
           to="/settings"

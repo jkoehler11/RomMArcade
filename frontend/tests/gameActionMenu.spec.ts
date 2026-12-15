@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   confirm: null as any,
   updates: null as any,
   status: null as any,
+  pins: null as any,
+  toasts: null as any,
   routerPush: null as any,
 }))
 
@@ -34,6 +36,12 @@ vi.mock('@/composables/useStatus', () => ({
 }))
 vi.mock('@/composables/useUpdates', () => ({
   useUpdatesStore: () => h.updates,
+}))
+vi.mock('@/composables/usePinnedGames', () => ({
+  usePinnedGames: () => h.pins,
+}))
+vi.mock('@/composables/useToasts', () => ({
+  useToasts: () => h.toasts,
 }))
 
 import type { Rom } from '@/api/types'
@@ -93,6 +101,8 @@ describe('GameActionMenu', () => {
     }
     h.updates = { startEmulatorUpdate: vi.fn(async () => null) }
     h.status = { server: ref({ url: 'http://romm.local' }) }
+    h.pins = { isPinned: vi.fn(() => false), toggle: vi.fn(() => true) }
+    h.toasts = { toast: vi.fn() }
   })
 
   afterEach(() => {
@@ -111,6 +121,7 @@ describe('GameActionMenu', () => {
       'Install & play',
       'Game page',
       'Add to Favorites',
+      'Pin to sidebar',
       'Queue in Play Next',
       'Saves',
       'Achievements',
@@ -122,6 +133,26 @@ describe('GameActionMenu', () => {
     await settle()
     expect(h.writes.setFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), true)
     expect(panel()).toBeNull()
+  })
+
+  it('pins the game to the sidebar, toasts the result and flips the label when already pinned', async () => {
+    mountMenu()
+    useGameMenu().open(rom(), 40, 40)
+    await settle()
+    items().find((item) => item.textContent?.trim() === 'Pin to sidebar')!.click()
+    await settle()
+    expect(h.pins.toggle).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }))
+    expect(h.toasts.toast).toHaveBeenCalledWith('ActRaiser pinned to the sidebar', 'good', 3500)
+
+    h.pins.isPinned = vi.fn(() => true)
+    h.pins.toggle = vi.fn(() => false)
+    useGameMenu().open(rom(), 40, 40)
+    await settle()
+    const unpin = items().find((item) => item.textContent?.trim() === 'Unpin from sidebar')
+    expect(unpin).toBeTruthy()
+    unpin!.click()
+    await settle()
+    expect(h.toasts.toast).toHaveBeenCalledWith('ActRaiser unpinned from the sidebar', 'good', 3500)
   })
 
   it('sends Saves to the game page tab and Install & play through the shared actions', async () => {

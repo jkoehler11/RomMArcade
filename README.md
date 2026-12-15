@@ -41,8 +41,12 @@ you have is the setup that plays.
   compact row layout from the grid/list control on any full listing.
 - **One action menu everywhere.** Right-clicking a game card (or pressing its `…` button) and the
   **More actions** button on a game page open the same list: Play/Install, Game page, Favorites,
-  Play Next, Saves, Achievements, Open in RomM, Uninstall — plus Update when a launch found an
-  emulator update pending.
+  Pin to sidebar, Play Next, Saves, Achievements, Open in RomM, Uninstall — plus Update when a
+  launch found an emulator update pending.
+- **Pinned games in the sidebar.** **Pin to sidebar** (from the action menu or the game page's
+  rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
+  unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
+  profile.
 - **A catalog with the whole library in one grid.** **Home** is the shelf view — the featured game,
   continued plays, platform and genre rails. **Library** opens the whole catalog as one cover grid
   with a filter strip above it: platform pills, a genre picker with counts, and sort, remembered
