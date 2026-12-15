@@ -38,8 +38,9 @@ the Overview never takes Play off screen.
   with a small cover (and can be unpinned from that row). The hero's `…` button opens the same
   action menu a card's right-click (or its `…` button) opens: Play/Install, Game page, Add/Remove
   from Favorites, Pin to/Unpin from sidebar, Queue in/Remove from Play Next, Saves, Achievements,
-  Open in RomM and Uninstall — plus **Update <emulator>** when a launch stopped on a pending
-  emulator update. Both surfaces read one registry, so the list and its order are identical.
+  Open in RomM and Uninstall — plus **Troubleshoot**, **Reset Play Time** when this machine has
+  time for the game, and **Update <emulator>** when a launch stopped on a pending emulator
+  update. Both surfaces read one registry, so the list and its order are identical.
 - **Launch line** — the emulator and core, and the **Play with** picker when EmuLibrary offers more
   than one emulator for the platform. The choice is saved per platform and rebuilds the page in
   place. See [emulibrary.md](emulibrary.md#choosing-the-emulator).
@@ -170,6 +171,33 @@ switch to it.
 The page is about the game: BIOS and emulator management are the platform's own surface and live
 on `/platform/<slug>`, behind its **BIOS files** and **Emulator** buttons. The BIOS banner above
 points there too rather than opening the manager inside the game page.
+
+## Play time and Troubleshoot
+
+**Your Play Time** sits at the top of the Overview once this computer has a session to show. The
+backend starts a watcher when Play launches the emulator and records the session when the process
+closes; the last 500 sessions are kept in the local state file (sessions shorter than 10 seconds
+still add their seconds but are not listed as sessions). The card draws the last 14 local days as
+bars beside **Played**, **This Week**, **This Month**, **Sessions** and **Longest**. The game page
+asks the service again every 30 seconds and when the window comes back from the game, so returning
+from play shows the finished session without a reload. **Reset Play Time** in the action menu, shown
+once the game has local play time, clears this computer's totals, sessions and last-played mark after
+confirmation. Kiosk mode refuses the reset; play itself stays allowed.
+
+**Troubleshoot** in the action menu (installed games only) opens a modal whose checks come from the
+service, so they read the same state Play does:
+
+- the installed game file is there and readable, its folder can be written to, and the drive has
+  room;
+- the platform has an emulator and (for RetroArch) a core, and the emulator's BIOS and storage
+  files are present;
+- what the emulator printed on this game's last launch, from `launcher.log`, with a missing-file or
+  missing-library line raised as a problem and the last 12 lines shown as a monospace block.
+
+Each check has a level (green check, amber warning, red cross, or information); problems are listed
+first and the captured output last. Where the fix lives on another page, the check carries a button
+that closes the modal and opens the platform or emulators page. **Check again** re-runs the checks
+in place; **Close** dismisses it. There is no reporting or upload from this dialog.
 
 ## Highscores
 

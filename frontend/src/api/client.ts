@@ -210,6 +210,15 @@ export const api = {
     }),
   romSaves: (id: number, options: Options = {}) =>
     request<import('./types').SavesResponse>(`/api/roms/${Number(id)}/saves`, { timeout: 60_000, ...options }),
+  romPlaytime: (id: number) =>
+    request<{ playtime: import('./types').PlaytimeSummary }>(`/api/roms/${Number(id)}/playtime`),
+  resetRomPlaytime: (id: number) =>
+    request<{ playtime: import('./types').PlaytimeSummary }>(`/api/roms/${Number(id)}/playtime/reset`, {
+      method: 'POST',
+      body: {},
+    }),
+  romTroubleshoot: (id: number) =>
+    request<import('./types').TroubleshootResponse>(`/api/roms/${Number(id)}/troubleshoot`, { timeout: 60_000 }),
   romStates: (id: number, options: Options & { fresh?: boolean } = {}) =>
     request<import('./types').StatesResponse>(
       `/api/roms/${Number(id)}/states${options.fresh ? '?fresh=1' : ''}`,

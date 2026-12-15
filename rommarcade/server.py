@@ -48,6 +48,7 @@ from .config import (
 
 from . import audiotags
 from . import audio_requirements
+from . import troubleshoot
 from . import mpris as mpris_bridge
 from . import search as searchlib
 from .mpris import PlayerState
@@ -2022,6 +2023,7 @@ class App:
                 cached["installed"] = self.state.install_for(int(rom_id))
                 cached["favorite"] = int(rom_id) in self.favorite_ids()
                 cached["play_next"] = int(rom_id) in self.play_next_ids()
+                cached["has_playtime"] = _state_has_playtime(getattr(self, "state", None), int(rom_id))
                 cached.update(self._highscore_fields(cached))
                 return cached
         rom = self.client().rom(int(rom_id))
@@ -2086,6 +2088,7 @@ class App:
             "file_name": game_file.get("file_name") or rom.get("fs_name") or "",
             "target": target,
             "installed": installed,
+            "has_playtime": _state_has_playtime(getattr(self, "state", None), int(rom.get("id") or 0)),
             # RomM 5.5 classifies each file by release type (a `hacks/` folder
             # gives `hack`, `translations/` gives `translation`, and so on). The
             # shelf only needs the game file's own type.
@@ -3432,6 +3435,21 @@ class App:
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, self.rom_highscores(int(match.group(1)), fresh=fresh)
 
+        match = re.fullmatch(r"/api/roms/(\d+)/playtime", path)
+        if method == "GET" and match:
+            return 200, JSON, {"playtime": self.state.playtime_summary(int(match.group(1)))}
+
+        match = re.fullmatch(r"/api/roms/(\d+)/playtime/reset", path)
+        if method == "POST" and match:
+            rom_id = int(match.group(1))
+            self.state.reset_playtime(rom_id)
+            self.log(f"playtime: reset rom {rom_id}")
+            return 200, JSON, {"playtime": self.state.playtime_summary(rom_id)}
+
+        match = re.fullmatch(r"/api/roms/(\d+)/troubleshoot", path)
+        if method == "GET" and match:
+            return 200, JSON, self.rom_troubleshoot(int(match.group(1)))
+
         match = re.fullmatch(r"/api/roms/(\d+)/similar", path)
         if method == "GET" and match:
             fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
@@ -4694,6 +4712,7 @@ class App:
                     save_conflict=exc.summary.get("status") == "conflict",
                 ) from None
         log = os.path.join(data_dir(), "launcher.log")
+        started_at = time.time()
         process = spawn_process(
             command, log, extra_env or None,
             cwd=launch.get("cwd") or None,
@@ -4711,6 +4730,7 @@ class App:
                 provider="emulibrary",
             )
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
+        self.watch_playtime_after_play(process, rom, started_at)
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")
         if sync and sync.get("enabled"):
@@ -6232,6 +6252,37 @@ class App:
         }
         return self._cache_set(key, data)
 
+    def watch_playtime_after_play(self, process, rom: dict[str, Any], started_at: float) -> None:
+        """Record how long the emulator ran once it closes.
+
+        The watcher lives beside the save and achievement watchers because all
+        three wait on the same process handle.  Sessions are stored by the
+        StateStore, so the play-time card survives restarts and uninstalls.
+        """
+        rom_id = int(rom.get("id") or 0)
+        if not rom_id:
+            return
+
+        def run() -> None:
+            try:
+                process.wait()
+            except Exception:  # noqa: BLE001 - the wait itself must never raise
+                return
+            ended = time.time()
+            elapsed = max(0.0, ended - started_at)
+            try:
+                entry = self.state.record_playtime(rom, started_at, elapsed, ended)
+                self.log(
+                    f"playtime: rom {rom_id} {int(round(elapsed))}s, "
+                    f"total {entry.get('played_secs', 0)}s"
+                )
+            except Exception as exc:  # noqa: BLE001 - a daemon thread must not die loudly
+                self.log(f"playtime: could not record rom {rom_id}: {exc}")
+
+        threading.Thread(
+            target=run, name=f"rommarcade-playtime-{rom_id}", daemon=True
+        ).start()
+
     def watch_achievements_after_play(self, process, rom: dict[str, Any]) -> None:
         """Ask RomM to re-read RetroAchievements once the emulator has closed.
 
@@ -6288,6 +6339,11 @@ class App:
         threading.Thread(
             target=run, name=f"rommarcade-achievements-{rom_id}", daemon=True
         ).start()
+
+    def rom_troubleshoot(self, rom_id: int) -> dict[str, Any]:
+        """What could keep this installed game from starting, and the last launch log."""
+        rom = self.rom_detail(int(rom_id))
+        return {"checks": troubleshoot.collect(rom, os.path.join(data_dir(), "launcher.log"))}
 
     def rom_highscores(self, rom_id: int, fresh: bool = False) -> dict[str, Any]:
         """This machine's high scores for a game, decoded from MAME's own file.
@@ -7509,6 +7565,17 @@ def _game_folder(mapping: dict[str, Any]) -> str:
         if os.path.isabs(folder) and os.path.isdir(folder) and os.access(folder, os.W_OK):
             return folder
     return ""
+
+
+def _state_has_playtime(state: Any, rom_id: int) -> bool:
+    """Whether the state store has play time for the game, safe for thin fakes."""
+    probe = getattr(state, "has_playtime", None)
+    if not callable(probe):
+        return False
+    try:
+        return bool(probe(int(rom_id or 0)))
+    except Exception:  # noqa: BLE001 - a read for an action item never fails the page
+        return False
 
 
 def _public_mapping(mapping: dict[str, Any], enabled: bool = True) -> dict[str, Any]:

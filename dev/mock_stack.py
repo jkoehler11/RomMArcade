@@ -1211,6 +1211,12 @@ def seed_installed_roms(app, emu_root: str, big_picture: bool = False) -> list[d
             # is there, not whether it launches.
             handle.write(b"PK\x03\x04mock-rom-payload")
         app.state.record_install(rom, path, os.path.getsize(path), slug)
+        if not seeded:
+            # One finished session pair so the game page's play-time card has a
+            # chart to draw in screenshots and manual checks.
+            now = time.time()
+            app.state.record_playtime(rom, now - 2 * 86400, 90, now - 2 * 86400 + 90)
+            app.state.record_playtime(rom, now - 86400, 45, now - 86400 + 45)
         seeded.append(rom)
     if seeded:
         # `installed_count` is only counted while the emulation provider is on:

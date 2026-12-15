@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   pins: null as any,
   toasts: null as any,
   routerPush: null as any,
+  romTroubleshoot: null as any,
 }))
 
 vi.mock('vue-router', () => ({
@@ -42,6 +43,11 @@ vi.mock('@/composables/usePinnedGames', () => ({
 }))
 vi.mock('@/composables/useToasts', () => ({
   useToasts: () => h.toasts,
+}))
+vi.mock('@/api/client', () => ({
+  api: {
+    romTroubleshoot: (...args: unknown[]) => h.romTroubleshoot(...args),
+  },
 }))
 
 import type { Rom } from '@/api/types'
@@ -77,8 +83,18 @@ function items(): HTMLButtonElement[] {
 
 const wrappers: Array<{ unmount: () => void }> = []
 
+const DialogStub = {
+  name: 'Dialog',
+  props: ['visible', 'header', 'modal', 'draggable', 'style'],
+  emits: ['update:visible'],
+  template: '<div v-if="visible" class="dialog-stub"><h2 class="dialog-title">{{ header }}</h2><slot /><slot name="footer" /></div>',
+}
+
 function mountMenu() {
-  const wrapper = mount(GameActionMenu, { attachTo: document.body })
+  const wrapper = mount(GameActionMenu, {
+    attachTo: document.body,
+    global: { stubs: { Dialog: DialogStub } },
+  })
   wrappers.push(wrapper)
   return wrapper
 }
@@ -93,8 +109,12 @@ describe('GameActionMenu', () => {
       playRom: vi.fn(async () => {}),
       installRom: vi.fn(async () => {}),
       uninstall: vi.fn(async () => true),
+      resetPlaytime: vi.fn(async () => true),
       updatePrompt: ref(null),
     }
+    h.romTroubleshoot = vi.fn(async () => ({
+      checks: [{ level: 'ok', title: 'Its game files are there', detail: '/games/ActRaiser' }],
+    }))
     h.writes = {
       setFavorite: vi.fn(async () => true),
       setPlayNext: vi.fn(async () => ({ ok: true, queued: true, created: false })),
@@ -180,6 +200,37 @@ describe('GameActionMenu', () => {
     expect(options.header).toContain('ActRaiser')
     await options.accept()
     expect(h.actions.uninstall).toHaveBeenCalledWith(116, true)
+  })
+
+  it('opens Troubleshoot from the menu without a Send to the Developer button, and resets play time after confirming', async () => {
+    mountMenu()
+    const installed = rom({ installed: { rom_id: 116, name: 'ActRaiser' }, has_playtime: true })
+    useGameMenu().open(installed, 40, 40)
+    await settle()
+    items().find((item) => item.textContent?.trim() === 'Troubleshoot')!.click()
+    await settle()
+    await flushPromises()
+
+    expect(panel()).toBeNull()
+    expect(h.romTroubleshoot).toHaveBeenCalledWith(116)
+    const dialog = document.body.querySelector<HTMLElement>('.dialog-stub')!
+    expect(dialog.querySelector('.dialog-title')?.textContent).toContain('Troubleshoot ActRaiser')
+    expect(dialog.textContent).toContain('Its game files are there')
+    expect(dialog.textContent).not.toContain('Send to the Developer')
+    const close = [...dialog.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Close')!
+    close.click()
+    await settle()
+    expect(document.body.querySelector('.dialog-stub')).toBeNull()
+
+    useGameMenu().open(installed, 40, 40)
+    await settle()
+    items().find((item) => item.textContent?.trim() === 'Reset Play Time')!.click()
+    expect(h.confirm.require).toHaveBeenCalledTimes(1)
+    const options = h.confirm.require.mock.calls[0]![0] as { header: string; accept: () => Promise<void> }
+    expect(options.header).toBe('Reset play time for ActRaiser?')
+    await options.accept()
+    expect(h.actions.resetPlaytime).toHaveBeenCalledWith(116)
+    expect(h.toasts.toast).toHaveBeenCalledWith("ActRaiser's play time is reset.", 'good', 3500)
   })
 
   it('offers Update when a play attempt left an emulator update pending and replays after it', async () => {

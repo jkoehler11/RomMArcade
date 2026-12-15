@@ -115,6 +115,20 @@ export function useRomQuery(id: MaybeRefOrGetter<number>) {
   return { ...query, rom: computed(() => query.data.value ?? null) }
 }
 
+export function useRomPlaytimeQuery(id: MaybeRefOrGetter<number>) {
+  const resolved = computed(() => Number(typeof id === 'function' ? id() : unref(id)))
+  const query = useQuery({
+    queryKey: computed(() => keys.romPlaytime(resolved.value)),
+    queryFn: () => api.romPlaytime(resolved.value).then((response) => response.playtime),
+    enabled: computed(() => Number.isFinite(resolved.value) && resolved.value > 0),
+    staleTime: 0,
+    // The session is recorded when the emulator closes; an open game page asks
+    // again on a timer and when the window comes back from the game.
+    refetchInterval: 30_000,
+  })
+  return { ...query, playtime: computed(() => query.data.value ?? null) }
+}
+
 export function useCollectionsQuery(fresh = false) {
   const query = useQuery({
     queryKey: keys.collections,

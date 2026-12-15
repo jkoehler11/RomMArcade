@@ -94,6 +94,7 @@ export const useRomActions = createGlobalState(() => {
       void queryClient.invalidateQueries({ queryKey: keys.installs })
       void queryClient.invalidateQueries({ queryKey: keys.history })
       void queryClient.invalidateQueries({ queryKey: keys.romSaves(romId) })
+      void queryClient.invalidateQueries({ queryKey: keys.romPlaytime(romId) })
     } catch (error) {
       const payload = error instanceof ApiError ? error.payload : {}
       if (payload.needs_emulator_update) {
@@ -157,6 +158,21 @@ export const useRomActions = createGlobalState(() => {
     await downloads.cancel(jobId)
   }
 
+  async function resetPlaytime(romId: number): Promise<boolean> {
+    try {
+      await api.resetRomPlaytime(romId)
+      void queryClient.invalidateQueries({ queryKey: keys.romPlaytime(romId) })
+      void queryClient.invalidateQueries({ queryKey: keys.rom(romId) })
+      void queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+      void queryClient.invalidateQueries({ queryKey: keys.installs })
+      void queryClient.invalidateQueries({ queryKey: keys.history })
+      return true
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'bad')
+      return false
+    }
+  }
+
   function clearPlayError(): void {
     playError.value = null
   }
@@ -170,6 +186,7 @@ export const useRomActions = createGlobalState(() => {
     playRom,
     restoreAndPlay,
     uninstall,
+    resetPlaytime,
     isBusy,
     clearPlayError,
   }

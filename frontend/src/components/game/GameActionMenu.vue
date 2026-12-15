@@ -16,6 +16,7 @@ import {
   type PendingEmulatorUpdate,
 } from '@/lib/gameActions'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import TroubleshootDialog from '@/components/game/TroubleshootDialog.vue'
 
 /**
  * The window's one action menu.  Right-clicking a card or pressing the `...`
@@ -35,6 +36,8 @@ const updates = useUpdatesStore()
 const panel = ref<HTMLElement | null>(null)
 const placed = ref(false)
 const position = ref({ left: 0, top: 0 })
+const troubleshootOpen = ref(false)
+const troubleshootRom = ref<Rom | null>(null)
 
 const open = computed(() => Boolean(menu.target.value))
 const rom = computed<Rom | null>(() => menu.target.value?.rom || null)
@@ -67,8 +70,28 @@ const items = computed<GameActionItem[]>(() => {
     go: (path) => { void router.push(path) },
     openInRomM: (url) => { window.open(url, '_blank', 'noopener,noreferrer') },
     updateEmulator: (pending) => { void runEmulatorUpdate(target, pending) },
+    troubleshoot: () => {
+      troubleshootRom.value = target
+      troubleshootOpen.value = true
+    },
+    resetPlaytime: () => { askResetPlaytime(target) },
+    hasPlaytime: Boolean(target.has_playtime),
   })
 })
+
+function askResetPlaytime(target: Rom): void {
+  confirm.require({
+    message: 'Its play time and sessions on this computer go back to zero.',
+    header: `Reset play time for ${target.name}?`,
+    icon: 'pi pi-history',
+    acceptLabel: 'Reset Play Time',
+    rejectLabel: 'Keep it',
+    accept: async () => {
+      const ok = await actions.resetPlaytime(target.id)
+      if (ok) toasts.toast(`${target.name}'s play time is reset.`, 'good', 3500)
+    },
+  })
+}
 
 function askUninstall(target: Rom): void {
   confirm.require({
@@ -215,4 +238,5 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </Teleport>
+  <TroubleshootDialog v-model:visible="troubleshootOpen" :rom="troubleshootRom" />
 </template>

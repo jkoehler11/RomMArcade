@@ -41,8 +41,9 @@ you have is the setup that plays.
   compact row layout from the grid/list control on any full listing.
 - **One action menu everywhere.** Right-clicking a game card (or pressing its `…` button) and the
   **More actions** button on a game page open the same list: Play/Install, Game page, Favorites,
-  Pin to sidebar, Play Next, Saves, Achievements, Open in RomM, Uninstall — plus Update when a
-  launch found an emulator update pending.
+  Pin to sidebar, Play Next, Saves, Achievements, Open in RomM, Troubleshoot, Reset Play Time when
+  this machine has time for the game, and Uninstall — plus Update when a launch found an emulator
+  update pending.
 - **Pinned games in the sidebar.** **Pin to sidebar** (from the action menu or the game page's
   rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
   unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
@@ -77,6 +78,13 @@ you have is the setup that plays.
   publishers, companies, franchises, collections, age ratings, players and How Long To Beat sit on
   the Overview, with **Similar games** from RomM's own index or IGDB beside them.
   See [docs/game-page.md](docs/game-page.md).
+- **Your play time, and a way to diagnose a game that won't start.** A game page's **Your Play
+  Time** card charts the last two weeks and lists played, this week, this month, sessions and the
+  longest session from the emulator launches this computer recorded, and the action menu's
+  **Reset Play Time** clears them. **Troubleshoot** in the same menu runs the game's own checks,
+  the emulator and core, BIOS and storage files, folder write access and the last launch output,
+  with a link to the page that holds each fix and a **Check again** button.
+  See [docs/game-page.md](docs/game-page.md#play-time-and-troubleshoot).
 - **A patcher in the shelf.** Apply IPS/BPS/UPS/xdelta patches on the RomM server from the game's
   **Patcher** tab, save the result to the platform folder (or Downloads), and optionally upload
   the patched game back into RomM. The library file itself is never modified.

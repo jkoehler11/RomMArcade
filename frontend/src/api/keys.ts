@@ -19,6 +19,7 @@ export const keys = {
   romHighscores: (id: number) => ['rom', Number(id), 'highscores'] as const,
   romSimilar: (id: number) => ['rom', Number(id), 'similar'] as const,
   romSaves: (id: number) => ['rom', Number(id), 'saves'] as const,
+  romPlaytime: (id: number) => ['rom', Number(id), 'playtime'] as const,
   romStates: (id: number) => ['rom', Number(id), 'states'] as const,
   romSoundtracks: (id: number) => ['rom', Number(id), 'soundtracks'] as const,
   collections: ['collections'] as const,
