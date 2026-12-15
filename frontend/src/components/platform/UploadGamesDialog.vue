@@ -163,5 +163,5 @@ async function start(): Promise<void> {
 .stack { display: grid; gap: 10px; }
 .upload-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-bar { height: 4px; border-radius: 4px; background: var(--line-soft); overflow: hidden; }
-.upload-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--magenta)); }
+.upload-bar i { display: block; height: 100%; background: var(--cyan); }
 </style>

@@ -381,15 +381,15 @@ const currentDoc = computed(() => (pane.value === 'manual' ? manualItem.value : 
 .media-view-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .shot-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 8px; }
-.shot-open:focus-visible { outline: 2px solid var(--accent, #39e6ff); outline-offset: 2px; }
+.shot-open:focus-visible { outline: 2px solid var(--accent, #34f2e8); outline-offset: 2px; }
 .shot-grid img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .shot-tile { position: relative; }
 .shot-tile .icon-btn { position: absolute; top: 5px; right: 5px; background: rgba(7,9,16,.8); border-radius: 7px; }
 .shot-gallery { display: grid; gap: 10px; }
 .shot-gallery-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 240px; padding: 6px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(4,6,12,.6); }
 .shot-gallery-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; }
-.shot-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; border: 1px solid var(--line); border-radius: 999px; background: rgba(7,9,16,.82); color: var(--text); cursor: pointer; }
-.shot-nav:hover { border-color: rgba(57,230,255,.5); color: var(--accent, #39e6ff); }
+.shot-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; border: 1px solid var(--line); border-radius: 8px; background: rgba(11,18,32,.82); color: var(--text); cursor: pointer; }
+.shot-nav:hover { border-color: rgba(52,242,232,.5); color: var(--accent, #34f2e8); }
 .shot-nav.prev { left: 10px; }
 .shot-nav.next { right: 10px; }
 .shot-gallery-bar { display: flex; align-items: center; gap: 10px; }

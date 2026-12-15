@@ -60,7 +60,7 @@
 .p-checkbox-checked .p-checkbox-box { background: var(--cyan); border-color: var(--cyan); color: #04121a; }
 .p-toggleswitch-slider { background: var(--line); }
 .p-toggleswitch-checked .p-toggleswitch-slider { background: var(--cyan); }
-.p-progressbar { background: var(--line-soft); height: 8px; border-radius: 999px; }
+.p-progressbar { background: var(--line-soft); height: 8px; border-radius: 8px; }
 .p-progressbar-value { background: linear-gradient(90deg, var(--cyan), var(--magenta)); }
 .p-skeleton { background: rgba(36, 44, 76, .55); border-radius: 10px; }
 .p-message { border-radius: 10px; }

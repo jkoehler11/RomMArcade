@@ -44,11 +44,11 @@ function reload(): void {
   max-width: 820px;
   padding: 26px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: rgba(14, 18, 34, .6);
+  border-radius: 12px;
+  background: var(--panel);
 }
-.route-error .glyph { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 79, 216, .08); color: var(--pink); }
+.route-error .glyph { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 122, 122, .08); color: var(--red); }
 .route-error h3 { margin: 0; font-size: 18px; }
 .route-error p { margin: 0; color: var(--muted); }
-.route-error pre { max-width: 100%; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: #0a0d1a; color: var(--muted); font-family: var(--mono); font-size: 10.5px; white-space: pre-wrap; }
+.route-error pre { max-width: 100%; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: #08101c; color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
 </style>
