@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
-import { useQueryClient } from '@tanstack/vue-query'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { api, ApiError } from '@/api/client'
 import { useDownloadsStore } from '@/composables/useDownloads'
@@ -12,12 +11,10 @@ import { useToasts } from '@/composables/useToasts'
 import { useTransferSummary } from '@/composables/useTransfers'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import type { DeeplinkTarget } from '@/api/types'
-import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
 import AppShell, { type NavItem } from '@/components/layout/AppShell.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
-import ServerPill from '@/components/layout/ServerPill.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
 import WhatsNewCard from '@/components/layout/WhatsNewCard.vue'
 import UpdateAnnouncementModal from '@/components/layout/UpdateAnnouncementModal.vue'
@@ -33,12 +30,8 @@ const downloads = useDownloadsStore()
 const transfers = useTransferSummary()
 const actions = useRomActions()
 const toasts = useToasts()
-const queryClient = useQueryClient()
 const route = useRoute()
 const router = useRouter()
-// A library rebuild reads every page from RomM, so the header button stays
-// busy instead of being clicked twice.
-const refreshing = ref(false)
 // The header box seeds the modal rather than navigating: search is one panel
 // from anywhere, and `/search/:query` stays as the deeplink a hit can open.
 const searchOpen = ref(false)
@@ -120,27 +113,6 @@ async function handleDeeplink(target: DeeplinkTarget): Promise<void> {
   if (target.platform) await router.push(`/platform/${encodeURIComponent(target.platform)}`)
 }
 
-async function refresh(): Promise<void> {
-  refreshing.value = true
-  try {
-    // The server caches the library for ten minutes, so dropping the browser's
-    // queries alone re-read the old snapshot.  Ask it to rebuild first.
-    const result = await api.libraryRefresh()
-    await queryClient.invalidateQueries()
-    await status.refreshStatus()
-    toasts.toast(
-      // A refresh that found nothing is not a count: `0 games` announces a
-      // successful nothing in the register of a result (#249).
-      typeof result.games === 'number' && result.games > 0 ? `Library refreshed · ${result.games} games` : 'Library refreshed',
-      'good',
-    )
-  } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
-  } finally {
-    refreshing.value = false
-  }
-}
-
 async function toggleFullscreen(): Promise<void> {
   try {
     const result = await api.windowFullscreen()
@@ -204,18 +176,6 @@ onMounted(async () => {
   <AppShell ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
     <template #header>
       <SearchBox />
-      <ServerPill />
-      <button
-        class="icon-btn"
-        type="button"
-        :disabled="refreshing"
-        :class="{ busy: refreshing }"
-        :title="refreshing ? 'Reading the library from RomM…' : 'Refresh library'"
-        aria-label="Refresh library"
-        @click="refresh"
-      >
-        <AppIcon name="refresh" />
-      </button>
     </template>
     <template #pinned>
       <SidebarPinned />

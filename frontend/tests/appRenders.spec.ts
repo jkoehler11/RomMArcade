@@ -96,7 +96,6 @@ async function mountApp() {
       plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never],
       stubs: {
         UpdateAnnouncementModal: true,
-        ServerPill: true,
         SearchBox: true,
         DownloadTray: true,
         ToastStack: true,
@@ -231,5 +230,19 @@ describe('dismissing the card leaves the person somewhere', () => {
 
     expect(wrapper.find('.whats-new').exists()).toBe(false)
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('the trimmed top bar', () => {
+  it('carries neither the connection pill nor a library refresh button', async () => {
+    const wrapper = await mountApp()
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.topbar .server-pill').exists()).toBe(false)
+    expect(wrapper.find('.topbar [aria-label="Refresh library"]').exists()).toBe(false)
+    expect(wrapper.find('.topbar .icon-btn').exists()).toBe(false)
+    // The connection state is still on the sidebar footer.
+    expect(wrapper.find('.side-status').exists()).toBe(true)
   })
 })

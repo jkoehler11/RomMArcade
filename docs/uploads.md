@@ -83,6 +83,10 @@ for minutes and still be one click from its progress. Once nothing is running th
 is a **×** again, and it dismisses the tray and its finished rows. A new transfer — an
 install, an upload — opens the tray again on its own.
 
+**Clear All** in the tray header (and on the Downloads page) drops completed and cancelled
+rows only: active transfers, interrupted uploads and failures stay where you can still read
+them.
+
 ## A `.zip` stays one file
 
 RomM does **not** unpack an uploaded archive. It keeps the `.zip` as the game's single

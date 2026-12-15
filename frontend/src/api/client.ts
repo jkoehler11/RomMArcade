@@ -114,8 +114,8 @@ type Options = Omit<RequestOptions, 'body' | 'method'>
 export const api = {
   // signal lets boot cancel a request it has stopped waiting for - a stale
   // answer arriving after the deadline must not hold a connection open.
-  status: (options?: import('./client').RequestOptions) =>
-    request<import('./types').Status>('/api/status', options),
+  status: (options?: import('./client').RequestOptions, fresh = false) =>
+    request<import('./types').Status>(`/api/status${fresh ? '?fresh=1' : ''}`, options),
   update: () => request<{ update: import('./types').UpdateInfo }>('/api/update'),
   checkUpdate: (force = true) =>
     request<{ update: import('./types').UpdateInfo }>('/api/update/check', {
@@ -343,6 +343,10 @@ export const api = {
     request<import('./types').Pulse>('/api/pulse'),
   cancelDownload: (id: string) =>
     request<Record<string, unknown>>(`/api/downloads/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  clearDownloads: () =>
+    request<{ downloads: import('./types').InstallJob[]; cleared?: number }>('/api/downloads/clear', {
+      method: 'POST',
+    }),
 
   bios: (platformId: number, firmwareId: number | null = null) =>
     request<Record<string, unknown>>('/api/bios', {

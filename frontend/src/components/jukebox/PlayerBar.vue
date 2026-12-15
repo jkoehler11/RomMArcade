@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, watchEffect } from 'vue'
 import { usePlayer } from '@/composables/usePlayer'
+import { useStatusStore } from '@/composables/useStatus'
 import AppIcon from '../ui/AppIcon.vue'
 
 const player = usePlayer()
+const status = useStatusStore()
+const blocked = computed(() => !status.jukeboxReady.value)
 const { hasQueue, playing, shuffle, repeat, position, duration, volume, label, queue } = player
 const played = computed(() => (player.duration.value ? (player.position.value / player.duration.value) * 100 : 0))
 const current = computed(() => player.current.value)
@@ -40,7 +43,14 @@ watchEffect(() => {
       <button class="jukebox-btn" type="button" title="Previous" aria-label="Previous" @click="player.previous()">
         <AppIcon name="prev" :size="15" />
       </button>
-      <button class="jukebox-btn primary" type="button" :title="playing ? 'Pause' : 'Play'" :aria-label="playing ? 'Pause' : 'Play'" @click="player.toggle()">
+      <button
+        class="jukebox-btn primary"
+        type="button"
+        :disabled="blocked"
+        :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : playing ? 'Pause' : 'Play'"
+        :aria-label="playing ? 'Pause' : 'Play'"
+        @click="player.toggle()"
+      >
         <AppIcon :name="playing ? 'pause' : 'play'" :size="16" />
       </button>
       <button class="jukebox-btn" type="button" title="Next" aria-label="Next" @click="player.next()">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Track } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
 import { usePlayer } from '@/composables/usePlayer'
 import { fmtMinutes } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
@@ -14,6 +15,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ delete: [track: Track]; star: [track: Track] }>()
 const player = usePlayer()
+const status = useStatusStore()
+const blocked = computed(() => !status.jukeboxReady.value)
 
 const total = computed(() => props.tracks.reduce((sum, track) => sum + (Number(track.duration) || 0), 0))
 const currentId = computed(() => Number(player.current.value?.id || 0))
@@ -25,11 +28,13 @@ function clock(seconds: number | undefined): string {
 }
 
 function play(start = 0, shuffle = false): void {
+  if (blocked.value) return
   player.shuffle.value = shuffle
   void player.playQueue(props.tracks, start, props.label)
 }
 
 function playTrack(track: Track): void {
+  if (blocked.value) return
   const index = props.tracks.findIndex((entry) => entry.id === track.id)
   void player.playQueue(props.tracks, Math.max(0, index), props.label)
 }
@@ -48,8 +53,20 @@ async function star(track: Track): Promise<void> {
         <p class="note">{{ tracks.length }} track{{ tracks.length === 1 ? '' : 's' }} · {{ fmtMinutes(total) }}</p>
       </div>
       <div class="row">
-        <button class="btn primary" type="button" @click="play(0, false)"><AppIcon name="play" /> Play all</button>
-        <button class="btn" type="button" @click="play(0, true)"><AppIcon name="shuffle" /> Shuffle</button>
+        <button
+          class="btn primary"
+          type="button"
+          :disabled="blocked"
+          :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : undefined"
+          @click="play(0, false)"
+        ><AppIcon name="play" /> Play all</button>
+        <button
+          class="btn"
+          type="button"
+          :disabled="blocked"
+          :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : undefined"
+          @click="play(0, true)"
+        ><AppIcon name="shuffle" /> Shuffle</button>
       </div>
     </div>
 
@@ -62,7 +79,14 @@ async function star(track: Track): Promise<void> {
         @click="playTrack(track)"
       >
         <span class="jukebox-index">{{ index + 1 }}</span>
-        <button class="jukebox-row-play" type="button" :aria-label="`Play ${track.title || 'track'}`" @click.stop="playTrack(track)">
+        <button
+          class="jukebox-row-play"
+          type="button"
+          :disabled="blocked"
+          :title="blocked ? 'Jukebox needs GStreamer plugins before it can play' : undefined"
+          :aria-label="`Play ${track.title || 'track'}`"
+          @click.stop="playTrack(track)"
+        >
           <AppIcon :name="Number(track.id) === currentId && player.playing.value ? 'pause' : 'play'" :size="13" />
         </button>
         <div class="jukebox-track-main">

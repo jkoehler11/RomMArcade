@@ -47,6 +47,7 @@ from .config import (
 )
 
 from . import audiotags
+from . import audio_requirements
 from . import mpris as mpris_bridge
 from . import search as searchlib
 from .mpris import PlayerState
@@ -329,6 +330,9 @@ class App:
         )
         # A `rommarcade kiosk` launch pins kiosk on for this process only.
         self.kiosk_forced = False
+        # Set by the Linux desktop shell: its WebKitGTK window needs host
+        # GStreamer plugins for the Jukebox.  A browser or another OS does not.
+        self.jukebox_audio_check = False
 
         # Set by the desktop shell: how to quit after an update swapped the files.
         self.exit_hook: Any = None
@@ -466,6 +470,26 @@ class App:
             return float(self.kiosk_config().get("locked_until") or 0)
         except (TypeError, ValueError):
             return 0.0
+
+    def jukebox_status(self, fresh: bool = False) -> dict[str, Any]:
+        """Whether the Jukebox can play through this shell's webview.
+
+        Only the Linux desktop shell asks: WebKitGTK delegates audio to the
+        host's GStreamer, and a missing audio sink locks the window up on the
+        first play.  A browser has its own audio stack and macOS/Windows
+        webviews carry theirs, so both answer ready with nothing to install.
+        """
+        if not getattr(self, "jukebox_audio_check", False):
+            return {"ready": True}
+        info = audio_requirements.check(fresh=fresh)
+        if not info.get("ready") and not getattr(self, "_jukebox_audio_logged", False):
+            self._jukebox_audio_logged = True
+            self.log(
+                "jukebox: missing GStreamer pieces "
+                f"({', '.join(info.get('missing_elements') or [])}); install "
+                f"{', '.join(info.get('missing_packages') or []) or 'GStreamer plugins'}"
+            )
+        return info
 
     def pad_status(self) -> dict[str, Any]:
         """Whether the cabinet's pad edges are pushed in from below the engine.
@@ -3083,6 +3107,7 @@ class App:
 
         if route == ("GET", "/api/status"):
             cfg = self.config.get()
+            fresh_jukebox = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
             return 200, JSON, {
                 # Whether *this* window is frameless — the shell decides, since
                 # only it knows the session type.  A browser has a frame, and a
@@ -3105,6 +3130,7 @@ class App:
                 # edges in; `bridge: false` is a browser or a build without it,
                 # where `navigator.getGamepads()` is the whole story.
                 "pad": self.pad_status(),
+                "jukebox": self.jukebox_status(fresh=fresh_jukebox),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,
                 "configured": bool(self.active_server()),
@@ -3841,6 +3867,12 @@ class App:
 
         if route == ("GET", "/api/downloads"):
             return 200, JSON, self.downloads_payload()
+
+        if route == ("POST", "/api/downloads/clear"):
+            removed = self.downloads.clear_finished()
+            payload = self.downloads_payload()
+            payload["cleared"] = len(removed)
+            return 200, JSON, payload
 
         match = re.fullmatch(r"/api/downloads/([A-Za-z0-9_-]+)/cancel", path)
         if method == "POST" and match:

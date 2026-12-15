@@ -1,7 +1,7 @@
 import { createGlobalState } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
-import type { AppConfig, ServerStatus, Status } from '@/api/types'
+import type { AppConfig, JukeboxStatus, ServerStatus, Status } from '@/api/types'
 import { toast } from '@/composables/useToasts'
 
 /**
@@ -93,9 +93,9 @@ export const useStatusStore = createGlobalState(() => {
     ready.value = true
   }
 
-  async function refreshStatus(): Promise<void> {
+  async function refreshStatus(fresh = false): Promise<void> {
     try {
-      status.value = await api.status()
+      status.value = await api.status(undefined, fresh)
     } catch {
       /* the service is restarting; the next poll owns it */
     }
@@ -116,6 +116,8 @@ export const useStatusStore = createGlobalState(() => {
   }
 
   const server = computed<ServerStatus>(() => status.value?.server ?? { configured: false })
+  const jukebox = computed<JukeboxStatus>(() => status.value?.jukebox ?? { ready: true })
+  const jukeboxReady = computed(() => jukebox.value.ready !== false)
   const emulation = computed(() => status.value?.emulation ?? null)
   const emulationReady = computed(() => {
     const provider = emulation.value?.provider
@@ -159,6 +161,8 @@ export const useStatusStore = createGlobalState(() => {
     ready,
     fatal,
     server,
+    jukebox,
+    jukeboxReady,
     emulation,
     emulationReady,
     kioskOn,

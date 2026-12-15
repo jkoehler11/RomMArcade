@@ -50,7 +50,7 @@ function mountView() {
   return mount(JukeboxView, {
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
-      stubs: { TrackList: true },
+      stubs: { TrackList: true, Dialog: true },
     },
   })
 }

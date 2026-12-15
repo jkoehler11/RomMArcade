@@ -137,6 +137,24 @@ function dismissUpload(item: (typeof uploads.items.value)[number]): void {
   uploads.dismiss(item)
 }
 
+/** Finished and canceled transfers only: active work and failures stay put. */
+const clearable = computed(() =>
+  rows.value.filter((job) => ['done', 'canceled'].includes(job.status)).length
+  + uploadRows.value.filter((item) => ['done', 'canceled'].includes(String(item.state))).length,
+)
+const clearing = ref(false)
+
+async function clearAll(): Promise<void> {
+  if (!clearable.value) return
+  clearing.value = true
+  try {
+    uploads.clearFinished()
+    await downloads.clearFinished()
+  } finally {
+    clearing.value = false
+  }
+}
+
 // A transfer that starts while the tray is folded away opens it: new work is
 // worth showing, and no transfer should ever begin life hidden behind a pill.
 watch(liveKeys, (now, before) => {
@@ -188,6 +206,15 @@ function uploadNote(item: (typeof uploads.items.value)[number]): string {
       <!-- One chip per state: a single chip had to be shortened to fit and then
            stopped saying what the panel is there to answer. -->
       <span v-for="row in breakdown" :key="row.status" class="count">{{ row.count }} {{ row.status }}</span>
+      <button
+        class="btn small ghost"
+        type="button"
+        :disabled="clearing || !clearable"
+        :title="clearable ? 'Remove completed and cancelled transfers from this list' : 'Nothing finished or cancelled to clear'"
+        @click="clearAll"
+      >
+        {{ clearing ? 'Clearing…' : 'Clear All' }}
+      </button>
       <button
         class="icon-btn small"
         type="button"

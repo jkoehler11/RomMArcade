@@ -4,13 +4,16 @@ import { useDebounceFn } from '@vueuse/core'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import type { FacetRow, MusicGame, Track } from '@/api/types'
+import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { fmtMinutes } from '@/lib/format'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import JukeboxAudioNotice from '@/components/jukebox/JukeboxAudioNotice.vue'
 import TrackList from '@/components/jukebox/TrackList.vue'
 
 const queryClient = useQueryClient()
+const status = useStatusStore()
 const toasts = useToasts()
 
 const FACETS = [
@@ -188,7 +191,12 @@ async function remove(track: Track): Promise<void> {
 async function refresh(): Promise<void> {
   manualRefresh.value = true
   try {
-    await Promise.all([homeQuery.refetch(), facetQuery.refetch(), tracksQuery.refetch()])
+    await Promise.all([
+      homeQuery.refetch(),
+      facetQuery.refetch(),
+      tracksQuery.refetch(),
+      status.refreshStatus(true),
+    ])
   } finally {
     manualRefresh.value = false
   }
@@ -203,6 +211,8 @@ async function refresh(): Promise<void> {
       </button>
     </template>
   </PageHeader>
+
+  <JukeboxAudioNotice auto-open />
 
   <div class="jukebox">
     <div class="jukebox-toolbar flex flex-wrap items-center gap-3">
