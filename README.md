@@ -47,6 +47,13 @@ you have is the setup that plays.
   rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
   unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
   profile.
+- **Downloads, in full.** The **Downloads** page shows the live install queue — active downloads
+  with progress, byte counts and speed, then recent completed, failed and cancelled jobs — with a
+  Cancel button and a link to each game. Unfinished work still resumes after a restart.
+- **A trophy case.** The **Achievements** page reads RetroAchievements across the whole library
+  through RomM: achievements and points earned, hardcore count, games started and completed, and
+  one progress row per game filtered by All / In progress / Completed / Not started. Each row opens
+  that game's Achievements tab.
 - **A catalog with the whole library in one grid.** **Home** is the shelf view — the featured game,
   continued plays, platform and genre rails. **Library** opens the whole catalog as one cover grid
   with a filter strip above it: platform pills, a genre picker with counts, and sort, remembered

@@ -182,7 +182,7 @@ knowing:
 | Library | `GET /api/roms`, `GET /api/roms/{id}`, `GET /api/platforms`, `GET /api/cover/{id}` |
 | Installs and play | `POST /api/install`, `POST /api/play`, `GET /api/downloads`, `GET /api/installs` |
 | Saves and states | `GET /api/roms/{id}/saves`, `POST /api/roms/{id}/saves/upload`, `/restore`, `/bind`, `GET /api/roms/{id}/states` |
-| Notes and achievements | `GET/POST /api/roms/{id}/notes`, `PUT/DELETE /api/roms/{id}/notes/{note}`, `GET /api/roms/{id}/achievements` |
+| Notes and achievements | `GET/POST /api/roms/{id}/notes`, `PUT/DELETE /api/roms/{id}/notes/{note}`, `GET /api/roms/{id}/achievements`, `GET /api/achievements` |
 | Jukebox | `GET /api/music`, `/api/music/tracks`, `/api/music/stream/{id}`, `GET/POST /api/roms/{id}/soundtracks` |
 | Collections | `GET /api/collections`, `GET /api/collections/{id}/roms`, `POST/PUT/DELETE /api/collections…` |
 | Player | `POST /api/player/state`, `GET /api/player/command` (how the OS media widget talks back) |

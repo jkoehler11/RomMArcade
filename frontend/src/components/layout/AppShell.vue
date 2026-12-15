@@ -33,10 +33,12 @@ const NAV_ICONS: Record<string, IconName> = {
   home: 'home',
   library: 'grid',
   platforms: 'cart',
-  installed: 'download',
+  installed: 'check',
+  downloads: 'download',
   collections: 'folder',
   jukebox: 'music',
   emulators: 'chip',
+  achievements: 'trophy',
 }
 function iconFor(key: string): IconName {
   return NAV_ICONS[key] || 'grid'

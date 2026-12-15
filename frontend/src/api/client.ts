@@ -234,6 +234,11 @@ export const api = {
       method: 'DELETE',
       timeout: 30_000,
     }),
+  achievements: (fresh = false) =>
+    request<import('./types').AchievementsOverview>(
+      `/api/achievements${fresh ? '?fresh=1' : ''}`,
+      { timeout: 60_000 },
+    ),
   romAchievements: (id: number, options: Options = {}) =>
     request<import('./types').AchievementsResponse>(`/api/roms/${Number(id)}/achievements`, {
       timeout: 60_000,

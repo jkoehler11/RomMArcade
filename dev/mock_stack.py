@@ -657,6 +657,57 @@ def build_library():
 
 ROMS = build_library()
 
+
+def seed_achievements(roms):
+    """Give every third game a RetroAchievements set and vary the progress.
+
+    Four flavours come round in order so the trophy case shows every state:
+    no progress, a completed set, a set in progress, and a set barely started.
+    """
+    progress = []
+    for index, rom in enumerate(roms):
+        if index % 3 != 0:
+            continue
+        ra_id = 30000 + int(rom["id"])
+        rows = []
+        for step in range(5):
+            ident = ra_id * 10 + step
+            rows.append({
+                "ra_id": ident,
+                "title": f"Mock Feat {step + 1}",
+                "description": "A sample RetroAchievements entry for the mock library.",
+                "points": 5 * (step + 1),
+                "num_awarded": 4200 - step * 600,
+                "num_awarded_hardcore": 900 - step * 120,
+                "badge_path": f"/assets/badge/{ident}.png",
+            })
+        rom["ra_id"] = ra_id
+        rom["merged_ra_metadata"] = {"achievements": rows}
+        flavour = (index // 3) % 4
+        earned_count = [0, 5, 2, 1][flavour]
+        if not earned_count:
+            continue
+        earned = [
+            {
+                "ra_id": rows[step]["ra_id"],
+                "date": f"2026-12-{3 + step:02d}T19:0{step}:00+00:00",
+                "date_hardcore": f"2026-12-{4 + step:02d}T20:0{step}:00+00:00" if step == 0 and flavour == 1 else "",
+            }
+            for step in range(earned_count)
+        ]
+        progress.append({
+            "rom_ra_id": ra_id,
+            "max_possible": len(rows),
+            "num_awarded": earned_count,
+            "num_awarded_hardcore": 1 if flavour == 1 else 0,
+            "most_recent_awarded_date": earned[-1]["date"],
+            "earned_achievements": earned,
+        })
+    return progress
+
+
+RA_PROGRESS = seed_achievements(ROMS)
+
 # RomM keeps Favorites and the Play Next queue as collections, so the mock needs
 # them for the star and the game page's Play Next button to answer at all.
 COLLECTIONS = [
@@ -785,7 +836,11 @@ class MockRomM(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._json({"detail": "Not authenticated"}, 401)
         if path == "/api/users/me":
-            return self._json({"id": 1, "username": "james", "role": "admin"})
+            return self._json({
+                "id": 1, "username": "james", "role": "admin",
+                "ra_username": "mockplayer",
+                "ra_progression": {"total": len(RA_PROGRESS), "results": RA_PROGRESS},
+            })
         if path == "/api/platforms":
             return self._json([
                 {"id": pid, "name": name, "slug": slug, "fs_slug": slug, "display_name": display,

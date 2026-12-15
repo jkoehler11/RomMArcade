@@ -85,3 +85,16 @@ to RetroAchievements. An empty tab means RomM has no match for this file yet —
 usual fix is RomM's own *Identify* on the game, or a rescan. If RomM has the game but
 RetroAchievements is not linked to your RomM account, the tab shows a banner saying
 so, because nothing can be marked earned until it is.
+
+## The library-wide Achievements page
+
+The sidebar's **Achievements** page is the trophy case across the whole library, read from
+`GET /api/achievements`. The server matches RomM's library rows (`ra_id` plus the RA metadata
+RomM already attaches to each game) against the signed-in account's `ra_progression`, so the
+totals are achievements earned, points earned, hardcore, games started and games completed, and
+every row is one game with its own progress bar. A row opens that game's **Achievements** tab.
+
+Filters narrow the list to **All**, **In progress**, **Completed** or **Not started**. When RomM
+has no RetroAchievements account linked, the page shows a banner and still lists each set's size;
+when no game has a set at all it says so instead of drawing an empty table. A failed read is a
+failed read with Retry, not an empty trophy case.

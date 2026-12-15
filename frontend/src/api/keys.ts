@@ -37,6 +37,7 @@ export const keys = {
   emulatorUpdates: ['emulation', 'updates'] as const,
   emulatorUpdateCheck: ['emulation', 'updates', 'check'] as const,
   cheevos: ['emulation', 'cheevos'] as const,
+  achievements: ['achievements'] as const,
   highscoreStatus: ['highscores', 'status'] as const,
   musicHome: ['music'] as const,
   musicTracks: (params: Record<string, unknown>) => ['music', 'tracks', params] as const,
