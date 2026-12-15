@@ -78,6 +78,9 @@ vi.mock('@/composables/useRomActions', () => ({
   useRomActions: () => ({ playError: ref(null), playRom: async () => {}, installRom: async () => {} }),
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
+vi.mock('@/composables/useUploads', () => ({
+  useUploadsStore: () => ({ items: ref([]) }),
+}))
 vi.mock('@/composables/useUpdates', () => ({
   useUpdatesStore: () => ({ check: async () => {}, loadEmulatorUpdates: async () => {} }),
 }))

@@ -49,7 +49,9 @@ you have is the setup that plays.
   profile.
 - **Downloads, in full.** The **Downloads** page shows the live install queue — active downloads
   with progress, byte counts and speed, then recent completed, failed and cancelled jobs — with a
-  Cancel button and a link to each game. Unfinished work still resumes after a restart.
+  Cancel button and a link to each game. The **Downloads** sidebar entry carries a count of active
+  downloads and uploads, so the number disappears when nothing is moving. Unfinished work still
+  resumes after a restart.
 - **A trophy case.** The **Achievements** page reads RetroAchievements across the whole library
   through RomM: achievements and points earned, hardcore count, games started and completed, and
   one progress row per game filtered by All / In progress / Completed / Not started. Each row opens
