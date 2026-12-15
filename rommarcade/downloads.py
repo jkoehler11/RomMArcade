@@ -11,6 +11,7 @@ import copy
 import json
 import os
 import shutil
+import socket
 import threading
 import time
 import uuid
@@ -65,6 +66,13 @@ class DownloadManager:
         self._lock = threading.RLock()
         self._jobs: dict[str, dict[str, Any]] = {}
         self._cancels: dict[str, threading.Event] = {}
+        # The response each worker is currently reading, so a cancel can shut
+        # its socket down instead of waiting for the next chunk.
+        self._responses: dict[str, Any] = {}
+        # One writer per destination path.  A canceled worker releases the lock
+        # before a retry writes its first byte, so the old job's cleanup can
+        # never eat the new job's `.part`.
+        self._dest_locks: dict[str, threading.Lock] = {}
         self._pool = ThreadPoolExecutor(max_workers=max(1, int(concurrency or 2)), thread_name_prefix="rommarcade-dl")
         self._closed = False
         # Where the unfinished queue survives a restart.  A browser session or a
@@ -76,12 +84,17 @@ class DownloadManager:
     #: the same ROM joins it rather than starting a second writer.
     ACTIVE_STATUSES = ("queued", "downloading", "verifying", "extracting")
 
+    def _cancel_requested(self, job: dict[str, Any]) -> bool:
+        event = self._cancels.get(str(job.get("id") or ""))
+        return bool(event is not None and event.is_set())
+
     def active_install_for(self, rom_id: int) -> dict[str, Any] | None:
         """The in-flight job for this ROM, if one already owns the destination."""
         with self._lock:
             for job in self._jobs.values():
                 if job.get("kind") == "rom" and int(job.get("rom_id") or 0) == rom_id \
-                        and job.get("status") in self.ACTIVE_STATUSES:
+                        and job.get("status") in self.ACTIVE_STATUSES \
+                        and not self._cancel_requested(job):
                     return job
         return None
 
@@ -95,7 +108,8 @@ class DownloadManager:
         with self._lock:
             for job in self._jobs.values():
                 if job.get("kind") == "rom" and job.get("dest") == dest \
-                        and job.get("status") in self.ACTIVE_STATUSES:
+                        and job.get("status") in self.ACTIVE_STATUSES \
+                        and not self._cancel_requested(job):
                     return job
         return None
 
@@ -256,17 +270,37 @@ class DownloadManager:
             return any(j["status"] in ("queued", "downloading", "extracting") for j in self._jobs.values())
 
     def cancel(self, job_id: str) -> dict[str, Any] | None:
+        """Stop a job now: it reads as canceled before this returns.
+
+        A downloading job used to keep its `downloading` status until its
+        worker noticed the flag — a worker waiting on a slow RomM response for
+        90 s never did.  The UI kept the Cancel button on a 0% row, and a retry
+        joined that dying job (same id, same zero) instead of starting fresh.
+        Marking the job canceled here, and waking a blocked read, lets the
+        retry be its own job while the old worker unwinds harmlessly.
+        """
+        response = None
+        changed = False
         with self._lock:
             job = self._jobs.get(job_id)
-            event = self._cancels.get(job_id)
             if not job:
                 return None
+            event = self._cancels.get(job_id)
             if event:
                 event.set()
-            if job["status"] == "queued":
+            if job.get("status") in self.ACTIVE_STATUSES:
                 job["status"] = "canceled"
                 job["finished_at"] = _now()
-            return self._public(job)
+                job["speed"] = 0.0
+                changed = True
+            if job.get("status") == "canceled":
+                response = self._responses.get(job_id)
+            out = self._public(job)
+        if changed:
+            self._persist()
+        if response is not None:
+            _abort_response(response)
+        return out
 
     def shutdown(self) -> None:
         with self._lock:
@@ -305,6 +339,10 @@ class DownloadManager:
     def _update(self, job: dict[str, Any], **fields) -> None:
         status_moved = "status" in fields and fields["status"] != job.get("status")
         with self._lock:
+            # A canceled job is terminal the moment cancel() returns, even if
+            # its worker is still unwinding from a slow read.
+            if job.get("status") == "canceled" and fields.get("status") not in (None, "canceled"):
+                fields.pop("status", None)
             job.update(fields)
         if status_moved:
             # Progress changes arrive several times a second; only a state
@@ -314,25 +352,52 @@ class DownloadManager:
     def _run(self, job: dict[str, Any], client, cancel: threading.Event) -> None:
         payload = job.pop("payload", {})
         try:
-            if cancel.is_set():
-                raise _Canceled()
-            self._update(job, status="downloading")
+            with self._lock:
+                if cancel.is_set() or job.get("status") == "canceled":
+                    raise _Canceled()
+                self._update(job, status="downloading")
             if job["kind"] == "rom":
                 self._download_rom(job, payload["rom"], payload["mapping"], client, cancel)
             else:
                 self._download_firmware(job, payload["firmware"], client, cancel)
         except _Canceled:
             self._update(job, status="canceled", finished_at=_now())
-            self._cleanup_partials(job)
         except Exception as exc:  # noqa: BLE001 - a job failure must stay a job failure
-            self._update(job, status="error", error=str(exc), finished_at=_now())
-            self._log(f"job {job['id']} failed: {exc}")
+            if cancel.is_set() and job.get("status") == "canceled":
+                # Closing a socket to wake a canceled read surfaces as an
+                # OSError; it is the cancel, not a failed install.
+                self._log(f"job {job['id']} stopped after cancel: {exc}")
+            else:
+                self._update(job, status="error", error=str(exc), finished_at=_now())
+                self._log(f"job {job['id']} failed: {exc}")
         finally:
             self._update(job, speed=0.0)
+
+    def _dest_lock(self, dest: str) -> threading.Lock:
+        key = os.path.normpath(dest or "")
+        with self._lock:
+            lock = self._dest_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._dest_locks[key] = lock
+            return lock
+
+    def _attach_response(self, job: dict[str, Any], response) -> None:
+        with self._lock:
+            if self._cancel_requested(job):
+                raise _Canceled()
+            self._responses[str(job["id"])] = response
+
+    def _detach_response(self, job: dict[str, Any], response) -> None:
+        with self._lock:
+            if self._responses.get(str(job["id"])) is response:
+                self._responses.pop(str(job["id"]), None)
 
     def _download_rom(self, job: dict[str, Any], rom: dict[str, Any], mapping: dict[str, Any], client, cancel: threading.Event) -> None:
         dest = job["dest"]
         parent = os.path.dirname(dest) or "."
+        if cancel.is_set():
+            raise _Canceled()
         os.makedirs(parent, exist_ok=True)
         file_info = rom_file(rom) or {}
         file_name = file_info.get("file_name") or rom.get("fs_name") or rom.get("file_name")
@@ -340,55 +405,89 @@ class DownloadManager:
             raise InstallError("The server did not name a file for this game.")
         response = client.open_content(int(rom["id"]), file_name)
         try:
-            content_type = (response.headers.get("Content-Type") or "").lower()
-            is_zip = "zip" in content_type or file_name.lower().endswith(".zip")
-            is_7z = media.is_7z(content_type, file_name)
-            # Which `.part` this branch writes, so an interrupted transfer can
-            # ask for the bytes it is missing instead of starting over.  Only a
-            # kept partial costs a second request.
-            if is_multi_file(rom) and is_zip:
-                part = dest + ".download.zip.part"
-            elif is_zip or is_7z:
-                part = f"{dest}.download.{'zip' if is_zip else '7z'}.part"
-            else:
-                part = dest + ".part"
-            offset = _part_size(part)
-            if offset:
-                response.close()
-                response = client.open_content(int(rom["id"]), file_name, offset=offset)
-            if is_multi_file(rom) and is_zip:
-                self._download_zip(job, response, rom, dest, cancel, offset)
-            elif is_zip or is_7z:
-                # A disc game can arrive as one archive (a cue plus its tracks).
-                # The emulator cannot mount a disc from inside an archive, so the
-                # install has to be the extracted folder, not the archive file.
-                dest = self._download_archive(
-                    job, response, rom, dest, cancel, "zip" if is_zip else "7z", offset
-                )
-            else:
-                self._download_file(job, response, dest, cancel, offset)
+            if cancel.is_set():
+                raise _Canceled()
+            self._attach_response(job, response)
+            lock = self._dest_lock(dest)
+            with lock:
+                try:
+                    if cancel.is_set():
+                        raise _Canceled()
+                    content_type = (response.headers.get("Content-Type") or "").lower()
+                    is_zip = "zip" in content_type or file_name.lower().endswith(".zip")
+                    is_7z = media.is_7z(content_type, file_name)
+                    # Which `.part` this branch writes, so an interrupted transfer can
+                    # ask for the bytes it is missing instead of starting over.  Only a
+                    # kept partial costs a second request.
+                    if is_multi_file(rom) and is_zip:
+                        part = dest + ".download.zip.part"
+                    elif is_zip or is_7z:
+                        part = f"{dest}.download.{'zip' if is_zip else '7z'}.part"
+                    else:
+                        part = dest + ".part"
+                    offset = _part_size(part)
+                    if offset:
+                        self._detach_response(job, response)
+                        response.close()
+                        response = client.open_content(int(rom["id"]), file_name, offset=offset)
+                        if cancel.is_set():
+                            raise _Canceled()
+                        self._attach_response(job, response)
+                    if is_multi_file(rom) and is_zip:
+                        self._download_zip(job, response, rom, dest, cancel, offset)
+                    elif is_zip or is_7z:
+                        # A disc game can arrive as one archive (a cue plus its tracks).
+                        # The emulator cannot mount a disc from inside an archive, so the
+                        # install has to be the extracted folder, not the archive file.
+                        dest = self._download_archive(
+                            job, response, rom, dest, cancel, "zip" if is_zip else "7z", offset
+                        )
+                    else:
+                        self._download_file(job, response, dest, cancel, offset)
+                    if cancel.is_set():
+                        raise _Canceled()
+                    size = int(rom.get("fs_size_bytes") or rom.get("size") or job.get("received") or 0)
+                    self._state.record_install(rom, dest, size, mapping.get("platform") or "")
+                    if self._on_rom_installed is not None:
+                        try:
+                            self._on_rom_installed(int(rom.get("id") or 0), mapping.get("platform") or "")
+                        except Exception as exc:  # noqa: BLE001 - the install itself already succeeded
+                            self._log(f"install callback failed: {exc}")
+                    self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or size)
+                    self._log(f"installed rom {rom.get('id')} {rom.get('name')!r} -> {dest}")
+                except _Canceled:
+                    self._cleanup_partials(job)
+                    raise
         finally:
+            self._detach_response(job, response)
             response.close()
-        size = int(rom.get("fs_size_bytes") or rom.get("size") or job.get("received") or 0)
-        self._state.record_install(rom, dest, size, mapping.get("platform") or "")
-        if self._on_rom_installed is not None:
-            try:
-                self._on_rom_installed(int(rom.get("id") or 0), mapping.get("platform") or "")
-            except Exception as exc:  # noqa: BLE001 - the install itself already succeeded
-                self._log(f"install callback failed: {exc}")
-        self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or size)
-        self._log(f"installed rom {rom.get('id')} {rom.get('name')!r} -> {dest}")
 
     def _download_firmware(self, job: dict[str, Any], firmware: dict[str, Any], client, cancel: threading.Event) -> None:
         dest = job["dest"]
+        if cancel.is_set():
+            raise _Canceled()
         os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
         response = client.open(client.firmware_path(int(firmware["id"]), firmware.get("file_name") or "firmware.bin"))
         try:
-            self._download_file(job, response, dest, cancel)
+            if cancel.is_set():
+                raise _Canceled()
+            self._attach_response(job, response)
+            lock = self._dest_lock(dest)
+            with lock:
+                try:
+                    if cancel.is_set():
+                        raise _Canceled()
+                    self._download_file(job, response, dest, cancel)
+                    if cancel.is_set():
+                        raise _Canceled()
+                    self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or 0)
+                    self._log(f"bios {firmware.get('file_name')} -> {dest}")
+                except _Canceled:
+                    self._cleanup_partials(job)
+                    raise
         finally:
+            self._detach_response(job, response)
             response.close()
-        self._update(job, status="done", finished_at=_now(), received=job.get("total") or job.get("received") or 0)
-        self._log(f"bios {firmware.get('file_name')} -> {dest}")
 
     def _download_file(self, job: dict[str, Any], response, dest: str, cancel: threading.Event,
                        offset: int = 0) -> None:
@@ -398,6 +497,8 @@ class DownloadManager:
         means the server sent the rest; a 200 means it ignored the Range, so the
         file starts over rather than being written twice.
         """
+        if cancel.is_set():
+            raise _Canceled()
         part = dest + ".part"
         resumed = bool(offset) and getattr(response, "status", 0) == 206
         length = int(response.headers.get("Content-Length") or 0)
@@ -416,7 +517,14 @@ class DownloadManager:
             while True:
                 if cancel.is_set():
                     raise _Canceled()
-                chunk = response.read(1024 * 1024)
+                try:
+                    chunk = response.read(1024 * 1024)
+                except Exception:
+                    if cancel.is_set():
+                        raise _Canceled() from None
+                    raise
+                if cancel.is_set():
+                    raise _Canceled()
                 if not chunk:
                     break
                 handle.write(chunk)
@@ -428,6 +536,8 @@ class DownloadManager:
                     last_emit = now
             handle.flush()
             os.fsync(handle.fileno())
+        if cancel.is_set():
+            raise _Canceled()
         if header_total and received != header_total:
             try:
                 os.unlink(part)
@@ -447,6 +557,8 @@ class DownloadManager:
                 "The server returned a web page instead of the file. "
                 "Check this ROM or BIOS on the server, then try again."
             )
+        if cancel.is_set():
+            raise _Canceled()
         os.replace(part, dest)
         self._update(job, received=received, speed=0.0)
 
@@ -454,6 +566,8 @@ class DownloadManager:
                       cancel: threading.Event, offset: int = 0) -> None:
         archive = dest + ".download.zip"
         self._download_file(job, response, archive, cancel, offset)
+        if cancel.is_set():
+            raise _Canceled()
         self._update(job, status="extracting")
         staging = dest + ".extracting"
         if os.path.isdir(staging):
@@ -462,6 +576,8 @@ class DownloadManager:
         try:
             with zipfile.ZipFile(archive) as bundle:
                 for member in bundle.infolist():
+                    if cancel.is_set():
+                        raise _Canceled()
                     if member.is_dir():
                         continue
                     name = member.filename.replace("\\", "/")
@@ -477,6 +593,8 @@ class DownloadManager:
                 os.unlink(archive)
             except OSError:
                 pass
+        if cancel.is_set():
+            raise _Canceled()
         self._install_staging(staging, dest)
 
     def _install_staging(self, staging: str, dest: str) -> None:
@@ -511,6 +629,8 @@ class DownloadManager:
         """
         archive = f"{dest}.download.{kind}"
         self._download_file(job, response, archive, cancel, offset)
+        if cancel.is_set():
+            raise _Canceled()
         try:
             members = media.archive_members(archive)
         except media.MediaError as exc:
@@ -545,6 +665,8 @@ class DownloadManager:
             raise InstallError(
                 f"{os.path.basename(dest)} could not be unpacked: {exc}"
             ) from exc
+        if cancel.is_set():
+            raise _Canceled()
         try:
             os.unlink(archive)
         except OSError:
@@ -554,8 +676,16 @@ class DownloadManager:
         return target
 
     def _cleanup_partials(self, job: dict[str, Any]) -> None:
-        for suffix in (".part", ".download.zip", ".download.7z", ".extracting"):
-            path = job.get("dest", "") + suffix
+        dest = str(job.get("dest") or "")
+        if not dest:
+            return
+        suffixes = (".part", ".download.zip", ".download.zip.part",
+                    ".download.7z", ".download.7z.part", ".extracting")
+        paths = [dest + suffix for suffix in suffixes]
+        # A disc archive is unpacked into `<name without .zip>.extracting`.
+        if os.path.splitext(dest)[1].lower() in media.ARCHIVE_EXTENSIONS:
+            paths.append(os.path.splitext(dest)[0] + ".extracting")
+        for path in paths:
             if os.path.isdir(path):
                 shutil.rmtree(path, ignore_errors=True)
             elif os.path.exists(path):
@@ -672,6 +802,28 @@ class DownloadManager:
             os.makedirs(os.path.dirname(self._log_file) or ".", exist_ok=True)
             with open(self._log_file, "a", encoding="utf-8") as handle:
                 handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
+        except OSError:
+            pass
+
+
+def _abort_response(response: Any) -> None:
+    """Wake a worker blocked in ``response.read()``.
+
+    Shutting the socket down makes the blocking recv return so the worker can
+    see its cancel flag and drop the transfer.  The response's own close() is
+    left to the worker thread: closing a buffered reader another thread is
+    blocked on can wait for that reader's lock.
+    """
+    sock = None
+    try:
+        sock = response.fp.raw._sock
+    except Exception:
+        fp = getattr(response, "fp", None)
+        raw = getattr(fp, "raw", None)
+        sock = getattr(raw, "_sock", None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
 

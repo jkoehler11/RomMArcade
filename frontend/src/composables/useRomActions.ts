@@ -153,6 +153,10 @@ export const useRomActions = createGlobalState(() => {
     }
   }
 
+  async function cancelInstall(jobId: string): Promise<void> {
+    await downloads.cancel(jobId)
+  }
+
   function clearPlayError(): void {
     playError.value = null
   }
@@ -162,6 +166,7 @@ export const useRomActions = createGlobalState(() => {
     playError,
     updatePrompt,
     installRom,
+    cancelInstall,
     playRom,
     restoreAndPlay,
     uninstall,
