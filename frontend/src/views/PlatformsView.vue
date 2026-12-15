@@ -64,7 +64,7 @@ async function added(created: Platform): Promise<void> {
     <PageHeader eyebrow="Browse" title="Platforms" :sub="sub">
       <template #actions>
         <button class="btn primary" type="button" @click="addButton"><AppIcon name="plus" /> Add platform</button>
-        <RouterLink class="btn ghost" to="/">Back to library</RouterLink>
+        <RouterLink class="btn ghost" to="/library">Back to library</RouterLink>
       </template>
     </PageHeader>
 

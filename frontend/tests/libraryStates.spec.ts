@@ -1,5 +1,5 @@
 /**
- * #75: the Library page had no error state, so a failed `/api/platforms` read
+ * #75: the home page had no error state, so a failed `/api/platforms` read
  * rendered "This library is empty" — a fact the app never established.  Three
  * branches: error with nothing to show, error with rows still useful, and the
  * true-empty case, which must stay byte-identical.
@@ -28,7 +28,7 @@ vi.mock('@/composables/useDownloads', () => ({
   useDownloadsStore: () => ({ jobs: ref([]) }),
 }))
 
-import LibraryView from '@/views/LibraryView.vue'
+import HomeView from '@/views/HomeView.vue'
 
 /** Every shape the view reads, from one query object. */
 function makeQuery(
@@ -56,7 +56,7 @@ function makeQuery(
 }
 
 function mountView() {
-  return mount(LibraryView, {
+  return mount(HomeView, {
     global: {
       stubs: {
         HeroBanner: true,
@@ -69,7 +69,7 @@ function mountView() {
   })
 }
 
-describe('Library read states', () => {
+describe('Home read states', () => {
   beforeEach(() => {
     qs.platforms = makeQuery()
     qs.installs = makeQuery()

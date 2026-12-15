@@ -39,6 +39,10 @@ you have is the setup that plays.
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
   page that tells you exactly what will open the game. Long lists switch between cover art and a
   compact row layout from the grid/list control on any full listing.
+- **A catalog with the whole library in one grid.** **Home** is the shelf view — the featured game,
+  continued plays, platform and genre rails. **Library** opens the whole catalog as one cover grid
+  with a filter strip above it: platform pills, a genre picker with counts, and sort, remembered
+  per browser.
 - **Shelves that follow what you play.** Below the platform rails, the library groups itself by
   genre — fighting, role-playing, platformer — ordered by the genres this machine actually
   launches, and topped up from the library when there is little history. Every list of games

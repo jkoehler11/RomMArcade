@@ -30,6 +30,7 @@ export interface NavItem {
 
 /** One line glyph per destination: a sidebar item is an icon and a name. */
 const NAV_ICONS: Record<string, IconName> = {
+  home: 'home',
   library: 'grid',
   platforms: 'cart',
   installed: 'download',

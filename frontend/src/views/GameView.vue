@@ -154,7 +154,7 @@ watch(id, () => {
     title="That game could not load"
     :body="romQuery.error.value instanceof Error ? romQuery.error.value.message : 'RomM did not return this game.'"
   >
-    <RouterLink class="btn primary" to="/">Back to the library</RouterLink>
+    <RouterLink class="btn primary" to="/library">Back to the library</RouterLink>
   </EmptyState>
 
   <template v-else>

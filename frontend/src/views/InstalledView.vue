@@ -145,7 +145,7 @@ async function checkFiles(): Promise<void> {
       title="No installs yet"
       body="Open any game and press Install. RomMArcade puts it in the right game folder and remembers it here."
     >
-      <RouterLink class="btn primary" to="/">Browse the library</RouterLink>
+      <RouterLink class="btn primary" to="/library">Browse the library</RouterLink>
     </EmptyState>
 
     <template v-if="history.length">

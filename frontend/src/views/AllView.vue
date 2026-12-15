@@ -133,7 +133,7 @@ const sub = computed(() => {
         style="width:180px"
         @update:model-value="setSort"
       />
-      <RouterLink class="btn ghost" to="/">Back to library</RouterLink>
+      <RouterLink class="btn ghost" to="/library">Back to library</RouterLink>
     </template>
   </PageHeader>
 
@@ -172,7 +172,7 @@ const sub = computed(() => {
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
     <EmptyState v-else glyph="clock" title="Nothing played yet" body="Games you launch from RomMArcade show up here.">
-      <RouterLink class="btn primary" to="/">Browse the library</RouterLink>
+      <RouterLink class="btn primary" to="/library">Browse the library</RouterLink>
     </EmptyState>
   </template>
 
@@ -202,7 +202,7 @@ const sub = computed(() => {
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
     <EmptyState v-else glyph="cart" title="This library is empty" body="RomM has no games on this server yet. Add them in RomM, then reload this page.">
-      <RouterLink class="btn primary" to="/">Browse the library</RouterLink>
+      <RouterLink class="btn primary" to="/library">Browse the library</RouterLink>
     </EmptyState>
   </template>
 </template>

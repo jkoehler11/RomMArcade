@@ -79,6 +79,6 @@ const playable = computed(() => status.emulationReady.value)
     title="No game has this genre"
     :body="`RomM has no game tagged &quot;${name}&quot; in this library. Genres come from the games' scraped metadata.`"
   >
-    <RouterLink class="btn primary" to="/">Back to the library</RouterLink>
+    <RouterLink class="btn primary" to="/library">Back to the library</RouterLink>
   </EmptyState>
 </template>

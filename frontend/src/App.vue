@@ -61,7 +61,8 @@ function openSearch(query = ''): void {
 }
 
 const nav = [
-  { key: 'library', label: 'Library', to: '/' },
+  { key: 'home', label: 'Home', to: '/' },
+  { key: 'library', label: 'Library', to: '/library' },
   { key: 'platforms', label: 'Platforms', to: '/platforms' },
   { key: 'installed', label: 'Installed', to: '/installed' },
   { key: 'collections', label: 'Collections', to: '/collections' },
@@ -69,12 +70,7 @@ const nav = [
   { key: 'emulators', label: 'Emulators', to: '/emulators' },
 ]
 
-const activeNav = computed(() => {
-  if (['library', 'all', 'search', 'game', 'platform'].includes(String(route.name))) {
-    return String(route.name) === 'platform' ? 'platforms' : 'library'
-  }
-  return String(route.meta.nav || '')
-})
+const activeNav = computed(() => String(route.meta.nav || ''))
 
 const booted = computed(() => status.ready.value && !status.kioskCabinet.value)
 

@@ -29,14 +29,17 @@ Every page that lists games carries an **Add genre** dropdown next to the grid:
 
 | Page | Filtered |
 | --- | --- |
+| The catalog (`/library`) | by the server, across the library, alongside the platform pills |
 | A platform | by the server, within that platform's games |
 | Recently added (`/all/recent`) | by the server, across the library |
 | Search results | by the server, on top of the search term |
 | A collection (including RomM's generated ones) | by the server, within the collection |
 | Continue playing, Installed | in place — those lists are already on the page |
 
-The dropdown only offers labels the page's games actually carry, with a count, so a pick
-never lands on an empty grid. Picking one adds a **pill**; the pills are the filter, not a
+The catalog's filter strip uses a single genre picker with the same counts instead of the pill
+row, because its strip already carries the platform pills and the sort; switching platform clears
+the genre pick. The dropdown only offers labels the page's games actually carry, with a count, so
+a pick never lands on an empty grid. Picking one adds a **pill**; the pills are the filter, not a
 summary of it:
 
 - pick **several** and the grid shows games with **any** of them, like RomM's own filter;

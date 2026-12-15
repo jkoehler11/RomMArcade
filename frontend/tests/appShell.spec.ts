@@ -10,7 +10,8 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
 
 const NAV = [
-  { key: 'library', label: 'Library', to: '/' },
+  { key: 'home', label: 'Home', to: '/' },
+  { key: 'library', label: 'Library', to: '/library' },
   { key: 'platforms', label: 'Platforms', to: '/platforms' },
   { key: 'installed', label: 'Installed', to: '/installed' },
   { key: 'collections', label: 'Collections', to: '/collections' },
@@ -22,7 +23,8 @@ function makeRouter() {
   return createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'library', component: { template: '<div />' } },
+      { path: '/', name: 'home', component: { template: '<div />' } },
+      { path: '/library', name: 'library', component: { template: '<div />' } },
       { path: '/platforms', name: 'platforms', component: { template: '<div />' } },
       { path: '/installed', name: 'installed', component: { template: '<div />' } },
       { path: '/collections', name: 'collections', component: { template: '<div />' } },
@@ -66,14 +68,14 @@ describe('AppShell', () => {
     status.readWindowPreview()
   })
 
-  it('carries the six destinations that already exist, and only those', () => {
+  it('carries the seven destinations that exist, and only those', () => {
     const { wrapper, router } = mountShell()
     const links = wrapper.findAll('.side-nav a')
-    expect(links).toHaveLength(6)
+    expect(links).toHaveLength(7)
     const paths = links.map((link) => link.attributes('href'))
     expect(paths).toEqual(NAV.map((item) => item.to))
-    // Every destination is a route this app already had: a redesign cannot add
-    // a seventh page or a second router by editing this list.
+    // Home is the shelf page and Library is the catalog grid (#266); every
+    // destination is a route this app has, never a dead link.
     for (const item of NAV) {
       expect(router.resolve(item.to).matched.length, item.to).toBeGreaterThan(0)
     }

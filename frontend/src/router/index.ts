@@ -7,8 +7,8 @@ import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-rou
  * link work from a bookmark without a rewrite rule.
  */
 const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'library', component: () => import('@/views/LibraryView.vue'), meta: { nav: 'library' } },
-  { path: '/library', redirect: '/' },
+  { path: '/', name: 'home', component: () => import('@/views/HomeView.vue'), meta: { nav: 'home' } },
+  { path: '/library', name: 'library', component: () => import('@/views/LibraryView.vue'), meta: { nav: 'library' } },
   { path: '/platforms', name: 'platforms', component: () => import('@/views/PlatformsView.vue'), meta: { nav: 'platforms' } },
   { path: '/company/:name', name: 'company', component: () => import('@/views/CompanyView.vue'), meta: { nav: 'platforms' } },
   { path: '/platform/:slug', name: 'platform', component: () => import('@/views/PlatformView.vue'), meta: { nav: 'platforms' } },
