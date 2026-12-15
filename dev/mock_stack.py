@@ -184,8 +184,10 @@ RELEASES: dict[str, list[str]] = {
     "0.21.6": [],
     # Bumped, not yet published: same window again.
     "0.21.7": [],
-    # Bumped, not yet published: same window again.
-    "0.21.8": [],
+    # Published 2026-12-15T23:02Z as a pre-release: the tag is `v0.21.8`, its
+    # `BUILD` asset reads this sha, and `dev/fixtures/release-0.21.8.md` is the
+    # body off the page.
+    "0.21.8": ["18d9f44"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
