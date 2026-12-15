@@ -4,6 +4,6 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 
 <template>
   <EmptyState glyph="alert" title="That page doesn't exist" body="Check the address, or search the library from the bar at the top.">
-    <RouterLink class="btn primary" to="/">Back to the library</RouterLink>
+    <RouterLink class="btn primary" to="/library">Back to the library</RouterLink>
   </EmptyState>
 </template>

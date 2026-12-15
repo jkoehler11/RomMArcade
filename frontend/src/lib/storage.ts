@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
   sort: 'rommarcade.sort',
   view: 'rommarcade.view',
   genres: 'rommarcade.genres',
+  catalog: 'rommarcade.catalog',
   similarSource: 'rommarcade.similar.source',
   virtualKind: 'rommarcade.virtualKind',
   player: 'rommarcade.player',
@@ -50,6 +51,35 @@ export function useGenreKeys(key: string) {
 export function useSimilarSource() {
   const source = useLocalStorage<SimilarSource>(STORAGE_KEYS.similarSource, 'romm')
   return source
+}
+
+/**
+ * The catalog's filter state: platform, genre and sort, per browser.  Like the
+ * platform shelf's pills, the choice survives a reload and a trip to a game
+ * page and back; switching platform clears the genre because a label that only
+ * exists on the old platform would leave an empty grid with no explanation.
+ */
+export function useCatalogFilters() {
+  const store = useLocalStorage<{ platform: string; genre: string; sort: string }>(
+    STORAGE_KEYS.catalog,
+    { platform: '', genre: '', sort: 'name' },
+  )
+  const platform = computed(() => store.value.platform || '')
+  const genre = computed(() => store.value.genre || '')
+  const sort = computed(() => store.value.sort || 'name')
+  function setPlatform(next: string): void {
+    store.value = { ...store.value, platform: next, genre: '' }
+  }
+  function setGenre(next: string): void {
+    store.value = { ...store.value, genre: next }
+  }
+  function setSort(next: string): void {
+    store.value = { ...store.value, sort: next }
+  }
+  function clearFilters(): void {
+    store.value = { ...store.value, platform: '', genre: '' }
+  }
+  return { platform, genre, sort, setPlatform, setGenre, setSort, clearFilters }
 }
 
 import { computed } from 'vue'

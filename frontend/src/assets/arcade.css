@@ -599,6 +599,16 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .platform-layout .chip-btn { display: inline-flex; align-items: center; gap: 6px; }
 .platform-filter-note { margin: 0 0 16px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 
+/* ---------- catalog filter strip ---------- */
+/* One strip above the catalog grid: platform pills that scroll sideways, a
+   genre picker and a sort picker.  Every control writes a parameter the local
+   /api/roms route already answers. */
+.filter-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.filter-pills { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1 1 300px; min-width: 0; padding-bottom: 1px; }
+.filter-pills::-webkit-scrollbar { display: none; }
+.filter-pills .chip-btn { flex: none; }
+.filter-strip .select { min-width: 150px; }
+
 /* ---------- genre filter ---------- */
 /* The dropdown adds a pill; the pills say what is actually filtering the grid,
    so a page never hides its state inside a closed control. */
