@@ -29,13 +29,15 @@ file details. It is sticky: switching tabs never moves the thing you press, and 
 the Overview never takes Play off screen.
 
 - **The secondary actions**: **Install only** while the game is not installed, **Favorite**,
-  **Play next**, **Uninstall** when installed, **Manage emulator**, and full-width rows for **Open
-  in RomM** and **Open in Steam** when RomM has a Steam match. Favorites and Play Next are RomM
-  collections, so a press only flips the button once RomM has answered. The hero's `…` button opens
-  the same action menu a card's right-click (or its `…` button) opens: Play/Install, Game page,
-  Add/Remove from Favorites, Queue in/Remove from Play Next, Saves, Achievements, Open in RomM and
-  Uninstall — plus **Update <emulator>** when a launch stopped on a pending emulator update. Both
-  surfaces read one registry, so the list and its order are identical.
+  **Pin to sidebar**, **Play next**, **Uninstall** when installed, **Manage emulator**, and
+  full-width rows for **Open in RomM** and **Open in Steam** when RomM has a Steam match. Favorites
+  and Play Next are RomM collections, so a press only flips the button once RomM has answered.
+  Pins are local browser shortcuts: the pinned game appears under **Pinned** in the left sidebar
+  with a small cover (and can be unpinned from that row). The hero's `…` button opens the same
+  action menu a card's right-click (or its `…` button) opens: Play/Install, Game page, Add/Remove
+  from Favorites, Pin to/Unpin from sidebar, Queue in/Remove from Play Next, Saves, Achievements,
+  Open in RomM and Uninstall — plus **Update <emulator>** when a launch stopped on a pending
+  emulator update. Both surfaces read one registry, so the list and its order are identical.
 - **Launch line** — the emulator and core, and the **Play with** picker when EmuLibrary offers more
   than one emulator for the platform. The choice is saved per platform and rebuilds the page in
   place. See [emulibrary.md](emulibrary.md#choosing-the-emulator).

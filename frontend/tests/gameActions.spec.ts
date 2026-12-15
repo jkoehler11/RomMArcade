@@ -27,6 +27,8 @@ function env(over: Partial<GameActionEnv> = {}): GameActionEnv {
     install: vi.fn(),
     uninstall: vi.fn(),
     toggleFavorite: vi.fn(),
+    pinned: false,
+    togglePin: vi.fn(),
     togglePlayNext: vi.fn(),
     go: vi.fn(),
     openInRomM: vi.fn(),
@@ -53,21 +55,31 @@ describe('gameActions registry', () => {
   it('keeps one list order for cards and the game page, with the installed-only tail', () => {
     const notInstalled = gameActions(rom(), env())
     expect(notInstalled.map((item) => item.id)).toEqual([
-      'install', 'page', 'favorite', 'queue', 'saves', 'achievements', 'romm',
+      'install', 'page', 'favorite', 'pin', 'queue', 'saves', 'achievements', 'romm',
     ])
 
     const installed = gameActions(rom({ installed: { rom_id: 116, name: 'ActRaiser' } as never }), env())
     expect(installed.map((item) => item.id)).toEqual([
-      'play', 'page', 'favorite', 'queue', 'saves', 'achievements', 'romm', 'uninstall',
+      'play', 'page', 'favorite', 'pin', 'queue', 'saves', 'achievements', 'romm', 'uninstall',
     ])
     const last = installed[installed.length - 1]!
     expect(last).toMatchObject({ label: 'Uninstall', tone: 'danger', divider: true })
   })
 
-  it('switches the labels when a game is already a favourite or queued', () => {
-    const items = gameActions(rom({ favorite: true, play_next: true } as never), env())
+  it('switches the labels when a game is already a favourite, pinned or queued', () => {
+    const items = gameActions(rom({ favorite: true, play_next: true } as never), env({ pinned: true }))
     expect(items.find((item) => item.id === 'favorite')?.label).toBe('Remove from Favorites')
+    expect(items.find((item) => item.id === 'pin')?.label).toBe('Unpin from sidebar')
     expect(items.find((item) => item.id === 'queue')?.label).toBe('Remove from Play Next')
+  })
+
+  it('runs Pin to sidebar through the toggle and labels it Unpin once pinned', () => {
+    const e = env()
+    const items = gameActions(rom(), e)
+    const pin = items.find((item) => item.id === 'pin')!
+    expect(pin).toMatchObject({ label: 'Pin to sidebar', icon: 'pin' })
+    pin.run()
+    expect(e.togglePin).toHaveBeenCalledTimes(1)
   })
 
   it('disables the primary verb while installing or syncing, and reads Play once installed', () => {

@@ -4,9 +4,11 @@ import { useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
 import type { Rom } from '@/api/types'
 import { useGameMenu } from '@/composables/useGameMenu'
+import { usePinnedGames } from '@/composables/usePinnedGames'
 import { useRomActions } from '@/composables/useRomActions'
 import { useRomWrites } from '@/composables/useRomWrites'
 import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import {
   gameActions,
@@ -25,6 +27,8 @@ const router = useRouter()
 const confirm = useConfirm()
 const actions = useRomActions()
 const writes = useRomWrites()
+const pins = usePinnedGames()
+const toasts = useToasts()
 const status = useStatusStore()
 const updates = useUpdatesStore()
 
@@ -50,6 +54,15 @@ const items = computed<GameActionItem[]>(() => {
     install: (play) => { void actions.installRom(target, { play }) },
     uninstall: () => { askUninstall(target) },
     toggleFavorite: () => { void writes.setFavorite(target, !target.favorite) },
+    pinned: pins.isPinned(target.id),
+    togglePin: () => {
+      const next = pins.toggle(target)
+      toasts.toast(
+        next ? `${target.name} pinned to the sidebar` : `${target.name} unpinned from the sidebar`,
+        'good',
+        3500,
+      )
+    },
     togglePlayNext: () => { void writes.setPlayNext(target, !target.play_next) },
     go: (path) => { void router.push(path) },
     openInRomM: (url) => { window.open(url, '_blank', 'noopener,noreferrer') },
