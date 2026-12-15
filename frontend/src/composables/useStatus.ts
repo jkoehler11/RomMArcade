@@ -1,6 +1,7 @@
 import { createGlobalState } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
+import { isTauri, tauriAppStatus } from '@/lib/tauri'
 import type { AppConfig, JukeboxStatus, ServerStatus, Status } from '@/api/types'
 import { toast } from '@/composables/useToasts'
 
@@ -75,6 +76,13 @@ export const useStatusStore = createGlobalState(() => {
 
   async function load(): Promise<void> {
     readWindowPreview()
+    // The Tauri shell answers its own build stamp; log it once so a packaged
+    // run names the same commit the Python service would.
+    if (isTauri()) {
+      void tauriAppStatus()
+        .then((info) => console.info(`RomMArcade ${info.version} (${info.build}) · ${info.runtime}`))
+        .catch(() => {})
+    }
     // Both calls go out together: they were sequential, so a slow server paid
     // for each one in turn.
     const statusCall = withDeadline((signal) => api.status({ signal }), 'The RomMArcade service')

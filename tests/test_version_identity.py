@@ -111,6 +111,27 @@ class VersionIdentity(unittest.TestCase):
         self.assertEqual(lock["packages"][""]["version"], rommarcade.__version__,
                          'package-lock.json packages[""] disagrees: npm ci fails on a clean install')
 
+    def test_the_tauri_manifests_carry_it(self) -> None:
+        # The Tauri shell stamps the same release number twice: Cargo's
+        # package version and the config Tauri reads.  A bump that misses
+        # either makes the `-tauri` artifact claim a different version than
+        # the app it mirrors.
+        with open(os.path.join(ROOT, "src-tauri", "Cargo.toml"), encoding="utf-8") as handle:
+            cargo = handle.read()
+        cargo_match = re.search(r'(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"', cargo)
+        self.assertIsNotNone(cargo_match, "no [package] version in src-tauri/Cargo.toml")
+        assert cargo_match is not None
+        self.assertEqual(cargo_match.group(1), rommarcade.__version__,
+                         "src-tauri/Cargo.toml disagrees with rommarcade.__version__")
+        with open(os.path.join(ROOT, "src-tauri", "tauri.conf.json"), encoding="utf-8") as handle:
+            conf = json.load(handle)
+        self.assertEqual(conf["version"], rommarcade.__version__,
+                         "src-tauri/tauri.conf.json disagrees with rommarcade.__version__")
+        with open(os.path.join(ROOT, "package.json"), encoding="utf-8") as handle:
+            root_manifest = json.load(handle)
+        self.assertEqual(root_manifest["version"], rommarcade.__version__,
+                         "the root package.json disagrees with rommarcade.__version__")
+
     def test_user_agent_carries_it(self) -> None:
         self.assertEqual(rommarcade.USER_AGENT, f"RomMArcade/{rommarcade.__version__}")
 
