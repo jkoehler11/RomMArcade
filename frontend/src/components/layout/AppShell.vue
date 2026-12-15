@@ -255,6 +255,11 @@ onBeforeUnmount(() => {
   flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
   padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
   background: var(--panel, #0b1219); min-width: 0;
+  /* The nav is a fixed-height rail of its own: the page on the right scrolls
+     under it, so the destination list and the status footer never drift off
+     the bottom of a long catalogue. */
+  position: sticky; top: 0; align-self: flex-start;
+  height: 100vh; max-height: 100vh; overflow-y: auto;
 }
 .side-nav { display: flex; flex-direction: column; gap: .25rem; }
 .side-nav a, .side-util a {
