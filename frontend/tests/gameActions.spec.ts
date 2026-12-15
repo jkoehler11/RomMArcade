@@ -33,6 +33,9 @@ function env(over: Partial<GameActionEnv> = {}): GameActionEnv {
     go: vi.fn(),
     openInRomM: vi.fn(),
     updateEmulator: vi.fn(),
+    troubleshoot: vi.fn(),
+    resetPlaytime: vi.fn(),
+    hasPlaytime: false,
     ...over,
   }
 }
@@ -60,10 +63,30 @@ describe('gameActions registry', () => {
 
     const installed = gameActions(rom({ installed: { rom_id: 116, name: 'ActRaiser' } as never }), env())
     expect(installed.map((item) => item.id)).toEqual([
-      'play', 'page', 'favorite', 'pin', 'queue', 'saves', 'achievements', 'romm', 'uninstall',
+      'play', 'page', 'favorite', 'pin', 'queue', 'saves', 'achievements', 'romm',
+      'troubleshoot', 'uninstall',
     ])
     const last = installed[installed.length - 1]!
     expect(last).toMatchObject({ label: 'Uninstall', tone: 'danger', divider: true })
+  })
+
+  it('offers Troubleshoot only once installed, and Reset Play Time when this machine has play time', () => {
+    expect(gameActions(rom(), env()).some((item) => item.id === 'troubleshoot')).toBe(false)
+    const e = env({ hasPlaytime: true })
+    const installed = gameActions(
+      rom({ installed: { rom_id: 116, name: 'ActRaiser' }, has_playtime: true } as never),
+      e,
+    )
+    const ids = installed.map((item) => item.id)
+    expect(ids.indexOf('troubleshoot')).toBeGreaterThan(ids.indexOf('romm'))
+    expect(ids.indexOf('reset-playtime')).toBe(ids.indexOf('troubleshoot') + 1)
+    expect(ids[ids.length - 1]).toBe('uninstall')
+    installed.find((item) => item.id === 'troubleshoot')!.run()
+    installed.find((item) => item.id === 'reset-playtime')!.run()
+    expect(e.troubleshoot).toHaveBeenCalledTimes(1)
+    expect(e.resetPlaytime).toHaveBeenCalledTimes(1)
+    expect(installed.find((item) => item.id === 'troubleshoot')).toMatchObject({ icon: 'wrench', divider: true })
+    expect(installed.find((item) => item.id === 'reset-playtime')!.label).toBe('Reset Play Time')
   })
 
   it('switches the labels when a game is already a favourite, pinned or queued', () => {

@@ -15,11 +15,17 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
+# A session shorter than this is not kept as a session row: an emulator that
+# closes at once is a failed start or a hand-off, not something to count.
+MIN_PLAYTIME_SESSION = 10
+MAX_PLAYTIME_SESSIONS = 500
+
+
 class StateStore:
     def __init__(self, path: str | None = None):
         self._path = path or state_path()
         self._lock = threading.RLock()
-        self._data: dict[str, Any] = {"installs": {}, "history": []}
+        self._data: dict[str, Any] = {"installs": {}, "history": [], "playtime": {}}
         self._load()
 
     def _load(self) -> None:
@@ -29,6 +35,8 @@ class StateStore:
             if isinstance(data, dict):
                 self._data["installs"] = data.get("installs") or {}
                 self._data["history"] = data.get("history") or []
+                playtime = data.get("playtime")
+                self._data["playtime"] = playtime if isinstance(playtime, dict) else {}
         except (OSError, json.JSONDecodeError):
             pass
 
@@ -110,6 +118,119 @@ class StateStore:
     def history(self, limit: int = 12) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(h) for h in self._data["history"][:limit]]
+
+    # -- play time --------------------------------------------------------
+    @staticmethod
+    def _clean_sessions(values: Any) -> list[list[int]]:
+        """Keep only [start, seconds] pairs this file can trust."""
+        out: list[list[int]] = []
+        if not isinstance(values, list):
+            return out
+        for item in values:
+            if not isinstance(item, (list, tuple)) or len(item) != 2:
+                continue
+            try:
+                started, secs = int(item[0]), int(item[1])
+            except (TypeError, ValueError):
+                continue
+            if started <= 0 or secs <= 0:
+                continue
+            out.append([started, secs])
+        out.sort(key=lambda pair: (pair[0], pair[1]))
+        return out[-MAX_PLAYTIME_SESSIONS:]
+
+    def record_playtime(self, rom: dict[str, Any], started_at: float, seconds: float,
+                        ended_at: float | None = None) -> dict[str, Any]:
+        """Add one finished session to a game's stored play time."""
+        rom_id = int(rom.get("id") or 0)
+        if rom_id <= 0:
+            return self.playtime_summary(rom_id)
+        secs = int(round(float(seconds or 0)))
+        if secs <= 0:
+            return self.playtime_summary(rom_id)
+        with self._lock:
+            playtime = self._data.setdefault("playtime", {})
+            raw = playtime.get(str(rom_id))
+            entry = dict(raw) if isinstance(raw, dict) else {}
+            try:
+                total = max(0, int(entry.get("played_secs") or 0))
+            except (TypeError, ValueError):
+                total = 0
+            sessions = self._clean_sessions(entry.get("sessions"))
+            if secs >= MIN_PLAYTIME_SESSION:
+                sessions.append([int(started_at), secs])
+                sessions.sort(key=lambda pair: (pair[0], pair[1]))
+                sessions = sessions[-MAX_PLAYTIME_SESSIONS:]
+            ended = int(ended_at if ended_at is not None else time.time())
+            try:
+                last = max(0, int(entry.get("last_played") or 0))
+            except (TypeError, ValueError):
+                last = 0
+            playtime[str(rom_id)] = {
+                "played_secs": total + secs,
+                "last_played": max(last, ended),
+                "sessions": sessions,
+            }
+            self._save()
+        return self.playtime_summary(rom_id)
+
+    def playtime_summary(self, rom_id: int, now: float | None = None) -> dict[str, Any]:
+        """What the game page's play-time card draws for one game."""
+        rid = int(rom_id or 0)
+        with self._lock:
+            raw = (self._data.get("playtime") or {}).get(str(rid))
+        entry = dict(raw) if isinstance(raw, dict) else {}
+        sessions = self._clean_sessions(entry.get("sessions"))
+        try:
+            played = max(0, int(entry.get("played_secs") or 0))
+        except (TypeError, ValueError):
+            played = 0
+        try:
+            last = max(0, int(entry.get("last_played") or 0))
+        except (TypeError, ValueError):
+            last = 0
+        current = float(now if now is not None else time.time())
+        week = sum(secs for start, secs in sessions if start >= current - 7 * 86400)
+        month = sum(secs for start, secs in sessions if start >= current - 30 * 86400)
+        recent = [list(pair) for pair in sessions if pair[0] >= current - 31 * 86400]
+        return {
+            "rom_id": rid,
+            "played_secs": played,
+            "last_played": last,
+            "sessions": len(sessions),
+            "longest": max((secs for _start, secs in sessions), default=0),
+            "week_secs": week,
+            "month_secs": month,
+            "recent": recent,
+        }
+
+    def has_playtime(self, rom_id: int) -> bool:
+        with self._lock:
+            raw = (self._data.get("playtime") or {}).get(str(int(rom_id or 0)))
+        if not isinstance(raw, dict):
+            return False
+        try:
+            return int(raw.get("played_secs") or 0) > 0
+        except (TypeError, ValueError):
+            return False
+
+    def reset_playtime(self, rom_id: int) -> dict[str, Any]:
+        """Forget a game's play time and last-played mark on this computer."""
+        rid = int(rom_id or 0)
+        with self._lock:
+            changed = False
+            playtime = self._data.setdefault("playtime", {})
+            if str(rid) in playtime:
+                playtime.pop(str(rid), None)
+                changed = True
+            history = self._data.get("history") or []
+            kept = [entry for entry in history if int(entry.get("rom_id") or 0) != rid]
+            if len(kept) != len(history):
+                self._data["history"] = kept
+                changed = True
+            if changed:
+                self._save()
+        return self.playtime_summary(rid)
 
     def snapshot(self) -> dict[str, Any]:
         return {"installs": self.installs(), "history": self.history()}

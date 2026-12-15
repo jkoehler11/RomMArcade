@@ -3,6 +3,7 @@ import {
   fmtBytes,
   fmtMinutes,
   fmtPlaytime,
+  fmtPlaytimeWords,
   fmtSpeed,
   hostOf,
   initials,
@@ -83,6 +84,14 @@ describe('play time and plurals', () => {
     expect(fmtMinutes(0)).toBe('0m')
     expect(fmtMinutes(90)).toBe('2m')
     expect(fmtMinutes(3600)).toBe('1h 0m')
+  })
+
+  it('formats play time in words for the play-time card', () => {
+    expect(fmtPlaytimeWords(0)).toBe('0 min')
+    expect(fmtPlaytimeWords(125)).toBe('2 min')
+    expect(fmtPlaytimeWords(3600)).toBe('1 hr')
+    expect(fmtPlaytimeWords(3600 + 5 * 60)).toBe('1 hr 5 min')
+    expect(fmtPlaytimeWords(12 * 3600 + 4 * 60)).toBe('12 hrs 4 min')
   })
 
   it('pluralises with an explicit form when English is irregular', () => {

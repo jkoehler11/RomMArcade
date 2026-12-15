@@ -56,6 +56,7 @@ vi.mock('@/composables/queries', () => {
   return {
     useRomQuery: () => ({ rom: ref(rom), isPending: ref(false), isError: ref(false), error: ref(null) }),
     usePlatformsQuery: () => ({ platforms: ref([]) }),
+    useRomPlaytimeQuery: () => ({ playtime: ref(null) }),
   }
 })
 

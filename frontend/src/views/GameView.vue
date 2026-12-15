@@ -24,6 +24,7 @@ import GameInfoBlock from '@/components/game/GameInfoBlock.vue'
 import GameMediaTab from '@/components/game/GameMediaTab.vue'
 import GameNotesTab from '@/components/game/GameNotesTab.vue'
 import GamePatcherTab from '@/components/game/GamePatcherTab.vue'
+import GamePlayTimeCard from '@/components/game/GamePlayTimeCard.vue'
 import GameSavesTab from '@/components/game/GameSavesTab.vue'
 import GameSoundtrackTab from '@/components/game/GameSoundtrackTab.vue'
 import GameStatesTab from '@/components/game/GameStatesTab.vue'
@@ -225,6 +226,7 @@ watch(id, () => {
           :aria-labelledby="`tab-${activeTab}`"
         >
           <template v-if="activeTab === 'overview'">
+            <GamePlayTimeCard :rom-id="rom.id" />
             <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
             <GameInfoBlock :rom="rom" />
             <HltbStrip :rom="rom" />

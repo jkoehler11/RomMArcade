@@ -412,6 +412,36 @@ export interface HistoryEntry {
   [key: string]: unknown
 }
 
+/** One game's play time on this computer: totals plus the recent sessions for the chart. */
+export interface PlaytimeSummary {
+  rom_id: number
+  played_secs: number
+  /** Unix seconds of the last finished session; 0 when never played. */
+  last_played: number
+  /** How many sessions of 10 seconds or more were kept. */
+  sessions: number
+  longest: number
+  week_secs: number
+  month_secs: number
+  /** [started, seconds] pairs from the last 31 days, oldest first. */
+  recent: Array<[number, number]>
+}
+
+/** One line in the Troubleshoot modal. */
+export interface TroubleshootCheck {
+  level: 'ok' | 'warn' | 'bad' | 'info'
+  title: string
+  detail?: string
+  /** A button the modal can press to take the person to the fix. */
+  fix?: { label: string; to: string } | null
+  /** True for the captured emulator output, drawn as a monospace block. */
+  log?: boolean
+}
+
+export interface TroubleshootResponse {
+  checks: TroubleshootCheck[]
+}
+
 export interface InstallsResponse {
   installs: InstalledRom[]
   history: HistoryEntry[]
@@ -444,6 +474,8 @@ export interface Rom {
   favorite?: boolean
   /** Whether the game is in this account's Play Next queue (a RomM collection). */
   play_next?: boolean
+  /** Whether this machine has recorded play time for the game. */
+  has_playtime?: boolean
   /** RomM 5.5's parsed version from the file name, when there is one. */
   version?: string
   /** RomM's release type for the game file: `hack`, `translation`, `prototype`… */

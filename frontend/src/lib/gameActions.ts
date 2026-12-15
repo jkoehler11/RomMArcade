@@ -27,6 +27,9 @@ export interface GameActionEnv {
   go: (path: string) => void
   openInRomM: (url: string) => void
   updateEmulator: (pending: PendingEmulatorUpdate) => void
+  troubleshoot: () => void
+  resetPlaytime: () => void
+  hasPlaytime: boolean
 }
 
 export interface GameActionItem {
@@ -145,6 +148,21 @@ export function gameActions(rom: Rom, env: GameActionEnv): GameActionItem[] {
   }
 
   if (state.installed) {
+    items.push({
+      id: 'troubleshoot',
+      label: 'Troubleshoot',
+      icon: 'wrench',
+      divider: true,
+      run: env.troubleshoot,
+    })
+    if (env.hasPlaytime) {
+      items.push({
+        id: 'reset-playtime',
+        label: 'Reset Play Time',
+        icon: 'history',
+        run: env.resetPlaytime,
+      })
+    }
     items.push({
       id: 'uninstall',
       label: 'Uninstall',

@@ -99,6 +99,17 @@ export function fmtMinutes(seconds: number | null | undefined): string {
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`
 }
 
+/** Seconds of play time in words for the play-time card: "2 min", "1 hr 5 min". */
+export function fmtPlaytimeWords(seconds: number | null | undefined): string {
+  const total = Math.max(0, Math.round(Number(seconds) || 0))
+  if (!total) return '0 min'
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.round((total % 3600) / 60)
+  if (!hours) return `${Math.max(1, minutes)} min`
+  const label = `${hours} hr${hours === 1 ? '' : 's'}`
+  return minutes && hours < 100 ? `${label} ${minutes} min` : label
+}
+
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : pluralForm}`
 }
