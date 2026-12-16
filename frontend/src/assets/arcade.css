@@ -484,6 +484,11 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .fact .v { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .fact .v.mono { font-family: var(--mono); font-size: 12.5px; }
 .fact.wide { grid-column: span 2; }
+/* The About card holds four facts; a fixed 2-up keeps the pairs
+   (Version|Server, Emulators|Data) at every desktop width where auto-fill
+   plus the wide spans would leave a half-row (#485). */
+.about-settings .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.about-settings .fact.wide { grid-column: auto; }
 
 /* ---------- game page: one reading column, one rail ---------- */
 /* The rail holds what you can do and what is true about the file; the reading
@@ -1331,6 +1336,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   .game-list .game-row { gap: 10px; padding: 8px 10px; }
   .game-row .row-go { display: none; }
   .fact.wide { grid-column: span 1; }
+  .about-settings .facts { grid-template-columns: minmax(0, 1fr); }
   .hero-title { font-size: 27px; }
   .view { padding-bottom: 110px; }
   .rail-track { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
