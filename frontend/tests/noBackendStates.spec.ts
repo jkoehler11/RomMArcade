@@ -32,6 +32,8 @@ vi.mock('@/lib/tauri', () => ({
   tauriWindowAction: (...args: unknown[]) => shell.windowAction(...args),
   tauriWindowFullscreen: async () => ({ supported: true, fullscreen: false }),
   tauriOnMaximized: async () => () => {},
+  tauriOnTrayNavigate: async () => () => {},
+  tauriOnTrayHidden: async () => () => {},
   tauriIsMaximized: async () => false,
   tauriResize: async () => {},
 }))
