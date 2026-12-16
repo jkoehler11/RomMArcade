@@ -282,10 +282,10 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
         </div>
         <p class="hint">{{ chosenPreset?.description || '' }}</p>
         <div class="facts" style="margin-top:12px">
-          <div class="fact"><div class="k">ROMs</div><div class="v mono">{{ layout.roms_root }}</div></div>
-          <div class="fact"><div class="k">BIOS</div><div class="v mono">{{ layout.bios_root }}</div></div>
-          <div class="fact"><div class="k">Saves</div><div class="v mono">{{ layout.saves_root }}</div></div>
-          <div class="fact"><div class="k">States</div><div class="v mono">{{ layout.states_root }}</div></div>
+          <div class="fact wide"><div class="k">ROMs</div><div class="v mono" :title="layout.roms_root">{{ layout.roms_root }}</div></div>
+          <div class="fact wide"><div class="k">BIOS</div><div class="v mono" :title="layout.bios_root">{{ layout.bios_root }}</div></div>
+          <div class="fact wide"><div class="k">Saves</div><div class="v mono" :title="layout.saves_root">{{ layout.saves_root }}</div></div>
+          <div class="fact wide"><div class="k">States</div><div class="v mono" :title="layout.states_root">{{ layout.states_root }}</div></div>
         </div>
       </template>
       <p v-else class="note">EmuLibrary is not available, so game folders cannot be chosen here. The library still browses; installs stay off until a provider is installed.</p>
