@@ -25,6 +25,8 @@ export interface TauriAppStatus {
   version: string
   build: string
   runtime: string
+  /** Trusted window maximised state; null until the shell has one. */
+  maximized?: boolean | null
 }
 
 export async function tauriAppStatus(): Promise<TauriAppStatus> {
@@ -42,6 +44,18 @@ export async function tauriWindowAction(
   else if (action === 'close') await current.close()
   else await current.startDragging()
   return { supported: true }
+}
+
+/**
+ * Subscribe to the shell's trusted maximised-state changes.  On Linux this is
+ * GTK's window-state-event relayed by Rust, so boot and the unmaximize edge
+ * share one source instead of racing an invoke round-trip.
+ */
+export async function tauriOnMaximized(handler: (maximized: boolean) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<boolean>('window-maximized', (event) => {
+    if (typeof event.payload === 'boolean') handler(event.payload)
+  })
 }
 
 /** Whether the native window is maximised, for the Maximize/Restore label. */

@@ -14,7 +14,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useStatusStore } from '@/composables/useStatus'
-import { isTauri, tauriIsMaximized } from '@/lib/tauri'
+import { isTauri, tauriAppStatus, tauriIsMaximized, tauriOnMaximized } from '@/lib/tauri'
 
 const props = withDefaults(defineProps<{
   movable?: boolean
@@ -42,6 +42,11 @@ const NOT_CLOSED_FRAMED = 'The window did not close. Try again, or close it from
 //: A close that has not taken the window down by then is reported, not retried
 //: silently: the request resolved and the page is still alive.
 const CLOSE_WATCHDOG_MS = 1500
+//: A neutral control is a gap state, not a resting state: if neither the
+//: shell's seed nor its state event has produced a value by then, fall back to
+//: the post-map read so a platform that never emits the signal degrades to the
+//: old behaviour instead of holding an ellipsis forever.
+const NEUTRAL_RESOLVE_MS = 500
 //: The alert clears itself so a stuck window does not keep a sentence forever.
 const NOT_CLOSED_CLEAR_MS = 8000
 let watchdog: number | undefined
@@ -52,14 +57,22 @@ let alertTimer: number | undefined
 // action and seeds /api/status.window.maximized; Tauri asks its own window
 // (toggleMaximize is a toggle and its response carries no field).
 const tauriShell = isTauri()
-const maximized = ref(Boolean(status.status.value?.window?.maximized))
-const isMaximized = computed(() => maximized.value)
+// Tauri starts unknown (null): a maximized launch is usually imposed by the
+// window manager at map time, so any read before the state event races the
+// WM.  null renders the neutral state until a trustworthy value arrives.
+const maximized = ref<boolean | null>(tauriShell ? null : Boolean(status.status.value?.window?.maximized))
+const isMaximized = computed(() => maximized.value === true)
+const isNeutral = computed(() => maximized.value === null)
 // Once a press has answered with its own state, a status poll already in
 // flight must not flip the label back.
 let acted = false
 watch(() => status.status.value?.window?.maximized, (value) => {
   if (typeof value === 'boolean' && !acted && !tauriShell) maximized.value = value
 })
+
+let stopMaximizedWatch: (() => void) | undefined
+let neutralTimer: number | undefined
+let disposed = false
 
 async function refreshMaximized(): Promise<void> {
   if (!tauriShell) return
@@ -70,12 +83,55 @@ async function refreshMaximized(): Promise<void> {
   }
 }
 
+function applyMaximized(value: boolean): void {
+  if (disposed) return
+  maximized.value = value
+  if (neutralTimer !== undefined) {
+    window.clearTimeout(neutralTimer)
+    neutralTimer = undefined
+  }
+}
+
+function armNeutralDeadline(): void {
+  if (!tauriShell || neutralTimer !== undefined) return
+  neutralTimer = window.setTimeout(() => {
+    neutralTimer = undefined
+    if (disposed || maximized.value !== null) return
+    void refreshMaximized().then(() => {
+      // A failed read must not leave the control an eternal ellipsis.
+      if (!disposed && maximized.value === null) maximized.value = false
+    })
+  }, NEUTRAL_RESOLVE_MS)
+}
+
 function onWindowResize(): void {
+  // While neutral, the map-time resize is the very race the neutral state
+  // exists for: an isMaximized() read here can say false just before the WM's
+  // maximize rule lands, painting Maximize for a frame.  Wait for the shell's
+  // signal or the deadline instead.
+  if (maximized.value === null) return
   void refreshMaximized()
 }
 
 onMounted(() => {
-  void refreshMaximized()
+  if (tauriShell) {
+    armNeutralDeadline()
+    // Subscribe before asking for the seed: an event that lands while the
+    // seed is in flight wins, and the seed only fills a still-unknown value.
+    void tauriOnMaximized((value) => applyMaximized(value))
+      .then((stop) => {
+        if (disposed) stop()
+        else stopMaximizedWatch = stop
+      })
+      .catch(() => {})
+    void tauriAppStatus()
+      .then((info) => {
+        if (typeof info?.maximized === 'boolean' && maximized.value === null) applyMaximized(info.maximized)
+      })
+      .catch(() => {})
+  } else {
+    void refreshMaximized()
+  }
   window.addEventListener('resize', onWindowResize)
 })
 
@@ -145,6 +201,8 @@ async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
   // the double-click — so a control announced unavailable never acts, and a
   // refactor that moves a handler cannot lose the check.
   if (!props.controls) return
+  // Neutral is not an action: swallow the click before any pressed treatment.
+  if (action === 'maximize' && maximized.value === null) return
   if (action === 'close') {
     // A retry clears the previous failure while the new request is pending.
     clearAlert()
@@ -202,9 +260,14 @@ function startsOnControl(target: EventTarget | null): boolean {
 }
 
 onBeforeUnmount(() => {
+  disposed = true
   window.removeEventListener('resize', onWindowResize)
   if (watchdog !== undefined) window.clearTimeout(watchdog)
   if (alertTimer !== undefined) window.clearTimeout(alertTimer)
+  if (neutralTimer !== undefined) window.clearTimeout(neutralTimer)
+  neutralTimer = undefined
+  stopMaximizedWatch?.()
+  stopMaximizedWatch = undefined
 })
 
 defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
@@ -244,16 +307,22 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
     <button
       type="button"
       data-no-drag
+      :class="{ 'is-neutral': isNeutral }"
       :disabled="busy !== ''"
-      :aria-disabled="props.controls ? undefined : 'true'"
+      :aria-disabled="!props.controls || isNeutral ? 'true' : undefined"
       :aria-describedby="props.controls ? undefined : 'no-window-note'"
       :title="props.controls ? undefined : NO_WINDOW"
-      :aria-label="isMaximized ? 'Restore' : 'Maximize'"
+      :aria-label="isMaximized ? 'Restore' : isNeutral ? 'Window size' : 'Maximize'"
       @click="run('maximize')"
     >
       <svg v-if="isMaximized" class="glyph-restore" viewBox="0 0 10 10" aria-hidden="true">
         <path d="M3.5 3.5 V1.5 H8.5 V6.5 H6.5" fill="none" stroke="currentColor" stroke-width="1.3" />
         <rect x="1.5" y="3.5" width="5" height="5" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+      </svg>
+      <svg v-else-if="isNeutral" class="glyph-neutral" viewBox="0 0 12 12" aria-hidden="true">
+        <circle cx="2.4" cy="6" r="1.2" fill="currentColor" />
+        <circle cx="6" cy="6" r="1.2" fill="currentColor" />
+        <circle cx="9.6" cy="6" r="1.2" fill="currentColor" />
       </svg>
       <span v-else class="glyph-max" aria-hidden="true" />
     </button>
@@ -301,7 +370,11 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
 }
 .window-controls button:hover { color: inherit; background: rgb(244 248 252 / .07); }
 .window-controls .close:hover { background: #c42b1c; color: #fff; }
-.glyph-min, .glyph-max, .glyph-close, .glyph-restore { display: block; width: 10px; height: 10px; position: relative; }
+/* Neutral: no action behind it yet, so no pointer cursor and no hover promise. */
+.window-controls button.is-neutral { cursor: default; }
+.window-controls button.is-neutral:hover { background: transparent; color: var(--muted, #93a7b8); }
+.glyph-min, .glyph-max, .glyph-close, .glyph-restore, .glyph-neutral { display: block; width: 10px; height: 10px; position: relative; }
+.glyph-neutral { width: 12px; height: 12px; }
 .glyph-min { border-top: 1.3px solid currentColor; height: 0; }
 .glyph-max { border: 1.3px solid currentColor; border-radius: 2px; }
 /* Restore: two overlapping squares drawn as strokes (no opaque fill, so the

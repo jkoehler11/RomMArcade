@@ -5,18 +5,20 @@
 //! Python service stays the backend until a later phase flips a namespace.
 
 pub mod commands;
+pub mod window_state;
 
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 pub fn run() {
-    let status = commands::status::status_payload();
+    let status = commands::status::status_payload(None);
     println!(
         "rommarcade: tauri shell {} ({}) runtime={}",
         status.version, status.build, status.runtime
     );
 
     tauri::Builder::default()
+        .manage(window_state::WindowState::default())
         // The single-instance plugin has to be first, and its deep-link
         // feature forwards a URL passed to the second launch to the plugin.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -47,6 +49,9 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
+            // One source for the maximised label: GTK's window-state-event on
+            // Linux, a post-map read elsewhere, both published to the webview.
+            window_state::watch_main_window(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![commands::status::app_status])
