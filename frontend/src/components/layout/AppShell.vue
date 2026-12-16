@@ -21,7 +21,7 @@ import type { IconName } from '@/components/ui/icons'
 import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
-import TitleBar from '@/components/layout/TitleBar.vue'
+import WindowControls from '@/components/layout/WindowControls.vue'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
 import { isTauri } from '@/lib/tauri'
 
@@ -93,6 +93,17 @@ const tauriShell = isTauri()
 const frameless = computed(() => tauriShell || status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
 const movable = computed(() => tauriShell || Boolean(status.status.value?.window?.movable))
 const controls = computed(() => tauriShell || Boolean(status.status.value?.window?.controls))
+// The topbar is the drag band when frameless; the controls component owns the
+// capability guard, so the bar asks it rather than calling the shell itself.
+const chrome = ref<InstanceType<typeof WindowControls> | null>(null)
+function onBarPointerDown(event: PointerEvent): void {
+  if (!frameless.value) return
+  chrome.value?.dragFrom(event)
+}
+function onBarDoubleClick(event: MouseEvent): void {
+  if (!frameless.value) return
+  chrome.value?.maximizeFrom(event)
+}
 
 const media = window.matchMedia('(min-width: 700px)')
 const onMedia = (event: MediaQueryListEvent): void => {
@@ -181,14 +192,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!props.kiosk" class="app-frame">
-    <TitleBar
-      v-if="frameless"
-      :narrow="!wide"
-      :movable="movable"
-      :preview="status.windowPreview.value"
-      :controls="controls"
-      @menu="toggleDrawer"
-    />
     <TauriResizeEdges />
     <div class="shell">
     <div
@@ -200,9 +203,9 @@ onBeforeUnmount(() => {
          out, so hidden-with-focusable-children is the markup actively lying.
          One attribute removes it from the tab order and the a11y tree. -->
     <aside class="sidebar" :class="{ open: drawer, collapsed: rail }" :inert="!wide && !drawer ? true : undefined">
-      <!-- With the desktop titlebar present the strip owns the brand; two
-           wordmarks in one corner is the arrangement the reference avoids. -->
-      <RouterLink v-if="!frameless || !wide" class="brand" to="/" aria-label="RomMArcade library">
+      <!-- The rail owns the brand in every width, level with the window
+           controls (RecompLaunches arrangement; no separate strip). -->
+      <RouterLink class="brand" to="/" aria-label="RomMArcade library">
         <span class="brand-glyph"><AppIcon name="cart" :size="18" /></span>
         <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
       </RouterLink>
@@ -272,11 +275,18 @@ onBeforeUnmount(() => {
     </aside>
 
     <div class="pane">
-      <header class="topbar">
+      <header
+        class="topbar"
+        :class="{ frameless }"
+        :data-drag-region="frameless ? '' : undefined"
+        @pointerdown="onBarPointerDown"
+        @dblclick="onBarDoubleClick"
+      >
         <button
-          v-if="!wide && !frameless"
+          v-if="!wide"
           type="button"
           class="menu-btn"
+          data-no-drag
           aria-label="Open navigation"
           :aria-expanded="drawer"
           @click="toggleDrawer"
@@ -295,6 +305,13 @@ onBeforeUnmount(() => {
           <AppIcon name="search" :size="16" />
         </button>
         <slot name="header" />
+        <WindowControls
+          v-if="frameless"
+          ref="chrome"
+          :movable="movable"
+          :preview="status.windowPreview.value"
+          :controls="controls"
+        />
       </header>
       <!-- While the drawer is open the page behind it is not operable: body
            lock stops the wheel, inert stops Tab. -->
@@ -368,13 +385,22 @@ onBeforeUnmount(() => {
   /* The field gives way to the trigger; one search control, not two. */
   .topbar :deep(.searchbox) { display: none; }
 }
-/* With a strip above it the in-app header is the 44 px band: the field flexes
-   when it is shown, the pills keep their size. */
-.app-frame .titlebar + .shell .topbar {
+/* Frameless: the topbar itself is the 44 px band at the very top — rail brand
+   on the left, controls at the top right, drag region across the background.
+   Opaque so page content scrolls under it, sticky so the controls never leave. */
+.topbar.frameless {
+  position: sticky; top: 0; z-index: 30;
   height: 44px; padding: 4px 8px; gap: .5rem; flex-wrap: nowrap;
+  background: var(--bg, #070c14); backdrop-filter: none;
+  border-bottom: 1px solid var(--line, #22303d);
+  -webkit-app-region: drag; cursor: default; user-select: none;
 }
-.app-frame .titlebar + .shell .topbar .searchbox { flex: 1 1 auto; min-width: 0; }
-.app-frame .titlebar + .shell .topbar > :not(.searchbox) { flex: none; }
+.topbar.frameless :is(a, button, input, .searchbox, .search-trigger) { -webkit-app-region: no-drag; }
+.topbar.frameless .searchbox { flex: 1 1 auto; min-width: 0; }
+.topbar.frameless > :not(.searchbox) { flex: none; }
+/* The sidebar rail keeps its wordmark at every desktop width: the reference
+   has the brand in the rail, and the global 1280px rule hid it there too. */
+.sidebar .brand-text { display: flex; }
 .menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .55); z-index: 40; }
 

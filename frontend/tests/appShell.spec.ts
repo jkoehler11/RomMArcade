@@ -131,7 +131,7 @@ describe('AppShell', () => {
     expect(wrapper.get('.side-nav a[href="/library"] .nav-label').text()).toBe('Library')
   })
 
-  it('drops the sidebar brand when the desktop strip owns it', async () => {
+  it('keeps the rail brand in a frameless window and hosts the controls in the topbar', async () => {
     setWide(true)
     const status = useStatusStore()
     const { wrapper } = mountShell()
@@ -141,21 +141,39 @@ describe('AppShell', () => {
       window: { frameless: true },
     } as never
     await wrapper.vm.$nextTick()
-    // Wide: the strip owns it, the sidebar does not.
-    expect(wrapper.find('.sidebar .brand').exists()).toBe(false)
-    expect(wrapper.find('.titlebar .titlebar-brand').exists()).toBe(true)
+    // No standalone strip: the rail owns the brand, the topbar hosts the controls.
+    expect(wrapper.find('.titlebar').exists()).toBe(false)
+    expect(wrapper.find('.sidebar .brand').exists()).toBe(true)
+    expect(wrapper.get('.topbar').classes()).toContain('frameless')
+    expect(wrapper.find('.topbar .window-controls').exists()).toBe(true)
   })
 
-  it('draws the strip for a preview page load, and only then', async () => {
+  it('makes the frameless topbar the drag band and double-click maximize', async () => {
+    const { api } = await import('@/api/client')
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const status = useStatusStore()
+    status.status.value = {
+      server: { configured: true, reachable: true },
+      window: { frameless: true, movable: true, controls: true },
+    } as never
+    const { wrapper } = mountShell()
+    await wrapper.get('.topbar').trigger('pointerdown', { button: 0, screenX: 12, screenY: 9 })
+    expect(call).toHaveBeenLastCalledWith('drag', { x: 12, y: 9 })
+    await wrapper.get('.topbar').trigger('dblclick')
+    expect(call).toHaveBeenLastCalledWith('maximize')
+  })
+
+  it('draws the topbar chrome for a preview page load, and only then', async () => {
     const status = useStatusStore()
     window.history.replaceState({}, '', '/?window=preview')
     status.readWindowPreview()
     const { wrapper } = mountShell()
     // The shell said frameless:false (a browser), and the preview is the only
-    // reason a strip exists here.
+    // reason the controls are shown here.
     expect(status.status.value?.window?.frameless ?? false).toBe(false)
-    expect(wrapper.find('.titlebar').exists()).toBe(true)
-    expect(wrapper.find('.titlebar .window-controls').exists()).toBe(true)
+    expect(wrapper.find('.titlebar').exists()).toBe(false)
+    expect(wrapper.get('.topbar').classes()).toContain('frameless')
+    expect(wrapper.find('.topbar .window-controls').exists()).toBe(true)
   })
 
   it('lets a cabinet outrank the preview', async () => {
@@ -168,7 +186,7 @@ describe('AppShell', () => {
     status.readWindowPreview()
     const { wrapper } = mountShell({ kiosk: true })
     expect(status.windowPreview.value).toBe(false)
-    expect(wrapper.find('.titlebar').exists()).toBe(false)
+    expect(wrapper.find('.topbar').exists()).toBe(false)
   })
 
   it('renders nothing at all on a cabinet', () => {
