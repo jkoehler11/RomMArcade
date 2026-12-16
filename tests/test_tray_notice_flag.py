@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from rommarcade import __version__
 from rommarcade.config import ConfigStore
 from rommarcade.server import App
 
@@ -27,7 +28,10 @@ class TrayNoticeFlagTests(unittest.TestCase):
 
     def test_ui_flag_round_trips_and_keeps_the_other_ui_keys(self):
         store = ConfigStore()
-        store.update({"ui": {"theme": "arcade", "last_seen_version": "0.21.14", "density": "ten-foot"}})
+        # The boot stamps `ui.last_seen_version` with the running version, so the
+        # earlier value here is one the app is meant to replace; the PUT below
+        # must leave that stamped version alone while merging its own ui key.
+        store.update({"ui": {"theme": "arcade", "last_seen_version": "0.0.0-old", "density": "ten-foot"}})
         app = App(store)
         try:
             status, _headers, payload = app.dispatch(
@@ -39,7 +43,7 @@ class TrayNoticeFlagTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIs(payload["config"]["ui"]["tray_notice_seen"], True)
         self.assertEqual(payload["config"]["ui"]["theme"], "arcade")
-        self.assertEqual(payload["config"]["ui"]["last_seen_version"], "0.21.14")
+        self.assertEqual(payload["config"]["ui"]["last_seen_version"], __version__)
         self.assertEqual(payload["config"]["ui"]["density"], "ten-foot")
 
         reread = ConfigStore().get()
