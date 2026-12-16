@@ -96,9 +96,11 @@ the first window raise and focus. With a desktop launcher or `xdg-open`, open
 - `cargo test --manifest-path src-tauri/Cargo.toml`
 - `python packaging/stamp_build.py`, then `npx tauri build --bundles <appimage|nsis>`
 
-Each leg uploads its installer as `RomMArcade-tauri-linux-x86_64` or
-`RomMArcade-tauri-windows-x64`. The existing PyInstaller `build` and `release` jobs
-are unchanged and still produce the default release assets.
+Each leg uploads its installer as `tauri-linux-x86_64` or
+`tauri-windows-x64`. The existing PyInstaller `build` and `release` jobs are
+unchanged and still produce the default release assets; the release job only
+downloads `RomMArcade-*` artifacts so the Tauri installers never attach to a
+release page.
 
 ## Testing the Rust side alone
 

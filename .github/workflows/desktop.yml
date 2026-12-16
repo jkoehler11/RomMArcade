@@ -115,12 +115,12 @@ jobs:
         include:
           - os: ubuntu-24.04
             label: Linux x86_64
-            artifact: RomMArcade-tauri-linux-x86_64
+            artifact: tauri-linux-x86_64
             bundles: appimage
             bundle_glob: src-tauri/target/release/bundle/appimage/*.AppImage
           - os: windows-2022
             label: Windows x64
-            artifact: RomMArcade-tauri-windows-x64
+            artifact: tauri-windows-x64
             bundles: nsis
             bundle_glob: src-tauri/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
@@ -366,6 +366,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
+          # Only the PyInstaller build artifacts belong on the release page.
+          # Without a pattern this also downloads the tauri-* artifacts from
+          # the Tauri matrix job, and its NSIS setup was published alongside
+          # the real Windows installer on v0.21.9.
+          pattern: "RomMArcade-*"
 
       - name: Attach executables to the release
         env:
