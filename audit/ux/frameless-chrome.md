@@ -61,10 +61,15 @@ top right. Arrangement only: no RecompLaunches markup, styles or strings.
    - `confirming` / `notClosed`: inline left of the controls at ≥700 px
      (`margin-left: auto` on the confirm, controls after it). Below 700 px it
      would not fit next to ☰ + search + controls: place it as an overlay bar
-     `position: absolute; top: 44px; right: 8px; background: var(--panel);
-     border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
-     z-index: 31;` with the same two buttons, same focus rules (`Keep running`
-     focused on open, Escape cancels, focus returns to ✕).
+     `position: absolute; top: 44px; left: 8px; right: 8px; max-width:
+     calc(100% - 16px); flex-wrap: wrap; white-space: normal; background:
+     var(--panel); border: 1px solid var(--line); border-radius: 10px;
+     padding: 8px 10px; z-index: 31;` with the same two buttons, same focus
+     rules (`Keep running` focused on open, Escape cancels, focus returns to
+     ✕). **Amended 2026-12-15:** the earlier draft only said `right: 8px` and
+     no wrap; measured on #438 at the 360 px window floor that renders the
+     confirm 396 px wide at `x=-54`, clipping the left of the sentence. The
+     left anchor and wrap are required, not optional.
    - Maximized (Tauri only): Maximize becomes `aria-label="Restore"`, title
      "Restore", glyph two overlapping 9 px squares; state read from
      `getCurrentWindow().isMaximized()` and refreshed on resize. The pywebview
