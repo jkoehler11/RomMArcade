@@ -540,8 +540,8 @@ export const api = {
     })
   },
   windowAction: async (action: 'minimize' | 'maximize' | 'close' | 'drag', point?: { x: number; y: number }) => {
-    if (isTauri()) return tauriWindowAction(action)
-    return request<{ supported: boolean }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} })
+    if (isTauri()) return tauriWindowAction(action) as Promise<{ supported: boolean; maximized?: boolean | null }>
+    return request<{ supported: boolean; maximized?: boolean | null }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} })
   },
   kiosk: () => request<import('./types').KioskStatus>('/api/kiosk'),
   kioskUnlock: (pin: string) =>

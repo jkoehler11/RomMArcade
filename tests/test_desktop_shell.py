@@ -475,14 +475,23 @@ class DesktopShellTests(unittest.TestCase):
         control = seen["app"].window_control
         # A first run maximizes the window after start; Maximize now restores.
         self.assertEqual(window.maximized_calls, 1)
+        state = seen["app"].window_maximized
+        self.assertTrue(state["maximized"], "status seed starts maximized on a first run")
         self.assertEqual(control("maximize"), {"supported": True, "maximized": False})
         self.assertEqual(window.restored_calls, 1)
+        self.assertFalse(state["maximized"])
         self.assertEqual(control("maximize"), {"supported": True, "maximized": True})
         self.assertEqual(window.maximized_calls, 2)
+        self.assertTrue(state["maximized"])
         self.assertEqual(control("restore"), {"supported": True, "maximized": False})
         self.assertEqual(window.restored_calls, 2)
         self.assertEqual(control("restore"), {"supported": True, "maximized": False})
         self.assertEqual(window.restored_calls, 2, "already restored: no second call")
+        # A compositor shortcut flips the same state the status reports.
+        window.events.maximized.fire()
+        self.assertTrue(state["maximized"])
+        window.events.restored.fire()
+        self.assertFalse(state["maximized"])
 
     def test_a_kiosk_launch_starts_fullscreen_and_toggles_from_there(self):
         seen = {}

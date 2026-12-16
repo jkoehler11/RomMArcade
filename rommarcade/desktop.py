@@ -457,6 +457,20 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         )
         _geometry_saver(cfg, window, screen)
 
+        # A compositor shortcut (or a window manager restore) changes the state
+        # behind the control's back: follow the window's own events.
+        def mark_maximized(*_args) -> None:  # noqa: ANN002
+            maximized_state["maximized"] = True
+
+        def mark_restored(*_args) -> None:  # noqa: ANN002
+            maximized_state["maximized"] = False
+
+        for name, handler in (("maximized", mark_maximized), ("restored", mark_restored)):
+            try:
+                getattr(window.events, name).__iadd__(handler)
+            except Exception:  # noqa: BLE001 - a backend without that event still runs
+                pass
+
         def after_start() -> None:
             # A restore size on a bigger screen reads as "it does not fill the
             # window"; maximize unless the operator sized it deliberately.
@@ -479,6 +493,9 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     host = "127.0.0.1"
     wanted = int(port or data.get("web", {}).get("port") or 8790)
     app = App(cfg)
+    # The same dict is the app's `/api/status.window.maximized` seed, so the
+    # first paint labels a window launched maximized as Restore.
+    app.window_maximized = maximized_state
     # WebKitGTK plays audio through the host's GStreamer plugins.  Ask the
     # service to check them before the page offers Play: without the "good"
     # plugin set, starting playback wedges the window instead of failing.

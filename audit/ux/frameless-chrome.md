@@ -70,10 +70,7 @@ top right. Arrangement only: no RecompLaunches markup, styles or strings.
      no wrap; measured on #438 at the 360 px window floor that renders the
      confirm 396 px wide at `x=-54`, clipping the left of the sentence. The
      left anchor and wrap are required, not optional.
-   - Maximized (Tauri only): Maximize becomes `aria-label="Restore"`, title
-     "Restore", glyph two overlapping 9 px squares; state read from
-     `getCurrentWindow().isMaximized()` and refreshed on resize. The pywebview
-     path keeps "Maximize".
+   - Maximized (both shells): button reads Restore (`aria-label`/`title`, two-square glyph) whenever the window is maximized, Maximize (single square) otherwise.
    - Fullscreen: unchanged from today.
 6. **Focus order** (wide): search → header-slot controls → Minimize →
    Maximize → Close. The brand link precedes them in the sidebar. Focus rings
@@ -94,7 +91,7 @@ Run with the mock stack and `?window=preview`; geometry in frame coordinates.
    opens the drawer; the last control's right edge is 8 px inside the topbar's
    right padding edge (past the scrollbar gutter when one is shown);
    `scrollWidth === clientWidth`.
-6. Maximize toggles the label to "Restore" and back (Tauri).
+6. Maximize toggles the label to "Restore" and back (both shells).
 7. While a download runs, ✕ opens the confirm, focus lands on "Keep running",
    Escape closes it and returns focus to ✕; the dismiss/retry watchdog paths
    are unchanged.

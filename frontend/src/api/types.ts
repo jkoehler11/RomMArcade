@@ -52,6 +52,8 @@ export interface WindowStatus {
   movable?: boolean
   /** Whether the window controls have a backend to act on. */
   controls?: boolean
+  /** Whether the desktop window is maximized right now (label seed). */
+  maximized?: boolean
 }
 
 export interface EmulationStatus {

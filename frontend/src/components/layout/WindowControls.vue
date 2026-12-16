@@ -10,9 +10,10 @@
  * The window controls are backend calls, not DOM: the webview window owns the
  * frame, exactly like F11 already does.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import { useDownloadsStore } from '@/composables/useDownloads'
+import { useStatusStore } from '@/composables/useStatus'
 import { isTauri, tauriIsMaximized } from '@/lib/tauri'
 
 const props = withDefaults(defineProps<{
@@ -22,6 +23,8 @@ const props = withDefaults(defineProps<{
   /** True when the shell draws a system title bar beside the app's own. */
   framed?: boolean
 }>(), { movable: false, preview: false, controls: true, framed: false })
+
+const status = useStatusStore()
 
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
 const downloads = useDownloadsStore()
@@ -44,11 +47,19 @@ const NOT_CLOSED_CLEAR_MS = 8000
 let watchdog: number | undefined
 let alertTimer: number | undefined
 
-// Tauri's toggleMaximize is a toggle; a frameless window has no system chrome
-// to show the state, so the button has to say Restore itself.
+// A frameless window has no system chrome to show the state, so the button
+// says Restore itself on both shells: pywebview reports the result of each
+// action and seeds /api/status.window.maximized; Tauri asks its own window
+// (toggleMaximize is a toggle and its response carries no field).
 const tauriShell = isTauri()
-const maximized = ref(false)
-const isMaximized = computed(() => tauriShell && maximized.value)
+const maximized = ref(Boolean(status.status.value?.window?.maximized))
+const isMaximized = computed(() => maximized.value)
+// Once a press has answered with its own state, a status poll already in
+// flight must not flip the label back.
+let acted = false
+watch(() => status.status.value?.window?.maximized, (value) => {
+  if (typeof value === 'boolean' && !acted && !tauriShell) maximized.value = value
+})
 
 async function refreshMaximized(): Promise<void> {
   if (!tauriShell) return
@@ -152,12 +163,19 @@ async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
       // watchdog to say so.
       settleClose(false)
     }
+    if (action === 'maximize') {
+      if (result && typeof result.maximized === 'boolean') {
+        acted = true
+        maximized.value = result.maximized
+      } else {
+        void refreshMaximized()
+      }
+    }
   } catch (error) {
     if (action === 'close') settleClose(false)
     else throw error
   } finally {
     if (action !== 'close') busy.value = ''
-    if (action === 'maximize') void refreshMaximized()
   }
 }
 
