@@ -4,6 +4,7 @@
 //! single-instance and deep-link plugins, and no ported domain behaviour.  The
 //! Python service stays the backend until a later phase flips a namespace.
 
+pub mod backend;
 pub mod commands;
 pub mod window_state;
 
@@ -11,13 +12,13 @@ use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 pub fn run() {
-    let status = commands::status::status_payload(None);
+    let status = commands::status::status_payload(None, backend::BackendView::absent());
     println!(
         "rommarcade: tauri shell {} ({}) runtime={}",
         status.version, status.build, status.runtime
     );
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(window_state::WindowState::default())
         // The single-instance plugin has to be first, and its deep-link
         // feature forwards a URL passed to the second launch to the plugin.
@@ -30,6 +31,19 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::status::app_status,
+            commands::status::backend_retry
+        ])
+        .on_window_event(|window, event| {
+            // A closed window is the end of the shell for the bundled service;
+            // no sidecar may outlive the window that spawned it.
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                if let Some(supervisor) = window.try_state::<backend::Supervisor>() {
+                    supervisor.shutdown();
+                }
+            }
+        })
         .setup(|app| {
             // Linux AppImages and Windows installs need runtime registration;
             // a packaged install may already have registered the scheme.
@@ -52,9 +66,20 @@ pub fn run() {
             // One source for the maximised label: GTK's window-state-event on
             // Linux, a post-map read elsewhere, both published to the webview.
             window_state::watch_main_window(app.handle());
+            // Spawn the bundled sidecar, if this build carries it, and report
+            // its state on `app_status`.
+            let supervisor = backend::start(app.handle());
+            app.manage(supervisor);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::status::app_status])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running RomMArcade");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            if let Some(supervisor) = handle.try_state::<backend::Supervisor>() {
+                supervisor.shutdown();
+            }
+        }
+    });
 }

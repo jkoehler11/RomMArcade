@@ -3,7 +3,12 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
   "permissions": [
+    "allow-app-status",
+    "allow-backend-retry",
     "core:default",
     "core:window:allow-minimize",
     "core:window:allow-maximize",

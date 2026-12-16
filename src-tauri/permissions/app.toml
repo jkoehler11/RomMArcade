@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-app-status"
+description = "Allows the app's status command, including from the sidecar origin."
+commands.allow = ["app_status"]
+
+[[permission]]
+identifier = "allow-backend-retry"
+description = "Allows the page to ask the shell to respawn the bundled service."
+commands.allow = ["backend_retry"]
