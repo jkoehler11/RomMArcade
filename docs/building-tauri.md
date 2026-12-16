@@ -28,6 +28,28 @@ shell starts.
   `emulibrary.dll` and `libemulibrary.dylib` as resources under `native/`.
   `cargo test` checks those source files are present.
 
+## Sidecar payload
+
+The Tauri bundle ships the Python service as a slim sidecar payload built by
+`python packaging/build_sidecar.py` (spec: `packaging/Sidecar.spec`, entry:
+`packaging/sidecar_entry.py`). It is a onedir PyInstaller tree at
+`dist/sidecar/RomMArcadeSidecar/` and staged into the tracked, mostly-gitignored
+`src-tauri/resources/sidecar/` directory, which `bundle.resources` copies into the
+installer as the `sidecar/` resource directory:
+
+- `<resource_dir>/sidecar/RomMArcadeSidecar` (Linux) or
+  `<resource_dir>/sidecar/RomMArcadeSidecar.exe` (Windows)
+- `<resource_dir>/sidecar/_internal/` — Python runtime, EmuLibrary, web assets,
+  native cores; no PyGObject, GTK or WebKit libraries (`packaging/ci/sidecar_slim.py`
+  fails the build if any are listed).
+
+`src-tauri/resources/sidecar/` is tracked with a `.gitkeep` only, so `cargo
+clippy`, `cargo test` and a shell-only `tauri build` validate the resource path
+without a payload; the staged payload is gitignored. `build_sidecar.py` must run
+before `npx tauri build` for the installers to carry the sidecar. The sidecar is
+started as `RomMArcadeSidecar --port 0 --ready-file <path>` and reports its
+bound port and pid in that file (see `rommarcade/sidecar.py`).
+
 ## Prerequisites
 
 - Node.js 22.12 or newer (the same requirement as `frontend/package.json`).

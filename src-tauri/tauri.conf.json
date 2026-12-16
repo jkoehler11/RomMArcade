@@ -43,7 +43,8 @@
     "resources": {
       "../rommarcade/native/libemulibrary.so": "native/libemulibrary.so",
       "../rommarcade/native/emulibrary.dll": "native/emulibrary.dll",
-      "../rommarcade/native/libemulibrary.dylib": "native/libemulibrary.dylib"
+      "../rommarcade/native/libemulibrary.dylib": "native/libemulibrary.dylib",
+      "resources/sidecar/": "sidecar/"
     }
   },
   "plugins": {
