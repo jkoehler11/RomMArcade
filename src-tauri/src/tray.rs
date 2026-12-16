@@ -39,7 +39,13 @@ pub fn action_for(id: &str) -> TrayAction {
 
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let m = Menu::new(app)?;
-    m.append(&MenuItem::with_id(app, "open", "Open RomMArcade", true, None::<&str>)?)?;
+    m.append(&MenuItem::with_id(
+        app,
+        "open",
+        "Open RomMArcade",
+        true,
+        None::<&str>,
+    )?)?;
     m.append(&PredefinedMenuItem::separator(app)?)?;
     for (id, label) in [
         ("go:home", "Home"),
@@ -52,7 +58,13 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         m.append(&MenuItem::with_id(app, id, label, true, None::<&str>)?)?;
     }
     m.append(&PredefinedMenuItem::separator(app)?)?;
-    m.append(&MenuItem::with_id(app, "quit", "Quit RomMArcade", true, None::<&str>)?)?;
+    m.append(&MenuItem::with_id(
+        app,
+        "quit",
+        "Quit RomMArcade",
+        true,
+        None::<&str>,
+    )?)?;
     Ok(m)
 }
 
@@ -109,9 +121,18 @@ mod tests {
         assert_eq!(action_for("quit"), TrayAction::Quit);
         assert_eq!(action_for("go:home"), TrayAction::Navigate("/"));
         assert_eq!(action_for("go:library"), TrayAction::Navigate("/library"));
-        assert_eq!(action_for("go:installed"), TrayAction::Navigate("/installed"));
-        assert_eq!(action_for("go:activities"), TrayAction::Navigate("/activities"));
-        assert_eq!(action_for("go:emulators"), TrayAction::Navigate("/emulators"));
+        assert_eq!(
+            action_for("go:installed"),
+            TrayAction::Navigate("/installed")
+        );
+        assert_eq!(
+            action_for("go:activities"),
+            TrayAction::Navigate("/activities")
+        );
+        assert_eq!(
+            action_for("go:emulators"),
+            TrayAction::Navigate("/emulators")
+        );
         assert_eq!(action_for("go:settings"), TrayAction::Navigate("/settings"));
         assert_eq!(action_for("something-else"), TrayAction::Ignore);
     }
