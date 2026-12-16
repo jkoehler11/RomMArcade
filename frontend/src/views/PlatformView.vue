@@ -19,6 +19,7 @@ import GameGrid from '@/components/rom/GameGrid.vue'
 import GenreFilter from '@/components/ui/GenreFilter.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
 import UploadGamesDialog from '@/components/platform/UploadGamesDialog.vue'
 import ViewToggle from '@/components/ui/ViewToggle.vue'
@@ -138,7 +139,10 @@ const sortOptions = [
         <RouterLink :to="`/company/${encodeURIComponent(company)}`">{{ company }}</RouterLink>
         <span class="sep" aria-hidden="true">/</span>
       </template>
-      <span aria-current="page">{{ platform.display_name || platform.name || slug }}</span>
+      <span aria-current="page" class="crumb-name">
+        <PlatformNameIcon :platform="platform" :size="16" />
+        <span>{{ platform.display_name || platform.name || slug }}</span>
+      </span>
     </nav>
 
     <PageHeader
@@ -150,6 +154,9 @@ const sortOptions = [
         mapped ? `${local.launcher_name}${local.core ? ` / ${local.core}` : ''}` : '',
       ].filter(Boolean).join(' · ')"
     >
+      <template #icon>
+        <PlatformNameIcon :platform="platform" :size="36" />
+      </template>
       <template #actions>
         <button class="btn" type="button" @click="uploadOpen = true"><AppIcon name="upload" /> Upload game</button>
         <a v-if="rommUrl" class="btn" :href="rommUrl" target="_blank" rel="noopener noreferrer">

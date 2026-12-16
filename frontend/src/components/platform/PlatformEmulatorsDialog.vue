@@ -20,6 +20,8 @@ import { coresForPlatform } from '@/lib/cores'
 import { invalidateEmulatorState } from '@/lib/emulatorState'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
+import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
 import BiosManagerDialog from './BiosManagerDialog.vue'
 
 const props = defineProps<{ visible: boolean; platform: Platform; initialTab?: string }>()
@@ -269,11 +271,16 @@ watch(() => props.visible, (open) => {
   <Dialog
     :visible="visible"
     modal
-    :header="`Emulator · ${label}`"
     :style="{ width: 'min(920px, calc(100vw - 28px))' }"
     :draggable="false"
     @update:visible="emit('update:visible', $event)"
   >
+    <template #header>
+      <div class="dialog-title name-line">
+        <PlatformNameIcon :platform="platform" :size="22" />
+        <span>Emulator · {{ label }}</span>
+      </div>
+    </template>
     <p class="sub" style="margin-top:0">
       This system's emulator, updates, controller, cores, BIOS and configs. The whole machine lives on
       the Emulators page.
@@ -296,7 +303,7 @@ watch(() => props.visible, (open) => {
           <div class="card">
             <div class="card-head">
               <div class="grow">
-                <h3>Launching {{ label }}</h3>
+                <h3 class="name-line"><PlatformNameIcon :platform="platform" :size="20" /><span>Launching {{ label }}</span></h3>
                 <p class="sub">
                   {{ chosen
                     ? `${chosen.name}${chosen.installed ? '' : ' (not installed)'} is the emulator EmuLibrary hands this system's games to${chosen.core ? ` · core ${chosen.core}` : ''}.`
@@ -308,7 +315,10 @@ watch(() => props.visible, (open) => {
               </span>
             </div>
             <div v-if="installed.length" class="launcher-chips">
-              <span v-for="row in installed" :key="row.id" class="launcher-chip" :class="{ ready: row.id === chosen?.id }">{{ row.name }}</span>
+              <span v-for="row in installed" :key="row.id" class="launcher-chip" :class="{ ready: row.id === chosen?.id }">
+                <EmulatorNameIcon :id="row.id" :name="row.name" :size="15" />
+                <span>{{ row.name }}</span>
+              </span>
             </div>
             <Banner
               v-else-if="emulators.length"
@@ -321,7 +331,7 @@ watch(() => props.visible, (open) => {
           <div class="card" style="margin-top:14px">
             <div class="card-head">
               <div class="grow">
-                <h3>Emulators for {{ label }}</h3>
+                <h3 class="name-line"><PlatformNameIcon :platform="platform" :size="20" /><span>Emulators for {{ label }}</span></h3>
                 <p class="sub">{{ emulators.length }} known for this platform on this machine.</p>
               </div>
               <button class="btn small ghost" type="button" @click="emulatorsQuery.refetch()"><AppIcon name="refresh" /> Refresh</button>
@@ -329,7 +339,7 @@ watch(() => props.visible, (open) => {
             <div v-if="emulators.length" class="emu-rows">
               <div v-for="row in emulators" :key="row.id" class="emu-row">
                 <div class="grow">
-                  <div class="emu-name">{{ row.name }}</div>
+                  <div class="emu-name name-line"><EmulatorNameIcon :id="row.id" :name="row.name" :size="20" /><span>{{ row.name }}</span></div>
                   <div class="note">
                     {{ row.installed ? 'Installed' : 'Not installed' }}
                     <template v-if="row.installs?.[0]?.kind"> · {{ row.installs[0].kind }}<template v-if="row.installs[0].scope"> ({{ row.installs[0].scope }})</template></template>
@@ -383,7 +393,7 @@ watch(() => props.visible, (open) => {
             </Banner>
             <div v-for="row in platformUpdates" :key="row.emulator" class="update-row">
               <div class="grow">
-                <div class="t">{{ row.name || row.emulator }}</div>
+                <div class="t name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="18" /><span>{{ row.name || row.emulator }}</span></div>
                 <div class="s">{{ row.kind === 'appimage' ? 'AppImage' : row.kind }} · {{ row.current_version && row.latest_version ? `${row.current_version} → ${row.latest_version}` : row.latest_version ? `installed build → ${row.latest_version}` : 'a newer release is published' }}</div>
                 <Banner
                   v-if="jobs[row.emulator]?.state === 'failed'"

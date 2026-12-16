@@ -8,6 +8,7 @@ import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import AppIcon from '../ui/AppIcon.vue'
+import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
 
 interface DisplayRow {
   name: string
@@ -154,7 +155,7 @@ onMounted(async () => {
       <div v-if="emulators.length" class="plat-list" style="margin-top:12px">
         <div v-for="emulator in emulators" :key="emulator.id" class="plat-row">
           <div class="grow">
-            <div class="nm">{{ emulator.name }}</div>
+            <div class="nm name-line"><EmulatorNameIcon :id="emulator.id" :name="emulator.name" :size="20" /><span>{{ emulator.name }}</span></div>
             <div class="sub">{{ emulator.flag ? 'Asked for fullscreen on launch' : 'No fullscreen option, so it keeps its own window' }}</div>
           </div>
           <label class="plat-toggle">

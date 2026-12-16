@@ -9,6 +9,7 @@ import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import PinDialog from './PinDialog.vue'
 
 const status = useStatusStore()
@@ -213,7 +214,7 @@ async function savePlatforms(next: string[]): Promise<void> {
       <div class="plat-list" style="margin-top:12px">
         <div v-for="platform in platforms" :key="platform.id" class="plat-row">
           <div class="grow">
-            <div class="nm">{{ platform.display_name || platform.name || platform.fs_slug }}</div>
+            <div class="nm name-line"><PlatformNameIcon :platform="platform" :size="20" /><span>{{ platform.display_name || platform.name || platform.fs_slug }}</span></div>
             <div class="sub">{{ Number(platform.game_count ?? platform.rom_count) || 0 }} games</div>
           </div>
           <label class="plat-toggle">

@@ -10,7 +10,10 @@ withDefaults(defineProps<{ title?: string; sub?: string; eyebrow?: string }>(), 
   <div class="page-head">
     <div class="grow">
       <p v-if="eyebrow" class="eyebrow">{{ eyebrow }}</p>
-      <h1 class="page-title">{{ title }}<slot name="title" /></h1>
+      <h1 class="page-title" :class="{ 'with-icon': Boolean($slots.icon) }">
+        <slot name="icon" />
+        <span>{{ title }}<slot name="title" /></span>
+      </h1>
       <p v-if="sub || $slots.sub" class="page-sub">
         <slot name="sub">{{ sub }}</slot>
       </p>

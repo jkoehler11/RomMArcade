@@ -6,6 +6,7 @@ import { useGameMenu } from '@/composables/useGameMenu'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import CoverImage from '../ui/CoverImage.vue'
 import PlayControl from './PlayControl.vue'
 
@@ -58,7 +59,10 @@ function onKey(event: KeyboardEvent): void {
     <div class="row-body">
       <h3 class="game-name">{{ rom.name }}</h3>
       <p class="game-sub">
-        <span>{{ rom.platform_name || rom.platform_fs_slug || 'Unknown' }}</span>
+        <span class="name-line">
+          <PlatformNameIcon :slug="rom.platform_fs_slug || rom.platform_slug" :size="15" />
+          <span>{{ rom.platform_name || rom.platform_fs_slug || 'Unknown' }}</span>
+        </span>
         <span v-if="state.installed" class="row-state">Installed</span>
         <span class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
         <span v-if="playedAt" class="played">{{ timeAgo(playedAt) }}</span>

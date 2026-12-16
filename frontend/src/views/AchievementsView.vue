@@ -7,6 +7,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 
 /**
  * The library-wide Achievements page: RetroAchievements as a trophy case.
@@ -180,7 +181,11 @@ function retry(): void {
             <span v-if="game.completed" class="ach-complete"><AppIcon name="check" :size="11" /> Completed</span>
           </span>
           <span class="ach-game-meta">
-            {{ game.platform_name || 'Unknown platform' }} · {{ game.earned }} / {{ game.total }} achievements
+            <span class="name-line">
+              <PlatformNameIcon :slug="game.platform_fs_slug" :size="14" />
+              <span>{{ game.platform_name || 'Unknown platform' }}</span>
+            </span>
+            · {{ game.earned }} / {{ game.total }} achievements
             <template v-if="game.last_awarded"> · {{ awardNote(game) }}</template>
           </span>
           <span class="ach-game-bar" aria-hidden="true">
