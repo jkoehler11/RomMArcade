@@ -63,7 +63,7 @@ from .music import (
     soundtrack_file,
     track_page,
 )
-from .deeplink import DeepLinkError, DeepLinkQueue, parse_deeplink
+from .deeplink import DeepLinkError, DeepLinkQueue, handler_status, parse_deeplink
 from .downloads import DownloadManager
 from . import hardware
 from .cheevos import AccountStore
@@ -3246,6 +3246,16 @@ class App:
                     "maximized": bool((getattr(self, "window_maximized", None) or {}).get("maximized")),
                 },
                 **version_fields(),
+                # How this service was started.  The Tauri shell reports its own
+                # `runtime: "tauri"` through `app_status`; the Python path is
+                # `service`, and the About dialog splits its URL-handler copy
+                # on that value instead of guessing from the browser.
+                "runtime": "service",
+                # Whether a rommarcade:// handler is installed (#467).  The
+                # Tauri shell publishes its own runtime registration result on
+                # `app_status`; this is the file-based answer for the Python
+                # service path.
+                "deeplink": handler_status(),
                 # Where the cabinet's pad edges come from.  WebKitGTK never
                 # exposes a pad that was attached before the page loaded (#366),
                 # so on Linux the shell reads it below the engine and pushes

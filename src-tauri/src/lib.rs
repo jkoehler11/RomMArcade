@@ -6,13 +6,18 @@
 
 pub mod backend;
 pub mod commands;
+pub mod deeplink;
 pub mod window_state;
 
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 pub fn run() {
-    let status = commands::status::status_payload(None, backend::BackendView::absent());
+    let status = commands::status::status_payload(
+        None,
+        backend::BackendView::absent(),
+        deeplink::DeeplinkStatus::default(),
+    );
     println!(
         "rommarcade: tauri shell {} ({}) runtime={}",
         status.version, status.build, status.runtime
@@ -46,13 +51,10 @@ pub fn run() {
         })
         .setup(|app| {
             // Linux AppImages and Windows installs need runtime registration;
-            // a packaged install may already have registered the scheme.
-            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
-            {
-                if let Err(error) = app.deep_link().register_all() {
-                    eprintln!("rommarcade: deep-link registration failed: {error}");
-                }
-            }
+            // a packaged install may already have registered the scheme.  The
+            // outcome is published on `app_status` (#467).
+            let link_status = deeplink::register(app);
+            app.manage(link_status);
             app.deep_link().on_open_url(|event| {
                 println!("rommarcade: deep link {:?}", event.urls());
             });

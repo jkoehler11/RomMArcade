@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Dialog from 'primevue/dialog'
 import { api } from '@/api/client'
 import { versionLine } from '@/lib/format'
@@ -14,6 +14,45 @@ const logOpen = ref(false)
 const linkOpen = ref(false)
 const logLines = ref<string[]>([])
 const logLoading = ref(false)
+
+/**
+ * The URL-handler facts as the payload that owns them reports them (#467):
+ * `app_status` in the Tauri window (the shell registers the scheme itself),
+ * `/api/status` on the Python service path (the handler is a `.desktop` file).
+ * Install type is the payload's `runtime`, never sniffed here.
+ */
+const linkState = computed<{ registered: boolean; error: string; desktop: boolean } | null>(() => {
+  const shell = status.shellStatus?.value
+  if (shell?.deeplink) {
+    return {
+      registered: Boolean(shell.deeplink.registered),
+      error: shell.deeplink.error || '',
+      desktop: shell.runtime === 'tauri',
+    }
+  }
+  const service = status.status?.value
+  if (service?.deeplink) {
+    return {
+      registered: Boolean(service.deeplink.registered),
+      error: service.deeplink.error || '',
+      desktop: service.runtime === 'tauri',
+    }
+  }
+  return null
+})
+
+/** One sentence, split by install type and by whether the shell named a cause. */
+const linkHint = computed(() => {
+  const state = linkState.value
+  if (!state) return ''
+  if (state.desktop) {
+    if (state.registered) return 'The desktop app registers the handler itself on launch; no action is needed.'
+    const cause = state.error ? ` (${state.error})` : ''
+    return `Reopen RomMArcade once to retry registration${cause}; if links still don't open, use the Python handler files instead.`
+  }
+  if (state.registered) return 'Registered with packaging/rommarcade-url.desktop.'
+  return 'Install the handler with packaging/rommarcade-url.desktop, then approve the button in RomM.'
+})
 
 async function showLog(): Promise<void> {
   logOpen.value = true
@@ -72,7 +111,15 @@ async function showLog(): Promise<void> {
         <p>Registering the URL handler lets RomM, a desktop shortcut or a script open a game here. The service consumes the target once, so a reload does not navigate again.</p>
         <pre class="log-view">rommarcade://open?rom=168&amp;platform=nes&amp;name=1942
 rommarcade://open?rom=168&amp;play=1</pre>
-        <p class="hint">Install the handler with packaging/rommarcade-open and packaging/rommarcade-url.desktop, then approve the button in RomM.</p>
+        <template v-if="linkState">
+          <p class="link-status" :class="linkState.registered ? 'ok' : 'bad'">
+            <AppIcon :name="linkState.registered ? 'check' : 'alert'" :size="14" />
+            <span v-if="linkState.registered">URL handler: Registered</span>
+            <span v-else>URL handler: Not registered. Links from RomM won't open the app.</span>
+          </p>
+          <p v-if="!linkState.registered" class="hint">Opening games from inside RomMArcade still works.</p>
+          <p class="hint">{{ linkHint }}</p>
+        </template>
         <div class="row end"><button class="btn" type="button" @click="linkOpen = false">Close</button></div>
       </div>
     </Dialog>
@@ -82,4 +129,8 @@ rommarcade://open?rom=168&amp;play=1</pre>
 <style scoped>
 .log-view { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--muted); background: #08101c; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; }
 .stack { display: grid; gap: 12px; }
+.link-status { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.link-status.ok { color: var(--muted); }
+.link-status.bad { color: #f0b34a; }
+.hint { margin: 0; }
 </style>

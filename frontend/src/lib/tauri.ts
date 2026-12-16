@@ -33,6 +33,8 @@ export interface TauriAppStatus {
   backend_error: string | null
   /** Sidecar log file named by its ready file, when one was written. */
   log_path: string | null
+  /** Whether this shell is the registered `rommarcade://` handler (#467). */
+  deeplink?: { registered: boolean; error?: string | null }
 }
 
 export async function tauriAppStatus(): Promise<TauriAppStatus> {

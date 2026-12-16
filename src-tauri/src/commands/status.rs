@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::backend::BackendView;
+use crate::deeplink::DeeplinkStatus;
 
 /// The files the bundle carries as Tauri resources, relative to the resource
 /// directory.  The Python app names the same three libraries in
@@ -31,11 +32,19 @@ pub struct AppStatus {
     pub backend_error: Option<String>,
     /// Sidecar log file named by its ready file, when one was written.
     pub log_path: Option<String>,
+    /// Whether this shell is the registered `rommarcade://` handler, and why
+    /// not when it is not (#467).  The About dialog renders it; a failure is
+    /// never silent.
+    pub deeplink: DeeplinkStatus,
 }
 
 /// The status value, split out from the command so tests can call it without a
 /// Tauri runtime.
-pub fn status_payload(maximized: Option<bool>, backend: BackendView) -> AppStatus {
+pub fn status_payload(
+    maximized: Option<bool>,
+    backend: BackendView,
+    deeplink: DeeplinkStatus,
+) -> AppStatus {
     AppStatus {
         version: env!("ROMMARCADE_VERSION").to_string(),
         build: env!("ROMMARCADE_BUILD").to_string(),
@@ -44,6 +53,7 @@ pub fn status_payload(maximized: Option<bool>, backend: BackendView) -> AppStatu
         backend: backend.backend,
         backend_error: backend.backend_error,
         log_path: backend.log_path,
+        deeplink,
     }
 }
 
@@ -52,10 +62,12 @@ pub fn app_status(
     window: tauri::WebviewWindow,
     maximized: tauri::State<'_, crate::window_state::WindowState>,
     backend: tauri::State<'_, crate::backend::Supervisor>,
+    deeplink: tauri::State<'_, DeeplinkStatus>,
 ) -> AppStatus {
     status_payload(
         crate::window_state::status_value(&window, &maximized),
         backend.view(),
+        deeplink.inner().clone(),
     )
 }
 
@@ -74,7 +86,8 @@ pub async fn backend_retry(app: tauri::AppHandle) -> Result<AppStatus, String> {
             }
             None => None,
         };
-        status_payload(maximized, supervisor.view())
+        let deeplink = app.state::<DeeplinkStatus>().inner().clone();
+        status_payload(maximized, supervisor.view(), deeplink)
     })
     .await
     .map_err(|error| format!("backend retry did not complete: {error:?}"))
@@ -91,7 +104,7 @@ mod tests {
 
     #[test]
     fn app_status_reports_the_build_and_tauri_runtime() {
-        let status = status_payload(None, absent());
+        let status = status_payload(None, absent(), DeeplinkStatus::default());
         assert_eq!(status.runtime, "tauri");
         let parts: Vec<&str> = status.version.split('.').collect();
         assert_eq!(
@@ -119,15 +132,25 @@ mod tests {
     fn an_unknown_maximized_state_is_reported_as_none_not_false() {
         // Null rather than false: false would let the boot frame paint Maximize
         // while the window manager is about to maximize the window.
-        assert_eq!(status_payload(None, absent()).maximized, None);
-        assert_eq!(status_payload(Some(true), absent()).maximized, Some(true));
-        let json = serde_json::to_string(&status_payload(None, absent())).unwrap();
+        assert_eq!(
+            status_payload(None, absent(), DeeplinkStatus::default()).maximized,
+            None
+        );
+        assert_eq!(
+            status_payload(Some(true), absent(), DeeplinkStatus::default()).maximized,
+            Some(true)
+        );
+        let json =
+            serde_json::to_string(&status_payload(None, absent(), DeeplinkStatus::default()))
+                .unwrap();
         assert!(json.contains("\"maximized\":null"), "{json}");
     }
 
     #[test]
     fn app_status_carries_the_backend_fields() {
-        let absent_json = serde_json::to_string(&status_payload(None, absent())).unwrap();
+        let absent_json =
+            serde_json::to_string(&status_payload(None, absent(), DeeplinkStatus::default()))
+                .unwrap();
         assert!(
             absent_json.contains("\"backend\":\"absent\""),
             "{absent_json}"
@@ -143,7 +166,9 @@ mod tests {
             backend_error: Some("sidecar exited with code 1".to_string()),
             log_path: Some("/tmp/app.log".to_string()),
         };
-        let failed_json = serde_json::to_string(&status_payload(None, failed)).unwrap();
+        let failed_json =
+            serde_json::to_string(&status_payload(None, failed, DeeplinkStatus::default()))
+                .unwrap();
         assert!(
             failed_json.contains("\"backend\":\"bundled\""),
             "{failed_json}"
@@ -154,6 +179,31 @@ mod tests {
         );
         assert!(
             failed_json.contains("\"log_path\":\"/tmp/app.log\""),
+            "{failed_json}"
+        );
+    }
+
+    #[test]
+    fn app_status_carries_the_deeplink_state() {
+        let ok_json = serde_json::to_string(&status_payload(
+            None,
+            absent(),
+            DeeplinkStatus::registered(),
+        ))
+        .unwrap();
+        assert!(
+            ok_json.contains("\"deeplink\":{\"registered\":true,\"error\":null}"),
+            "{ok_json}"
+        );
+        let failed = status_payload(
+            None,
+            absent(),
+            DeeplinkStatus::failed("xdg-mime failed".to_string()),
+        );
+        let failed_json = serde_json::to_string(&failed).unwrap();
+        assert!(
+            failed_json
+                .contains("\"deeplink\":{\"registered\":false,\"error\":\"xdg-mime failed\"}"),
             "{failed_json}"
         );
     }
