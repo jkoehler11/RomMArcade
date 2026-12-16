@@ -204,6 +204,9 @@ RELEASES: dict[str, list[str]] = {
     # `BUILD` asset reads this sha, and `dev/fixtures/release-0.21.12.md` is
     # the body off the page.
     "0.21.12": ["274151c"],
+    # Bumped, not yet published: the bump commit lands before the tag, and a
+    # version with no published build cannot have a body or a sha to record.
+    "0.21.13": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
