@@ -207,6 +207,8 @@ export interface Status {
   build?: string
   /** `service` on the Python path; the Tauri shell reports `tauri` via `app_status`. */
   runtime?: string
+  /** The real per-platform data directory the service uses (#472). */
+  data_dir?: string
   /** Whether a `rommarcade://` handler is installed (#467). */
   deeplink?: DeeplinkStatus
   tagline?: string

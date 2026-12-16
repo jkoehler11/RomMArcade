@@ -3251,6 +3251,11 @@ class App:
                 # `service`, and the About dialog splits its URL-handler copy
                 # on that value instead of guessing from the browser.
                 "runtime": "service",
+                # The real per-platform data directory (LOCALAPPDATA on
+                # Windows, XDG data home on Linux, or the ROMARCADE_HOME
+                # scratch) so the About card shows the path the sidecar
+                # actually uses instead of a hardcoded POSIX one (#472).
+                "data_dir": data_dir(),
                 # Whether a rommarcade:// handler is installed (#467).  The
                 # Tauri shell publishes its own runtime registration result on
                 # `app_status`; this is the file-based answer for the Python
