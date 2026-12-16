@@ -14,6 +14,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
 import { isTauri, tauriAppStatus, tauriIsMaximized, tauriOnMaximized, tauriOnTrayHidden } from '@/lib/tauri'
 
 const props = withDefaults(defineProps<{
@@ -25,6 +26,7 @@ const props = withDefaults(defineProps<{
 }>(), { movable: false, preview: false, controls: true, framed: false })
 
 const status = useStatusStore()
+const toasts = useToasts()
 
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
 const downloads = useDownloadsStore()
@@ -34,6 +36,12 @@ const closeBtn = ref<HTMLButtonElement | null>(null)
 const keepRunningBtn = ref<HTMLButtonElement | null>(null)
 // The same sentence the 409 returns, so the hover and the refusal agree.
 const NO_WINDOW = 'Preview mode: the browser owns this window, so this control cannot act.'
+//: First close-to-tray in a profile explains where the window went (#480).
+//: Kept sticky while the window is hidden: a timed toast would expire unseen,
+//: and the dwell is armed once the window is visible again.
+const TRAY_HIDDEN_NOTICE =
+  'RomMArcade is still running in the tray so downloads and uploads finish. Click the tray icon to reopen, or right-click to quit.'
+const TRAY_NOTICE_DWELL_MS = 9000
 // State-5 copy (#386), verbatim from audit/ux/window-close-states.md.  A
 // frameless window is the only one carrying these controls, so the framed
 // sentence is only reached by a shell that mounts them beside a system title bar.
@@ -74,6 +82,49 @@ let stopMaximizedWatch: (() => void) | undefined
 let stopTrayHidden: (() => void) | undefined
 let neutralTimer: number | undefined
 let disposed = false
+let trayNoticeId: number | null = null
+let trayNoticeTimer: number | undefined
+
+/** Whether this profile has already seen the first close-to-tray notice. */
+function trayNoticeSeen(): boolean {
+  return Boolean(status.config.value?.ui?.tray_notice_seen)
+}
+
+function markTrayNoticeSeen(): void {
+  const config = status.config.value
+  if (config) {
+    if (!config.ui) config.ui = {}
+    config.ui.tray_notice_seen = true
+  }
+  void api.saveConfig({ ui: { tray_notice_seen: true } }).catch((error) => {
+    console.warn(
+      `rommarcade: could not persist the tray notice flag: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  })
+}
+
+/**
+ * Queue the one-time explanation when the shell hides the window instead of
+ * closing it.  The shell hides before emitting `tray-hidden`, so the notice
+ * waits sticky until the window is visible again and then gets its dwell.
+ */
+function announceTrayHidden(): void {
+  if (trayNoticeId !== null || trayNoticeSeen()) return
+  trayNoticeId = toasts.toast(TRAY_HIDDEN_NOTICE, 'info', 0)
+  markTrayNoticeSeen()
+}
+
+function armTrayNoticeDwell(): void {
+  if (document.visibilityState !== 'visible' || trayNoticeId === null || trayNoticeTimer !== undefined) return
+  const id = trayNoticeId
+  trayNoticeTimer = window.setTimeout(() => {
+    trayNoticeTimer = undefined
+    if (trayNoticeId === id) {
+      toasts.dismiss(id)
+      trayNoticeId = null
+    }
+  }, TRAY_NOTICE_DWELL_MS)
+}
 
 async function refreshMaximized(): Promise<void> {
   if (!tauriShell) return
@@ -136,12 +187,14 @@ onMounted(() => {
       busy.value = ''
       confirming.value = false
       clearAlert()
+      announceTrayHidden()
     })
       .then((stop) => {
         if (disposed) stop()
         else stopTrayHidden = stop
       })
       .catch(() => {})
+    document.addEventListener('visibilitychange', armTrayNoticeDwell)
     void tauriAppStatus()
       .then((info) => {
         if (typeof info?.maximized === 'boolean' && maximized.value === null) applyMaximized(info.maximized)
@@ -284,6 +337,9 @@ function startsOnControl(target: EventTarget | null): boolean {
 onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('resize', onWindowResize)
+  document.removeEventListener('visibilitychange', armTrayNoticeDwell)
+  if (trayNoticeTimer !== undefined) window.clearTimeout(trayNoticeTimer)
+  trayNoticeTimer = undefined
   if (watchdog !== undefined) window.clearTimeout(watchdog)
   if (alertTimer !== undefined) window.clearTimeout(alertTimer)
   if (neutralTimer !== undefined) window.clearTimeout(neutralTimer)

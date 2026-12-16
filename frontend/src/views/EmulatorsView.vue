@@ -458,11 +458,11 @@ watch(accounts, hydrateCheevos, { immediate: true })
           </div>
         </div>
         <div class="facts">
-          <div class="fact"><div class="k">ROMs</div><div class="v mono">{{ layout.roms_root }}</div></div>
-          <div class="fact"><div class="k">BIOS</div><div class="v mono">{{ layout.bios_root }}</div></div>
-          <div class="fact"><div class="k">Saves</div><div class="v mono">{{ layout.saves_root }}</div></div>
-          <div class="fact"><div class="k">States</div><div class="v mono">{{ layout.states_root }}</div></div>
-          <div class="fact"><div class="k">Tools</div><div class="v mono">{{ layout.tools_root }}</div></div>
+          <div class="fact wide"><div class="k">ROMs</div><div class="v mono" :title="layout.roms_root">{{ layout.roms_root }}</div></div>
+          <div class="fact wide"><div class="k">BIOS</div><div class="v mono" :title="layout.bios_root">{{ layout.bios_root }}</div></div>
+          <div class="fact wide"><div class="k">Saves</div><div class="v mono" :title="layout.saves_root">{{ layout.saves_root }}</div></div>
+          <div class="fact wide"><div class="k">States</div><div class="v mono" :title="layout.states_root">{{ layout.states_root }}</div></div>
+          <div class="fact wide"><div class="k">Tools</div><div class="v mono" :title="layout.tools_root">{{ layout.tools_root }}</div></div>
         </div>
         <p v-if="layout.warnings?.length" class="hint">{{ layout.warnings.join(' · ') }}</p>
         <p class="hint">Resolved preset: {{ layout.preset }} · folder naming: {{ layout.naming }}</p>

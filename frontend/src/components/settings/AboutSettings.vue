@@ -91,9 +91,9 @@ async function showLog(): Promise<void> {
       </div>
       <div class="facts">
         <div class="fact"><div class="k">Version</div><div class="v">{{ versionLine(status.status.value?.version, status.status.value?.build) }}</div></div>
-        <div class="fact"><div class="k">Server</div><div class="v mono">{{ status.status.value?.server?.url || 'Not configured' }}</div></div>
+        <div class="fact wide"><div class="k">Server</div><div class="v mono" :title="status.status.value?.server?.url || undefined">{{ status.status.value?.server?.url || 'Not configured' }}</div></div>
         <div class="fact"><div class="k">Emulators</div><div class="v">{{ status.status.value?.emulation?.emulibrary?.version ? `EmuLibrary ${status.status.value.emulation.emulibrary.version}` : 'EmuLibrary unavailable' }}</div></div>
-        <div class="fact"><div class="k">Data</div><div class="v mono">{{ status.status.value?.data_dir || '—' }}</div></div>
+        <div class="fact wide"><div class="k">Data</div><div class="v mono" :title="status.status.value?.data_dir || undefined">{{ status.status.value?.data_dir || '—' }}</div></div>
       </div>
       <div class="row" style="margin-top:16px">
         <a class="btn small" href="https://github.com/jkoehler11/RomMArcade" target="_blank" rel="noreferrer">Source <AppIcon name="external" :size="13" /></a>

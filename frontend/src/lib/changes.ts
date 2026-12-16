@@ -121,6 +121,13 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'The Activities page now lists uploads alongside downloads, and files can be dropped anywhere in the Upload game sheet.' },
     { text: 'Flatpak emulators such as RetroArch are detected again in the packaged app.' },
   ],
+  // Fix release: the About card shows the folder RomMArcade really uses and lays
+  // out in two columns at desktop widths; the first close to the tray explains
+  // where the window went.
+  '0.21.15': [
+    { text: 'The About page shows the folder RomMArcade keeps its data in, and its facts card sits in two columns at desktop widths.' },
+    { text: 'The first time the window goes to the system tray, RomMArcade says it is still running there and how to bring it back or quit.' },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
