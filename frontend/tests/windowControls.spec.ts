@@ -185,6 +185,19 @@ describe('WindowControls', () => {
     ;(wrapper.vm as unknown as { dragFrom: (e: unknown) => void }).dragFrom({
       button: 0, screenX: 10, screenY: 10, target: button,
     })
+    // The confirm/alert text and the control gap are not drag surface either.
+    const controls = document.createElement('div')
+    controls.className = 'window-controls'
+    const gap = document.createElement('span')
+    controls.appendChild(gap)
+    ;(wrapper.vm as unknown as { dragFrom: (e: unknown) => void }).dragFrom({
+      button: 0, screenX: 10, screenY: 10, target: gap,
+    })
+    const confirm = document.createElement('div')
+    confirm.className = 'close-confirm'
+    ;(wrapper.vm as unknown as { dragFrom: (e: unknown) => void }).dragFrom({
+      button: 0, screenX: 10, screenY: 10, target: confirm,
+    })
     expect(call).not.toHaveBeenCalled()
   })
 

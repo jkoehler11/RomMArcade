@@ -180,7 +180,7 @@ function maximizeFrom(event: MouseEvent): void {
 
 function startsOnControl(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
-  return Boolean(el?.closest?.('[data-no-drag], a, button, input, .searchbox, .search-trigger'))
+  return Boolean(el?.closest?.('[data-no-drag], a, button, input, textarea, .searchbox, .search-trigger, .close-confirm, .close-alert, .window-controls, .preview-chip'))
 }
 
 onBeforeUnmount(() => {
@@ -233,7 +233,11 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
       :aria-label="isMaximized ? 'Restore' : 'Maximize'"
       @click="run('maximize')"
     >
-      <span :class="isMaximized ? 'glyph-restore' : 'glyph-max'" aria-hidden="true" />
+      <svg v-if="isMaximized" class="glyph-restore" viewBox="0 0 10 10" aria-hidden="true">
+        <path d="M3.5 3.5 V1.5 H8.5 V6.5 H6.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+        <rect x="1.5" y="3.5" width="5" height="5" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+      </svg>
+      <span v-else class="glyph-max" aria-hidden="true" />
     </button>
     <button
       ref="closeBtn"
@@ -264,10 +268,12 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
 .close-confirm {
   margin-left: auto; display: flex; align-items: center; gap: .5rem;
   font-size: .75rem; color: var(--muted, #93a7b8);
+  -webkit-app-region: no-drag;
 }
 .close-confirm .btn { height: 28px; padding: 0 .75rem; font-size: .75rem; }
 .close-alert {
   margin-left: auto; font-size: .75rem; color: var(--warn, #e8b93f);
+  -webkit-app-region: no-drag;
 }
 .close-alert + .window-controls { margin-left: .25rem; }
 .window-controls button {
@@ -280,12 +286,8 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
 .glyph-min, .glyph-max, .glyph-close, .glyph-restore { display: block; width: 10px; height: 10px; position: relative; }
 .glyph-min { border-top: 1.3px solid currentColor; height: 0; }
 .glyph-max { border: 1.3px solid currentColor; border-radius: 2px; }
-/* Restore: two overlapping 9 px squares, the front one cut out of the back. */
-.glyph-restore::before, .glyph-restore::after {
-  content: ''; position: absolute; width: 8px; height: 8px; border: 1.3px solid currentColor; border-radius: 1px;
-}
-.glyph-restore::before { top: 0; right: 0; }
-.glyph-restore::after { bottom: 0; left: 0; background: var(--panel, #0b1219); }
+/* Restore: two overlapping squares drawn as strokes (no opaque fill, so the
+   front square does not read as a dark patch over the hover background). */
 .glyph-close {
   background:
     linear-gradient(45deg, transparent 45%, currentColor 45%, currentColor 55%, transparent 55%),
@@ -295,7 +297,9 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
    the confirm sentence: it drops under the bar as an overlay instead. */
 @media (max-width: 699px) {
   .close-confirm {
-    position: absolute; top: 44px; right: 8px; z-index: 31;
+    position: absolute; top: 44px; left: 8px; right: 8px; z-index: 31;
+    max-width: calc(100% - 16px);
+    flex-wrap: wrap; white-space: normal;
     background: var(--panel, #0b1219); border: 1px solid var(--line, #22303d);
     border-radius: 10px; padding: 8px 10px;
   }

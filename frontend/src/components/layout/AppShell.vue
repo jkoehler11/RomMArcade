@@ -395,7 +395,9 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--line, #22303d);
   -webkit-app-region: drag; cursor: default; user-select: none;
 }
-.topbar.frameless :is(a, button, input, .searchbox, .search-trigger) { -webkit-app-region: no-drag; }
+.topbar.frameless :is(a, button, input, textarea, .searchbox, .search-trigger) { -webkit-app-region: no-drag; }
+/* Drag regions also hide text selection: the search field must stay selectable. */
+.topbar.frameless :is(input, textarea) { user-select: text; -webkit-user-select: text; }
 .topbar.frameless .searchbox { flex: 1 1 auto; min-width: 0; }
 .topbar.frameless > :not(.searchbox) { flex: none; }
 /* The sidebar rail keeps its wordmark at every desktop width: the reference
