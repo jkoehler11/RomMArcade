@@ -542,4 +542,26 @@ describe('WindowControls', () => {
       expect(bus.handlers['window-maximized']?.length).toBe(0)
     })
   })
+
+  it('clears the close watchdog when closing hides to the tray instead of unloading the page', async () => {
+    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    const wrapper = mountBar()
+    await vi.waitFor(() => expect(bus.handlers['tray-hidden']?.length).toBe(1))
+    vi.useFakeTimers()
+    const close = wrapper.get('button[aria-label="Close"]')
+    await close.trigger('click')
+    expect(call).toHaveBeenLastCalledWith('close')
+    expect(close.attributes('aria-busy')).toBe('true')
+    bus.emit('tray-hidden', null)
+    await wrapper.vm.$nextTick()
+    expect(close.attributes('aria-busy')).toBeUndefined()
+    expect(close.attributes('aria-disabled')).toBeUndefined()
+    vi.advanceTimersByTime(2000)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.close-alert').exists()).toBe(false)
+    wrapper.unmount()
+    vi.useRealTimers()
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  })
 })

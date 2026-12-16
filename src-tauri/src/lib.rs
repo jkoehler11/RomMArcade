@@ -10,7 +10,7 @@ pub mod deeplink;
 pub mod tray;
 pub mod window_state;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 pub fn run() {
@@ -52,6 +52,7 @@ pub fn run() {
                 let app = window.app_handle();
                 api.prevent_close();
                 if app.tray_by_id(tray::TRAY_ID).is_some() && window.hide().is_ok() {
+                    let _ = app.emit("tray-hidden", ());
                     return;
                 }
                 if let Some(supervisor) = window.try_state::<backend::Supervisor>() {
