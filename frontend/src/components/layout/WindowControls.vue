@@ -201,6 +201,10 @@ async function run(action: 'minimize' | 'maximize' | 'close'): Promise<void> {
   // the double-click — so a control announced unavailable never acts, and a
   // refactor that moves a handler cannot lose the check.
   if (!props.controls) return
+  // Busy is swallowed here rather than via the native disabled attribute: a
+  // focused button that becomes disabled is blurred to <body> by WebKit, and
+  // the keyboard path loses its ring and its next press (#455).
+  if (busy.value !== '') return
   // Neutral is not an action: swallow the click before any pressed treatment.
   if (action === 'maximize' && maximized.value === null) return
   if (action === 'close') {
@@ -295,8 +299,7 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
     <button
       type="button"
       data-no-drag
-      :disabled="busy !== ''"
-      :aria-disabled="props.controls ? undefined : 'true'"
+      :aria-disabled="busy !== '' || !props.controls ? 'true' : undefined"
       :aria-describedby="props.controls ? undefined : 'no-window-note'"
       :title="props.controls ? undefined : NO_WINDOW"
       aria-label="Minimize"
@@ -308,8 +311,7 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
       type="button"
       data-no-drag
       :class="{ 'is-neutral': isNeutral }"
-      :disabled="busy !== ''"
-      :aria-disabled="!props.controls || isNeutral ? 'true' : undefined"
+      :aria-disabled="busy !== '' || !props.controls || isNeutral ? 'true' : undefined"
       :aria-describedby="props.controls ? undefined : 'no-window-note'"
       :title="props.controls ? undefined : NO_WINDOW"
       :aria-label="isMaximized ? 'Restore' : isNeutral ? 'Window size' : 'Maximize'"
@@ -331,9 +333,8 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
       type="button"
       data-no-drag
       class="close"
-      :disabled="busy !== ''"
       :aria-busy="busy === 'close' ? 'true' : undefined"
-      :aria-disabled="props.controls ? undefined : 'true'"
+      :aria-disabled="busy !== '' || !props.controls ? 'true' : undefined"
       :aria-describedby="props.controls ? undefined : 'no-window-note'"
       :title="props.controls ? undefined : NO_WINDOW"
       aria-label="Close"

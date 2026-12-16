@@ -266,23 +266,26 @@ describe('WindowControls', () => {
       document.body.innerHTML = ''
     })
 
-    it('holds the button disabled and busy for 1500 ms, then reports the window did not close', async () => {
+    it('holds the button busy for 1500 ms without the native disabled attribute, then reports the window did not close', async () => {
       const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
       const wrapper = mountBar()
       const close = wrapper.get('button[aria-label="Close"]')
       await close.trigger('click')
       expect(call).toHaveBeenCalledTimes(1)
       expect(call).toHaveBeenLastCalledWith('close')
-      expect(close.attributes('disabled')).toBeDefined()
+      expect(close.attributes('disabled')).toBeUndefined()
+      expect(close.attributes('aria-disabled')).toBe('true')
       expect(close.attributes('aria-busy')).toBe('true')
       vi.advanceTimersByTime(1499)
       await wrapper.vm.$nextTick()
-      expect(close.attributes('disabled')).toBeDefined()
+      expect(close.attributes('disabled')).toBeUndefined()
+      expect(close.attributes('aria-disabled')).toBe('true')
       vi.advanceTimersByTime(1)
       await wrapper.vm.$nextTick()
       await wrapper.vm.$nextTick()
       const button = wrapper.get('button[aria-label="Close"]')
       expect(button.attributes('disabled')).toBeUndefined()
+      expect(button.attributes('aria-disabled')).toBeUndefined()
       expect(button.attributes('aria-busy')).toBeUndefined()
       const alert = wrapper.get('[role="alert"]')
       expect(alert.text()).toBe('The window did not close. Try again.')
@@ -369,6 +372,33 @@ describe('WindowControls', () => {
       expect(call).not.toHaveBeenCalled()
       wrapper.unmount()
     })
+  })
+
+  it('never uses the native disabled attribute while busy and keeps focus on the control (#455)', async () => {
+    let release: ((value: { supported: boolean }) => void) | undefined
+    const call = vi.spyOn(api, 'windowAction').mockImplementation(
+      () => new Promise((resolve) => { release = resolve }),
+    )
+    const wrapper = mountBar({ controls: true })
+    const maximize = wrapper.get('button[aria-label="Maximize"]')
+    ;(maximize.element as HTMLElement).focus()
+    expect(document.activeElement).toBe(maximize.element)
+    await maximize.trigger('click')
+    expect(call).toHaveBeenCalledTimes(1)
+    // Busy, not disabled: the focused node keeps focus and the attr is aria.
+    expect(maximize.attributes('disabled')).toBeUndefined()
+    expect(maximize.attributes('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(maximize.element)
+    for (const button of wrapper.findAll('.window-controls button')) {
+      expect(button.attributes('disabled')).toBeUndefined()
+    }
+    // A second press while in flight is swallowed by the guard, not the browser.
+    await maximize.trigger('click')
+    expect(call).toHaveBeenCalledTimes(1)
+    release?.({ supported: true })
+    await vi.waitFor(() => expect(maximize.attributes('aria-disabled')).toBeUndefined())
+    expect(document.activeElement).toBe(maximize.element)
+    wrapper.unmount()
   })
 
   describe('maximized boot: one trusted source and a neutral gap state', () => {
