@@ -108,6 +108,11 @@ export const CHANGES: Record<string, Change[]> = {
   // second Maximize press and reads Restore while maximized (#446).  No
   // default framed home sees a change, so it draws no new card line.
   '0.21.11': [],
+  // Superseded by 0.21.12: the GTK unmaximize fix (#450) and the immediate
+  // install/uninstall button and focus-refresh fix (#449).  No default-home
+  // card line: the controls live in the opt-in frameless window, and the
+  // install-button fix changes timing rather than the surface.
+  '0.21.12': [],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
