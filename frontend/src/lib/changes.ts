@@ -104,6 +104,10 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.10': [
     { text: 'The sidebar keeps the RomMArcade wordmark on windows narrower than 1280 px.' },
   ],
+  // Bugfix release: pywebview's opt-in frameless window now restores on a
+  // second Maximize press and reads Restore while maximized (#446).  No
+  // default framed home sees a change, so it draws no new card line.
+  '0.21.11': [],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
