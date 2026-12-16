@@ -5,6 +5,7 @@ import type { InstallJob } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore, type UploadItem } from '@/composables/useUploads'
 import { fmtBytes, fmtSpeed, installLabel } from '@/lib/format'
+import type { IconName } from '@/components/ui/icons'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -135,7 +136,7 @@ function uploadStatusClass(item: UploadItem): string {
   return 'active'
 }
 
-function uploadIcon(item: UploadItem): string {
+function uploadIcon(item: UploadItem): IconName {
   if (item.state === 'done') return 'check'
   if (item.state === 'error' || item.state === 'interrupted') return 'alert'
   return 'upload'

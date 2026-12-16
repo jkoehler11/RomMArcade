@@ -17,12 +17,12 @@ vi.mock('vue-router', () => ({
 const state = vi.hoisted(() => ({
   jobs: { value: [] as InstallJob[] },
   items: { value: [] as UploadItem[] },
-  refresh: null as unknown as ReturnType<typeof vi.fn>,
-  cancel: null as unknown as ReturnType<typeof vi.fn>,
-  clearFinished: null as unknown as ReturnType<typeof vi.fn>,
-  uploadCancel: null as unknown as ReturnType<typeof vi.fn>,
-  uploadClear: null as unknown as ReturnType<typeof vi.fn>,
-  forget: null as unknown as ReturnType<typeof vi.fn>,
+  refresh: async () => {},
+  cancel: async (_id: string) => {},
+  clearFinished: async () => 0,
+  uploadCancel: (_item: UploadItem) => {},
+  uploadClear: () => {},
+  forget: (_item: UploadItem): string | null => null,
 }))
 vi.mock('@/composables/useDownloads', () => ({
   useDownloadsStore: () => state,
@@ -30,9 +30,9 @@ vi.mock('@/composables/useDownloads', () => ({
 vi.mock('@/composables/useUploads', () => ({
   useUploadsStore: () => ({
     items: state.items,
-    cancel: (item: UploadItem) => state.uploadCancel!(item),
-    clearFinished: () => state.uploadClear!(),
-    forget: (item: UploadItem) => state.forget!(item),
+    cancel: (item: UploadItem) => state.uploadCancel(item),
+    clearFinished: () => state.uploadClear(),
+    forget: (item: UploadItem) => state.forget(item),
   }),
 }))
 
@@ -61,7 +61,7 @@ function upload(over: Partial<UploadItem> = {}): UploadItem {
     file: null,
     name: 'Sonic.md',
     size: 1000,
-    percent: 0.5,
+    percent: 50,
     sent: 500,
     speed: 100,
     state: 'uploading',
@@ -111,12 +111,12 @@ describe('ActivitiesView', () => {
       value: [
         upload(),
         upload({
-          id: 'u-2', name: 'Chrono Trigger.sfc', state: 'done', percent: 1,
+          id: 'u-2', name: 'Chrono Trigger.sfc', state: 'done', percent: 100,
           sent: 1000, finishedAt: 1765810300000, platform: 'snes',
           platformLabel: 'SNES', message: 'Uploaded to SNES',
         }),
         upload({
-          id: 'u-3', name: 'Stopped.zip', state: 'interrupted', percent: 0.25,
+          id: 'u-3', name: 'Stopped.zip', state: 'interrupted', percent: 25,
           sent: 250, platform: 'gba', platformLabel: 'GBA',
           message: 'Interrupted when the app closed',
         }),

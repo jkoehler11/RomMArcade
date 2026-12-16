@@ -3,6 +3,7 @@
 Every platform page has **Upload game**. It sends a file straight from this machine
 into RomM's folder for that platform, has RomM scan it, and then waits for the game
 to appear — so the shelf updates without a browser tab or a trip to the RomM UI.
+Choose files from the sheet, or drag them anywhere onto it.
 
 <p align="center">
   <img src="images/readme-upload-rom.png" alt="The Upload to Dreamcast dialog with two queued files" width="100%">

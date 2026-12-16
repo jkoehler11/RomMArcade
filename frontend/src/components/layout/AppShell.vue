@@ -29,7 +29,7 @@ export interface NavItem {
   key: string
   label: string
   to: string
-  /** Small count pill on the right, e.g. active transfers on Downloads. */
+  /** Small count pill on the right, e.g. active transfers on Activities. */
   badge?: number
   badgeTitle?: string
 }

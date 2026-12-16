@@ -7,7 +7,7 @@ const ACTIVE_DOWNLOADS = ['queued', 'downloading', 'verifying', 'extracting']
 const ACTIVE_UPLOADS = ['queued', 'uploading', 'processing', 'scanning']
 
 /**
- * The Downloads sidebar badge: how many downloads and uploads are in flight
+ * The Activities sidebar badge: how many downloads and uploads are in flight
  * right now.  Finished, failed, cancelled and interrupted rows do not count;
  * the number disappears when nothing is moving.
  */
