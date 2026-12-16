@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import AboutSettings from '@/components/settings/AboutSettings.vue'
+import ControllerSettings from '@/components/settings/ControllerSettings.vue'
 import EmulatorSettings from '@/components/settings/EmulatorSettings.vue'
 import HighscoreSettings from '@/components/settings/HighscoreSettings.vue'
 import KioskSettings from '@/components/settings/KioskSettings.vue'
@@ -19,6 +20,7 @@ const route = useRoute()
 const TABS: Array<{ key: string; label: string; icon: IconName }> = [
   { key: 'server', label: 'Server', icon: 'server' },
   { key: 'emulators', label: 'Emulators', icon: 'cart' },
+  { key: 'controllers', label: 'Controllers', icon: 'controller' },
   { key: 'highscores', label: 'Highscores', icon: 'trophy' },
   { key: 'kiosk', label: 'Kiosk', icon: 'settings' },
   { key: 'platforms', label: 'Platforms', icon: 'grid' },
@@ -61,6 +63,7 @@ const tab = computed(() => {
     <div class="settings-body">
       <ServerSettings v-if="tab === 'server'" />
       <EmulatorSettings v-else-if="tab === 'emulators'" />
+      <ControllerSettings v-else-if="tab === 'controllers'" />
       <HighscoreSettings v-else-if="tab === 'highscores'" />
       <KioskSettings v-else-if="tab === 'kiosk'" />
       <PlatformSettings v-else-if="tab === 'platforms'" />

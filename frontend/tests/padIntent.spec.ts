@@ -29,6 +29,8 @@ describe('pad intent', () => {
     expect(padIntent('a', false)).toBe('shelf-open')
     expect(padIntent('b', false)).toBe('shelf-back')
     expect(padIntent('exit', false)).toBe('exit-sheet')
+    expect(padIntent('start', false)).toBe('exit-sheet')
+    expect(padIntent('start', true)).toBe('ignored')
   })
 
   it('traverses the keypad row-major and wraps at both ends', () => {

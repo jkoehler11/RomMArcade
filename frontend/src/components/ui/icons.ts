@@ -51,6 +51,8 @@ export const icons = {
   expand: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v12h14V6H5z', 'M8 6h2v12H8z', 'M9.2 8 7.8 9.4 10.4 12l-2.6 2.6 1.4 1.4L13.2 12z'],
   // Ten-foot mode: a screen with a play mark, like the Big Picture button.
   bigpicture: ['M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H8v-2h3v-2H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h14V6H5z', 'M10.5 7.5v4l3.5-2z'],
+  // A gamepad: controller settings and the cabinet's prompt labels.
+  controller: ['M7 7h10a5 5 0 0 1 5 5l-1 5a2 2 0 0 1-3.4 1.2L15 16H9l-2.6 2.2A2 2 0 0 1 3 17l-1-5a5 5 0 0 1 5-5zm1.5 3v2H6.5v2h2v2h2v-2h2v-2h-2v-2zm7.5.5a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2zm2 2.5a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z'],
 } as const
 
 export type IconName = keyof typeof icons

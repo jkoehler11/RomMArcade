@@ -124,6 +124,58 @@ def _raise_window(window) -> None:  # noqa: ANN001 - the pywebview window
         raise_it()
 
 
+def _on_gui_loop(callback) -> None:  # noqa: ANN001
+    """Run a window action on GTK's loop when there is one, else inline."""
+    try:
+        from gi.repository import GLib  # type: ignore[import-not-found]
+
+        GLib.idle_add(callback)
+    except Exception:  # noqa: BLE001 - no GTK (macOS/Windows) or a test
+        callback()
+
+
+def _game_window_event(window, event: str, session: dict, log=None) -> None:  # noqa: ANN001
+    """Let the game have the screen while it runs, then bring Big Picture back.
+
+    A game launched from Big Picture is a game session, like Steam: the
+    launcher window gets out of the way (minimised, not closed) and returns
+    when the emulator exits.  Launches from the ordinary library leave the
+    window where it is.  Both calls go through GTK's idle callback because
+    the game session event arrives on an HTTP/watcher thread and GTK is not
+    thread-safe.
+    """
+    if not session.get("game_mode"):
+        return
+
+    def act() -> None:
+        try:
+            if event == "started":
+                minimize = getattr(window, "minimize", None)
+                if callable(minimize):
+                    minimize()
+                else:
+                    hide = getattr(window, "hide", None)
+                    if callable(hide):
+                        hide()
+            elif event == "ended":
+                show = getattr(window, "show", None)
+                if callable(show):
+                    show()
+                restore = getattr(window, "restore", None)
+                if callable(restore):
+                    restore()
+                window.on_top = True
+                window.on_top = False
+        except Exception as exc:  # noqa: BLE001 - window state must not stop a game
+            if log:
+                log(f"window: game session {event} failed: {exc}")
+
+    try:
+        _on_gui_loop(act)
+    except Exception as exc:  # noqa: BLE001 - window state must not stop a game
+        if log:
+            log(f"window: game session {event} failed: {exc}")
+
 def _window_kwargs(data: dict) -> dict:
     """The saved window geometry, or something sane for a big display.
 
@@ -556,6 +608,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
 
     window, after_start = open_window(base)
     app.focus_hook = lambda: _raise_window(window)
+    app.game_hook = lambda event, session: _game_window_event(window, event, session, app.log)
     # What the UI is told, not what the config asked for: the shell knows
     # whether this session can move a frameless window at all.
     app.window_frameless = bool(window_kwargs.get("frameless"))
@@ -572,7 +625,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         # edges into the page through it wedged in the engine, losing every
         # later press while the status kept claiming healthy.  Edges wait in the
         # bridge's ring and the page pulls them via `GET /api/pad/edges`.
-        pad_bridge = PadBridge(log=app.log)
+        pad_bridge = PadBridge(log=app.log, profile=app.controller_profile)
         pad_bridge.start()
         app.pad_hook = pad_bridge.status
         app.pad_edges = pad_bridge.poll

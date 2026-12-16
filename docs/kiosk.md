@@ -111,24 +111,50 @@ Display has the same button, with F11 as its title.
 
 ## Driving it without a keyboard
 
-A cabinet has a stick and two buttons, so the cabinet view is built for that:
+A cabinet has a stick and a few buttons, so the cabinet view is built for that.
+The prompt beside each action follows the controller hardware that is attached:
+an Xbox pad shows A/B, a PlayStation pad shows Cross/Circle, a Switch pad shows
+its labelled A/B, and an arcade joystick shows Stick, Button 1, Button 2 and
+Start.
 
 | Input | Does |
 |---|---|
-| D-pad / arrow keys | move the focus ring to the nearest tile in that direction |
-| A / Enter / Space | open the platform, or play the game |
-| B / Escape / Backspace | back to the platform wall |
-| Start + Select held | open the PIN dialog |
-| `Ctrl+Alt+Shift+Q` | open the PIN dialog (a keyboard cabinet) |
+| D-pad / stick / arrow keys | move the focus ring to the nearest tile in that direction |
+| A / Cross / Enter / Space / Button 1 | open the platform, or play the game |
+| B / Circle / Escape / Backspace / Button 2 | back to the platform wall |
+| LB / RB | switch shelves |
+| Start alone | open the leave sheet; while a game runs, end the emulator |
+| Select + Start held | open the leave sheet |
+| `1` | open the leave sheet from a keyboard-clone arcade encoder |
+| `Ctrl+Alt+Shift+Q` | open the leave sheet (a keyboard cabinet) |
+
+A keyboard-clone arcade encoder's Button 1 (left Ctrl or Z) confirms and Button
+2 (left Alt or X) goes back. The encoder's Start is the `1` key.
 
 The PIN dialog is an on-screen numpad for the same reason: there is no keyboard
 to summon.
 
+### Starting and leaving a game
+
+A game launched from Big Picture runs as a game session. The launcher window
+steps out of the way while the emulator runs, the emulator gets the controller,
+and the cabinet returns when the emulator exits. Press **Start** while the game
+runs to end the emulator and come back to Big Picture. Settings, Controllers has
+the switch for that gesture.
+
+Settings, Controllers lists every controller this machine detects, the hardware
+profile in use, the input for each action, and a layout override for hardware
+the detector does not recognise. `automatic` follows what is plugged in; an
+arcade joystick or a keyboard encoder can also be chosen by hand.
+
 ### The legend
 
-The hint along the bottom names the device in hand:
+The hint along the bottom names the input next to its action for the controller
+in use:
 
-- Pad: `Move · A play · B back · Hold B exit`
+- Xbox pad: `D-pad to move · A play · B back · Hold B exit`
+- PlayStation pad: `D-pad to move · Cross play · Circle back · Hold Circle exit`
+- Arcade stick: `Stick to move · Button 1 play · Button 2 back · Hold Button 2 exit`
 - Keyboard: `Arrows to move · Enter to play · Esc to go back`
 
 Exit is reachable by direction from the shelf strip and by click.

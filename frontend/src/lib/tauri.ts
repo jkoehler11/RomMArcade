@@ -118,6 +118,26 @@ export async function tauriWindowFullscreen(): Promise<{ supported: boolean; ful
   return { supported: true, fullscreen: next }
 }
 
+/** Let a Big Picture game have the screen while it runs. */
+export async function tauriWindowMinimize(): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  await getCurrentWindow().minimize()
+}
+
+/** Bring the cabinet back when the game exits. */
+export async function tauriWindowRestore(): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  const current = getCurrentWindow()
+  const maybe = current as unknown as {
+    unminimize?: () => Promise<void>
+    show?: () => Promise<void>
+    setFocus?: () => Promise<void>
+  }
+  if (typeof maybe.unminimize === 'function') await maybe.unminimize()
+  if (typeof maybe.show === 'function') await maybe.show()
+  if (typeof maybe.setFocus === 'function') await maybe.setFocus()
+}
+
 export async function tauriResize(direction: ResizeDirection): Promise<void> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   await getCurrentWindow().startResizeDragging(direction)

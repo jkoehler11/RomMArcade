@@ -74,8 +74,59 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(self.fire(1, padbridge.BTN_START, 1), ["exit"])
         self.assertEqual(self.fire(1, padbridge.BTN_START, 0), [])
         self.assertEqual(self.fire(1, padbridge.BTN_SELECT, 0), [])
-        self.assertEqual(self.fire(1, padbridge.BTN_START, 1), [])
-        self.assertEqual(self.fire(1, padbridge.BTN_SELECT, 1), ["exit"])
+        # Start alone is the controller's own leave/exit-game press.
+        self.assertEqual(self.fire(1, padbridge.BTN_START, 1), ["start"])
+        self.assertEqual(self.fire(1, padbridge.BTN_START, 2), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_START, 0), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_SELECT, 1), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_START, 1), ["exit"])
+
+    def test_dpad_reported_as_buttons_walks_like_a_hat(self) -> None:
+        # #370: some pads report the d-pad as BTN_DPAD_* and have no hat axis.
+        self.assertEqual(self.fire(1, padbridge.BTN_DPAD_LEFT, 1), ["left"])
+        self.assertEqual(self.fire(1, padbridge.BTN_DPAD_LEFT, 2), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_DPAD_LEFT, 0), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_DPAD_DOWN, 1), ["down"])
+        # The same direction from the hat while the d-pad is down is one edge.
+        self.assertEqual(self.fire(3, padbridge.ABS_HAT0Y, 1), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_DPAD_DOWN, 1), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_DPAD_DOWN, 0), [])
+        self.assertEqual(self.fire(3, padbridge.ABS_HAT0Y, 0), [])
+
+    def test_an_arcade_stick_axis_moves_and_its_buttons_play_and_back(self) -> None:
+        # A USB arcade stick reports ABS_X/ABS_Y and joystick buttons instead
+        # of a hat and gamepad face buttons.
+        self.assertEqual(self.fire(3, padbridge.ABS_X, 32767), ["right"])
+        self.assertEqual(self.fire(3, padbridge.ABS_X, 32767), [])
+        self.assertEqual(self.fire(3, padbridge.ABS_X, 0), [])
+        self.assertEqual(self.fire(3, padbridge.ABS_X, -32768), ["left"])
+        self.assertEqual(self.fire(3, padbridge.ABS_X, 0), [])
+        self.assertEqual(self.fire(3, padbridge.ABS_Y, 32767), ["down"])
+        self.assertEqual(self.fire(3, padbridge.ABS_Y, 0), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_TRIGGER, 1), ["a"])
+        self.assertEqual(self.fire(1, padbridge.BTN_TRIGGER, 0), [])
+        self.assertEqual(self.fire(1, padbridge.BTN_THUMB, 1), ["b-press"])
+        self.assertEqual(self.fire(1, padbridge.BTN_THUMB, 0), ["b-release"])
+
+    def test_a_narrow_axis_range_is_seen_through_its_own_limits(self) -> None:
+        # A cheap arcade board with 0..255 axes never reaches the -32768
+        # quarter threshold; with the kernel's range, centre drift stays quiet
+        # and a full throw is a direction.
+        state: dict[str, object] = {}
+        ranges = {padbridge.ABS_X: (0, 255), padbridge.ABS_Y: (0, 255)}
+        self.assertEqual(padbridge.edges_for(3, padbridge.ABS_X, 200, state, ranges=ranges), ["right"])
+        self.assertEqual(padbridge.edges_for(3, padbridge.ABS_X, 128, state, ranges=ranges), [])
+        self.assertEqual(padbridge.edges_for(3, padbridge.ABS_X, 40, state, ranges=ranges), ["left"])
+        self.assertEqual(padbridge.edges_for(3, padbridge.ABS_Y, 200, state, ranges=ranges), ["down"])
+        self.assertEqual(padbridge.edges_for(3, padbridge.ABS_Y, 250, state, ranges=ranges), [])
+
+    def test_a_nintendo_pad_uses_its_labelled_a_and_b(self) -> None:
+        state: dict[str, object] = {}
+        # Switch's labelled A is the east/right face button (Linux BTN_EAST).
+        self.assertEqual(padbridge.edges_for(1, padbridge.BTN_EAST, 1, state, profile="nintendo"), ["a"])
+        self.assertEqual(padbridge.edges_for(1, padbridge.BTN_EAST, 0, state, profile="nintendo"), [])
+        self.assertEqual(padbridge.edges_for(1, padbridge.BTN_SOUTH, 1, state, profile="nintendo"), ["b-press"])
+        self.assertEqual(padbridge.edges_for(1, padbridge.BTN_SOUTH, 0, state, profile="nintendo"), ["b-release"])
 
     def test_keyboard_and_mouse_codes_are_ignored(self) -> None:
         # The same device family reports keys; a pad node that also carries a

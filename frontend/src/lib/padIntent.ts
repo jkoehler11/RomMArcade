@@ -6,7 +6,7 @@
  * The decision is a pure function so the rule can be asserted without a
  * gamepad: who owns this press, the dialog or the shelf.
  */
-export type PadName = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'lb' | 'rb' | 'exit'
+export type PadName = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'lb' | 'rb' | 'exit' | 'start'
 
 /**
  * `B` cannot be one event: a tap goes back and a hold leaves (#319), and which
@@ -41,8 +41,8 @@ export function padIntent(name: PadName, dialogOpen: boolean): PadIntent {
     if (DIRECTIONS.has(name)) return 'dialog-focus'
     if (name === 'a') return 'dialog-press'
     if (name === 'b') return 'dialog-cancel'
-    // The shoulders are on the shelf, not in the sheet: a press that changed
-    // the shelf behind a PIN prompt would move the page under the person.
+    // The shoulders and Start are on the shelf, not in the sheet: a press that
+    // changed the shelf behind a PIN prompt would move the page under the person.
     return 'ignored'
   }
   if (DIRECTIONS.has(name)) return 'shelf-move'
@@ -51,6 +51,10 @@ export function padIntent(name: PadName, dialogOpen: boolean): PadIntent {
   if (name === 'lb') return 'shelf-prev'
   if (name === 'rb') return 'shelf-next'
   if (name === 'exit') return 'exit-sheet'
+  // A single Start opens the same exit sheet as the operator chord: Start is
+  // the controller's own way out, and while a game runs the service watches the
+  // same press to end the emulator.
+  if (name === 'start') return 'exit-sheet'
   return 'ignored'
 }
 
@@ -116,20 +120,30 @@ export interface PadLike {
  * where a direction press became `undefined` for a whole release (#316).
  *
  * One press is one intent: a held button fires once and clears on release.
+ * `profile` follows the hardware: a Switch pad's labelled A (east/button 1)
+ * accepts, its labelled B (south/button 0) goes back.
  */
-export function padEdges(pad: PadLike, state: Record<string, boolean>): PadEvent[] {
+export function padEdges(
+  pad: PadLike,
+  state: Record<string, boolean>,
+  profile = 'xbox',
+): PadEvent[] {
   const axisX = pad.axes[0] || 0
   const axisY = pad.axes[1] || 0
   const pressed = (index: number): boolean => Boolean(pad.buttons[index]?.pressed)
+  const nintendo = String(profile || '').toLowerCase() === 'nintendo'
+  const acceptButton = nintendo ? 1 : 0
+  const backButton = nintendo ? 0 : 1
   const signals: Array<[PadName, boolean]> = [
     ['left', axisX < -0.6 || pressed(14)],
     ['right', axisX > 0.6 || pressed(15)],
     ['up', axisY < -0.6 || pressed(12)],
     ['down', axisY > 0.6 || pressed(13)],
-    ['a', pressed(0)],
+    ['a', pressed(acceptButton)],
     ['lb', pressed(4)],
     ['rb', pressed(5)],
     ['exit', pressed(8) && pressed(9)],
+    ['start', pressed(9) && !pressed(8)],
   ]
   const fired: PadEvent[] = []
   for (const [name, active] of signals) {
@@ -137,7 +151,7 @@ export function padEdges(pad: PadLike, state: Record<string, boolean>): PadEvent
     state[name] = active
   }
   // `B` is reported on both edges; the screen turns a short release into a tap.
-  const b = pressed(1)
+  const b = pressed(backButton)
   if (b && !state.b) fired.push('b-press')
   if (!b && state.b) fired.push('b-release')
   state.b = b

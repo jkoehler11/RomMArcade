@@ -183,7 +183,7 @@ describe('pad edges pushed in from the shell (#366)', () => {
     await wrapper.vm.$nextTick()
     // The keyboard legend names four keys a cabinet does not have; the pad form
     // is the one that is true once the shell says a pad is in hand.
-    expect(wrapper.get('.kiosk-hint').text()).toContain('Move · A play')
+    expect(wrapper.get('.kiosk-hint').text()).toContain('D-pad to move · A play')
   })
 
   it('treats a hold as leave and a tap as back', async () => {

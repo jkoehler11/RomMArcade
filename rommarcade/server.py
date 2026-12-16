@@ -65,6 +65,7 @@ from .music import (
 )
 from .deeplink import DeepLinkError, DeepLinkQueue, handler_status, parse_deeplink
 from .downloads import DownloadManager
+from . import controllers
 from . import hardware
 from .cheevos import AccountStore
 from .emulator_updates import AlreadyCurrent, EmulatorUpdates
@@ -130,6 +131,7 @@ FIRMWARE_JSON_LIMIT = 768 * 1024 * 1024
 # saves) and taking a deep link from RomM's own Play menu.
 KIOSK_ALLOWED_WRITES = {
     ("POST", "/api/play"),
+    ("POST", "/api/play/stop"),
     ("POST", "/api/deeplink"),
     # F11 on a cabinet: it resizes the window and changes no setting, and the
     # person in front of it may well be an operator with a keyboard.
@@ -345,6 +347,15 @@ class App:
         # Set by the desktop shell: how to bring its window forward when a
         # deep link lands.
         self.focus_hook: Any = None
+        # Set by the desktop shell: hide the launcher while a game launched in
+        # Big Picture runs, then bring the cabinet back when it exits.
+        self.game_hook: Any = None
+        self._game_lock = threading.RLock()
+        self._game_session: dict[str, Any] | None = None
+        self._game_process: Any = None
+        self._game_input_watcher: Any = None
+        self._controller_lock = threading.RLock()
+        self._controller_probe: tuple[float, list[dict[str, Any]]] | None = None
         self.updates = UpdateService(
             log=self.log,
             busy=self.downloads_busy,
@@ -525,6 +536,141 @@ class App:
             "idle_seconds": self.kiosk_idle_seconds(),
             "platforms": [str(slug) for slug in (kiosk.get("platforms") or [])],
         }
+
+    # -- controllers -------------------------------------------------------
+    def controller_config(self) -> dict[str, Any]:
+        section = self.config.get().get("controller")
+        return section if isinstance(section, dict) else {}
+
+    def controller_probe(self, fresh: bool = False) -> list[dict[str, Any]]:
+        """Detected controllers, cached briefly so status polls stay cheap."""
+        now = time.monotonic()
+        with self._controller_lock:
+            cached = self._controller_probe
+            if not fresh and cached is not None and now - cached[0] < 2.0:
+                return [dict(row) for row in cached[1]]
+        rows = controllers.detect_controllers()
+        with self._controller_lock:
+            self._controller_probe = (time.monotonic(), [dict(row) for row in rows])
+        return rows
+
+    def controller_status(self, fresh: bool = False) -> dict[str, Any]:
+        section = self.controller_config()
+        payload = controllers.status(
+            section.get("profile") or "auto",
+            start_exits_game=bool(section.get("start_exits_game", True)),
+            controllers=self.controller_probe(fresh=fresh),
+        )
+        # `status` lists controller rows; the status poll only needs the facts
+        # a UI decides from, and the full rows stay on /api/controllers.
+        return payload
+
+    def controller_profile(self) -> str:
+        return str(self.controller_status().get("profile") or "keyboard")
+
+    # -- game session ------------------------------------------------------
+    def game_session_status(self) -> dict[str, Any]:
+        with self._game_lock:
+            if not self._game_session:
+                return {"active": False}
+            payload = dict(self._game_session)
+            payload["active"] = True
+            return payload
+
+    def _publish_game_event(self, event: str, session: dict[str, Any]) -> None:
+        hook = getattr(self, "game_hook", None)
+        if hook is None:
+            return
+        try:
+            hook(event, dict(session))
+        except Exception as exc:  # noqa: BLE001 - a shell hook must not break play
+            self.log(f"game window hook failed ({event}): {exc}")
+
+    def _begin_game_session(self, process: Any, rom: dict[str, Any], mapping: dict[str, Any],
+                            emulator_id: str, started_at: float, game_mode: bool) -> None:
+        session = {
+            "active": True,
+            "rom_id": int(rom.get("id") or 0),
+            "name": str(rom.get("name") or ""),
+            "platform": str(rom.get("platform_fs_slug") or mapping.get("platform") or ""),
+            "emulator": emulator_id,
+            "pid": getattr(process, "pid", None),
+            "started_at": started_at,
+            "game_mode": bool(game_mode),
+        }
+        with self._game_lock:
+            self._game_session = session
+            self._game_process = process
+        self._publish_game_event("started", session)
+        self.log(
+            f"game session: rom {session['rom_id']} ({session['name']}) started"
+            f"{' in Big Picture' if game_mode else ''} pid={session['pid']}"
+        )
+
+    def _start_start_watcher(self) -> None:
+        section = self.controller_config()
+        if not bool(section.get("start_exits_game", True)):
+            return
+        try:
+            paths = controllers.start_paths()
+        except Exception as exc:  # noqa: BLE001 - no controllers is not a launch failure
+            self.log(f"controller: could not look for Start devices: {exc}")
+            return
+        if not paths:
+            return
+        watcher = controllers.StartWatcher(
+            paths,
+            lambda: self.stop_game("Start"),
+            profile=self.controller_profile,
+            log=self.log,
+        )
+        if watcher.start():
+            with self._game_lock:
+                self._game_input_watcher = watcher
+            self.log(f"controller: watching {len(paths)} device(s) for Start")
+
+    def _end_game_session(self, process: Any) -> None:
+        watcher = None
+        ended: dict[str, Any] | None = None
+        with self._game_lock:
+            current = self._game_session
+            if current and (self._game_process is process or current.get("pid") == getattr(process, "pid", None)):
+                ended = dict(current)
+                self._game_session = None
+                self._game_process = None
+                watcher = self._game_input_watcher
+                self._game_input_watcher = None
+        if watcher is not None:
+            try:
+                watcher.stop()
+            except Exception:  # noqa: BLE001
+                pass
+        if ended is not None:
+            ended["active"] = False
+            ended["ended_at"] = time.time()
+            self.log(f"game session: rom {ended.get('rom_id')} ended")
+            self._publish_game_event("ended", ended)
+
+    def stop_game(self, reason: str = "") -> dict[str, Any]:
+        """End the game this service launched, if one is still running."""
+        with self._game_lock:
+            process = self._game_process
+            session = dict(self._game_session or {})
+        if process is None or getattr(process, "poll", lambda: 0)() is not None:
+            return {**self.game_session_status(), "stopped": False}
+        self.log(f"game session: stopping rom {session.get('rom_id')} ({reason or 'requested'})")
+        controllers.terminate_process(process, log=self.log)
+        return {**self.game_session_status(), "stopped": True}
+
+    def _watch_game_session(self, process: Any) -> None:
+        def run() -> None:
+            try:
+                process.wait()
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                self._end_game_session(process)
+        threading.Thread(target=run, name="rommarcade-game-session", daemon=True).start()
 
     def kiosk_idle_seconds(self) -> int:
         try:
@@ -3199,6 +3345,17 @@ class App:
                 "drag", {"x": point.get("x"), "y": point.get("y")},
             )
 
+        if route == ("GET", "/api/controllers"):
+            fresh = (_q(query, "fresh") or "").lower() in ("1", "true", "yes")
+            return 200, JSON, self.controller_status(fresh=fresh)
+
+        if route == ("GET", "/api/game-session"):
+            return 200, JSON, self.game_session_status()
+
+        if route == ("POST", "/api/play/stop"):
+            result = self.stop_game("requested")
+            return 200, JSON, result
+
         if route == ("GET", "/api/pad/edges"):
             # The cabinet long-polls its controller edges here instead of the
             # shell pushing them into the page through `evaluate_js` (#375).
@@ -3267,6 +3424,13 @@ class App:
                 # edges in; `bridge: false` is a browser or a build without it,
                 # where `navigator.getGamepads()` is the whole story.
                 "pad": self.pad_status(),
+                # The controller hardware/profile the cabinet reads its prompt
+                # labels from; `/api/controllers` carries the device rows too.
+                "controller": {
+                    key: value for key, value in self.controller_status().items()
+                    if key != "controllers"
+                },
+                "game_session": self.game_session_status(),
                 "jukebox": self.jukebox_status(fresh=fresh_jukebox),
                 "tagline": PRODUCT_TAGLINE,
                 "rom_upload_limit": ROM_UPLOAD_LIMIT,
@@ -4157,6 +4321,7 @@ class App:
             return 200, JSON, self._play(
                 rom_id, bool(data.get("dry_run")),
                 allow_outdated=bool(data.get("allow_outdated")),
+                game_mode=bool(data.get("game_mode")),
             )
 
         if route == ("GET", "/api/history"):
@@ -4684,7 +4849,7 @@ class App:
         return {"save": save}
 
     def _play(self, rom_id: int, dry_run: bool, state: dict[str, Any] | None = None,
-              allow_outdated: bool = False) -> dict[str, Any]:
+              allow_outdated: bool = False, game_mode: bool = False) -> dict[str, Any]:
         self.require_emulibrary()
         rom = self.rom_detail(rom_id)
         mapping = rom.get("mapping") or {}
@@ -4868,6 +5033,9 @@ class App:
                 provider="emulibrary",
             )
         self.state.mark_played(rom, rom.get("platform_fs_slug") or mapping.get("platform") or "")
+        self._begin_game_session(process, rom, mapping, emulator_id, started_at, game_mode)
+        self._watch_game_session(process)
+        self._start_start_watcher()
         self.watch_playtime_after_play(process, rom, started_at)
         note = f" after save sync ({sync.get('status')})" if sync else ""
         self.log(f"play rom {rom_id} with {command[0]} pid={process.pid}{note}")

@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
-import type { InstalledRom, Platform, Rom } from '@/api/types'
+import type { InstalledRom, Platform, Rom, ControllerStatus, GameSession } from '@/api/types'
+import { isTauri, tauriWindowMinimize, tauriWindowRestore } from '@/lib/tauri'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
@@ -13,6 +14,8 @@ import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
 import type { PadName } from '@/lib/padIntent'
 import { HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
+import { shelfHints, labelsForProfile } from '@/lib/controllerProfile'
+import InputHint from '@/components/ui/InputHint.vue'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -260,8 +263,13 @@ const showShelves = computed(() => !connection.value
 
 // An entry exists only while it does something no other affordance does
 // (#328, #369): the shoulders are a shortcut the strip no longer needs, so the
-// pad line names the four actions a standard-mapping pad performs.
-const padLegend = 'Move · A play · B back · Hold B exit'
+// pad line names the four actions a standard-mapping pad performs.  The
+// hardware profile decides what those keys are called: Xbox A/B, PlayStation
+// Cross/Circle, a Switch pad's labelled A/B, or an arcade stick's buttons.
+const controllerInfo = ref<ControllerStatus | null>(null)
+const activeGame = ref<GameSession | null>(null)
+let gameWasActive = false
+let gamePollTimer: number | undefined
 
 function parseHash(): { slug: string; romId: number } {
   const raw = location.hash.replace(/^#\/?/, '')
@@ -285,9 +293,15 @@ async function launch(rom: Rom): Promise<void> {
   busy.value = true
   try {
     // A cabinet has no one to answer an update prompt: play what is installed.
-    const result = await api.play(rom.id, false, true)
+    // `game_mode` tells the service this is a Big Picture launch: it yields the
+    // screen to the emulator and restores the cabinet when the emulator exits.
+    const result = await api.play(rom.id, false, true, true)
     const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
+    activeGame.value = { active: true, rom_id: rom.id, name: rom.name, game_mode: true }
+    gameWasActive = true
+    if (isTauri()) void tauriWindowMinimize().catch(() => {})
     toasts.toast(`Launching ${label}`, 'good')
+    void refreshGameSession()
   } catch (error) {
     toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 8000)
   } finally {
@@ -506,6 +520,71 @@ const padSeen = ref(false)
 // cabinet whose pad had been unplugged, which is the status block's lie one
 // layer up (#375).
 const enginePadInHand = ref(false)
+
+const controllerSummary = computed<Partial<ControllerStatus> | null>(() => {
+  if (controllerInfo.value) return controllerInfo.value
+  return status.status.value?.controller ?? null
+})
+const activeProfile = computed(() => {
+  const summary = controllerSummary.value
+  const attached = (summary?.controllers?.length ?? 0) > 0
+  if (summary && attached && summary.profile) return summary.profile
+  if (padInHand.value || activeGame.value) {
+    if (summary?.profile && summary.profile !== 'keyboard') return summary.profile
+    return 'xbox'
+  }
+  return summary?.profile || 'keyboard'
+})
+const promptLabels = computed(() => controllerSummary.value?.profile === activeProfile.value && controllerSummary.value?.labels
+  ? controllerSummary.value.labels
+  : labelsForProfile(activeProfile.value))
+const hints = computed(() => shelfHints(activeProfile.value))
+
+async function loadController(): Promise<void> {
+  const fn = (api as unknown as { controllers?: (fresh?: boolean) => Promise<ControllerStatus> }).controllers
+  if (typeof fn !== 'function') return
+  try {
+    controllerInfo.value = await fn()
+  } catch {
+    // The keyboard legend is true without a controller service.
+  }
+}
+
+async function refreshGameSession(): Promise<void> {
+  const fn = (api as unknown as { gameSession?: () => Promise<GameSession> }).gameSession
+  if (typeof fn !== 'function') return
+  try {
+    const session = await fn()
+    if (session?.active) {
+      activeGame.value = session
+      gameWasActive = true
+      return
+    }
+    if (!gameWasActive) return
+    const name = activeGame.value?.name || 'the game'
+    activeGame.value = null
+    gameWasActive = false
+    if (isTauri()) void tauriWindowRestore().catch(() => {})
+    toasts.toast(`Back from ${name}`, 'good')
+    void installsQuery.refetch()
+    void romsQuery.refetch()
+    void platformsQuery.refetch()
+    void status.refreshStatus()
+  } catch {
+    // A service restarting mid-session is retried by the next tick.
+  }
+}
+
+function startGamePoll(): void {
+  const fn = (api as unknown as { gameSession?: () => Promise<GameSession> }).gameSession
+  if (typeof fn !== 'function') return
+  const tick = async () => {
+    if (unmounted) return
+    await refreshGameSession()
+    if (!unmounted) gamePollTimer = window.setTimeout(() => { void tick() }, 1200)
+  }
+  gamePollTimer = window.setTimeout(() => { void tick() }, 800)
+}
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
 // Held so leaving the screen stops the clock: `serve` renders this app inside
@@ -640,6 +719,8 @@ async function toggleFullscreen(): Promise<void> {
   }
 }
 
+let chordUsed = false
+
 function onKey(event: KeyboardEvent): void {
   touch()
   if (dialogIsOpen()) {
@@ -656,7 +737,29 @@ function onKey(event: KeyboardEvent): void {
     void toggleFullscreen()
     return
   }
+  if (event.key === '1') {
+    // A keyboard-clone arcade encoder's Start is the `1` key.
+    event.preventDefault()
+    void requestExit()
+    return
+  }
+  if (event.key.toLowerCase() === 'z') {
+    // An I-PAC-style encoder's 1P Button 1 also maps to Z.
+    event.preventDefault()
+    const active = document.activeElement as HTMLElement | null
+    if (active && active !== document.body) active.click()
+    return
+  }
+  if (event.key.toLowerCase() === 'x') {
+    // 1P Button 2 also maps to X: go back like B.
+    event.preventDefault()
+    if (route.value.slug) go('')
+    return
+  }
   if (event.altKey && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'q') {
+    // The keyboard operator's exit chord. Mark it so the modifier releases do
+    // not also look like an arcade encoder's Ctrl/Alt button.
+    chordUsed = true
     event.preventDefault()
     void requestExit()
     return
@@ -673,6 +776,26 @@ function onKey(event: KeyboardEvent): void {
       event.preventDefault()
       go('')
     }
+  }
+}
+
+/** I-PAC-style encoder buttons on Ctrl/Alt act on release, so the operator
+ *  exit chord (Ctrl+Alt+Shift+Q) never turns into a confirm/back press. */
+function onKeyUp(event: KeyboardEvent): void {
+  if (dialogIsOpen()) return
+  if (chordUsed) {
+    if (!event.ctrlKey && !event.altKey && !event.shiftKey) chordUsed = false
+    return
+  }
+  if (event.code === 'ControlLeft' || event.code === 'ControlRight') {
+    event.preventDefault()
+    const active = document.activeElement as HTMLElement | null
+    if (active && active !== document.body) active.click()
+    return
+  }
+  if (event.code === 'AltLeft' || event.code === 'AltRight') {
+    event.preventDefault()
+    if (route.value.slug) go('')
   }
 }
 
@@ -940,6 +1063,7 @@ onMounted(async () => {
   // here as well as on every change (#333).
   later(focusState, 30)
   document.addEventListener('keydown', onKey, true)
+  document.addEventListener('keyup', onKeyUp, true)
   for (const type of POINTER_TYPES) document.addEventListener(type, touch, { passive: true })
   watch(() => status.status.value, () => {
     touch()
@@ -963,6 +1087,8 @@ onMounted(async () => {
   frame = requestAnimationFrame(() => pollPad())
   bridgeStopped = false
   void pollBridgePad()
+  void loadController()
+  startGamePoll()
   later(focusFirst, 120)
   if (route.value.romId) {
     const id = route.value.romId
@@ -988,6 +1114,7 @@ onBeforeUnmount(() => {
   for (const id of timers) window.clearTimeout(id)
   timers.clear()
   document.removeEventListener('keydown', onKey, true)
+  document.removeEventListener('keyup', onKeyUp, true)
   for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('gamepadconnected', latchPadSeen)
@@ -1004,6 +1131,8 @@ onBeforeUnmount(() => {
   bridgeStopped = true
   if (bridgeTimer !== undefined) window.clearTimeout(bridgeTimer)
   bridgeTimer = undefined
+  if (gamePollTimer !== undefined) window.clearTimeout(gamePollTimer)
+  gamePollTimer = undefined
 })
 </script>
 
@@ -1068,6 +1197,7 @@ onBeforeUnmount(() => {
           <CoverImage :rom="rom" size="large" loading="lazy" />
           <span class="n">{{ rom.name }}</span>
           <span class="s">{{ rom.size ? fmtBytes(rom.size) : 'Ready to play' }}</span>
+          <span class="kiosk-card-hint"><InputHint :input="promptLabels.accept" label="play" /></span>
         </button>
       </div>
       <div v-else-if="showShelves && shelf.kind === 'games'" class="kiosk-empty">
@@ -1086,6 +1216,7 @@ onBeforeUnmount(() => {
           <PlatformArt :platform="entry" />
           <span class="n">{{ entry.display_name || entry.name || entry.fs_slug }}</span>
           <span class="c">{{ entry.local?.installed_count || 0 }} ready to play</span>
+          <span class="kiosk-tile-hint"><InputHint :input="promptLabels.accept" label="open" /></span>
         </button>
       </div>
       <!-- `data-boot-elapsed` and `data-fatal` are for the next report: a
@@ -1127,6 +1258,7 @@ onBeforeUnmount(() => {
           <CoverImage :rom="rom" size="large" loading="lazy" />
           <span class="n">{{ rom.name }}</span>
           <span class="s">{{ rom.size ? fmtBytes(rom.size) : 'Ready to play' }}</span>
+          <span class="kiosk-card-hint"><InputHint :input="promptLabels.accept" label="play" /></span>
         </button>
       </div>
       <div v-else-if="romsQuery.isPending.value" class="kiosk-empty">Reading the shelf…</div>
@@ -1138,10 +1270,21 @@ onBeforeUnmount(() => {
 
     <!-- Only keys that work on this device, and only entries nothing else on
          screen teaches (#328, #369): both strings are ux's verbatim copy.  No
-         cog glyph: it names a control that is not on a cabinet. -->
+         cog glyph: it names a control that is not on a cabinet.  Each input is
+         a keycap beside its action, labelled by the hardware profile. -->
     <div v-if="!connection" class="kiosk-hint">
-      <span v-if="padInHand">{{ padLegend }}</span>
-      <span v-else>Arrows to move · Enter to play · Esc to go back</span>
+      <template v-for="(hint, index) in hints" :key="hint.action">
+        <InputHint
+          :input="hint.input"
+          :label="hint.label.slice(hint.input.length).trim()"
+        />
+        <span v-if="index < hints.length - 1" class="kiosk-hint-sep"> · </span>
+      </template>
+    </div>
+
+    <div v-if="activeGame" class="kiosk-playing" role="status">
+      <span class="kiosk-playing-name">Playing {{ activeGame.name || 'game' }}</span>
+      <InputHint :input="promptLabels.start" label="exit game" />
     </div>
 
     <div v-if="lockFailed" class="kiosk-banner" role="alert">

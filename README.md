@@ -112,6 +112,9 @@ you have is the setup that plays.
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
   **Big Picture** in the lower-left sidebar opens the same cabinet view freely, with no PIN;
   **Kiosk** under Settings is the PIN lock. The sidebar also folds to an icon rail and remembers it.
+  Controller prompts follow the attached hardware, games launch as a session that yields the
+  screen and returns when the emulator exits, Start ends a running game, and Settings,
+  Controllers shows the detected hardware and its key bindings.
   See [docs/kiosk.md](docs/kiosk.md).
 - **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
   emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.

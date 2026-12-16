@@ -29,12 +29,20 @@ import os
 import struct
 import threading
 import time
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no evdev nodes
+    fcntl = None  # type: ignore[assignment]
 
 #: `struct input_event` on a 64-bit kernel: two 8-byte timevals, then type,
 #: code and value.  Both shipped architectures (x86-64, aarch64) are 24 bytes.
 EVENT = struct.Struct("qqHHi")
 EVENT_SIZE = EVENT.size
+#: `EVIOCGABS(n)`: read the kernel's input_absinfo (six 32-bit ints).
+EV_ABS_IOCTL = 0x80184540
+ABS_INFO = struct.Struct("iiiiii")
 
 EV_SYN = 0x00
 EV_KEY = 0x01
@@ -44,14 +52,35 @@ SYN_DROPPED = 3
 EV_ABS = 0x03
 
 #: Linux input codes, as `xpad` reports a standard-mapping pad.
-BTN_SOUTH = 0x130   # A
-BTN_EAST = 0x131    # B
+BTN_SOUTH = 0x130   # A (Xbox) / Cross (PlayStation) / B label (Nintendo)
+BTN_EAST = 0x131    # B (Xbox) / Circle (PlayStation) / A label (Nintendo)
 BTN_TL = 0x136      # LB
 BTN_TR = 0x137      # RB
 BTN_SELECT = 0x13A
 BTN_START = 0x13B
+BTN_DPAD_UP = 0x220
+BTN_DPAD_DOWN = 0x221
+BTN_DPAD_LEFT = 0x222
+BTN_DPAD_RIGHT = 0x223
+#: Arcade sticks and generic joystick boards use the joystick button range.
+BTN_TRIGGER = 0x120
+BTN_THUMB = 0x121
+BTN_THUMB2 = 0x122
+BTN_TOP = 0x123
+ABS_X = 0x00
+ABS_Y = 0x01
 ABS_HAT0X = 0x10
 ABS_HAT0Y = 0x11
+
+#: A controller's button range.  `find_pads` requires one of these *and* an
+#: absolute axis: a virtual keyboard announces every key code (including the
+#: gamepad range) and has no abs file, which is why the axis half matters.
+GAMEPAD_BUTTON_CODES = (
+    BTN_TRIGGER, BTN_THUMB, BTN_THUMB2, BTN_TOP, 0x124, 0x125, 0x126, 0x127,
+    BTN_SOUTH, BTN_EAST, 0x132, 0x133, 0x134, 0x135, BTN_TL, BTN_TR,
+    0x138, 0x139, BTN_SELECT, BTN_START, 0x13C, 0x13D, 0x13E, 0x13F,
+    BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT,
+)
 
 BUTTONS: dict[int, str] = {
     BTN_SOUTH: "a",
@@ -60,11 +89,25 @@ BUTTONS: dict[int, str] = {
     BTN_TR: "rb",
 }
 
+#: Arcade sticks report joystick buttons rather than gamepad face buttons.
+ARCADE_BUTTONS: dict[int, str] = {
+    BTN_TRIGGER: "a",
+    BTN_THUMB: "b",
+    BTN_THUMB2: "a",
+    BTN_TOP: "b",
+}
+
 DIRECTIONS: dict[tuple[int, int], str] = {
     (ABS_HAT0X, -1): "left",
     (ABS_HAT0X, 1): "right",
     (ABS_HAT0Y, -1): "up",
     (ABS_HAT0Y, 1): "down",
+}
+DPAD_BUTTONS: dict[int, str] = {
+    BTN_DPAD_LEFT: "left",
+    BTN_DPAD_RIGHT: "right",
+    BTN_DPAD_UP: "up",
+    BTN_DPAD_DOWN: "down",
 }
 
 #: The pad's chord for the exit sheet: Back + Start, the same two the page's
@@ -80,7 +123,54 @@ def decode(payload: bytes) -> tuple[int, int, int] | None:
     return kind, code, value
 
 
-def edges_for(kind: int, code: int, value: int, state: dict[str, object]) -> list[str]:
+def _sources(state: dict[str, object]) -> dict[str, set[str]]:
+    raw = state.get("_directions")
+    if not isinstance(raw, dict):
+        raw = {}
+        state["_directions"] = raw
+    return raw  # type: ignore[return-value]
+
+
+def _direction(state: dict[str, object], token: str, direction: str | None) -> list[str]:
+    """Hold one direction source; emit only when the direction is new."""
+    sources = _sources(state)
+    previous = state.pop(f"dir:{token}", None)
+    if previous:
+        bucket = sources.get(str(previous))
+        if bucket is not None:
+            bucket.discard(token)
+            if not bucket:
+                sources.pop(str(previous), None)
+    if direction is None or previous == direction:
+        if direction is not None:
+            sources.setdefault(direction, set()).add(token)
+            state[f"dir:{token}"] = direction
+        return []
+    bucket = sources.setdefault(direction, set())
+    was_empty = not bucket
+    bucket.add(token)
+    state[f"dir:{token}"] = direction
+    return [direction] if was_empty else []
+
+
+def _button_name(code: int, profile: str) -> str | None:
+    if profile == "nintendo":
+        if code == BTN_SOUTH:
+            return "b"
+        if code == BTN_EAST:
+            return "a"
+    if profile == "arcade" and code in ARCADE_BUTTONS:
+        return ARCADE_BUTTONS[code]
+    if code in BUTTONS:
+        return BUTTONS[code]
+    if code in ARCADE_BUTTONS:
+        return ARCADE_BUTTONS[code]
+    return None
+
+
+def edges_for(kind: int, code: int, value: int, state: dict[str, object],
+              profile: str = "xbox",
+              ranges: dict[int, tuple[int, int]] | None = None) -> list[str]:
     """The edges one kernel event produces, given what is already held.
 
     Pure, so the mapping is a row rather than something somebody has to plug a
@@ -97,10 +187,18 @@ def edges_for(kind: int, code: int, value: int, state: dict[str, object]) -> lis
                 state[key] = True
                 if all(state.get(f"chord:{other}") for other in CHORD):
                     fired.append("exit")
+                elif code == BTN_START and not state.get(f"chord:{BTN_SELECT}"):
+                    # Start alone leaves a running game / opens the exit sheet.
+                    fired.append("start")
             elif not pressed:
                 state[key] = False
             return fired
-        name = BUTTONS.get(code)
+        direction = DPAD_BUTTONS.get(code)
+        if direction is not None:
+            active = value != 0
+            token = f"dpad:{code}"
+            return _direction(state, token, direction if active else None)
+        name = _button_name(code, profile)
         if name is None:
             return fired
         pressed = value != 0
@@ -119,17 +217,36 @@ def edges_for(kind: int, code: int, value: int, state: dict[str, object]) -> lis
         state[key] = pressed
         return fired
     if kind == EV_ABS:
-        key = f"abs:{code}"
-        if value == 0:
-            state.pop(key, None)
-            return fired
-        direction = DIRECTIONS.get((code, 1 if value > 0 else -1))
-        if direction and state.get(key) != direction:
-            # A held direction is one edge, the same rule the keyboard's own
-            # repeat suppression follows.
-            state[key] = direction
-            fired.append(direction)
-        return fired
+        if code in (ABS_HAT0X, ABS_HAT0Y):
+            token = f"abs:{code}"
+            if value == 0:
+                return _direction(state, token, None)
+            direction = DIRECTIONS.get((code, 1 if value > 0 else -1))
+            return _direction(state, token, direction) if direction else []
+        if code in (ABS_X, ABS_Y):
+            # Analog stick/arcade axis: evdev values use the device's own range.
+            # When PadReader read the axis limits, a quarter either side of
+            # centre is the no-drift gap; a plain test value falls back to the
+            # common -32768..32767 quarter threshold.
+            token = f"abs:{code}"
+            span = ranges.get(code) if ranges else None
+            if span and span[1] > span[0]:
+                low, high = span
+                centre = (low + high) / 2
+                dead = max(0.0, (high - low) / 4)
+                direction = (
+                    None if abs(value - centre) <= dead
+                    else ("right" if value > centre else "left") if code == ABS_X
+                    else ("down" if value > centre else "up")
+                )
+            else:
+                if abs(value) < 8192:
+                    direction = None
+                elif code == ABS_X:
+                    direction = "right" if value > 0 else "left"
+                else:
+                    direction = "down" if value > 0 else "up"
+            return _direction(state, token, direction)
     return fired
 
 
@@ -165,14 +282,21 @@ def _axes(root: str, node: str) -> int:
 
 
 def is_pad(root: str, node: str) -> bool:
-    """A node that reports a gamepad's south button *and* an absolute axis.
+    """A node that reports a gamepad button *and* an absolute axis.
 
     The key bit alone is not enough: a virtual keyboard announces every key
-    code, `BTN_SOUTH` included, so on this machine `RustDesk UInput Keyboard`
-    matched.  What a pad has and a keyboard does not is the hat - and the hat is
-    the only thing this module reads for directions anyway.
+    code, gamepad buttons included, so on this machine `RustDesk UInput
+    Keyboard` matched.  What a pad has and a keyboard does not is an absolute
+    axis.  Any gamepad button counts (face buttons, shoulders, start/select,
+    d-pad-as-buttons and joystick buttons): an arcade stick reports axis 0/1
+    and joystick buttons rather than BTN_SOUTH, and a pad whose d-pad is
+    BTN_DPAD_* has no hat axis at all (#370).
     """
-    return bool(_capabilities(root, node) >> BTN_SOUTH & 1) and bool(_axes(root, node) >> ABS_HAT0X & 1)
+    key = _capabilities(root, node)
+    axes = _axes(root, node)
+    if not axes:
+        return False
+    return any(key >> code & 1 for code in GAMEPAD_BUTTON_CODES)
 
 
 def find_pads(root: str = "/sys/class/input") -> list[str]:
@@ -191,10 +315,12 @@ class PadReader:
     scan loop starts a new one, which is why this class owns no retry logic.
     """
 
-    def __init__(self, path: str, emit: Callable[[str, float], None], log: Callable[[str], None] | None = None) -> None:
+    def __init__(self, path: str, emit: Callable[[str, float], None], log: Callable[[str], None] | None = None,
+                 profile: Callable[[], str] | str = "xbox") -> None:
         self.path = path
         self.emit = emit
         self.log = log or (lambda _message: None)
+        self.profile = profile
         self._state: dict[str, object] = {}
         self._stop = threading.Event()
         #: Whether the device is actually open.  `find_pads()` counts nodes;
@@ -206,6 +332,22 @@ class PadReader:
     def stop(self) -> None:
         self._stop.set()
 
+    def _axis_ranges(self, fd: int) -> dict[int, tuple[int, int]]:
+        """The device's own axis limits, so 0..255 and 0..4095 sticks work."""
+        ranges: dict[int, tuple[int, int]] = {}
+        if fcntl is None:
+            return ranges
+        for axis in (ABS_X, ABS_Y):
+            buf = bytearray(ABS_INFO.size)
+            try:
+                fcntl.ioctl(fd, EV_ABS_IOCTL | axis, buf, True)
+                _value, low, high, _fuzz, _flat, _res = ABS_INFO.unpack(bytes(buf))
+            except (OSError, ValueError):
+                continue
+            if high > low:
+                ranges[axis] = (low, high)
+        return ranges
+
     def run(self) -> None:
         try:
             fd = os.open(self.path, os.O_RDONLY | os.O_NONBLOCK)
@@ -213,6 +355,7 @@ class PadReader:
             self.log(f"pad: cannot open {self.path}: {exc}")
             return
         self.opened = True
+        axis_ranges = self._axis_ranges(fd)
         self.log(f"pad: reading {self.path}")
         try:
             while not self._stop.is_set():
@@ -239,7 +382,9 @@ class PadReader:
                     self._state.clear()
                     self.log(f"pad: {self.path} reported SYN_DROPPED; held state cleared")
                     continue
-                for name in edges_for(kind, code, value, self._state):
+                profile = str(self.profile() if callable(self.profile) else self.profile)
+                for name in edges_for(kind, code, value, self._state, profile=profile,
+                                      ranges=axis_ranges):
                     self.emit(name, read_at)
         finally:
             try:
@@ -291,8 +436,10 @@ class PadBridge:
                  ring: int = QUEUE, stale: float = STALE,
                  backoff_cap: float = 30.0,
                  clock: Callable[[], float] = time.monotonic,
-                 discover: Callable[[str], list[str]] = find_pads) -> None:
+                 discover: Callable[[str], list[str]] = find_pads,
+                 profile: Callable[[], str] | str = "xbox") -> None:
         self.log = log or (lambda _message: None)
+        self.profile = profile
         self.root = root
         self.interval = poll
         self.ring = max(1, int(ring))
@@ -484,7 +631,7 @@ class PadBridge:
             if now < self._retry_at.get(path, 0.0):
                 continue
             self._retry_at.pop(path, None)
-            reader = PadReader(path, self.deliver, self.log)
+            reader = PadReader(path, self.deliver, self.log, profile=self.profile)
             thread = threading.Thread(target=reader.run, daemon=True,
                                       name=f"pad-{os.path.basename(path)}")
             thread.start()
@@ -502,6 +649,8 @@ def edge_names() -> Iterable[str]:
     names: list[str] = []
     for name in BUTTONS.values():
         names.extend(["b-press", "b-release"] if name == "b" else [name])
+    for name in ARCADE_BUTTONS.values():
+        names.extend(["b-press", "b-release"] if name == "b" else [name])
     names.extend(DIRECTIONS.values())
-    names.append("exit")
+    names.extend(["exit", "start"])
     return tuple(dict.fromkeys(names))
