@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RomMArcade — frameless chrome (RecompLaunches arrangement)</title>
+<style>
+  :root {
+    --bg: #0b1220; --bg-soft: #08101c; --panel: #0f1829; --panel-2: #141f33; --panel-3: #1b2842;
+    --line: rgba(244,248,252,.10); --line-soft: rgba(244,248,252,.06);
+    --text: #f4f8fc; --muted: #a9b4c4; --muted-2: #8b97aa; --cyan: #34f2e8;
+    --green: #55f2a4; --red: #ff7a7a;
+    --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: #05080e; color: var(--text); font-family: var(--font); }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .lede { color: var(--muted); font-size: 13px; margin: 0 0 22px; max-width: 900px; line-height: 1.5; }
+  .cap { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); margin: 22px 0 6px; }
+  .readout { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin: 6px 0 0; min-height: 16px; }
+  .readout b { color: var(--green); font-weight: 600; }
+  .readout .bad { color: var(--red); }
+
+  /* ---- the window frame (replaces 100vh with the frame's height) ---- */
+  .frame {
+    position: relative; overflow: auto; border-radius: 12px;
+    box-shadow: 0 0 0 1px var(--line); background: var(--bg);
+    height: 800px; scrollbar-gutter: stable;
+  }
+  .frame.d { width: 1280px; }
+  .frame.n480 { width: 480px; }
+  .frame.n360 { width: 360px; }
+  .shell { display: flex; min-height: 100%; }
+
+  /* ---- sidebar: from the top edge, full height ---- */
+  .sidebar {
+    flex: 0 0 236px; display: flex; flex-direction: column; gap: 16px;
+    padding: 12px 16px 16px; border-right: 1px solid var(--line);
+    background: var(--panel); position: sticky; top: 0; align-self: flex-start;
+    height: 800px; overflow: hidden;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; height: 32px; }
+  .brand-glyph { width: 28px; height: 24px; display: grid; place-items: center; color: var(--cyan); }
+  .brand-glyph svg { width: 18px; height: 18px; fill: currentColor; }
+  .brand-text { display: flex; align-items: baseline; font-size: 19px; letter-spacing: -.02em; }
+  .brand-text b { font-weight: 800; }
+  .brand-text em { font-style: normal; font-weight: 800; color: var(--cyan); }
+  .side-nav, .side-util { display: flex; flex-direction: column; gap: 4px; }
+  .side-nav a, .side-util a, .side-util button {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px;
+    text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 600;
+    border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer;
+  }
+  .side-nav a.active { color: var(--cyan); background: rgba(52,242,232,.12); }
+  .ic { width: 16px; height: 16px; flex: none; border-radius: 4px; background: currentColor; opacity: .55; }
+  .side-util { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+  .side-status { display: flex; align-items: center; gap: 8px; padding: 0 12px; margin: 0; font-size: 12px; color: var(--muted); }
+  .side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
+
+  /* ---- pane + topbar-as-drag-band ---- */
+  .pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 8px;
+    height: 44px; padding: 4px 8px; flex-wrap: nowrap;
+    background: var(--bg); border-bottom: 1px solid var(--line);
+  }
+  .searchbox {
+    flex: 1 1 140px; min-width: 110px; max-width: 340px; height: 34px;
+    display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 8px; color: var(--muted-2);
+    font-size: 13px; background: rgba(15,24,41,.6);
+  }
+  .searchbox kbd { margin-left: auto; font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .search-trigger, .menu-btn {
+    width: 36px; height: 34px; flex: none; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: 6px; background: transparent;
+    color: var(--muted); cursor: pointer; font-size: 16px; padding: 0;
+  }
+  .menu-btn { display: none; }
+  .win-controls { margin-left: auto; flex: none; display: flex; gap: 2px; }
+  .win-controls button {
+    width: 42px; height: 34px; border: 0; border-radius: 10px; cursor: pointer;
+    background: transparent; color: var(--muted); display: grid; place-items: center; padding: 0;
+  }
+  .win-controls button:hover { color: var(--text); background: rgba(244,248,252,.07); }
+  .win-controls .close:hover { background: #c42b1c; color: #fff; }
+  .g-min { display: block; width: 10px; height: 0; border-top: 1.3px solid currentColor; }
+  .g-max, .g-restore { display: block; width: 10px; height: 10px; }
+  .g-max { border: 1.3px solid currentColor; border-radius: 2px; }
+  .g-restore { position: relative; border: 1.3px solid currentColor; border-radius: 2px; transform: translate(-2px, 2px); }
+  .g-restore::after { content: ""; position: absolute; left: 2px; top: -4px; width: 10px; height: 10px; border: 1.3px solid currentColor; border-radius: 2px; border-left-color: transparent; border-bottom-color: transparent; }
+  .g-close { display: block; width: 10px; height: 10px; background:
+      linear-gradient(45deg, transparent 45%, currentColor 45%, currentColor 55%, transparent 55%),
+      linear-gradient(-45deg, transparent 45%, currentColor 45%, currentColor 55%, transparent 55%); }
+  .win-controls button[aria-label="Restore"] .g-max { display: none; }
+  .win-controls button[aria-label="Maximize"] .g-restore { display: none; }
+
+  .close-confirm {
+    margin-left: auto; display: none; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--muted); white-space: nowrap;
+  }
+  .close-confirm.open { display: flex; }
+  .close-confirm .btn { height: 28px; padding: 0 12px; font-size: 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+  .close-confirm .btn.primary { background: var(--cyan); color: #04141a; border-color: var(--cyan); font-weight: 700; }
+  .win-controls.hidden { display: none; }
+
+  /* narrow frames: drawer, ☰ in the topbar, controls in the topbar */
+  .frame.n .menu-btn { display: grid; }
+  .frame.n .sidebar {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 236px; height: 800px; z-index: 50;
+    transform: translateX(-100%); transition: transform .18s ease;
+  }
+  .frame.n .sidebar.open { transform: none; }
+  .frame.n .scrim { display: none; position: absolute; inset: 0; background: rgba(0,0,0,.55); z-index: 40; }
+  .frame.n .sidebar.open + .scrim { display: block; }
+  .frame.n .close-confirm.open {
+    position: absolute; top: 44px; right: 8px; z-index: 31;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; box-shadow: 0 18px 60px rgba(0,0,0,.55);
+  }
+  .frame.n .topbar { overflow: visible; }
+
+  /* ---- page content ---- */
+  .view { padding: 20px 24px 40px; display: grid; gap: 18px; }
+  .view h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+  .view p.sub { margin: 0; color: var(--muted); font-size: 13.5px; }
+  .rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .card .art { aspect-ratio: 3 / 4; background: linear-gradient(150deg, var(--panel-3), var(--bg-soft)); }
+  .card .meta { padding: 9px 10px; display: grid; gap: 4px; }
+  .card .meta b { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .meta span { font-size: 11.5px; color: var(--muted-2); }
+</style>
+</head>
+<body>
+  <h1>Frameless window chrome — RecompLaunches arrangement</h1>
+  <p class="lede">Rail brand at the top of the left column, topbar doubling as the window drag band, three window controls at the top right inside the topbar. No separate titlebar strip. Frames are 1:1 (1280, 480, 360 px) with their own scroll container; each readout measures the frame against its own rect. Double-click the topbar background to toggle Maximize/Restore; click ✕ to see the close confirmation; ☰ opens the drawer in the narrow frames.</p>
+
+  <div class="cap">1 · Desktop 1280×800 — at rest</div>
+  <section class="frame d" data-name="d-rest">
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#0" aria-label="RomMArcade library">
+          <span class="brand-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4l2 4h-2l-2-4h-2l-2 4H9l2-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v6h2V9h3v4h2V9a2 2 0 0 0-2-2H7z"/></svg></span>
+          <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
+        </a>
+        <nav class="side-nav" aria-label="Main">
+          <a class="active" href="#0"><span class="ic"></span>Home</a>
+          <a href="#0"><span class="ic"></span>Library</a>
+          <a href="#0"><span class="ic"></span>Platforms</a>
+          <a href="#0"><span class="ic"></span>Installed</a>
+          <a href="#0"><span class="ic"></span>Downloads</a>
+          <a href="#0"><span class="ic"></span>Updates</a>
+          <a href="#0"><span class="ic"></span>Collections</a>
+          <a href="#0"><span class="ic"></span>Jukebox</a>
+          <a href="#0"><span class="ic"></span>Emulators</a>
+        </nav>
+        <nav class="side-util" aria-label="Workspace">
+          <a href="#0"><span class="ic"></span>Big Picture</a>
+          <a href="#0"><span class="ic"></span>Settings</a>
+          <button type="button"><span class="ic"></span>Collapse</button>
+        </nav>
+        <p class="side-status"><i aria-hidden="true"></i><span>Connected</span></p>
+      </aside>
+      <div class="scrim"></div>
+      <div class="pane">
+        <header class="topbar" data-drag>
+          <div class="searchbox"><span>Search games…</span><kbd>/</kbd></div>
+          <div class="win-controls" role="toolbar" aria-label="Window">
+            <button type="button" aria-label="Minimize"><span class="g-min" aria-hidden="true"></span></button>
+            <button type="button" aria-label="Maximize"><span class="g-max" aria-hidden="true"></span><span class="g-restore" aria-hidden="true"></span></button>
+            <button type="button" class="close" aria-label="Close"><span class="g-close" aria-hidden="true"></span></button>
+          </div>
+        </header>
+        <main class="view">
+          <h2>Continue playing</h2>
+          <p class="sub">Picked up from where you left off.</p>
+          <div class="rail" id="rail1"></div>
+          <h2>Recently added</h2>
+          <div class="rail" id="rail2"></div>
+        </main>
+      </div>
+    </div>
+  </section>
+  <p class="readout" data-out="d-rest"></p>
+
+  <div class="cap">2 · Desktop 1280×800 — scrolled 300 px</div>
+  <section class="frame d" data-name="d-scroll" data-scroll="300">
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#0" aria-label="RomMArcade library">
+          <span class="brand-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4l2 4h-2l-2-4h-2l-2 4H9l2-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v6h2V9h3v4h2V9a2 2 0 0 0-2-2H7z"/></svg></span>
+          <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
+        </a>
+        <nav class="side-nav" aria-label="Main">
+          <a class="active" href="#0"><span class="ic"></span>Home</a>
+          <a href="#0"><span class="ic"></span>Library</a>
+          <a href="#0"><span class="ic"></span>Platforms</a>
+          <a href="#0"><span class="ic"></span>Installed</a>
+          <a href="#0"><span class="ic"></span>Downloads</a>
+          <a href="#0"><span class="ic"></span>Updates</a>
+          <a href="#0"><span class="ic"></span>Collections</a>
+          <a href="#0"><span class="ic"></span>Jukebox</a>
+          <a href="#0"><span class="ic"></span>Emulators</a>
+        </nav>
+        <nav class="side-util" aria-label="Workspace">
+          <a href="#0"><span class="ic"></span>Big Picture</a>
+          <a href="#0"><span class="ic"></span>Settings</a>
+          <button type="button"><span class="ic"></span>Collapse</button>
+        </nav>
+        <p class="side-status"><i aria-hidden="true"></i><span>Connected</span></p>
+      </aside>
+      <div class="scrim"></div>
+      <div class="pane">
+        <header class="topbar" data-drag>
+          <div class="searchbox"><span>Search games…</span><kbd>/</kbd></div>
+          <div class="win-controls" role="toolbar" aria-label="Window">
+            <button type="button" aria-label="Minimize"><span class="g-min" aria-hidden="true"></span></button>
+            <button type="button" aria-label="Maximize"><span class="g-max" aria-hidden="true"></span><span class="g-restore" aria-hidden="true"></span></button>
+            <button type="button" class="close" aria-label="Close"><span class="g-close" aria-hidden="true"></span></button>
+          </div>
+        </header>
+        <main class="view">
+          <h2>Continue playing</h2>
+          <p class="sub">Picked up from where you left off.</p>
+          <div class="rail" id="rail3"></div>
+          <h2>Recently added</h2>
+          <div class="rail" id="rail4"></div>
+        </main>
+      </div>
+    </div>
+  </section>
+  <p class="readout" data-out="d-scroll"></p>
+
+  <div class="cap">3 · Narrow 480×800 — drawer closed, ☰ and controls in the topbar</div>
+  <section class="frame n n480" data-name="n480">
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#0" aria-label="RomMArcade library">
+          <span class="brand-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4l2 4h-2l-2-4h-2l-2 4H9l2-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v6h2V9h3v4h2V9a2 2 0 0 0-2-2H7z"/></svg></span>
+          <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
+        </a>
+        <nav class="side-nav" aria-label="Main">
+          <a class="active" href="#0"><span class="ic"></span>Home</a>
+          <a href="#0"><span class="ic"></span>Library</a>
+          <a href="#0"><span class="ic"></span>Platforms</a>
+          <a href="#0"><span class="ic"></span>Installed</a>
+          <a href="#0"><span class="ic"></span>Downloads</a>
+          <a href="#0"><span class="ic"></span>Updates</a>
+        </nav>
+        <nav class="side-util" aria-label="Workspace">
+          <a href="#0"><span class="ic"></span>Big Picture</a>
+          <a href="#0"><span class="ic"></span>Settings</a>
+          <button type="button"><span class="ic"></span>Collapse</button>
+        </nav>
+        <p class="side-status"><i aria-hidden="true"></i><span>Connected</span></p>
+      </aside>
+      <div class="scrim"></div>
+      <div class="pane">
+        <header class="topbar" data-drag>
+          <button type="button" class="menu-btn" aria-label="Open navigation">☰</button>
+          <button type="button" class="search-trigger" aria-label="Search">⌕</button>
+          <div class="win-controls" role="toolbar" aria-label="Window">
+            <button type="button" aria-label="Minimize"><span class="g-min" aria-hidden="true"></span></button>
+            <button type="button" aria-label="Maximize"><span class="g-max" aria-hidden="true"></span><span class="g-restore" aria-hidden="true"></span></button>
+            <button type="button" class="close" aria-label="Close"><span class="g-close" aria-hidden="true"></span></button>
+          </div>
+        </header>
+        <main class="view">
+          <h2>Continue playing</h2>
+          <div class="rail" id="rail5"></div>
+          <h2>Recently added</h2>
+          <div class="rail" id="rail6"></div>
+        </main>
+      </div>
+    </div>
+  </section>
+  <p class="readout" data-out="n480"></p>
+
+  <div class="cap">4 · Minimum width 360×800 — drawer open</div>
+  <section class="frame n n360" data-name="n360">
+    <div class="shell">
+      <aside class="sidebar open">
+        <a class="brand" href="#0" aria-label="RomMArcade library">
+          <span class="brand-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4l2 4h-2l-2-4h-2l-2 4H9l2-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 4v6h2V9h3v4h2V9a2 2 0 0 0-2-2H7z"/></svg></span>
+          <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
+        </a>
+        <nav class="side-nav" aria-label="Main">
+          <a class="active" href="#0"><span class="ic"></span>Home</a>
+          <a href="#0"><span class="ic"></span>Library</a>
+          <a href="#0"><span class="ic"></span>Platforms</a>
+          <a href="#0"><span class="ic"></span>Installed</a>
+          <a href="#0"><span class="ic"></span>Downloads</a>
+          <a href="#0"><span class="ic"></span>Updates</a>
+        </nav>
+        <nav class="side-util" aria-label="Workspace">
+          <a href="#0"><span class="ic"></span>Big Picture</a>
+          <a href="#0"><span class="ic"></span>Settings</a>
+          <button type="button"><span class="ic"></span>Collapse</button>
+        </nav>
+        <p class="side-status"><i aria-hidden="true"></i><span>Connected</span></p>
+      </aside>
+      <div class="scrim"></div>
+      <div class="pane">
+        <header class="topbar" data-drag>
+          <button type="button" class="menu-btn" aria-label="Open navigation">☰</button>
+          <button type="button" class="search-trigger" aria-label="Search">⌕</button>
+          <div class="win-controls" role="toolbar" aria-label="Window">
+            <button type="button" aria-label="Minimize"><span class="g-min" aria-hidden="true"></span></button>
+            <button type="button" aria-label="Maximize"><span class="g-max" aria-hidden="true"></span><span class="g-restore" aria-hidden="true"></span></button>
+            <button type="button" class="close" aria-label="Close"><span class="g-close" aria-hidden="true"></span></button>
+          </div>
+        </header>
+        <main class="view">
+          <h2>Continue playing</h2>
+          <div class="rail" id="rail7"></div>
+          <h2>Recently added</h2>
+          <div class="rail" id="rail8"></div>
+        </main>
+      </div>
+    </div>
+  </section>
+  <p class="readout" data-out="n360"></p>
+
+<script>
+const GAMES = [
+  ['Super Metroid', 'SNES'], ['Chrono Trigger', 'SNES'], ['Castlevania: Symphony of the Night', 'PlayStation'],
+  ['The Legend of Zelda: A Link to the Past', 'SNES'], ['Metroid Fusion', 'Game Boy Advance'],
+  ['Street Fighter III: 3rd Strike', 'Arcade'], ['Sonic Adventure', 'Dreamcast'], ['Final Fantasy VII', 'PlayStation'],
+  ['Donkey Kong Country', 'SNES'], ['Kirby Super Star', 'SNES'], ['Yoshis Island', 'SNES'], ['Mega Man X', 'SNES'],
+];
+for (let i = 1; i <= 8; i++) {
+  const rail = document.getElementById('rail' + i);
+  if (!rail) continue;
+  GAMES.forEach(([name, plat], n) => {
+    const wrap = document.createElement('div'); wrap.className = 'card';
+    wrap.innerHTML = `<div class="art"></div><div class="meta"><b>${name}</b><span>${plat}</span></div>`;
+    rail.appendChild(wrap);
+  });
+}
+
+const frames = [...document.querySelectorAll('.frame')];
+for (const f of frames) {
+  const out = document.querySelector(`[data-out="${f.dataset.name}"]`);
+  const topbar = f.querySelector('.topbar');
+  const sidebar = f.querySelector('.sidebar');
+  const controls = [...f.querySelectorAll('.win-controls button')];
+  const brandText = f.querySelector('.brand-text');
+  const confirm = document.createElement('div');
+  confirm.className = 'close-confirm';
+  confirm.innerHTML = '<span>A download is still running. Close anyway?</span>' +
+    '<button type="button" class="btn">Keep running</button><button type="button" class="btn primary">Close anyway</button>';
+  topbar.insertBefore(confirm, topbar.querySelector('.win-controls'));
+
+  // Maximize / Restore on double-click of the topbar background.
+  topbar.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button, input, .searchbox, .win-controls, .close-confirm')) return;
+    const btn = topbar.querySelector('.win-controls button[aria-label="Maximize"], .win-controls button[aria-label="Restore"]');
+    const nowMax = btn.getAttribute('aria-label') === 'Maximize';
+    btn.setAttribute('aria-label', nowMax ? 'Restore' : 'Maximize');
+    btn.title = btn.getAttribute('aria-label');
+    readout();
+  });
+  // Close -> inline confirm (desktop) or overlay bar (narrow).
+  topbar.querySelector('.close').addEventListener('click', () => { confirm.classList.add('open'); readout(); });
+  confirm.querySelectorAll('.btn')[0].addEventListener('click', () => { confirm.classList.remove('open'); readout(); });
+  confirm.querySelector('.btn.primary').addEventListener('click', () => { f.querySelector('.win-controls').classList.add('hidden'); confirm.classList.remove('open'); readout(); });
+  // Drawer toggle in narrow frames.
+  const menu = topbar.querySelector('.menu-btn');
+  if (menu) {
+    menu.addEventListener('click', () => { sidebar.classList.toggle('open'); readout(); });
+    f.querySelector('.scrim').addEventListener('click', () => { sidebar.classList.remove('open'); readout(); });
+  }
+  if (f.dataset.scroll) f.scrollTop = Number(f.dataset.scroll);
+
+  function readout() {
+    const fr = f.getBoundingClientRect();
+    const tb = topbar.getBoundingClientRect();
+    const sb = sidebar.getBoundingClientRect();
+    const status = f.querySelector('.side-status').getBoundingClientRect();
+    const bt = brandText ? brandText.getBoundingClientRect() : { width: 0 };
+    const narrow = f.classList.contains('n');
+    const visControls = controls.filter(b => {
+      const r = b.getBoundingClientRect();
+      return r.top >= fr.top - .5 && r.bottom <= fr.top + 44.5 && r.right <= fr.right + .5;
+    }).length;
+    const parts = [];
+    parts.push(`topbar top=${Math.round(tb.top - fr.top)} h=${Math.round(tb.height)}`);
+    const lastRect = controls[controls.length - 1].getBoundingClientRect();
+    parts.push(`controls in view ${visControls}/${controls.length} (inset from topbar edge ${Math.round(tb.right - lastRect.right)}px)`);
+    if (narrow) {
+      if (!sidebar.classList.contains('open')) {
+        parts.push(`drawer off-canvas`);
+      } else {
+        parts.push(`drawer open w=${Math.round(sb.width)}`);
+      }
+      if (!confirm.classList.contains('open')) {
+        const hidden = f.querySelector('.win-controls').classList.contains('hidden');
+        parts.push(hidden ? `<span class="bad">controls hidden after close</span>` : `overflow ${f.scrollWidth - f.clientWidth}px`);
+      }
+    } else {
+      parts.push(`sidebar bottom=${Math.round(sb.bottom - fr.top)}/${Math.round(fr.height)}`);
+      parts.push(`status bottom=${Math.round(status.bottom - fr.top)}/${Math.round(fr.height)}`);
+      parts.push(`brand text ${bt.width > 0 ? 'visible ' + Math.round(bt.width) + 'px' : '<span class="bad">hidden</span>'}`);
+      parts.push(confirm.classList.contains('open') ? `confirm open (${Math.round(confirm.getBoundingClientRect().width)}px)` : `confirm closed`);
+    }
+    out.innerHTML = parts.join(' · ');
+  }
+  readout();
+  f.addEventListener('scroll', readout);
+}
+</script>
+</body>
+</html>
