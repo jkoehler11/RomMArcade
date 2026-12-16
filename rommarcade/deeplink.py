@@ -23,6 +23,52 @@ from .config import data_dir
 SCHEME = "rommarcade"
 
 
+def _application_dirs() -> list[str]:
+    """Where a desktop handler may live, in the XDG search order.
+
+    `XDG_DATA_HOME` (or `~/.local/share`) first, then the system data dirs.
+    """
+    home = os.path.expanduser("~")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    dirs = [os.path.join(data_home, "applications")]
+    for entry in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        if entry:
+            path = os.path.join(entry, "applications")
+            if path not in dirs:
+                dirs.append(path)
+    return dirs
+
+
+def handler_status() -> dict[str, Any]:
+    """Whether a desktop handler for the `rommarcade://` scheme is installed.
+
+    The Python install path has no runtime registration: `packaging/install.sh`
+    writes `rommarcade-url.desktop` and maps the scheme with `xdg-mime`.
+    Report the handler file's presence so `/api/status` carries the same shape
+    the Tauri shell publishes through `app_status`; `error` stays null because
+    there is no registration attempt to fail here.
+    """
+    for directory in _application_dirs():
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".desktop") or SCHEME not in name:
+                continue
+            try:
+                with open(os.path.join(directory, name), "r", encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                continue
+            if any(
+                line.strip().startswith("MimeType=") and f"x-scheme-handler/{SCHEME}" in line
+                for line in text.splitlines()
+            ):
+                return {"registered": True, "error": None}
+    return {"registered": False, "error": None}
+
+
 class DeepLinkError(ValueError):
     pass
 

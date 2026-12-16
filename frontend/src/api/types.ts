@@ -193,11 +193,22 @@ export interface KioskStatus {
   authorized?: boolean
 }
 
+export interface DeeplinkStatus {
+  /** Whether a `rommarcade://` handler is installed for this app. */
+  registered: boolean
+  /** Short cause-shaped reason when registration failed; null/absent if it did not. */
+  error?: string | null
+}
+
 export interface Status {
   product: string
   version: string
   /** CI stamp of the packaged build (`abc1234`); absent or empty in a checkout. */
   build?: string
+  /** `service` on the Python path; the Tauri shell reports `tauri` via `app_status`. */
+  runtime?: string
+  /** Whether a `rommarcade://` handler is installed (#467). */
+  deeplink?: DeeplinkStatus
   tagline?: string
   configured: boolean
   server: ServerStatus
