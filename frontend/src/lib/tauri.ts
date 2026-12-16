@@ -44,6 +44,12 @@ export async function tauriWindowAction(
   return { supported: true }
 }
 
+/** Whether the native window is maximised, for the Maximize/Restore label. */
+export async function tauriIsMaximized(): Promise<boolean> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  return getCurrentWindow().isMaximized()
+}
+
 export async function tauriWindowFullscreen(): Promise<{ supported: boolean; fullscreen: boolean }> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   const current = getCurrentWindow()

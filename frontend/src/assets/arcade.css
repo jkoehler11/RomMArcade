@@ -1290,7 +1290,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
   .update-pill .label { display: none; }
 }
 @media (max-width: 1280px) {
-  .brand-text { display: none; }
+  /* The rail brand keeps its wordmark at every desktop width (the rail owns
+     the brand); only the old topbar brand gave way. */
   .topnav a { padding: 8px 10px; font-size: 14.5px; }
 }
 @media (max-width: 1120px) {
