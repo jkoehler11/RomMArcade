@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import WindowControls from '@/components/layout/WindowControls.vue'
 import { useDownloadsStore } from '@/composables/useDownloads'
+import { useToasts } from '@/composables/useToasts'
 import { api } from '@/api/client'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
@@ -81,6 +82,8 @@ describe('WindowControls', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     useStatusStore().status.value = null
+    useStatusStore().config.value = null
+    useToasts().entries.value = []
   })
 
   it('offers the three window controls with names, not glyphs', () => {
@@ -563,5 +566,86 @@ describe('WindowControls', () => {
     wrapper.unmount()
     vi.useRealTimers()
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  })
+})
+
+describe('close-to-tray notice (#480)', () => {
+  const NOTICE =
+    'RomMArcade is still running in the tray so downloads and uploads finish. Click the tray icon to reopen, or right-click to quit.'
+
+  beforeEach(() => {
+    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+    useStatusStore().status.value = null
+    useStatusStore().config.value = null
+    useToasts().entries.value = []
+  })
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+    vi.useRealTimers()
+  })
+
+  it('shows the notice on the first close-to-tray only and persists the flag', async () => {
+    useStatusStore().config.value = { ui: {} } as never
+    const save = vi.spyOn(api, 'saveConfig').mockResolvedValue({ config: {} } as never)
+    const wrapper = mountBar()
+    await vi.waitFor(() => expect(bus.handlers['tray-hidden']?.length).toBe(1))
+
+    bus.emit('tray-hidden', null)
+    await wrapper.vm.$nextTick()
+    expect(useToasts().entries.value.map((entry: { message: string }) => entry.message)).toContain(NOTICE)
+    expect(save).toHaveBeenCalledWith({ ui: { tray_notice_seen: true } })
+    expect(useStatusStore().config.value?.ui?.tray_notice_seen).toBe(true)
+
+    const count = useToasts().entries.value.length
+    bus.emit('tray-hidden', null)
+    await wrapper.vm.$nextTick()
+    expect(useToasts().entries.value.length).toBe(count)
+    wrapper.unmount()
+  })
+
+  it('does not show the notice again after a reload when the flag is persisted', async () => {
+    useStatusStore().config.value = { ui: { tray_notice_seen: true } } as never
+    const save = vi.spyOn(api, 'saveConfig').mockResolvedValue({ config: {} } as never)
+    const wrapper = mountBar()
+    await vi.waitFor(() => expect(bus.handlers['tray-hidden']?.length).toBe(1))
+
+    bus.emit('tray-hidden', null)
+    await wrapper.vm.$nextTick()
+    expect(useToasts().entries.value.map((entry: { message: string }) => entry.message)).not.toContain(NOTICE)
+    expect(save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('shows the notice again once the persisted flag is cleared', async () => {
+    useStatusStore().config.value = { ui: { tray_notice_seen: false } } as never
+    vi.spyOn(api, 'saveConfig').mockResolvedValue({ config: {} } as never)
+    const wrapper = mountBar()
+    await vi.waitFor(() => expect(bus.handlers['tray-hidden']?.length).toBe(1))
+
+    bus.emit('tray-hidden', null)
+    await wrapper.vm.$nextTick()
+    expect(useToasts().entries.value.map((entry: { message: string }) => entry.message)).toContain(NOTICE)
+    wrapper.unmount()
+  })
+
+  it('keeps the notice while hidden and dismisses it after the dwell once visible', async () => {
+    vi.spyOn(api, 'saveConfig').mockResolvedValue({ config: {} } as never)
+    const wrapper = mountBar()
+    await vi.waitFor(() => expect(bus.handlers['tray-hidden']?.length).toBe(1))
+
+    vi.useFakeTimers()
+    bus.emit('tray-hidden', null)
+    await wrapper.vm.$nextTick()
+    expect(useToasts().entries.value).toHaveLength(1)
+    vi.advanceTimersByTime(60_000)
+    expect(useToasts().entries.value).toHaveLength(1)
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.advanceTimersByTime(8_999)
+    expect(useToasts().entries.value).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    expect(useToasts().entries.value).toHaveLength(0)
+    wrapper.unmount()
   })
 })
