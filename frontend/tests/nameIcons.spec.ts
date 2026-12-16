@@ -52,12 +52,12 @@ describe('EmulatorNameIcon', () => {
     expect(wrapper.find('img').exists()).toBe(false)
   })
 
-  it('puts the contrast plate on the dark bundled icons and not on the bright ones', () => {
-    for (const id of ['xenia', 'xenia-emu', 'mgba', 'pcsx2', 'pcsx2-qt', 'flycast']) {
+  it('puts the contrast chip on the mid-tone icons and not on the bright ones', () => {
+    for (const id of ['xenia', 'xenia-emu', 'mgba', 'flycast', 'xemu', 'retroarch', 'snes9x', 'desmume']) {
       const wrapper = mount(EmulatorNameIcon, { props: { id } })
       expect(wrapper.get('img').classes(), id).toContain('on-plate')
     }
-    for (const id of ['cemu', 'dolphin', 'mame', 'ppsspp', 'duckstation']) {
+    for (const id of ['pcsx2', 'pcsx2-qt', 'cemu', 'dolphin', 'mame', 'ppsspp', 'duckstation', 'azahar']) {
       const wrapper = mount(EmulatorNameIcon, { props: { id } })
       expect(wrapper.get('img').classes(), id).not.toContain('on-plate')
     }
