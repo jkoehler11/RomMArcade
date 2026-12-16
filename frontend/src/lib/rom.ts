@@ -26,7 +26,9 @@ export function playBlocker(mapping?: PlatformMapping | null): '' | 'launcher' |
 
 export function gameState(rom: Rom): GameState {
   const installed = Boolean(rom.installed)
-  const job = rom.install_job ?? null
+  // A stale active job snapshot from the pulse must not keep a finished game
+  // looking like it is still installing: the rom's own install state wins.
+  const job = installed ? null : rom.install_job ?? null
   return {
     installed,
     installing: Boolean(job),
@@ -36,6 +38,7 @@ export function gameState(rom: Rom): GameState {
 }
 
 export function withInstallJob(rom: Rom, jobs: InstallJob[]): Rom {
+  if (rom.installed) return rom
   const job = jobs.find((entry) => Number(entry.rom_id) === Number(rom.id)
     && ['queued', 'downloading', 'extracting'].includes(entry.status))
   return job ? { ...rom, install_job: job } : rom

@@ -61,6 +61,13 @@ describe('gameState', () => {
   it('is idle with no job', () => {
     expect(gameState(baseRom)).toEqual({ installed: false, installing: false, canPlay: false, job: null })
   })
+
+  it('prefers a finished install over a stale active job', () => {
+    const state = gameState({ ...baseRom, installed: true, install_job: job() })
+    expect(state.installed).toBe(true)
+    expect(state.installing).toBe(false)
+    expect(state.job).toBeNull()
+  })
 })
 
 describe('withInstallJob', () => {
@@ -74,6 +81,11 @@ describe('withInstallJob', () => {
   it('ignores finished jobs and other ROMs', () => {
     expect(withInstallJob(baseRom, [job({ status: 'done' })]).install_job).toBeUndefined()
     expect(withInstallJob(baseRom, [job({ rom_id: 99 })]).install_job).toBeUndefined()
+  })
+
+  it('does not mark an installed game as installing from a stale job list', () => {
+    const installed = { ...baseRom, installed: true }
+    expect(withInstallJob(installed, [job()]).install_job).toBeUndefined()
   })
 })
 
