@@ -196,6 +196,34 @@ def _frameless_supported() -> bool:
     return bool(os.environ.get("DISPLAY")) and not os.environ.get("WAYLAND_DISPLAY")
 
 
+#: How long a window control waits for the window's own state event before
+#: answering with the state it actually has (a WM may refuse the request).
+WINDOW_STATE_WAIT = 1.0
+
+
+def _native_window_call(window, action: str) -> bool:  # noqa: ANN001
+    """Call `maximize`/`unmaximize` on pywebview's native window, on its loop.
+
+    pywebview's `Window.restore()` only deiconifies a *minimized* window: on
+    GTK it is `deiconify()+present()`, so it cannot undo a maximize.  The
+    native Gtk window it wraps (`Window.native`) has `unmaximize()`.  GTK
+    calls belong on the GLib loop, exactly where pywebview runs its own
+    `maximize()`.  False when the backend exposes no such native method
+    (winforms/Qt/cocoa handle restore() themselves).
+    """
+    native = getattr(window, "native", None)
+    method = getattr(native, action, None)
+    if not callable(method):
+        return False
+    try:
+        from gi.repository import GLib  # type: ignore[import-not-found]
+    except Exception:  # noqa: BLE001 - a non-GTK native window or a test fake
+        method()
+        return True
+    GLib.idle_add(method)
+    return True
+
+
 def _wants_maximized(data: dict) -> bool:
     window = (data.get("web") or {}).get("window") or {}
     return bool(window.get("maximized", True))
@@ -444,6 +472,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # the control hook remembers which end it is at: a second Maximize press
     # must restore instead of calling maximize() on an already-maximized window.
     maximized_state = {"maximized": bool(begin_maximized)}
+    state_changed = threading.Event()
 
     def open_window(url: str):
         kwargs = dict(window_kwargs)
@@ -461,9 +490,11 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         # behind the control's back: follow the window's own events.
         def mark_maximized(*_args) -> None:  # noqa: ANN002
             maximized_state["maximized"] = True
+            state_changed.set()
 
         def mark_restored(*_args) -> None:  # noqa: ANN002
             maximized_state["maximized"] = False
+            state_changed.set()
 
         for name, handler in (("maximized", mark_maximized), ("restored", mark_restored)):
             try:
@@ -585,6 +616,15 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
             want = (not maximized_state["maximized"]) if action == "maximize" else False
             if maximized_state["maximized"] == want:
                 return {"supported": True, "maximized": want}
+            if callable(getattr(getattr(window, "native", None), "maximize" if want else "unmaximize", None)):
+                state_changed.clear()
+                _native_window_call(window, "maximize" if want else "unmaximize")
+                # The window's own state event is the truth: wait for it so the
+                # reply says what the window did, not what we asked of it.
+                deadline = time.monotonic() + WINDOW_STATE_WAIT
+                while maximized_state["maximized"] != want and time.monotonic() < deadline:
+                    state_changed.wait(0.05)
+                return {"supported": True, "maximized": bool(maximized_state["maximized"])}
             method = getattr(window, "maximize" if want else "restore", None)
             if method is None:
                 # No restore on this backend: a no-op second call would read as
