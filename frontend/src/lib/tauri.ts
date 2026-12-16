@@ -98,6 +98,12 @@ export async function tauriOnTrayNavigate(handler: (path: string) => void): Prom
   })
 }
 
+/** The shell hid the window to the tray instead of closing it. */
+export async function tauriOnTrayHidden(handler: () => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen('tray-hidden', () => handler())
+}
+
 /** Whether the native window is maximised, for the Maximize/Restore label. */
 export async function tauriIsMaximized(): Promise<boolean> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')

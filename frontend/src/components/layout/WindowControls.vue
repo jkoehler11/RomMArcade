@@ -14,7 +14,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useStatusStore } from '@/composables/useStatus'
-import { isTauri, tauriAppStatus, tauriIsMaximized, tauriOnMaximized } from '@/lib/tauri'
+import { isTauri, tauriAppStatus, tauriIsMaximized, tauriOnMaximized, tauriOnTrayHidden } from '@/lib/tauri'
 
 const props = withDefaults(defineProps<{
   movable?: boolean
@@ -71,6 +71,7 @@ watch(() => status.status.value?.window?.maximized, (value) => {
 })
 
 let stopMaximizedWatch: (() => void) | undefined
+let stopTrayHidden: (() => void) | undefined
 let neutralTimer: number | undefined
 let disposed = false
 
@@ -122,6 +123,23 @@ onMounted(() => {
       .then((stop) => {
         if (disposed) stop()
         else stopMaximizedWatch = stop
+      })
+      .catch(() => {})
+    // Closing hides to the tray, so the window stays alive: the close request
+    // succeeded even though no page unload happened.  Stop the watchdog and
+    // clear the busy state instead of claiming the window would not close.
+    void tauriOnTrayHidden(() => {
+      if (watchdog !== undefined) {
+        window.clearTimeout(watchdog)
+        watchdog = undefined
+      }
+      busy.value = ''
+      confirming.value = false
+      clearAlert()
+    })
+      .then((stop) => {
+        if (disposed) stop()
+        else stopTrayHidden = stop
       })
       .catch(() => {})
     void tauriAppStatus()
@@ -272,6 +290,8 @@ onBeforeUnmount(() => {
   neutralTimer = undefined
   stopMaximizedWatch?.()
   stopMaximizedWatch = undefined
+  stopTrayHidden?.()
+  stopTrayHidden = undefined
 })
 
 defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
