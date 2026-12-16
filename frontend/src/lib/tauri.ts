@@ -27,11 +27,38 @@ export interface TauriAppStatus {
   runtime: string
   /** Trusted window maximised state; null until the shell has one. */
   maximized?: boolean | null
+  /** `"bundled"` when this build carries the sidecar payload, `"absent"` otherwise. */
+  backend: string
+  /** Cause-shaped failure reason while the supervisor is failed; null otherwise. */
+  backend_error: string | null
+  /** Sidecar log file named by its ready file, when one was written. */
+  log_path: string | null
 }
 
 export async function tauriAppStatus(): Promise<TauriAppStatus> {
   const { invoke } = await import('@tauri-apps/api/core')
   return invoke<TauriAppStatus>('app_status')
+}
+
+/**
+ * Respawn the bundled service and wait for the supervisor to settle.  Resolves
+ * with the status the shell now reports; rejects only when the command itself
+ * could not complete (the join failing), never with a supervisor failure,
+ * which arrives as a fresh `backend_error` on the resolved status.
+ */
+export async function tauriBackendRetry(): Promise<TauriAppStatus> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<TauriAppStatus>('backend_retry')
+}
+
+/**
+ * Whether this page is the bundle embedded in the shell binary rather than a
+ * page served by the sidecar: `tauri://localhost/` on Linux/macOS and
+ * `http://tauri.localhost/` on Windows.  There is no API behind that origin.
+ */
+export function isEmbeddedOrigin(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false
+  return window.location.protocol === 'tauri:' || window.location.hostname === 'tauri.localhost'
 }
 
 export async function tauriWindowAction(

@@ -1,9 +1,26 @@
 import { createGlobalState } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
-import { isTauri, tauriAppStatus } from '@/lib/tauri'
+import { isTauri, isEmbeddedOrigin, tauriAppStatus, tauriBackendRetry } from '@/lib/tauri'
+import type { TauriAppStatus } from '@/lib/tauri'
 import type { AppConfig, JukeboxStatus, ServerStatus, Status } from '@/api/types'
 import { toast } from '@/composables/useToasts'
+
+/**
+ * Which first screen this window shows (#461):
+ *
+ * - `checking`: asking `app_status`; nothing painted yet (Tauri only)
+ * - `absent`: the build has no service -> State A, zero `/api/*` requests
+ * - `failed`: the build has a service and its supervisor reported an error ->
+ *   State B
+ * - `starting`: bundled, no error yet, still on the embedded bundle (whose
+ *   origin has no API): boot overlay, poll `app_status` only
+ * - `app`: a service to talk to; the ordinary `/api/status` boot runs
+ */
+export type ShellGate = 'checking' | 'absent' | 'failed' | 'starting' | 'app'
+
+/** How often the embedded bundle re-reads `app_status` while still starting. */
+const SHELL_POLL_MS = 400
 
 /**
  * The service's view of itself: which server is connected, whether the
@@ -18,6 +35,13 @@ export const useStatusStore = createGlobalState(() => {
   const config = ref<AppConfig | null>(null)
   const ready = ref(false)
   const fatal = ref('')
+
+  // The shell's own answer (`app_status`) and the gate it decides.  A browser
+  // or the Python desktop shell has no `app_status`; it starts on `app` so the
+  // existing boot path is unchanged there.
+  const shellStatus = ref<TauriAppStatus | null>(null)
+  const gate = ref<ShellGate>(isTauri() ? 'checking' : 'app')
+  let shellPoll: ReturnType<typeof setTimeout> | undefined
 
   /**
    * Boot had no upper bound.  A server that answers 503 fails fast and the
@@ -74,15 +98,55 @@ export const useStatusStore = createGlobalState(() => {
     }
   }
 
-  async function load(): Promise<void> {
-    readWindowPreview()
-    // The Tauri shell answers its own build stamp; log it once so a packaged
-    // run names the same commit the Python service would.
-    if (isTauri()) {
-      void tauriAppStatus()
-        .then((info) => console.info(`RomMArcade ${info.version} (${info.build}) · ${info.runtime}`))
-        .catch(() => {})
+  function stopShellPoll(): void {
+    if (shellPoll !== undefined) {
+      clearTimeout(shellPoll)
+      shellPoll = undefined
     }
+  }
+
+  function scheduleShellPoll(): void {
+    if (shellPoll !== undefined) return
+    shellPoll = setTimeout(async () => {
+      shellPoll = undefined
+      if (gate.value !== 'starting') return
+      try {
+        const info = await tauriAppStatus()
+        if (gate.value === 'starting') applyShellStatus(info)
+      } catch {
+        // The shell did not answer its own status command; keep polling, the
+        // supervisor still owns the readiness deadline.
+      }
+      if (gate.value === 'starting') scheduleShellPoll()
+    }, SHELL_POLL_MS)
+  }
+
+  /** Decide the gate from one `app_status` answer. */
+  function applyShellStatus(info: TauriAppStatus): ShellGate {
+    shellStatus.value = info
+    if (info.backend === 'absent') {
+      stopShellPoll()
+      gate.value = 'absent'
+      return 'absent'
+    }
+    if (info.backend === 'bundled' && info.backend_error != null) {
+      stopShellPoll()
+      gate.value = 'failed'
+      return 'failed'
+    }
+    if (info.backend === 'bundled' && isEmbeddedOrigin()) {
+      gate.value = 'starting'
+      scheduleShellPoll()
+      return 'starting'
+    }
+    // The sidecar origin (or an answer this frontend does not know): `/api/*`
+    // is served here, so the ordinary boot owns the rest.
+    stopShellPoll()
+    gate.value = 'app'
+    return 'app'
+  }
+
+  async function loadService(): Promise<void> {
     // Both calls go out together: they were sequential, so a slow server paid
     // for each one in turn.
     const statusCall = withDeadline((signal) => api.status({ signal }), 'The RomMArcade service')
@@ -99,6 +163,49 @@ export const useStatusStore = createGlobalState(() => {
     }
     config.value = await configCall
     ready.value = true
+  }
+
+  async function load(): Promise<void> {
+    readWindowPreview()
+    if (!isTauri()) {
+      gate.value = 'app'
+      await loadService()
+      return
+    }
+    // The shell answers its own build stamp and backend state first: the
+    // embedded bundle's origin serves no API, so asking `/api/*` before this
+    // would paint the wrong screen on every launch.
+    gate.value = 'checking'
+    let decided: ShellGate
+    try {
+      const info = await tauriAppStatus()
+      console.info(`RomMArcade ${info.version} (${info.build}) · ${info.runtime}`)
+      decided = applyShellStatus(info)
+    } catch (error) {
+      // Nothing can be said about the sidecar when the shell itself does not
+      // answer; fall through to the service boot, which lands on the shared
+      // fatal copy if `/api/status` cannot answer either.
+      console.warn(
+        `rommarcade: app_status failed: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      gate.value = 'app'
+      await loadService()
+      return
+    }
+    if (decided === 'app') await loadService()
+  }
+
+  /**
+   * Respawn the sidecar from State B and apply the shell's answer.  Pending
+   * lasts as long as the supervisor's probe (~10 s against a hanging payload);
+   * there is no synthetic minimum here.  A rejection (the command itself could
+   * not complete) leaves the gate on `failed` — the caller appends it.
+   */
+  async function retryBackend(): Promise<TauriAppStatus> {
+    const info = await tauriBackendRetry()
+    applyShellStatus(info)
+    if (gate.value === 'app' && !ready.value) await loadService()
+    return info
   }
 
   async function refreshStatus(fresh = false): Promise<void> {
@@ -168,6 +275,10 @@ export const useStatusStore = createGlobalState(() => {
     config,
     ready,
     fatal,
+    shellStatus,
+    gate,
+    retryBackend,
+    stopShellPoll,
     server,
     jukebox,
     jukeboxReady,
