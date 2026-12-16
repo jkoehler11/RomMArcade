@@ -86,6 +86,10 @@ class FakeWindow:
         self.maximized_calls += 1
         self._maximized = True
 
+    def restore(self):
+        self.restored_calls = getattr(self, "restored_calls", 0) + 1
+        self._maximized = False
+
     def toggle_fullscreen(self):
         self.fullscreen_calls = getattr(self, "fullscreen_calls", 0) + 1
 
@@ -449,6 +453,45 @@ class DesktopShellTests(unittest.TestCase):
         self.assertEqual(window.fullscreen_calls, 2)
         self.assertEqual(control("fullscreen", False), {"fullscreen": False, "supported": True})
         self.assertEqual(window.fullscreen_calls, 2, "already off: no second call")
+
+    def test_maximize_pressed_twice_maximizes_then_restores_on_pywebview(self):
+        # pywebview's Window has maximize()/restore() and no toggle_maximize:
+        # the old branch called maximize() for both, so a second press (or a
+        # topbar double-click) on a framed-frameless window did nothing.
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        try:
+            self.assertEqual(self._run(), 0)
+        finally:
+            desktop.App = real_app
+        window = self.fake.windows[-1]
+        control = seen["app"].window_control
+        # A first run maximizes the window after start; Maximize now restores.
+        self.assertEqual(window.maximized_calls, 1)
+        state = seen["app"].window_maximized
+        self.assertTrue(state["maximized"], "status seed starts maximized on a first run")
+        self.assertEqual(control("maximize"), {"supported": True, "maximized": False})
+        self.assertEqual(window.restored_calls, 1)
+        self.assertFalse(state["maximized"])
+        self.assertEqual(control("maximize"), {"supported": True, "maximized": True})
+        self.assertEqual(window.maximized_calls, 2)
+        self.assertTrue(state["maximized"])
+        self.assertEqual(control("restore"), {"supported": True, "maximized": False})
+        self.assertEqual(window.restored_calls, 2)
+        self.assertEqual(control("restore"), {"supported": True, "maximized": False})
+        self.assertEqual(window.restored_calls, 2, "already restored: no second call")
+        # A compositor shortcut flips the same state the status reports.
+        window.events.maximized.fire()
+        self.assertTrue(state["maximized"])
+        window.events.restored.fire()
+        self.assertFalse(state["maximized"])
 
     def test_a_kiosk_launch_starts_fullscreen_and_toggles_from_there(self):
         seen = {}

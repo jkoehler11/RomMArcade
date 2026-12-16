@@ -3125,6 +3125,9 @@ class App:
                     # same predicate `set_window_action` refuses on, so the UI
                     # reads a fact instead of inferring one from the frame.
                     "controls": getattr(self, "window_control", None) is not None,
+                    # The first-paint seed for the Maximize/Restore label: a
+                    # home launched maximized must not draw Maximize first.
+                    "maximized": bool((getattr(self, "window_maximized", None) or {}).get("maximized")),
                 },
                 **version_fields(),
                 # Where the cabinet's pad edges come from.  WebKitGTK never

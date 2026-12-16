@@ -6,6 +6,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { api } from '@/api/client'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
+import { useStatusStore } from '@/composables/useStatus'
 
 const tauri = vi.hoisted(() => ({
   max: false,
@@ -41,6 +42,7 @@ function mountBar(props: Record<string, unknown> = {}) {
 describe('WindowControls', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    useStatusStore().status.value = null
   })
 
   it('offers the three window controls with names, not glyphs', () => {
@@ -98,6 +100,24 @@ describe('WindowControls', () => {
     await vi.waitFor(() => expect(wrapper.find('button[aria-label="Maximize"]').exists()).toBe(true))
     wrapper.unmount()
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+  })
+
+  it('labels Restore from the status seed and the action result on pywebview', async () => {
+    useStatusStore().status.value = {
+      server: { configured: true, reachable: true },
+      window: { frameless: true, controls: true, maximized: true },
+    } as never
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true, maximized: false })
+    const wrapper = mountBar({ controls: true })
+    // First paint: no click yet, the seed says maximized.
+    expect(wrapper.find('button[aria-label="Restore"]').exists()).toBe(true)
+    await wrapper.get('button[aria-label="Restore"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('button[aria-label="Maximize"]').exists()).toBe(true))
+    expect(call).toHaveBeenLastCalledWith('maximize')
+    call.mockResolvedValue({ supported: true, maximized: true })
+    await wrapper.get('button[aria-label="Maximize"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('button[aria-label="Restore"]').exists()).toBe(true))
+    wrapper.unmount()
   })
 
   it('marks a preview and disables what cannot act, and does neither in a window', () => {
