@@ -1,23 +1,24 @@
 plate.92 -> #e2e6eb  vs panel 14.16:1
 plate.85 -> #d2d6dc  vs panel 12.19:1
 plate.18 -> #38404f  vs panel 1.71:1
-id           src    plain plate.92 plate.85 plate.18
-ares         svg    12.89    1.09    1.12    7.54
-azahar       svg    14.16    1.23    1.36    8.13
-cemu         png     6.18    2.29    1.97    3.61
-desmume      svg     2.57    5.49    4.72    2.00
-dolphin      png     7.80    1.75    1.51    4.52
-duckstation  png     6.24    2.25    1.94    3.64
-flycast      png     3.04    4.95    4.24    1.75
-mame         png     6.38    2.21    1.92    3.75
-melonds      svg     5.12    2.89    2.47    2.98
-mgba         png     1.84    7.43    6.39    1.35
-pcsx2        png     4.64    3.44    2.88    2.83
-ppsspp       png     9.31    1.61    1.38    5.37
-retroarch    svg     1.41    9.95    8.62    1.27
-rpcs3        svg     3.49    4.15    3.57    2.04
-shadps5      svg     3.35    4.29    3.70    1.94
-snes9x       svg     2.03    5.12    4.58    1.12
-vita3k       svg     4.90    3.03    2.59    2.82
-xemu         svg     1.37   10.20    8.79    1.35
-xenia        png     2.43    5.44    4.63    1.41
+plate.100 -> #f4f8fc  vs panel 16.64:1
+id           src    plain plate.92 plate.85 plate.18 plate.100
+ares         svg    12.89    1.09    1.12    7.54    1.29
+azahar       svg    14.16    1.23    1.36    8.13    1.24
+cemu         png     6.18    2.29    1.97    3.61    2.69
+desmume      svg     2.57    5.49    4.72    2.00    6.45
+dolphin      png     7.80    1.75    1.51    4.52    2.03
+duckstation  png     6.24    2.25    1.94    3.64    2.63
+flycast      png     3.04    4.95    4.24    1.75    5.76
+mame         png     6.38    2.21    1.92    3.75    2.59
+melonds      svg     5.12    2.89    2.47    2.98    3.34
+mgba         png     1.84    7.43    6.39    1.35    8.75
+pcsx2        png     4.64    3.44    2.88    2.83    4.17
+ppsspp       png     9.31    1.61    1.38    5.37    1.89
+retroarch    svg     1.41    9.95    8.62    1.27   11.69
+rpcs3        svg     3.49    4.15    3.57    2.04    4.88
+shadps5      svg     3.35    4.29    3.70    1.94    5.04
+snes9x       svg     2.03    5.12    4.58    1.12    5.74
+vita3k       svg     4.90    3.03    2.59    2.82    3.62
+xemu         svg     1.37   10.20    8.79    1.35   11.98
+xenia        png     2.43    5.44    4.63    1.41    6.40
