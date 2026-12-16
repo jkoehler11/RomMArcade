@@ -566,7 +566,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
 
         return window, after_start
 
-    existing = _existing_base() if reuse else ""
+    existing = _existing_base() if reuse and not kiosk else ""
     if existing:
         print(f"{PRODUCT} {__version__} — opening {existing}")
         window, after_start = open_window(existing)
