@@ -68,6 +68,15 @@ describe('wide facts (#479)', () => {
     expect(css).toMatch(/\.fact \.v\s*\{[^}]*overflow-wrap:\s*anywhere/)
   })
 
+  it('lays About out as a fixed 2-up that collapses to one column under 620px (#485)', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/assets/arcade.css'), 'utf8')
+    expect(css).toMatch(/\.about-settings \.facts\s*\{\s*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);\s*\}/)
+    expect(css).toMatch(/\.about-settings \.fact\.wide\s*\{\s*grid-column:\s*auto;\s*\}/)
+    const narrow = css.match(/@media \(max-width: 620px\) \{([\s\S]*?)\n\}/)
+    expect(narrow?.[1]).toBeTruthy()
+    expect(narrow![1]).toMatch(/\.about-settings \.facts\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);\s*\}/)
+  })
+
   it('applies fact wide and title to every Emulators and Setup root tile', () => {
     const files = [
       {
