@@ -17,6 +17,7 @@ from ._build import COMMIT
 from .config import ConfigStore, config_dir, data_dir, normalize_url
 from .deeplink import parse_deeplink
 from .server import run
+from .sidecar import run as run_sidecar
 
 
 def _local_base() -> str:
@@ -129,6 +130,19 @@ def cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sidecar(args: argparse.Namespace) -> int:
+    """Run the headless child service the Tauri shell supervises.
+
+    ``--port 0`` means "ask the OS"; the port actually bound is published in
+    the ready file, never assumed to be 8790.
+    """
+    return run_sidecar(
+        port=int(args.port),
+        ready_file=str(args.ready_file or ""),
+        watch_stdin=not bool(args.no_stdin_watch),
+    )
+
+
 def cmd_open(args: argparse.Namespace) -> int:
     try:
         target = parse_deeplink(args.url)
@@ -216,6 +230,12 @@ def build_parser() -> argparse.ArgumentParser:
     app_cmd.add_argument("--debug", action="store_true", help="enable the webview debug console")
     app_cmd.add_argument("--no-reuse", action="store_true", help="always start a new local service")
     app_cmd.set_defaults(func=cmd_app)
+
+    sidecar = sub.add_parser("sidecar", help="run the local service as a headless child process")
+    sidecar.add_argument("--port", type=int, default=0, help="local port; 0 picks a free one")
+    sidecar.add_argument("--ready-file", default="", help="write {port, pid, version, build} here when listening")
+    sidecar.add_argument("--no-stdin-watch", action="store_true", help="do not exit when stdin closes")
+    sidecar.set_defaults(func=cmd_sidecar)
 
     serve = sub.add_parser("serve", help="run the local service without a window (headless)")
     serve.add_argument("--host", default="")
