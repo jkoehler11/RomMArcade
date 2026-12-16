@@ -3,6 +3,16 @@ import { computed, ref } from 'vue'
 import Dialog from 'primevue/dialog'
 import { api } from '@/api/client'
 import { versionLine } from '@/lib/format'
+import { copyText } from '@/lib/clipboard'
+import {
+  LINK_HINT_DESKTOP_REGISTERED,
+  LINK_HINT_DESKTOP_RETRY,
+  LINK_HINT_SERVICE_MISSING,
+  LINK_HINT_SERVICE_REGISTERED,
+  LINK_STILL_WORKS,
+  diagnosticsPayload,
+  type DeeplinkSource,
+} from '@/lib/deeplinkCopy'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import UpdateCard from './UpdateCard.vue'
@@ -21,38 +31,38 @@ const logLoading = ref(false)
  * `/api/status` on the Python service path (the handler is a `.desktop` file).
  * Install type is the payload's `runtime`, never sniffed here.
  */
-const linkState = computed<{ registered: boolean; error: string; desktop: boolean } | null>(() => {
-  const shell = status.shellStatus?.value
-  if (shell?.deeplink) {
-    return {
-      registered: Boolean(shell.deeplink.registered),
-      error: shell.deeplink.error || '',
-      desktop: shell.runtime === 'tauri',
-    }
-  }
-  const service = status.status?.value
-  if (service?.deeplink) {
-    return {
-      registered: Boolean(service.deeplink.registered),
-      error: service.deeplink.error || '',
-      desktop: service.runtime === 'tauri',
-    }
-  }
+const linkSource = computed<DeeplinkSource | null>(() => {
+  const shell = status.shellStatus?.value as DeeplinkSource | null
+  if (shell?.deeplink) return shell
+  const service = status.status?.value as DeeplinkSource | undefined
+  if (service?.deeplink) return service
   return null
 })
 
-/** One sentence, split by install type and by whether the shell named a cause. */
+const linkState = computed<{ registered: boolean; error: string; desktop: boolean } | null>(() => {
+  const info = linkSource.value
+  if (!info?.deeplink) return null
+  return {
+    registered: Boolean(info.deeplink.registered),
+    error: info.deeplink.error || '',
+    desktop: info.runtime === 'tauri',
+  }
+})
+
+/** One sentence, split by install type. */
 const linkHint = computed(() => {
   const state = linkState.value
   if (!state) return ''
   if (state.desktop) {
-    if (state.registered) return 'The desktop app registers the handler itself on launch; no action is needed.'
-    const cause = state.error ? ` (${state.error})` : ''
-    return `Reopen RomMArcade once to retry registration${cause}; if links still don't open, use the Python handler files instead.`
+    return state.registered ? LINK_HINT_DESKTOP_REGISTERED : LINK_HINT_DESKTOP_RETRY
   }
-  if (state.registered) return 'Registered with packaging/rommarcade-url.desktop.'
-  return 'Install the handler with packaging/rommarcade-url.desktop, then approve the button in RomM.'
+  return state.registered ? LINK_HINT_SERVICE_REGISTERED : LINK_HINT_SERVICE_MISSING
 })
+
+async function copyDiagnostics(): Promise<void> {
+  if (!linkSource.value) return
+  if (await copyText(diagnosticsPayload(linkSource.value))) toasts.toast('Diagnostics copied', 'good')
+}
 
 async function showLog(): Promise<void> {
   logOpen.value = true
@@ -117,8 +127,13 @@ rommarcade://open?rom=168&amp;play=1</pre>
             <span v-if="linkState.registered">URL handler: Registered</span>
             <span v-else>URL handler: Not registered. Links from RomM won't open the app.</span>
           </p>
-          <p v-if="!linkState.registered" class="hint">Opening games from inside RomMArcade still works.</p>
-          <p class="hint">{{ linkHint }}</p>
+          <template v-if="!linkState.registered">
+            <p class="hint">{{ LINK_STILL_WORKS }}</p>
+            <p class="hint">{{ linkHint }}</p>
+            <p v-if="linkState.error" class="link-cause">Last attempt: {{ linkState.error }}</p>
+            <div class="row"><button class="btn small" type="button" @click="copyDiagnostics">Copy diagnostics</button></div>
+          </template>
+          <p v-else class="hint">{{ linkHint }}</p>
         </template>
         <div class="row end"><button class="btn" type="button" @click="linkOpen = false">Close</button></div>
       </div>
@@ -132,5 +147,6 @@ rommarcade://open?rom=168&amp;play=1</pre>
 .link-status { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .link-status.ok { color: var(--muted); }
 .link-status.bad { color: #f0b34a; }
+.link-cause { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .hint { margin: 0; }
 </style>
