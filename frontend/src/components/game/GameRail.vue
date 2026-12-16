@@ -15,6 +15,8 @@ import { useToasts } from '@/composables/useToasts'
 import { fmtBytes } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
+import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 /**
  * The game page's right rail: what you can do with this game, then what is true
@@ -260,8 +262,24 @@ void activeTab
           size="small"
           style="min-width:150px"
           @update:model-value="chooseEmulator"
-        />
-        <b v-else>{{ launcherName }}</b>
+        >
+          <template #value="{ value: selected }">
+            <span class="name-line">
+              <EmulatorNameIcon v-if="selected && selected !== 'auto'" :id="selected" :size="16" />
+              <span>{{ emulatorOptions.find((entry) => entry.value === selected)?.label || 'Automatic' }}</span>
+            </span>
+          </template>
+          <template #option="{ option }">
+            <span class="name-line">
+              <EmulatorNameIcon v-if="option.value !== 'auto'" :id="option.value" :size="16" />
+              <span>{{ option.label }}</span>
+            </span>
+          </template>
+        </Select>
+        <b v-else class="name-line">
+          <EmulatorNameIcon :id="mapping.launcher" :name="launcherName" :size="16" />
+          <span>{{ launcherName }}</span>
+        </b>
         <template v-if="mapping.core"> · {{ mapping.core }}</template>
       </span>
       <template v-else>EmuLibrary picks the emulator when you play</template>
@@ -271,7 +289,15 @@ void activeTab
 
     <p class="rail-title">This file</p>
     <dl class="rail-facts">
-      <div class="rail-fact"><dt class="k">Platform</dt><dd class="v">{{ rom.platform_name || rom.platform_fs_slug || 'Unknown' }}</dd></div>
+      <div class="rail-fact">
+        <dt class="k">Platform</dt>
+        <dd class="v">
+          <span class="name-line">
+            <PlatformNameIcon :slug="rom.platform_fs_slug || platformSlug" :size="16" />
+            <span>{{ rom.platform_name || rom.platform_fs_slug || 'Unknown' }}</span>
+          </span>
+        </dd>
+      </div>
       <div v-if="genreText" class="rail-fact"><dt class="k">Genre</dt><dd class="v">{{ genreText }}</dd></div>
       <div v-if="rom.release_year" class="rail-fact"><dt class="k">Year</dt><dd class="v">{{ rom.release_year }}</dd></div>
       <div class="rail-fact"><dt class="k">Size</dt><dd class="v">{{ rom.size ? fmtBytes(rom.size) : 'Unknown' }}</dd></div>

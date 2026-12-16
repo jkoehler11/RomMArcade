@@ -7,6 +7,7 @@ import { keys } from '@/api/keys'
 import type { IgdbCard, RomDetail } from '@/api/types'
 import { useSimilarSource } from '@/lib/storage'
 import { toast } from '@/composables/useToasts'
+import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 
 const props = defineProps<{ rom: RomDetail }>()
 const router = useRouter()
@@ -98,7 +99,10 @@ async function openIgdb(card: IgdbCard): Promise<void> {
           <span v-else class="similar-fallback">{{ item.name }}</span>
         </div>
         <span class="similar-name">{{ item.name }}</span>
-        <span class="similar-sub">{{ item.platform_name }}</span>
+        <span class="similar-sub name-line">
+          <PlatformNameIcon :slug="item.platform_slug" :size="14" />
+          <span>{{ item.platform_name }}</span>
+        </span>
         <span v-if="item.reasons.length" class="similar-why">{{ reasonText(item.reasons[0]) }}</span>
       </button>
     </div>

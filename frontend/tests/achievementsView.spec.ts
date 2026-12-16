@@ -132,7 +132,7 @@ describe('AchievementsView', () => {
     expect(rows[1]!.find('.ach-complete').exists()).toBe(false)
 
     expect(rows[2]!.text()).toContain('Unplayed')
-    expect(rows[2]!.find('img').exists()).toBe(false)
+    expect(rows[2]!.find('.ach-game-cover img').exists()).toBe(false)
     expect(rows[2]!.get('.ach-game-bar i').attributes('style')).toContain('width: 0%')
   })
 

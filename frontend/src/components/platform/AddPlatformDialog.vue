@@ -8,6 +8,7 @@ import type { Platform, SupportedPlatform } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { toast } from '@/composables/useToasts'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 const props = defineProps<{ visible: boolean }>()
 const emit = defineEmits<{ 'update:visible': [visible: boolean]; added: [platform: Platform] }>()
@@ -177,7 +178,22 @@ async function submit(): Promise<void> {
             filter
             :filter-fields="FILTER_FIELDS"
             filter-placeholder="Type to narrow the list"
-          />
+          >
+            <template #value="{ value }">
+              <span class="name-line">
+                <PlatformNameIcon :slug="value" :size="18" />
+                <span>{{ choices.find((platform) => platform.fs_slug === value)?.display_name
+                  || choices.find((platform) => platform.fs_slug === value)?.name
+                  || value }}</span>
+              </span>
+            </template>
+            <template #option="{ option }">
+              <span class="name-line">
+                <PlatformNameIcon :platform="option" :size="18" />
+                <span>{{ option.display_name || option.name || option.slug }}</span>
+              </span>
+            </template>
+          </Select>
           <p class="hint" :class="error ? 'bad' : ''">{{ hint }}</p>
         </div>
       </div>

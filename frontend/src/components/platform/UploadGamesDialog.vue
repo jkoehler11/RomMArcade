@@ -7,6 +7,7 @@ import { useUploadsStore, type UploadItem } from '@/composables/useUploads'
 import { keys } from '@/api/keys'
 import { fmtBytes } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 const props = defineProps<{ visible: boolean; platform: Platform }>()
 const emit = defineEmits<{ 'update:visible': [visible: boolean]; uploaded: [] }>()
@@ -109,11 +110,16 @@ async function start(): Promise<void> {
   <Dialog
     :visible="visible"
     modal
-    :header="`Upload to ${label}`"
     :style="{ width: 'min(640px, calc(100vw - 28px))' }"
     :draggable="false"
     @update:visible="emit('update:visible', $event)"
   >
+    <template #header>
+      <div class="dialog-title name-line">
+        <PlatformNameIcon :platform="platform" :size="20" />
+        <span>Upload to {{ label }}</span>
+      </div>
+    </template>
     <div
       class="stack upload-sheet"
       :class="{ dragging: over }"
