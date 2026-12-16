@@ -92,12 +92,23 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture has its own sidebar button, Settings sits on one tab strip, and the top bar is trimmed back.' },
     { text: 'Jukebox playback names the missing GStreamer package instead of hanging, and Downloads can clear finished rows.' },
   ],
-  // The frameless chrome pass (#437/#438): controls live in the sticky topbar
-  // and the rail carries the brand.  Universal for every desktop home.
-  '0.21.9': [
-    { text: 'The window controls now live in the top bar with the brand at the top of the sidebar, and the bar stays put while the page scrolls instead of scrolling away with it.' },
-    { text: 'On narrow windows the close-confirm wraps inside the bar, the search box keeps text selection, and Maximize shows a Restore state after it maximizes.' },
+  // Suppressed: the 0.21.9 Python/pywebview artifact cannot open a frameless
+  // window on a default home (Wayland, X11 without the experiment gate, or
+  // Windows), so the topbar chrome and Restore state are invisible there.  The
+  // one visible change a framed home gets is the rail wordmark, which ships in
+  // 0.21.10; the chrome lines belong to the #272 Tauri cutover release, where
+  // every desktop gets the frameless shell.  The release page explains the pass.
+  '0.21.9': [],
+  // The one change a framed 0.21.8 home sees: the global <=1280 rule no longer
+  // hides the sidebar wordmark.
+  '0.21.10': [
+    { text: 'The sidebar keeps the RomMArcade wordmark on windows narrower than 1280 px.' },
   ],
+  // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
+  // two lines to that release's entry (not before — on the pywebview artifact
+  // they describe chrome no default home can see):
+  //   { text: 'The window controls now live in the top bar with the brand at the top of the sidebar, and the bar stays put while the page scrolls instead of scrolling away with it.' },
+  //   { text: 'On narrow windows the close-confirm wraps inside the bar, the search box keeps text selection, and Maximize shows a Restore state after it maximizes.' },
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

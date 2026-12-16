@@ -56,6 +56,17 @@ describe('changesSince', () => {
     expect(lines[0]).toContain('drew this card instead of the page')
   })
 
+  it('suppresses the 0.21.9 card and tells a 0.21.8 home only the wordmark change in 0.21.10', () => {
+    // The 0.21.9 pywebview artifact cannot open a frameless window on a default
+    // home, so its topbar chrome lines would describe something nobody sees.
+    expect(CHANGES['0.21.9']).toEqual([])
+    expect(texts('0.21.8', '0.21.9')).toEqual([])
+    const lines = texts('0.21.8', '0.21.10')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain('wordmark')
+    expect(lines[0]).not.toContain('window controls')
+  })
+
   it('orders versions numerically, not as strings', () => {
     expect(compareVersions('0.20.10', '0.20.9')).toBe(1)
     expect(compareVersions('0.9.0', '0.10.0')).toBe(-1)
