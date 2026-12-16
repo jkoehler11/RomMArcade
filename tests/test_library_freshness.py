@@ -10,10 +10,13 @@ count from RomM, throttled, and a rebuild only when the number moved.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import types
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -40,6 +43,7 @@ class _Client:
         self.roms_rows = list(roms)
         self.count_calls = 0
         self.page_calls = 0
+        self.page_kwargs: list[dict] = []
 
     def roms(self, limit=60, offset=0, with_files=False, **kwargs):
         total = len(self.roms_rows)
@@ -47,6 +51,7 @@ class _Client:
             self.count_calls += 1
             return {"items": self.roms_rows[:1], "total": total}
         self.page_calls += 1
+        self.page_kwargs.append({**kwargs, "limit": limit, "offset": offset, "with_files": with_files})
         batch = self.roms_rows[offset: offset + int(limit)]
         return {"items": batch, "total": total}
 
@@ -58,6 +63,9 @@ class _App:
     _library_moved = App._library_moved
     _build_library = App._build_library
     _last_library_copy = App._last_library_copy
+    _library_snapshot_path = App._library_snapshot_path
+    _load_library_snapshot = App._load_library_snapshot
+    _save_library_snapshot = App._save_library_snapshot
     refresh_library = App.refresh_library
     roms = App.roms
     _cache_get = App._cache_get
@@ -76,6 +84,9 @@ class _App:
     def client(self, server=None, url=None, auth=None, timeout=25.0):
         return self._client
 
+    def active_server(self):
+        return {"id": "test-server"}
+
     def visibility_sets(self):
         return set(), set()
 
@@ -90,6 +101,17 @@ class _App:
 
 
 class LibraryFreshnessTests(unittest.TestCase):
+    def setUp(self):
+        self.cache_dir = tempfile.mkdtemp(prefix="rommarcade-cache-")
+        self._cache_patch = mock.patch.object(
+            server_module, "cache_dir", return_value=self.cache_dir
+        )
+        self._cache_patch.start()
+
+    def tearDown(self):
+        self._cache_patch.stop()
+        shutil.rmtree(self.cache_dir, ignore_errors=True)
+
     def test_a_new_game_is_noticed_between_the_page_and_the_ttl(self):
         app = _App([game(1), game(2)])
         self.assertEqual(len(app.library_roms()), 2)
@@ -128,6 +150,48 @@ class LibraryFreshnessTests(unittest.TestCase):
         app._client.roms_rows.pop()
         app._library_probe_at = 0.0
         self.assertEqual(len(app.library_roms()), 2)
+
+    def test_a_snapshot_on_disk_paints_without_paging_romm_again(self):
+        app = _App([game(1), game(2)])
+        app.library_roms()
+        self.assertEqual(app._client.page_calls, 1)
+
+        # A new process with the same server count: serve the saved snapshot
+        # instead of paying for the paged scan on the home page.
+        restarted = _App([game(9), game(10)])
+        restarted._load_library_snapshot()
+        items = restarted.library_roms()
+        self.assertEqual([row["id"] for row in items], [1, 2])
+        self.assertEqual(restarted._client.page_calls, 0,
+                         "the saved snapshot answers without scanning RomM")
+
+    def test_a_snapshot_on_disk_is_rebuilt_when_the_count_moves(self):
+        app = _App([game(1), game(2)])
+        app.library_roms()
+        restarted = _App([game(9), game(10), game(11)])
+        restarted._load_library_snapshot()
+        restarted._library_probe_at = 0.0
+        items = restarted.library_roms()
+        self.assertEqual([row["id"] for row in items], [9, 10, 11])
+        self.assertEqual(restarted._client.page_calls, 1)
+
+    def test_a_large_library_reads_jointly_and_keeps_page_order(self):
+        app = _App([game(i) for i in range(1, 1201)])
+        rows = app.library_roms()
+        self.assertEqual([row["id"] for row in rows], list(range(1, 1201)))
+        self.assertEqual(app._client.page_calls, 3)
+        self.assertTrue(all(call.get("with_provider_metadata") is False
+                            for call in app._client.page_kwargs))
+
+    def test_refresh_rebuilds_the_saved_snapshot(self):
+        app = _App([game(1)])
+        app.library_roms()
+        app._client.roms_rows.append(game(2))
+        app.refresh_library()
+        restarted = _App([game(1), game(2)])
+        restarted._load_library_snapshot()
+        self.assertEqual(len(restarted.library_roms()), 2)
+        self.assertEqual(restarted._client.page_calls, 0)
 
     def test_a_failing_probe_keeps_the_snapshot(self):
         app = _App([game(1)])
