@@ -51,4 +51,15 @@ describe('EmulatorNameIcon', () => {
     const wrapper = mount(EmulatorNameIcon, { props: { id: 'unknown', name: 'Unknown' } })
     expect(wrapper.find('img').exists()).toBe(false)
   })
+
+  it('puts the contrast plate on the dark bundled icons and not on the bright ones', () => {
+    for (const id of ['xenia', 'xenia-emu', 'mgba', 'pcsx2', 'pcsx2-qt', 'flycast']) {
+      const wrapper = mount(EmulatorNameIcon, { props: { id } })
+      expect(wrapper.get('img').classes(), id).toContain('on-plate')
+    }
+    for (const id of ['cemu', 'dolphin', 'mame', 'ppsspp', 'duckstation']) {
+      const wrapper = mount(EmulatorNameIcon, { props: { id } })
+      expect(wrapper.get('img').classes(), id).not.toContain('on-plate')
+    }
+  })
 })

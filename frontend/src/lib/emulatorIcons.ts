@@ -60,13 +60,19 @@ function key(value: string | null | undefined): string {
   return String(value || '').trim().toLowerCase()
 }
 
-/** Resolve an emulator id or display name to its bundled icon URL. */
-export function emulatorIcon(value: string | null | undefined): string {
+/** The bundled icon id an emulator id or display name resolves to, or ''. */
+export function emulatorIconId(value: string | null | undefined): string {
   const raw = key(value)
   if (!raw) return ''
   const target = aliases[raw] || raw
-  if (icons[target]) return icons[target]
+  if (icons[target]) return target
   const compact = raw.replace(/[\s_]+/g, '')
   const compactTarget = aliases[compact] || compact
-  return icons[compactTarget] || ''
+  return icons[compactTarget] ? compactTarget : ''
+}
+
+/** Resolve an emulator id or display name to its bundled icon URL. */
+export function emulatorIcon(value: string | null | undefined): string {
+  const id = emulatorIconId(value)
+  return (id && icons[id]) || ''
 }
