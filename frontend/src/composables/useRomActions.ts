@@ -143,10 +143,12 @@ export const useRomActions = createGlobalState(() => {
     try {
       await api.uninstall(romId, removeSaves)
       toast('Game removed from this machine', 'good')
-      await queryClient.invalidateQueries({ queryKey: keys.installs })
-      await queryClient.invalidateQueries({ queryKey: keys.platforms })
-      await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
-      await queryClient.invalidateQueries({ queryKey: keys.rom(romId) })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.installs }),
+        queryClient.invalidateQueries({ queryKey: keys.platforms }),
+        queryClient.invalidateQueries({ queryKey: keys.romsRoot }),
+        queryClient.invalidateQueries({ queryKey: keys.rom(romId) }),
+      ])
       return true
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'bad')

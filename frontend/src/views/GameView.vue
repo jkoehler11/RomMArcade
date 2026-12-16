@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { RomDetail } from '@/api/types'
@@ -34,6 +34,7 @@ import SimilarGames from '@/components/game/SimilarGames.vue'
 
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 const status = useStatusStore()
 const downloads = useDownloadsStore()
 const actions = useRomActions()
@@ -140,6 +141,31 @@ const playError = computed(() => (actions.playError.value && Number(actions.play
 function selectTab(tab: string): void {
   void router.replace(`/game/${id.value}/${tab}`)
 }
+
+/**
+ * Returning from the emulator (or from another window) can change what the
+ * page is allowed to show: a finished session records play time, the save
+ * watcher uploads, and the action menu gains Reset Play Time.  The server
+ * answers those from its cached detail, so one local refetch is enough.
+ */
+let lastReturnRefresh = 0
+function refreshAfterReturn(): void {
+  if (document.hidden) return
+  const now = Date.now()
+  if (now - lastReturnRefresh < 1500) return
+  lastReturnRefresh = now
+  void romQuery.refetch()
+  void savesQuery.refetch()
+  void queryClient.invalidateQueries({ queryKey: keys.romPlaytime(id.value) })
+}
+onMounted(() => {
+  window.addEventListener('focus', refreshAfterReturn)
+  document.addEventListener('visibilitychange', refreshAfterReturn)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', refreshAfterReturn)
+  document.removeEventListener('visibilitychange', refreshAfterReturn)
+})
 
 watch(id, () => {
   void router.replace(`/game/${id.value}`)

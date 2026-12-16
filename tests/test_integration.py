@@ -2103,6 +2103,7 @@ class IntegrationTests(unittest.TestCase):
         nes = next(p for p in platforms["platforms"] if p["fs_slug"] == "nes")
         self.assertEqual(nes["local"]["dir"], "nes")
         self.assertEqual(nes["local"]["path"], os.path.join(self.emu, "roms", "nes"))
+        cached_platforms = self.app._cache_get("platforms", 90)
         _, detail = self.call("/api/roms/180")
         self.assertEqual(
             detail["rom"]["target"],
@@ -2129,6 +2130,9 @@ class IntegrationTests(unittest.TestCase):
         after_nes = next(p for p in after["platforms"] if p["fs_slug"] == "nes")
         self.assertTrue(after_nes["local"]["exists"])
         self.assertEqual(after_nes["local"]["installed_count"], 1)
+        # Patched in place: rebuilding the platform list is the slow path that
+        # used to keep the game page's buttons stale after the job finished.
+        self.assertIs(self.app._cache_get("platforms", 90), cached_platforms)
         _, after_detail = self.call("/api/roms/180")
         self.assertTrue(after_detail["rom"]["mapping"]["exists"])
         _, installs = self.call("/api/installs")
@@ -2336,6 +2340,7 @@ class IntegrationTests(unittest.TestCase):
             handle.write(b"SAVE")
         with open(state_file, "wb") as handle:
             handle.write(b"STATE")
+        platforms_before = self.app.platforms()
         status, payload = self.call("/api/installs/180/uninstall", "POST", {"remove_saves": True})
         self.assertEqual(status, 200, payload)
         self.assertTrue(payload["removed"])
@@ -2345,6 +2350,10 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(os.path.exists(state_file))
         _, installs = self.call("/api/installs")
         self.assertFalse(any(i["rom_id"] == 180 for i in installs["installs"]))
+        # Uninstall must not drop the platform list (a BIOS scan per platform).
+        self.assertIs(self.app._cache_get("platforms", 90), platforms_before)
+        nes = next(p for p in platforms_before if p["fs_slug"] == "nes")
+        self.assertEqual(nes["local"]["installed_count"], 0)
         _, detail = self.call("/api/roms/180")
         self.assertIsNone(detail["rom"]["installed"])
 

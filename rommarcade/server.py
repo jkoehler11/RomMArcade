@@ -916,27 +916,57 @@ class App:
     def _rom_installed(self, rom_id: int, platform: str) -> None:
         """A finished install changes a platform's folder and installed count.
 
-        The platform list is cached for 90 seconds and its ``exists`` /
-        ``installed_count`` fields come from disk and install state, not RomM.
-        Drop that list, plus cached details for the affected platform, so the
-        next view shows the folder instead of "will be created on install".
+        Patch the cached answers in place instead of dropping the platform and
+        library lists.  Rebuilding the platform list is expensive (each platform
+        with BIOS does its own directory scan), and every game detail resolves
+        its mapping through that list, so dropping it left Play/Uninstall stale
+        for many seconds after an install or uninstall finished.
         """
+        self._install_state_changed(int(rom_id), str(platform or ""))
+
+    def _install_state_changed(self, rom_id: int, platform: str) -> None:
+        """Bring cached install-derived fields up to date after install/uninstall."""
+        counts: dict[str, int] = {}
+        for record in self.state.installs():
+            key = str(record.get("platform") or "")
+            if key:
+                counts[key] = counts.get(key, 0) + 1
+        exists: dict[str, bool] = {}
         with self._lock:
-            self._cache.pop("platforms", None)
-            self._cache.pop("library", None)
+            entry = self._cache.get("platforms")
+            rows = entry[1] if entry and isinstance(entry[1], list) else None
+            for row in rows or []:
+                local = row.get("local") if isinstance(row, dict) else None
+                if not isinstance(local, dict):
+                    continue
+                key = str(local.get("platform") or "")
+                slug = str(row.get("fs_slug") or row.get("slug") or "")
+                local["installed_count"] = counts.get(key, counts.get(slug, 0))
+                path = str(local.get("path") or "")
+                if path:
+                    local["exists"] = os.path.isdir(path)
+                if key:
+                    exists[key] = bool(local.get("exists"))
             server_id = self.config.get().get("active_server")
             prefix = f"rom:{server_id}:"
-            if not platform:
-                self._cache.pop(f"{prefix}{int(rom_id)}", None)
-                return
-            stale = [
-                key
-                for key, entry in self._cache.items()
-                if key.startswith(prefix)
-                and str(((entry[1] or {}).get("mapping") or {}).get("platform") or "") == platform
-            ]
-            for key in stale:
-                self._cache.pop(key, None)
+            self._search_index = None
+            for key, cached in self._cache.items():
+                if not key.startswith(prefix):
+                    continue
+                data = cached[1]
+                if not isinstance(data, dict):
+                    continue
+                mapping = data.get("mapping") if isinstance(data.get("mapping"), dict) else None
+                same_platform = bool(
+                    platform and mapping is not None
+                    and str(mapping.get("platform") or "") == platform
+                )
+                if int(data.get("id") or 0) == rom_id:
+                    data["installed"] = self.state.install_for(rom_id)
+                if mapping is not None and same_platform:
+                    pkey = str(mapping.get("platform") or "")
+                    if pkey in exists:
+                        mapping["exists"] = exists[pkey]
 
     def client(self, server: dict[str, Any] | None = None, url: str | None = None, auth: dict[str, Any] | None = None, timeout: float = 25.0) -> RomMClient:
         if server is None:
@@ -1253,7 +1283,8 @@ class App:
             raise HttpError(409, "That install is not a file or folder RomMArcade can remove.")
         removed_saves: list[str] = []
         self.state.forget(int(rom_id))
-        self._cache_clear()
+        platform_key = str(mapping.get("platform") or entry.get("platform") or "")
+        self._install_state_changed(int(rom_id), platform_key)
         self.log(
             f"uninstalled rom {rom_id} -> {entry.get('path')} "
             f"(saves removed: {len(removed_saves)})"
