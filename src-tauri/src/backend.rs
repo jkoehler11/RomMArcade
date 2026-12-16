@@ -371,9 +371,15 @@ impl Supervisor {
                 }
                 let supervisor = self.clone();
                 let app = app.clone();
-                let _ = std::thread::Builder::new()
+                let spawned = std::thread::Builder::new()
                     .name("sidecar-watch".to_string())
                     .spawn(move || watch(supervisor, app, generation, ready_file));
+                if let Err(error) = spawned {
+                    self.fail_attempt(
+                        generation,
+                        format!("could not start the service watcher: {error}"),
+                    );
+                }
                 generation
             }
             Err(error) => {

@@ -50,6 +50,20 @@ before `npx tauri build` for the installers to carry the sidecar. The sidecar is
 started as `RomMArcadeSidecar --port 0 --ready-file <path>` and reports its
 bound port and pid in that file (see `rommarcade/sidecar.py`).
 
+## Sidecar supervision
+
+The Rust shell owns the sidecar lifecycle (`src-tauri/src/backend.rs`): it
+spawns the payload from `<resource_dir>/sidecar/`, holds the child's stdin open
+as the parent-liveness channel, waits up to 10 s for the ready file and
+`/api/status` to answer with `product: RomMArcade`, then navigates the window to
+`http://127.0.0.1:<port>/` (the `remote.urls` entry in
+`src-tauri/capabilities/default.json` allows that origin; the app permissions in
+`src-tauri/permissions/app.toml` allow `app_status` and `backend_retry` from it).
+`app_status` reports `backend` (`bundled`/`absent`), `backend_error` and
+`log_path`. A failed probe leaves the window on the embedded bundle; an
+unexpected exit afterwards navigates back to it. `backend_retry` respawns the
+sidecar, and window close / shell exit kills the child.
+
 ## Prerequisites
 
 - Node.js 22.12 or newer (the same requirement as `frontend/package.json`).
