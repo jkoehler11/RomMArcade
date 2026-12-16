@@ -7,6 +7,10 @@ import { createQueryClient } from './api/queryClient'
 import { RomMArcadePreset } from './theme'
 import KioskApp from './kiosk/KioskApp.vue'
 
+// Hide the webview's native right-click menu on the cabinet too; the shelf's
+// own action menus call preventDefault themselves and stay unaffected.
+document.addEventListener('contextmenu', (event) => event.preventDefault())
+
 /**
  * A cabinet boots its own page: this entry never imports the library, the
  * settings or the download tray.  A Pi should not parse the whole shelf to

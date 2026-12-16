@@ -3,6 +3,7 @@
 Every platform page has **Upload game**. It sends a file straight from this machine
 into RomM's folder for that platform, has RomM scan it, and then waits for the game
 to appear — so the shelf updates without a browser tab or a trip to the RomM UI.
+Choose files from the sheet, or drag them anywhere onto it.
 
 <p align="center">
   <img src="images/readme-upload-rom.png" alt="The Upload to Dreamcast dialog with two queued files" width="100%">
@@ -83,9 +84,11 @@ for minutes and still be one click from its progress. Once nothing is running th
 is a **×** again, and it dismisses the tray and its finished rows. A new transfer — an
 install, an upload — opens the tray again on its own.
 
-**Clear All** in the tray header (and on the Downloads page) drops completed and cancelled
+**Clear All** in the tray header (and on the Activities page) drops completed and cancelled
 rows only: active transfers, interrupted uploads and failures stay where you can still read
-them.
+them. The **Activities** page in the sidebar lists both queues — installs and firmware
+downloads alongside uploads from every platform — with the same progress, cancel, **Add
+again** and platform links as the tray.
 
 ## A `.zip` stays one file
 

@@ -10,6 +10,14 @@ import { createQueryClient } from './api/queryClient'
 import { RomMArcadePreset } from './theme'
 import './styles/main.css'
 
+/**
+ * The webview's native right-click menu is never part of this UI: cards and
+ * rows open RomMArcade's own action menu, and everywhere else a stray browser
+ * menu looks like a devtools leak.  Components with a custom menu still call
+ * preventDefault themselves, so their handlers keep running.
+ */
+document.addEventListener('contextmenu', (event) => event.preventDefault())
+
 const queryClient = createQueryClient()
 
 const app = createApp(App)

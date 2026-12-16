@@ -10,7 +10,7 @@ same `frontendDist` the Python desktop shell serves. In Phase 0 the shell starts
 without a Python process and answers one command, `app_status`:
 
 ```json
-{ "version": "0.21.13", "build": "", "runtime": "tauri" }
+{ "version": "0.21.14", "build": "", "runtime": "tauri" }
 ```
 
 `version` is read from `pyproject.toml` and `build` from `rommarcade/_build.py` — the
@@ -62,7 +62,18 @@ as the parent-liveness channel, waits up to 10 s for the ready file and
 `app_status` reports `backend` (`bundled`/`absent`), `backend_error` and
 `log_path`. A failed probe leaves the window on the embedded bundle; an
 unexpected exit afterwards navigates back to it. `backend_retry` respawns the
-sidecar, and window close / shell exit kills the child.
+sidecar.
+
+## Tray and closing the window
+
+A tray icon (`src-tauri/src/tray.rs`) stays beside the clock. Closing the main
+window hides it to the tray instead of quitting, so the sidecar and any
+running installs, downloads or uploads keep going; a left click on the icon
+brings the window back. The tray menu opens Home, Library, Installed,
+Activities, Emulators or Settings in the window, and **Quit RomMArcade** exits
+for real and shuts the sidecar down (the same path as exiting when the tray
+could not be created). The webview receives tray destinations as the
+`tray-navigate` event and routes to them.
 
 ## Prerequisites
 

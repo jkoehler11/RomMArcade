@@ -113,6 +113,14 @@ export const CHANGES: Record<string, Change[]> = {
   // card line: the controls live in the opt-in frameless window, and the
   // install-button fix changes timing rather than the surface.
   '0.21.12': [],
+  // Tray/Activities release: closing the window backgrounds the app; uploads
+  // join the Activities page and accept drops anywhere in the sheet; Flatpak
+  // emulators detect again in the packaged app.
+  '0.21.14': [
+    { text: 'Closing the window now keeps RomMArcade running in the system tray so downloads, installs and uploads finish; click the tray icon to reopen it, or right-click to quit.' },
+    { text: 'The Activities page now lists uploads alongside downloads, and files can be dropped anywhere in the Upload game sheet.' },
+    { text: 'Flatpak emulators such as RetroArch are detected again in the packaged app.' },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
