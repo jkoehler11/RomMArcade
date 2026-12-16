@@ -7,6 +7,7 @@
 pub mod backend;
 pub mod commands;
 pub mod deeplink;
+pub mod tray;
 pub mod window_state;
 
 use tauri::Manager;
@@ -41,12 +42,22 @@ pub fn run() {
             commands::status::backend_retry
         ])
         .on_window_event(|window, event| {
-            // A closed window is the end of the shell for the bundled service;
-            // no sidecar may outlive the window that spawned it.
-            if let tauri::WindowEvent::CloseRequested { .. } = event {
+            // Closing the main window backgrounds RomMArcade to the tray so
+            // downloads, installs and uploads keep going; only Quit (or a
+            // shell without a tray) stops the bundled service.
+            if window.label() != "main" {
+                return;
+            }
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                api.prevent_close();
+                if app.tray_by_id(tray::TRAY_ID).is_some() && window.hide().is_ok() {
+                    return;
+                }
                 if let Some(supervisor) = window.try_state::<backend::Supervisor>() {
                     supervisor.shutdown();
                 }
+                app.exit(0);
             }
         })
         .setup(|app| {
@@ -68,6 +79,9 @@ pub fn run() {
             // One source for the maximised label: GTK's window-state-event on
             // Linux, a post-map read elsewhere, both published to the webview.
             window_state::watch_main_window(app.handle());
+            if let Err(error) = tray::start(app.handle()) {
+                eprintln!("rommarcade: no tray icon: {error}");
+            }
             // Spawn the bundled sidecar, if this build carries it, and report
             // its state on `app_status`.
             let supervisor = backend::start(app.handle());

@@ -12,6 +12,7 @@ import { useTransferSummary } from '@/composables/useTransfers'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import type { DeeplinkTarget } from '@/api/types'
 import { copyText } from '@/lib/clipboard'
+import { isTauri, tauriOnTrayNavigate } from '@/lib/tauri'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
 import AppShell, { type NavItem } from '@/components/layout/AppShell.vue'
@@ -74,9 +75,9 @@ const nav = computed<NavItem[]>(() => [
   { key: 'platforms', label: 'Platforms', to: '/platforms' },
   { key: 'installed', label: 'Installed', to: '/installed' },
   {
-    key: 'downloads',
-    label: 'Downloads',
-    to: '/downloads',
+    key: 'activities',
+    label: 'Activities',
+    to: '/activities',
     badge: transfers.count.value || undefined,
     badgeTitle: transfers.title.value || undefined,
   },
@@ -101,6 +102,8 @@ const booted = computed(() => status.ready.value && !status.kioskCabinet.value)
 // say what is happening; the deadline lives in useStatus (10s to the error state).
 const bootSlow = ref(false)
 let slowTimer: number | undefined
+let stopTrayNav: (() => void) | undefined
+let disposed = false
 watch(booted, (done) => {
   if (!done) return
   if (slowTimer !== undefined) window.clearTimeout(slowTimer)
@@ -161,6 +164,15 @@ onMounted(async () => {
   slowTimer = window.setTimeout(() => {
     if (!booted.value) bootSlow.value = true
   }, 4000)
+  if (isTauri()) {
+    void tauriOnTrayNavigate((path) => {
+      if (status.kioskCabinet.value) return
+      void router.push(path)
+    }).then((stop) => {
+      if (disposed) stop()
+      else stopTrayNav = stop
+    }).catch(() => {})
+  }
   await status.load()
   status.applyDisplayMode()
   if (status.fatal.value) return
@@ -188,6 +200,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  stopTrayNav?.()
   status.stopShellPoll?.()
 })
 </script>

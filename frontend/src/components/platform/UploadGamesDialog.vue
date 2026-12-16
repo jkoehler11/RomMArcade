@@ -16,7 +16,8 @@ const queryClient = useQueryClient()
 const queue = ref<UploadItem[]>([])
 const running = ref(false)
 const progress = ref('')
-const over = ref(false)
+const dragDepth = ref(0)
+const over = computed(() => dragDepth.value > 0)
 const picker = ref<HTMLInputElement | null>(null)
 
 const ACCEPT = '.zip,.7z,.iso,.chd,.cue,.bin,.img,.gdi,.cdi,.rvz,.wbfs,.wia,.nsp,.xci,.3ds,.cia,.gba,.gbc,.gb,.nes,.sfc,.smc,.z64,.n64,.v64,.md,.gen,.sms,.gg,.pce,.ngp,.ws,.lnx,.a26,.a52,.a78,.j64,.jag,.32x,.vb,.rom,.dsk,.tap,.tzx,.adf,.st,.stx,.ipf,.hdv,.dol,.elf,.gcm,.wad,.xiso,.pbp,.cso,.mds,.mdf,.toc,.ccd,.sub,.dat'
@@ -27,10 +28,11 @@ watch(() => props.visible, (open) => {
   if (!open) return
   queue.value = []
   progress.value = ''
+  dragDepth.value = 0
 })
 
 function addFiles(files: FileList | File[] | null): void {
-  if (!files) return
+  if (!files || !files.length) return
   uploads.addToQueue(queue.value, [...files], props.platform)
 }
 
@@ -40,8 +42,34 @@ function onPick(event: Event): void {
   input.value = ''
 }
 
+/**
+ * The whole sheet accepts a drop, not just the dashed box.  The counter keeps
+ * the highlight steady while the pointer crosses child elements, and the
+ * webview's native drop interception is disabled in tauri.conf.json so these
+ * HTML5 events arrive in the desktop shell at all.
+ */
+function hasFiles(event: DragEvent): boolean {
+  const types = Array.from(event.dataTransfer?.types || [])
+  return types.includes('Files')
+}
+
+function onDragEnter(event: DragEvent): void {
+  if (!hasFiles(event)) return
+  dragDepth.value += 1
+}
+
+function onDragOver(event: DragEvent): void {
+  if (!hasFiles(event)) return
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+}
+
+function onDragLeave(event: DragEvent): void {
+  if (!hasFiles(event)) return
+  dragDepth.value = Math.max(0, dragDepth.value - 1)
+}
+
 function onDrop(event: DragEvent): void {
-  over.value = false
+  dragDepth.value = 0
   addFiles(event.dataTransfer?.files || null)
 }
 
@@ -86,22 +114,23 @@ async function start(): Promise<void> {
     :draggable="false"
     @update:visible="emit('update:visible', $event)"
   >
-    <div class="stack">
+    <div
+      class="stack upload-sheet"
+      :class="{ dragging: over }"
+      @dragenter.prevent="onDragEnter"
+      @dragover.prevent="onDragOver"
+      @dragleave.prevent="onDragLeave"
+      @drop.prevent="onDrop"
+    >
       <p class="note">
         The file lands in RomM's folder for this platform and RomM scans it straight away. A .zip
         stays a single game: RomM reads inside it, and it is unpacked when you install. Close this
         sheet and the transfer keeps going in Activities.
       </p>
 
-      <label
-        class="upload-drop"
-        :class="{ over }"
-        @dragover.prevent="over = true"
-        @dragleave="over = false"
-        @drop.prevent="onDrop"
-      >
+      <label class="upload-drop" :class="{ over }">
         <AppIcon name="upload" :size="20" />
-        <span>Choose files, or drop them here. They go into RomM's {{ label }} folder.</span>
+        <span>Choose files, or drop them anywhere in this sheet. They go into RomM's {{ label }} folder.</span>
         <input ref="picker" type="file" multiple class="hidden" :accept="ACCEPT" @change="onPick">
       </label>
 
