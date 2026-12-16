@@ -78,6 +78,28 @@ describe('hero cover aura', () => {
     expect(noCover.find('.hero-aura').exists()).toBe(false)
   })
 
+  it('lays a game banner over the hero when RomM or a screenshot supplies one', () => {
+    const detail = { ...(rom() as RomDetail), hero: '/api/hero/116', hero_source: 'screenshot' }
+    const wrapper = mount(GameHero, {
+      props: { rom: detail, platformSlug: 'snes' },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    expect(wrapper.get('.game-hero').classes()).toContain('has-banner')
+    expect(wrapper.get('.hero-aura.hero-banner img').attributes('src')).toBe('/api/hero/116')
+  })
+
+  it('falls back to the blurred cover aura when the banner fails to load', async () => {
+    const detail = { ...(rom() as RomDetail), hero: '/api/hero/116', hero_source: 'fanart' }
+    const wrapper = mount(GameHero, {
+      props: { rom: detail, platformSlug: 'snes' },
+      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    })
+    await wrapper.get('.hero-banner img').trigger('error')
+    expect(wrapper.find('.hero-banner').exists()).toBe(false)
+    expect(wrapper.get('.game-hero').classes()).not.toContain('has-banner')
+    expect(wrapper.get('.hero-aura img').attributes('src')).toBe('/api/cover/116?size=large')
+  })
+
   it('lays the cover art behind the game hero only when the game has a cover', () => {
     const detail = rom() as RomDetail
     const withCover = mount(GameHero, {

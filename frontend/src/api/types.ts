@@ -551,6 +551,10 @@ export interface RomDetail extends Rom {
   similar_igdb?: IgdbCard[]
   patch_folder?: string
   screenshots?: string[]
+  /** Local proxy URL for the game's wide banner art (fanart or a screenshot). */
+  hero?: string
+  /** What `hero` resolved to: `hero`, `fanart`, `screenshot`, or `cover`. */
+  hero_source?: string
   files?: RomFile[]
   target_name?: string
   media?: Media
