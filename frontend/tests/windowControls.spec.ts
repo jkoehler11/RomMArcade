@@ -23,6 +23,44 @@ vi.mock('@tauri-apps/api/window', () => ({
   }),
 }))
 
+// The shell's maximised state arrives over the Tauri event bus, and the boot
+// seed rides app_status; both are stubbed per row.
+const bus = vi.hoisted(() => {
+  const handlers: Record<string, Array<(event: { payload: unknown }) => void>> = {}
+  return {
+    handlers,
+    emit(name: string, payload: unknown) {
+      for (const handler of [...(handlers[name] ?? [])]) handler({ payload })
+    },
+    reset() {
+      for (const key of Object.keys(handlers)) handlers[key].length = 0
+    },
+  }
+})
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
+    ;(bus.handlers[name] ??= []).push(handler)
+    return () => {
+      const list = bus.handlers[name] ?? []
+      const index = list.indexOf(handler)
+      if (index >= 0) list.splice(index, 1)
+    }
+  }),
+}))
+const shell = vi.hoisted(() => ({
+  maximized: null as boolean | null,
+  invokes: [] as string[],
+}))
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (command: string) => {
+    shell.invokes.push(command)
+    if (command === 'app_status') {
+      return { version: '0.21.12', build: '', runtime: 'tauri', maximized: shell.maximized }
+    }
+    return null
+  }),
+}))
+
 function mountBar(props: Record<string, unknown> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -89,12 +127,10 @@ describe('WindowControls', () => {
   it('labels Maximize as Restore once the Tauri window is maximized, and back', async () => {
     ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
     tauri.max = false
+    shell.maximized = false
     const wrapper = mountBar({ controls: true })
-    await wrapper.vm.$nextTick()
-    await wrapper.vm.$nextTick()
-    expect(wrapper.find('button[aria-label="Maximize"]').exists()).toBe(true)
+    await vi.waitFor(() => expect(wrapper.find('button[aria-label="Maximize"]').exists()).toBe(true))
     await wrapper.get('button[aria-label="Maximize"]').trigger('click')
-    await wrapper.vm.$nextTick()
     await vi.waitFor(() => expect(wrapper.find('button[aria-label="Restore"]').exists()).toBe(true))
     await wrapper.get('button[aria-label="Restore"]').trigger('click')
     await vi.waitFor(() => expect(wrapper.find('button[aria-label="Maximize"]').exists()).toBe(true))
@@ -332,6 +368,148 @@ describe('WindowControls', () => {
       expect(wrapper.find('#no-window-note').exists()).toBe(true)
       expect(call).not.toHaveBeenCalled()
       wrapper.unmount()
+    })
+  })
+
+  describe('maximized boot: one trusted source and a neutral gap state', () => {
+    const Tauri = () => (window as unknown as Record<string, unknown>)
+    const button = (wrapper: ReturnType<typeof mountBar>) => wrapper.findAll('.window-controls button')[1]
+
+    beforeEach(() => {
+      Tauri().__TAURI_INTERNALS__ = {}
+      tauri.max = false
+      tauri.isMaximized.mockClear()
+      shell.maximized = null
+      shell.invokes = []
+      bus.reset()
+    })
+
+    afterEach(() => {
+      delete Tauri().__TAURI_INTERNALS__
+      vi.useRealTimers()
+      document.body.innerHTML = ''
+    })
+
+    it('holds the control neutral while the state is unknown and never disabled', async () => {
+      const wrapper = mountBar()
+      const control = button(wrapper)
+      expect(control.attributes('aria-label')).toBe('Window size')
+      expect(control.attributes('aria-disabled')).toBe('true')
+      expect(control.attributes('title')).toBeUndefined()
+      expect(control.attributes('disabled')).toBeUndefined()
+      expect(control.attributes('aria-busy')).toBeUndefined()
+      expect(control.classes()).toContain('is-neutral')
+      expect(control.find('.glyph-neutral').exists()).toBe(true)
+      expect(control.find('.glyph-max').exists()).toBe(false)
+      expect(control.find('.glyph-restore').exists()).toBe(false)
+      // The neutral control announces nothing but the window-sized gap.
+      expect(control.text()).toBe('')
+      wrapper.unmount()
+    })
+
+    it('swallows click and Enter/Space while neutral, with no request and no pressed state', async () => {
+      const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+      const wrapper = mountBar()
+      const control = button(wrapper)
+      await control.trigger('click')
+      await control.trigger('keydown', { key: 'Enter' })
+      await control.trigger('keydown', { key: ' ' })
+      ;(wrapper.vm as unknown as { maximizeFrom: (e: unknown) => void }).maximizeFrom({ target: document.createElement('div') })
+      expect(call).not.toHaveBeenCalled()
+      expect(tauri.toggleMaximize).not.toHaveBeenCalled()
+      expect(control.attributes('disabled')).toBeUndefined()
+      expect(control.attributes('aria-label')).toBe('Window size')
+      expect(wrapper.find('.glyph-neutral').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('mutates the same button node and keeps focus across neutral → Restore → Maximize', async () => {
+      const wrapper = mountBar()
+      const control = button(wrapper)
+      ;(control.element as HTMLElement).focus()
+      expect(document.activeElement).toBe(control.element)
+      await vi.waitFor(() => expect(bus.handlers['window-maximized']?.length).toBe(1))
+      bus.emit('window-maximized', true)
+      await wrapper.vm.$nextTick()
+      expect(button(wrapper).element).toBe(control.element)
+      expect(document.activeElement).toBe(control.element)
+      expect(control.attributes('aria-label')).toBe('Restore')
+      expect(control.find('.glyph-restore').exists()).toBe(true)
+      expect(control.attributes('aria-disabled')).toBeUndefined()
+      expect(control.classes()).not.toContain('is-neutral')
+      bus.emit('window-maximized', false)
+      await wrapper.vm.$nextTick()
+      expect(button(wrapper).element).toBe(control.element)
+      expect(document.activeElement).toBe(control.element)
+      expect(control.attributes('aria-label')).toBe('Maximize')
+      expect(control.find('.glyph-max').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('fills the gap from the app_status seed without calling isMaximized', async () => {
+      shell.maximized = true
+      const wrapper = mountBar()
+      await vi.waitFor(() => expect(wrapper.find('button[aria-label="Restore"]').exists()).toBe(true))
+      expect(shell.invokes).toContain('app_status')
+      expect(tauri.isMaximized).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('lets a state event win over a null seed and ignores a stale seed', async () => {
+      shell.maximized = null
+      const wrapper = mountBar()
+      await vi.waitFor(() => expect(bus.handlers['window-maximized']?.length).toBe(1))
+      bus.emit('window-maximized', true)
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('button[aria-label="Restore"]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('ignores a map-time resize while neutral instead of reading a racy false', async () => {
+      const wrapper = mountBar()
+      window.dispatchEvent(new Event('resize'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(tauri.isMaximized).not.toHaveBeenCalled()
+      expect(button(wrapper).attributes('aria-label')).toBe('Window size')
+      wrapper.unmount()
+    })
+
+    it('resolves neutral at the 500 ms deadline from the post-map read', async () => {
+      vi.useFakeTimers()
+      tauri.max = true
+      const wrapper = mountBar()
+      expect(button(wrapper).attributes('aria-label')).toBe('Window size')
+      await vi.advanceTimersByTimeAsync(499)
+      expect(button(wrapper).attributes('aria-label')).toBe('Window size')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(tauri.isMaximized).toHaveBeenCalledTimes(1)
+      expect(button(wrapper).attributes('aria-label')).toBe('Restore')
+      expect(button(wrapper).classes()).not.toContain('is-neutral')
+      wrapper.unmount()
+    })
+
+    it('degrades to Maximize when the deadline read fails rather than staying neutral', async () => {
+      vi.useFakeTimers()
+      tauri.isMaximized.mockRejectedValueOnce(new Error('window gone'))
+      const wrapper = mountBar()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(button(wrapper).attributes('aria-label')).toBe('Maximize')
+      wrapper.unmount()
+    })
+
+    it('uses the same event for the unmaximize edge and unregisters on unmount', async () => {
+      const wrapper = mountBar()
+      await vi.waitFor(() => expect(bus.handlers['window-maximized']?.length).toBe(1))
+      bus.emit('window-maximized', true)
+      await wrapper.vm.$nextTick()
+      expect(button(wrapper).attributes('aria-label')).toBe('Restore')
+      bus.emit('window-maximized', false)
+      await wrapper.vm.$nextTick()
+      expect(button(wrapper).attributes('aria-label')).toBe('Maximize')
+      expect(tauri.isMaximized).not.toHaveBeenCalled()
+      expect(bus.handlers['window-maximized']?.length).toBe(1)
+      wrapper.unmount()
+      expect(bus.handlers['window-maximized']?.length).toBe(0)
     })
   })
 })
