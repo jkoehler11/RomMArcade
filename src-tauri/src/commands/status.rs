@@ -120,10 +120,7 @@ mod tests {
         // Null rather than false: false would let the boot frame paint Maximize
         // while the window manager is about to maximize the window.
         assert_eq!(status_payload(None, absent()).maximized, None);
-        assert_eq!(
-            status_payload(Some(true), absent()).maximized,
-            Some(true)
-        );
+        assert_eq!(status_payload(Some(true), absent()).maximized, Some(true));
         let json = serde_json::to_string(&status_payload(None, absent())).unwrap();
         assert!(json.contains("\"maximized\":null"), "{json}");
     }
@@ -131,7 +128,10 @@ mod tests {
     #[test]
     fn app_status_carries_the_backend_fields() {
         let absent_json = serde_json::to_string(&status_payload(None, absent())).unwrap();
-        assert!(absent_json.contains("\"backend\":\"absent\""), "{absent_json}");
+        assert!(
+            absent_json.contains("\"backend\":\"absent\""),
+            "{absent_json}"
+        );
         assert!(
             absent_json.contains("\"backend_error\":null"),
             "{absent_json}"
@@ -144,7 +144,10 @@ mod tests {
             log_path: Some("/tmp/app.log".to_string()),
         };
         let failed_json = serde_json::to_string(&status_payload(None, failed)).unwrap();
-        assert!(failed_json.contains("\"backend\":\"bundled\""), "{failed_json}");
+        assert!(
+            failed_json.contains("\"backend\":\"bundled\""),
+            "{failed_json}"
+        );
         assert!(
             failed_json.contains("\"backend_error\":\"sidecar exited with code 1\""),
             "{failed_json}"

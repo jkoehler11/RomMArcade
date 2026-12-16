@@ -624,7 +624,10 @@ mod tests {
         let mut state = BackendState::initial(true);
         let generation = state.begin_attempt();
         assert_eq!(generation, 1);
-        state.mark_ready(51234, Some("/home/user/.config/rommarcade/logs/app.log".to_string()));
+        state.mark_ready(
+            51234,
+            Some("/home/user/.config/rommarcade/logs/app.log".to_string()),
+        );
         assert_eq!(state.phase, Phase::Ready { port: 51234 });
         assert!(state.is_settled());
         let view = state.view();
@@ -644,7 +647,10 @@ mod tests {
         state.mark_failed(exited_reason(Some(1)));
         let view = state.view();
         assert_eq!(view.backend, "bundled");
-        assert_eq!(view.backend_error.as_deref(), Some("sidecar exited with code 1"));
+        assert_eq!(
+            view.backend_error.as_deref(),
+            Some("sidecar exited with code 1")
+        );
         assert_eq!(view.log_path.as_deref(), Some("/tmp/app.log"));
         // The failure is visible until a retry or shutdown bumps the generation.
         assert!(state.is_current(generation));
