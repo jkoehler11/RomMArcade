@@ -246,3 +246,35 @@ describe('the trimmed top bar', () => {
     expect(wrapper.find('.side-status').exists()).toBe(true)
   })
 })
+
+describe('the shared fatal copy', () => {
+  it('offers Try again and Copy details and never names a tray', async () => {
+    state.status = ref(baseStatus({ version: '', previous_version: '' }))
+    state.fatal = ref('The RomMArcade service did not answer within 10s.')
+    const copied: string[] = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+      },
+    })
+    const wrapper = await mountApp()
+    await nextTick()
+    await nextTick()
+
+    const empty = wrapper.get('.view .empty')
+    expect(empty.get('h3').text()).toBe("RomMArcade can't start")
+    expect(empty.get('p').text()).toBe(
+      "The service behind this window isn't answering. Restart RomMArcade. If it still happens, copy the details below into a bug report.",
+    )
+    expect(empty.text()).not.toContain('tray menu')
+    const buttons = empty.findAll('.row button')
+    expect(buttons.map((button) => button.text())).toEqual(['Try again', 'Copy details'])
+
+    await buttons[1].trigger('click')
+    await nextTick()
+    expect(copied).toEqual(['The RomMArcade service did not answer within 10s.'])
+  })
+})
