@@ -1,39 +1,56 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import type { InstallJob } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
+import { useUploadsStore, type UploadItem } from '@/composables/useUploads'
 import { fmtBytes, fmtSpeed, installLabel } from '@/lib/format'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 
 /**
- * The Downloads page: the same install queue the tray watches, with room to
- * read it.  Jobs live for the run that started them (unfinished ones resume on
- * the next launch), so this is a live queue, not a permanent download history.
+ * The Activities page: both transfer queues this machine runs — installs and
+ * firmware downloads, plus uploads sent from a platform's Upload game sheet.
+ * Rows live for the run that started them (unfinished downloads resume on the
+ * next launch; interrupted uploads stay so their file can be chosen again).
  */
 const downloads = useDownloadsStore()
+const uploads = useUploadsStore()
+const router = useRouter()
 const refreshing = ref(false)
 const cancelling = ref('')
+const clearing = ref(false)
 
-const ACTIVE = ['queued', 'downloading', 'verifying', 'extracting']
+const ACTIVE_DOWNLOAD = ['queued', 'downloading', 'verifying', 'extracting']
+const ACTIVE_UPLOAD = ['queued', 'uploading', 'processing', 'scanning']
+
 const jobs = computed<InstallJob[]>(() => downloads.jobs.value || [])
-const active = computed(() => jobs.value.filter((job) => ACTIVE.includes(job.status)))
-const recent = computed(() => jobs.value.filter((job) => !ACTIVE.includes(job.status)))
-const done = computed(() => jobs.value.filter((job) => job.status === 'done').length)
-const failed = computed(() => jobs.value.filter((job) => job.status === 'error').length)
+const uploadItems = computed<UploadItem[]>(() => uploads.items.value || [])
+const hasAny = computed(() => jobs.value.length > 0 || uploadItems.value.length > 0)
+
+const activeDownloads = computed(() => jobs.value.filter((job) => ACTIVE_DOWNLOAD.includes(job.status)))
+const recentDownloads = computed(() => jobs.value.filter((job) => !ACTIVE_DOWNLOAD.includes(job.status)))
+const activeUploads = computed(() => uploadItems.value.filter((item) => ACTIVE_UPLOAD.includes(item.state)))
+const recentUploads = computed(() => uploadItems.value.filter((item) => !ACTIVE_UPLOAD.includes(item.state)))
+
+const activeCount = computed(() => activeDownloads.value.length + activeUploads.value.length)
+const doneCount = computed(() =>
+  jobs.value.filter((job) => job.status === 'done').length
+  + uploadItems.value.filter((item) => item.state === 'done').length,
+)
+const failedCount = computed(() =>
+  jobs.value.filter((job) => job.status === 'error').length
+  + uploadItems.value.filter((item) => item.state === 'error').length,
+)
 
 const sub = computed(() => {
-  if (!jobs.value.length) return 'Installs and firmware fetched by this machine appear here while they run.'
-  const parts = [`${active.value.length} in progress`]
-  if (done.value) parts.push(`${done.value} completed`)
-  if (failed.value) parts.push(`${failed.value} failed`)
+  if (!hasAny.value) return 'Installs, firmware and uploads appear here while they run.'
+  const parts = [`${activeCount.value} in progress`]
+  if (doneCount.value) parts.push(`${doneCount.value} completed`)
+  if (failedCount.value) parts.push(`${failedCount.value} failed`)
   return `${parts.join(' · ')} · kept for this run of the app`
 })
-
-function isActive(job: InstallJob): boolean {
-  return ACTIVE.includes(job.status)
-}
 
 function percent(job: InstallJob): number {
   if (job.status === 'done') return 100
@@ -84,6 +101,72 @@ function clock(ts: number | null | undefined): string {
     : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+function formatClock(ts: number | null | undefined): string {
+  if (!ts) return ''
+  const date = new Date(Number(ts))
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function uploadPercent(item: UploadItem): number {
+  if (item.state === 'done') return 100
+  return Math.max(0, Math.min(100, Math.round(Number(item.percent || 0))))
+}
+
+function uploadStatusLabel(item: UploadItem): string {
+  if (item.state === 'uploading') return `${uploadPercent(item)}%`
+  if (item.state === 'processing') return 'Processing'
+  if (item.state === 'scanning') return 'Scanning'
+  if (item.state === 'queued') return 'Queued'
+  if (item.state === 'done') return 'Done'
+  if (item.state === 'error') return 'Failed'
+  if (item.state === 'canceled') return 'Canceled'
+  if (item.state === 'interrupted') return 'Interrupted'
+  return 'Queued'
+}
+
+function uploadStatusClass(item: UploadItem): string {
+  if (item.state === 'done') return 'done'
+  if (item.state === 'error') return 'error'
+  if (item.state === 'canceled') return 'canceled'
+  if (item.state === 'interrupted') return 'interrupted'
+  if (item.state === 'queued') return 'queued'
+  return 'active'
+}
+
+function uploadIcon(item: UploadItem): string {
+  if (item.state === 'done') return 'check'
+  if (item.state === 'error' || item.state === 'interrupted') return 'alert'
+  return 'upload'
+}
+
+function uploadNote(item: UploadItem): string {
+  if (item.state === 'interrupted') {
+    return `${fmtBytes(item.sent || 0)} of ${fmtBytes(item.size || 0)} sent when the app closed. Add the file again.`
+  }
+  if (item.state === 'uploading') {
+    const speed = fmtSpeed(item.speed)
+    return `${fmtBytes(item.sent || 0)} of ${fmtBytes(item.size || 0)}${speed ? ` · ${speed}` : ''}`
+  }
+  if (item.state === 'processing') return item.message || 'RomM is still processing it'
+  if (item.state === 'scanning') return `Scanning ${item.platformLabel}`
+  if (item.state === 'queued') return `Waiting to upload · ${item.platformLabel}`
+  if (item.state === 'done') return item.message || 'Uploaded'
+  if (item.state === 'canceled') return 'Canceled before it finished'
+  return item.message || 'The upload failed'
+}
+
+function uploadClock(item: UploadItem): string {
+  const terminal = ['done', 'error', 'canceled'].includes(item.state)
+  return formatClock(terminal ? item.finishedAt || item.startedAt : item.startedAt)
+}
+
+function retryUpload(item: UploadItem): void {
+  const platform = uploads.forget(item)
+  if (platform) void router.push({ path: `/platform/${encodeURIComponent(platform)}`, query: { upload: '1' } })
+}
+
 async function refresh(): Promise<void> {
   refreshing.value = true
   try {
@@ -102,13 +185,14 @@ async function cancel(job: InstallJob): Promise<void> {
   }
 }
 
-const clearable = computed(() => jobs.value.filter((job: InstallJob) => ['done', 'canceled'].includes(job.status)).length)
-const clearing = ref(false)
+const clearable = computed(() => jobs.value.filter((job) => ['done', 'canceled'].includes(job.status)).length
+  + uploadItems.value.filter((item) => ['done', 'canceled'].includes(item.state)).length)
 
 async function clearAll(): Promise<void> {
   if (!clearable.value) return
   clearing.value = true
   try {
+    uploads.clearFinished()
     await downloads.clearFinished()
   } finally {
     clearing.value = false
@@ -121,7 +205,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageHeader eyebrow="Downloads" title="Downloads" :sub="sub">
+  <PageHeader eyebrow="Activities" title="Activities" :sub="sub">
     <template #actions>
       <button class="btn small" type="button" :disabled="refreshing" @click="refresh">
         <AppIcon name="refresh" :size="14" /> Refresh
@@ -130,7 +214,7 @@ onMounted(() => {
         class="btn small"
         type="button"
         :disabled="clearing || !clearable"
-        :title="clearable ? 'Remove completed and cancelled downloads from this list' : 'Nothing finished or cancelled to clear'"
+        :title="clearable ? 'Remove completed and cancelled transfers from this list' : 'Nothing finished or cancelled to clear'"
         @click="clearAll"
       >
         <AppIcon name="trash" :size="14" /> {{ clearing ? 'Clearing…' : 'Clear All' }}
@@ -139,10 +223,10 @@ onMounted(() => {
   </PageHeader>
 
   <EmptyState
-    v-if="!jobs.length"
+    v-if="!hasAny"
     glyph="download"
-    title="Nothing is downloading"
-    body="Install a game from its page or the Library, or fetch BIOS files from a platform. Installs appear here while they download and extract."
+    title="No activity yet"
+    body="Install a game from its page or the Library, fetch BIOS files from a platform, or upload games from a platform page. Transfers appear here while they run."
   >
     <div class="row">
       <RouterLink class="btn primary" to="/library"><AppIcon name="cart" /> Browse the Library</RouterLink>
@@ -151,25 +235,25 @@ onMounted(() => {
   </EmptyState>
 
   <template v-else>
-    <div class="info-cards dl-summary" role="group" aria-label="Download counts">
+    <div class="info-cards dl-summary" role="group" aria-label="Activity counts">
       <div class="info-card">
         <span class="k">In progress</span>
-        <span class="v">{{ active.length }}</span>
+        <span class="v">{{ activeCount }}</span>
       </div>
       <div class="info-card">
         <span class="k">Completed</span>
-        <span class="v">{{ done }}</span>
+        <span class="v">{{ doneCount }}</span>
       </div>
       <div class="info-card">
         <span class="k">Failed</span>
-        <span class="v">{{ failed }}</span>
+        <span class="v">{{ failedCount }}</span>
       </div>
     </div>
 
-    <section v-if="active.length" class="dl-section" aria-label="Downloads in progress">
+    <section v-if="activeCount" class="dl-section" aria-label="Activity in progress">
       <h2 class="dl-heading">In progress</h2>
       <div class="dl-list">
-        <article v-for="job in active" :key="job.id" class="dl-row" :class="statusClass(job)">
+        <article v-for="job in activeDownloads" :key="`d-${job.id}`" class="dl-row" :class="statusClass(job)">
           <span class="dl-art" aria-hidden="true">
             <AppIcon :name="job.kind === 'bios' ? 'chip' : 'cart'" :size="18" />
           </span>
@@ -210,13 +294,67 @@ onMounted(() => {
             </RouterLink>
           </div>
         </article>
+
+        <article v-for="item in activeUploads" :key="`u-${item.id}`" class="dl-row" :class="uploadStatusClass(item)">
+          <span class="dl-art" aria-hidden="true">
+            <AppIcon :name="uploadIcon(item)" :size="18" />
+          </span>
+          <div class="dl-main">
+            <div class="dl-title-row">
+              <span class="dl-name" :title="item.name">{{ item.name }}</span>
+              <span class="dl-status" :class="uploadStatusClass(item)">{{ uploadStatusLabel(item) }}</span>
+            </div>
+            <p class="dl-meta">
+              Upload<template v-if="item.platformLabel"> · {{ item.platformLabel }}</template>
+              <template v-if="item.size"> · {{ fmtBytes(item.size) }}</template>
+              <template v-if="item.startedAt"> · started {{ uploadClock(item) }}</template>
+            </p>
+            <div
+              class="dl-bar"
+              role="progressbar"
+              :aria-valuenow="uploadPercent(item)"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-label="`${item.name} upload progress`"
+            >
+              <i :style="{ width: `${Math.max(2, uploadPercent(item))}%` }" />
+            </div>
+            <p class="dl-note">{{ uploadNote(item) }}</p>
+          </div>
+          <div class="dl-actions">
+            <button
+              v-if="['queued', 'uploading'].includes(item.state)"
+              class="btn small"
+              type="button"
+              @click="uploads.cancel(item)"
+            >
+              <AppIcon name="close" :size="12" /> Cancel
+            </button>
+            <RouterLink
+              v-if="item.platform"
+              class="btn small ghost"
+              :to="`/platform/${encodeURIComponent(item.platform)}`"
+            >
+              Platform page
+            </RouterLink>
+          </div>
+        </article>
       </div>
     </section>
 
-    <section v-if="recent.length" class="dl-section" aria-label="Recent downloads">
+    <section
+      v-if="recentDownloads.length || recentUploads.length"
+      class="dl-section"
+      aria-label="Recent activity"
+    >
       <h2 class="dl-heading">Recent</h2>
       <div class="dl-list">
-        <article v-for="job in recent" :key="job.id" class="dl-row" :class="statusClass(job)">
+        <article
+          v-for="job in recentDownloads"
+          :key="`d-${job.id}`"
+          class="dl-row"
+          :class="statusClass(job)"
+        >
           <span class="dl-art" aria-hidden="true">
             <AppIcon :name="job.kind === 'bios' ? 'chip' : job.status === 'done' ? 'check' : 'alert'" :size="18" />
           </span>
@@ -238,11 +376,47 @@ onMounted(() => {
             </RouterLink>
           </div>
         </article>
+
+        <article v-for="item in recentUploads" :key="`u-${item.id}`" class="dl-row" :class="uploadStatusClass(item)">
+          <span class="dl-art" aria-hidden="true">
+            <AppIcon :name="uploadIcon(item)" :size="18" />
+          </span>
+          <div class="dl-main">
+            <div class="dl-title-row">
+              <span class="dl-name" :title="item.name">{{ item.name }}</span>
+              <span class="dl-status" :class="uploadStatusClass(item)">{{ uploadStatusLabel(item) }}</span>
+            </div>
+            <p class="dl-meta">
+              Upload<template v-if="item.platformLabel"> · {{ item.platformLabel }}</template>
+              <template v-if="item.size"> · {{ fmtBytes(item.size) }}</template>
+              <template v-if="item.startedAt || item.finishedAt"> · {{ uploadClock(item) }}</template>
+            </p>
+            <p class="dl-note">{{ uploadNote(item) }}</p>
+          </div>
+          <div class="dl-actions">
+            <button
+              v-if="item.state === 'interrupted'"
+              class="btn small"
+              type="button"
+              @click="retryUpload(item)"
+            >
+              <AppIcon name="upload" :size="12" /> Add again
+            </button>
+            <RouterLink
+              v-if="item.platform"
+              class="btn small ghost"
+              :to="`/platform/${encodeURIComponent(item.platform)}`"
+            >
+              Platform page
+            </RouterLink>
+          </div>
+        </article>
       </div>
     </section>
 
     <p class="dl-foot">
-      Unfinished downloads resume the next time RomMArcade starts. Finished and failed rows stay for this run.
+      Unfinished downloads resume the next time RomMArcade starts, and interrupted uploads stay
+      listed so you can choose their file again. Finished and failed rows stay for this run.
     </p>
   </template>
 </template>
@@ -262,12 +436,14 @@ onMounted(() => {
 }
 .dl-row.done { border-color: rgba(85, 242, 164, .2); }
 .dl-row.error { border-color: rgba(255, 122, 122, .28); }
+.dl-row.interrupted { border-color: rgba(245, 184, 61, .28); }
 .dl-art {
   width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px;
   border: 1px solid var(--line-soft); background: rgba(52, 242, 232, .06); color: var(--cyan);
 }
 .dl-row.done .dl-art { color: var(--green); background: rgba(85, 242, 164, .08); }
 .dl-row.error .dl-art { color: var(--red); background: rgba(255, 122, 122, .08); }
+.dl-row.interrupted .dl-art { color: var(--amber); background: rgba(245, 184, 61, .08); }
 .dl-main { min-width: 0; display: grid; gap: 6px; }
 .dl-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .dl-name { font-weight: 650; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
@@ -280,6 +456,7 @@ onMounted(() => {
 .dl-status.active { color: var(--cyan); border-color: rgba(52, 242, 232, .35); background: rgba(52, 242, 232, .08); }
 .dl-status.done { color: var(--green); border-color: rgba(85, 242, 164, .3); background: rgba(85, 242, 164, .08); }
 .dl-status.error { color: var(--red); border-color: rgba(255, 122, 122, .35); background: rgba(255, 122, 122, .08); }
+.dl-status.interrupted { color: var(--amber); border-color: rgba(245, 184, 61, .35); background: rgba(245, 184, 61, .08); }
 .dl-meta { margin: 0; font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: .02em; }
 .dl-bar { height: 5px; border-radius: 8px; background: rgba(255, 255, 255, .1); overflow: hidden; }
 .dl-bar i { display: block; height: 100%; border-radius: inherit; background: var(--cyan); transition: width .2s linear; }

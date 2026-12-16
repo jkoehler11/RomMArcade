@@ -83,9 +83,11 @@ for minutes and still be one click from its progress. Once nothing is running th
 is a **×** again, and it dismisses the tray and its finished rows. A new transfer — an
 install, an upload — opens the tray again on its own.
 
-**Clear All** in the tray header (and on the Downloads page) drops completed and cancelled
+**Clear All** in the tray header (and on the Activities page) drops completed and cancelled
 rows only: active transfers, interrupted uploads and failures stay where you can still read
-them.
+them. The **Activities** page in the sidebar lists both queues — installs and firmware
+downloads alongside uploads from every platform — with the same progress, cancel, **Add
+again** and platform links as the tray.
 
 ## A `.zip` stays one file
 

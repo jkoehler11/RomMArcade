@@ -87,6 +87,17 @@ export async function tauriOnMaximized(handler: (maximized: boolean) => void): P
   })
 }
 
+/**
+ * Tray menu destinations: the shell shows the window and emits the hash path
+ * the menu item names.  Only local routes it built itself are accepted.
+ */
+export async function tauriOnTrayNavigate(handler: (path: string) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<string>('tray-navigate', (event) => {
+    if (typeof event.payload === 'string' && event.payload.startsWith('/')) handler(event.payload)
+  })
+}
+
 /** Whether the native window is maximised, for the Maximize/Restore label. */
 export async function tauriIsMaximized(): Promise<boolean> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
