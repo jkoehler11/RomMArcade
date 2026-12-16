@@ -92,6 +92,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture has its own sidebar button, Settings sits on one tab strip, and the top bar is trimmed back.' },
     { text: 'Jukebox playback names the missing GStreamer package instead of hanging, and Downloads can clear finished rows.' },
   ],
+  // The frameless chrome pass (#437/#438): controls live in the sticky topbar
+  // and the rail carries the brand.  Universal for every desktop home.
+  '0.21.9': [
+    { text: 'The window controls now live in the top bar with the brand at the top of the sidebar, and the bar stays put while the page scrolls instead of scrolling away with it.' },
+    { text: 'On narrow windows the close-confirm wraps inside the bar, the search box keeps text selection, and Maximize shows a Restore state after it maximizes.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
