@@ -440,6 +440,10 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
     # 6.x takes it at creation (no visible un-maximized frame); 5.x needs the
     # call after the loop starts.
     begin_maximized = want_maximized and _supports_maximized(webview)
+    # pywebview's Window has maximize() and restore(), not toggle_maximize, so
+    # the control hook remembers which end it is at: a second Maximize press
+    # must restore instead of calling maximize() on an already-maximized window.
+    maximized_state = {"maximized": bool(begin_maximized)}
 
     def open_window(url: str):
         kwargs = dict(window_kwargs)
@@ -459,6 +463,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
             if want_maximized and not begin_maximized:
                 try:
                     window.maximize()
+                    maximized_state["maximized"] = True
                 except Exception:  # noqa: BLE001 - a backend without it still runs
                     pass
 
@@ -552,12 +557,25 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
             method()
             return {"supported": True}
         if action in ("maximize", "restore"):
-            # pywebview exposes toggle, not a maximized setter on every backend.
-            method = getattr(window, "toggle_maximize", None) or getattr(window, "maximize", None)
+            # A backend with a real toggle owns its own state.  pywebview has
+            # maximize()/restore() only: pick by the state this hook remembers,
+            # so pressing Maximize twice maximizes and then restores.
+            toggle = getattr(window, "toggle_maximize", None)
+            if toggle is not None:
+                toggle()
+                maximized_state["maximized"] = not maximized_state["maximized"]
+                return {"supported": True, "maximized": maximized_state["maximized"]}
+            want = (not maximized_state["maximized"]) if action == "maximize" else False
+            if maximized_state["maximized"] == want:
+                return {"supported": True, "maximized": want}
+            method = getattr(window, "maximize" if want else "restore", None)
             if method is None:
+                # No restore on this backend: a no-op second call would read as
+                # a dead control, so say so rather than pretend.
                 return {"supported": False}
             method()
-            return {"supported": True, "maximized": None}
+            maximized_state["maximized"] = want
+            return {"supported": True, "maximized": want}
         if action == "drag":
             # GTK starts a move from a button press on the window itself.  The
             # webview does not expose it on every backend, so this reports
