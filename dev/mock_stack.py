@@ -670,6 +670,11 @@ def build_library():
                                    "main_plus_extra": 108000, "main_plus_extra_count": 4}
                                   if index == 0 else {}),
                 "files": game_files,
+                "merged_screenshots": (
+                    [] if rid == 102 else [
+                        f"/assets/romm/resources/roms/{platform_id}/{rid}/screenshots/0.svg"
+                    ]
+                ),
                 "_color": COLORS[rid % len(COLORS)],
             })
     return roms
@@ -809,6 +814,24 @@ def cover_svg(rom):
 </svg>'''
 
 
+def screenshot_svg(rom):
+    """A wide placeholder shot so the game page can show its banner art."""
+    a, b = rom["_color"]
+    title = rom["name"].replace("&", "&amp;").replace("<", "&lt;")
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="620" viewBox="0 0 1920 620">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{a}"/><stop offset=".55" stop-color="{b}"/><stop offset="1" stop-color="#0b1220"/></linearGradient>
+<radialGradient id="glow" cx=".72" cy=".3" r=".55"><stop offset="0" stop-color="rgba(255,255,255,.38)"/><stop offset="1" stop-color="rgba(255,255,255,0)"/></radialGradient>
+</defs>
+<rect width="1920" height="620" fill="url(#sky)"/>
+<rect width="1920" height="620" fill="url(#glow)"/>
+<path d="M0 470 L360 330 L640 445 L980 280 L1320 430 L1600 310 L1920 430 L1920 620 L0 620 Z" fill="rgba(7,11,20,.55)"/>
+<path d="M0 520 L280 420 L560 505 L900 360 L1250 500 L1540 390 L1920 520 L1920 620 L0 620 Z" fill="rgba(7,11,20,.75)"/>
+<text x="64" y="104" fill="rgba(244,248,252,.72)" font-family="system-ui,sans-serif" font-size="30" letter-spacing="10" font-weight="700">{rom["platform_slug"].upper()}</text>
+<text x="64" y="190" fill="#f4f8fc" font-family="system-ui,sans-serif" font-size="74" font-weight="800">{title}</text>
+</svg>'''
+
+
 class MockRomM(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -846,6 +869,13 @@ class MockRomM(BaseHTTPRequestHandler):
             if not match:
                 return self._bytes(b"not found", "text/plain", 404)
             return self._bytes(platform_logo_svg(slug, match[1]).encode(), "image/svg+xml")
+        if path.startswith("/assets/romm/resources/"):
+            try:
+                rid = int(path.split("/")[6])
+                rom = next(r for r in ROMS if r["id"] == rid)
+            except Exception:
+                return self._bytes(b"not found", "image/svg+xml", 404)
+            return self._bytes(screenshot_svg(rom).encode(), "image/svg+xml")
         if path.startswith("/assets/"):
             try:
                 rid = int(path.split("/")[3])

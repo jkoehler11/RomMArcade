@@ -221,6 +221,16 @@ a { color: inherit; text-decoration: none; }
 .hero-aura { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .hero-aura img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 26%; transform: scale(1.18); filter: blur(26px) saturate(1.1) brightness(.72); opacity: .5; }
 .hero-aura::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 14, 26, .08) 0%, rgba(10, 14, 26, .58) 24%, rgba(10, 14, 26, .92) 46%, rgba(10, 14, 26, .98) 100%); }
+/* A game's own wide banner (fanart or a screenshot) fills the game hero
+   plainly instead of blurring like the cover aura: keep the art readable
+   and darken only the left and the lower band the title sits on. */
+.game-hero.has-banner { min-height: clamp(260px, 30vw, 430px); align-items: end; }
+.game-hero .hero-aura.hero-banner img { transform: none; filter: none; opacity: 1; object-position: 50% 34%; }
+.game-hero .hero-aura.hero-banner::after {
+  background:
+    linear-gradient(180deg, rgba(8, 12, 22, .04) 0%, rgba(8, 12, 22, .12) 40%, rgba(8, 12, 22, .64) 74%, rgba(8, 12, 22, .94) 100%),
+    linear-gradient(90deg, rgba(8, 12, 22, .82) 0%, rgba(8, 12, 22, .45) 36%, rgba(8, 12, 22, .08) 70%, rgba(8, 12, 22, .2) 100%);
+}
 .hero > *:not(.hero-aura), .game-hero > *:not(.hero-aura) { position: relative; z-index: 1; }
 .hero-art { position: relative; width: 100%; aspect-ratio: 3 / 4; border-radius: 8px; overflow: hidden; border: 1px solid var(--line-soft); background: var(--panel-2); }
 .hero-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

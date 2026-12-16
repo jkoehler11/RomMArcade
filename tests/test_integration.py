@@ -3280,6 +3280,54 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn(52, [shot["id"] for shot in payload["media"]["screenshots"]["user"]])
 
 
+    def test_09_hero_banner_falls_back_from_artwork_to_a_screenshot(self):
+        self.addCleanup(setattr, FakeRomM, "rom_extra", {})
+        status, payload = self.call("/api/roms/180")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["rom"]["hero"], "/api/hero/180")
+        self.assertEqual(payload["rom"]["hero_source"], "screenshot")
+        status, headers, data = self.fetch("/api/hero/180")
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("Content-Type"), "image/png")
+        self.assertEqual(data, PNG)
+
+        FakeRomM.rom_extra = {"ss_metadata": {"fanart_path": "roms/13/180/fanart/fanart.png"}}
+        self.app._cache_clear()
+        status, payload = self.call("/api/roms/180")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["rom"]["hero_source"], "fanart")
+        status, headers, data = self.fetch("/api/hero/180")
+        self.assertEqual(status, 200)
+        self.assertEqual(data, PNG)
+
+        FakeRomM.rom_extra = {"resolved_artwork": [
+            {"slot": "hero", "url": "/assets/romm/resources/roms/13/180/hero/hero.png"},
+        ]}
+        self.app._cache_clear()
+        status, payload = self.call("/api/roms/180")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["rom"]["hero_source"], "hero")
+
+        # A candidate that the server cannot serve must fall through to the
+        # screenshot instead of leaving the game page without a banner.
+        FakeRomM.rom_extra = {"resolved_artwork": [
+            {"slot": "hero", "url": "/api/not-a-banner"},
+        ]}
+        self.app._cache_clear()
+        status, headers, data = self.fetch("/api/hero/180")
+        self.assertEqual(status, 200)
+        self.assertEqual(data, PNG)
+
+        FakeRomM.rom_extra = {"merged_screenshots": [], "all_user_screenshots": []}
+        self.app._cache_clear()
+        status, payload = self.call("/api/roms/180")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["rom"]["hero"], "")
+        self.assertEqual(payload["rom"]["hero_source"], "cover")
+        status, payload = self.call("/api/hero/180")
+        self.assertEqual(status, 404, payload)
+
+
 class CheevosStoreTests(unittest.TestCase):
     """The remembered account is a secret with a narrow public face."""
 

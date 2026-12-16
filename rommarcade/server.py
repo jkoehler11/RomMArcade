@@ -137,6 +137,7 @@ KIOSK_ALLOWED_WRITES = {
 }
 
 COVER_LIMIT = 12 * 1024 * 1024
+HERO_LIMIT = 12 * 1024 * 1024
 BADGE_LIMIT = 1024 * 1024
 SOUNDTRACK_LIMIT = 200 * 1024 * 1024
 SCREENSHOT_LIMIT = 4 * 1024 * 1024
@@ -2155,6 +2156,8 @@ class App:
                 path = shot.get("path") if isinstance(shot, dict) else shot
                 if isinstance(path, str) and path:
                     screenshots.append(path)
+            hero_candidates = _hero_candidates(rom)
+            rom_id = int(rom.get("id") or 0)
             out.update(
                 {
                     "summary": rom.get("summary") or "",
@@ -2178,6 +2181,13 @@ class App:
                     # Patcher saves there instead of Downloads.
                     "patch_folder": _game_folder(mapping),
                     "screenshots": screenshots,
+                    # The game page's wide art: a server hero/fanart slot
+                    # first, then a screenshot; the cover aura is the page's
+                    # own last fallback, so it is named but not proxied here.
+                    "hero": f"/api/hero/{rom_id}" if hero_candidates and rom_id else "",
+                    "hero_source": hero_candidates[0][0] if hero_candidates else (
+                        "cover" if cover else ""
+                    ),
                     "files": _detail_files(rom),
                     "target_name": rom_target_name(rom),
                     "media": _rom_media(rom),
@@ -3572,6 +3582,10 @@ class App:
         match = re.fullmatch(r"/api/roms/(\d+)", path)
         if method == "GET" and match:
             return 200, JSON, {"rom": self.rom_detail(int(match.group(1)))}
+
+        match = re.fullmatch(r"/api/hero/(\d+)", path)
+        if method == "GET" and match:
+            return self._hero(int(match.group(1)))
 
         match = re.fullmatch(r"/api/cover/(\d+)", path)
         if method == "GET" and match:
@@ -6723,6 +6737,81 @@ class App:
             json.dump({"type": content_type}, handle)
         return 200, {"Content-Type": content_type, "Cache-Control": "max-age=86400"}, data
 
+    # -- hero banners -----------------------------------------------------
+    def _hero(self, rom_id: int) -> tuple[int, dict[str, str], bytes]:
+        """Stream the wide art behind a game page, cached like a cover.
+
+        Candidates come from RomM's own metadata (a hero/fanart artwork slot,
+        ScreenScraper's fanart, then a screenshot); a candidate that answers
+        nothing usable falls through to the next instead of leaving a hole.
+        """
+        server = self.active_server()
+        if not server:
+            raise HttpError(404, "No server configured.")
+        rom = self.rom_detail(int(rom_id))
+        candidates = _hero_candidates(rom)
+        if not candidates:
+            raise HttpError(404, "This game has no banner artwork.")
+        directory = os.path.join(cache_dir(), "heroes", str(server.get("id")))
+        for source, reference in candidates:
+            digest = hashlib.sha256(reference.encode("utf-8")).hexdigest()[:20]
+            path = os.path.join(directory, f"{int(rom_id)}-{digest}.img")
+            meta_path = path + ".json"
+            if os.path.exists(path) and os.path.exists(meta_path):
+                try:
+                    with open(meta_path, "r", encoding="utf-8") as handle:
+                        meta = json.load(handle)
+                    with open(path, "rb") as handle:
+                        return 200, {
+                            "Content-Type": meta.get("type") or "image/jpeg",
+                            "Cache-Control": "private, max-age=86400",
+                        }, handle.read()
+                except (OSError, json.JSONDecodeError):
+                    pass
+            declared, data = "", b""
+            try:
+                if reference.startswith(("http://", "https://")):
+                    # ScreenScraper's fanart URL carries the server's dev
+                    # credentials in its query; fetch it here, never in the page.
+                    request = urllib.request.Request(reference, headers={"User-Agent": USER_AGENT})
+                    with urllib.request.urlopen(request, timeout=25) as response:
+                        declared = response.headers.get("Content-Type") or ""
+                        data = response.read(HERO_LIMIT + 1)
+                else:
+                    response = self.client(server).open(reference, timeout=30)
+                    try:
+                        declared = response.headers.get("Content-Type") or ""
+                        data = response.read(HERO_LIMIT + 1)
+                    finally:
+                        response.close()
+            except (RomMError, OSError, ValueError):
+                continue
+            if not data or len(data) > HERO_LIMIT:
+                continue
+            content_type = _image_type(data, declared)
+            if not content_type.startswith("image/"):
+                continue
+            os.makedirs(directory, exist_ok=True)
+            temp = path + ".tmp"
+            with open(temp, "wb") as handle:
+                handle.write(data)
+            os.replace(temp, path)
+            with open(meta_path, "w", encoding="utf-8") as handle:
+                json.dump({"type": content_type, "source": source}, handle)
+            for name in os.listdir(directory):
+                if name.startswith(f"{int(rom_id)}-") and name not in (
+                    os.path.basename(path), os.path.basename(meta_path)
+                ) and (name.endswith(".img") or name.endswith(".img.json")):
+                    try:
+                        os.remove(os.path.join(directory, name))
+                    except OSError:
+                        pass
+            return 200, {
+                "Content-Type": content_type,
+                "Cache-Control": "private, max-age=86400",
+            }, data
+        raise HttpError(502, "That game's banner artwork could not be loaded.")
+
     def _platform_logo(self, platform_id: int) -> tuple[int, dict[str, str], bytes]:
         server = self.active_server()
         if not server:
@@ -7421,6 +7510,74 @@ def _media_content_type(kind: str, declared: str, data: bytes) -> str:
 def _content_disposition(disposition: str, file_name: str) -> str:
     ascii_name = str(file_name or "").encode("ascii", "replace").decode("ascii").replace('"', "_")
     return f'{disposition}; filename="{ascii_name}"' if ascii_name else disposition
+
+
+def _hero_candidates(rom: dict[str, Any]) -> list[tuple[str, str]]:
+    """Wide artwork for a game's banner, best first.
+
+    A RomM that exposes a hero artwork slot comes first, then ScreenScraper's
+    fanart (RomM's stored file, or the provider URL when only that was kept),
+    and a screenshot last.  The cover is the game page's own fallback and is
+    not a candidate here.
+    """
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(source: str, reference: Any) -> None:
+        ref = str(reference or "").strip()
+        if not ref:
+            return
+        if ref.startswith(("http://", "https://")):
+            normalised = ref
+        elif ref.startswith("/assets/romm/"):
+            normalised = ref
+        else:
+            normalised = "/assets/romm/resources/" + ref.lstrip("/")
+        if normalised in seen:
+            return
+        seen.add(normalised)
+        out.append((source, normalised))
+
+    artwork = rom.get("resolved_artwork")
+    if isinstance(artwork, list):
+        for slot in ("hero", "fanart"):
+            for item in artwork:
+                if not isinstance(item, dict) or item.get("is_video"):
+                    continue
+                if str(item.get("slot") or "").lower() == slot:
+                    add(slot, item.get("url"))
+                    break
+
+    ss = rom.get("ss_metadata")
+    if isinstance(ss, dict):
+        add("fanart", ss.get("fanart_path"))
+        fanart_url = str(ss.get("fanart_url") or "").strip()
+        if fanart_url.startswith(("http://", "https://")):
+            add("fanart", fanart_url)
+
+    for key in ("merged_screenshots", "screenshots"):
+        shots = rom.get(key)
+        if not isinstance(shots, list):
+            continue
+        for shot in shots:
+            path = shot.get("path") if isinstance(shot, dict) else shot
+            if isinstance(path, str) and path.strip():
+                add("screenshot", path)
+                break
+
+    rows = rom.get("all_user_screenshots")
+    if not isinstance(rows, list):
+        rows = [
+            shot
+            for shot in rom.get("user_screenshots") or []
+            if isinstance(shot, dict) and shot.get("is_gallery", True)
+        ]
+    for shot in rows:
+        if isinstance(shot, dict) and shot.get("id"):
+            add("screenshot", f"/api/screenshots/{int(shot['id'])}/content")
+            break
+
+    return out
 
 
 def _rom_media(rom: dict[str, Any]) -> dict[str, Any]:

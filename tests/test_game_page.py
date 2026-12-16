@@ -21,6 +21,7 @@ from rommarcade.romm import RomMError
 from rommarcade.server import (
     App,
     _age_rating_rows,
+    _hero_candidates,
     _igdb_card_rows,
     PATCH_DISK_RESERVE,
 )
@@ -239,6 +240,68 @@ class EnrichTests(unittest.TestCase):
         self.assertEqual(fields["age_ratings"], [])
         self.assertEqual(fields["hltb"], {})
         self.assertEqual(fields["similar_igdb"], [])
+
+
+class HeroArtworkTests(unittest.TestCase):
+    def detail(self, **extra):
+        return _App(_Client()).enrich_rom(dict(ROM, **extra), detail=True)
+
+    def test_a_screenshot_is_the_banner_when_no_wide_art_exists(self):
+        fields = self.detail(merged_screenshots=[
+            "/assets/romm/resources/roms/1/415/screenshots/0.jpg",
+            "/assets/romm/resources/roms/1/415/screenshots/1.jpg",
+        ])
+        self.assertEqual(fields["hero"], "/api/hero/415")
+        self.assertEqual(fields["hero_source"], "screenshot")
+        candidates = _hero_candidates(dict(
+            ROM, merged_screenshots=["/assets/romm/resources/roms/1/415/screenshots/0.jpg"]
+        ))
+        self.assertEqual(candidates, [(
+            "screenshot", "/assets/romm/resources/roms/1/415/screenshots/0.jpg"
+        )])
+
+    def test_romm_artwork_slot_wins_over_a_screenshot(self):
+        fields = self.detail(
+            resolved_artwork=[
+                {"slot": "fanart", "url": "/assets/romm/resources/roms/1/415/fanart/fanart.png?ts=1"},
+                {"slot": "cover", "url": "/assets/romm/resources/roms/1/415/cover/big.png"},
+            ],
+            merged_screenshots=["/assets/romm/resources/roms/1/415/screenshots/0.jpg"],
+        )
+        self.assertEqual(fields["hero_source"], "fanart")
+        self.assertEqual(_hero_candidates(dict(
+            ROM,
+            resolved_artwork=[{"slot": "fanart", "url": "/assets/romm/resources/roms/1/415/fanart/fanart.png?ts=1"}],
+        )), [("fanart", "/assets/romm/resources/roms/1/415/fanart/fanart.png?ts=1")])
+
+    def test_a_hero_slot_beats_fanart_and_video_entries_are_skipped(self):
+        rom = dict(ROM, resolved_artwork=[
+            {"slot": "hero", "url": "/assets/romm/resources/roms/1/415/hero/video.webm", "is_video": True},
+            {"slot": "fanart", "url": "/assets/romm/resources/roms/1/415/fanart/fanart.png"},
+            {"slot": "hero", "url": "/assets/romm/resources/roms/1/415/hero/hero.png"},
+        ])
+        self.assertEqual(_hero_candidates(rom)[0],
+                         ("hero", "/assets/romm/resources/roms/1/415/hero/hero.png"))
+
+    def test_screenscraper_fanart_is_used_from_its_stored_path_or_url(self):
+        stored = self.detail(ss_metadata={"fanart_path": "roms/13/415/fanart/fanart.png"})
+        self.assertEqual(stored["hero_source"], "fanart")
+        self.assertEqual(_hero_candidates(dict(
+            ROM, ss_metadata={"fanart_path": "roms/13/415/fanart/fanart.png"},
+        )), [("fanart", "/assets/romm/resources/roms/13/415/fanart/fanart.png")])
+        remote = "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=x&media=fanart"
+        fields = self.detail(ss_metadata={"fanart_url": remote})
+        self.assertEqual(fields["hero_source"], "fanart")
+        self.assertEqual(_hero_candidates(dict(ROM, ss_metadata={"fanart_url": remote})),
+                         [("fanart", remote)])
+
+    def test_the_cover_is_only_named_once_the_wide_art_runs_out(self):
+        with_cover = self.detail(path_cover_large="/assets/roms/13/415/cover/big.png")
+        self.assertEqual(with_cover["hero"], "")
+        self.assertEqual(with_cover["hero_source"], "cover")
+        bare = self.detail(path_cover_large="", url_cover="")
+        self.assertEqual(bare["hero"], "")
+        self.assertEqual(bare["hero_source"], "")
 
 
 class SimilarTests(unittest.TestCase):

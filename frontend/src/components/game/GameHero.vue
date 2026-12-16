@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Select from 'primevue/select'
 import type { PlatformMapping, RomDetail } from '@/api/types'
@@ -29,6 +29,11 @@ const actions = useRomActions()
 const menu = useGameMenu()
 
 const state = computed(() => gameState(props.rom))
+// A game's own wide banner is the page's backdrop when RomM or a screenshot
+// supplies one; if the proxy cannot load it the blurred cover aura takes over.
+const heroFailed = ref(false)
+watch(() => props.rom.id, () => { heroFailed.value = false })
+const heroUrl = computed(() => (props.rom.hero && !heroFailed.value ? props.rom.hero : ''))
 const mapping = computed<PlatformMapping>(() => props.rom.mapping || {})
 const emuOn = computed(() => mapping.value.enabled !== false)
 const blocker = computed(() => playBlocker(mapping.value))
@@ -114,8 +119,11 @@ function openMore(event: MouseEvent): void {
     <span aria-current="page">{{ rom.name }}</span>
   </nav>
 
-  <div class="game-hero">
-    <div v-if="rom.cover" class="hero-aura" aria-hidden="true">
+  <div class="game-hero" :class="{ 'has-banner': Boolean(heroUrl) }">
+    <div v-if="heroUrl" class="hero-aura hero-banner" aria-hidden="true">
+      <img :src="heroUrl" alt="" loading="eager" @error="heroFailed = true">
+    </div>
+    <div v-else-if="rom.cover" class="hero-aura" aria-hidden="true">
       <img :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
     </div>
     <div class="art">
