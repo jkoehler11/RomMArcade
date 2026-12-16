@@ -295,6 +295,10 @@ class App:
         # Non-empty when a rebuild failed and the previous snapshot is being
         # served; `/api/roms` reports it so the shelf can say it is behind.
         self._library_stale = ""
+        # The last library snapshot survives a restart, so the home page paints
+        # from it instead of waiting for RomM's slow paged scan.  A count probe
+        # and the ten-minute TTL still refresh it.
+        self._load_library_snapshot()
         self.downloads = DownloadManager(
             self.state,
             self.log_file,
@@ -1178,18 +1182,42 @@ class App:
     def _build_library(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         try:
-            offset = 0
-            total = 0
-            while offset < MAX_LIBRARY:
-                data = self.client().roms(limit=500, offset=offset, with_files=True)
-                batch = data.get("items") or []
-                if not batch:
-                    break
-                items.extend(_trim_rom(rom) for rom in batch if _is_game_rom(rom))
-                offset += len(batch)
-                total = int(data.get("total") or 0)
-                if total and offset >= total:
-                    break
+            # The shelf keeps covers, genres and the top-level file name; it
+            # never uses the provider metadata blobs (RetroAchievements arrays
+            # alone reach 100 KB per game).  Leaving them out makes each page a
+            # fifth of the size and the parse noticeably cheaper.  Pages are
+            # fetched a few at a time: RomM serves 500 rows per request, so a
+            # 2,300-game library used to be five slow round trips in a row
+            # before the home page could paint.
+            first = self.client().roms(
+                limit=500, offset=0, with_files=True, with_provider_metadata=False,
+            )
+            batches: dict[int, list[dict[str, Any]]] = {0: first.get("items") or []}
+            total = int(first.get("total") or 0)
+            step = len(batches[0])
+            if step and total:
+                offsets = list(range(step, min(total, MAX_LIBRARY), step))
+                if len(offsets) == 1:
+                    more = self.client().roms(
+                        limit=500, offset=offsets[0], with_files=True,
+                        with_provider_metadata=False,
+                    )
+                    batches[offsets[0]] = more.get("items") or []
+                elif offsets:
+                    from concurrent.futures import ThreadPoolExecutor
+
+                    def page(offset: int) -> tuple[int, list[dict[str, Any]]]:
+                        data = self.client().roms(
+                            limit=500, offset=offset, with_files=True,
+                            with_provider_metadata=False,
+                        )
+                        return offset, data.get("items") or []
+
+                    with ThreadPoolExecutor(max_workers=min(4, len(offsets))) as pool:
+                        for offset, batch in pool.map(page, offsets):
+                            batches[offset] = batch
+            for offset in sorted(batches):
+                items.extend(_trim_rom(rom) for rom in batches[offset] if _is_game_rom(rom))
         except RomMError as exc:
             # The read failed.  Answering an empty list made "RomM would not
             # answer" look like "the library is empty" (and cached that lie for
@@ -1206,7 +1234,54 @@ class App:
             self._library_probe_at = _now()
             self._library_stale = ""
         self._cache_set("library-total", total)
-        return self._cache_set("library", collapse_sibling_roms(items))
+        collapsed = collapse_sibling_roms(items)
+        self._save_library_snapshot(collapsed, total)
+        return self._cache_set("library", collapsed)
+
+    def _library_snapshot_path(self) -> str:
+        server = self.active_server() or {}
+        ident = str(server.get("id") or "").strip()
+        safe = "".join(ch for ch in ident if ch.isalnum() or ch in "-_")[:64]
+        if not safe:
+            return ""
+        return os.path.join(cache_dir(), "libraries", f"{safe}.json")
+
+    def _load_library_snapshot(self) -> None:
+        path = self._library_snapshot_path()
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                payload = json.load(handle)
+            if not isinstance(payload, dict) or int(payload.get("schema") or 0) != 1:
+                return
+            items = payload.get("items")
+            if not isinstance(items, list) or "total" not in payload:
+                return
+            total = int(payload.get("total") or 0)
+        except (OSError, ValueError, TypeError):
+            return
+        now = _now()
+        with self._lock:
+            self._cache["library"] = (now, items)
+            self._cache["library-total"] = (now, total)
+            self._library_probe_at = 0.0
+
+    def _save_library_snapshot(self, items: list[dict[str, Any]], total: int) -> None:
+        path = self._library_snapshot_path()
+        if not path:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            temp = f"{path}.{os.getpid()}.tmp"
+            with open(temp, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {"schema": 1, "saved_at": _now(), "total": int(total), "items": items},
+                    handle, ensure_ascii=False, separators=(",", ":"),
+                )
+            os.replace(temp, path)
+        except (OSError, TypeError, ValueError) as exc:
+            self.log(f"library snapshot could not be saved: {exc}")
 
     def refresh_library(self) -> dict[str, Any]:
         """Forget the library and platform lists, then answer with what is there.

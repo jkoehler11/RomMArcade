@@ -233,6 +233,7 @@ class RomMClient:
         order_dir: str = "asc",
         with_files: bool = False,
         rom_ids: Iterable[int] | None = None,
+        with_provider_metadata: bool | None = None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {
             "limit": max(1, min(int(limit), 500)),
@@ -252,6 +253,8 @@ class RomMClient:
             params["order_dir"] = order_dir
         if with_files:
             params["with_files"] = "true"
+        if with_provider_metadata is not None:
+            params["with_provider_metadata"] = "true" if with_provider_metadata else "false"
         data = self.json("GET", "/api/roms", params)
         if isinstance(data, list):  # very old builds
             return {"items": data, "total": len(data), "limit": params["limit"], "offset": params["offset"]}
