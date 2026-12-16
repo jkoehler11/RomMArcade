@@ -162,6 +162,44 @@ class BlockingGeometryWindow(FakeWindow):
         self._y = value
 
 
+class GtkNative:
+    """pywebview's `Window.native` on GTK: a Gtk.Window with unmaximize().
+
+    `maximize()`/`unmaximize()` emit the window-state event pywebview turns
+    into `events.maximized`/`events.restored`; the fake fires them the same
+    way so the desktop shell's own state follows the window.
+    """
+
+    def __init__(self, window):
+        self.window = window
+        self.unmaximize_calls = 0
+
+    def maximize(self):
+        self.window.maximized_calls += 1
+        self.window._maximized = True
+        self.window.events.maximized.fire()
+
+    def unmaximize(self):
+        self.unmaximize_calls += 1
+        self.window._maximized = False
+        self.window.events.restored.fire()
+
+
+class GtkFakeWindow(FakeWindow):
+    """A FakeWindow shaped like pywebview's GTK window (native.unmaximize)."""
+
+    def __init__(self, title, url, **kwargs):
+        super().__init__(title, url, **kwargs)
+        self.native = GtkNative(self)
+
+
+class StuckGtkNative(GtkNative):
+    """A window manager that refuses unmaximize: no state change, no event."""
+
+    def unmaximize(self):
+        self.unmaximize_calls += 1
+
+
 class FakeWebview(types.ModuleType):
     """pywebview 5 shape: no `maximized=` on create_window."""
 
@@ -192,6 +230,23 @@ class FakeWebview6(FakeWebview):
         if maximized:
             kwargs["maximized"] = True
         return self._remember(title, url, kwargs)
+
+
+class GtkFakeWebview(FakeWebview6):
+    def _remember(self, title, url, kwargs):
+        window = GtkFakeWindow(title, url, **kwargs)
+        self.windows.append(window)
+        return window
+
+
+class StuckGtkWebview(GtkFakeWebview):
+    """A GTK window whose WM ignores unmaximize: no state change, no event."""
+
+    def _remember(self, title, url, kwargs):
+        window = GtkFakeWindow(title, url, **kwargs)
+        window.native = StuckGtkNative(window)
+        self.windows.append(window)
+        return window
 
 
 class FakeWebviewStorage(FakeWebview6):
@@ -492,6 +547,62 @@ class DesktopShellTests(unittest.TestCase):
         self.assertTrue(state["maximized"])
         window.events.restored.fire()
         self.assertFalse(state["maximized"])
+
+    def test_gtk_unmaximize_uses_native_and_replies_with_the_windows_state(self):
+        # pywebview's restore() only deiconifies; the GTK window's unmaximize()
+        # is the real restore.  The reply reports the window event, not a wish.
+        fake = GtkFakeWebview()
+        sys.modules["webview"] = fake
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        try:
+            self.assertEqual(self._run(), 0)
+        finally:
+            desktop.App = real_app
+        window = fake.windows[-1]
+        control = seen["app"].window_control
+        # First run maximizes through after_start's pywebview maximize().
+        self.assertTrue(seen["app"].window_maximized["maximized"])
+        self.assertEqual(control("maximize"), {"supported": True, "maximized": False})
+        self.assertEqual(window.native.unmaximize_calls, 1)
+        self.assertFalse(seen["app"].window_maximized["maximized"])
+        self.assertEqual(control("maximize"), {"supported": True, "maximized": True})
+        self.assertTrue(seen["app"].window_maximized["maximized"])
+        self.assertEqual(control("restore"), {"supported": True, "maximized": False})
+        self.assertEqual(window.native.unmaximize_calls, 2)
+
+    def test_a_refused_unmaximize_does_not_flip_the_state(self):
+        fake = StuckGtkWebview()
+        sys.modules["webview"] = fake
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        with mock.patch.object(desktop, "WINDOW_STATE_WAIT", 0.05):
+            try:
+                self.assertEqual(self._run(), 0)
+            finally:
+                desktop.App = real_app
+        window = fake.windows[-1]
+        control = seen["app"].window_control
+        self.assertTrue(seen["app"].window_maximized["maximized"])
+        # The WM ignored unmaximize: the window is still maximized, so the
+        # label says Restore rather than claiming a restore that did not happen.
+        self.assertEqual(control("maximize"), {"supported": True, "maximized": True})
+        self.assertEqual(window.native.unmaximize_calls, 1)
+        self.assertTrue(seen["app"].window_maximized["maximized"])
 
     def test_a_kiosk_launch_starts_fullscreen_and_toggles_from_there(self):
         seen = {}
