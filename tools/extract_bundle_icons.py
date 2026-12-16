@@ -131,7 +131,8 @@ const svgs = %s;
 def rasterise_svgs(svgs, tmpdir):
     """{id: svg text} -> {id: PNG bytes} via headless Chrome canvas drawImage."""
     import base64
-    html = os.path.join(tmpdir, 'raster.html')
+    # Chrome needs an absolute file:// URL; --out may be relative to the cwd.
+    html = os.path.abspath(os.path.join(tmpdir, 'raster.html'))
     with open(html, 'w', encoding='utf-8') as f:
         f.write(RASTER_HTML % json.dumps(svgs))
     chrome = find_chrome()
