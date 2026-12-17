@@ -146,6 +146,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: "Update checks work again in the installed app. When an emulator's update feed can't be read, the Updates page says that check failed instead of listing it under Updated outside RomMArcade." },
     { text: "Jukebox Play uses this computer's GStreamer plugins, so it plays instead of locking up the window. When they're missing, Play stays disabled and the Jukebox names the packages to install." },
   ],
+  // One line, Big Picture only: the PIN sheets are the cabinet's, and the
+  // labels/glyph are visible on every unlock and every PIN change; a desktop
+  // home with Big Picture off has no PIN sheet (#510).
+  '0.21.19': [
+    { text: "Big Picture's PIN sheet fills a dot for each digit you type, names each button by its action (Turn on, Set PIN, Continue), and shows a delete glyph on its last key instead of an X.", bigPicture: true },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
