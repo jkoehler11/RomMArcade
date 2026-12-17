@@ -157,6 +157,18 @@ export const CHANGES: Record<string, Change[]> = {
   // Tauri sidecar only), and #517's cleared refusal shows only after a wrong
   // PIN is retyped.  The empty list is the point.
   '0.21.20': [],
+  // Patch release: HTTPS feeds in the installed app, Big Picture launch
+  // feedback and fullscreen lock, the Jukebox bar row/minimise, the emulator
+  // badge, Windows frameless, and persistent What's New dismissal.
+  '0.21.21': [
+    { text: 'Emulator and update feeds work again in the installed app, instead of failing with a certificate error.' },
+    { text: 'The game page shows the emulator that will launch the game beside Play, including when the platform uses Automatic.' },
+    { text: 'The Jukebox bar sits below the page instead of covering the last row, and can be minimised to a pill that restores without losing the queue.' },
+    { text: "The What's New card stays dismissed after you click Got it, instead of coming back a few minutes later." },
+    { text: 'Windows opens frameless like Linux, with the window controls in the top bar.' },
+    { text: 'In fullscreen the window controls are hidden until you leave fullscreen.' },
+    { text: 'Big Picture stays fullscreen, and starting a game shows a starting overlay that clears when it launches, fails or times out.', bigPicture: true },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
