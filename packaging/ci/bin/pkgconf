@@ -1,0 +1,21 @@
+#!/bin/sh
+# pkgconf wrapper for the Tauri AppImage build (#506).
+#
+# linuxdeploy-plugin-gtk copies libgobject and libgio into the AppDir through
+# explicit `linuxdeploy --library=...` arguments, which bypass linuxdeploy's
+# LINUXDEPLOY_EXCLUDED_LIBRARIES filter.  The AppImage must resolve glib from
+# the host so it agrees with the host's GStreamer (0.21.18 bundled glib 2.80
+# lacked g_sort_array for Arch glib 2.90).  Answer the plugin's libdir lookup
+# for those two packages with an existing empty directory so it finds nothing
+# to list; every other query (schemasdir, giomoduledir, gtk+-3.0, ...) passes
+# through to the real pkg-config.
+case "$1 $2" in
+  "--variable=libdir gobject-2.0" | "--variable=libdir gio-2.0")
+    empty="${TMPDIR:-/tmp}/rommarcade-linuxdeploy-empty"
+    mkdir -p "$empty"
+    printf '%s\n' "$empty"
+    ;;
+  *)
+    exec pkg-config "$@"
+    ;;
+esac

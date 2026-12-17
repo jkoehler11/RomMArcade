@@ -215,6 +215,15 @@ class AppImageWiringTests(unittest.TestCase):
         self.assertIn("LINUXDEPLOY_EXCLUDED_LIBRARIES", build, "the env applies to the build step")
         self.assertIn("still bundles GStreamer", workflow)
         self.assertIn("still bundles glib or a host-ABI partner", workflow)
+        self.assertIn('PATH="$PWD/packaging/ci/bin:$PATH"', build)
+
+    def test_the_gtk_plugin_cannot_force_copy_glib_into_the_appimage(self) -> None:
+        path = os.path.join(ROOT, "packaging", "ci", "bin", "pkgconf")
+        self.assertTrue(os.access(path, os.X_OK), "the pkgconf wrapper must be executable")
+        with open(path, encoding="utf-8") as handle:
+            wrapper = handle.read()
+        self.assertIn('"--variable=libdir gobject-2.0" | "--variable=libdir gio-2.0"', wrapper)
+        self.assertIn('exec pkg-config "$@"', wrapper)
 
     def test_the_shell_drops_appruns_stale_gstreamer_paths(self) -> None:
         source = open(os.path.join(ROOT, "src-tauri", "src", "lib.rs"), encoding="utf-8").read()

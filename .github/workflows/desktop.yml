@@ -227,11 +227,16 @@ jobs:
           # host's glib.  Ubuntu 24.04's libglib-2.0.so.0 lacks `g_sort_array`,
           # which Arch's glib 2.90 needs for gstreamer 1.28, so the loader died
           # before the window (`symbol lookup error`, 0.21.18).  glib's own
-          # bundled ABI partners (pcre2, mount, gobject/gio/gmodule) go with
-          # it.  linuxdeploy reads this semicolon-separated fnmatch list itself,
-          # and nested plugin runs inherit it.
+          # glib's own bundled ABI partners (pcre2, mount) go with it.
+          # linuxdeploy-plugin-gtk still copies libgobject/libgio through
+          # explicit --library arguments that bypass this filter, so the build
+          # prepends packaging/ci/bin/pkgconf to hide their libdir from the
+          # plugin.  linuxdeploy reads this semicolon-separated fnmatch list
+          # itself, and nested plugin runs inherit it.
           LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*"
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+        run: |
+          export PATH="$PWD/packaging/ci/bin:$PATH"
+          npx tauri build --bundles ${{ matrix.bundles }}
 
       # The AppImage is extractable on the runner, so the Linux leg proves the
       # payload is inside the shipped installer and starts from that layout.
