@@ -122,4 +122,55 @@ describe('GameHero primary action', () => {
     const unmapped = mountHero(detail({ mapping: { enabled: true } }))
     expect(unmapped.get('.game-hero-actions .btn.primary').text()).toContain('Manage emulator')
   })
+
+  it('shows the emulator that would launch beside Play, naming Automatic when the mapping is auto', () => {
+    const automatic = mountHero(detail({
+      installed: { rom_id: 116 },
+      mapping: {
+        enabled: true,
+        path: '/roms/snes',
+        launcher: 'retroarch',
+        launcher_name: 'RetroArch',
+        emulator_choice: '',
+        emulators: [{ id: 'snes9x', name: 'Snes9x', installed: true }],
+      },
+    }))
+    const badge = automatic.get('.game-hero-actions .hero-emulator')
+    expect(badge.attributes('aria-label')).toBe('Plays with RetroArch')
+    expect(badge.attributes('title')).toBe('Plays with RetroArch (Automatic)')
+    expect(badge.find('img').exists()).toBe(true)
+    const actions = [...automatic.get('.game-hero-actions').element.children].map((el) => el.className)
+    expect(actions.indexOf('btn primary')).toBe(actions.indexOf('hero-emulator') + 1)
+
+    const chosen = mountHero(detail({
+      installed: { rom_id: 116 },
+      mapping: {
+        enabled: true,
+        path: '/roms/snes',
+        launcher: 'retroarch',
+        launcher_name: 'RetroArch',
+        emulator_choice: 'retroarch',
+      },
+    }))
+    expect(chosen.get('.hero-emulator').attributes('title')).toBe('Plays with RetroArch')
+
+    const custom = mountHero(detail({
+      installed: { rom_id: 116 },
+      mapping: {
+        enabled: true,
+        path: '/roms/snes',
+        launcher: 'custom-emu',
+        launcher_name: 'My Custom Emu',
+        emulator_choice: '',
+      },
+    }))
+    const chip = custom.get('.hero-emulator')
+    expect(chip.find('img').exists()).toBe(false)
+    expect(chip.get('.hero-emulator-name').text()).toBe('My Custom Emu')
+
+    const notInstalled = mountHero(detail({
+      mapping: { enabled: true, path: '/roms/snes', launcher: 'retroarch', launcher_name: 'RetroArch' },
+    }))
+    expect(notInstalled.find('.hero-emulator').exists()).toBe(false)
+  })
 })

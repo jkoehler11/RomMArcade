@@ -12,6 +12,7 @@ import type { RomDetail } from '@/api/types'
 
 const routerPush = vi.fn(async () => {})
 const confirmRequire = vi.fn()
+const toastMock = vi.hoisted(() => vi.fn())
 const apiMock = vi.hoisted(() => ({
   setFavorite: vi.fn(async () => ({ favorite: true })),
   setPlayNext: vi.fn(async () => ({ queued: true, created: false })),
@@ -43,7 +44,7 @@ vi.mock('@/composables/useRomActions', () => ({ useRomActions: () => actions }))
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({ server: ref({ url: 'http://romm.local' }) }),
 }))
-vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
+vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: toastMock }) }))
 
 import GameRail from '@/components/game/GameRail.vue'
 import { usePinnedGames } from '@/composables/usePinnedGames'
@@ -170,5 +171,40 @@ describe('GameRail', () => {
     expect(facts).toContain('ActRaiser.sfc')
     expect(wrapper.get('.rail-save').text()).toContain('Current save last used 2 days ago.')
     expect(wrapper.get('.rail-save').text()).toContain('Synced')
+  })
+
+  it('names the resolved emulator on Automatic and says EmuLibrary picks it when reset', async () => {
+    const mapping = {
+      enabled: true,
+      path: '/roms/snes',
+      launcher: 'retroarch',
+      launcher_name: 'RetroArch',
+      core: 'snes9x',
+      emulator_choice: '',
+      emulators: [
+        { id: 'retroarch', name: 'RetroArch', installed: true },
+        { id: 'bsnes', name: 'bsnes', installed: false },
+      ],
+    }
+    const wrapper = mount(GameRail, {
+      props: { rom: rom({ installed: undefined, mapping }), platformSlug: 'snes', saveNote: null },
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+          Select: {
+            props: ['modelValue', 'options'],
+            emits: ['update:modelValue'],
+            template: '<div class="select-stub"><slot name="value" :value="modelValue" /><button class="choose-auto" @click="$emit(\'update:modelValue\', \'auto\')">auto</button></div>',
+          },
+        },
+      },
+    })
+    const select = wrapper.get('.select-stub')
+    expect(select.text()).toContain('Automatic · RetroArch')
+    expect(select.find('img').exists()).toBe(true)
+    await wrapper.get('.choose-auto').trigger('click')
+    await Promise.resolve()
+    expect(apiMock.emulationChooseEmulator).toHaveBeenCalledWith('snes', '')
+    expect(toastMock).toHaveBeenCalledWith('EmuLibrary picks the emulator again', 'good', 3500)
   })
 })
