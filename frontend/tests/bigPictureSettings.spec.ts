@@ -168,6 +168,38 @@ describe('Big Picture settings', () => {
     expect(sheet.props('wait')).toBe(0)
   })
 
+  it('dismisses a live refusal on the first key but keeps one that started a wait', async () => {
+    const wrapper = mountView({ enabled: true, has_pin: true, platforms: [] })
+    const off = wrapper.findAll('button').find((button) => button.text().includes('Turn off'))
+    await off?.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    const { ApiError } = await import('@/api/client')
+    kioskDisable.mockImplementation(async () => {
+      throw new ApiError('Wrong PIN. 30 seconds before trying again.', 401, { attempts: 4, retry_after: 30 })
+    })
+    sheet.vm.$emit('submit', '9999')
+    await flushPromises()
+    expect(sheet.props('wait')).toBe(30)
+    sheet.vm.$emit('clear-refusal')
+    await flushPromises()
+    expect(sheet.props('refusal')).toBe('Wrong PIN. 30 seconds before trying again.')
+    expect(sheet.props('wait')).toBe(30)
+
+    const live = mountView({ enabled: true, has_pin: true, platforms: [] })
+    const offLive = live.findAll('button').find((button) => button.text().includes('Turn off'))
+    await offLive?.trigger('click')
+    const liveSheet = live.findComponent({ name: 'PinDialog' })
+    kioskDisable.mockImplementation(async () => {
+      throw new ApiError('Wrong PIN. 2 tries left.', 401, { attempts: 1, retry_after: 0, attempts_left: 2 })
+    })
+    liveSheet.vm.$emit('submit', '9999')
+    await flushPromises()
+    expect(liveSheet.props('refusal')).toBe('Wrong PIN. 2 tries left.')
+    liveSheet.vm.$emit('clear-refusal')
+    await flushPromises()
+    expect(liveSheet.props('refusal')).toBe('')
+    expect(liveSheet.props('wait')).toBe(0)
+  })
   it('gives every kiosk PIN path its own title, verb and busy label', async () => {
     const noPin = mountView({ enabled: false, has_pin: false, platforms: [] })
     await noPin.findAll('button').find((button) => button.text().includes('Set a PIN'))?.trigger('click')

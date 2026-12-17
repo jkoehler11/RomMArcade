@@ -134,6 +134,14 @@ function openCabinet(): void {
   window.location.assign('/bigpicture')
 }
 
+function clearPinRefusal(): void {
+  // The keypad only emits this when its field is live; the guard repeats the
+  // rule here so a future caller cannot wipe a running wait's explanation.
+  if (pinWaitSeconds.value > 0) return
+  pinRefusal.value = ''
+  clearPinWait()
+}
+
 // An empty allowlist means "everything", so clearing the last tick used to be
 // the widest possible setting arrived at by accident.  It is now a choice.
 const CHOOSE_ONE = 'Tick All platforms to show everything, or pick at least one.'
@@ -258,6 +266,7 @@ async function savePlatforms(next: string[]): Promise<void> {
       :wait="pinWaitSeconds"
       :refusal="pinRefusal"
       :available="pinWaitExpired"
+      @clear-refusal="clearPinRefusal"
       @submit="submitPin"
     />
   </div>

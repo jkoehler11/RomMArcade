@@ -250,6 +250,32 @@ describe('the PIN sheet under a lockout', () => {
     expect(wrapper.get('.btn.primary').attributes('disabled')).toBeDefined()
   })
 
+  it('announces the entered count without exposing the digits', async () => {
+    const wrapper = mountSheet({ wait: 0 })
+    const count = wrapper.get('.sr-only')
+    expect(count.attributes('role')).toBe('status')
+    expect(count.attributes('aria-live')).toBe('polite')
+    expect(count.text()).toBe('0 of 4 digits entered')
+    expect(wrapper.get('.pin-display').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.findAll('.pin-dot').every((dot) => dot.attributes('aria-hidden') === 'true')).toBe(true)
+    await wrapper.findAll('.pin-key').find((key) => key.text() === '7')?.trigger('click')
+    expect(count.text()).toBe('1 of 4 digits entered')
+    expect(count.text()).not.toContain('7')
+  })
+
+  it('keeps the count silent while a refusal speaks and asks to clear it on the first key', async () => {
+    const wrapper = mountSheet({ wait: 0, refusal: 'Wrong PIN. 2 tries left.' })
+    expect(wrapper.get('.sr-only').text()).toBe('')
+    await wrapper.findAll('.pin-key').find((key) => key.text() === '5')?.trigger('click')
+    expect(wrapper.emitted('clear-refusal')).toHaveLength(1)
+  })
+
+  it('leaves the refusal untouched while a wait runs', async () => {
+    const wrapper = mountSheet({ wait: 30, refusal: 'Too many tries. Wait 30 seconds before trying again.' })
+    await wrapper.get('.pin-sheet').trigger('keydown', { key: '7' })
+    expect(wrapper.emitted('clear-refusal')).toBeUndefined()
+  })
+
   it('leaves Enter alone on a control that owns it', async () => {
     const wrapper = mountSheet({ wait: 0 })
     for (const digit of ['1', '2', '3', '4']) {
