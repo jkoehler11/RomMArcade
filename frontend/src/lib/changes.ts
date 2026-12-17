@@ -128,6 +128,14 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'The About page shows the folder RomMArcade keeps its data in, and its facts card sits in two columns at desktop widths.' },
     { text: 'The first time the window goes to the system tray, RomMArcade says it is still running there and how to bring it back or quit.' },
   ],
+  // Big Picture session release: a game runs as a session with the cabinet
+  // naming it, controllers are recognised by hardware type, list rows carry
+  // metadata columns, and platform/emulator names draw their icon beside them.
+  '0.21.16': [
+    { text: 'Big Picture runs a game as a session: the launcher steps aside while the emulator runs, the cabinet shows which game is playing, and Start exits the game.', bigPicture: true },
+    { text: 'Settings → Controllers shows the pads it detected and the bindings they use, and the Big Picture hints name the buttons on the pad that is connected.' },
+    { text: 'The list view now has sortable metadata columns and keeps its actions column in reach while scrolling; platform and emulator names show their icon beside the text.' },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
