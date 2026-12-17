@@ -10,7 +10,7 @@ same `frontendDist` the Python desktop shell serves. In Phase 0 the shell starts
 without a Python process and answers one command, `app_status`:
 
 ```json
-{ "version": "0.21.20", "build": "", "runtime": "tauri" }
+{ "version": "0.21.21", "build": "", "runtime": "tauri" }
 ```
 
 `version` is read from `pyproject.toml` and `build` from `rommarcade/_build.py` — the
