@@ -205,11 +205,16 @@ class WebviewEnvironmentTests(unittest.TestCase):
 
 class AppImageWiringTests(unittest.TestCase):
     def test_the_build_keeps_gstreamer_out_of_the_appimage(self) -> None:
-        workflow = open(os.path.join(ROOT, ".github", "workflows", "desktop.yml"), encoding="utf-8").read()
-        self.assertIn('LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*"', workflow)
+        with open(os.path.join(ROOT, ".github", "workflows", "desktop.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        for pattern in ("libgstreamer-1.0.so*", "libgst*-1.0.so*", "libglib-2.0.so*",
+                        "libgobject-2.0.so*", "libgio-2.0.so*", "libgmodule-2.0.so*",
+                        "libpcre2-8.so*", "libmount.so*"):
+            self.assertIn(pattern, workflow, pattern)
         build = workflow.split("- name: Build Tauri bundle", 1)[1].split("- name:", 1)[0]
         self.assertIn("LINUXDEPLOY_EXCLUDED_LIBRARIES", build, "the env applies to the build step")
         self.assertIn("still bundles GStreamer", workflow)
+        self.assertIn("still bundles glib or a host-ABI partner", workflow)
 
     def test_the_shell_drops_appruns_stale_gstreamer_paths(self) -> None:
         source = open(os.path.join(ROOT, "src-tauri", "src", "lib.rs"), encoding="utf-8").read()
