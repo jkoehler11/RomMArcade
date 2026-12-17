@@ -46,6 +46,11 @@ vi.mock('@/api/client', () => {
     api: {
       saveConfig: (body: unknown) => saveConfig(body),
       kioskDisable: (pin: string) => kioskDisable(pin),
+      kiosk: async () => ({
+        lock: { enabled: true, has_pin: true, unlock_minutes: 10, idle_seconds: 120 },
+        kiosk: { enabled: true, has_pin: true, unlock_minutes: 10, idle_seconds: 120 },
+        authorized: true,
+      }),
     },
   }
 })
@@ -71,7 +76,7 @@ function mountView(kiosk: Record<string, unknown>) {
   return mount(KioskSettings, {
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
-      stubs: { ToggleSwitch: true, PinDialog: true },
+      stubs: { ToggleSwitch: true, PinDialog: true, LockTimingCard: true },
     },
   })
 }

@@ -362,6 +362,23 @@ export interface ConfigResponse {
   status: ServerStatus
 }
 
+/**
+ * `PUT /api/config` answers the lock state the write produced (#291): a
+ * lowering `unlock_minutes` save revokes the caller's own token, so the card
+ * paints `authorized: false` from this answer rather than a second read.
+ */
+export interface ConfigSaveResponse extends ConfigResponse {
+  lock: KioskStatus
+  kiosk: KioskStatus
+}
+
+/** `GET /api/kiosk`: the status under both names and the session fact at the top level. */
+export interface KioskAnswer {
+  lock: KioskStatus
+  kiosk: KioskStatus
+  authorized: boolean
+}
+
 /* --------------------------------------------------------------- library -- */
 
 export interface EmulatorCandidate {

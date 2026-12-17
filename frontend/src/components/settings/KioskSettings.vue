@@ -11,6 +11,7 @@ import { usePinWait } from '@/composables/usePinWait'
 import AppIcon from '../ui/AppIcon.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import PinDialog from './PinDialog.vue'
+import LockTimingCard from './LockTimingCard.vue'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -198,6 +199,8 @@ async function savePlatforms(next: string[]): Promise<void> {
       </div>
       <p v-if="!hasPin" class="note">Kiosk mode cannot be turned on without a PIN.</p>
     </div>
+
+    <LockTimingCard />
 
     <div class="card" style="margin-top:16px">
       <div class="card-head">
