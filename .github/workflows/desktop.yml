@@ -220,13 +220,23 @@ jobs:
       - name: Build Tauri bundle
         shell: bash
         env:
-          # linuxdeploy deploys libwebkit2gtk's dependencies, GStreamer
-          # included; the AppImage must not carry it (there is no plugin
-          # directory) so WebKitGTK resolves the host's GStreamer and plugins
-          # (#506).  linuxdeploy reads this semicolon-separated fnmatch list
+          # linuxdeploy deploys libwebkit2gtk's dependencies, GStreamer and
+          # glib included.  The AppImage must carry neither GStreamer (there is
+          # no plugin directory) nor glib: WebKitGTK resolves the host's
+          # GStreamer and plugins (#506), and the host's GStreamer links the
+          # host's glib.  Ubuntu 24.04's libglib-2.0.so.0 lacks `g_sort_array`,
+          # which Arch's glib 2.90 needs for gstreamer 1.28, so the loader died
+          # before the window (`symbol lookup error`, 0.21.18).  glib's own
+          # glib's own bundled ABI partners (pcre2, mount) go with it.
+          # linuxdeploy-plugin-gtk still copies libgobject/libgio through
+          # explicit --library arguments that bypass this filter, so the build
+          # prepends packaging/ci/bin/pkgconf to hide their libdir from the
+          # plugin.  linuxdeploy reads this semicolon-separated fnmatch list
           # itself, and nested plugin runs inherit it.
-          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*"
-        run: npx tauri build --bundles ${{ matrix.bundles }}
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*"
+        run: |
+          export PATH="$PWD/packaging/ci/bin:$PATH"
+          npx tauri build --bundles ${{ matrix.bundles }}
 
       # The AppImage is extractable on the runner, so the Linux leg proves the
       # payload is inside the shipped installer and starts from that layout.
@@ -245,6 +255,15 @@ jobs:
           if [ -n "$gst_lib" ] || [ -n "$gst_plugins" ]; then
             echo "the AppImage still bundles GStreamer (must resolve the host's):" >&2
             find squashfs-root \( -name 'libgstreamer*.so*' -o -name 'libgst*-1.0.so*' -o -name 'gstreamer*' \) >&2
+            exit 1
+          fi
+          # #506 follow-up: glib stays on the host so WebKitGTK, the host's
+          # GStreamer and the host's glib agree on symbols (0.21.18's bundled
+          # glib 2.80 lacked g_sort_array for Arch glib 2.90).
+          host_abi=$(find squashfs-root \( -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o -name 'libpcre2-8.so*' -o -name 'libmount.so*' \) -print -quit)
+          if [ -n "$host_abi" ]; then
+            echo "the AppImage still bundles glib or a host-ABI partner (must resolve the host's):" >&2
+            find squashfs-root \( -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o -name 'libpcre2-8.so*' -o -name 'libmount.so*' \) >&2
             exit 1
           fi
           bin=$(find squashfs-root -type f -name RomMArcadeSidecar | head -1)
