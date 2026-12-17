@@ -276,6 +276,13 @@ class App:
             # launch, which is the honest outcome rather than a permanent no-op.
             self.config.update({"ui": {"last_seen_version": __version__}})
         self._lock = threading.RLock()
+        # Upload scans: one quick scan in flight per platform, concurrent
+        # uploads join it and ask for a follow-up once it finishes (#538).
+        self._scan_state_lock = threading.Lock()
+        self._scan_platform_locks: dict[int, threading.Lock] = {}
+        self._active_upload_scans: dict[int, tuple[str, float]] = {}
+        self._upload_rescan: set[int] = set()
+        self._upload_scan_watchers: set[tuple[int, str]] = set()
         # None until a note write answers whether this token may write them.
         self._notes_writable: dict[str, bool] = {}
         # rom_file_id -> the RomM paths behind a track (stream and album art).
@@ -1071,7 +1078,8 @@ class App:
 
         threading.Thread(target=run, daemon=True).start()
 
-    def _watch_scan(self, task_id: str, timeout: float = 900.0) -> None:
+    def _watch_scan(self, task_id: str, timeout: float = 900.0,
+                    platform_id: int | None = None) -> None:
         """Drop the library cache once the scan this app queued has finished.
 
         An upload writes the file, and RomM registers it while its scan runs —
@@ -1082,6 +1090,7 @@ class App:
         the lists away so the next reader builds them from the scanned library.
         """
         deadline = time.monotonic() + timeout
+        key = (platform_id, task_id)
         while time.monotonic() < deadline:
             time.sleep(SCAN_WATCH_INTERVAL)
             try:
@@ -1094,7 +1103,76 @@ class App:
                     self._cache.pop("library", None)
                     self._cache.pop("platforms", None)
                 self.log(f"scan {task_id} {status}: library cache dropped")
+                followup = False
+                if platform_id is not None:
+                    with self._scan_state_lock:
+                        self._upload_scan_watchers.discard(key)
+                        active = self._active_upload_scans.get(platform_id)
+                        if active and active[0] == task_id:
+                            self._active_upload_scans.pop(platform_id, None)
+                        if platform_id in self._upload_rescan:
+                            self._upload_rescan.discard(platform_id)
+                            followup = True
+                if followup and platform_id is not None:
+                    # A second upload landed while this scan was running and
+                    # joined it; scan once more so that file is not missed.
+                    # That helper starts its own watcher for the new task.
+                    new_task, error = self._scan_after_upload(self.client(), platform_id)
+                    self.log(f"upload scan follow-up platform {platform_id} task {new_task!r}"
+                             + (f" error {error}" if error else ""))
                 return
+        if platform_id is not None:
+            with self._scan_state_lock:
+                self._upload_scan_watchers.discard(key)
+                active = self._active_upload_scans.get(platform_id)
+                if active and active[0] == task_id:
+                    self._active_upload_scans.pop(platform_id, None)
+            self.log(f"scan {task_id} timed out after {int(timeout)}s; scan lease released")
+
+    def _scan_after_upload(self, client: Any, platform_id: int) -> tuple[str, str]:
+        """Queue one quick scan for this platform; concurrent uploads join it.
+
+        Two uploads of the same file both finish the app path: one is the
+        creator and one joins the landed row after RomM's O_EXCL refusal, and
+        both used to POST /api/tasks/scan.  Overlapping scans can see the same
+        file as unknown in both passes and create two game rows (#538), so
+        keep one scan in flight per platform.  A joined caller is remembered
+        for a follow-up scan once the current task reports finished, so a
+        genuinely different file uploaded in the window is still discovered.
+        Returns `(task_id, error)`.
+        """
+        with self._scan_state_lock:
+            platform_lock = self._scan_platform_locks.setdefault(platform_id, threading.Lock())
+        with platform_lock:
+            now = time.monotonic()
+            with self._scan_state_lock:
+                active = self._active_upload_scans.get(platform_id)
+                if active and now - active[1] < SCAN_LEASE_SECONDS:
+                    self._upload_rescan.add(platform_id)
+                    self.log(f"upload scan join platform {platform_id} task {active[0]} (rescan queued)")
+                    return active[0], ""
+            try:
+                answer = client.scan(platform_ids=[platform_id], scan_type="quick")
+            except RomMError as exc:
+                self.log(f"upload scan failed platform {platform_id}: {exc}")
+                return "", str(exc)
+            task_id = str((answer or {}).get("task_id") or "")
+            if not task_id:
+                return "", ""
+            with self._scan_state_lock:
+                self._active_upload_scans[platform_id] = (task_id, time.monotonic())
+                key = (platform_id, task_id)
+                spawn = key not in self._upload_scan_watchers
+                if spawn:
+                    self._upload_scan_watchers.add(key)
+            self.log(f"upload scan queued platform {platform_id} task {task_id}")
+            if spawn:
+                threading.Thread(
+                    target=self._watch_scan,
+                    args=(task_id, 900.0, platform_id),
+                    daemon=True,
+                ).start()
+            return task_id, ""
 
     def _rom_installed(self, rom_id: int, platform: str) -> None:
         """A finished install changes a platform's folder and installed count.
@@ -5383,15 +5461,8 @@ class App:
             session = client.upload_start(platform_id, name, size, chunks)
         except RomMError as exc:
             if exc.status == 400 and "already exists" in str(exc).lower():
-                scan_error = ""
-                scan_task = ""
-                try:
-                    answer = client.scan(platform_ids=[platform_id], scan_type="quick")
-                    scan_task = str(answer.get("task_id") or "")
-                except RomMError as scan_exc:  # the file is there; scanning is best effort
-                    scan_error = str(scan_exc)
-                if scan_task:
-                    threading.Thread(target=self._watch_scan, args=(scan_task,), daemon=True).start()
+                self.log(f"upload check: {name!r} exists on platform {platform_id}; scanning")
+                scan_task, scan_error = self._scan_after_upload(client, platform_id)
                 return {
                     "file": name,
                     "exists": True,
@@ -5427,6 +5498,8 @@ class App:
             # person picked it twice. RomM refuses a duplicate by name; that is
             # not a failed upload — scan it and report it as already there.
             if exc.status == 400 and "already exists" in str(exc).lower():
+                self.log(f"upload join: start refused {name!r} on platform {platform_id}: "
+                         f"{exc}; treating as already landed")
                 return self._upload_result(platform_key, platform_id, name, folder, 0,
                                            already_present=True)
             raise HttpError(exc.status or 502, str(exc)) from None
@@ -5470,7 +5543,10 @@ class App:
             # running, and the old code both reported a failure and cancelled a
             # job that was about to finish. Ask whether the file landed; only a
             # real failure is cancelled and reported.
-            if self._upload_landed(client, platform_id, name, size, chunks):
+            landed = self._upload_landed(client, platform_id, name, size, chunks)
+            self.log(f"upload complete failed {name!r} on platform {platform_id}: {exc}; "
+                     f"landed probe -> {landed}")
+            if landed:
                 return self._upload_result(platform_key, platform_id, name, folder, sent,
                                            already_present=True)
             client.upload_cancel(upload_id)
@@ -5488,8 +5564,13 @@ class App:
         try:
             probe = client.upload_start(platform_id, name, size, chunks)
         except RomMError as exc:
-            return exc.status == 400 and "already exists" in str(exc).lower()
+            landed = exc.status == 400 and "already exists" in str(exc).lower()
+            self.log(f"upload landed probe {name!r} platform {platform_id}: "
+                     f"start refused ({exc}) -> {landed}")
+            return landed
         probe_id = str(probe.get("upload_id") or "")
+        self.log(f"upload landed probe {name!r} platform {platform_id}: "
+                 f"start accepted probe {probe_id!r} -> False")
         if probe_id:
             client.upload_cancel(probe_id)
         return False
@@ -5498,16 +5579,11 @@ class App:
                        sent: int, *, already_present: bool = False) -> dict[str, Any]:
         """Register the file with RomM and report what happened to the caller."""
         client = self.client()
-        scan_error = ""
-        scan_task = ""
-        try:
-            answer = client.scan(platform_ids=[platform_id], scan_type="quick")
-            scan_task = str(answer.get("task_id") or "")
-        except RomMError as exc:  # the file is in place; scanning is best effort
-            scan_error = str(exc)
+        scan_task, scan_error = self._scan_after_upload(client, platform_id)
+        self.log(f"upload registered {name!r} platform {platform_id}: "
+                 f"already_present={already_present} scan_task={scan_task or '-'!r}"
+                 + (f" scan_error={scan_error}" if scan_error else ""))
         self._cache_clear()
-        if scan_task:
-            threading.Thread(target=self._watch_scan, args=(scan_task,), daemon=True).start()
         return {
             "file": name,
             "bytes": sent,
@@ -7468,6 +7544,9 @@ LIBRARY_PROBE_INTERVAL = 30.0
 # How often the upload path checks the scan task it queued, before dropping the
 # library cache.  RomM registers the uploaded file during that scan.
 SCAN_WATCH_INTERVAL = 3.0
+# Longest an upload scan is considered in flight for joining uploaders; the
+# watcher clears the entry when the task reports a terminal status.
+SCAN_LEASE_SECONDS = 900.0
 # A session's awards are on RetroAchievements the moment they are earned, but
 # they only reach RomM's stored progression when its sync job runs.  After a
 # launch exits the app asks for that sync and watches for it this often, for at
