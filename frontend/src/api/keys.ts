@@ -49,4 +49,5 @@ export const keys = {
   musicPlaylist: (id: number, params: Record<string, unknown>) => ['music', 'playlist', id, params] as const,
   log: ['log'] as const,
   update: ['update'] as const,
+  kiosk: ['kiosk'] as const,
 } as const

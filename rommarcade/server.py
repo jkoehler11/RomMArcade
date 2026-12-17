@@ -334,9 +334,12 @@ class App:
             str(self.emulation_status().get("provider") or "") == "emulibrary"
         )
         # Kiosk: the operator unlock lives in memory, so a restart re-locks.
-        self.operator = kiosk_policy.OperatorSession(
-            int((cfg.get("lock") or {}).get("unlock_minutes") or 10)
-        )
+        # Read through the clamped reader so the session window matches the
+        # `unlock_minutes` that `/api/kiosk` publishes for an out-of-range file.
+        self.operator = kiosk_policy.OperatorSession(self.kiosk_unlock_minutes())
+        # The stored window the live sessions were granted under, so lowering
+        # it through `PUT /api/config` can tell a tightening from a raise.
+        self._operator_unlock_minutes = self.kiosk_unlock_minutes()
         # A `rommarcade kiosk` launch pins kiosk on for this process only.
         self.kiosk_forced = False
         # Set by the Linux desktop shell: its WebKitGTK window needs host
@@ -686,7 +689,27 @@ class App:
             return 10
 
     def sync_operator_window(self) -> None:
-        self.operator.set_window(self.kiosk_unlock_minutes())
+        """Apply the stored unlock window, revoking live unlocks when it shrinks.
+
+        Lowering `unlock_minutes` is a tightening: an existing token would keep
+        its grant and `touch()` would slide it onto the new shorter window on
+        the next write, so the setting would take effect only after the write it
+        was meant to gate (#291).  Every live token is revoked in the same call
+        instead.  Raising the value leaves tokens valid; they have something to
+        slide into.  The comparison is against the window the sessions were last
+        set to, not the raw file, so a stored value the reader clamps is not a
+        one-time drop on the first sync.
+        """
+        minutes = self.kiosk_unlock_minutes()
+        previous = self._operator_unlock_minutes
+        self._operator_unlock_minutes = minutes
+        self.operator.set_window(minutes)
+        if minutes < previous:
+            self.operator.revoke_all()
+            self.log(
+                f"kiosk: unlock window lowered {previous} -> {minutes} min; "
+                "operator tokens revoked"
+            )
 
     def kiosk_session(self, token: str | None) -> bool:
         """Whether a person is present who unlocked this cabinet.
@@ -3495,7 +3518,7 @@ class App:
             return 200, JSON, self.highscores.status()
 
         if route == ("PUT", "/api/config"):
-            return 200, JSON, self._apply_config(body or {})
+            return 200, JSON, self._apply_config(body or {}, headers)
 
         if route == ("POST", "/api/config/test"):
             return 200, JSON, self._test_server(body or {})
@@ -4389,7 +4412,7 @@ class App:
         raise HttpError(404, "No such RomMArcade route.")
 
     # -- actions ----------------------------------------------------------
-    def _apply_config(self, body: dict[str, Any]) -> dict[str, Any]:
+    def _apply_config(self, body: dict[str, Any], headers: Any = None) -> dict[str, Any]:
         cfg = self.config.get()
         if "server" in body and body.get("server"):
             incoming = dict(body["server"] or {})
@@ -4442,10 +4465,20 @@ class App:
             # A new decoder path is used on the next page, not half a minute later.
             self.highscores.invalidate()
             self._cache_clear()
+        # The lock state the write produced, in the same shape `/api/status`
+        # carries it: a lowering save revokes the caller's own token, so the
+        # answer has to say `authorized: false` or the card paints an editable
+        # form over a dead session (#291).
+        token = _operator_token(headers)
+        lock_answer = _both_names({
+            **self.kiosk_status(),
+            "authorized": self.kiosk_session(token),
+        })
         return {
             "config": self.config.masked(),
             "status": self.server_status(fresh=True),
             "emulation": self.emulation_status(),
+            **lock_answer,
         }
 
     def _test_server(self, body: dict[str, Any]) -> dict[str, Any]:

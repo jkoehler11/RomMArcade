@@ -40,6 +40,7 @@ const ROUTES = [
   'lock.pin.gate',
   'lock.disable.wrong',
   'gate.config',
+  'config.save',
 ]
 
 /** The nested object the cabinet reads a session fact from. */
@@ -61,6 +62,20 @@ describe('lock route fixture: the caller reads what the route sends', () => {
       expect(lockBody(entry)?.authorized, `${name}: lock.authorized absent`).toBe('bool')
       expect(entry.body.kiosk, `${name} has no kiosk alias`).toBeTruthy()
     }
+  })
+
+  it('sends the lock state a config save produced, where the timing card reads it', () => {
+    // The card reads `answer.lock` from the save response (#291): authorized,
+    // plus the two stored timing values so the field settles on what was kept
+    // rather than on what was typed.
+    const entry = fixture['config.save'] as RouteEntry
+    expect(entry.status).toBe(200)
+    const lock = lockBody(entry)
+    expect(lock, 'config.save has no lock object').toBeTruthy()
+    expect(lock?.authorized, 'config.save: lock.authorized absent').toBe('bool')
+    expect(lock?.unlock_minutes, 'config.save: lock.unlock_minutes absent').toBe('number')
+    expect(lock?.idle_seconds, 'config.save: lock.idle_seconds absent').toBe('number')
+    expect(entry.body.kiosk, 'config.save has no kiosk alias').toBeTruthy()
   })
 
   it('carries the fields the PIN sheet renders', () => {

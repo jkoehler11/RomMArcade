@@ -138,7 +138,8 @@ export const api = {
 
   config: (options?: import('./client').RequestOptions) =>
     request<import('./types').ConfigResponse>('/api/config', options),
-  saveConfig: (body: unknown) => request<import('./types').ConfigResponse>('/api/config', { method: 'PUT', body }),
+  saveConfig: (body: unknown) =>
+    request<import('./types').ConfigSaveResponse>('/api/config', { method: 'PUT', body }),
   highscoreStatus: () =>
     request<import('./types').HighScoreStatus>('/api/highscores/status', { timeout: 30_000 }),
   testServer: (body: unknown) =>
@@ -557,7 +558,7 @@ export const api = {
     if (isTauri()) return tauriWindowAction(action) as Promise<{ supported: boolean; maximized?: boolean | null }>
     return request<{ supported: boolean; maximized?: boolean | null }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} })
   },
-  kiosk: () => request<import('./types').KioskStatus>('/api/kiosk'),
+  kiosk: () => request<import('./types').KioskAnswer>('/api/kiosk'),
   kioskUnlock: (pin: string) =>
     // The route answers with the session it just granted, so the caller never
     // has to ask a cache whether the unlock took (#294).

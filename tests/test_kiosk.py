@@ -850,6 +850,84 @@ class LockAnswerTests(unittest.TestCase):
         self.assertNotIn("authorized", payload)
 
 
+class OperatorWindowTests(unittest.TestCase):
+    """`PUT /api/config` applies a lowered `unlock_minutes` in the same request.
+
+    The setting was live but tightening it only reached the next operator
+    write: an existing token kept its grant and `touch()` slid it onto the new
+    window afterwards.  Lowering now revokes every live token, raising leaves
+    them alone, and the save answers the lock state it produced so the card
+    can paint the result without a second read (#291).
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rommarcade-window-")
+        self.store = ConfigStore(os.path.join(self.tmp, "config.json"))
+        secret = kiosk_policy.hash_pin(PIN)
+        self.store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        self.store.update({"lock": {"enabled": True, "unlock_minutes": 10}})
+        self.app = App(self.store)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _unlock(self) -> str:
+        status, headers, payload = self.app.dispatch("POST", "/api/kiosk/unlock", {}, {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        return headers.get("Set-Cookie", "").split(";")[0]
+
+    def _put(self, body, cookie):
+        return self.app.dispatch("PUT", "/api/config", {}, body, {"Cookie": cookie})
+
+    def test_lowering_the_window_revokes_every_live_token_in_the_same_save(self):
+        first = self._unlock()
+        second = self._unlock()
+        status, _headers, payload = self._put({"lock": {"unlock_minutes": 3}}, first)
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["lock"]["unlock_minutes"], 3)
+        self.assertFalse(payload["lock"]["authorized"])
+        self.assertFalse(payload["kiosk"]["authorized"])
+        self.assertEqual(self.app.operator.window, 180)
+        # Every token, not only the one that sent the save, and the next write
+        # is refused rather than sliding on the old grant.
+        for cookie in (first, second):
+            status, _headers, payload = self._put({"lock": {"idle_seconds": 5}}, cookie)
+            self.assertEqual(status, 403, payload)
+        self.assertEqual(self.app.kiosk_config().get("idle_seconds"), 120)
+
+    def test_raising_the_window_keeps_the_live_token_valid(self):
+        cookie = self._unlock()
+        status, _headers, payload = self._put({"lock": {"unlock_minutes": 30}}, cookie)
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["lock"]["authorized"])
+        self.assertTrue(payload["kiosk"]["authorized"])
+        self.assertEqual(self.app.operator.window, 1800)
+        status, _headers, payload = self._put({"lock": {"idle_seconds": 5}}, cookie)
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["lock"]["authorized"])
+
+    def test_a_save_that_leaves_the_window_alone_keeps_the_live_token(self):
+        cookie = self._unlock()
+        status, _headers, payload = self._put({"lock": {"idle_seconds": 5}}, cookie)
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["lock"]["authorized"])
+        self.assertEqual(self.app.kiosk_config().get("idle_seconds"), 5)
+
+    def test_a_save_answers_the_lock_state_it_produced(self):
+        cookie = self._unlock()
+        status, _headers, payload = self._put({"lock": {"idle_seconds": 30}}, cookie)
+        self.assertEqual(status, 200, payload)
+        lock = payload["lock"]
+        self.assertTrue(lock["enabled"])
+        self.assertEqual(lock["idle_seconds"], 30)
+        self.assertEqual(lock["unlock_minutes"], 10)
+        self.assertTrue(lock["authorized"])
+        # A clamped write still reports what was stored: 99999 -> 3600.
+        status, _headers, payload = self._put({"lock": {"idle_seconds": 99999}}, cookie)
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["lock"]["idle_seconds"], 3600)
+
+
 class RefusalWordTests(unittest.TestCase):
     """One lock, one set of sentences, composed beside the numbers.
 

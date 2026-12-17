@@ -89,6 +89,17 @@ def build(tmp: str) -> dict:
         }
         _status, headers, _payload = record("lock.unlock", "POST", "/api/kiosk/unlock", {"pin": PIN})
         cookie = headers.get("Set-Cookie", "").split(";")[0]
+        # The config save, with the live operator token: the timing card reads
+        # the lock state the write produced from these keys (#291).  Only the
+        # lock slice is recorded; `config` is the whole document and carries no
+        # lock fact the card reads.
+        save_status, _save_headers, save_payload = app.dispatch(
+            "PUT", "/api/config", {}, {"lock": {"idle_seconds": 120}}, {"Cookie": cookie}
+        )
+        out["config.save"] = {
+            "method": "PUT", "path": "/api/config", "status": save_status,
+            "body": {key: shape(save_payload[key]) for key in ("lock", "kiosk")},
+        }
         record("lock.lock", "POST", "/api/kiosk/lock", {}, {"Cookie": cookie})
 
         # The gate refusal, and the two routes that are refused by it before a

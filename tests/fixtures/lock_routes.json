@@ -1,4 +1,31 @@
 {
+  "config.save": {
+    "body": {
+      "kiosk": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "authorized": "bool",
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "PUT",
+    "path": "/api/config",
+    "status": 200
+  },
   "gate.config": {
     "body": {
       "error": "str",

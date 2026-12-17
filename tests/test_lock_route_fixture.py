@@ -49,6 +49,7 @@ EXPECTED = {
     "lock.disable.wrong",
     "lock.kiosk.status",
     "gate.config",
+    "config.save",
 }
 SERVER = os.path.join(ROOT, "rommarcade", "server.py")
 
