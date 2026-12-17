@@ -12,6 +12,8 @@ export const icons = {
   list: ['M4 5h4v4H4zm6 1h10v2H10zM4 10h4v4H4zm6 1h10v2H10zM4 15h4v4H4zm6 1h10v2H10z'],
   clock: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3v6l5 3 1-1.7-4-2.3V7z'],
   close: ['m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z'],
+  // Filled tag with the X cut out: the keypad's delete key, not the close cross.
+  backspace: ['M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-3 12.59L17.59 17 14 13.41 10.41 17 9 15.59 12.59 12 9 8.41 10.41 7 14 10.59 17.59 7 19 8.41 15.41 12 19 15.59z'],
   check: ['m9.2 16.2-3.4-3.4-1.4 1.4 4.8 4.8L20 8.2l-1.4-1.4z'],
   // A shield with a tick: RomM's "verified against a ROM database" badge.
   verified: ['M12 2 3 6v6c0 5 3.8 9.4 9 10 5.2-.6 9-5 9-10V6zm0 2.2 7 3.1V12c0 4-3 7.5-7 8-4-.5-7-4-7-8V7.3z', 'm10.9 15.4-3.6-3.6 1.4-1.4 2.2 2.2 5-5 1.4 1.4z'],

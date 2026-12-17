@@ -40,11 +40,30 @@ const platforms = computed(() => platformsQuery.platforms.value.filter((platform
 
 const pinTitle = computed(() => {
   switch (pinMode.value) {
-    case 'enable': return 'Turn on Kiosk mode'
-    case 'disable': return 'Turn off Kiosk mode'
+    case 'enable': return 'Turn on kiosk mode'
+    case 'disable': return 'Turn off kiosk mode'
     case 'change-current': return 'Enter the current PIN'
-    case 'change-new': return 'Choose a new PIN'
-    default: return 'Set a PIN'
+    case 'change-new': return 'Set PIN'
+    default: return 'Choose a kiosk PIN'
+  }
+})
+const pinSubmitLabel = computed(() => {
+  switch (pinMode.value) {
+    case 'enable': return 'Turn on'
+    case 'disable': return 'Turn off'
+    case 'change-current': return 'Continue'
+    default: return 'Set PIN'
+  }
+})
+// The busy state keeps the verb of the action it is running: a generic
+// "Checking…" collapsed the modes back into one anonymous wait. change-current
+// advances synchronously (no request to await), so it keeps its visible verb.
+const pinBusyLabel = computed(() => {
+  switch (pinMode.value) {
+    case 'enable': return 'Turning on…'
+    case 'disable': return 'Turning off…'
+    case 'change-current': return 'Continue'
+    default: return 'Setting PIN…'
   }
 })
 const pinNote = computed(() => {
@@ -233,6 +252,9 @@ async function savePlatforms(next: string[]): Promise<void> {
       :title="pinTitle"
       :note="pinNote"
       :busy="pinBusy"
+      :submit-label="pinSubmitLabel"
+      :busy-label="pinBusyLabel"
+      :reset-key="pinMode"
       :wait="pinWaitSeconds"
       :refusal="pinRefusal"
       :available="pinWaitExpired"

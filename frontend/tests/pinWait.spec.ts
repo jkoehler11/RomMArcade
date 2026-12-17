@@ -183,7 +183,7 @@ describe('the PIN sheet under a lockout', () => {
     const wrapper = mountSheet({ wait: 12, refusal: SENTENCE })
     await wrapper.findAll('.pin-key').at(0)?.trigger('click')
     await wrapper.find('.pin-sheet').trigger('keydown', { key: '7' })
-    expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(0)
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(0)
     await wrapper.find('.btn.primary').trigger('click')
     expect(wrapper.emitted('submit')).toBeUndefined()
   })
@@ -198,9 +198,56 @@ describe('the PIN sheet under a lockout', () => {
       await key?.trigger('click')
     }
     await nextTick()
-    expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(4)
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(4)
     await wrapper.find('.btn.primary').trigger('click')
     expect(wrapper.emitted('submit')?.[0]).toEqual(['1234'])
+  })
+
+  it('uses the caller verb and keeps it while the request is busy', async () => {
+    const wrapper = mountSheet({ wait: 0, submitLabel: 'Turn on', busyLabel: 'Turning on…' })
+    expect(wrapper.get('.btn.primary').text()).toBe('Turn on')
+    await wrapper.setProps({ busy: true })
+    expect(wrapper.get('.btn.primary').text()).toBe('Turning on…')
+    await wrapper.setProps({ busy: false })
+    expect(wrapper.get('.btn.primary').text()).toBe('Turn on')
+  })
+
+  it('renders the backspace key as a filled delete glyph named Delete', () => {
+    const wrapper = mountSheet({ wait: 0 })
+    const back = wrapper.findAll('.pin-key').at(-1)
+    expect(back?.attributes('aria-label')).toBe('Delete')
+    expect(back?.attributes('type')).toBe('button')
+    expect(back?.find('.icon[data-name="backspace"]').exists()).toBe(true)
+    expect(back?.find('.icon[data-name="close"]').exists()).toBe(false)
+  })
+
+  it('clears a refused PIN so the next digit lands and a second press cannot resend it', async () => {
+    const wrapper = mountSheet({ wait: 0 })
+    const keys = wrapper.findAll('.pin-key')
+    for (const digit of ['1', '2', '3', '4']) {
+      await keys.find((key) => key.text() === digit)?.trigger('click')
+    }
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(4)
+    await wrapper.setProps({ busy: true })
+    await wrapper.setProps({ busy: false, refusal: 'Wrong PIN. 2 tries left.' })
+    await nextTick()
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(0)
+    expect(wrapper.get('.btn.primary').attributes('disabled')).toBeDefined()
+    await keys.find((key) => key.text() === '7')?.trigger('click')
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(1)
+    await wrapper.get('.btn.primary').trigger('click')
+    expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  it('clears the field when the flow advances to another step', async () => {
+    const wrapper = mountSheet({ wait: 0, resetKey: 'change-current' })
+    for (const digit of ['1', '2', '3', '4']) {
+      await wrapper.findAll('.pin-key').find((key) => key.text() === digit)?.trigger('click')
+    }
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(4)
+    await wrapper.setProps({ resetKey: 'change-new' })
+    expect(wrapper.findAll('.pin-dot.on')).toHaveLength(0)
+    expect(wrapper.get('.btn.primary').attributes('disabled')).toBeDefined()
   })
 
   it('leaves Enter alone on a control that owns it', async () => {

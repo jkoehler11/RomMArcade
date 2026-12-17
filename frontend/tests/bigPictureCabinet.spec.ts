@@ -461,6 +461,8 @@ describe('Big Picture lock gate (#287)', () => {
     await vi.runOnlyPendingTimersAsync()
     await wrapper.find('.kiosk-exit').trigger('click')
     expect(wrapper.findComponent({ name: 'PinDialog' }).props('visible')).toBe(true)
+    expect(wrapper.findComponent({ name: 'PinDialog' }).props('submitLabel')).toBe('Turn off')
+    expect(wrapper.findComponent({ name: 'PinDialog' }).props('busyLabel')).toBe('Turning off…')
     await vi.advanceTimersByTimeAsync(2100)
     // The dialog that disables the lock is the one being read when someone
     // decides to walk away, so it must not cancel the timer.
