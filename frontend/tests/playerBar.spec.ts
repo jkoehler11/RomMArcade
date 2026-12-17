@@ -105,6 +105,23 @@ describe('PlayerBar (#526)', () => {
     next.unmount()
   })
 
+  it('names the loaded track on the minimised pill while paused and shows the dot only while playing', async () => {
+    const player = usePlayer()
+    const wrapper = mountBar()
+    await nextTick()
+    await wrapper.get('[aria-label="Minimize the player"]').trigger('click')
+    await nextTick()
+    const pill = wrapper.get('.jukebox-pill')
+    expect(pill.get('.pill-label').text()).toBe('All I Want')
+    expect(pill.find('.pill-dot').exists()).toBe(false)
+
+    player.playing.value = true
+    await nextTick()
+    expect(pill.get('.pill-label').text()).toBe('All I Want')
+    expect(pill.find('.pill-dot').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('names both close controls for stopping playback and hides bar and pill on close', async () => {
     const wrapper = mountBar()
     await nextTick()

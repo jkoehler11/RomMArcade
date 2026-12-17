@@ -170,7 +170,7 @@ watchEffect(() => {
     @click="restore"
   >
     <AppIcon name="music" :size="15" />
-    <span class="pill-label">{{ playing ? (current?.title || 'Jukebox') : 'Jukebox' }}</span>
+    <span class="pill-label">{{ current?.title || 'Jukebox' }}</span>
     <span v-if="playing" class="pill-dot" aria-hidden="true" />
   </button>
 </template>
