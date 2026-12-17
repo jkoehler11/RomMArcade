@@ -108,6 +108,20 @@ fn quote_plus(value: &str) -> String {
     out
 }
 
+/// `urllib.parse.quote(value, safe="")`: encode a path segment completely.
+pub fn quote_segment(value: &str) -> String {
+    const SAFE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        if SAFE.contains(byte) {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
 pub fn urlencode(params: &[(String, String)]) -> String {
     params
         .iter()
@@ -147,6 +161,7 @@ fn describe_http_error(status: StatusCode, detail: &Value, raw_reason: &str) -> 
     }
 }
 
+#[derive(Clone)]
 pub struct RomMClient {
     pub base_url: String,
     pub auth: Value,
@@ -326,6 +341,40 @@ impl RomMClient {
         headers: &[(String, String)],
     ) -> Result<Response, RomMError> {
         self.send(reqwest::Method::GET, path, params, None, timeout, headers)
+    }
+
+    // -- content streams --------------------------------------------------
+    pub fn content_path(rom_id: i64, file_name: &str) -> String {
+        format!("/api/roms/{rom_id}/content/{}", quote_segment(file_name))
+    }
+
+    pub fn firmware_path(firmware_id: i64, file_name: &str) -> String {
+        format!(
+            "/api/firmware/{firmware_id}/content/{}",
+            quote_segment(file_name)
+        )
+    }
+
+    /// Open a game file's bytes, optionally from an offset for a resumed
+    /// `.part` (RomM honours Range with a 206).
+    pub fn open_content(
+        &self,
+        rom_id: i64,
+        file_name: &str,
+        offset: u64,
+    ) -> Result<Response, RomMError> {
+        let headers: Vec<(String, String)> = if offset > 0 {
+            vec![("Range".to_string(), format!("bytes={offset}-"))]
+        } else {
+            Vec::new()
+        };
+        let path = Self::content_path(rom_id, file_name);
+        self.open(&path, &[], Some(Duration::from_secs(90)), &headers)
+    }
+
+    pub fn open_firmware(&self, firmware_id: i64, file_name: &str) -> Result<Response, RomMError> {
+        let path = Self::firmware_path(firmware_id, file_name);
+        self.open(&path, &[], Some(Duration::from_secs(90)), &[])
     }
 
     // -- endpoints --------------------------------------------------------

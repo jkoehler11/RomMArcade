@@ -4,6 +4,7 @@
 //! `cargo test --manifest-path src-tauri/Cargo.toml` on any host.
 
 pub mod config;
+pub mod downloads;
 pub mod library;
 pub mod naming;
 pub mod paths;
