@@ -203,7 +203,23 @@ emulators.
 The older headless mode is still available for a Steam Deck, NAS or remote browser setup:
 
 ```bash
-rommarcade serve --host 0.0.0.0 --port 8790
+rommarcade serve --port 8790                  # this computer only (the default)
+rommarcade serve --host 0.0.0.0 --port 8790   # other devices on the network too
 ```
 
 That mode is a local web service; it does not execute anything on the computer viewing the page.
+
+The service has no login, so `--host 0.0.0.0` lets every device that can reach the port browse,
+install, launch and change settings. Use it only on a network you trust.
+
+The service answers only requests addressed to this machine: by IP address, `localhost`, or this
+computer's own name (`mydeck` or `mydeck.local`). This blocks DNS rebinding, where another web
+page points its own domain name at your computer. To reach the service through some other name, such as a
+reverse proxy or a NAS alias, list it in `config.json`:
+
+```json
+{ "web": { "allowed_hosts": ["arcade.home.arpa"] } }
+```
+
+Requests that a different web page sends (a cross-site `fetch` or form post) are refused with
+`403` and a `code` of `forbidden_origin`, `forbidden_host` or `forbidden_content_type`.

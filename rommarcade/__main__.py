@@ -16,6 +16,7 @@ from . import PRODUCT, PRODUCT_TAGLINE, __version__
 from ._build import COMMIT
 from .config import ConfigStore, config_dir, data_dir, normalize_url
 from .deeplink import parse_deeplink
+from . import request_guard
 from .server import run
 from .sidecar import run as run_sidecar
 
@@ -76,7 +77,7 @@ def cmd_kiosk(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     cfg = ConfigStore()
     data = cfg.get()
-    host = args.host or data.get("web", {}).get("bind") or "0.0.0.0"
+    host = args.host or data.get("web", {}).get("bind") or "127.0.0.1"
     port = int(args.port or data.get("web", {}).get("port") or 8790)
     if args.open_url:
         try:
@@ -115,6 +116,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
     httpd = Server((host, port), Handler, app)
     print(f"{PRODUCT} {__version__} — {PRODUCT_TAGLINE}")
     print(f"Listening on http://{host}:{port}  (config: {config_dir()})")
+    if not request_guard.is_loopback(host):
+        # The API has no login: off loopback, every device that can reach this
+        # port can browse, install, launch and change settings.
+        print(
+            f"{PRODUCT}: {host} is reachable from other computers, and RomMArcade has no\n"
+            "login. Only do this on a network you trust; reach it by IP address or this\n"
+            "computer's name, or list other names under web.allowed_hosts in config.json.",
+            file=sys.stderr,
+        )
     app.log(f"{PRODUCT} {__version__} listening on http://{host}:{port}")
     app.updates.start()
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -238,7 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     sidecar.set_defaults(func=cmd_sidecar)
 
     serve = sub.add_parser("serve", help="run the local service without a window (headless)")
-    serve.add_argument("--host", default="")
+    serve.add_argument("--host", default="", help="address to listen on (default 127.0.0.1; 0.0.0.0 opens it to the network)")
     serve.add_argument("--port", type=int, default=0)
     serve.add_argument("--open-url", default="", help="queue a rommarcade:// URL at startup")
     serve.set_defaults(func=cmd_serve)

@@ -36,6 +36,7 @@ from . import CLIENT_ID, PRODUCT, PRODUCT_TAGLINE, REQUESTED_SCOPES, USER_AGENT,
 from ._build import COMMIT
 from . import kiosk as kiosk_policy
 from . import launching
+from . import request_guard
 from .config import (
     CONFIG_SECTIONS,
     ConfigError,
@@ -7302,6 +7303,10 @@ def _fingerprint(params: dict[str, Any]) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
+#: Routes whose body is a file the handler relays, not JSON.
+_STREAMED_ROUTE = re.compile(r"/api/platforms/[^/]+/upload|/api/firmware/upload-stream")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "RomMArcade/" + __version__
     protocol_version = "HTTP/1.1"
@@ -7342,6 +7347,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
+        if not self._request_allowed(method, parsed.path, length):
+            return
         # A game upload is not JSON and can be a whole disc: stream it.
         if method == "POST" and re.fullmatch(r"/api/platforms/[^/]+/upload", parsed.path):
             if not self._stream_write_allowed(method, parsed.path):
@@ -7378,6 +7385,53 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # dispatch already catches, this is a last resort
             status, headers, payload = 500, {"Content-Type": "application/json"}, {"error": str(exc)}
         self._send(status, headers, payload, head=method == "HEAD")
+
+    def _request_allowed(self, method: str, path: str, length: int) -> bool:
+        """Refuse a request another web page sent, before anything is read.
+
+        See `request_guard`: a foreign `Host` is DNS rebinding, a foreign
+        `Origin` is a cross-site request, and a JSON route reached with a form
+        or `text/plain` body is a cross-site request from a browser that left
+        `Origin` out.  Returns False after answering 403 itself.
+        """
+        host = self.headers.get("Host")
+        reason = ""
+        # IP literals and localhost need no config read; only a DNS name does.
+        if not (request_guard.host_allowed(host) or request_guard.host_allowed(host, self._trusted_hosts())):
+            reason = "forbidden_host"
+        elif not request_guard.origin_allowed(self.headers.get("Origin"), host):
+            reason = "forbidden_origin"
+        elif (
+            length
+            and method in ("POST", "PUT", "DELETE")
+            and path.startswith("/api/")
+            and not _STREAMED_ROUTE.fullmatch(path)
+            and request_guard.simple_content_type(self.headers.get("Content-Type"))
+        ):
+            reason = "forbidden_content_type"
+        if not reason:
+            return True
+        try:
+            self.server.app.log(  # type: ignore[attr-defined]
+                f"refused {method} {path}: {reason} (Host={host!r}, Origin={self.headers.get('Origin')!r})"
+            )
+        except Exception:  # noqa: BLE001 - logging must not change the answer
+            pass
+        # The body, if any, is still on the wire: close with the answer.
+        self.close_connection = True
+        self._send(
+            403,
+            {"Content-Type": "application/json", "Connection": "close"},
+            {"error": "RomMArcade only answers its own window.", "code": reason},
+            head=method == "HEAD",
+        )
+        return False
+
+    def _trusted_hosts(self) -> set[str]:
+        # A test double for the server may not have the method; the empty set
+        # still answers IP literals and localhost, and nothing else.
+        names = getattr(self.server, "trusted_hosts", None)
+        return names() if callable(names) else set()
 
     def _stream_write_allowed(self, method: str, path: str) -> bool:
         """Ask the kiosk gate before a streamed upload reads one byte.
@@ -7508,7 +7562,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(payload.length))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             if head:
                 payload.close()
@@ -7538,7 +7591,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         if not head:
             try:
@@ -7554,9 +7606,28 @@ class Server(ThreadingHTTPServer):
     def __init__(self, address, handler, app: App):
         super().__init__(address, handler)
         self.app = app
+        self._local_names = request_guard.local_names(str(address[0] or ""))
+
+    def trusted_hosts(self) -> set[str]:
+        """Host names answered besides IP literals and localhost.
+
+        This machine's own name, plus `web.allowed_hosts` for a headless
+        service reached through some other DNS name (a reverse proxy, a NAS
+        alias).  Read per request so a settings change needs no restart.
+        """
+        names = set(self._local_names)
+        try:
+            extra = (self.app.config.get().get("web") or {}).get("allowed_hosts") or []
+        except Exception:  # noqa: BLE001 - a bad config must not open the gate
+            extra = []
+        if isinstance(extra, str):
+            extra = [extra]
+        if isinstance(extra, (list, tuple)):
+            names.update(str(item).strip().lower().rstrip(".") for item in extra if str(item).strip())
+        return names
 
 
-def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = None) -> None:
+def run(host: str = "127.0.0.1", port: int = 8790, config: ConfigStore | None = None) -> None:
     app = App(config)
     httpd = Server((host, int(port)), Handler, app)
     app.start_media_bridge()

@@ -224,7 +224,7 @@ def default_config() -> dict[str, Any]:
         "version": CONFIG_VERSION,
         "active_server": "",
         "servers": [],
-        "web": {"port": DEFAULT_PORT, "bind": "0.0.0.0", "window": {}, "pad": {"bridge": True}},
+        "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": True}},
         # `platform_emulators` remembers the emulator picked for a platform
         # (`psx` -> `retroarch`).  Empty means the library's own choice.
         "emulation": {"enabled": True, "platform_emulators": {}},
