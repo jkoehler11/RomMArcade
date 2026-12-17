@@ -307,7 +307,7 @@ a { color: inherit; text-decoration: none; }
 }
 .name-icon.on-plate {
   padding: 0; border-radius: 4px;
-  background: rgba(244, 248, 252, .92);
+  background: #f4f8fc;
   box-shadow: 0 0 0 1px rgba(8, 16, 28, .6);
   filter: none;
 }

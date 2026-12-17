@@ -53,7 +53,7 @@ describe('EmulatorNameIcon', () => {
   })
 
   it('puts the contrast chip on the mid-tone icons and not on the bright ones', () => {
-    for (const id of ['xenia', 'xenia-emu', 'mgba', 'flycast', 'xemu', 'retroarch', 'snes9x', 'desmume']) {
+    for (const id of ['xenia', 'xenia-emu', 'mgba', 'flycast', 'xemu', 'retroarch', 'snes9x', 'desmume', 'rpcs3', 'shadps4', 'shadps5']) {
       const wrapper = mount(EmulatorNameIcon, { props: { id } })
       expect(wrapper.get('img').classes(), id).toContain('on-plate')
     }
