@@ -152,6 +152,11 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.19': [
     { text: "Big Picture's PIN sheet fills a dot for each digit you type, names each button by its action (Turn on, Set PIN, Continue), and shows a delete glyph on its last key instead of an X.", bigPicture: true },
   ],
+  // Shipped with no user-visible change for promoted homes: #520's Jukebox
+  // gate already worked in the published Python installs (the gap was the
+  // Tauri sidecar only), and #517's cleared refusal shows only after a wrong
+  // PIN is retyped.  The empty list is the point.
+  '0.21.20': [],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
