@@ -2,20 +2,24 @@
 /**
  * #291: the lock timing fields were enforced and unreachable.  Two stored
  * numbers, one save for the pair, and the server's value always the one the
- * field settles on: `PUT /api/config` clamps silently (240 is the ceiling for
- * `idle_seconds`), so a typed 500 that came back as 240 must read 240 and not
- * what was typed.  Whole numbers only, refused inline with no PUT at all: a
- * JSON 7.5 lands as 7 and a string "7.5" is dropped under a 200, so the client
- * is the only guard.
+ * field settles on: `PUT /api/config` clamps silently (`unlock_minutes` to
+ * 1-240, `idle_seconds` to 0-3600), so a typed 500 that came back as 240 must
+ * read 240 and not what was typed.  Whole numbers only, refused inline with no
+ * PUT at all: a JSON 7.5 lands as 7 and a string "7.5" is dropped under a 200,
+ * so the client is the only guard.
  *
  * The state comes from `GET /api/kiosk` rather than the status cache, so the
  * loading state is a real pending query: until it answers the fields are
  * disabled and empty of defaults (a prefilled 10/120 saved over a real 240 is
  * a config write nobody asked for).
+ *
+ * Busy is `aria-disabled` + `aria-busy` and a re-entry guard, never native
+ * `disabled`: disabling the node that holds focus drops focus to `<body>` in
+ * WebKit and it does not come back when the write settles.
  */
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { api } from '@/api/client'
+import { ApiError, api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { ConfigSaveResponse, KioskAnswer } from '@/api/types'
 import { useFormDraft } from '@/composables/useFormDraft'
@@ -91,7 +95,7 @@ const unlockShown = computed(() => (loaded.value ? unlock.value : '—'))
 
 const refusal = ref<{ field: 'idle' | 'unlock' | 'save'; message: string } | null>(null)
 const saving = ref(false)
-const canSave = computed(() => loaded.value && !locked.value && !saving.value && draft.dirty.value)
+const canSave = computed(() => loaded.value && !locked.value && draft.dirty.value)
 
 // 0 is "off", not "instant": `touch()` returns early at `<= 0`, so an
 // untouched cabinet never relocks.  Named only while the draft is 0.
@@ -121,7 +125,9 @@ function wholeNumber(text: string): boolean {
 }
 
 async function save(): Promise<void> {
-  if (!canSave.value || !lock.value) return
+  // Re-entry is refused here, not by disabling the focused node: the inputs
+  // and Save stay enabled while the PUT is in flight (D1).
+  if (!canSave.value || saving.value || !lock.value) return
   refusal.value = null
   const idleText = idle.value.trim()
   const unlockText = unlock.value.trim()
@@ -152,17 +158,27 @@ async function save(): Promise<void> {
     await status.refreshStatus()
     toasts.toast('Cabinet timing saved', 'good')
   } catch (error) {
-    refusal.value = {
-      field: 'save',
-      message: error instanceof Error ? error.message : String(error),
+    if (error instanceof ApiError && error.status === 403 && error.kiosk) {
+      // The write gate refused: the operator window lapsed while the form was
+      // dirty.  A refusal carries no lock object, so the 403 itself is the
+      // fact; paint the locked card from it and keep the typed draft (no
+      // reseed, no server prose under the card's own sentence).  After the
+      // PIN the form returns as typed with Save live again.
+      if (lock.value) queryClient.setQueryData(keys.kiosk, { ...lock.value, authorized: false })
+      refusal.value = null
+    } else {
+      refusal.value = {
+        field: 'save',
+        message: error instanceof Error ? error.message : String(error),
+      }
+      // Echo the server's stored values: a refused draft is not what is on disk.
+      try {
+        await queryClient.invalidateQueries({ queryKey: keys.kiosk })
+      } catch {
+        /* keep the last known state */
+      }
+      draft.reseed()
     }
-    // Echo the server's stored values: a refused draft is not what is on disk.
-    try {
-      await queryClient.invalidateQueries({ queryKey: keys.kiosk })
-    } catch {
-      /* keep the last known state */
-    }
-    draft.reseed()
   } finally {
     saving.value = false
   }
@@ -226,8 +242,9 @@ async function submitPin(pin: string): Promise<void> {
             autocomplete="off"
             spellcheck="false"
             :value="idleShown"
-            :disabled="!loaded || saving"
+            :disabled="!loaded"
             :readonly="locked"
+            :aria-busy="saving ? 'true' : undefined"
             aria-describedby="lockIdleHint"
             :aria-invalid="refusal?.field === 'idle' || undefined"
             @input="idle = ($event.target as HTMLInputElement).value"
@@ -250,8 +267,9 @@ async function submitPin(pin: string): Promise<void> {
             autocomplete="off"
             spellcheck="false"
             :value="unlockShown"
-            :disabled="!loaded || saving"
+            :disabled="!loaded"
             :readonly="locked"
+            :aria-busy="saving ? 'true' : undefined"
             aria-describedby="lockUnlockHint"
             :aria-invalid="refusal?.field === 'unlock' || undefined"
             @input="unlock = ($event.target as HTMLInputElement).value"
@@ -273,8 +291,16 @@ async function submitPin(pin: string): Promise<void> {
       <button v-else-if="locked" class="btn primary" type="button" @click="openPin">
         <AppIcon name="pin" /> Enter PIN to change
       </button>
-      <button v-else class="btn primary" type="button" :disabled="!canSave" @click="save">
-        <span v-if="saving" class="spinner" />
+      <button
+        v-else
+        class="btn primary timing-save"
+        :class="{ installing: saving }"
+        type="button"
+        :aria-disabled="!canSave || saving ? 'true' : undefined"
+        :aria-busy="saving ? 'true' : undefined"
+        @click="save"
+      >
+        <span v-if="saving" class="spinner" aria-hidden="true" />
         {{ saving ? 'Saving…' : 'Save' }}
       </button>
     </div>
@@ -305,4 +331,10 @@ async function submitPin(pin: string): Promise<void> {
 }
 .timing-entry .input:read-only { color: var(--muted); }
 .timing-refusal { margin: 14px 0 0; }
+/* Save and Saving… share one box: 167 px is the board's measured width for
+   both labels at this font weight, so the button does not jump when the PUT
+   starts or settles.  Busy looks busy (`.installing` keeps it opaque); a clean
+   form's Save still looks disabled without being a native `disabled` node. */
+.timing-save { min-width: 167px; }
+.timing-save:not(.installing)[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 </style>
