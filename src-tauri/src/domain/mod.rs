@@ -6,8 +6,10 @@
 pub mod config;
 pub mod downloads;
 pub mod library;
+pub mod media;
 pub mod naming;
 pub mod paths;
 pub mod romm;
 pub mod state;
+pub mod status;
 pub mod updates;
