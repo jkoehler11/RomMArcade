@@ -1,10 +1,14 @@
 /**
- * #291: the lock timing card.  The server clamps silently (`idle_seconds`
- * 500 -> 240) and a non-integer is refused only by the client, so the rows
- * below drive the wire: what was PUT, what the field settled on, and what the
- * save's own answer (including `authorized: false` after a lowering save)
- * paints without a reload.
+ * #291: the lock timing card.  The server clamps silently (`unlock_minutes`
+ * to 1-240, `idle_seconds` to 0-3600) and a non-integer is refused only by
+ * the client, so the rows below drive the wire: what was PUT, what the field
+ * settled on, and what the save's own answer (including `authorized: false`
+ * after a lowering save) paints without a reload.  The later rows cover the
+ * deltas ux raised against the first merge: focus kept while saving (D1) and
+ * a 403 gate refusal that keeps the dirty draft (D2).
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
@@ -21,11 +25,13 @@ vi.mock('@/api/client', () => {
   class ApiError extends Error {
     status: number
     payload: Record<string, unknown>
+    kiosk: boolean
     constructor(message: string, status = 0, payload: Record<string, unknown> = {}) {
       super(message)
       this.name = 'ApiError'
       this.status = status
       this.payload = payload
+      this.kiosk = Boolean(payload.kiosk)
     }
     get retryAfter(): number | undefined {
       const value = this.payload.retry_after
@@ -81,10 +87,11 @@ const PinDialogStub = {
   template: '<div class="pin-dialog-stub" :data-visible="String(visible)" />',
 }
 
-function mountCard(kioskImpl: () => Promise<unknown>) {
+function mountCard(kioskImpl: () => Promise<unknown>, attach = false) {
   state.kiosk = kioskImpl
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return mount(LockTimingCard, {
+    ...(attach ? { attachTo: document.body } : {}),
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
       stubs: { AppIcon: true, PinDialog: PinDialogStub },
@@ -93,7 +100,10 @@ function mountCard(kioskImpl: () => Promise<unknown>) {
 }
 
 function saveButton(wrapper: ReturnType<typeof mountCard>) {
-  return wrapper.findAll('button').find((button) => button.text().includes('Save'))!
+  return wrapper.findAll('button').find((button) => {
+    const label = button.text().trim()
+    return label === 'Save' || label.includes('Saving')
+  })!
 }
 
 beforeEach(() => {
@@ -112,7 +122,7 @@ describe('Lock timing card', () => {
     expect(unlock.value).toBe('—')
     expect(idle.disabled).toBe(true)
     expect(unlock.disabled).toBe(true)
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
     // No 10 or 120 on screen: a default a save could write over a real 240.
     expect(wrapper.text()).not.toMatch(/\b(10|120)\b/)
   })
@@ -134,7 +144,10 @@ describe('Lock timing card', () => {
     // The unit lives inside the field; the stored unit is never converted.
     expect(wrapper.get('#lockIdleSeconds').element.parentElement?.textContent).toContain('seconds')
     expect(wrapper.get('#lockUnlockMinutes').element.parentElement?.textContent).toContain('minutes')
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
+    // A clean Save is aria-disabled, never a native disabled node: focus can
+    // still rest on it when the draft goes clean after a click-save (D1).
+    expect((saveButton(wrapper).element as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('says 0 turns the timer off and warns when a draft lowers the unlock window', async () => {
@@ -155,13 +168,13 @@ describe('Lock timing card', () => {
     const wrapper = mountCard(async () => kioskAnswer())
     await flushPromises()
     await wrapper.get('#lockIdleSeconds').setValue('500')
-    expect(saveButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBeUndefined()
     await saveButton(wrapper).trigger('click')
     await flushPromises()
     expect(saveConfig).toHaveBeenCalledWith({ lock: { idle_seconds: 500, unlock_minutes: 10 } })
     expect((wrapper.get('#lockIdleSeconds').element as HTMLInputElement).value).toBe('240')
     expect(state.toasts).toContain('Cabinet timing saved')
-    expect(saveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(saveButton(wrapper).attributes('aria-disabled')).toBe('true')
   })
 
   it('saves when Enter is pressed in a field', async () => {
@@ -218,11 +231,9 @@ describe('Lock timing card', () => {
     expect(saveButton(wrapper)).toBeTruthy()
   })
 
-  it('shows the server refusal inline and echoes the stored value after a refused save', async () => {
+  it('keeps a non-gate refusal inline and echoes the stored value', async () => {
     const { ApiError } = await import('@/api/client')
-    saveConfig.mockRejectedValue(
-      new ApiError('Big Picture is locked. Enter the PIN in Settings → Big Picture, then try again.', 403, { kiosk: true }),
-    )
+    saveConfig.mockRejectedValue(new ApiError('Request failed (500)', 500))
     let lockedNow = false
     const wrapper = mountCard(async () => kioskAnswer({}, !lockedNow))
     await flushPromises()
@@ -230,8 +241,110 @@ describe('Lock timing card', () => {
     lockedNow = true
     await saveButton(wrapper).trigger('click')
     await flushPromises()
-    expect(wrapper.text()).toContain('Big Picture is locked. Enter the PIN in Settings → Big Picture, then try again.')
+    expect(wrapper.text()).toContain('Request failed (500)')
     expect((wrapper.get('#lockIdleSeconds').element as HTMLInputElement).value).toBe('120')
     expect(state.toasts).not.toContain('Cabinet timing saved')
+  })
+
+  it('paints the locked card from a 403 gate refusal, keeps the draft, and re-enables Save after the PIN (D2)', async () => {
+    const { ApiError } = await import('@/api/client')
+    saveConfig.mockRejectedValueOnce(
+      new ApiError('Big Picture is locked. Enter the PIN in Settings → Big Picture, then try again.', 403, { kiosk: true }),
+    )
+    const server = { unlock_minutes: 10, idle_seconds: 120 }
+    const wrapper = mountCard(async () => kioskAnswer(server, true))
+    await flushPromises()
+    await wrapper.get('#lockIdleSeconds').setValue('45')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+    // Locked from the refusal itself; the server's sentence is not printed
+    // under the card's own, and the typed value is not reseeded away.
+    expect(wrapper.text()).toContain('Big Picture is locked. Enter the PIN to change these settings.')
+    expect(wrapper.text()).not.toContain('Enter the PIN in Settings → Big Picture')
+    expect((wrapper.get('#lockIdleSeconds').element as HTMLInputElement).value).toBe('45')
+    expect((wrapper.get('#lockIdleSeconds').element as HTMLInputElement).readOnly).toBe(true)
+    expect(saveConfig).toHaveBeenCalledTimes(1)
+    expect(state.toasts).not.toContain('Cabinet timing saved')
+
+    const pinButton = wrapper.findAll('button').find((button) => button.text().includes('Enter PIN to change'))!
+    await pinButton.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    kioskUnlock.mockResolvedValue({})
+    sheet.vm.$emit('submit', '1234')
+    await flushPromises()
+    expect(kioskUnlock).toHaveBeenCalledWith('1234')
+
+    // After the PIN: still the typed draft, editable again, Save live.
+    const field = wrapper.get('#lockIdleSeconds').element as HTMLInputElement
+    expect(field.readOnly).toBe(false)
+    expect(field.value).toBe('45')
+    const save = saveButton(wrapper)
+    expect(save.attributes('aria-disabled')).toBeUndefined()
+    saveConfig.mockResolvedValueOnce(saveResponse({ idle_seconds: 45 }))
+    await save.trigger('click')
+    await flushPromises()
+    expect(saveConfig).toHaveBeenLastCalledWith({ lock: { idle_seconds: 45, unlock_minutes: 10 } })
+    expect((wrapper.get('#lockIdleSeconds').element as HTMLInputElement).value).toBe('45')
+    expect(state.toasts).toContain('Cabinet timing saved')
+  })
+
+  it('keeps the focused field enabled and focused while Enter-save is in flight (D1)', async () => {
+    let resolveSave: (value: unknown) => void = () => {}
+    saveConfig.mockImplementation(() => new Promise((resolve) => { resolveSave = resolve }))
+    const wrapper = mountCard(async () => kioskAnswer(), true)
+    await flushPromises()
+    const input = wrapper.get('#lockIdleSeconds')
+    await input.setValue('30')
+    ;(input.element as HTMLInputElement).focus()
+    expect(document.activeElement).toBe(input.element)
+    await input.trigger('keydown.enter')
+    await flushPromises()
+    expect(saveConfig).toHaveBeenCalledTimes(1)
+    // In flight: no native disabled on the focused node, busy is announced.
+    expect((input.element as HTMLInputElement).disabled).toBe(false)
+    expect(input.attributes('aria-busy')).toBe('true')
+    const button = saveButton(wrapper)
+    expect((button.element as HTMLButtonElement).disabled).toBe(false)
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect(button.attributes('aria-busy')).toBe('true')
+    expect(button.classes()).toContain('installing')
+    expect(button.text()).toContain('Saving…')
+    expect(document.activeElement).toBe(input.element)
+    // A second Enter while the first PUT is open is refused at the guard.
+    await input.trigger('keydown.enter')
+    expect(saveConfig).toHaveBeenCalledTimes(1)
+
+    resolveSave(saveResponse({ idle_seconds: 30 }))
+    await flushPromises()
+    expect(document.activeElement).toBe(input.element)
+    expect(button.classes()).not.toContain('installing')
+    expect(button.attributes('aria-busy')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('keeps focus on Save after a click-save settles (D1)', async () => {
+    let resolveSave: (value: unknown) => void = () => {}
+    saveConfig.mockImplementation(() => new Promise((resolve) => { resolveSave = resolve }))
+    const wrapper = mountCard(async () => kioskAnswer(), true)
+    await flushPromises()
+    await wrapper.get('#lockIdleSeconds').setValue('30')
+    const button = saveButton(wrapper)
+    ;(button.element as HTMLButtonElement).focus()
+    await button.trigger('click')
+    await flushPromises()
+    expect(button.attributes('aria-busy')).toBe('true')
+    expect(document.activeElement).toBe(button.element)
+    resolveSave(saveResponse({ idle_seconds: 30 }))
+    await flushPromises()
+    expect(document.activeElement).toBe(button.element)
+    // Clean again, so Save is aria-disabled but still a focusable node.
+    expect(button.attributes('aria-disabled')).toBe('true')
+    expect((button.element as HTMLButtonElement).disabled).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('sizes Save and Saving… to one measured box so the button does not jump', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/components/settings/LockTimingCard.vue'), 'utf8')
+    expect(source).toContain('.timing-save { min-width: 167px; }')
   })
 })

@@ -96,7 +96,34 @@ const nav = computed<NavItem[]>(() => [
 
 const activeNav = computed(() => String(route.meta.nav || ''))
 
-const booted = computed(() => status.ready.value && !status.kioskCabinet.value)
+// Once this window has booted the desktop shell it stays booted.  `kioskCabinet`
+// is `enabled && !authorized`, so a lowering timing save or an expired operator
+// window flips it mid-session; that swaps shells, and re-showing the boot
+// overlay left the shell at `v-show=false` behind a splash that never left
+// (#462 row 5, row 6).  Before the first desktop boot the overlay stays up
+// while a cold boot into a locked cabinet redirects to `/kiosk`, so the library
+// never flashes ahead of the shelf (#462 row 7).
+const desktopBooted = ref(false)
+watch(
+  () => status.ready.value && !status.kioskCabinet.value,
+  (value) => {
+    if (value) desktopBooted.value = true
+  },
+  { immediate: true },
+)
+const booted = computed(() => status.ready.value && (desktopBooted.value || !status.kioskCabinet.value))
+
+// The locked resting surface is the cabinet entry, so a mid-session flip leaves
+// for it instead of sitting on a settings shell that can only answer 403.  The
+// cold-boot path is the redirect in `onMounted`, where `desktopBooted` is still
+// false and this watcher stays out of its way.
+watch(
+  () => status.kioskCabinet.value,
+  (locked) => {
+    if (!locked || !desktopBooted.value) return
+    location.replace('/kiosk')
+  },
+)
 
 // A boot that says nothing for eight seconds looks like a crash. After four,
 // say what is happening; the deadline lives in useStatus (10s to the error state).
