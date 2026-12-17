@@ -27,6 +27,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
+from . import tls
 from .config import data_dir as romm_data_dir
 
 
@@ -1599,7 +1600,7 @@ class EmuLibraryService:
             url = STABLE_CORE_BUNDLE.format(version=version, tree=tree)
             try:
                 request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
-                with urllib.request.urlopen(request, timeout=600) as response, open(bundle, "wb") as handle:
+                with urllib.request.urlopen(request, timeout=600, context=tls.verified_context()) as response, open(bundle, "wb") as handle:
                     while True:
                         chunk = response.read(1024 * 1024)
                         if not chunk:
@@ -1668,7 +1669,7 @@ class EmuLibraryService:
             url = f"https://buildbot.libretro.com/nightly/linux/{arch}/latest/{core}{suffix}.zip"
         request = urllib.request.Request(url, headers={"User-Agent": "RomMArcade/EmuLibrary"})
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with urllib.request.urlopen(request, timeout=60, context=tls.verified_context()) as response:
                 payload = response.read(64 * 1024 * 1024 + 1)
         except Exception as exc:  # noqa: BLE001
             raise _domain_error("CORE_DOWNLOAD_FAILED", f"Could not download {core}: {exc}", status=502) from exc

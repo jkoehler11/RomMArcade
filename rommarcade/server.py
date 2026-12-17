@@ -37,6 +37,7 @@ from ._build import COMMIT
 from . import kiosk as kiosk_policy
 from . import launching
 from . import request_guard
+from . import tls
 from .config import (
     CONFIG_SECTIONS,
     ConfigError,
@@ -6988,7 +6989,7 @@ class App:
                 raise HttpError(404, "That achievement has no badge.")
             request = urllib.request.Request(absolute, headers={"User-Agent": USER_AGENT})
             try:
-                with urllib.request.urlopen(request, timeout=25) as response:
+                with urllib.request.urlopen(request, timeout=25, context=tls.verified_context()) as response:
                     declared = response.headers.get("Content-Type") or declared
                     body = response.read(BADGE_LIMIT + 1)
             except (urllib.error.URLError, TimeoutError) as exc:
@@ -7084,7 +7085,7 @@ class App:
                     # ScreenScraper's fanart URL carries the server's dev
                     # credentials in its query; fetch it here, never in the page.
                     request = urllib.request.Request(reference, headers={"User-Agent": USER_AGENT})
-                    with urllib.request.urlopen(request, timeout=25) as response:
+                    with urllib.request.urlopen(request, timeout=25, context=tls.verified_context()) as response:
                         declared = response.headers.get("Content-Type") or ""
                         data = response.read(HERO_LIMIT + 1)
                 else:
@@ -7146,7 +7147,7 @@ class App:
             # the RomM host; fetch the absolute URL instead of its path.
             request = urllib.request.Request(relative, headers={"User-Agent": USER_AGENT})
             try:
-                with urllib.request.urlopen(request, timeout=25) as response:
+                with urllib.request.urlopen(request, timeout=25, context=tls.verified_context()) as response:
                     declared = response.headers.get("Content-Type") or "image/jpeg"
                     data = response.read(2 * 1024 * 1024)
             except (urllib.error.URLError, TimeoutError) as exc:

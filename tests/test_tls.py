@@ -7,6 +7,7 @@ recipes must stage certifi's cacert.pem.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import io
 import json
@@ -116,6 +117,32 @@ class FetchSiteTests(unittest.TestCase):
     def test_the_romm_client_builds_its_verified_context_from_certifi(self) -> None:
         client = romm.RomMClient("https://romm.example")
         assert_verified(self, client._context)
+
+
+class BareUrlopenTests(unittest.TestCase):
+    """Every HTTPS fetch in the service carries the certifi context (#505)."""
+
+    def test_no_service_urlopen_uses_the_default_context(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        package = os.path.join(root, "rommarcade")
+        # These two only talk to the local service over http://127.0.0.1.
+        local_only = {"__main__.py", "desktop.py"}
+        bare: list[str] = []
+        for name in sorted(os.listdir(package)):
+            if not name.endswith(".py") or name in local_only:
+                continue
+            path = os.path.join(package, name)
+            with open(path, encoding="utf-8") as handle:
+                tree = ast.parse(handle.read(), name)
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                func = node.func
+                if not (isinstance(func, ast.Attribute) and func.attr == "urlopen"):
+                    continue
+                if not any(keyword.arg == "context" for keyword in node.keywords):
+                    bare.append(f"{name}:{node.lineno}")
+        self.assertEqual(bare, [], f"urlopen without a verified context: {bare}")
 
 
 if __name__ == "__main__":
