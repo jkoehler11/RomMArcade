@@ -176,10 +176,25 @@ async function toggleFullscreen(): Promise<void> {
     if (result && result.supported === false) {
       if (document.fullscreenElement) await document.exitFullscreen()
       else await document.documentElement.requestFullscreen()
+      if (typeof status.setFullscreen === 'function') {
+        status.setFullscreen(Boolean(document.fullscreenElement))
+      }
+      return
+    }
+    if (result && typeof result.fullscreen === 'boolean' && typeof status.setFullscreen === 'function') {
+      status.setFullscreen(result.fullscreen)
     }
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) return
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  }
+}
+
+// Browser fullscreen (a page with no desktop shell) can leave through Escape
+// or the OS; the controls should return with it.
+function onFullscreenChange(): void {
+  if (typeof status.setFullscreen === 'function') {
+    status.setFullscreen(Boolean(document.fullscreenElement))
   }
 }
 
@@ -236,6 +251,7 @@ onMounted(async () => {
   downloads.start((target) => void handleDeeplink(target))
   window.setTimeout(() => void updates.check({ force: false, quiet: true }), 1200)
   window.setTimeout(() => void updates.loadEmulatorUpdates(false), 3200)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void downloads.pollPulse((target) => void handleDeeplink(target))
   })
@@ -243,6 +259,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
   stopTrayNav?.()
   status.stopShellPoll?.()
 })

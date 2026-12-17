@@ -109,6 +109,8 @@ export interface WindowStatus {
   controls?: boolean
   /** Whether the desktop window is maximized right now (label seed). */
   maximized?: boolean
+  /** Whether the desktop window is fullscreen right now. */
+  fullscreen?: boolean
 }
 
 export interface EmulationStatus {

@@ -67,16 +67,16 @@ class WindowActionTests(unittest.TestCase):
         # A browser has a frame, so `serve` says false even with the config on.
         self.app.config.update({"web": {"window": {"frameless": True}}})
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": False, "movable": False, "controls": False, "maximized": False})
+        self.assertEqual(payload["window"], {"frameless": False, "movable": False, "controls": False, "maximized": False, "fullscreen": False})
         # The desktop shell sets what it actually created.
         self.app.window_frameless = True
         self.app.window_movable = True
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": True, "movable": True, "controls": False, "maximized": False})
+        self.assertEqual(payload["window"], {"frameless": True, "movable": True, "controls": False, "maximized": False, "fullscreen": False})
         # A frame without a way to move it is a fact the UI has to see.
         self.app.window_movable = False
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
-        self.assertEqual(payload["window"], {"frameless": True, "movable": False, "controls": False, "maximized": False})
+        self.assertEqual(payload["window"], {"frameless": True, "movable": False, "controls": False, "maximized": False, "fullscreen": False})
         # The launch seed: a window created maximized paints Restore first.
         self.app.window_maximized = {"maximized": True}
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
@@ -84,3 +84,10 @@ class WindowActionTests(unittest.TestCase):
         self.app.window_maximized["maximized"] = False
         _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
         self.assertFalse(payload["window"]["maximized"])
+        # Normal-mode fullscreen is a fact too, so the titlebar controls hide.
+        self.app.window_fullscreen = {"fullscreen": True}
+        _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
+        self.assertTrue(payload["window"]["fullscreen"])
+        self.app.window_fullscreen["fullscreen"] = False
+        _, _, payload = self.app.dispatch("GET", "/api/status", {}, None)
+        self.assertFalse(payload["window"]["fullscreen"])

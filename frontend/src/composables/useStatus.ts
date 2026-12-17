@@ -35,6 +35,13 @@ export const useStatusStore = createGlobalState(() => {
   const config = ref<AppConfig | null>(null)
   const ready = ref(false)
   const fatal = ref('')
+  // Whether the desktop window is fullscreen: seeded from `/api/status`, set
+  // from the window hook's answer and the browser document's own state.
+  const fullscreen = ref(false)
+
+  function setFullscreen(next: boolean): void {
+    fullscreen.value = Boolean(next)
+  }
 
   // The shell's own answer (`app_status`) and the gate it decides.  A browser
   // or the Python desktop shell has no `app_status`; it starts on `app` so the
@@ -155,6 +162,7 @@ export const useStatusStore = createGlobalState(() => {
       .catch(() => null)
     try {
       status.value = await statusCall
+      fullscreen.value = Boolean(status.value?.window?.fullscreen)
     } catch (error) {
       fatal.value = error instanceof Error ? error.message : String(error)
       ready.value = true
@@ -211,6 +219,7 @@ export const useStatusStore = createGlobalState(() => {
   async function refreshStatus(fresh = false): Promise<void> {
     try {
       status.value = await api.status(undefined, fresh)
+      fullscreen.value = Boolean(status.value?.window?.fullscreen)
     } catch {
       /* the service is restarting; the next poll owns it */
     }
@@ -275,6 +284,8 @@ export const useStatusStore = createGlobalState(() => {
     config,
     ready,
     fatal,
+    fullscreen,
+    setFullscreen,
     shellStatus,
     gate,
     retryBackend,

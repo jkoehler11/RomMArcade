@@ -110,12 +110,14 @@ export async function tauriIsMaximized(): Promise<boolean> {
   return getCurrentWindow().isMaximized()
 }
 
-export async function tauriWindowFullscreen(): Promise<{ supported: boolean; fullscreen: boolean }> {
+export async function tauriWindowFullscreen(
+  next: boolean | null = null,
+): Promise<{ supported: boolean; fullscreen: boolean }> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   const current = getCurrentWindow()
-  const next = !(await current.isFullscreen())
-  await current.setFullscreen(next)
-  return { supported: true, fullscreen: next }
+  const wanted = next === null ? !(await current.isFullscreen()) : next
+  await current.setFullscreen(wanted)
+  return { supported: true, fullscreen: wanted }
 }
 
 /** Let a Big Picture game have the screen while it runs. */

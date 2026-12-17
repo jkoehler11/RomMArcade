@@ -148,6 +148,26 @@ describe('AppShell', () => {
     expect(wrapper.find('.topbar .window-controls').exists()).toBe(true)
   })
 
+  it('hides the window controls while the desktop window is fullscreen', async () => {
+    const status = useStatusStore()
+    status.status.value = {
+      server: { configured: true, reachable: true },
+      window: { frameless: true },
+    } as never
+    const { wrapper } = mountShell()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.topbar .window-controls').exists()).toBe(true)
+
+    status.setFullscreen(true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.topbar .window-controls').exists()).toBe(false)
+    expect(wrapper.get('.topbar').classes()).toContain('frameless')
+
+    status.setFullscreen(false)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.topbar .window-controls').exists()).toBe(true)
+  })
+
   it('makes the frameless topbar the drag band and double-click maximize', async () => {
     const { api } = await import('@/api/client')
     const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
