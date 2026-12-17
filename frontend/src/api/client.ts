@@ -344,7 +344,7 @@ export const api = {
       body: { remove_saves: Boolean(removeSaves) },
     }),
   repairInstalls: () => request<Record<string, unknown>>('/api/installs/repair', { method: 'POST' }),
-  play: (romId: number, dryRun = false, allowOutdated = false, gameMode = false) =>
+  play: (romId: number, dryRun = false, allowOutdated = false, gameMode = false, signal?: AbortSignal) =>
     request<Record<string, unknown>>('/api/play', {
       method: 'POST',
       body: {
@@ -353,6 +353,7 @@ export const api = {
         allow_outdated: allowOutdated,
         ...(gameMode ? { game_mode: true } : {}),
       },
+      signal,
     }),
   controllers: (fresh = false) =>
     request<import('./types').ControllerStatus>(`/api/controllers${fresh ? '?fresh=1' : ''}`, {

@@ -258,6 +258,41 @@
    tablist rather than a second navigation. */
 .kiosk-shelves { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
 .kiosk-shelf-tab { height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 16px; font-weight: 600; cursor: pointer; }
+/* --------------------------------------------------- launch overlay ---
+   #525: a launch blocks the cabinet until the first of play resolving, the
+   session poll seeing the game live, an error, or the 60 s deadline. */
+.kiosk-launch {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(3px);
+}
+.kiosk-launch-ring {
+  width: clamp(44px, 5vw, 64px);
+  height: clamp(44px, 5vw, 64px);
+  border: 5px solid var(--line);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: spin .9s linear infinite;
+}
+.kiosk-launch-title { margin: 0; font-size: clamp(22px, 2.6vw, 38px); font-weight: 700; }
+.kiosk-launch-note {
+  margin: 0;
+  font-size: clamp(15px, 1.4vw, 20px);
+  color: var(--muted);
+  max-width: 34ch;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-launch-ring { animation: none; }
+}
+
 .kiosk-shelf-tab.on { color: var(--text); border-color: var(--cyan); background: rgba(34, 211, 238, .14); font-weight: 700; }
 [data-density="ten-foot"] .kiosk-shelf-tab { height: 52px; font-size: 18px; }
 

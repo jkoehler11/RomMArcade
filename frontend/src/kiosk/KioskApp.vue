@@ -291,22 +291,110 @@ function clockText(): string {
 async function launch(rom: Rom): Promise<void> {
   if (busy.value) return
   busy.value = true
+  const name = rom.name || 'game'
+  const attempt: LaunchAttempt = {
+    controller: new AbortController(),
+    slow: 0,
+    deadline: 0,
+    overlayCleared: false,
+    settled: false,
+    name,
+  }
+  launchAttempt = attempt
+  launchingName.value = name
+  launching.value = true
+  launchSlow.value = false
+  // An idle timer armed before the click must not revoke the token mid-launch.
+  clearTimeout(idleTimer)
+  attempt.slow = window.setTimeout(() => {
+    if (unmounted || attempt !== launchAttempt || attempt.overlayCleared) return
+    launchSlow.value = true
+  }, LAUNCH_SLOW_MS)
+  attempt.deadline = window.setTimeout(() => {
+    if (unmounted || attempt !== launchAttempt || attempt.settled) return
+    attempt.settled = true
+    attempt.overlayCleared = true
+    clearLaunchTimers(attempt)
+    attempt.controller.abort()
+    launching.value = false
+    launchSlow.value = false
+    busy.value = false
+    if (launchAttempt === attempt) launchAttempt = undefined
+    toasts.toast(`${attempt.name} did not start within a minute. Try again.`, 'bad', 8000)
+  }, LAUNCH_TIMEOUT_MS)
   try {
     // A cabinet has no one to answer an update prompt: play what is installed.
     // `game_mode` tells the service this is a Big Picture launch: it yields the
     // screen to the emulator and restores the cabinet when the emulator exits.
-    const result = await api.play(rom.id, false, true, true)
+    const result = await api.play(rom.id, false, true, true, attempt.controller.signal)
+    if (attempt.settled) return
+    attempt.settled = true
+    clearLaunchTimers(attempt)
+    launching.value = false
+    launchSlow.value = false
+    if (launchAttempt === attempt) launchAttempt = undefined
     const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
     activeGame.value = { active: true, rom_id: rom.id, name: rom.name, game_mode: true }
     gameWasActive = true
     if (isTauri()) void tauriWindowMinimize().catch(() => {})
-    toasts.toast(`Launching ${label}`, 'good')
+    if (!attempt.overlayCleared) toasts.toast(`Launching ${label}`, 'good')
     void refreshGameSession()
   } catch (error) {
+    if (attempt.settled) return
+    attempt.settled = true
+    const wasCleared = attempt.overlayCleared
+    clearLaunchTimers(attempt)
+    launching.value = false
+    launchSlow.value = false
+    if (launchAttempt === attempt) launchAttempt = undefined
+    // The poll already showed the game live: a late failure of the POST is
+    // not a launch error the player needs to see.
+    if (wasCleared) return
     toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 8000)
   } finally {
-    busy.value = false
+    clearLaunchTimers(attempt)
+    // A timed-out attempt that was superseded by a fresh launch must not
+    // clear the new launch's busy guard when its late rejection lands.
+    if (!launchAttempt || launchAttempt === attempt) busy.value = false
   }
+}
+
+/**
+ * #525: a centred starting overlay while a Big Picture launch is in flight,
+ * with the shelf inert until the game starts, fails, or the 60 s deadline.
+ * `busy` stays the re-entry guard until the play request itself settles.
+ */
+interface LaunchAttempt {
+  controller: AbortController
+  slow: number
+  deadline: number
+  overlayCleared: boolean
+  settled: boolean
+  name: string
+}
+
+const LAUNCH_SLOW_MS = 8000
+const LAUNCH_TIMEOUT_MS = 60000
+const launching = ref(false)
+const launchingName = ref('')
+const launchSlow = ref(false)
+let launchAttempt: LaunchAttempt | undefined
+
+function clearLaunchTimers(attempt: LaunchAttempt): void {
+  if (attempt.slow) window.clearTimeout(attempt.slow)
+  if (attempt.deadline) window.clearTimeout(attempt.deadline)
+  attempt.slow = 0
+  attempt.deadline = 0
+}
+
+/** The game poll saw the session live before the slow POST answered. */
+function clearOverlayFromPoll(): void {
+  const attempt = launchAttempt
+  if (!attempt || attempt.overlayCleared) return
+  clearLaunchTimers(attempt)
+  attempt.overlayCleared = true
+  launching.value = false
+  launchSlow.value = false
 }
 
 // A failure can carry the whole launcher output, argv included. A player wants
@@ -558,6 +646,7 @@ async function refreshGameSession(): Promise<void> {
     if (session?.active) {
       activeGame.value = session
       gameWasActive = true
+      if (launching.value) clearOverlayFromPoll()
       return
     }
     if (!gameWasActive) return
@@ -611,6 +700,9 @@ function dismissDialog(kind: 'user' | 'idle' = 'user'): void {
 
 function touch(): void {
   clearTimeout(idleTimer)
+  // A launch in flight owns the cabinet: the idle timer must not fire and
+  // revoke the token mid-launch (#525).
+  if (launching.value) return
   // A free Big Picture visit is not a locked kiosk: there is no session to
   // re-lock, so the idle timer stays off.
   if (freeMode.value) return
@@ -771,6 +863,13 @@ let chordUsed = false
 
 function onKey(event: KeyboardEvent): void {
   touch()
+  // While a launch is in flight every key is consumed: arrows, A/Z, B/X,
+  // Escape, Backspace, 1, F11 and the operator chord cannot reach the shelf,
+  // a dialog or the exit path underneath (#525).
+  if (launching.value) {
+    event.preventDefault()
+    return
+  }
   if (dialogIsOpen()) {
     // Escape and Backspace close the dialog; every other key belongs to it and
     // goes no further. Swallowing all of them read as a hung machine.
@@ -831,6 +930,12 @@ function onKey(event: KeyboardEvent): void {
 /** I-PAC-style encoder buttons on Ctrl/Alt act on release, so the operator
  *  exit chord (Ctrl+Alt+Shift+Q) never turns into a confirm/back press. */
 function onKeyUp(event: KeyboardEvent): void {
+  // A launch in flight owns the cabinet and consumes the release too, so an
+  // encoder's Ctrl/Alt release cannot click or go back under the overlay.
+  if (launching.value) {
+    event.preventDefault()
+    return
+  }
   if (dialogIsOpen()) return
   if (chordUsed) {
     if (!event.ctrlKey && !event.altKey && !event.shiftKey) chordUsed = false
@@ -896,6 +1001,10 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
 function applyPadEvent(name: string, ageMs = 0): void {
   padSeen.value = true
   touch()
+  // Nothing a pad sends reaches the shelf, a dialog or the exit sheet while a
+  // launch overlay owns the screen; the presence flag above still updates so
+  // the legend knows a controller is attached (#525).
+  if (launching.value) return
   // `B` is a tap or a hold, and only the clock can tell them apart (#319).
   // A dialog still owns both: it dismisses on a tap, and holding on a PIN
   // prompt must not open the exit sheet behind it.
@@ -1190,12 +1299,18 @@ onBeforeUnmount(() => {
   bridgeTimer = undefined
   if (gamePollTimer !== undefined) window.clearTimeout(gamePollTimer)
   gamePollTimer = undefined
+  if (launchAttempt) {
+    clearLaunchTimers(launchAttempt)
+    launchAttempt.settled = true
+    launchAttempt.controller.abort()
+    launchAttempt = undefined
+  }
 })
 </script>
 
 <template>
   <main class="kiosk-view">
-    <header class="kiosk-head">
+    <header class="kiosk-head" :inert="launching ? true : undefined">
       <div class="brand"><span>RomM</span><span>Arcade</span></div>
       <div class="clock">{{ clock }}</div>
       <!-- One exit per screen, from the shell (#333): the cause table decides
@@ -1210,7 +1325,7 @@ onBeforeUnmount(() => {
       <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">Exit</span>
     </header>
 
-    <section v-if="!route.slug" class="kiosk-shell">
+    <section v-if="!route.slug" class="kiosk-shell" :inert="launching ? true : undefined">
       <!-- LB/RB walk these (#320); the tabs are the same list for a pointer.
            `aria-selected` rather than a class alone, because the shelf is a
            panel and a screen reader has to be told which one is showing. -->
@@ -1298,7 +1413,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section v-else class="kiosk-shell">
+    <section v-else class="kiosk-shell" :inert="launching ? true : undefined">
       <button class="btn small ghost" type="button" style="margin-bottom:10px" @click="go('')">← All platforms</button>
       <h1 class="kiosk-title">{{ platform?.display_name || route.slug }}</h1>
       <p class="kiosk-sub">{{ ready.length }} ready to play</p>
@@ -1339,12 +1454,12 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <div v-if="activeGame" class="kiosk-playing" role="status">
+    <div v-if="activeGame" class="kiosk-playing" role="status" :inert="launching ? true : undefined">
       <span class="kiosk-playing-name">Playing {{ activeGame.name || 'game' }}</span>
       <InputHint :input="promptLabels.start" label="exit game" />
     </div>
 
-    <div v-if="lockFailed" class="kiosk-banner" role="alert">
+    <div v-if="lockFailed" class="kiosk-banner" role="alert" :inert="launching ? true : undefined">
       <span>Locking did not go through. The PIN is still active.</span>
       <button class="btn small" type="button" @click="relock()">Try again</button>
     </div>
@@ -1360,6 +1475,7 @@ onBeforeUnmount(() => {
       :available="exitWaitExpired"
       @clear-refusal="clearExitRefusal"
       @submit="confirmExit"
+      :inert="launching ? true : undefined"
     />
     <ToastStack variant="cabinet" />
     <!-- Last in DOM order, so the keyboard reaches the games before the way
@@ -1370,7 +1486,13 @@ onBeforeUnmount(() => {
       type="button"
       data-kiosk-exit
       :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
+      :inert="launching ? true : undefined"
       @click="requestExit"
     >Exit</button>
+    <div v-if="launching" class="kiosk-launch" role="status" aria-live="polite">
+      <span class="kiosk-launch-ring" aria-hidden="true" />
+      <p class="kiosk-launch-title">Starting {{ launchingName }}</p>
+      <p v-if="launchSlow" class="kiosk-launch-note">Still starting. The first launch of an emulator can take a little while.</p>
+    </div>
   </main>
 </template>
