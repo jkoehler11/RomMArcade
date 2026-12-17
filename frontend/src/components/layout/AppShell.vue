@@ -153,6 +153,9 @@ let savedY = 0
 
 function lockScroll(): void {
   savedY = window.scrollY
+  // The page scrolls inside <main> now (the player bar owns a row below it);
+  // freeze that scroller too while the drawer is open.
+  if (viewEl.value) viewEl.value.style.overflow = 'hidden'
   document.body.style.position = 'fixed'
   document.body.style.top = `-${savedY}px`
   document.body.style.width = '100%'
@@ -161,6 +164,7 @@ function lockScroll(): void {
 }
 
 function unlockScroll(): void {
+  if (viewEl.value) viewEl.value.style.overflow = ''
   document.body.style.position = ''
   document.body.style.top = ''
   document.body.style.width = ''
@@ -199,6 +203,16 @@ function toggleDrawer(event?: Event): void {
 // The fourth way out: navigating from the drawer must not leave it open over
 // the page it navigated to.
 watch(() => route.fullPath, () => closeDrawer(false))
+
+// The page scrolls inside <main>, so remember its offset per route here; the
+// router's own scrollBehavior only drives the window.
+const viewScroll = new Map<string, number>()
+watch(() => route.fullPath, (to, from) => {
+  if (from && viewEl.value) viewScroll.set(from, viewEl.value.scrollTop)
+  void nextTick(() => {
+    if (viewEl.value) viewEl.value.scrollTop = viewScroll.get(to) ?? 0
+  })
+})
 
 onBeforeUnmount(() => {
   dropEscape?.()
@@ -335,13 +349,14 @@ onBeforeUnmount(() => {
       <main ref="viewEl" class="view" tabindex="-1" :inert="drawer && !wide ? true : undefined">
         <slot />
       </main>
+      <slot name="player" />
     </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.shell { display: flex; min-height: 100vh; }
+.shell { display: flex; height: 100vh; min-height: 0; overflow: hidden; }
 .sidebar {
   flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
   padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
@@ -387,12 +402,12 @@ onBeforeUnmount(() => {
 }
 .side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
 .side-status.bad i { background: #ff6b6b; }
-.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; }
 /* A column flex item's default min-width is its content's min-content width, so
    without this the view is as wide as the widest thing inside it and the page
    scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
    that behaviour rather than teaching every view a new rule. */
-.view { width: 100%; min-width: 0; }
+.view { width: 100%; min-width: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 /* Programmatic focus only: a ring around the whole page reads as a broken
    layout, and the landmark's own name is what announces the move. */
 .view:focus { outline: none; }
