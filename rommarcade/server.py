@@ -865,8 +865,15 @@ class App:
     def kiosk_enable(self, pin: Any) -> dict[str, Any]:
         if not kiosk_policy.valid_pin(pin):
             raise ConfigError("A kiosk PIN is four digits.")
-        secret = kiosk_policy.hash_pin(str(pin))
-        self.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+        if self.kiosk_has_pin():
+            # "Enter the PIN to confirm" checks the PIN that is already set;
+            # it must not replace it with whatever digits were typed. Siblings
+            # kiosk_disable and kiosk_set_pin use the same verification path,
+            # so 401 shape, attempts and the backoff ladder stay shared.
+            self.kiosk_unlock(pin)
+        else:
+            secret = kiosk_policy.hash_pin(str(pin))
+            self.config.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
         self.config.update({"lock": {"enabled": True}})
         if not self.kiosk_has_pin():
             raise ConfigError("The kiosk PIN could not be stored.")

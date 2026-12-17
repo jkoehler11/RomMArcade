@@ -322,6 +322,54 @@ class KioskTests(unittest.TestCase):
         self.assertFalse(self.store.get()["lock"]["enabled"])
         self.assertEqual(self.call("/api/config", "PUT", {"ui": {"view": "grid"}})[0], 200)
 
+    def test_enable_wrong_pin_returns_401_and_keeps_the_secret(self):
+        self.enable_kiosk()
+        status, payload, _ = self.call("/api/kiosk/disable", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        before = dict(self.store.get()["lock"])
+        self.assertFalse(before["enabled"])
+
+        # "Enter the PIN to confirm" verifies the existing PIN; it must not
+        # replace it with the confirmation attempt (#512).
+        status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": "0000"})
+        self.assertEqual(status, 401, payload)
+        self.assertEqual(payload["attempts"], 1)
+        self.assertEqual(payload["attempts_left"], 2)
+        self.assertEqual(payload["retry_after"], 0)
+        self.assertIn("Wrong PIN", payload["error"])
+        lock = self.store.get()["lock"]
+        self.assertFalse(lock["enabled"])
+        self.assertEqual(lock["failed_attempts"], 1)
+        self.assertEqual(lock["pin_salt"], before["pin_salt"])
+        self.assertEqual(lock["pin_hash"], before["pin_hash"])
+
+        # The shared ladder advances on a second wrong enable attempt.
+        status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": "0000"})
+        self.assertEqual(status, 401, payload)
+        self.assertEqual(payload["attempts"], 2)
+        self.assertEqual(self.store.get()["lock"]["failed_attempts"], 2)
+
+        # The original PIN still unlocks, and a correct enable keeps it too.
+        status, payload, _ = self.call("/api/kiosk/unlock", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(self.store.get()["lock"]["failed_attempts"], 0)
+        status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        after = self.store.get()["lock"]
+        self.assertTrue(after["enabled"])
+        self.assertEqual(after["pin_salt"], before["pin_salt"])
+        self.assertEqual(after["pin_hash"], before["pin_hash"])
+
+    def test_enable_without_a_pin_stores_one_and_turns_it_on(self):
+        self.reset()
+        self.store.set_kiosk_secret("", "")
+        self.app._cache_clear()
+        status, payload, _ = self.call("/api/kiosk/enable", "POST", {"pin": PIN})
+        self.assertEqual(status, 200, payload)
+        lock = self.store.get()["lock"]
+        self.assertTrue(lock["enabled"])
+        self.assertTrue(pin_matches(PIN, lock["pin_salt"], lock["pin_hash"]))
+
     def test_forced_kiosk_cannot_be_switched_off(self):
         self.reset()
         self.app.kiosk_forced = True
