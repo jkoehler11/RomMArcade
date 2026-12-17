@@ -219,6 +219,13 @@ jobs:
 
       - name: Build Tauri bundle
         shell: bash
+        env:
+          # linuxdeploy deploys libwebkit2gtk's dependencies, GStreamer
+          # included; the AppImage must not carry it (there is no plugin
+          # directory) so WebKitGTK resolves the host's GStreamer and plugins
+          # (#506).  linuxdeploy reads this semicolon-separated fnmatch list
+          # itself, and nested plugin runs inherit it.
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*"
         run: npx tauri build --bundles ${{ matrix.bundles }}
 
       # The AppImage is extractable on the runner, so the Linux leg proves the
@@ -231,6 +238,15 @@ jobs:
           set -euo pipefail
           appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -1)
           "$appimage" --appimage-extract > /dev/null
+          # #506: no bundled GStreamer library or plugin directory — WebKitGTK
+          # must load the host's, and the sidecar reports that plugin world.
+          gst_lib=$(find squashfs-root \( -name 'libgstreamer*.so*' -o -name 'libgst*-1.0.so*' \) -print -quit)
+          gst_plugins=$(find squashfs-root -type d \( -name 'gstreamer-1.0' -o -name 'gstreamer' \) -print -quit)
+          if [ -n "$gst_lib" ] || [ -n "$gst_plugins" ]; then
+            echo "the AppImage still bundles GStreamer (must resolve the host's):" >&2
+            find squashfs-root \( -name 'libgstreamer*.so*' -o -name 'libgst*-1.0.so*' -o -name 'gstreamer*' \) >&2
+            exit 1
+          fi
           bin=$(find squashfs-root -type f -name RomMArcadeSidecar | head -1)
           if [ -z "$bin" ]; then
             echo "the AppImage carries no RomMArcadeSidecar payload" >&2

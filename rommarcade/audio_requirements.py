@@ -96,6 +96,18 @@ INSTALL_COMMANDS = {
 
 MANAGER_ORDER = ("pacman", "apt-get", "dnf", "zypper", "apk")
 
+# The host's default plugin directories; used only when no plugin search path
+# variable is set, because a set `GST_PLUGIN_SYSTEM_PATH[_1_0]` replaces them.
+DEFAULT_PLUGIN_ROOTS = (
+    "/usr/lib/gstreamer-1.0",
+    "/usr/lib64/gstreamer-1.0",
+    "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
+    "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
+    "/usr/local/lib/gstreamer-1.0",
+)
+GST_PLUGIN_PATH_VARS = ("GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH")
+GST_CORE_LIBRARY = "libgstreamer-1.0.so.0"
+
 TTL_SECONDS = 15.0
 
 _lock = threading.Lock()
@@ -196,17 +208,48 @@ def _presence_from_inspector(inspector: str, elements: list[str]) -> dict[str, b
     return {element: element in found for element in elements}
 
 
-def _plugin_libraries() -> set[str]:
-    """File names under the system GStreamer plugin directory."""
-    names: set[str] = set()
-    roots = (
-        "/usr/lib/gstreamer-1.0",
-        "/usr/lib64/gstreamer-1.0",
-        "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
-        "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
-        "/usr/local/lib/gstreamer-1.0",
+def _plugin_roots() -> tuple[str, ...]:
+    """The plugin directories the webview's GStreamer will search.
+
+    A set `GST_PLUGIN_SYSTEM_PATH_1_0` (then the older unsuffixed name)
+    replaces the compiled-in system path; AppImageKit's AppRun sets it to the
+    AppDir's own `usr/lib/gstreamer-1.0`, so the host roots are not what that
+    webview sees (#506).
+    """
+    for name in GST_PLUGIN_PATH_VARS:
+        value = os.environ.get(name, "")
+        entries = tuple(part for part in value.split(os.pathsep) if part)
+        if entries:
+            return entries
+    return DEFAULT_PLUGIN_ROOTS
+
+
+def _webview_bundled_gstreamer() -> bool:
+    """Whether the webview will link a libgstreamer shipped beside the app.
+
+    AppRun puts the AppDir's `usr/lib` on `LD_LIBRARY_PATH`, and the sidecar
+    inherits that environment (and `APPDIR`) from the same shell, so this is
+    the copy WebKitGTK will resolve.  A bundled core without plugin files in
+    `_plugin_roots()` cannot play even when the host's `gst-inspect` is clean,
+    which is exactly the 0.21.17 AppImage that crashed on Play (#506).
+    """
+    directories: list[str] = []
+    for entry in (os.environ.get("LD_LIBRARY_PATH") or "").split(os.pathsep):
+        if entry.strip():
+            directories.append(entry.strip())
+    appdir = (os.environ.get("APPDIR") or "").strip()
+    if appdir:
+        directories.append(os.path.join(appdir, "usr", "lib"))
+    return any(
+        os.path.exists(os.path.join(directory, GST_CORE_LIBRARY))
+        for directory in directories
     )
-    for root in roots:
+
+
+def _plugin_libraries() -> set[str]:
+    """File names under the plugin directory the webview will read."""
+    names: set[str] = set()
+    for root in _plugin_roots():
         try:
             for entry in os.listdir(root):
                 names.add(entry)
@@ -253,11 +296,17 @@ def check(fresh: bool = False) -> dict[str, Any]:
         manager = _detect_manager()
         elements = [name for name, _family in ELEMENT_REQUIREMENTS]
         elements += [option for _label, options, _family in DECODER_GROUPS for option in options]
-        inspector = shutil.which("gst-inspect-1.0")
-        if inspector:
-            present = _presence_from_inspector(inspector, elements)
-        else:
+        if _webview_bundled_gstreamer():
+            # The webview links the bundled libgstreamer, whose plugin world
+            # is only what sits in `_plugin_roots()`; the host's gst-inspect
+            # probes a different GStreamer and would claim it can play (#506).
             present = _presence_from_plugin_files(elements)
+        else:
+            inspector = shutil.which("gst-inspect-1.0")
+            if inspector:
+                present = _presence_from_inspector(inspector, elements)
+            else:
+                present = _presence_from_plugin_files(elements)
         result = evaluate(present, manager)
         _cached = result
         _cached_at = now

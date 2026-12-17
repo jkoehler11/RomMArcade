@@ -7,6 +7,7 @@
 pub mod backend;
 pub mod commands;
 pub mod deeplink;
+pub mod gst_env;
 pub mod tray;
 pub mod window_state;
 
@@ -14,6 +15,9 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 pub fn run() {
+    // AppRun's GStreamer search path names a plugin directory this AppImage
+    // no longer carries; clean it before the webview and sidecar spawn (#506).
+    gst_env::clear_apprun_gstreamer_paths();
     let status = commands::status::status_payload(
         None,
         backend::BackendView::absent(),
