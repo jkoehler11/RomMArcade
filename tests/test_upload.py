@@ -3,6 +3,7 @@ import io
 import threading
 import time
 import unittest
+from typing import Any
 from unittest import mock
 
 from rommarcade.romm import RomMError
@@ -98,11 +99,17 @@ class App:
     _upload_target = ServerApp._upload_target
     upload_check = ServerApp.upload_check
     _watch_scan = ServerApp._watch_scan
+    _scan_after_upload = ServerApp._scan_after_upload
 
     def __init__(self, client):
         self._client = client
         self._cache = {}
         self._lock = threading.RLock()
+        self._scan_state_lock = threading.Lock()
+        self._scan_platform_locks = {}
+        self._active_upload_scans = {}
+        self._upload_rescan = set()
+        self._upload_scan_watchers = set()
         self.config = Platform()
 
     def log(self, message: str) -> None:
@@ -278,6 +285,31 @@ class AlreadyUploadedTests(unittest.TestCase):
         self.assertEqual(getattr(caught.exception, "status", None), 504)
         self.assertIn(("cancel", "probe-1"), client.calls, "the probe session is closed")
         self.assertIn(("cancel", "abc-123"), client.calls)
+
+
+class ConcurrentScanTests(unittest.TestCase):
+    """#538: two uploads joining one landed file must not overlap scans."""
+
+    def test_two_uploads_on_one_platform_share_one_scan_post(self):
+        client = Client()
+        app: Any = App(client)
+        barrier = threading.Barrier(2)
+        results: list = []
+
+        def run() -> None:
+            barrier.wait()
+            results.append(app._upload_result("dreamcast", 28, "game.chd", "", 4,
+                                              already_present=False))
+
+        threads = [threading.Thread(target=run) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        scans = [call for call in client.calls if call[0] == "scan"]
+        self.assertEqual(len(scans), 1,
+                         "the second uploader joins the in-flight scan instead of starting another")
+        self.assertEqual([r["scan_task"] for r in results], ["task-1", "task-1"])
 
 
 class ReadExactlyTests(unittest.TestCase):
