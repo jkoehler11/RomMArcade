@@ -54,4 +54,20 @@ describe('pad wiring (#316)', () => {
     expect(padEdges(pad({ buttons: [] }), state)).toEqual(['b-release'])
     expect(padEdges(pad({ buttons: [8, 9] }), state)).toEqual(['exit'])
   })
+
+  it('reports a single Start as its own exit gesture', () => {
+    const state: Record<string, boolean> = {}
+    expect(padEdges(pad({ buttons: [9] }), state)).toEqual(['start'])
+    expect(padEdges(pad({ buttons: [9] }), state)).toEqual([])
+    expect(padEdges(pad({ buttons: [] }), state)).toEqual([])
+  })
+
+  it('swaps accept and back for a Switch pad labelled A/B', () => {
+    const state: Record<string, boolean> = {}
+    // Standard-mapping button 1 is the east face button: labelled A on Switch.
+    expect(padEdges(pad({ buttons: [1] }), state, 'nintendo')).toEqual(['a'])
+    expect(padEdges(pad({ buttons: [] }), state, 'nintendo')).toEqual([])
+    expect(padEdges(pad({ buttons: [0] }), state, 'nintendo')).toEqual(['b-press'])
+    expect(padEdges(pad({ buttons: [] }), state, 'nintendo')).toEqual(['b-release'])
+  })
 })

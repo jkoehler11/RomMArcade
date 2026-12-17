@@ -215,6 +215,7 @@ CONFIG_SECTIONS = (
     "lock",
     "platforms",
     "hardware",
+    "controller",
 )
 KIOSK_SECRET_FIELDS = ("pin_salt", "pin_hash", "pin_set_at")
 
@@ -286,6 +287,9 @@ def default_config() -> dict[str, Any]:
         # or the operator does not want them on this screen.
         "platforms": {"hidden": []},
         "hardware": {"tier": "auto"},
+        # Controller hardware profile and whether Start ends a running game.
+        # `profile: auto` follows whatever pad/encoder is attached.
+        "controller": {"profile": "auto", "start_exits_game": True},
     }
 
 
@@ -424,6 +428,11 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
     elif section == "hardware":
         tier = str(clean.get("tier") or "auto").strip().lower()
         clean["tier"] = tier if tier in HARDWARE_TIERS else "auto"
+    elif section == "controller":
+        from . import controllers as controller_profiles
+        profile = str(clean.get("profile") or "auto").strip().lower()
+        clean["profile"] = profile if profile in controller_profiles.PROFILE_IDS else "auto"
+        clean["start_exits_game"] = bool(clean.get("start_exits_game", True))
     elif section == "launch":
         table = clean.get("fullscreen")
         if isinstance(table, dict):

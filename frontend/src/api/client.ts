@@ -343,11 +343,25 @@ export const api = {
       body: { remove_saves: Boolean(removeSaves) },
     }),
   repairInstalls: () => request<Record<string, unknown>>('/api/installs/repair', { method: 'POST' }),
-  play: (romId: number, dryRun = false, allowOutdated = false) =>
+  play: (romId: number, dryRun = false, allowOutdated = false, gameMode = false) =>
     request<Record<string, unknown>>('/api/play', {
       method: 'POST',
-      body: { rom_id: romId, dry_run: dryRun, allow_outdated: allowOutdated },
+      body: {
+        rom_id: romId,
+        dry_run: dryRun,
+        allow_outdated: allowOutdated,
+        ...(gameMode ? { game_mode: true } : {}),
+      },
     }),
+  controllers: (fresh = false) =>
+    request<import('./types').ControllerStatus>(`/api/controllers${fresh ? '?fresh=1' : ''}`, {
+      timeout: 15_000,
+    }),
+  gameSession: () => request<import('./types').GameSession>('/api/game-session'),
+  stopGame: () => request<import('./types').GameSession & { stopped?: boolean }>('/api/play/stop', {
+    method: 'POST',
+    body: {},
+  }),
   downloads: () => request<{ downloads: import('./types').InstallJob[] }>('/api/downloads'),
   pulse: () =>
     request<import('./types').Pulse>('/api/pulse'),

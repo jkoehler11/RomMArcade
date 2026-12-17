@@ -45,6 +45,61 @@ export interface PadStatus {
   last_error?: string
 }
 
+export interface ControllerRow {
+  name: string
+  kind: string
+  kind_label?: string
+  path?: string
+  source?: string
+  guid?: string
+  vendor?: string
+  product?: string
+  capabilities?: string[]
+}
+
+export interface ControllerMappingRow {
+  action: string
+  input: string
+}
+
+export interface ControllerLabels {
+  move: string
+  accept: string
+  back: string
+  prev?: string
+  next?: string
+  start: string
+}
+
+export interface ControllerStatus {
+  /** Effective profile ('keyboard', 'xbox', 'playstation', 'nintendo', 'arcade', 'generic'). */
+  profile: string
+  profile_label?: string
+  override?: string
+  controllers: ControllerRow[]
+  keyboard?: boolean
+  labels: ControllerLabels
+  mappings: ControllerMappingRow[]
+  profiles: Array<{ id: string; label: string }>
+  start_exits_game: boolean
+}
+
+export interface ControllerSummary extends Omit<ControllerStatus, 'controllers'> {
+  controllers?: ControllerRow[]
+}
+
+export interface GameSession {
+  active: boolean
+  rom_id?: number
+  name?: string
+  platform?: string
+  emulator?: string
+  pid?: number | null
+  started_at?: number
+  ended_at?: number
+  game_mode?: boolean
+}
+
 export interface WindowStatus {
   /** Whether the desktop shell created a frameless window and draws this bar. */
   frameless?: boolean
@@ -217,6 +272,10 @@ export interface Status {
   window?: WindowStatus
   /** Where the cabinet's pad edges come from (#366). */
   pad?: PadStatus
+  /** Controller hardware profile and prompt labels for the cabinet. */
+  controller?: ControllerSummary
+  /** The game currently launched by this service. */
+  game_session?: GameSession
   /** Whether the Jukebox can play through this shell's webview. */
   jukebox?: JukeboxStatus
   emulation?: EmulationStatus | null
@@ -295,6 +354,7 @@ export interface AppConfig {
   kiosk?: KioskConfig
   platforms?: { hidden?: string[] }
   hardware?: { tier?: string }
+  controller?: { profile?: string; start_exits_game?: boolean }
 }
 
 export interface ConfigResponse {

@@ -622,6 +622,34 @@ class DesktopShellTests(unittest.TestCase):
         self.assertEqual(control("fullscreen", None), {"fullscreen": False, "supported": True},
                          "a kiosk launch starts fullscreen, so the first press turns it off")
 
+    def test_a_kiosk_launch_does_not_reuse_a_running_non_kiosk_service(self):
+        """`rommarcade kiosk` forces kiosk only in its own process.
+
+        Reusing `/` from an already-running desktop service opens the library
+        window fullscreen instead of the cabinet page; the request has to start
+        its own service so `kiosk_forced` reaches the page.
+        """
+        seen = {}
+        real_app = desktop.App
+
+        def spy(config=None):
+            app = real_app(config)
+            seen["app"] = app
+            return app
+
+        desktop.App = spy
+        try:
+            with mock.patch.object(desktop, "_existing_base", return_value="http://127.0.0.1:8790"):
+                code = desktop.run(port=_free_port(), reuse=True, kiosk=True, fallback_to_browser=False)
+        finally:
+            desktop.App = real_app
+        self.assertEqual(code, 0)
+        self.assertIn("app", seen, "the kiosk launch reused the existing non-kiosk service")
+        self.assertTrue(seen["app"].kiosk_forced)
+        window = self.fake.windows[-1]
+        self.assertTrue(window.kwargs["fullscreen"])
+        self.assertNotEqual(window.url, "http://127.0.0.1:8790")
+
     def test_the_service_is_forced_into_kiosk_for_a_kiosk_launch(self):
         seen = {}
         real_app = desktop.App
