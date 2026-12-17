@@ -225,15 +225,18 @@ RELEASES: dict[str, list[str]] = {
     # `v0.21.17`, its `BUILD` asset reads this sha, and
     # `dev/fixtures/release-0.21.17.md` is the body off the page.
     "0.21.17": ["47361d9"],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.21.18": [],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.21.19": [],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.21.20": [],
+    # Published 2026-12-17T15:15Z as a never-promoted pre-release: the tag is
+    # `v0.21.18`, its `BUILD` asset reads this sha, and
+    # `dev/fixtures/release-0.21.18.md` is the superseded body off the page.
+    "0.21.18": ["d85fbfa"],
+    # Published 2026-12-17T16:44Z as a never-promoted pre-release: the tag is
+    # `v0.21.19`, its `BUILD` asset reads this sha, and
+    # `dev/fixtures/release-0.21.19.md` is the superseded body off the page.
+    "0.21.19": ["ed9da45"],
+    # Published 2026-12-17T18:31Z as the latest release: the tag is
+    # `v0.21.20`, its `BUILD` asset reads this sha, and
+    # `dev/fixtures/release-0.21.20.md` is the body off the page.
+    "0.21.20": ["e317ceb"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
