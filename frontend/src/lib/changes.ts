@@ -136,6 +136,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Settings → Controllers shows the pads it detected and the bindings they use, and the Big Picture hints name the buttons on the pad that is connected.' },
     { text: 'The list view now has sortable metadata columns and keeps its actions column in reach while scrolling; platform and emulator names show their icon beside the text.' },
   ],
+  // One line, Big Picture only: the timing card lives in Big Picture settings
+  // and the lowered-window revoke is only visible on the save that ends the
+  // unlock; a desktop home with Big Picture off sees neither (#291).
+  '0.21.17': [
+    { text: 'Big Picture settings now has a cabinet timing card: set how long an untouched cabinet waits before returning to the shelf and how long an operator unlock lasts, and lowering the unlock time ends the current unlock when you save.', bigPicture: true },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
