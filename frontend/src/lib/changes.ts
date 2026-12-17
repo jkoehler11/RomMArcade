@@ -140,7 +140,7 @@ export const CHANGES: Record<string, Change[]> = {
   // and the lowered-window revoke is only visible on the save that ends the
   // unlock; a desktop home with Big Picture off sees neither (#291).
   '0.21.17': [
-    { text: 'Big Picture settings now has a cabinet timing card: set how long an untouched cabinet waits before returning to the shelf and how long an operator unlock lasts, and lowering the unlock time ends the current unlock when you save.', bigPicture: true },
+    { text: 'Big Picture settings has a cabinet timing card: how long an operator unlock lasts, and how long an untouched cabinet waits before returning to the shelf. Saving a shorter unlock ends the current one.', bigPicture: true },
   ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
