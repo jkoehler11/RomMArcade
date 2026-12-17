@@ -96,6 +96,10 @@ def run(port: int = 0, ready_file: str = "", watch_stdin: bool = True) -> int:
 
     cfg = ConfigStore()
     app = App(cfg)
+    # The Tauri shell draws its page in WebKitGTK, which plays through the
+    # host's GStreamer plugins; arm the gate the pywebview desktop sets so a
+    # Linux host without them keeps Play disabled (#520).
+    app.jukebox_audio_check = sys.platform.startswith("linux")
     try:
         httpd = Server((SIDECAR_HOST, int(port)), Handler, app)
     except OSError as exc:
