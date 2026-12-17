@@ -62,6 +62,45 @@ export function shortDate(iso: string | null | undefined): string {
     : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** A list-table date: RomM writes "Feb 14, 2026", with a two-digit day. */
+export function tableDate(iso: string | null | undefined): string {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+/**
+ * A `first_release_date` epoch (milliseconds) as RomM's short UTC date.
+ * Release dates are stored at UTC midnight, so a local-zone conversion shows
+ * the previous day west of Greenwich.
+ */
+export function releaseDate(ms: number | null | undefined): string {
+  const stamp = Number(ms)
+  if (!stamp) return '—'
+  const date = new Date(stamp)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleDateString(undefined, {
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
+  })
+}
+
+/** A 0–10 average rating, one decimal; an em dash when RomM has none. */
+export function ratingLabel(value: number | null | undefined): string {
+  const number = Number(value)
+  return Number.isFinite(number) && number > 0 ? number.toFixed(1) : '—'
+}
+
+/** HowLongToBeat main-story seconds, as RomM's list shows it ("12.5h"). */
+export function hltbLabel(seconds: number | null | undefined): string {
+  const total = Number(seconds)
+  if (!Number.isFinite(total) || total <= 0) return '—'
+  const minutes = Math.round(total / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.round((total / 3600) * 2) / 2
+  return `${hours.toFixed(1).replace(/\.0$/, '')}h`
+}
+
 export function initials(name: string | null | undefined): string {
   const letters = String(name || '')
     .split(/\s+/)

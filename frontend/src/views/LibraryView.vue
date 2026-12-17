@@ -9,6 +9,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useGenresQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useCatalogFilters, useViewMode } from '@/lib/storage'
+import { sortChoice } from '@/lib/sort'
 import { nextRomOffset } from '@/lib/paging'
 import { plural } from '@/lib/format'
 import { withInstallJob } from '@/lib/rom'
@@ -63,7 +64,10 @@ const genreOptions = computed(() => [
 
 const sortOptions = [
   { label: 'A–Z', name: 'Name A–Z', value: 'name' },
-  { label: 'Newest', name: 'Newest first', value: 'newest' },
+  { label: 'Newest', name: 'Newest added', value: 'newest' },
+  { label: 'Released', name: 'Newest released', value: 'released' },
+  { label: 'Rating', name: 'Highest rated', value: 'rating' },
+  { label: 'Length', name: 'Longest first', value: 'length' },
   { label: 'Largest', name: 'Largest first', value: 'size' },
   { label: 'Platform', name: 'Platform A–Z', value: 'platform' },
 ]
@@ -174,10 +178,10 @@ function refreshLibrary(): void {
           v-for="option in sortOptions"
           :key="option.value"
           class="sort-pill"
-          :class="{ active: sort === option.value }"
+          :class="{ active: sortChoice(sort) === option.value }"
           type="button"
           :title="option.name"
-          :aria-pressed="sort === option.value"
+          :aria-pressed="sortChoice(sort) === option.value"
           @click="setSort(option.value)"
         >
           {{ option.label }}
@@ -210,7 +214,10 @@ function refreshLibrary(): void {
       :roms="roms"
       :mode="mode"
       :show-play="playable"
+      :sort="sort"
+      sortable
       :grouping="sort === 'platform' ? 'platform' : 'none'"
+      @update:sort="setSort"
     />
     <div v-if="romsQuery.hasNextPage.value" class="row" style="justify-content:center;margin-top:26px">
       <button
