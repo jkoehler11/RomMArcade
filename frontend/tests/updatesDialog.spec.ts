@@ -91,6 +91,59 @@ describe('the updates panel', () => {
     expect(wrapper.findAll('.update-row')).toHaveLength(1)
   })
 
+  it('draws a failed feed read as a bad banner under Emulators, not as an owner', () => {
+    const wrapper = mountDialog(list({
+      failed: [
+        { emulator: 'pcsx2', name: 'PCSX2', kind: 'appimage', reason_code: 'feed_unreadable',
+          detail: 'URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]>' },
+        { emulator: 'duckstation', name: 'DuckStation', kind: 'appimage', reason_code: 'feed_unreadable',
+          detail: 'URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]>' },
+      ],
+    }))
+    const boxes = wrapper.findAll('.bios-banner.compact')
+    expect(boxes).toHaveLength(1)
+    const box = boxes[0]!
+    expect(box.classes('bad')).toBe(true)
+    expect(box.find('.txt > div').text()).toBe(
+      "Couldn't read the update feed for PCSX2, DuckStation. GitHub didn't answer. Check the connection, then press Check now.",
+    )
+    expect(box.find('b').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Updated outside RomMArcade')
+    expect(box.find('details .raw').text()).toContain('CERTIFICATE_VERIFY_FAILED')
+  })
+
+  it('groups each failure code once and maps its own sentence', () => {
+    const wrapper = mountDialog(list({
+      failed: [
+        { emulator: 'a', name: 'Azahar', reason_code: 'rate_limited', detail: 'HTTP 429: Too Many Requests' },
+        { emulator: 'b', name: 'Cemu', reason_code: 'no_release', detail: '' },
+        { emulator: 'c', name: 'xemu', reason_code: 'rate_limited', detail: 'HTTP 403: rate limit exceeded' },
+      ],
+    }))
+    const boxes = wrapper.findAll('.bios-banner.compact.bad')
+    expect(boxes).toHaveLength(2)
+    expect(boxes[0]!.find('.txt > div').text()).toBe(
+      'GitHub rate-limited the check for Azahar, xemu. Try again in a few minutes.',
+    )
+    expect(boxes[1]!.find('.txt > div').text()).toBe('Cemu has no published release on GitHub.')
+    expect(boxes[0]!.find('details .raw').text()).toBe(
+      'Azahar: HTTP 429: Too Many Requests\nxemu: HTTP 403: rate limit exceeded',
+    )
+    expect(boxes[1]!.find('details').exists()).toBe(false)
+  })
+
+  it('keeps ownership banners for builds that really belong to another updater', () => {
+    const wrapper = mountDialog(list({
+      manual: [{ emulator: 'ryujinx', name: 'Ryujinx', reason: 'The latest release (1.1) publishes no Linux AppImage.' }],
+      failed: [{ emulator: 'pcsx2', name: 'PCSX2', reason_code: 'feed_unreadable', detail: 'HTTP 502: Bad Gateway' }],
+    }))
+    const text = wrapper.text()
+    expect(text).toContain("Couldn't read the update feed for PCSX2.")
+    expect(text).toContain('Updated outside RomMArcade')
+    expect(text).toContain('Ryujinx: The latest release (1.1) publishes no Linux AppImage.')
+    expect(text).toContain('Nothing here can be updated from RomMArcade; the builds named below are its own business.')
+  })
+
   it('collects builds that share a reason into one line per reason', () => {
     const reason = 'Installed by the system package manager or built here — those files are not RomMArcade\'s to replace.'
     const wrapper = mountDialog(list({

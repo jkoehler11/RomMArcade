@@ -149,7 +149,7 @@ class FixtureStates(unittest.TestCase):
     def test_the_error_state_is_the_string_the_service_really_writes(self) -> None:
         service = _service("0.20.0", "047cc79")
 
-        def refuse(request, timeout=None):  # noqa: ARG001
+        def refuse(request, timeout=None, context=None):  # noqa: ARG001
             raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
 
         with mock.patch("rommarcade.updates.urllib.request.urlopen", refuse):

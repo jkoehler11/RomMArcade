@@ -64,6 +64,22 @@ describe('the app update card', () => {
     expect(box.text()).toContain('GitHub could not be reached.')
   })
 
+  it('keeps the machine text of a failed check behind Details', () => {
+    const wrapper = card({
+      error: 'GitHub could not be reached.',
+      error_detail: 'URLError(ConnectionRefusedError(111, "Connection refused"))',
+    })
+    const box = wrapper.find('.bios-banner')
+    expect(box.find('.txt > div').text()).toBe('GitHub could not be reached.')
+    expect(box.find('details summary').text()).toBe('Details')
+    expect(box.find('details .raw').text()).toContain('URLError')
+  })
+
+  it('draws no Details when a failed check carries no machine text', () => {
+    const wrapper = card({ error: 'GitHub could not be reached.', error_detail: '' })
+    expect(wrapper.find('.bios-banner details').exists()).toBe(false)
+  })
+
   it('reports a finished install in a green box with its actions', () => {
     const wrapper = card({ job: { status: 'done', message: 'RomMArcade 0.18.0 is installed.' } as UpdateInfo['job'] })
     const box = wrapper.find('.bios-banner')
