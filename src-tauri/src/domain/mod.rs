@@ -10,3 +10,4 @@ pub mod naming;
 pub mod paths;
 pub mod romm;
 pub mod state;
+pub mod updates;
