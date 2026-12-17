@@ -19,8 +19,9 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from unittest import mock
 
-from rommarcade import PRODUCT, __version__
+from rommarcade import PRODUCT, __version__, sidecar
 from rommarcade.sidecar import write_ready_file
 
 
@@ -174,6 +175,35 @@ class SidecarTests(unittest.TestCase):
             self.assertEqual(json.load(handle), {"port": 2})
         leftovers = [name for name in os.listdir(os.path.dirname(target)) if ".tmp." in name]
         self.assertEqual(leftovers, [])
+
+
+class AudioGateTests(unittest.TestCase):
+    """The sidecar App arms the Jukebox's GStreamer gate only on Linux (#520)."""
+
+    def _flag_when_run_starts_serving(self, platform: str) -> bool:
+        seen: list[bool] = []
+        app = mock.MagicMock()
+        app.jukebox_audio_check = False
+
+        def server(*_args, **_kwargs):
+            seen.append(bool(app.jukebox_audio_check))
+            raise OSError("test stops before the listener")
+
+        with mock.patch.object(sidecar.sys, "platform", platform), \
+                mock.patch("rommarcade.config.ConfigStore"), \
+                mock.patch("rommarcade.server.App", return_value=app), \
+                mock.patch("rommarcade.server.Handler"), \
+                mock.patch("rommarcade.server.Server", side_effect=server):
+            self.assertEqual(sidecar.run(port=0), 1)
+        self.assertEqual(len(seen), 1, "the listener construction is where the flag is read")
+        return seen[0]
+
+    def test_linux_arms_the_gate(self):
+        self.assertTrue(self._flag_when_run_starts_serving("linux"))
+
+    def test_windows_and_macos_leave_the_gate_off(self):
+        self.assertFalse(self._flag_when_run_starts_serving("win32"))
+        self.assertFalse(self._flag_when_run_starts_serving("darwin"))
 
 
 if __name__ == "__main__":
