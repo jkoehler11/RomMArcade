@@ -21,6 +21,8 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+import EmulatorNameIcon from '@/components/ui/EmulatorNameIcon.vue'
+import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -56,10 +58,12 @@ const platformSlug = computed(() => selected.value
   || gamePlatforms.value.find((platform) => platform.local?.path)?.fs_slug
   || gamePlatforms.value[0]?.fs_slug
   || '')
-const platformName = computed(() => {
-  const found = gamePlatforms.value.find((platform) => (platform.fs_slug || platform.slug) === platformSlug.value)
-  return found?.display_name || found?.name || platformSlug.value
-})
+const selectedPlatform = computed<Platform | null>(() => gamePlatforms.value.find((platform) =>
+  (platform.fs_slug || platform.slug) === platformSlug.value || platform.slug === platformSlug.value) || null)
+const platformName = computed(() => selectedPlatform.value?.display_name || selectedPlatform.value?.name || platformSlug.value)
+function platformFor(slug: string): Platform | null {
+  return gamePlatforms.value.find((platform) => (platform.fs_slug || platform.slug) === slug || platform.slug === slug) || null
+}
 const platformOptions = computed(() => gamePlatforms.value.map((platform) => ({
   label: `${platform.display_name || platform.name}${platform.game_count ? ` · ${platform.game_count} games` : ''}`,
   value: platform.fs_slug || platform.slug,
@@ -412,7 +416,20 @@ watch(accounts, hydrateCheevos, { immediate: true })
               aria-label="Platform to inspect"
               style="min-width:240px"
               @update:model-value="selectPlatform"
-            />
+            >
+              <template #value="{ value: slug }">
+                <span class="name-line">
+                  <PlatformNameIcon :platform="platformFor(slug)" :size="18" />
+                  <span>{{ platformOptions.find((entry) => entry.value === slug)?.label || slug }}</span>
+                </span>
+              </template>
+              <template #option="{ option }">
+                <span class="name-line">
+                  <PlatformNameIcon :platform="platformFor(option.value)" :size="18" />
+                  <span>{{ option.label }}</span>
+                </span>
+              </template>
+            </Select>
           </div>
         </div>
 
@@ -454,14 +471,14 @@ watch(accounts, hydrateCheevos, { immediate: true })
       <div v-if="emulatorUpdates.length" class="card" style="margin-top:16px">
         <div class="card-head">
           <div class="grow">
-            <h3>Updates for {{ platformName }}</h3>
+            <h3 class="name-line"><PlatformNameIcon :platform="selectedPlatform" :size="20" /><span>Updates for {{ platformName }}</span></h3>
             <p class="sub">Newer releases from the emulators' own channels.</p>
           </div>
           <span class="chip warn">{{ emulatorUpdates.length }} available</span>
         </div>
         <div v-for="row in emulatorUpdates" :key="row.emulator" class="update-row">
           <div class="grow">
-            <div class="t">{{ row.name || row.emulator }}</div>
+            <div class="t name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="18" /><span>{{ row.name || row.emulator }}</span></div>
             <div class="s">{{ row.kind === 'appimage' ? 'AppImage' : row.kind }} · {{ row.current_version && row.latest_version ? `${row.current_version} → ${row.latest_version}` : row.latest_version ? `installed build → ${row.latest_version}` : 'a newer release is published' }}</div>
           </div>
         </div>
@@ -470,7 +487,7 @@ watch(accounts, hydrateCheevos, { immediate: true })
       <div class="card" style="margin-top:16px">
         <div class="card-head">
           <div class="grow">
-            <h3>Emulators for {{ platformName }}</h3>
+            <h3 class="name-line"><PlatformNameIcon :platform="selectedPlatform" :size="20" /><span>Emulators for {{ platformName }}</span></h3>
             <p class="sub">{{ installed.length }} installed of {{ emulators.length }} known for this platform.</p>
           </div>
           <button class="btn small ghost" type="button" @click="emulatorsQuery.refetch()"><AppIcon name="refresh" /> Refresh</button>
@@ -480,7 +497,7 @@ watch(accounts, hydrateCheevos, { immediate: true })
         <div v-else class="emu-rows">
           <div v-for="row in emulators" :key="row.id" class="emu-row">
             <div class="grow">
-              <div class="emu-name">{{ row.name }}</div>
+              <div class="emu-name name-line"><EmulatorNameIcon :id="row.id" :name="row.name" :size="20" /><span>{{ row.name }}</span></div>
               <div class="note">
                 {{ row.installed ? 'Installed' : 'Not installed' }}
                 <template v-if="row.installs?.[0]?.kind"> · {{ row.installs[0].kind }}<template v-if="row.installs[0].scope"> ({{ row.installs[0].scope }})</template></template>
@@ -541,7 +558,7 @@ watch(accounts, hydrateCheevos, { immediate: true })
         <div v-if="accounts.length" class="emu-rows" style="margin-top:12px">
           <div v-for="row in accounts" :key="row.emulator" class="emu-row">
             <div class="grow">
-              <div class="emu-name">{{ row.name || row.emulator }}</div>
+              <div class="emu-name name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="20" /><span>{{ row.name || row.emulator }}</span></div>
               <div class="note">{{ row.signed_in ? row.username : 'Not signed in' }}{{ row.hardcore ? ' · hardcore' : '' }}</div>
             </div>
             <div class="row">
@@ -587,7 +604,7 @@ watch(accounts, hydrateCheevos, { immediate: true })
       <div v-if="bios" class="card" style="margin-top:16px">
         <div class="card-head">
           <div class="grow">
-            <h3>BIOS for {{ platformName }}</h3>
+            <h3 class="name-line"><PlatformNameIcon :platform="selectedPlatform" :size="20" /><span>BIOS for {{ platformName }}</span></h3>
             <p class="sub">{{ (bios as Record<string, unknown>).ready ? 'The required set is present.' : 'Some required files are missing.' }}</p>
           </div>
           <RouterLink class="btn small" :to="`/platform/${encodeURIComponent(platformSlug)}`">Open the platform</RouterLink>

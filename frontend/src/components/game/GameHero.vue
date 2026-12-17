@@ -8,6 +8,7 @@ import { useRomActions } from '@/composables/useRomActions'
 import { installLabel } from '@/lib/format'
 import { gameState, playBlocker } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 /**
  * The top of the game page: where this game sits in the library, what it is
@@ -111,10 +112,14 @@ function openMore(event: MouseEvent): void {
       <RouterLink :to="companyHref">{{ company }}</RouterLink>
       <span class="sep" aria-hidden="true">/</span>
     </template>
-    <RouterLink v-if="platformSlug" :to="`/platform/${encodeURIComponent(platformSlug)}`">
-      {{ rom.platform_name || platformSlug }}
+    <RouterLink v-if="platformSlug" class="crumb-name" :to="`/platform/${encodeURIComponent(platformSlug)}`">
+      <PlatformNameIcon :slug="rom.platform_fs_slug || platformSlug" :size="16" />
+      <span>{{ rom.platform_name || platformSlug }}</span>
     </RouterLink>
-    <span v-else>{{ rom.platform_name || 'Platform' }}</span>
+    <span v-else class="crumb-name">
+      <PlatformNameIcon :slug="rom.platform_fs_slug || platformSlug" :size="16" />
+      <span>{{ rom.platform_name || 'Platform' }}</span>
+    </span>
     <span class="sep" aria-hidden="true">/</span>
     <span aria-current="page">{{ rom.name }}</span>
   </nav>
@@ -132,7 +137,10 @@ function openMore(event: MouseEvent): void {
     </div>
     <div class="game-hero-body">
       <div class="game-hero-info">
-        <p class="eyebrow">{{ rom.platform_name || 'Game' }}<template v-if="genreText"> · {{ genreText }}</template></p>
+        <p class="eyebrow">
+          <PlatformNameIcon :slug="rom.platform_fs_slug || platformSlug" :size="18" />
+          <span>{{ rom.platform_name || 'Game' }}<template v-if="genreText"> · {{ genreText }}</template></span>
+        </p>
         <h1 class="game-title">{{ rom.name }}</h1>
         <p v-if="rom.summary" class="game-hero-summary">{{ rom.summary }}</p>
 

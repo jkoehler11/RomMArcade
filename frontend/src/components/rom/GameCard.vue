@@ -6,6 +6,7 @@ import { useGameMenu } from '@/composables/useGameMenu'
 import { fmtBytes, installLabel, timeAgo } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import CoverImage from './../ui/CoverImage.vue'
 import PlayControl from './PlayControl.vue'
 
@@ -85,7 +86,10 @@ const subtitle = computed(() => props.rom.platform_name || props.rom.platform_fs
     <div class="meta">
       <h3 class="game-name">{{ rom.name }}</h3>
       <p class="game-sub">
-        <span>{{ subtitle }}</span>
+        <span class="name-line">
+          <PlatformNameIcon :slug="rom.platform_fs_slug || rom.platform_slug" :size="15" />
+          <span>{{ subtitle }}</span>
+        </span>
         <span class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
         <span v-if="playedAt" class="played">{{ timeAgo(playedAt) }}</span>
       </p>

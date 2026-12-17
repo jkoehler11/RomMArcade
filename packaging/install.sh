@@ -87,7 +87,7 @@ if [ ! -f "$CONFIG_DIR/rommarcade/config.json" ]; then
   "$PYTHON" - "$CONFIG_DIR/rommarcade/config.json" "$PORT" <<'PY'
 import json, sys
 path, port = sys.argv[1], int(sys.argv[2])
-data = {"version": 1, "web": {"bind": "0.0.0.0", "port": port}}
+data = {"version": 1, "web": {"bind": "127.0.0.1", "port": port}}
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(data, handle, indent=2, sort_keys=True)
     handle.write("\n")

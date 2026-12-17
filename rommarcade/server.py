@@ -36,6 +36,7 @@ from . import CLIENT_ID, PRODUCT, PRODUCT_TAGLINE, REQUESTED_SCOPES, USER_AGENT,
 from ._build import COMMIT
 from . import kiosk as kiosk_policy
 from . import launching
+from . import request_guard
 from .config import (
     CONFIG_SECTIONS,
     ConfigError,
@@ -2324,6 +2325,12 @@ class App:
             target = ""
         cover = rom.get("path_cover_large") or rom.get("url_cover") or ""
         game_file = rom_file(rom) or {}
+        metadatum = rom.get("metadatum")
+        if not isinstance(metadatum, dict):
+            metadatum = {}
+        hltb_metadata = rom.get("hltb_metadata")
+        if not isinstance(hltb_metadata, dict):
+            hltb_metadata = {}
         out = {
             "id": rom.get("id"),
             "name": rom.get("name") or rom.get("fs_name") or "",
@@ -2339,6 +2346,16 @@ class App:
             "cover": cover,
             "cover_small": rom.get("path_cover_small") or "",
             "file_name": game_file.get("file_name") or rom.get("fs_name") or "",
+            # The list view is a table of the same facts RomM's gallery lists:
+            # the file's own name and the metadata columns, present even when
+            # the detail page has never been opened.
+            "fs_name": str(rom.get("fs_name") or ""),
+            "created_at": str(rom.get("created_at") or ""),
+            "first_release_date": _release_timestamp_ms(metadatum.get("first_release_date")),
+            "average_rating": _positive_float(metadatum.get("average_rating")),
+            "hltb_main_story": _positive_seconds(hltb_metadata.get("main_story")),
+            "languages": _text_list(rom.get("languages")),
+            "regions": _text_list(rom.get("regions")),
             "target": target,
             "installed": installed,
             "has_playtime": _state_has_playtime(getattr(self, "state", None), int(rom.get("id") or 0)),
@@ -2363,15 +2380,10 @@ class App:
             "genres": _rom_genres(rom),
         }
         if detail:
-            metadatum = rom.get("metadatum")
-            if not isinstance(metadatum, dict):
-                metadatum = {}
             igdb = rom.get("igdb_metadata")
             if not isinstance(igdb, dict):
                 igdb = {}
-            hltb = rom.get("hltb_metadata")
-            if not isinstance(hltb, dict):
-                hltb = {}
+            hltb = hltb_metadata
             screenshots = []
             for shot in rom.get("merged_screenshots") or []:
                 path = shot.get("path") if isinstance(shot, dict) else shot
@@ -7459,6 +7471,10 @@ def _fingerprint(params: dict[str, Any]) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
+#: Routes whose body is a file the handler relays, not JSON.
+_STREAMED_ROUTE = re.compile(r"/api/platforms/[^/]+/upload|/api/firmware/upload-stream")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "RomMArcade/" + __version__
     protocol_version = "HTTP/1.1"
@@ -7499,6 +7515,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
+        if not self._request_allowed(method, parsed.path, length):
+            return
         # A game upload is not JSON and can be a whole disc: stream it.
         if method == "POST" and re.fullmatch(r"/api/platforms/[^/]+/upload", parsed.path):
             if not self._stream_write_allowed(method, parsed.path):
@@ -7535,6 +7553,53 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:  # dispatch already catches, this is a last resort
             status, headers, payload = 500, {"Content-Type": "application/json"}, {"error": str(exc)}
         self._send(status, headers, payload, head=method == "HEAD")
+
+    def _request_allowed(self, method: str, path: str, length: int) -> bool:
+        """Refuse a request another web page sent, before anything is read.
+
+        See `request_guard`: a foreign `Host` is DNS rebinding, a foreign
+        `Origin` is a cross-site request, and a JSON route reached with a form
+        or `text/plain` body is a cross-site request from a browser that left
+        `Origin` out.  Returns False after answering 403 itself.
+        """
+        host = self.headers.get("Host")
+        reason = ""
+        # IP literals and localhost need no config read; only a DNS name does.
+        if not (request_guard.host_allowed(host) or request_guard.host_allowed(host, self._trusted_hosts())):
+            reason = "forbidden_host"
+        elif not request_guard.origin_allowed(self.headers.get("Origin"), host):
+            reason = "forbidden_origin"
+        elif (
+            length
+            and method in ("POST", "PUT", "DELETE")
+            and path.startswith("/api/")
+            and not _STREAMED_ROUTE.fullmatch(path)
+            and request_guard.simple_content_type(self.headers.get("Content-Type"))
+        ):
+            reason = "forbidden_content_type"
+        if not reason:
+            return True
+        try:
+            self.server.app.log(  # type: ignore[attr-defined]
+                f"refused {method} {path}: {reason} (Host={host!r}, Origin={self.headers.get('Origin')!r})"
+            )
+        except Exception:  # noqa: BLE001 - logging must not change the answer
+            pass
+        # The body, if any, is still on the wire: close with the answer.
+        self.close_connection = True
+        self._send(
+            403,
+            {"Content-Type": "application/json", "Connection": "close"},
+            {"error": "RomMArcade only answers its own window.", "code": reason},
+            head=method == "HEAD",
+        )
+        return False
+
+    def _trusted_hosts(self) -> set[str]:
+        # A test double for the server may not have the method; the empty set
+        # still answers IP literals and localhost, and nothing else.
+        names = getattr(self.server, "trusted_hosts", None)
+        return names() if callable(names) else set()
 
     def _stream_write_allowed(self, method: str, path: str) -> bool:
         """Ask the kiosk gate before a streamed upload reads one byte.
@@ -7665,7 +7730,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(payload.length))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             if head:
                 payload.close()
@@ -7695,7 +7759,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         if not head:
             try:
@@ -7711,9 +7774,28 @@ class Server(ThreadingHTTPServer):
     def __init__(self, address, handler, app: App):
         super().__init__(address, handler)
         self.app = app
+        self._local_names = request_guard.local_names(str(address[0] or ""))
+
+    def trusted_hosts(self) -> set[str]:
+        """Host names answered besides IP literals and localhost.
+
+        This machine's own name, plus `web.allowed_hosts` for a headless
+        service reached through some other DNS name (a reverse proxy, a NAS
+        alias).  Read per request so a settings change needs no restart.
+        """
+        names = set(self._local_names)
+        try:
+            extra = (self.app.config.get().get("web") or {}).get("allowed_hosts") or []
+        except Exception:  # noqa: BLE001 - a bad config must not open the gate
+            extra = []
+        if isinstance(extra, str):
+            extra = [extra]
+        if isinstance(extra, (list, tuple)):
+            names.update(str(item).strip().lower().rstrip(".") for item in extra if str(item).strip())
+        return names
 
 
-def run(host: str = "0.0.0.0", port: int = 8790, config: ConfigStore | None = None) -> None:
+def run(host: str = "127.0.0.1", port: int = 8790, config: ConfigStore | None = None) -> None:
     app = App(config)
     httpd = Server((host, int(port)), Handler, app)
     app.start_media_bridge()
@@ -8486,12 +8568,23 @@ def _int(value: str, default: int, minimum: int, maximum: int) -> int:
 def _sort_params(sort: str) -> tuple[str | None, str]:
     table = {
         "name": ("name", "asc"),
+        "title": ("name", "asc"),
         "name_desc": ("name", "desc"),
+        "title_desc": ("name", "desc"),
         "newest": ("added", "desc"),
+        "added": ("added", "desc"),
         "oldest": ("added", "asc"),
+        "added_asc": ("added", "asc"),
         "size": ("size", "desc"),
         "size_asc": ("size", "asc"),
         "platform": ("platform", "asc"),
+        "platform_desc": ("platform", "desc"),
+        "released": ("released", "desc"),
+        "released_asc": ("released", "asc"),
+        "rating": ("rating", "desc"),
+        "rating_asc": ("rating", "asc"),
+        "length": ("length", "desc"),
+        "length_asc": ("length", "asc"),
     }
     return table.get((sort or "").lower(), ("name", "asc"))
 
@@ -8499,6 +8592,23 @@ def _sort_params(sort: str) -> tuple[str | None, str]:
 def _platform_name(rom: dict[str, Any]) -> str:
     """The platform's display name, whichever of the two shapes the row has."""
     return str(rom.get("platform_display_name") or rom.get("platform_name") or "").strip()
+
+
+def _rom_sort_number(rom: dict[str, Any], key: str) -> float | None:
+    """The numeric key a list-mode column sorts by, None when RomM has no value."""
+    if key == "released":
+        raw_meta = rom.get("metadatum")
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+        return _release_timestamp_ms(meta.get("first_release_date"))
+    if key == "rating":
+        raw_meta = rom.get("metadatum")
+        meta = raw_meta if isinstance(raw_meta, dict) else {}
+        return _positive_float(meta.get("average_rating"))
+    if key == "length":
+        raw_hltb = rom.get("hltb_metadata")
+        hltb: dict[str, Any] = raw_hltb if isinstance(raw_hltb, dict) else {}
+        return _positive_seconds(hltb.get("main_story"))
+    return None
 
 
 def _sort_roms(items: list[dict[str, Any]], sort: str) -> None:
@@ -8518,12 +8628,28 @@ def _sort_roms(items: list[dict[str, Any]], sort: str) -> None:
         # its own bucket at the end, never at the front where an empty string
         # would otherwise sort it.
         items.sort(key=lambda rom: str(rom.get("name") or "").casefold())
-        items.sort(key=lambda rom: (not _platform_name(rom), _platform_name(rom).casefold()))
+        if desc:
+            present = [rom for rom in items if _platform_name(rom)]
+            missing = [rom for rom in items if not _platform_name(rom)]
+            present.sort(key=lambda rom: _platform_name(rom).casefold(), reverse=True)
+            items[:] = present + missing
+        else:
+            items.sort(key=lambda rom: (not _platform_name(rom), _platform_name(rom).casefold()))
         return
     if order_by == "name":
         items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=desc)
     elif order_by == "size":
         items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=desc)
+    elif order_by in ("released", "rating", "length"):
+        key = order_by
+        def value(rom: dict[str, Any]) -> float:
+            return _rom_sort_number(rom, key) or 0.0
+        present = [rom for rom in items if _rom_sort_number(rom, key) is not None]
+        missing = [rom for rom in items if _rom_sort_number(rom, key) is None]
+        present.sort(key=lambda rom: str(rom.get("name") or "").casefold())
+        present.sort(key=value, reverse=desc)
+        missing.sort(key=lambda rom: str(rom.get("name") or "").casefold())
+        items[:] = present + missing
     else:
         items.sort(
             key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or rom.get("id") or ""),
@@ -8699,6 +8825,64 @@ def _earned_achievements(progression: Any, ra_id: int) -> dict[int, dict[str, An
                 continue
         return earned
     return {}
+
+
+def _release_timestamp_ms(value: Any) -> int | None:
+    """A RomM release date as epoch milliseconds, or None when unset."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if text and re.fullmatch(r"\d+(?:\.\d+)?", text):
+            number = float(text)
+        else:
+            try:
+                stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                return None
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return int(stamp.timestamp() * 1000)
+    else:
+        return None
+    if number <= 0:
+        return None
+    if number < 1e11:  # seconds, not milliseconds
+        number *= 1000.0
+    return int(number)
+
+
+def _positive_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _positive_seconds(value: Any) -> int | None:
+    number = _positive_float(value)
+    return int(number) if number is not None else None
+
+
+def _text_list(value: Any) -> list[str]:
+    """A list of labels from whichever shape RomM sent, deduped in order."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[str] = []
+    for entry in value:
+        if isinstance(entry, dict):
+            entry = entry.get("name") or entry.get("value") or ""
+        text = str(entry or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def _release_year(value: Any) -> int | None:

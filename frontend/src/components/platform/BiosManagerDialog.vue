@@ -11,6 +11,7 @@ import { usePlatformsQuery } from '@/composables/queries'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import Banner from '../ui/Banner.vue'
 
 interface Firmware {
@@ -267,11 +268,16 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
   <Dialog
     :visible="visible"
     modal
-    :header="`BIOS files · ${platform.display_name || platform.name || platform.fs_slug}`"
     :style="{ width: 'min(680px, calc(100vw - 28px))' }"
     :draggable="false"
     @update:visible="emit('update:visible', $event)"
   >
+    <template #header>
+      <div class="dialog-title name-line">
+        <PlatformNameIcon :platform="platform" :size="20" />
+        <span>BIOS files · {{ platform.display_name || platform.name || platform.fs_slug }}</span>
+      </div>
+    </template>
     <div class="bios-manager">
       <div v-if="statuses.length" class="bios-required">
         <h3>Required BIOS</h3>

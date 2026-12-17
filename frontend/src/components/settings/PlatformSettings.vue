@@ -8,6 +8,7 @@ import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
 const status = useStatusStore()
@@ -76,7 +77,7 @@ async function hideHeavy(): Promise<void> {
       <div v-else class="plat-list" style="margin-top:14px">
         <div v-for="platform in platforms" :key="platform.id" class="plat-row" :class="{ 'hidden-now': hidden.has(platform.fs_slug || platform.slug) }">
           <div class="grow">
-            <div class="nm">{{ platform.display_name || platform.name || platform.fs_slug }}</div>
+            <div class="nm name-line"><PlatformNameIcon :platform="platform" :size="20" /><span>{{ platform.display_name || platform.name || platform.fs_slug }}</span></div>
             <div class="sub">
               {{ Number(platform.game_count ?? platform.rom_count) || 0 }} games
               <template v-if="platform.local?.installed_count"> · {{ platform.local.installed_count }} installed</template>

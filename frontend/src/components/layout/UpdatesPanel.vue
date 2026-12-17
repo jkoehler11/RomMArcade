@@ -7,6 +7,7 @@ import { useUpdatesStore } from '@/composables/useUpdates'
 import { useToasts } from '@/composables/useToasts'
 import { timeAgo } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
+import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
 import Banner from '../ui/Banner.vue'
 import UpdateCard from '../settings/UpdateCard.vue'
 
@@ -160,7 +161,7 @@ async function checkNow(): Promise<void> {
 
       <div v-for="row in rows" :key="row.emulator" class="update-row">
         <div class="grow">
-          <div class="t">{{ row.name || row.emulator }}</div>
+          <div class="t name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="18" /><span>{{ row.name || row.emulator }}</span></div>
           <div class="s">
             {{ row.kind === 'appimage' ? 'AppImage' : row.kind }}<template v-if="row.scope && row.kind === 'flatpak'"> · {{ row.scope }}</template>
             · {{ row.current_version && row.latest_version ? `${row.current_version} → ${row.latest_version}` : row.latest_version ? `installed build → ${row.latest_version}` : 'a newer release is published' }}<template v-if="row.asset"> · {{ row.asset }}</template>

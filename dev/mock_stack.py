@@ -210,6 +210,9 @@ RELEASES: dict[str, list[str]] = {
     # Bumped, not yet published: the bump commit lands before the tag, and a
     # version with no published build cannot have a body or a sha to record.
     "0.21.14": [],
+    # Bumped, not yet published: the bump commit lands before the tag, and a
+    # version with no published build cannot have a body or a sha to record.
+    "0.21.15": [],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
@@ -663,6 +666,12 @@ def build_library():
                     "publishers": [], "franchises": ["Mock Series"],
                     "collections": ["Mock Collection"], "game_modes": ["Single player"],
                     "age_ratings": ["T"],
+                    "first_release_date": (
+                        0 if rid == 104 else
+                        time.mktime((1988 + (rid % 12), 1 + (rid * 3) % 12,
+                                     1 + (rid * 7) % 27, 0, 0, 0, 0, 0, 0)) * 1000
+                    ),
+                    "average_rating": 0 if rid == 104 else round(6.2 + (rid % 37) / 10, 1),
                 },
                 "igdb_metadata": {
                     "age_ratings": [{"rating": "T", "category": "ESRB"}],
@@ -672,9 +681,20 @@ def build_library():
                          "cover_url": f"/assets/roms/{rid + 1}/cover.svg"},
                     ] if index == 0 else [],
                 },
-                "hltb_metadata": ({"main_story": 72000, "main_story_count": 12,
-                                   "main_plus_extra": 108000, "main_plus_extra_count": 4}
-                                  if index == 0 else {}),
+                "hltb_metadata": ({"main_story": 3600 * (4 + (rid % 18)),
+                                   "main_story_count": 12}
+                                  if rid % 4 != 0 else {}),
+                "created_at": f"2026-{(rid % 12) + 1:02d}-{(rid % 27) + 1:02d}T12:00:00Z",
+                "languages": (
+                    [] if rid % 6 == 0 else
+                    ["English"] + (["Japanese"] if rid % 4 == 0 else []) +
+                    (["French"] if rid % 9 == 0 else [])
+                ),
+                "regions": (
+                    [] if rid % 7 == 0 else
+                    ["USA"] + (["Europe"] if rid % 3 == 0 else []) +
+                    (["Japan"] if rid % 5 == 0 else [])
+                ),
                 "files": game_files,
                 "merged_screenshots": (
                     [] if rid == 102 else [

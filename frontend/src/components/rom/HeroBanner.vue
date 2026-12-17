@@ -6,6 +6,7 @@ import { useStatusStore } from '@/composables/useStatus'
 import { fmtBytes, installLabel } from '@/lib/format'
 import { gameState, playBlocker, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
+import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 const props = defineProps<{ rom: Rom | null; localCount?: number; kicker?: string }>()
 const actions = useRomActions()
@@ -43,7 +44,10 @@ function go(): void {
       </div>
       <h1 class="hero-title">{{ rom.name }}</h1>
       <div class="hero-meta">
-        <span>{{ rom.platform_name || rom.platform_fs_slug || 'RomM' }}</span>
+        <span class="name-line">
+          <PlatformNameIcon :slug="rom.platform_fs_slug || rom.platform_slug" :size="16" />
+          <span>{{ rom.platform_name || rom.platform_fs_slug || 'RomM' }}</span>
+        </span>
         <span v-if="rom.size">{{ fmtBytes(rom.size) }}</span>
         <span v-if="localCount"><b>{{ localCount }}</b> game{{ localCount === 1 ? '' : 's' }} ready on this PC</span>
       </div>
