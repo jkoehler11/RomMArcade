@@ -6,8 +6,10 @@ import type { PlatformMapping, RomDetail } from '@/api/types'
 import { useGameMenu } from '@/composables/useGameMenu'
 import { useRomActions } from '@/composables/useRomActions'
 import { installLabel } from '@/lib/format'
+import { emulatorIconId } from '@/lib/emulatorIcons'
 import { gameState, playBlocker } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
+import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 /**
@@ -43,6 +45,15 @@ const missingEmulator = computed(() => emuOn.value && blocker.value === 'emulato
 const missingCore = computed(() => emuOn.value && blocker.value === 'core')
 const busy = computed(() => actions.isBusy(props.rom.id))
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
+const hasEmulatorIcon = computed(() => Boolean(
+  emulatorIconId(mapping.value.launcher) || emulatorIconId(launcherName.value),
+))
+const emulatorName = computed(() => `Plays with ${launcherName.value}`)
+const emulatorTitle = computed(() => (
+  mapping.value.emulator_choice
+    ? emulatorName.value
+    : `Plays with ${launcherName.value} (Automatic)`
+))
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
 const playHint = computed(() => {
   if (blocker.value === 'emulator') return `Install ${launcherName.value} first`
@@ -179,6 +190,16 @@ function openMore(event: MouseEvent): void {
           >Cancel</button>
         </template>
         <template v-else-if="state.installed">
+          <span
+            v-if="mapping.launcher"
+            class="hero-emulator"
+            role="img"
+            :aria-label="emulatorName"
+            :title="emulatorTitle"
+          >
+            <EmulatorNameIcon :id="mapping.launcher" :name="launcherName" :size="20" />
+            <span v-if="!hasEmulatorIcon" class="hero-emulator-name">{{ launcherName }}</span>
+          </span>
           <button
             class="btn primary"
             type="button"

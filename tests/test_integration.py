@@ -2148,6 +2148,12 @@ class IntegrationTests(unittest.TestCase):
         status, payload = self.call("/api/play", "POST", {"rom_id": 180})
         self.assertEqual(status, 200, payload)
         self.assertTrue(payload["launched"])
+        _, detail = self.call("/api/roms/180")
+        mapping = detail["rom"]["mapping"]
+        self.assertEqual(mapping.get("emulator_choice"), "")
+        self.assertEqual(mapping.get("launcher"), payload.get("launcher"),
+                         "the game page names the emulator the play endpoint launches")
+        self.assertTrue(mapping.get("launcher_name"))
         deadline = time.time() + 5
         while time.time() < deadline and not os.path.exists(self.args_file):
             time.sleep(0.05)

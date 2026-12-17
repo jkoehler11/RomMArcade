@@ -159,7 +159,7 @@ async function chooseEmulator(value: string): Promise<void> {
     await queryClient.invalidateQueries({ queryKey: keys.rom(props.rom.id) })
     await queryClient.invalidateQueries({ queryKey: keys.platforms })
     await queryClient.invalidateQueries({ queryKey: keys.emulationPlatform(props.platformSlug) })
-    toasts.toast(value ? 'Emulator choice saved for this platform' : 'EmuLibrary picks the emulator again', 'good', 3500)
+    toasts.toast(emulator ? 'Emulator choice saved for this platform' : 'EmuLibrary picks the emulator again', 'good', 3500)
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   }
@@ -265,8 +265,14 @@ void activeTab
         >
           <template #value="{ value: selected }">
             <span class="name-line">
-              <EmulatorNameIcon v-if="selected && selected !== 'auto'" :id="selected" :size="16" />
-              <span>{{ emulatorOptions.find((entry) => entry.value === selected)?.label || 'Automatic' }}</span>
+              <template v-if="selected && selected !== 'auto'">
+                <EmulatorNameIcon :id="selected" :size="16" />
+                <span>{{ emulatorOptions.find((entry) => entry.value === selected)?.label || selected }}</span>
+              </template>
+              <template v-else>
+                <EmulatorNameIcon v-if="mapping.launcher" :id="mapping.launcher" :name="launcherName" :size="16" />
+                <span>Automatic<template v-if="mapping.launcher"> · {{ launcherName }}</template></span>
+              </template>
             </span>
           </template>
           <template #option="{ option }">

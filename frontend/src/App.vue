@@ -279,6 +279,9 @@ onBeforeUnmount(() => {
 
     <template v-if="gate === 'app'">
       <AppShell ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
+        <template #player>
+          <PlayerBar />
+        </template>
         <template #header>
           <SearchBox />
         </template>
@@ -325,7 +328,6 @@ onBeforeUnmount(() => {
       <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
       <ConfirmDialog />
       <GameActionMenu />
-      <PlayerBar />
     </template>
   </template>
   <ToastStack />
