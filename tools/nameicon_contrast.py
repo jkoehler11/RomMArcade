@@ -17,7 +17,8 @@ from PIL import Image
 
 PANEL = (0x0f, 0x18, 0x29)
 WHITE = (244, 248, 252)
-PLATES = {'plate.92': 0.92, 'plate.85': 0.85, 'plate.18': 0.18}
+PLATES = {'plate.92': 0.92, 'plate.85': 0.85, 'plate.18': 0.18,
+          'plate.100': 1.0}
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICONS = os.path.join(HERE, 'icons128')
 SVG_IDS = {'xemu', 'rpcs3', 'azahar', 'retroarch', 'shadps5', 'snes9x',
@@ -101,7 +102,7 @@ def parse_table(text):
     rows = {}
     for line in text.splitlines():
         parts = line.split()
-        if len(parts) == 6 and parts[1] in ('png', 'svg'):
+        if len(parts) >= 3 and parts[1] in ('png', 'svg'):
             rows[parts[0]] = tuple(float(x) for x in parts[2:])
     return rows
 
