@@ -10,6 +10,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useCollectionsQuery, useGenresQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
+import { sortChoice } from '@/lib/sort'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import CollectionDialog from '@/components/collection/CollectionDialog.vue'
@@ -30,7 +31,11 @@ const { sort, setSort } = useSortKey('collection', 'name')
 
 const sortOptions = [
   { label: 'Name A–Z', value: 'name' },
-  { label: 'Newest first', value: 'newest' },
+  { label: 'Newest added', value: 'newest' },
+  { label: 'Newest released', value: 'released' },
+  { label: 'Highest rated', value: 'rating' },
+  { label: 'Longest', value: 'length' },
+  { label: 'Largest first', value: 'size' },
   { label: 'Platform A–Z', value: 'platform' },
 ]
 const dialogOpen = ref(false)
@@ -115,7 +120,7 @@ function deleted(): void {
         <ViewToggle :model-value="mode" @update:model-value="setMode" />
         <Select
           v-if="roms.length && !queueOrder"
-          :model-value="sort"
+          :model-value="sortChoice(sort)"
           :options="sortOptions"
           option-label="label"
           option-value="value"
@@ -138,7 +143,10 @@ function deleted(): void {
       :roms="roms"
       :mode="mode"
       :show-play="playable"
+      :sort="order"
+      :sortable="!queueOrder"
       :grouping="order === 'platform' ? 'platform' : order === 'name' ? 'letter' : 'none'"
+      @update:sort="setSort"
     />
     <EmptyState
       v-else-if="genres.length"

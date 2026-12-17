@@ -2178,6 +2178,12 @@ class App:
             target = ""
         cover = rom.get("path_cover_large") or rom.get("url_cover") or ""
         game_file = rom_file(rom) or {}
+        metadatum = rom.get("metadatum")
+        if not isinstance(metadatum, dict):
+            metadatum = {}
+        hltb_metadata = rom.get("hltb_metadata")
+        if not isinstance(hltb_metadata, dict):
+            hltb_metadata = {}
         out = {
             "id": rom.get("id"),
             "name": rom.get("name") or rom.get("fs_name") or "",
@@ -2193,6 +2199,16 @@ class App:
             "cover": cover,
             "cover_small": rom.get("path_cover_small") or "",
             "file_name": game_file.get("file_name") or rom.get("fs_name") or "",
+            # The list view is a table of the same facts RomM's gallery lists:
+            # the file's own name and the metadata columns, present even when
+            # the detail page has never been opened.
+            "fs_name": str(rom.get("fs_name") or ""),
+            "created_at": str(rom.get("created_at") or ""),
+            "first_release_date": _release_timestamp_ms(metadatum.get("first_release_date")),
+            "average_rating": _positive_float(metadatum.get("average_rating")),
+            "hltb_main_story": _positive_seconds(hltb_metadata.get("main_story")),
+            "languages": _text_list(rom.get("languages")),
+            "regions": _text_list(rom.get("regions")),
             "target": target,
             "installed": installed,
             "has_playtime": _state_has_playtime(getattr(self, "state", None), int(rom.get("id") or 0)),
@@ -2217,15 +2233,10 @@ class App:
             "genres": _rom_genres(rom),
         }
         if detail:
-            metadatum = rom.get("metadatum")
-            if not isinstance(metadatum, dict):
-                metadatum = {}
             igdb = rom.get("igdb_metadata")
             if not isinstance(igdb, dict):
                 igdb = {}
-            hltb = rom.get("hltb_metadata")
-            if not isinstance(hltb, dict):
-                hltb = {}
+            hltb = hltb_metadata
             screenshots = []
             for shot in rom.get("merged_screenshots") or []:
                 path = shot.get("path") if isinstance(shot, dict) else shot
@@ -8318,12 +8329,23 @@ def _int(value: str, default: int, minimum: int, maximum: int) -> int:
 def _sort_params(sort: str) -> tuple[str | None, str]:
     table = {
         "name": ("name", "asc"),
+        "title": ("name", "asc"),
         "name_desc": ("name", "desc"),
+        "title_desc": ("name", "desc"),
         "newest": ("added", "desc"),
+        "added": ("added", "desc"),
         "oldest": ("added", "asc"),
+        "added_asc": ("added", "asc"),
         "size": ("size", "desc"),
         "size_asc": ("size", "asc"),
         "platform": ("platform", "asc"),
+        "platform_desc": ("platform", "desc"),
+        "released": ("released", "desc"),
+        "released_asc": ("released", "asc"),
+        "rating": ("rating", "desc"),
+        "rating_asc": ("rating", "asc"),
+        "length": ("length", "desc"),
+        "length_asc": ("length", "asc"),
     }
     return table.get((sort or "").lower(), ("name", "asc"))
 
@@ -8331,6 +8353,23 @@ def _sort_params(sort: str) -> tuple[str | None, str]:
 def _platform_name(rom: dict[str, Any]) -> str:
     """The platform's display name, whichever of the two shapes the row has."""
     return str(rom.get("platform_display_name") or rom.get("platform_name") or "").strip()
+
+
+def _rom_sort_number(rom: dict[str, Any], key: str) -> float | None:
+    """The numeric key a list-mode column sorts by, None when RomM has no value."""
+    if key == "released":
+        raw_meta = rom.get("metadatum")
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+        return _release_timestamp_ms(meta.get("first_release_date"))
+    if key == "rating":
+        raw_meta = rom.get("metadatum")
+        meta = raw_meta if isinstance(raw_meta, dict) else {}
+        return _positive_float(meta.get("average_rating"))
+    if key == "length":
+        raw_hltb = rom.get("hltb_metadata")
+        hltb: dict[str, Any] = raw_hltb if isinstance(raw_hltb, dict) else {}
+        return _positive_seconds(hltb.get("main_story"))
+    return None
 
 
 def _sort_roms(items: list[dict[str, Any]], sort: str) -> None:
@@ -8350,12 +8389,28 @@ def _sort_roms(items: list[dict[str, Any]], sort: str) -> None:
         # its own bucket at the end, never at the front where an empty string
         # would otherwise sort it.
         items.sort(key=lambda rom: str(rom.get("name") or "").casefold())
-        items.sort(key=lambda rom: (not _platform_name(rom), _platform_name(rom).casefold()))
+        if desc:
+            present = [rom for rom in items if _platform_name(rom)]
+            missing = [rom for rom in items if not _platform_name(rom)]
+            present.sort(key=lambda rom: _platform_name(rom).casefold(), reverse=True)
+            items[:] = present + missing
+        else:
+            items.sort(key=lambda rom: (not _platform_name(rom), _platform_name(rom).casefold()))
         return
     if order_by == "name":
         items.sort(key=lambda rom: str(rom.get("name") or "").casefold(), reverse=desc)
     elif order_by == "size":
         items.sort(key=lambda rom: int(rom.get("fs_size_bytes") or 0), reverse=desc)
+    elif order_by in ("released", "rating", "length"):
+        key = order_by
+        def value(rom: dict[str, Any]) -> float:
+            return _rom_sort_number(rom, key) or 0.0
+        present = [rom for rom in items if _rom_sort_number(rom, key) is not None]
+        missing = [rom for rom in items if _rom_sort_number(rom, key) is None]
+        present.sort(key=lambda rom: str(rom.get("name") or "").casefold())
+        present.sort(key=value, reverse=desc)
+        missing.sort(key=lambda rom: str(rom.get("name") or "").casefold())
+        items[:] = present + missing
     else:
         items.sort(
             key=lambda rom: str(rom.get("created_at") or rom.get("updated_at") or rom.get("id") or ""),
@@ -8531,6 +8586,64 @@ def _earned_achievements(progression: Any, ra_id: int) -> dict[int, dict[str, An
                 continue
         return earned
     return {}
+
+
+def _release_timestamp_ms(value: Any) -> int | None:
+    """A RomM release date as epoch milliseconds, or None when unset."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if text and re.fullmatch(r"\d+(?:\.\d+)?", text):
+            number = float(text)
+        else:
+            try:
+                stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                return None
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            return int(stamp.timestamp() * 1000)
+    else:
+        return None
+    if number <= 0:
+        return None
+    if number < 1e11:  # seconds, not milliseconds
+        number *= 1000.0
+    return int(number)
+
+
+def _positive_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _positive_seconds(value: Any) -> int | None:
+    number = _positive_float(value)
+    return int(number) if number is not None else None
+
+
+def _text_list(value: Any) -> list[str]:
+    """A list of labels from whichever shape RomM sent, deduped in order."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[str] = []
+    for entry in value:
+        if isinstance(entry, dict):
+            entry = entry.get("name") or entry.get("value") or ""
+        text = str(entry or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def _release_year(value: Any) -> int | None:

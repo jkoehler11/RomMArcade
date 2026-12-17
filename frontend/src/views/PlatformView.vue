@@ -9,6 +9,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useGenresQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
+import { sortChoice } from '@/lib/sort'
 import { nextRomOffset } from '@/lib/paging'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -114,7 +115,10 @@ const rommUrl = computed(() => status.server.value.url && platform.value?.id != 
 
 const sortOptions = [
   { label: 'Name A–Z', value: 'name' },
-  { label: 'Newest first', value: 'newest' },
+  { label: 'Newest added', value: 'newest' },
+  { label: 'Newest released', value: 'released' },
+  { label: 'Highest rated', value: 'rating' },
+  { label: 'Longest', value: 'length' },
   { label: 'Largest first', value: 'size' },
 ]
 </script>
@@ -176,7 +180,7 @@ const sortOptions = [
         </button>
         <ViewToggle :model-value="mode" @update:model-value="setMode" />
         <Select
-          :model-value="sort"
+          :model-value="sortChoice(sort)"
           :options="sortOptions"
           option-label="label"
           option-value="value"
@@ -227,7 +231,17 @@ const sortOptions = [
       @update:model-value="setGenres"
     />
 
-    <GameGrid v-if="roms.length" :roms="roms" :mode="mode" :show-play="enabled && playable" :grouping="sort === 'name' ? 'letter' : 'none'" />
+    <GameGrid
+      v-if="roms.length"
+      :roms="roms"
+      :mode="mode"
+      :show-play="enabled && playable"
+      :show-platform="false"
+      :sort="sort"
+      sortable
+      :grouping="sort === 'name' ? 'letter' : 'none'"
+      @update:sort="setSort"
+    />
     <EmptyState
       v-else
       glyph="cart"

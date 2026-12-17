@@ -10,6 +10,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useInstallsQuery, useGenresQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
+import { sortChoice } from '@/lib/sort'
 import { genreOptionsFrom, matchesGenres, pseudoRomFromInstall, withInstallJob } from '@/lib/rom'
 import { plural } from '@/lib/format'
 import CollectionCard from '@/components/collection/CollectionCard.vue'
@@ -47,8 +48,12 @@ const { mode, setMode } = useViewMode(`all:${kind.value}`)
 const { sort, setSort } = useSortKey(`all:${kind.value}`, 'newest')
 
 const sortOptions = [
-  { label: 'Newest first', value: 'newest' },
+  { label: 'Newest added', value: 'newest' },
   { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest released', value: 'released' },
+  { label: 'Highest rated', value: 'rating' },
+  { label: 'Longest', value: 'length' },
+  { label: 'Largest first', value: 'size' },
   { label: 'Platform A–Z', value: 'platform' },
 ]
 
@@ -125,7 +130,7 @@ const sub = computed(() => {
       <ViewToggle v-if="!isVirtual" :model-value="mode" @update:model-value="setMode" />
       <Select
         v-if="!isVirtual && !isContinue && roms.length"
-        :model-value="sort"
+        :model-value="sortChoice(sort)"
         :options="sortOptions"
         option-label="label"
         option-value="value"
@@ -191,7 +196,10 @@ const sub = computed(() => {
       :roms="roms"
       :mode="mode"
       :show-play="playable"
+      :sort="sort"
+      sortable
       :grouping="sort === 'platform' ? 'platform' : 'none'"
+      @update:sort="setSort"
     />
     <EmptyState
       v-else-if="genres.length"

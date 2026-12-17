@@ -161,7 +161,9 @@ describe('LibraryView catalog', () => {
     selects[0]!.vm.$emit('update:model-value', 'Action')
     await nextTick()
     const newest = wrapper.findAll('.sort-pill').find((pill) => pill.text() === 'Newest')!
-    expect(wrapper.findAll('.sort-pill')).toHaveLength(4)
+    expect(wrapper.findAll('.sort-pill')).toHaveLength(7)
+    expect(wrapper.findAll('.sort-pill').map((pill) => pill.text()))
+      .toEqual(['A–Z', 'Newest', 'Released', 'Rating', 'Length', 'Largest', 'Platform'])
     expect(wrapper.findAll('.sort-pill')[0]!.attributes('aria-pressed')).toBe('true')
     await newest.trigger('click')
     await nextTick()

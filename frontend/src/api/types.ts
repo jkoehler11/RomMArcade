@@ -476,6 +476,16 @@ export interface Rom {
   cover?: string | boolean | null
   cover_small?: string | boolean | null
   file_name?: string
+  /** The file or folder name RomM listed; the list table's subtitle. */
+  fs_name?: string
+  /** When RomM added the game to its library. */
+  created_at?: string
+  /** RomM's merged metadata columns, flattened for the list table. */
+  first_release_date?: number | null
+  average_rating?: number | null
+  hltb_main_story?: number | null
+  languages?: string[]
+  regions?: string[]
   target?: string
   installed?: boolean | InstalledRom | null
   installing?: boolean
