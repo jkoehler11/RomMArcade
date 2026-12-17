@@ -43,6 +43,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+from . import tls
+
 CHECK_TTL = 300.0          # A launch reuses an answer this fresh.
 FLATPAK_TIMEOUT = 90       # `remote-ls` fetches the remote summary.
 FEED_TIMEOUT = 20          # GitHub answers in well under a second.
@@ -107,7 +109,7 @@ APPIMAGE_CHANNELS: dict[str, dict[str, Any]] = {
     },
 }
 
-_FEED_CACHE: dict[str, tuple[float, dict[str, Any] | None, str]] = {}
+_FEED_CACHE: dict[str, tuple[float, dict[str, Any] | None, str, str]] = {}
 _FEED_LOCK = threading.Lock()
 
 TERMINAL_JOB_STATES = ("succeeded", "failed", "canceled", "cancelled")
@@ -221,12 +223,16 @@ def _github(url: str) -> Any:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=FEED_TIMEOUT) as response:
+    with urllib.request.urlopen(request, timeout=FEED_TIMEOUT, context=tls.verified_context()) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def latest_release(repo: str, *, prerelease: bool = False) -> tuple[dict[str, Any] | None, str]:
-    """The newest release of `repo`, or (None, reason).
+def latest_release(repo: str, *, prerelease: bool = False) -> tuple[dict[str, Any] | None, str, str]:
+    """The newest release of `repo`, or `(None, reason_code, detail)`.
+
+    The second value is a cause code, not a sentence: the page owns the copy
+    (`rate_limited`, `feed_unreadable`, `no_release`), and the exception text
+    rides only in `detail`, for the Details disclosure (#505).
 
     Cached for the module's own check window: several emulators, one answer per
     repository, and a forced check does not spend the whole anonymous rate
@@ -236,7 +242,7 @@ def latest_release(repo: str, *, prerelease: bool = False) -> tuple[dict[str, An
     with _FEED_LOCK:
         cached = _FEED_CACHE.get(key)
         if cached and time.time() - cached[0] < CHECK_TTL:
-            return cached[1], cached[2]
+            return cached[1], cached[2], cached[3]
     try:
         if prerelease:
             releases = _github(f"https://api.github.com/repos/{repo}/releases?per_page=10")
@@ -244,24 +250,23 @@ def latest_release(repo: str, *, prerelease: bool = False) -> tuple[dict[str, An
         else:
             release = _github(f"https://api.github.com/repos/{repo}/releases/latest")
     except urllib.error.HTTPError as exc:
-        reason = ("GitHub rate-limited the check" if exc.code in (403, 429)
-                  else f"GitHub answered {exc.code}")
+        code = "rate_limited" if exc.code in (403, 429) else "feed_unreadable"
+        detail = f"HTTP {exc.code}: {exc.reason}"[:300]
         with _FEED_LOCK:
-            _FEED_CACHE[key] = (time.time(), None, reason)
-        return None, reason
+            _FEED_CACHE[key] = (time.time(), None, code, detail)
+        return None, code, detail
     except Exception as exc:  # noqa: BLE001 - a feed failure is a message
-        reason = f"{type(exc).__name__}: {exc}"
+        detail = f"{type(exc).__name__}: {exc}"[:300]
         with _FEED_LOCK:
-            _FEED_CACHE[key] = (time.time(), None, reason[:300])
-        return None, reason[:300]
+            _FEED_CACHE[key] = (time.time(), None, "feed_unreadable", detail)
+        return None, "feed_unreadable", detail
     if not isinstance(release, dict) or not release.get("tag_name"):
-        reason = "the repository has no published release"
         with _FEED_LOCK:
-            _FEED_CACHE[key] = (time.time(), None, reason)
-        return None, reason
+            _FEED_CACHE[key] = (time.time(), None, "no_release", "")
+        return None, "no_release", ""
     with _FEED_LOCK:
-        _FEED_CACHE[key] = (time.time(), release, "")
-    return release, ""
+        _FEED_CACHE[key] = (time.time(), release, "", "")
+    return release, "", ""
 
 
 def _feed_asset(feed: dict[str, Any], release: dict[str, Any]) -> dict[str, Any] | None:
@@ -533,20 +538,26 @@ class EmulatorUpdates:
         return None
 
     def _appimage_row(self, emulator: str, name: str, install: dict[str, Any],
-                      state: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
-        """One AppImage install: its update row, or why it has none."""
+                      state: dict[str, Any]) -> tuple[dict[str, Any] | None, str, dict[str, str] | None]:
+        """One AppImage install: its update row, why it has none, or the feed failure.
+
+        `(finding, reason, failure)` — at most one is set.  A release feed that
+        cannot be read is a check failure (`failure` carries the cause code and
+        the machine detail), not a row in the "another updater owns it" banners
+        (#505).
+        """
         feed = APPIMAGE_CHANNELS.get(emulator)
         path = Path(str(install.get("path") or "")).expanduser()
         if not feed:
-            return None, "EmuLibrary knows no release channel for this build."
+            return None, "EmuLibrary knows no release channel for this build.", None
         if not path.is_file():
-            return None, f"{path} is not on disk any more."
-        release, reason = latest_release(str(feed["repo"]), prerelease=bool(feed.get("prerelease")))
+            return None, f"{path} is not on disk any more.", None
+        release, code, detail = latest_release(str(feed["repo"]), prerelease=bool(feed.get("prerelease")))
         if release is None:
-            return None, f"The release feed could not be read: {reason}"
+            return None, "", {"reason_code": code, "detail": detail}
         asset = _feed_asset(feed, release)
         if asset is None or not asset.get("url"):
-            return None, f"The latest release ({release.get('tag_name')}) publishes no Linux AppImage."
+            return None, f"The latest release ({release.get('tag_name')}) publishes no Linux AppImage.", None
         current, source = installed_appimage_version(path, feed, state)
         latest = _release_version(feed, release, asset)
         digest, record = _sha256(path, state)
@@ -564,13 +575,13 @@ class EmulatorUpdates:
             if latest and digest:
                 record["version"] = latest
                 state.setdefault("files", {})[str(path)] = record
-            return None, ""
+            return None, "", None
         newer = _is_newer(latest, current) if (latest and current) else None
         if newer is False:
-            return None, ""
+            return None, "", None
         if not asset.get("sha256"):
             return None, (f"{release.get('tag_name')} publishes no SHA-256, so RomMArcade will not "
-                          "download it. Update this build by hand.")
+                          "download it. Update this build by hand."), None
         return {
             "emulator": emulator,
             "name": name,
@@ -590,7 +601,7 @@ class EmulatorUpdates:
             "scope": "user",
             "source": str(feed["repo"]),
             "can_update": True,
-        }, ""
+        }, "", None
 
     def _collect(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -598,6 +609,7 @@ class EmulatorUpdates:
             "updates": [],
             "manual": [],      # installed, but the channel has no version to compare
             "system": [],      # a package manager owns it; the app will not touch it
+            "failed": [],      # a release feed could not be read: a check failure, not an owner
             "count": 0,
             "supported": True,
             "error": "",
@@ -659,9 +671,16 @@ class EmulatorUpdates:
                         continue
                     data["updates"].append({**base, "can_update": True})
                 elif kind == "appimage":
-                    finding, reason = self._appimage_row(emulator, name, install, state)
+                    finding, reason, failure = self._appimage_row(emulator, name, install, state)
                     if finding:
                         data["updates"].append(finding)
+                    elif failure:
+                        data["failed"].append({
+                            "emulator": emulator, "name": name, "kind": "appimage",
+                            "path": str(install.get("path") or ""),
+                            "can_update": False,
+                            **failure,
+                        })
                     elif reason:
                         data["manual"].append({
                             "emulator": emulator, "name": name, "kind": "appimage",

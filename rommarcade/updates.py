@@ -5,8 +5,9 @@ latest release, a download job with progress, and one install path per way this
 copy can run (AppImage, folder bundle, macOS pkg, Windows setup).  A copy running
 from a source checkout never updates itself; it says how to update instead.
 
-Nothing here imports outside the standard library, and nothing talks to GitHub
-until `check()` runs, so constructing the service (which `App` does) is free.
+Nothing here talks to GitHub until `check()` runs, so constructing the
+service (which `App` does) is free.  TLS uses the certifi bundle (`tls.py`)
+so the frozen runtime verifies GitHub like a checkout does (#505).
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-from . import PRODUCT, USER_AGENT, __version__
+from . import PRODUCT, USER_AGENT, __version__, tls
 from ._build import COMMIT
 from .config import data_dir
 
@@ -715,7 +716,7 @@ class UpdateService:
             headers={"Accept": "text/plain", "User-Agent": USER_AGENT},
         )
         try:
-            with urllib.request.urlopen(request, timeout=10) as response:
+            with urllib.request.urlopen(request, timeout=10, context=tls.verified_context()) as response:
                 return (response.read(64) or b"").decode("utf-8", "replace")
         except (urllib.error.HTTPError, urllib.error.URLError, OSError, ValueError):
             # The notes still carry the sentence, so a missing asset is a fall
@@ -753,7 +754,7 @@ class UpdateService:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=20) as response:
+            with urllib.request.urlopen(request, timeout=20, context=tls.verified_context()) as response:
                 payload = json.loads(response.read() or b"{}")
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -997,7 +998,7 @@ class UpdateService:
         received = 0
         total = int(asset.get("size") or 0)
         try:
-            with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as handle:
+            with urllib.request.urlopen(request, timeout=60, context=tls.verified_context()) as response, open(partial, "wb") as handle:
                 total = int(response.headers.get("Content-Length") or total or 0)
                 while True:
                     if self._stop.is_set():

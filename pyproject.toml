@@ -12,6 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "jkoehler11" }]
 dependencies = [
   "emulibrary @ git+https://github.com/jkoehler11/emulibrary.git@v1.5.8",
+  "certifi>=2024.2.2",
 ]
 
 [project.optional-dependencies]

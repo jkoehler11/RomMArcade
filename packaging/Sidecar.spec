@@ -40,6 +40,9 @@ datas = collect_data_files(
 import emulibrary  # noqa: F401
 
 datas += collect_data_files("emulibrary", includes=["data/*.json"])
+# TLS trust store: the frozen OpenSSL ships no CA bundle, so `tls.py` builds
+# every context from certifi's cacert.pem (#505).
+datas += collect_data_files("certifi")
 hiddenimports = collect_submodules("emulibrary.core")
 datas += [
     (path, destination)

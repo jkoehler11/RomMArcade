@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -125,6 +126,95 @@ class ProbeTests(unittest.TestCase):
             second = audio_requirements.check(fresh=True)
         self.assertTrue(second["ready"])
         self.assertEqual(second["missing_packages"], [])
+
+
+class WebviewEnvironmentTests(unittest.TestCase):
+    """The check reports the plugin world the webview will actually load (#506)."""
+
+    def setUp(self) -> None:
+        audio_requirements._cached = None
+        audio_requirements._cached_at = 0.0
+
+    def test_plugin_roots_follow_the_webview_environment(self) -> None:
+        with mock.patch.dict(os.environ, {"GST_PLUGIN_SYSTEM_PATH_1_0": "/a:/b",
+                                          "GST_PLUGIN_SYSTEM_PATH": "/c"}, clear=False):
+            self.assertEqual(audio_requirements._plugin_roots(), ("/a", "/b"))
+        with mock.patch.dict(os.environ, {"GST_PLUGIN_SYSTEM_PATH": "/c"}, clear=False):
+            os.environ.pop("GST_PLUGIN_SYSTEM_PATH_1_0", None)
+            self.assertEqual(audio_requirements._plugin_roots(), ("/c",))
+
+    def test_a_bundled_gstreamer_without_plugins_is_not_ready_even_with_a_clean_host_probe(self) -> None:
+        # 0.21.17 shipped libgstreamer in the AppImage and no plugin directory;
+        # the host's gst-inspect was clean and said ready:true, then Play
+        # crashed WebKitWebProcess.  With the bundled library on the loader
+        # path the host probe must not be asked and the answer is false.
+        with tempfile.TemporaryDirectory() as tmp:
+            libdir = os.path.join(tmp, "usr", "lib")
+            os.makedirs(libdir)
+            open(os.path.join(libdir, "libgstreamer-1.0.so.0"), "wb").close()
+            env = {
+                "APPDIR": tmp,
+                "LD_LIBRARY_PATH": libdir,
+                "GST_PLUGIN_SYSTEM_PATH_1_0": os.path.join(tmp, "usr", "lib", "gstreamer-1.0") + ":",
+            }
+            with mock.patch.dict(os.environ, env, clear=False), \
+                    mock.patch.object(audio_requirements, "_detect_manager", return_value="pacman"), \
+                    mock.patch.object(audio_requirements.subprocess, "run") as probe:
+                os.environ.pop("GST_PLUGIN_SYSTEM_PATH", None)
+                result = audio_requirements.check(fresh=True)
+        self.assertFalse(result["ready"])
+        self.assertIn("autoaudiosink", result["missing_elements"])
+        self.assertIn("gst-plugins-good", result["missing_packages"])
+        probe.assert_not_called()
+
+    def test_a_bundled_gstreamer_with_plugins_in_its_search_path_is_ready(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            libdir = os.path.join(tmp, "usr", "lib")
+            plugins = os.path.join(libdir, "gstreamer-1.0")
+            os.makedirs(plugins)
+            open(os.path.join(libdir, "libgstreamer-1.0.so.0"), "wb").close()
+            for name in ("libgstplayback.so", "libgstapp.so", "libgstautodetect.so", "libgstlibav.so"):
+                open(os.path.join(plugins, name), "wb").close()
+            env = {"APPDIR": tmp, "LD_LIBRARY_PATH": libdir,
+                   "GST_PLUGIN_SYSTEM_PATH_1_0": plugins}
+            with mock.patch.dict(os.environ, env, clear=False), \
+                    mock.patch.object(audio_requirements, "_detect_manager", return_value="pacman"), \
+                    mock.patch.object(audio_requirements.subprocess, "run") as probe:
+                os.environ.pop("GST_PLUGIN_SYSTEM_PATH", None)
+                result = audio_requirements.check(fresh=True)
+        self.assertTrue(result["ready"])
+        probe.assert_not_called()
+
+    def test_no_bundled_library_asks_the_host_inspector(self) -> None:
+        listing = "\n".join(
+            f"plugin:  {element}: {element}"
+            for element, _family in audio_requirements.ELEMENT_REQUIREMENTS
+        ) + "\nlibav:  avdec_mp3: mp3\nlibav:  avdec_aac: aac\nlibav:  avdec_flac: flac\n"
+        completed = mock.Mock(returncode=0, stdout=listing)
+        with mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(audio_requirements, "_detect_manager", return_value="pacman"), \
+                mock.patch.object(audio_requirements.shutil, "which",
+                                  side_effect=lambda name: "/usr/bin/gst-inspect-1.0" if name == "gst-inspect-1.0" else None), \
+                mock.patch.object(audio_requirements.subprocess, "run", return_value=completed) as probe:
+            for name in ("LD_LIBRARY_PATH", "APPDIR", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0"):
+                os.environ.pop(name, None)
+            result = audio_requirements.check(fresh=True)
+        self.assertTrue(result["ready"])
+        self.assertEqual(probe.call_count, 1)
+
+
+class AppImageWiringTests(unittest.TestCase):
+    def test_the_build_keeps_gstreamer_out_of_the_appimage(self) -> None:
+        workflow = open(os.path.join(ROOT, ".github", "workflows", "desktop.yml"), encoding="utf-8").read()
+        self.assertIn('LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*"', workflow)
+        build = workflow.split("- name: Build Tauri bundle", 1)[1].split("- name:", 1)[0]
+        self.assertIn("LINUXDEPLOY_EXCLUDED_LIBRARIES", build, "the env applies to the build step")
+        self.assertIn("still bundles GStreamer", workflow)
+
+    def test_the_shell_drops_appruns_stale_gstreamer_paths(self) -> None:
+        source = open(os.path.join(ROOT, "src-tauri", "src", "lib.rs"), encoding="utf-8").read()
+        self.assertIn("gst_env::clear_apprun_gstreamer_paths();", source)
+        self.assertLess(source.index("clear_apprun_gstreamer_paths();"), source.index("Builder::default"))
 
 
 class AppStatusTests(unittest.TestCase):

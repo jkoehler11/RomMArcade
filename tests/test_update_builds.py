@@ -275,7 +275,7 @@ class IdentityFallbackLog(unittest.TestCase):
         lines: list[str] = []
         service = _Service(log=lines.append, **service_kwargs)
 
-        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+        def fake_urlopen(request, timeout=None, context=None):  # noqa: ARG001
             return _Response(json.dumps(payload).encode())
 
         with mock.patch("rommarcade.updates.urllib.request.urlopen", fake_urlopen):
@@ -300,7 +300,7 @@ class IdentityFallbackLog(unittest.TestCase):
             "assets": [{"name": "BUILD", "browser_download_url": "https://example.invalid/BUILD"}],
         }
 
-        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+        def fake_urlopen(request, timeout=None, context=None):  # noqa: ARG001
             url = getattr(request, "full_url", str(request))
             if url.endswith("/BUILD"):
                 return _Response((FINAL_BUILD + "\n").encode())
@@ -321,7 +321,7 @@ class IdentityFallbackLog(unittest.TestCase):
             "assets": [{"name": "BUILD", "browser_download_url": "https://example.invalid/BUILD"}],
         }
 
-        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+        def fake_urlopen(request, timeout=None, context=None):  # noqa: ARG001
             url = getattr(request, "full_url", str(request))
             if url.endswith("/BUILD"):
                 return _Response((FINAL_BUILD + "\n").encode())
@@ -398,7 +398,7 @@ class LiveRowLogic(unittest.TestCase):
     def test_an_annotated_tag_is_peeled_to_its_commit(self) -> None:
         tag_object = "a" * 40
 
-        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+        def fake_urlopen(request, timeout=None, context=None):  # noqa: ARG001
             url = getattr(request, "full_url", str(request))
             if url.endswith(f"/git/tags/{tag_object}"):
                 return _Response(json.dumps({"object": {"type": "commit", "sha": FINAL_SHA}}).encode())
@@ -408,7 +408,7 @@ class LiveRowLogic(unittest.TestCase):
             self.assertEqual(tag_commit("v0.20.0"), FINAL_SHA)
 
     def test_a_lightweight_tag_is_already_a_commit(self) -> None:
-        def fake_urlopen(request, timeout=None):  # noqa: ARG001
+        def fake_urlopen(request, timeout=None, context=None):  # noqa: ARG001
             return _Response(json.dumps({"object": {"type": "commit", "sha": FINAL_SHA}}).encode())
 
         with mock.patch("urllib.request.urlopen", fake_urlopen):

@@ -157,6 +157,7 @@ function reload(): void {
           || (info?.ahead
             ? 'This copy is newer than the latest published release, so there is nothing to install.'
             : 'RomMArcade looks at GitHub once every few hours and says so when a newer release appears.')"
+        :detail="info?.error_detail || ''"
       >
         <template #action>
           <div class="row">

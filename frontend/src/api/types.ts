@@ -1351,6 +1351,12 @@ export interface EmulatorUpdateRow {
   latest_version?: string
   published_at?: string
   asset?: string
+  /** Cause code for a release-feed read failure; the page owns the sentence. */
+  reason_code?: string
+  /** Machine text for the Details disclosure; never the sentence. */
+  detail?: string
+  /** Why this build is listed without an update button (manual / system rows). */
+  reason?: string
   [key: string]: unknown
 }
 
@@ -1358,6 +1364,8 @@ export interface EmulatorUpdates {
   updates: EmulatorUpdateRow[]
   manual: EmulatorUpdateRow[]
   system: EmulatorUpdateRow[]
+  /** Release feeds that could not be read: a failed check, not an owner. */
+  failed?: EmulatorUpdateRow[]
   checked_at?: string
   /** How many updates the last check found; the server sends it with the lists. */
   count?: number

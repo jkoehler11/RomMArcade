@@ -1,4 +1,4 @@
-"""A small, dependency-free client for the RomM HTTP API.
+"""A small client for the RomM HTTP API.
 
 RomM (and the ROMulus fork) accepts Bearer client tokens and HTTP Basic
 credentials on every API route.  Covers under /assets are public, but the
@@ -20,7 +20,7 @@ import urllib.request
 import uuid
 from typing import Any, Iterable
 
-from . import USER_AGENT
+from . import USER_AGENT, tls
 from .config import auth_headers, normalize_url
 
 
@@ -62,7 +62,7 @@ class RomMClient:
         }
         self._headers.update(auth_headers(self.auth))
         if tls_verify:
-            self._context: ssl.SSLContext | None = None
+            self._context: ssl.SSLContext | None = tls.verified_context()
         else:
             self._context = ssl.create_default_context()
             self._context.check_hostname = False

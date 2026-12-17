@@ -21,6 +21,7 @@ const loading = computed(() => updates.emulatorUpdatesLoading.value)
 const rows = computed<EmulatorUpdateRow[]>(() => updates.emulatorUpdates.value?.updates || [])
 const manual = computed(() => updates.emulatorUpdates.value?.manual || [])
 const system = computed(() => updates.emulatorUpdates.value?.system || [])
+const failed = computed(() => updates.emulatorUpdates.value?.failed || [])
 // Four rows that all say "the distribution owns it" are one message, not four:
 // collect the builds that share a reason under it.
 function groupByReason(list: EmulatorUpdateRow[], fallback: string): { reason: string; names: string[] }[] {
@@ -36,6 +37,42 @@ function groupByReason(list: EmulatorUpdateRow[], fallback: string): { reason: s
 }
 const manualGroups = computed(() => groupByReason(manual.value, 'its own installer owns the update'))
 const systemGroups = computed(() => groupByReason(system.value, 'the distribution owns the update'))
+
+// A release feed that could not be read is a failed check, not an ownership
+// banner: the code picks the sentence, the affected emulators are named once
+// per code, and the machine text stays in the Details disclosure (#505).
+function feedUnreadable(names: string): string {
+  return `Couldn't read the update feed for ${names}. GitHub didn't answer. Check the connection, then press Check now.`
+}
+const FAILED_COPY: Record<string, (names: string) => string> = {
+  feed_unreadable: feedUnreadable,
+  rate_limited: (names) => `GitHub rate-limited the check for ${names}. Try again in a few minutes.`,
+  no_release: (names) => `${names} has no published release on GitHub.`,
+}
+interface FailedGroup {
+  reason_code: string
+  names: string[]
+  details: string[]
+}
+const failedGroups = computed<FailedGroup[]>(() => {
+  const groups: FailedGroup[] = []
+  for (const row of failed.value) {
+    const code = String(row.reason_code || 'feed_unreadable')
+    const label = String(row.name || row.emulator)
+    const detail = typeof row.detail === 'string' ? row.detail : ''
+    let group = groups.find((entry) => entry.reason_code === code)
+    if (!group) {
+      group = { reason_code: code, names: [], details: [] }
+      groups.push(group)
+    }
+    if (!group.names.includes(label)) group.names.push(label)
+    if (detail) group.details.push(`${label}: ${detail}`)
+  }
+  return groups
+})
+function failedSentence(group: FailedGroup): string {
+  return (FAILED_COPY[group.reason_code] ?? feedUnreadable)(group.names.join(', '))
+}
 const error = computed(() => updates.emulatorUpdates.value?.error || '')
 // A list that was never loaded is not an answer: without this the page says
 // "everything is on its latest release" on the way in, then fills in.
@@ -145,7 +182,7 @@ async function checkNow(): Promise<void> {
       />
       <Banner v-else-if="error && !rows.length" tone="bad" compact :text="error" />
       <Banner
-        v-else-if="!rows.length"
+        v-else-if="!rows.length && (manual.length || !failedGroups.length)"
         :tone="manual.length ? 'info' : 'ok'"
         compact
         :text="manual.length
@@ -157,6 +194,14 @@ async function checkNow(): Promise<void> {
         tone="bad"
         compact
         :text="`${error} The list below is what was found before it.`"
+      />
+      <Banner
+        v-for="group in failedGroups"
+        :key="group.reason_code"
+        tone="bad"
+        compact
+        :text="failedSentence(group)"
+        :detail="group.details.join('\n')"
       />
 
       <div v-for="row in rows" :key="row.emulator" class="update-row">

@@ -2,9 +2,12 @@
 import hashlib
 import tempfile
 import unittest
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
+from rommarcade import emulator_updates
 from rommarcade.emulator_updates import (AlreadyCurrent, EmulatorUpdates, _is_newer,
                                          _sha256, installed_appimage_version)
 
@@ -154,11 +157,11 @@ class AppImageTests(unittest.TestCase):
                  "size": 9, "digest": f"sha256:{digest}" if digest else ""}
         return {"tag_name": tag, "published_at": "2026-11-29T21:38:39Z", "assets": [asset]}
 
-    def check(self, release, error="", version=("2127.0.1", "log")):
+    def check(self, release, code="", detail="", version=("2127.0.1", "log")):
         service = FakeService([self.row()])
         updates = EmulatorUpdates(service, lambda message: None, data_dir=str(self.data))
         patcher = mock.patch("rommarcade.emulator_updates.latest_release",
-                             return_value=(release, error))
+                             return_value=(release, code, detail))
         patcher.start()
         self.addCleanup(patcher.stop)
         version_patcher = mock.patch("rommarcade.emulator_updates.installed_appimage_version",
@@ -208,11 +211,32 @@ class AppImageTests(unittest.TestCase):
         self.assertTrue(row["version_unknown"])
         self.assertEqual(row["latest_version"], "2127.1")
 
-    def test_a_feed_that_cannot_be_read_is_named_not_treated_as_current(self):
-        _, _, data = self.check(None, error="GitHub rate-limited the check")
+    def test_a_feed_that_cannot_be_read_is_a_failed_check_not_an_owner(self):
+        # A read failure is not "Updated outside RomMArcade": nothing was
+        # updated.  The row carries the cause code and machine detail, and the
+        # page owns the sentence (#505).
+        _, _, data = self.check(None, code="rate_limited", detail="HTTP 403: rate limit exceeded")
         self.assertEqual(data["updates"], [])
-        self.assertEqual(len(data["manual"]), 1)
-        self.assertIn("rate-limited", data["manual"][0]["reason"])
+        self.assertEqual(data["manual"], [], "no ownership banner for a check failure")
+        self.assertEqual(data["failed"], [{
+            "emulator": "azahar", "name": "Azahar", "kind": "appimage",
+            "path": str(self.appimage), "can_update": False,
+            "reason_code": "rate_limited", "detail": "HTTP 403: rate limit exceeded",
+        }])
+
+    def test_a_repository_without_a_release_is_a_failure_without_detail(self):
+        _, _, data = self.check(None, code="no_release", detail="")
+        self.assertEqual(data["manual"], [])
+        self.assertEqual(data["failed"][0]["reason_code"], "no_release")
+        self.assertEqual(data["failed"][0]["detail"], "")
+
+    def test_an_unreadable_feed_keeps_the_exception_only_in_detail(self):
+        _, _, data = self.check(None, code="feed_unreadable",
+                                detail="URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED]>")
+        row = data["failed"][0]
+        self.assertEqual(row["reason_code"], "feed_unreadable")
+        self.assertIn("CERTIFICATE_VERIFY_FAILED", row["detail"])
+        self.assertNotIn("reason", row, "no sentence is built server-side")
 
     def test_updating_an_appimage_asks_the_library_for_a_verified_download(self):
         service, updates, _ = self.check(self.release(digest="b" * 64))
@@ -349,6 +373,51 @@ class ApplyTests(unittest.TestCase):
     def test_a_missing_name_is_a_value_error(self):
         with self.assertRaises(ValueError):
             self.updates.update("")
+
+
+class FeedTests(unittest.TestCase):
+    """latest_release answers a cause code and keeps the exception in detail."""
+
+    def setUp(self):
+        emulator_updates._FEED_CACHE.clear()
+        self.addCleanup(emulator_updates._FEED_CACHE.clear)
+
+    def test_a_rate_limit_is_a_code_with_the_http_line_in_detail(self):
+        error = urllib.error.HTTPError("https://api.github.com/x", 403, "rate limit exceeded", Message(), None)
+        with mock.patch("rommarcade.emulator_updates._github", side_effect=error):
+            release, code, detail = emulator_updates.latest_release("o/r")
+        self.assertIsNone(release)
+        self.assertEqual(code, "rate_limited")
+        self.assertEqual(detail, "HTTP 403: rate limit exceeded")
+
+    def test_an_http_error_is_unreadable_with_its_status_in_detail(self):
+        error = urllib.error.HTTPError("https://api.github.com/x", 502, "Bad Gateway", Message(), None)
+        with mock.patch("rommarcade.emulator_updates._github", side_effect=error):
+            _, code, detail = emulator_updates.latest_release("o/r")
+        self.assertEqual(code, "feed_unreadable")
+        self.assertIn("HTTP 502", detail)
+
+    def test_a_transport_error_is_unreadable_and_names_the_exception_only_in_detail(self):
+        with mock.patch("rommarcade.emulator_updates._github",
+                        side_effect=urllib.error.URLError("[SSL: CERTIFICATE_VERIFY_FAILED]")):
+            _, code, detail = emulator_updates.latest_release("o/r")
+        self.assertEqual(code, "feed_unreadable")
+        self.assertIn("URLError", detail)
+        self.assertIn("CERTIFICATE_VERIFY_FAILED", detail)
+
+    def test_a_missing_release_is_its_own_code(self):
+        with mock.patch("rommarcade.emulator_updates._github", return_value={"message": "Not Found"}):
+            release, code, detail = emulator_updates.latest_release("o/r")
+        self.assertIsNone(release)
+        self.assertEqual((code, detail), ("no_release", ""))
+
+    def test_the_failure_is_cached_with_its_code(self):
+        error = urllib.error.HTTPError("https://api.github.com/x", 429, "Too Many Requests", Message(), None)
+        with mock.patch("rommarcade.emulator_updates._github", side_effect=error) as github:
+            first = emulator_updates.latest_release("o/r")
+            second = emulator_updates.latest_release("o/r")
+        self.assertEqual(first, second)
+        self.assertEqual(github.call_count, 1)
 
 
 if __name__ == "__main__":
