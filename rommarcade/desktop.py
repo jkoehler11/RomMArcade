@@ -197,6 +197,10 @@ def _window_kwargs(data: dict) -> dict:
     # carry — so Wayland keeps the frame the compositor drew.
     if window.get("frameless") and _frameless_supported():
         kwargs["frameless"] = True
+        # pywebview's easy_drag starts a window move from a drag anywhere in
+        # the page (sliders and text selection included); the shell's own
+        # `data-drag-region` band is the drag surface instead.
+        kwargs["easy_drag"] = False
     # Wayland cannot position a toplevel, so a saved x/y is a value the
     # compositor ignores; passing it anyway reopens at a position only an X11
     # session honours (#391).
@@ -211,6 +215,19 @@ def _window_kwargs(data: dict) -> dict:
 def _wayland_session() -> bool:
     """Whether this session is Wayland, where a toplevel cannot be positioned."""
     return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+
+
+def _use_topbar_drag(webview) -> None:  # noqa: ANN001 - the pywebview module
+    """Point pywebview's drag region at the shell's `data-drag-region` band.
+
+    pywebview injects a page mousedown listener for `DRAG_REGION_SELECTOR`,
+    which moves a frameless window on Windows (WebView2) without the default
+    `easy_drag` that would start a move from any drag in the page.
+    """
+    try:
+        webview.settings["DRAG_REGION_SELECTOR"] = "[data-drag-region]"
+    except Exception:  # noqa: BLE001 - a fake or older pywebview has no settings
+        pass
 
 
 def _x11_drag_available() -> bool:
@@ -230,6 +247,8 @@ def _frameless_supported() -> bool:
     one only through the GTK press handler, which is not built yet, so a
     frameless X11 window today is a window nobody can move — the state #258
     forbids by config.  Wayland cannot position a toplevel at all.
+    Windows is not asked for an X session: the WebView2 page owns its drag
+    region, so the platform gets the frameless window.
 
     `ROMARCADE_WINDOW_EXPERIMENT=1` is a test affordance, not a setting: it
     lets the harness measure the window, the controls, double-click and the
@@ -237,6 +256,8 @@ def _frameless_supported() -> bool:
     `movable: false`, so it offers no drag and claims nothing it cannot do.
     """
     if os.environ.get("ROMARCADE_WINDOW_EXPERIMENT") == "1":
+        return True
+    if sys.platform.startswith("win"):
         return True
     if _wayland_session():
         return False
@@ -530,6 +551,7 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
         kwargs = dict(window_kwargs)
         if begin_maximized:
             kwargs["maximized"] = True
+        _use_topbar_drag(webview)
         window = webview.create_window(
             PRODUCT,
             url,

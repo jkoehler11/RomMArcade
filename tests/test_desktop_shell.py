@@ -1044,6 +1044,21 @@ class FramelessGateTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}, clear=False):
             self.assertFalse(desktop._frameless_supported())
 
+    def test_windows_allows_a_frameless_window(self):
+        # Windows has no XDG_SESSION_TYPE or DISPLAY: the old fallback read it
+        # as "cannot drag" and left the native title bar on every Windows home.
+        with mock.patch.object(desktop.sys, "platform", "win32"), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(desktop._frameless_supported())
+            kwargs = desktop._window_kwargs({"web": {"window": {"frameless": True}}})
+            self.assertTrue(kwargs.get("frameless"))
+            self.assertIs(kwargs.get("easy_drag"), False)
+
+    def test_pywebview_drag_region_is_the_topbar_band(self):
+        fake = types.SimpleNamespace(settings={})
+        desktop._use_topbar_drag(fake)
+        self.assertEqual(fake.settings["DRAG_REGION_SELECTOR"], "[data-drag-region]")
+
     def test_the_experiment_override_opens_it_for_a_harness(self):
         with mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11", "ROMARCADE_WINDOW_EXPERIMENT": "1"}, clear=False):
             self.assertTrue(desktop._frameless_supported())
