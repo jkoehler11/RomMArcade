@@ -37,6 +37,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:visible': [visible: boolean]
   submit: [pin: string]
+  'clear-refusal': []
 }>()
 
 const pin = ref('')
@@ -88,8 +89,15 @@ watch(() => props.resetKey, () => {
   pin.value = ''
 })
 
+function dismissRefusal(): void {
+  // Only the live field may drop the sentence: during a wait it is the only
+  // explanation of the disabled keypad and countdown (#513).
+  if (props.refusal && props.wait === 0) emit('clear-refusal')
+}
+
 function press(key: string): void {
   if (props.busy || locked.value) return
+  dismissRefusal()
   if (key === 'clear') pin.value = ''
   else if (key === 'back') pin.value = pin.value.slice(0, -1)
   else if (pin.value.length < 4) pin.value += key
@@ -102,9 +110,11 @@ function submit(): void {
 function onDigit(event: KeyboardEvent): void {
   if (props.busy || locked.value) return
   if (/^\d$/.test(event.key) && pin.value.length < 4) {
+    dismissRefusal()
     event.preventDefault()
     pin.value += event.key
   } else if (event.key === 'Backspace') {
+    dismissRefusal()
     event.preventDefault()
     pin.value = pin.value.slice(0, -1)
   } else if (event.key === 'Enter') {
@@ -149,9 +159,13 @@ function onDigit(event: KeyboardEvent): void {
     </template>
     <div class="pin-sheet" tabindex="0" @keydown="onDigit">
       <p v-if="note" class="note">{{ note }}</p>
-      <div class="pin-display" aria-label="PIN">
-        <span v-for="n in 4" :key="n" class="pin-dot" :class="{ on: pin.length >= n }" />
+      <div class="pin-display" aria-hidden="true">
+        <span v-for="n in 4" :key="n" class="pin-dot" aria-hidden="true" :class="{ on: pin.length >= n }" />
       </div>
+      <!-- The dots are a picture of the count; this live region is the count
+           itself for a screen reader. While the header speaks a refusal or
+           "you can try again", its text is empty so one event has one voice. -->
+      <p class="sr-only" role="status" aria-live="polite">{{ refusal ? '' : `${pin.length} of 4 digits entered` }}</p>
       <div class="pin-pad">
         <button
           v-for="key in KEYS"
@@ -246,6 +260,10 @@ function onDigit(event: KeyboardEvent): void {
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
 .pin-key:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--text); }
 .refusal { margin: 0; color: var(--red); font-size: 14px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 /* The one line a person has to read to stop pressing keys: at three metres it
    was 14 px beside 26 px digits, smaller than the note it contradicts. */
 .available { margin: 0; color: var(--muted); font-size: 14px; }

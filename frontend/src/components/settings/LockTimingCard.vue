@@ -198,6 +198,12 @@ function openPin(): void {
   pinOpen.value = true
 }
 
+function clearPinRefusal(): void {
+  if (pinWaitSeconds.value > 0) return
+  pinRefusal.value = ''
+  clearPinWait()
+}
+
 async function submitPin(pin: string): Promise<void> {
   pinBusy.value = true
   pinRefusal.value = ''
@@ -313,6 +319,7 @@ async function submitPin(pin: string): Promise<void> {
       :wait="pinWaitSeconds"
       :refusal="pinRefusal"
       :available="pinWaitExpired"
+      @clear-refusal="clearPinRefusal"
       @submit="submitPin"
     />
   </div>

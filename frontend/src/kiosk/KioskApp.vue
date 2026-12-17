@@ -707,6 +707,12 @@ async function confirmExit(pin: string): Promise<void> {
   }
 }
 
+function clearExitRefusal(): void {
+  if (exitWaitSeconds.value > 0) return
+  exitRefusal.value = ''
+  clearExitWait()
+}
+
 async function toggleFullscreen(): Promise<void> {
   try {
     const result = await api.windowFullscreen()
@@ -1301,6 +1307,7 @@ onBeforeUnmount(() => {
       :wait="exitWaitSeconds"
       :refusal="exitRefusal"
       :available="exitWaitExpired"
+      @clear-refusal="clearExitRefusal"
       @submit="confirmExit"
     />
     <ToastStack variant="cabinet" />
