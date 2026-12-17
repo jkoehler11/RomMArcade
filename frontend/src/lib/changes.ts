@@ -142,6 +142,9 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.17': [
     { text: 'Big Picture settings has a cabinet timing card: how long an operator unlock lasts, and how long an untouched cabinet waits before returning to the shelf. Saving a shorter unlock ends the current one.', bigPicture: true },
   ],
+  '0.21.18': [
+    { text: 'Update checks trust the system network again, a feed that cannot be read reads as a failed check rather than an outside update, and Jukebox Play uses the system GStreamer plugins, naming what to install when they are missing.' },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
