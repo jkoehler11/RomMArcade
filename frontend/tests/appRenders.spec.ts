@@ -133,6 +133,7 @@ function baseStatus(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   state.status = ref(baseStatus())
   state.fatal = ref('')
 })
@@ -230,6 +231,33 @@ describe('dismissing the card leaves the person somewhere', () => {
 
     expect(wrapper.find('.whats-new').exists()).toBe(false)
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it('stays dismissed for that version across a reload', async () => {
+    state.status = crossing()
+    const first = await mountApp()
+    await nextTick()
+    await nextTick()
+    await first.get('.whats-new button').trigger('click')
+    await nextTick()
+    await nextTick()
+
+    expect(localStorage.getItem('rommarcade.whatsNew.dismissed')).toBe('0.20.6')
+    // A reloaded window mounts a fresh App over the same localStorage.
+    const reloaded = await mountApp()
+    await nextTick()
+    await nextTick()
+    expect(reloaded.find('.whats-new').exists()).toBe(false)
+  })
+
+  it('shows its card once for a newer version than the dismissed one', async () => {
+    localStorage.setItem('rommarcade.whatsNew.dismissed', '0.20.6')
+    state.status = ref(baseStatus({ version: '0.20.8', previous_version: '0.20.6' }))
+    const wrapper = await mountApp()
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.find('.whats-new').exists()).toBe(true)
   })
 })
 

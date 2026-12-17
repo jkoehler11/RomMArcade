@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useLocalStorage } from '@vueuse/core'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { api, ApiError } from '@/api/client'
 import { useDownloadsStore } from '@/composables/useDownloads'
@@ -13,6 +13,7 @@ import { useUpdatesStore } from '@/composables/useUpdates'
 import type { DeeplinkTarget } from '@/api/types'
 import { copyText } from '@/lib/clipboard'
 import { isTauri, tauriOnTrayNavigate } from '@/lib/tauri'
+import { STORAGE_KEYS } from '@/lib/storage'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
 import AppShell, { type NavItem } from '@/components/layout/AppShell.vue'
@@ -48,7 +49,21 @@ const router = useRouter()
 // The header box seeds the modal rather than navigating: search is one panel
 // from anywhere, and `/search/:query` stays as the deeplink a hit can open.
 const searchOpen = ref(false)
-const whatsNewDismissed = ref(false)
+// Remembered per announced version in localStorage, not in a ref: a reloaded
+// window (or a webprocess restart) mounted a fresh App with the dismissal
+// forgotten, so the card came back every few minutes.  A newer version has a
+// different string and gets its own card once.
+const whatsNewSeen = useLocalStorage<string>(STORAGE_KEYS.whatsNew, '')
+const whatsNewDismissed = computed<boolean>({
+  get: () => {
+    const version = status.status.value?.version ?? ''
+    return Boolean(version) && whatsNewSeen.value === version
+  },
+  set: (dismissed) => {
+    const version = status.status.value?.version ?? ''
+    if (dismissed && version) whatsNewSeen.value = version
+  },
+})
 // Dismissing the card unmounts the section holding the focused button, so
 // focus falls to `<body>` and the next Tab starts at the top of the document —
 // on the one launch where the layout moved and the card was the explanation

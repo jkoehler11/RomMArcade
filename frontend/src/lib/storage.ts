@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   virtualKind: 'rommarcade.virtualKind',
   player: 'rommarcade.player',
   queue: 'rommarcade.player.queue',
+  whatsNew: 'rommarcade.whatsNew.dismissed',
 } as const
 
 export type ViewMode = 'grid' | 'list'
