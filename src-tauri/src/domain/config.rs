@@ -1,0 +1,1562 @@
+//! Configuration store, ported from `rommarcade/config.py`.
+//!
+//! The file remains `config.json` under the XDG config directory, the schema is
+//! unchanged (version 2, 0.20.x `kiosk` migrated to `lock`), and every write
+//! is atomic and 0600.  The store is stateless across calls: each read loads
+//! the file, so a write made by the Python service (or the browser UI) is seen
+//! by the next Rust read without a restart.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde_json::{json, Map, Value};
+
+use crate::domain::paths;
+
+pub const CONFIG_VERSION: i64 = 2;
+pub const DEFAULT_PORT: u16 = 8790;
+
+pub const CONFIG_SECTIONS: [&str; 12] = [
+    "web",
+    "emulation",
+    "library",
+    "ui",
+    "launch",
+    "downloads",
+    "save_sync",
+    "highscores",
+    "lock",
+    "platforms",
+    "hardware",
+    "controller",
+];
+
+pub const KIOSK_SECRET_FIELDS: [&str; 3] = ["pin_salt", "pin_hash", "pin_set_at"];
+pub const LOCK_FIELDS: [&str; 10] = [
+    "enabled",
+    "pin_salt",
+    "pin_hash",
+    "pin_set_at",
+    "failed_attempts",
+    "locked_until",
+    "unlock_minutes",
+    "idle_seconds",
+    "platforms",
+    "has_pin",
+];
+const HARDWARE_TIERS: [&str; 4] = ["auto", "pi4", "pi5", "desktop"];
+const WINDOW_KEYS: [&str; 6] = ["x", "y", "width", "height", "maximized", "frameless"];
+const CONTROLLER_PROFILES: [&str; 7] = [
+    "auto",
+    "xbox",
+    "playstation",
+    "nintendo",
+    "arcade",
+    "keyboard",
+    "generic",
+];
+const MIGRATED_SEEN_VERSION: &str = "0.20.5";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigError(pub String);
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// Python truthiness, for the handful of defaults the config schema reads.
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().map(|n| n != 0.0).unwrap_or(false),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    }
+}
+
+/// Python `value in ("", None, [], 0, False)` — the "still unset" test `_migrate`
+/// uses before copying a legacy kiosk field over a newer default.
+fn emptyish(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Number(number) => number.as_f64() == Some(0.0),
+        Value::Bool(flag) => !*flag,
+        Value::Object(_) => false,
+    }
+}
+
+/// `str(value)` for the JSON scalars a config field can hold.
+pub fn py_string(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Bool(true) => "True".to_string(),
+        Value::Bool(false) => "False".to_string(),
+        Value::Number(number) => number.to_string(),
+        other => other.to_string(),
+    }
+}
+
+pub fn default_config() -> Value {
+    json!({
+        "version": CONFIG_VERSION,
+        "active_server": "",
+        "servers": [],
+        "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true}},
+        "emulation": {"enabled": true, "platform_emulators": {}},
+        "library": {"mode": "", "root": "", "bios_root": ""},
+        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": ""},
+        "launch": {"detach": true, "keep_open": false, "display": "", "fullscreen": {}},
+        "downloads": {"concurrency": 2},
+        "save_sync": {
+            "enabled": true,
+            "play_gate": true,
+            "conflicts": "block",
+            "states_enabled": true,
+            "devices": {},
+        },
+        "highscores": {
+            "enabled": true,
+            "decoder": "",
+            "definitions": "",
+            "java": "",
+            "hiscore_dat": "",
+        },
+        "lock": {
+            "enabled": false,
+            "pin_salt": "",
+            "pin_hash": "",
+            "pin_set_at": "",
+            "failed_attempts": 0,
+            "locked_until": 0,
+            "unlock_minutes": 10,
+            "idle_seconds": 120,
+            "platforms": [],
+        },
+        "platforms": {"hidden": []},
+        "hardware": {"tier": "auto"},
+        "controller": {"profile": "auto", "start_exits_game": true},
+    })
+}
+
+/// Deep merge: objects merge recursively, everything else (including arrays)
+/// is replaced, like `config._merge`.
+pub fn merge(base: &Value, patch: &Value) -> Value {
+    match (base, patch) {
+        (Value::Object(base_map), Value::Object(patch_map)) => {
+            let mut out = base_map.clone();
+            for (key, value) in patch_map {
+                let merged = match out.get(key) {
+                    Some(existing) if existing.is_object() && value.is_object() => {
+                        merge(existing, value)
+                    }
+                    _ => value.clone(),
+                };
+                out.insert(key.clone(), merged);
+            }
+            Value::Object(out)
+        }
+        _ => patch.clone(),
+    }
+}
+
+fn as_object_mut(value: &mut Value) -> Option<&mut Map<String, Value>> {
+    value.as_object_mut()
+}
+
+/// `_migrate`: 0.20.x `kiosk` -> `lock`, drop the removed EmuDeck provider.
+pub fn migrate(data: &mut Value) -> Value {
+    let Some(root) = as_object_mut(data) else {
+        return data.clone();
+    };
+    let legacy = root.remove("kiosk");
+    if let Value::Object(legacy_map) = legacy.clone().unwrap_or(Value::Null) {
+        let ui = root.entry("ui".to_string()).or_insert_with(|| json!({}));
+        if let Some(ui_map) = ui.as_object_mut() {
+            if !truthy(ui_map.get("last_seen_version").unwrap_or(&Value::Null)) {
+                ui_map.insert(
+                    "last_seen_version".to_string(),
+                    Value::String(MIGRATED_SEEN_VERSION.to_string()),
+                );
+            }
+        }
+        let lock = root.entry("lock".to_string()).or_insert_with(|| json!({}));
+        if let Some(lock_map) = lock.as_object_mut() {
+            let established = lock_map.get("pin_hash").map(truthy).unwrap_or(false);
+            for (key, value) in legacy_map {
+                if matches!(value, Value::Null) || value == Value::String(String::new()) {
+                    continue;
+                }
+                if key == "platforms" && !truthy(&value) {
+                    continue;
+                }
+                if established {
+                    let current = lock_map.get(&key).cloned().unwrap_or(Value::Null);
+                    if !emptyish(&current) {
+                        continue;
+                    }
+                }
+                lock_map.insert(key, value);
+            }
+        }
+    }
+    root.insert("version".to_string(), json!(CONFIG_VERSION));
+    root.remove("emudeck");
+    if let Some(Value::Object(emulation)) = root.get_mut("emulation") {
+        emulation.remove("provider");
+        emulation.remove("fallback_to_emudeck");
+    }
+    data.clone()
+}
+
+fn slug_list(value: &Value) -> Vec<Value> {
+    let candidates: Vec<String> = match value {
+        Value::String(text) => text
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|part| !part.is_empty())
+            .map(|part| part.to_string())
+            .collect(),
+        Value::Array(items) => items.iter().map(py_string).collect(),
+        _ => return Vec::new(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for raw in candidates {
+        let slug = raw.trim().to_lowercase();
+        if slug.is_empty() || slug.len() > 64 || !slug_matches(&slug) || out.contains(&slug) {
+            continue;
+        }
+        out.push(slug);
+    }
+    out.into_iter().map(Value::String).collect()
+}
+
+fn slug_matches(slug: &str) -> bool {
+    let mut chars = slug.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_lowercase() || first.is_ascii_digit() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+}
+
+fn emulator_key_matches(key: &str) -> bool {
+    slug_matches(key)
+}
+
+fn emulator_value_matches(value: &str) -> bool {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    value.len() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+}
+
+fn as_clamped_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(number) => number.as_i64().or_else(|| {
+            number
+                .as_f64()
+                .filter(|f| f.fract() == 0.0)
+                .map(|f| f as i64)
+        }),
+        Value::String(text) => text.trim().parse::<i64>().ok(),
+        Value::Bool(true) => Some(1),
+        Value::Bool(false) => Some(0),
+        _ => None,
+    }
+}
+
+/// `_sanitize`: keep a browser-supplied section to the shape its readers expect.
+pub fn sanitize(section: &str, value: &Value) -> Value {
+    let mut clean: Map<String, Value> = match value {
+        Value::Object(map) => map.clone(),
+        _ => Map::new(),
+    };
+    // The PIN write guard is keyed on the field, not the section name.
+    for field in KIOSK_SECRET_FIELDS {
+        clean.remove(field);
+    }
+    match section {
+        "emulation" => {
+            let mut out = Map::new();
+            out.insert(
+                "enabled".to_string(),
+                Value::Bool(truthy(clean.get("enabled").unwrap_or(&Value::Bool(true)))),
+            );
+            if let Some(Value::Object(table)) = value.get("platform_emulators") {
+                let mut choices = Map::new();
+                for (platform, emulator) in table {
+                    let key = platform.trim().to_lowercase();
+                    let chosen = py_string(emulator).trim().to_string();
+                    if emulator_key_matches(&key) && emulator_value_matches(&chosen) {
+                        choices.insert(key, Value::String(chosen));
+                    }
+                }
+                if !choices.is_empty() {
+                    out.insert("platform_emulators".to_string(), Value::Object(choices));
+                }
+            }
+            return Value::Object(out);
+        }
+        "platforms" => {
+            clean.insert(
+                "hidden".to_string(),
+                Value::Array(slug_list(
+                    clean.get("hidden").unwrap_or(&Value::Array(vec![])),
+                )),
+            );
+        }
+        "lock" => {
+            if let Some(platforms) = clean.get("platforms").cloned() {
+                clean.insert("platforms".to_string(), Value::Array(slug_list(&platforms)));
+            }
+            if let Some(enabled) = clean.get("enabled").cloned() {
+                clean.insert("enabled".to_string(), Value::Bool(truthy(&enabled)));
+            }
+            for (field, low, high) in [
+                ("unlock_minutes", 1, 240),
+                ("failed_attempts", 0, 1000),
+                ("idle_seconds", 0, 3600),
+            ] {
+                if let Some(raw) = clean.get(field).cloned() {
+                    match as_clamped_int(&raw) {
+                        Some(number) => {
+                            clean.insert(field.to_string(), json!(number.clamp(low, high)));
+                        }
+                        None => {
+                            clean.remove(field);
+                        }
+                    }
+                }
+            }
+        }
+        "highscores" => {
+            let source = match value {
+                Value::Object(map) => map.clone(),
+                _ => Map::new(),
+            };
+            let mut out = Map::new();
+            out.insert(
+                "enabled".to_string(),
+                Value::Bool(truthy(source.get("enabled").unwrap_or(&Value::Bool(true)))),
+            );
+            for field in ["decoder", "definitions", "java", "hiscore_dat"] {
+                let text = py_string(source.get(field).unwrap_or(&Value::Null))
+                    .trim()
+                    .chars()
+                    .take(1024)
+                    .collect::<String>();
+                out.insert(field.to_string(), Value::String(text));
+            }
+            return Value::Object(out);
+        }
+        "hardware" => {
+            let tier = py_string(clean.get("tier").unwrap_or(&Value::Null))
+                .trim()
+                .to_lowercase();
+            let tier = if HARDWARE_TIERS.contains(&tier.as_str()) {
+                tier
+            } else {
+                "auto".to_string()
+            };
+            return json!({ "tier": tier });
+        }
+        "controller" => {
+            let profile = py_string(clean.get("profile").unwrap_or(&Value::Null))
+                .trim()
+                .to_lowercase();
+            let profile = if CONTROLLER_PROFILES.contains(&profile.as_str()) {
+                profile
+            } else {
+                "auto".to_string()
+            };
+            let start_exits = clean.get("start_exits_game").map(truthy).unwrap_or(true);
+            return json!({"profile": profile, "start_exits_game": start_exits});
+        }
+        "launch" => {
+            if let Some(Value::Object(table)) = clean.get("fullscreen").cloned() {
+                let mut out = Map::new();
+                for (name, value) in table {
+                    let name = name.trim().to_lowercase();
+                    if name.is_empty() {
+                        continue;
+                    }
+                    out.insert(name, Value::Bool(truthy(&value)));
+                }
+                clean.insert("fullscreen".to_string(), Value::Object(out));
+            }
+        }
+        "web" => {
+            if let Some(Value::Object(pad)) = clean.get("pad").cloned() {
+                let bridge = pad.get("bridge").map(truthy).unwrap_or(true);
+                clean.insert("pad".to_string(), json!({"bridge": bridge}));
+            }
+            if let Some(Value::Object(window)) = clean.get("window").cloned() {
+                let mut kept = Map::new();
+                for key in WINDOW_KEYS {
+                    let Some(raw) = window.get(key) else { continue };
+                    if matches!(key, "maximized" | "fullscreen" | "frameless") {
+                        kept.insert(key.to_string(), Value::Bool(truthy(raw)));
+                        continue;
+                    }
+                    let Some(number) = as_clamped_int(raw) else {
+                        continue;
+                    };
+                    if matches!(key, "width" | "height") {
+                        if (480..=10_000).contains(&number) {
+                            kept.insert(key.to_string(), json!(number));
+                        }
+                    } else {
+                        kept.insert(key.to_string(), json!(number));
+                    }
+                }
+                clean.insert("window".to_string(), Value::Object(kept));
+            }
+        }
+        _ => {}
+    }
+    Value::Object(clean)
+}
+
+pub fn normalize_url(raw: &str) -> Result<String, ConfigError> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Err(ConfigError("A RomM server URL is required.".to_string()));
+    }
+    if text
+        .chars()
+        .any(|c| (c as u32) < 0x20 || (c as u32) == 0x7f)
+    {
+        return Err(ConfigError(
+            "The server URL can't contain control characters.".to_string(),
+        ));
+    }
+    let has_scheme = {
+        let bytes = text.as_bytes();
+        let mut ok = false;
+        if bytes[0].is_ascii_alphabetic() {
+            let mut idx = 1;
+            while idx < bytes.len()
+                && (bytes[idx].is_ascii_alphanumeric() || matches!(bytes[idx], b'+' | b'.' | b'-'))
+            {
+                idx += 1;
+            }
+            ok = text[idx..].starts_with("://");
+        }
+        ok
+    };
+    let with_scheme = if has_scheme {
+        text.to_string()
+    } else {
+        let host_part = text.split('/').next().unwrap_or(text).to_string();
+        let local = host_part.starts_with("localhost")
+            || host_part.starts_with("127.")
+            || host_part.starts_with("[::1]")
+            || is_ipv4_with_optional_port(&host_part)
+            || host_part.ends_with(".local");
+        format!("{}{}", if local { "http://" } else { "https://" }, text)
+    };
+    let invalid = || ConfigError("The server URL is not a valid web address.".to_string());
+    let scheme_end = with_scheme.find("://").ok_or_else(invalid)?;
+    let scheme = with_scheme[..scheme_end].to_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err(ConfigError(
+            "The server URL must start with http:// or https://.".to_string(),
+        ));
+    }
+    let rest = &with_scheme[scheme_end + 3..];
+    let (before_fragment, _fragment) = match rest.find('#') {
+        Some(idx) => (&rest[..idx], &rest[idx + 1..]),
+        None => (rest, ""),
+    };
+    let (authority, path_query) = match before_fragment.find(['/', '?']) {
+        Some(idx) => (&before_fragment[..idx], &before_fragment[idx..]),
+        None => (before_fragment, ""),
+    };
+    if authority.is_empty() {
+        return Err(ConfigError(
+            "The server URL is missing a host name.".to_string(),
+        ));
+    }
+    if authority.chars().any(|c| c.is_whitespace()) || path_query.chars().any(|c| c.is_whitespace())
+    {
+        return Err(ConfigError(
+            "The server URL can't contain spaces. Replace each space with %20.".to_string(),
+        ));
+    }
+    let (path, query) = match path_query.find('?') {
+        Some(idx) => (&path_query[..idx], &path_query[idx..]),
+        None => (path_query, ""),
+    };
+    // Host/port validation mirrors `urlsplit(...).hostname` / `.port`.
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    let (host, port) = if let Some(inner) = hostport.strip_prefix('[') {
+        let end = inner.find(']').ok_or_else(invalid)?;
+        let host = &hostport[..end + 2];
+        let tail = &hostport[end + 2..];
+        let port = if tail.is_empty() {
+            None
+        } else if let Some(rest) = tail.strip_prefix(':') {
+            Some(rest)
+        } else {
+            return Err(invalid());
+        };
+        (host, port)
+    } else {
+        match hostport.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (hostport, None),
+        }
+    };
+    if host.is_empty() {
+        return Err(ConfigError(
+            "The server URL is missing a host name.".to_string(),
+        ));
+    }
+    if let Some(port) = port {
+        if !port.is_empty() {
+            let number: u32 = port.parse().map_err(|_| invalid())?;
+            if number > 65535 {
+                return Err(invalid());
+            }
+        }
+    }
+    let host_for_labels = host.trim_start_matches('[').trim_end_matches(']');
+    let trimmed_host = host_for_labels.trim_end_matches('.');
+    if !trimmed_host.is_empty() && trimmed_host.split('.').any(|label| label.is_empty()) {
+        return Err(ConfigError(
+            "The server URL has an empty part in its host name.".to_string(),
+        ));
+    }
+    let mut clean_path = path.trim_end_matches('/').to_string();
+    if clean_path.to_lowercase().ends_with("/api") {
+        clean_path.truncate(clean_path.len() - 4);
+        clean_path = clean_path.trim_end_matches('/').to_string();
+    }
+    let mut clean = format!("{}://{}{}{}", scheme, authority, clean_path, query);
+    while clean.ends_with('/') {
+        clean.pop();
+    }
+    Ok(clean)
+}
+
+fn is_ipv4_with_optional_port(host_part: &str) -> bool {
+    let (host, port) = match host_part.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (host_part, None),
+    };
+    if let Some(port) = port {
+        if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.len() <= 3
+                && part.chars().all(|c| c.is_ascii_digit())
+                && part.parse::<u16>().map(|n| n <= 255).unwrap_or(false)
+        })
+}
+
+pub fn comparable_url(raw: &str) -> String {
+    normalize_url(raw).unwrap_or_default()
+}
+
+pub fn validate_auth(auth: Option<&Value>) -> Result<Value, ConfigError> {
+    let Some(value) = auth else {
+        return Ok(json!({"mode": "none"}));
+    };
+    if value.is_null() {
+        return Ok(json!({"mode": "none"}));
+    }
+    let Some(map) = value.as_object() else {
+        return Err(ConfigError("Authentication must be an object.".to_string()));
+    };
+    let mode_raw = map.get("mode").cloned().unwrap_or(Value::Null);
+    let mode = if truthy(&mode_raw) {
+        py_string(&mode_raw).trim().to_lowercase()
+    } else {
+        "none".to_string()
+    };
+    match mode.as_str() {
+        "token" | "bearer" | "api" | "api-token" => {
+            let token = py_string(map.get("token").unwrap_or(&Value::Null))
+                .trim()
+                .to_string();
+            if token.is_empty() {
+                return Err(ConfigError("A client token is required.".to_string()));
+            }
+            Ok(json!({"mode": "token", "token": token}))
+        }
+        "password" | "basic" => {
+            let username = py_string(map.get("username").unwrap_or(&Value::Null))
+                .trim()
+                .to_string();
+            let password = py_string(map.get("password").unwrap_or(&Value::Null));
+            if username.is_empty() {
+                return Err(ConfigError("A username is required.".to_string()));
+            }
+            if password.is_empty() {
+                return Err(ConfigError("A password is required.".to_string()));
+            }
+            Ok(json!({"mode": "password", "username": username, "password": password}))
+        }
+        "none" => Ok(json!({"mode": "none"})),
+        other => Err(ConfigError(format!(
+            "Unsupported authentication mode: {other}"
+        ))),
+    }
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(ALPHABET[((triple >> 18) & 63) as usize] as char);
+        out.push(ALPHABET[((triple >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(ALPHABET[((triple >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(ALPHABET[(triple & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+pub fn auth_headers(auth: &Value) -> Vec<(String, String)> {
+    match auth.get("mode").and_then(Value::as_str) {
+        Some("token") => vec![(
+            "Authorization".to_string(),
+            format!(
+                "Bearer {}",
+                py_string(auth.get("token").unwrap_or(&Value::Null))
+            ),
+        )],
+        Some("password") => {
+            let raw = format!(
+                "{}:{}",
+                py_string(auth.get("username").unwrap_or(&Value::Null)),
+                py_string(auth.get("password").unwrap_or(&Value::Null))
+            );
+            vec![(
+                "Authorization".to_string(),
+                format!("Basic {}", base64_encode(raw.as_bytes())),
+            )]
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub fn mask_secret(secret: &str) -> String {
+    if secret.is_empty() {
+        return String::new();
+    }
+    let count = (secret.chars().count() / 3).clamp(4, 12);
+    "•".repeat(count)
+}
+
+fn pretty_host(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if authority.is_empty() {
+        url.to_string()
+    } else {
+        authority.to_string()
+    }
+}
+
+/// UTC timestamp in Python's `datetime.now(timezone.utc).isoformat(timespec="seconds")`
+/// shape: `2026-12-17T16:00:00+00:00`.
+pub fn now_utc_iso() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    format_utc_iso(seconds)
+}
+
+pub fn format_utc_iso(seconds: i64) -> String {
+    let days = seconds.div_euclid(86_400);
+    let secs = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+00:00",
+        year,
+        month,
+        day,
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    // Howard Hinnant's days -> civil date algorithm (proleptic Gregorian).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year, m, d)
+}
+
+#[derive(Debug)]
+pub struct ConfigStore {
+    path: PathBuf,
+    lock: Mutex<()>,
+}
+
+impl ConfigStore {
+    pub fn new(path: Option<PathBuf>) -> Self {
+        ConfigStore {
+            path: path.unwrap_or_else(paths::config_path),
+            lock: Mutex::new(()),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn load_from_disk(&self) -> Value {
+        let mut data = default_config();
+        if self.path.exists() {
+            if let Ok(text) = fs::read_to_string(&self.path) {
+                match serde_json::from_str::<Value>(&text) {
+                    Ok(Value::Object(stored)) => {
+                        let mut merged = merge(&data, &Value::Object(stored));
+                        data = migrate(&mut merged);
+                    }
+                    Ok(_) => {}
+                    Err(_) => {
+                        let _ = fs::rename(&self.path, self.path.with_extension("json.broken"));
+                    }
+                }
+            }
+        }
+        data
+    }
+
+    fn write(&self, data: &Value) -> Result<(), ConfigError> {
+        let directory = self.path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(directory)
+            .map_err(|error| ConfigError(format!("Could not create config folder: {error}")))?;
+        let _ = fs::create_dir_all(paths::data_dir());
+        // Mirror the whole lock section under the old name for one release so
+        // an older build never ratifies an unlock on a downgrade.
+        let document = match data {
+            Value::Object(root) => {
+                let mut document = root.clone();
+                if let Some(Value::Object(lock)) = root.get("lock") {
+                    let mut mirror = Map::new();
+                    for field in LOCK_FIELDS {
+                        if let Some(value) = lock.get(field) {
+                            mirror.insert(field.to_string(), value.clone());
+                        }
+                    }
+                    document.insert("kiosk".to_string(), Value::Object(mirror));
+                }
+                Value::Object(document)
+            }
+            other => other.clone(),
+        };
+        let temp = PathBuf::from(format!("{}.tmp", self.path.display()));
+        let mut text = serde_json::to_string_pretty(&document)
+            .map_err(|error| ConfigError(error.to_string()))?;
+        text.push('\n');
+        {
+            let mut handle = fs::File::create(&temp)
+                .map_err(|error| ConfigError(format!("Could not write config: {error}")))?;
+            handle
+                .write_all(text.as_bytes())
+                .map_err(|error| ConfigError(format!("Could not write config: {error}")))?;
+            handle
+                .sync_all()
+                .map_err(|error| ConfigError(format!("Could not write config: {error}")))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = fs::set_permissions(&temp, fs::Permissions::from_mode(0o600));
+            }
+        }
+        fs::rename(&temp, &self.path)
+            .map_err(|error| ConfigError(format!("Could not replace config: {error}")))
+    }
+
+    pub fn get(&self) -> Value {
+        let _guard = self.lock.lock().unwrap();
+        self.load_from_disk()
+    }
+
+    pub fn active_server(&self) -> Option<Value> {
+        let data = self.get();
+        let active = data
+            .get("active_server")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        data.get("servers")
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|server| server.get("id").and_then(Value::as_str) == Some(active))
+            .cloned()
+    }
+
+    /// The config as the browser may see it: secrets masked, PIN absent.
+    pub fn masked(&self) -> Value {
+        let raw = self.get();
+        let mut data = raw.clone();
+        let servers = raw
+            .get("servers")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(Value::Array(items)) = data.get_mut("servers") {
+            for (index, server) in items.iter_mut().enumerate() {
+                let Some(map) = server.as_object_mut() else {
+                    continue;
+                };
+                let Some(Value::Object(auth)) = map.get_mut("auth") else {
+                    continue;
+                };
+                let mode = auth
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let raw_auth = servers
+                    .get(index)
+                    .and_then(|entry| entry.get("auth"))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                match mode.as_str() {
+                    "token" => {
+                        let raw_token = raw_auth.get("token").map(truthy).unwrap_or(false);
+                        let masked = mask_secret(
+                            auth.get("token")
+                                .map(py_string)
+                                .unwrap_or_default()
+                                .as_str(),
+                        );
+                        auth.insert("token".to_string(), Value::String(masked));
+                        auth.insert("has_secret".to_string(), Value::Bool(raw_token));
+                    }
+                    "password" => {
+                        let raw_password = raw_auth.get("password").map(truthy).unwrap_or(false);
+                        let masked = mask_secret(
+                            auth.get("password")
+                                .map(py_string)
+                                .unwrap_or_default()
+                                .as_str(),
+                        );
+                        auth.insert("password".to_string(), Value::String(masked));
+                        auth.insert("has_secret".to_string(), Value::Bool(raw_password));
+                    }
+                    _ => {
+                        auth.insert("has_secret".to_string(), Value::Bool(false));
+                    }
+                }
+            }
+        }
+        if let Some(root) = data.as_object_mut() {
+            for section in root.values_mut() {
+                let Some(map) = section.as_object_mut() else {
+                    continue;
+                };
+                if !KIOSK_SECRET_FIELDS
+                    .iter()
+                    .any(|field| map.contains_key(*field))
+                {
+                    continue;
+                }
+                let has_pin = map.get("pin_hash").map(truthy).unwrap_or(false);
+                for field in KIOSK_SECRET_FIELDS {
+                    map.remove(field);
+                }
+                map.insert("has_pin".to_string(), Value::Bool(has_pin));
+            }
+            if let Some(lock) = root.get("lock").cloned() {
+                if lock.is_object() {
+                    root.insert("kiosk".to_string(), lock);
+                }
+            }
+        }
+        data
+    }
+
+    fn with_data<T>(
+        &self,
+        mutate: impl FnOnce(&mut Value) -> Result<T, ConfigError>,
+    ) -> Result<T, ConfigError> {
+        let _guard = self.lock.lock().unwrap();
+        let mut data = self.load_from_disk();
+        let out = mutate(&mut data)?;
+        self.write(&data)?;
+        Ok(out)
+    }
+
+    fn find_server_index(data: &Value, server_id: &str) -> Option<usize> {
+        data.get("servers")?
+            .as_array()?
+            .iter()
+            .position(|server| server.get("id").and_then(Value::as_str) == Some(server_id))
+    }
+
+    pub fn add_server(
+        &self,
+        url: &str,
+        auth: Option<&Value>,
+        name: &str,
+        make_active: bool,
+        server_id: Option<&str>,
+    ) -> Result<Value, ConfigError> {
+        let clean_url = normalize_url(url)?;
+        let clean_auth = validate_auth(auth)?;
+        self.with_data(|data| {
+            let comparable = comparable_url(&clean_url);
+            let server_id_owned = server_id.map(|id| id.to_string());
+            let existing_index = {
+                let servers = data.get_mut("servers").and_then(Value::as_array_mut);
+                let mut found = None;
+                if let Some(items) = servers {
+                    for (index, server) in items.iter().enumerate() {
+                        let stored =
+                            comparable_url(server.get("url").and_then(Value::as_str).unwrap_or(""));
+                        let id_match = server_id_owned.is_some()
+                            && server.get("id").and_then(Value::as_str)
+                                == server_id_owned.as_deref();
+                        let url_match = !stored.is_empty() && stored == comparable;
+                        if id_match || url_match {
+                            found = Some(index);
+                            break;
+                        }
+                    }
+                    if found.is_none() {
+                        let mut entry = Map::new();
+                        entry.insert(
+                            "id".to_string(),
+                            Value::String(server_id_owned.clone().unwrap_or_else(|| {
+                                // 12 hex characters, like uuid4().hex[:12].
+                                uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+                            })),
+                        );
+                        items.push(Value::Object(entry));
+                        found = Some(items.len() - 1);
+                    }
+                }
+                found
+            };
+            let Some(index) = existing_index else {
+                return Err(ConfigError("Could not store server profile.".to_string()));
+            };
+            let servers = data
+                .get_mut("servers")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(|| ConfigError("Could not store server profile.".to_string()))?;
+            let Some(server) = servers.get_mut(index).and_then(Value::as_object_mut) else {
+                return Err(ConfigError("Could not store server profile.".to_string()));
+            };
+            server.insert("url".to_string(), Value::String(clean_url.clone()));
+            server.insert("auth".to_string(), clean_auth);
+            let chosen_name = {
+                let given = name.trim();
+                let existing = server
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if !given.is_empty() {
+                    given.to_string()
+                } else if !existing.is_empty() {
+                    existing.to_string()
+                } else {
+                    pretty_host(&clean_url)
+                }
+            };
+            server.insert(
+                "name".to_string(),
+                Value::String(chosen_name.trim().to_string()),
+            );
+            server
+                .entry("added_at".to_string())
+                .or_insert_with(|| Value::String(now_utc_iso()));
+            let id = server
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let copy = Value::Object(server.clone());
+            let no_active = data
+                .get("active_server")
+                .map(truthy)
+                .map(|active| !active)
+                .unwrap_or(true);
+            if make_active || no_active {
+                data.as_object_mut()
+                    .unwrap()
+                    .insert("active_server".to_string(), Value::String(id));
+            }
+            Ok(copy)
+        })
+    }
+
+    pub fn update_server(&self, server_id: &str, patch: &Value) -> Result<Value, ConfigError> {
+        let patch_map = patch
+            .as_object()
+            .ok_or_else(|| ConfigError("A server patch must be an object.".to_string()))?;
+        self.with_data(|data| {
+            let Some(index) = Self::find_server_index(data, server_id) else {
+                return Err(ConfigError("No such server profile.".to_string()));
+            };
+            let servers = data
+                .get_mut("servers")
+                .and_then(Value::as_array_mut)
+                .expect("servers array");
+            let server = servers[index].as_object_mut().expect("server object");
+            if let Some(url) = patch_map.get("url") {
+                if !url.is_null() {
+                    server.insert(
+                        "url".to_string(),
+                        Value::String(normalize_url(&py_string(url))?),
+                    );
+                }
+            }
+            if let Some(name) = patch_map.get("name") {
+                if !name.is_null() {
+                    let trimmed = py_string(name).trim().to_string();
+                    let value = if trimmed.is_empty() {
+                        pretty_host(server.get("url").and_then(Value::as_str).unwrap_or(""))
+                    } else {
+                        trimmed
+                    };
+                    server.insert("name".to_string(), Value::String(value));
+                }
+            }
+            if let Some(auth) = patch_map.get("auth") {
+                if !auth.is_null() {
+                    // `validate_auth` borrows while we hold the map; clone first.
+                    let validated = validate_auth(Some(auth))?;
+                    server.insert("auth".to_string(), validated);
+                }
+            }
+            if let Some(tls_verify) = patch_map.get("tls_verify") {
+                server.insert("tls_verify".to_string(), Value::Bool(truthy(tls_verify)));
+            }
+            Ok(Value::Object(server.clone()))
+        })
+    }
+
+    pub fn remove_server(&self, server_id: &str) -> Result<(), ConfigError> {
+        self.with_data(|data| {
+            let Some(root) = data.as_object_mut() else {
+                return Ok(());
+            };
+            let mut servers: Vec<Value> = root
+                .get("servers")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|server| server.get("id").and_then(Value::as_str) != Some(server_id))
+                .collect();
+            let active = root
+                .get("active_server")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if active == server_id {
+                let next = servers
+                    .first()
+                    .and_then(|server| server.get("id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                root.insert("active_server".to_string(), Value::String(next));
+            }
+            root.insert(
+                "servers".to_string(),
+                Value::Array(std::mem::take(&mut servers)),
+            );
+            Ok(())
+        })
+    }
+
+    pub fn activate_server(&self, server_id: &str) -> Result<Value, ConfigError> {
+        self.with_data(|data| {
+            let Some(index) = Self::find_server_index(data, server_id) else {
+                return Err(ConfigError("No such server profile.".to_string()));
+            };
+            let server = data["servers"][index].clone();
+            data.as_object_mut().unwrap().insert(
+                "active_server".to_string(),
+                Value::String(server_id.to_string()),
+            );
+            Ok(server)
+        })
+    }
+
+    /// Merge and sanitise the known config sections, like `ConfigStore.update`.
+    pub fn update(&self, patch: &Value) -> Result<Value, ConfigError> {
+        self.with_data(|data| {
+            let Some(patch_map) = patch.as_object() else {
+                return Ok(());
+            };
+            for key in CONFIG_SECTIONS {
+                let Some(value) = patch_map.get(key) else {
+                    continue;
+                };
+                if !value.is_object() {
+                    continue;
+                }
+                let sanitised = sanitize(key, value);
+                let merged = match data.get(key) {
+                    Some(existing) => merge(existing, &sanitised),
+                    None => sanitised,
+                };
+                data.as_object_mut()
+                    .unwrap()
+                    .insert(key.to_string(), merged);
+            }
+            Ok(())
+        })?;
+        Ok(self.get())
+    }
+
+    pub fn set_save_bindings(&self, rom_id: i64, ids: &[String]) -> Result<(), ConfigError> {
+        self.set_table("bindings", rom_id, ids)
+    }
+
+    pub fn set_save_refusals(&self, rom_id: i64, ids: &[String]) -> Result<(), ConfigError> {
+        self.set_table("refused", rom_id, ids)
+    }
+
+    fn set_table(&self, table_name: &str, rom_id: i64, ids: &[String]) -> Result<(), ConfigError> {
+        self.with_data(|data| {
+            let root = data.as_object_mut().unwrap();
+            let section = root
+                .entry("save_sync".to_string())
+                .or_insert_with(|| json!({}));
+            let section_map = section.as_object_mut().unwrap();
+            let mut table = section_map
+                .get(table_name)
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let key = rom_id.to_string();
+            let values: Vec<String> = ids
+                .iter()
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect();
+            if values.is_empty() {
+                table.remove(&key);
+            } else {
+                table.insert(
+                    key,
+                    Value::Array(values.into_iter().map(Value::String).collect()),
+                );
+            }
+            section_map.insert(table_name.to_string(), Value::Object(table));
+            Ok(())
+        })
+    }
+
+    pub fn set_platform_emulator(
+        &self,
+        platform: &str,
+        emulator: &str,
+    ) -> Result<Value, ConfigError> {
+        self.with_data(|data| {
+            let root = data.as_object_mut().unwrap();
+            let section = root
+                .entry("emulation".to_string())
+                .or_insert_with(|| json!({}));
+            let section_map = section.as_object_mut().unwrap();
+            let mut table = section_map
+                .get("platform_emulators")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let key = platform.trim().to_lowercase();
+            let chosen = emulator.trim().to_string();
+            if !key.is_empty() {
+                if chosen.is_empty() {
+                    table.remove(&key);
+                } else {
+                    table.insert(key, Value::String(chosen));
+                }
+            }
+            section_map.insert("platform_emulators".to_string(), Value::Object(table));
+            Ok(())
+        })?;
+        Ok(self.get())
+    }
+
+    pub fn set_kiosk_secret(&self, salt: &str, digest: &str) -> Result<Value, ConfigError> {
+        self.with_data(|data| {
+            let root = data.as_object_mut().unwrap();
+            let section = root.entry("lock".to_string()).or_insert_with(|| json!({}));
+            let map = section.as_object_mut().unwrap();
+            map.insert("pin_salt".to_string(), Value::String(salt.to_string()));
+            map.insert("pin_hash".to_string(), Value::String(digest.to_string()));
+            map.insert("pin_set_at".to_string(), Value::String(now_utc_iso()));
+            map.insert("failed_attempts".to_string(), json!(0));
+            map.insert("locked_until".to_string(), json!(0));
+            Ok(())
+        })?;
+        Ok(self.get())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("rommarcade-core-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn default_config_is_version_two_with_every_section() {
+        let config = default_config();
+        assert_eq!(config["version"], json!(2));
+        for section in CONFIG_SECTIONS {
+            assert!(config.get(section).is_some(), "missing section {section}");
+        }
+        assert_eq!(config["web"]["port"], json!(8790));
+        assert_eq!(config["lock"]["unlock_minutes"], json!(10));
+        assert_eq!(config["controller"]["profile"], json!("auto"));
+    }
+
+    #[test]
+    fn normalize_url_handles_the_ways_people_paste_a_server() {
+        assert_eq!(
+            normalize_url("192.168.86.30:7676").unwrap(),
+            "http://192.168.86.30:7676"
+        );
+        assert_eq!(normalize_url("romm.local").unwrap(), "http://romm.local");
+        assert_eq!(
+            normalize_url("romm.local:7676").unwrap(),
+            "https://romm.local:7676",
+            "a port means the Python local-host rule does not match (.local suffix check is literal)"
+        );
+        assert_eq!(
+            normalize_url("romm.example.com").unwrap(),
+            "https://romm.example.com"
+        );
+        assert_eq!(
+            normalize_url("https://romm.example.com/romm/api/").unwrap(),
+            "https://romm.example.com/romm"
+        );
+        assert_eq!(
+            normalize_url("  http://localhost:8080/  ").unwrap(),
+            "http://localhost:8080"
+        );
+        assert!(normalize_url("").is_err());
+        assert_eq!(
+            normalize_url("ftp://romm.example.com").unwrap_err().0,
+            "The server URL must start with http:// or https://."
+        );
+        assert_eq!(
+            normalize_url("http://romm.example.com/a b").unwrap_err().0,
+            "The server URL can't contain spaces. Replace each space with %20."
+        );
+        assert_eq!(
+            normalize_url("http://romm..local:7676").unwrap_err().0,
+            "The server URL has an empty part in its host name."
+        );
+        assert_eq!(
+            normalize_url("http://romm.example.com:notaport")
+                .unwrap_err()
+                .0,
+            "The server URL is not a valid web address."
+        );
+    }
+
+    #[test]
+    fn validate_auth_maps_every_mode_and_refuses_missing_secrets() {
+        assert_eq!(validate_auth(None).unwrap(), json!({"mode": "none"}));
+        assert_eq!(
+            validate_auth(Some(&json!({"mode": "bearer", "token": " rmm_abc "}))).unwrap(),
+            json!({"mode": "token", "token": "rmm_abc"})
+        );
+        assert_eq!(
+            validate_auth(Some(
+                &json!({"mode": "basic", "username": "james", "password": "pw"})
+            ))
+            .unwrap(),
+            json!({"mode": "password", "username": "james", "password": "pw"})
+        );
+        assert_eq!(
+            validate_auth(Some(&json!({"mode": "token", "token": "  "})))
+                .unwrap_err()
+                .0,
+            "A client token is required."
+        );
+        assert_eq!(
+            validate_auth(Some(&json!({"mode": "password", "username": "james"})))
+                .unwrap_err()
+                .0,
+            "A password is required."
+        );
+        assert_eq!(
+            validate_auth(Some(&json!({"mode": "magic"})))
+                .unwrap_err()
+                .0,
+            "Unsupported authentication mode: magic"
+        );
+        assert_eq!(
+            validate_auth(Some(&json!("token"))).unwrap_err().0,
+            "Authentication must be an object."
+        );
+    }
+
+    #[test]
+    fn auth_headers_match_the_python_client() {
+        assert_eq!(
+            auth_headers(&json!({"mode": "token", "token": "rmm_x"})),
+            vec![("Authorization".to_string(), "Bearer rmm_x".to_string())]
+        );
+        assert_eq!(
+            auth_headers(&json!({"mode": "password", "username": "james", "password": "pw"})),
+            vec![(
+                "Authorization".to_string(),
+                "Basic amFtZXM6cHc=".to_string()
+            )]
+        );
+        assert!(auth_headers(&json!({"mode": "none"})).is_empty());
+    }
+
+    #[test]
+    fn mask_secret_matches_the_python_mask_length() {
+        assert_eq!(mask_secret(""), "");
+        assert_eq!(mask_secret("abc"), "••••");
+        assert_eq!(mask_secret("a".repeat(36).as_str()), "•".repeat(12));
+    }
+
+    #[test]
+    fn a_real_0_20_x_config_is_imported_and_migrated() {
+        let dir = scratch_dir("import");
+        let path = dir.join("config.json");
+        let v1 = json!({
+            "version": 1,
+            "active_server": "abc123",
+            "servers": [{
+                "id": "abc123",
+                "url": "http://192.168.86.30:7676",
+                "name": "NAS",
+                "auth": {"mode": "token", "token": "rmm_secret"},
+                "added_at": "2026-06-01T10:00:00+00:00"
+            }],
+            "ui": {"theme": "arcade", "sort": "name", "view": "grid"},
+            "kiosk": {
+                "enabled": true,
+                "pin_salt": "salt",
+                "pin_hash": "hash",
+                "pin_set_at": "2026-06-01T10:00:00+00:00",
+                "failed_attempts": 0,
+                "locked_until": 0,
+                "unlock_minutes": 5,
+                "idle_seconds": 90,
+                "platforms": ["nes", "snes"]
+            },
+            "emudeck": {"enabled": true, "root": "/home/james/Emulation"},
+            "emulation": {"provider": "emudeck", "fallback_to_emudeck": true, "enabled": true}
+        });
+        fs::write(&path, serde_json::to_string_pretty(&v1).unwrap()).unwrap();
+        let store = ConfigStore::new(Some(path.clone()));
+        let config = store.get();
+        assert_eq!(config["version"], json!(2));
+        assert!(config.get("emudeck").is_none(), "dead section removed");
+        assert!(config["emulation"].get("provider").is_none());
+        assert_eq!(config["lock"]["enabled"], json!(true));
+        assert_eq!(config["lock"]["platforms"], json!(["nes", "snes"]));
+        assert_eq!(config["lock"]["unlock_minutes"], json!(5));
+        assert_eq!(config["ui"]["last_seen_version"], json!("0.20.5"));
+        assert_eq!(config["servers"][0]["auth"]["token"], json!("rmm_secret"));
+        assert!(
+            config.get("kiosk").is_none(),
+            "kiosk folded into lock on read"
+        );
+    }
+
+    #[test]
+    fn masked_config_hides_secrets_and_pin_without_inventing_them() {
+        let dir = scratch_dir("masked");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let server = store
+            .add_server(
+                "http://192.168.86.30:7676",
+                Some(&json!({"mode": "token", "token": "rmm_0123456789"})),
+                "NAS",
+                true,
+                None,
+            )
+            .unwrap();
+        store
+            .update(&json!({"lock": {"enabled": true, "platforms": ["NES", "snes", "bad slug"]}}))
+            .unwrap();
+        let masked = store.masked();
+        assert_eq!(masked["servers"][0]["auth"]["token"], json!("••••"));
+        assert_eq!(masked["servers"][0]["auth"]["has_secret"], json!(true));
+        assert_eq!(masked["lock"]["platforms"], json!(["nes", "snes"]));
+        assert_eq!(masked["kiosk"], masked["lock"]);
+        assert_eq!(masked["lock"]["has_pin"], json!(false));
+        assert!(masked["lock"].get("pin_hash").is_none());
+        assert_eq!(server["name"], json!("NAS"));
+    }
+
+    #[test]
+    fn saving_writes_atomic_file_with_mode_600() {
+        let dir = scratch_dir("save");
+        let path = dir.join("config.json");
+        let store = ConfigStore::new(Some(path.clone()));
+        store.update(&json!({"ui": {"theme": "midnight"}})).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert!(!dir.join("config.json.tmp").exists());
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["ui"]["theme"], json!("midnight"));
+        assert!(raw.get("kiosk").is_some(), "downgrade mirror is written");
+    }
+
+    #[test]
+    fn config_writes_from_python_are_seen_by_the_next_rust_read() {
+        // Second process simulation: a raw write on disk is picked up by get().
+        let dir = scratch_dir("external");
+        let path = dir.join("config.json");
+        let store = ConfigStore::new(Some(path.clone()));
+        assert_eq!(store.get()["ui"]["theme"], json!("arcade"));
+        let mut written = default_config();
+        written["ui"]["theme"] = json!("crt");
+        fs::write(&path, serde_json::to_string_pretty(&written).unwrap()).unwrap();
+        assert_eq!(store.get()["ui"]["theme"], json!("crt"));
+    }
+
+    #[test]
+    fn corrupt_config_keeps_a_broken_copy_and_defaults() {
+        let dir = scratch_dir("corrupt");
+        let path = dir.join("config.json");
+        fs::write(&path, "{not json").unwrap();
+        let store = ConfigStore::new(Some(path.clone()));
+        let config = store.get();
+        assert_eq!(config["version"], json!(2));
+        assert!(dir.join("config.json.broken").exists());
+    }
+
+    #[test]
+    fn adding_the_same_url_updates_the_existing_profile() {
+        let dir = scratch_dir("servers");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let first = store
+            .add_server(
+                "192.168.86.30:7676",
+                Some(&json!({"mode": "token", "token": "rmm_one"})),
+                "NAS",
+                true,
+                None,
+            )
+            .unwrap();
+        let second = store
+            .add_server(
+                "http://192.168.86.30:7676/api/",
+                Some(&json!({"mode": "token", "token": "rmm_two"})),
+                "",
+                true,
+                None,
+            )
+            .unwrap();
+        assert_eq!(first["id"], second["id"]);
+        assert_eq!(second["name"], json!("NAS"));
+        assert_eq!(store.get()["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(store.get()["servers"][0]["auth"]["token"], json!("rmm_two"));
+    }
+
+    #[test]
+    fn removing_the_active_server_falls_back_to_the_next_profile() {
+        let dir = scratch_dir("remove");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let one = store
+            .add_server("http://one.local:7676", None, "One", true, None)
+            .unwrap();
+        let two = store
+            .add_server("http://two.local:7676", None, "Two", true, None)
+            .unwrap();
+        assert_eq!(store.get()["active_server"], two["id"]);
+        store.remove_server(two["id"].as_str().unwrap()).unwrap();
+        assert_eq!(store.get()["active_server"], one["id"]);
+    }
+
+    #[test]
+    fn sanitize_drops_pin_fields_from_any_section() {
+        let cleaned = sanitize(
+            "lock",
+            &json!({"enabled": true, "pin_hash": "h", "pin_salt": "s", "unlock_minutes": 999}),
+        );
+        assert!(cleaned.get("pin_hash").is_none());
+        assert!(cleaned.get("pin_salt").is_none());
+        assert_eq!(cleaned["unlock_minutes"], json!(240));
+        let other = sanitize("ui", &json!({"theme": "arcade", "pin_hash": "h"}));
+        assert!(other.get("pin_hash").is_none());
+    }
+
+    #[test]
+    fn save_bindings_can_be_removed_by_an_empty_list() {
+        let dir = scratch_dir("bindings");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store
+            .set_save_bindings(7, &["a".to_string(), "b".to_string()])
+            .unwrap();
+        assert_eq!(store.get()["save_sync"]["bindings"]["7"], json!(["a", "b"]));
+        store.set_save_bindings(7, &[]).unwrap();
+        assert!(store.get()["save_sync"]["bindings"].get("7").is_none());
+    }
+
+    #[test]
+    fn platform_emulator_empty_choice_deletes_the_key() {
+        let dir = scratch_dir("emulator");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store.set_platform_emulator("PSX", "retroarch").unwrap();
+        assert_eq!(
+            store.get()["emulation"]["platform_emulators"]["psx"],
+            json!("retroarch")
+        );
+        store.set_platform_emulator("psx", "").unwrap();
+        assert!(store.get()["emulation"]["platform_emulators"]
+            .get("psx")
+            .is_none());
+    }
+}

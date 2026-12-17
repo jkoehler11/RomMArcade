@@ -7,6 +7,7 @@
 pub mod backend;
 pub mod commands;
 pub mod deeplink;
+pub mod domain;
 pub mod gst_env;
 pub mod tray;
 pub mod webview_guard;
