@@ -91,8 +91,25 @@ const settingsActive = computed(() => route.path.startsWith('/settings') || rout
 // of #264) always creates a frameless window and owns its own controls.
 const tauriShell = isTauri()
 const frameless = computed(() => tauriShell || status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
+// Normal mode hides the titlebar controls while the window is fullscreen
+// (#532); Big Picture never mounts this shell with a nav, so it has none.
+const fullscreen = computed(() => Boolean(status.fullscreen?.value))
 const movable = computed(() => tauriShell || Boolean(status.status.value?.window?.movable))
 const controls = computed(() => tauriShell || Boolean(status.status.value?.window?.controls))
+// Hiding the focused control would drop focus to <body>; move it to the page,
+// and when the controls come back with focus on the body, land on the page
+// region rather than leaving the next Tab at the top of the document.
+watch(fullscreen, (on) => {
+  if (typeof document === 'undefined') return
+  const active = document.activeElement
+  if (on) {
+    if (active instanceof HTMLElement && active.closest('.window-controls')) {
+      viewEl.value?.focus({ preventScroll: true })
+    }
+  } else if (active === document.body) {
+    viewEl.value?.focus({ preventScroll: true })
+  }
+})
 // The topbar is the drag band when frameless; the controls component owns the
 // capability guard, so the bar asks it rather than calling the shell itself.
 const chrome = ref<InstanceType<typeof WindowControls> | null>(null)
@@ -306,7 +323,7 @@ onBeforeUnmount(() => {
         </button>
         <slot name="header" />
         <WindowControls
-          v-if="frameless"
+          v-if="frameless && !fullscreen"
           ref="chrome"
           :movable="movable"
           :preview="status.windowPreview.value"

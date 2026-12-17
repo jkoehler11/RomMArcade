@@ -297,6 +297,87 @@ def _native_window_call(window, action: str) -> bool:  # noqa: ANN001
     return True
 
 
+def _native_fullscreen_state(window) -> bool | None:  # noqa: ANN001
+    """The native window's real fullscreen state, when the backend can say.
+
+    pywebview tracks only the state its own toggle set: a compositor shortcut
+    can leave that flag stale.  GTK reports FULLSCREEN on the Gdk window;
+    WinForms drops WindowState to Normal when the form is restored.
+    """
+    native = getattr(window, "native", None)
+    if native is None:
+        return None
+    get_window = getattr(native, "get_window", None)
+    if callable(get_window):
+        try:
+            from gi.repository import Gdk  # type: ignore[import-not-found]
+            gdk_window = get_window()
+            if gdk_window is not None:
+                return bool(gdk_window.get_state() & Gdk.WindowState.FULLSCREEN)
+        except Exception:  # noqa: BLE001 - not GTK, unrealized or a test fake
+            return None
+        return None
+    flag = getattr(native, "is_fullscreen", None)
+    if isinstance(flag, bool):
+        state = str(getattr(native, "WindowState", ""))
+        if state:
+            return flag and state.endswith("Maximized")
+        return flag
+    return None
+
+
+def _set_window_fullscreen(window, want: bool, state: dict, log=None) -> bool:  # noqa: ANN001
+    """Put the window in the wanted fullscreen state; False if unsupported.
+
+    GTK's native window has idempotent fullscreen()/unfullscreen(), so a
+    fullscreen the compositor dropped is re-entered without touching
+    pywebview's own flag.  WinForms' form owns the toggle and its flag, so a
+    stale flag (WindowState restored behind it) takes a leave/enter pair.
+    """
+    native = getattr(window, "native", None)
+    fullscreen = getattr(native, "fullscreen", None)
+    unfullscreen = getattr(native, "unfullscreen", None)
+    if callable(fullscreen) and callable(unfullscreen):
+        real = _native_fullscreen_state(window)
+        if real is None:
+            real = bool(state.get("fullscreen"))
+        if real != want:
+            method = fullscreen if want else unfullscreen
+            try:
+                from gi.repository import GLib  # type: ignore[import-not-found]
+                GLib.idle_add(method)
+            except Exception:  # noqa: BLE001 - a non-GTK or test window
+                method()
+            if log:
+                log(f"window: fullscreen {'on' if want else 'off'}")
+        state["fullscreen"] = want
+        return True
+    toggle = getattr(native, "toggle_fullscreen", None)
+    if callable(toggle):
+        real = _native_fullscreen_state(window)
+        if real is None:
+            real = bool(state.get("fullscreen"))
+        if real != want:
+            if want and getattr(native, "is_fullscreen", False):
+                # The form's flag still says fullscreen after a WM restore:
+                # the first toggle leaves, the second enters again.
+                toggle()
+            toggle()
+            if log:
+                log(f"window: fullscreen {'on' if want else 'off'}")
+        state["fullscreen"] = want
+        return True
+    toggle = getattr(window, "toggle_fullscreen", None)
+    if not callable(toggle):
+        return False
+    if want != bool(state.get("fullscreen")):
+        toggle()
+        state["fullscreen"] = want
+        if log:
+            log(f"window: fullscreen {'on' if want else 'off'}")
+    return True
+
+
 def _wants_maximized(data: dict) -> bool:
     window = (data.get("web") or {}).get("window") or {}
     return bool(window.get("maximized", True))
@@ -729,17 +810,13 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
 
     def window_fullscreen(wanted: bool | None = None) -> dict:
         want = (not fullscreen_state["fullscreen"]) if wanted is None else bool(wanted)
-        toggle = getattr(window, "toggle_fullscreen", None)
-        if toggle is None:
+        if not _set_window_fullscreen(window, want, fullscreen_state, app.log):
             # An older backend: let the page try the DOM API instead.
             return {"fullscreen": fullscreen_state["fullscreen"], "supported": False}
-        if want != fullscreen_state["fullscreen"]:
-            toggle()
-            fullscreen_state["fullscreen"] = want
-            app.log(f"window: fullscreen {'on' if want else 'off'}")
         return {"fullscreen": want, "supported": True}
 
     app.window_control = window_control
+    app.window_fullscreen = fullscreen_state
     showed = {"loaded": False, "closed": False}
 
     def note_closed(*_args) -> None:  # noqa: ANN002

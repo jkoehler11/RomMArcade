@@ -3444,6 +3444,9 @@ class App:
                     # The first-paint seed for the Maximize/Restore label: a
                     # home launched maximized must not draw Maximize first.
                     "maximized": bool((getattr(self, "window_maximized", None) or {}).get("maximized")),
+                    # Whether the desktop window is fullscreen right now, so
+                    # normal mode can hide its titlebar controls (#532).
+                    "fullscreen": bool((getattr(self, "window_fullscreen", None) or {}).get("fullscreen")),
                 },
                 **version_fields(),
                 # How this service was started.  The Tauri shell reports its own

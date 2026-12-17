@@ -1074,3 +1074,105 @@ class FramelessGateTests(unittest.TestCase):
             self.assertTrue(kwargs.get("frameless"))
             # movable is derived separately and stays false: no handler, no drag.
             self.assertFalse(desktop._x11_drag_available())
+
+
+class WindowFullscreenEnforcementTests(unittest.TestCase):
+    """A fullscreen the compositor or WM dropped is put back (#528)."""
+
+    def _gi(self) -> dict[str, types.ModuleType]:
+        gi = types.ModuleType("gi")
+        repository = types.ModuleType("gi.repository")
+
+        class FakeGdk:
+            class WindowState:
+                FULLSCREEN = 64
+
+        class FakeGLib:
+            @staticmethod
+            def idle_add(fn):
+                fn()
+                return 1
+
+        repository.Gdk = FakeGdk  # type: ignore[attr-defined]
+        repository.GLib = FakeGLib  # type: ignore[attr-defined]
+        gi.repository = repository  # type: ignore[attr-defined]
+        return {"gi": gi, "gi.repository": repository}
+
+    def test_gtk_native_fullscreen_reenters_when_the_wm_dropped_it(self):
+        native_state = {"state": 0}
+        calls: list[str] = []
+
+        class FakeGdkWindow:
+            def get_state(self):
+                return native_state["state"]
+
+        class FakeGtkWindow:
+            def get_window(self):
+                return FakeGdkWindow()
+
+            def fullscreen(self):
+                calls.append("fullscreen")
+                native_state["state"] = 64
+
+            def unfullscreen(self):
+                calls.append("unfullscreen")
+                native_state["state"] = 0
+
+        window = types.SimpleNamespace(native=FakeGtkWindow())
+        state = {"fullscreen": True}
+        with mock.patch.dict(sys.modules, self._gi()):
+            self.assertTrue(desktop._set_window_fullscreen(window, True, state))
+        self.assertEqual(calls, ["fullscreen"])
+        self.assertTrue(state["fullscreen"])
+
+    def test_gtk_native_fullscreen_already_on_is_not_reapplied(self):
+        calls: list[str] = []
+
+        class FakeGdkWindow:
+            def get_state(self):
+                return 64
+
+        class FakeGtkWindow:
+            def get_window(self):
+                return FakeGdkWindow()
+
+            def fullscreen(self):
+                calls.append("fullscreen")
+
+            def unfullscreen(self):
+                calls.append("unfullscreen")
+
+        window = types.SimpleNamespace(native=FakeGtkWindow())
+        with mock.patch.dict(sys.modules, self._gi()):
+            self.assertTrue(desktop._set_window_fullscreen(window, True, {"fullscreen": True}))
+        self.assertEqual(calls, [])
+
+    def test_winforms_stale_fullscreen_flag_toggles_off_and_on(self):
+        class FakeForm:
+            def __init__(self, window_state: str):
+                self.is_fullscreen = True
+                self.WindowState = window_state
+                self.toggles = 0
+
+            def toggle_fullscreen(self):
+                self.toggles += 1
+                self.is_fullscreen = not self.is_fullscreen
+
+        form = FakeForm("Normal")
+        window = types.SimpleNamespace(native=form)
+        state = {"fullscreen": True}
+        self.assertTrue(desktop._set_window_fullscreen(window, True, state))
+        self.assertEqual(form.toggles, 2, "leave the stale flag, then enter again")
+        self.assertTrue(form.is_fullscreen)
+        self.assertTrue(state["fullscreen"])
+
+        already = FakeForm("Maximized")
+        self.assertTrue(desktop._set_window_fullscreen(
+            types.SimpleNamespace(native=already), True, {"fullscreen": True}))
+        self.assertEqual(already.toggles, 0)
+
+        leaving = FakeForm("Maximized")
+        self.assertTrue(desktop._set_window_fullscreen(
+            types.SimpleNamespace(native=leaving), False, {"fullscreen": True}))
+        self.assertEqual(leaving.toggles, 1)
+        self.assertFalse(leaving.is_fullscreen)

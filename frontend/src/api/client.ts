@@ -548,7 +548,7 @@ export const api = {
   history: () => request<{ history: import('./types').HistoryEntry[] }>('/api/history'),
 
   windowFullscreen: async (fullscreen: boolean | null = null) => {
-    if (isTauri()) return tauriWindowFullscreen()
+    if (isTauri()) return tauriWindowFullscreen(fullscreen)
     return request<{ supported?: boolean; fullscreen?: boolean }>('/api/window/fullscreen', {
       method: 'POST',
       body: { fullscreen },

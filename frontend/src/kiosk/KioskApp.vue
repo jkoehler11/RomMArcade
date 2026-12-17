@@ -675,6 +675,7 @@ async function requestExit(): Promise<void> {
   if (freeMode.value) {
     // Nothing was locked, so there is nothing to disable or ask for: leave the
     // view the sidebar opened and go back to the app.
+    await releaseFullscreen()
     window.location.replace('/')
     return
   }
@@ -683,6 +684,7 @@ async function requestExit(): Promise<void> {
     // session and let the desktop render with the mode still on (#333).
     try {
       await api.kioskUnlock('')
+      await releaseFullscreen()
       window.location.replace('/')
     } catch (error) {
       toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 6000)
@@ -698,6 +700,7 @@ async function confirmExit(pin: string): Promise<void> {
   try {
     await api.kioskDisable(pin)
     clearExitWait()
+    await releaseFullscreen()
     window.location.replace('/')
   } catch (error) {
     exitRefusal.value = error instanceof Error ? error.message : String(error)
@@ -713,16 +716,55 @@ function clearExitRefusal(): void {
   clearExitWait()
 }
 
-async function toggleFullscreen(): Promise<void> {
+// Big Picture owns the screen (#528): entering asserts fullscreen, the timer
+// re-asserts it if a WM shortcut drops it, and only an exit path releases it
+// before navigating back to the windowed shell.
+const FULLSCREEN_CHECK_MS = 1000
+let fullscreenTimer: number | undefined
+let leavingKiosk = false
+let shellFullscreen = true
+
+async function setKioskFullscreen(on: boolean): Promise<void> {
   try {
-    const result = await api.windowFullscreen()
+    const result = await api.windowFullscreen(on)
     if (result && result.supported === false) {
-      if (document.fullscreenElement) await document.exitFullscreen()
-      else await document.documentElement.requestFullscreen()
+      shellFullscreen = false
+      if (on) {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      }
+      return
     }
-  } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    shellFullscreen = true
+  } catch {
+    // A shell without the hook (or a refused request) must not throw out of a
+    // key handler; the desktop path retries on the next tick.
   }
+}
+
+function armFullscreenLock(): void {
+  if (fullscreenTimer !== undefined) return
+  fullscreenTimer = window.setInterval(() => {
+    if (unmounted || leavingKiosk || !shellFullscreen) return
+    void setKioskFullscreen(true)
+  }, FULLSCREEN_CHECK_MS)
+}
+
+async function releaseFullscreen(): Promise<void> {
+  leavingKiosk = true
+  if (fullscreenTimer !== undefined) {
+    window.clearInterval(fullscreenTimer)
+    fullscreenTimer = undefined
+  }
+  await setKioskFullscreen(false)
+}
+
+function onFullscreenChange(): void {
+  // The desktop shell drives the window, so only the browser document path can
+  // drift; a dropped document fullscreen is put back while in Big Picture.
+  if (unmounted || leavingKiosk || shellFullscreen || document.fullscreenElement) return
+  void setKioskFullscreen(true)
 }
 
 let chordUsed = false
@@ -739,8 +781,9 @@ function onKey(event: KeyboardEvent): void {
     return
   }
   if (event.key === 'F11') {
+    // Fullscreen belongs to the cabinet, not to a toggle: consume the key so a
+    // browser or OS shortcut cannot act on it, and change nothing.
     event.preventDefault()
-    void toggleFullscreen()
     return
   }
   if (event.key === '1') {
@@ -1061,6 +1104,10 @@ onMounted(async () => {
     window.location.replace('/')
     return
   }
+  // The cabinet owns the screen from its first paint; the interval puts it
+  // back if the compositor or a shortcut drops it.
+  void setKioskFullscreen(true)
+  armFullscreenLock()
   // The cabinet is the ten-foot screen; `ui.density` has readers and no writer,
   // so hanging this on it left the 72 px keypad rule dead on every cabinet.
   document.documentElement.dataset.density = 'ten-foot'
@@ -1070,6 +1117,7 @@ onMounted(async () => {
   later(focusState, 30)
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('keyup', onKeyUp, true)
+  document.addEventListener('fullscreenchange', onFullscreenChange)
   for (const type of POINTER_TYPES) document.addEventListener(type, touch, { passive: true })
   watch(() => status.status.value, () => {
     touch()
@@ -1121,6 +1169,9 @@ onBeforeUnmount(() => {
   timers.clear()
   document.removeEventListener('keydown', onKey, true)
   document.removeEventListener('keyup', onKeyUp, true)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
+  if (fullscreenTimer !== undefined) window.clearInterval(fullscreenTimer)
+  fullscreenTimer = undefined
   for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('gamepadconnected', latchPadSeen)
