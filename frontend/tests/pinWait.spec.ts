@@ -337,3 +337,49 @@ describe('the PIN sheet under a lockout', () => {
     expect(mainCss).toContain('html[data-density="ten-foot"] .pin-dialog .p-dialog-content { padding-bottom: 12px; }')
   })
 })
+
+describe('the PIN sheet placeholders, labels and delete key', () => {
+  it('fills one placeholder per entered digit', async () => {
+    const wrapper = mountSheet({ wait: 0 })
+    expect(wrapper.findAll('.pin-dot')).toHaveLength(4)
+    expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(0)
+    for (const digit of ['1', '2']) {
+      await wrapper.findAll('.pin-key').find((key) => key.text() === digit)?.trigger('click')
+    }
+    await nextTick()
+    expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(2)
+    // The fill rule has to name the class the template binds (`.filled`) or
+    // every state renders hollow: `.pin-dot.on` on the template's `.filled`
+    // left the dots empty in all four states.
+    const css = readFileSync(resolve(process.cwd(), 'src/assets/arcade.css'), 'utf8')
+    expect(css).toMatch(/\.pin-dot\.filled\s*\{[^}]*background:\s*var\(--cyan\)/)
+    expect(css).not.toMatch(/\.pin-dot\.on\b/)
+  })
+
+  it('takes the primary action label from the flow that opened it', () => {
+    const wrapper = mountSheet({ wait: 0, submitLabel: 'Turn on' })
+    expect(wrapper.get('.btn.primary').text()).toContain('Turn on')
+    expect(wrapper.get('.btn.primary').text()).not.toContain('Unlock')
+  })
+
+  it('draws the delete key with the backspace glyph, not the close X', () => {
+    const wrapper = mountSheet({ wait: 0 })
+    const back = wrapper.findAll('.pin-key').at(11)
+    expect(back?.attributes('aria-label')).toBe('Backspace')
+    expect(back?.find('.icon').attributes('data-name')).toBe('backspace')
+  })
+
+  it('clears the entered digits when the sheet moves to another step without closing', async () => {
+    const wrapper = mountSheet({ wait: 0, title: 'Enter the current PIN' })
+    for (const digit of ['1', '2', '3', '4']) {
+      await wrapper.findAll('.pin-key').find((key) => key.text() === digit)?.trigger('click')
+    }
+    await nextTick()
+    expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(4)
+    // The change-PIN flow swaps current -> new in place: the old digits must
+    // not open the second step pre-filled or submit the old PIN as the new one.
+    await wrapper.setProps({ title: 'Set PIN' })
+    expect(wrapper.findAll('.pin-dot.filled')).toHaveLength(0)
+    expect(wrapper.get('.btn.primary').attributes('disabled')).toBeDefined()
+  })
+})

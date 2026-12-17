@@ -15,6 +15,8 @@ const props = withDefaults(defineProps<{
   refusal?: string
   /** The wait this refusal asked for is over, so the field is live again. */
   available?: boolean
+  /** The primary action's label, since each flow submits something different. */
+  submitLabel?: string
 }>(), {
   title: 'Enter the PIN',
   note: '',
@@ -23,6 +25,7 @@ const props = withDefaults(defineProps<{
   wait: 0,
   refusal: '',
   available: false,
+  submitLabel: 'Unlock',
 })
 
 const emit = defineEmits<{
@@ -38,7 +41,7 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back']
 // the keypad is disabled and the submit says how long, because the next press
 // is what re-arms the wait.
 const locked = computed(() => props.wait > 0)
-const submitLabel = computed(() => (props.busy ? 'Checking…' : 'Unlock'))
+const actionLabel = computed(() => (props.busy ? 'Checking…' : props.submitLabel))
 /**
  * The countdown as a person reads it (#354): seconds under a minute, `m:ss`
  * past it, so 327 becomes `5:27` and 1800 becomes `30:00`.  One formatter:
@@ -62,6 +65,12 @@ const submitName = computed(() => {
 
 watch(() => props.visible, (open) => {
   if (open) pin.value = ''
+})
+// The change-PIN flow swaps the title in place without closing the sheet; the
+// old PIN must not stay in the field for the next step, or all four dots open
+// filled and the stale digits could be submitted as the new PIN.
+watch(() => props.title, () => {
+  pin.value = ''
 })
 
 function press(key: string): void {
@@ -138,7 +147,7 @@ function onDigit(event: KeyboardEvent): void {
           :aria-label="key === 'back' ? 'Backspace' : key === 'clear' ? 'Clear' : key"
           @click="press(key)"
         >
-          <AppIcon v-if="key === 'back'" name="close" :size="16" />
+          <AppIcon v-if="key === 'back'" name="backspace" :size="20" />
           <span v-else-if="key === 'clear'">C</span>
           <span v-else>{{ key }}</span>
         </button>
@@ -171,7 +180,7 @@ function onDigit(event: KeyboardEvent): void {
                is two, and a label that re-narrows every second is a blink at
                three metres. -->
           <span v-if="locked" class="wait-readout">{{ waitLabel(wait) }}</span>
-          <span v-else>{{ submitLabel }}</span>
+          <span v-else>{{ actionLabel }}</span>
         </button>
       </div>
     </template>
@@ -218,7 +227,7 @@ function onDigit(event: KeyboardEvent): void {
    face on another machine may differ, and credited with nothing. */
 .wait-readout { display: inline-block; min-width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 [data-density="ten-foot"] .wait-readout { font-size: 22px; font-weight: 700; }
-.pin-key { height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
+.pin-key { display: inline-flex; align-items: center; justify-content: center; height: 52px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 20px; font-weight: 700; cursor: pointer; }
 .pin-key:hover { border-color: var(--cyan); color: var(--cyan); }
 .pin-key:disabled { opacity: .45; cursor: not-allowed; border-color: var(--line); color: var(--text); }
 .refusal { margin: 0; color: var(--red); font-size: 14px; }

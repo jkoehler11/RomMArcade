@@ -1740,9 +1740,10 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
 /* ---------- PIN dialog ---------- */
 .pin-display { display: flex; gap: 12px; justify-content: center; margin: 4px 0 10px; }
 .pin-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); }
-.pin-dot.on { background: var(--cyan); border-color: var(--cyan); }
+.pin-dot.filled { background: var(--cyan); border-color: var(--cyan); }
 .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 6px; }
 .pin-key {
+  display: inline-flex; align-items: center; justify-content: center;
   height: 62px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--panel-2); color: var(--text); font: inherit; font-size: 22px; font-weight: 700;
   cursor: pointer;

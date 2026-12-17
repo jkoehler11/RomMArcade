@@ -42,8 +42,17 @@ const pinTitle = computed(() => {
     case 'enable': return 'Turn on Kiosk mode'
     case 'disable': return 'Turn off Kiosk mode'
     case 'change-current': return 'Enter the current PIN'
-    case 'change-new': return 'Choose a new PIN'
-    default: return 'Set a PIN'
+    case 'change-new': return 'Set PIN'
+    default: return 'Set PIN'
+  }
+})
+const pinSubmit = computed(() => {
+  switch (pinMode.value) {
+    case 'enable': return 'Turn on'
+    case 'disable': return 'Turn off'
+    case 'change-current': return 'Continue'
+    case 'change-new': return 'Set PIN'
+    default: return 'Set PIN'
   }
 })
 const pinNote = computed(() => {
@@ -229,6 +238,7 @@ async function savePlatforms(next: string[]): Promise<void> {
       v-model:visible="pinOpen"
       :title="pinTitle"
       :note="pinNote"
+      :submit-label="pinSubmit"
       :busy="pinBusy"
       :wait="pinWaitSeconds"
       :refusal="pinRefusal"

@@ -162,4 +162,38 @@ describe('Big Picture settings', () => {
     // must not lock the sheet.
     expect(sheet.props('wait')).toBe(0)
   })
+
+  it('labels the sheet for the flow that opened it', async () => {
+    // Turn on Kiosk mode submits "Turn on", not "Unlock" — the sheet is shared.
+    const wrapper = mountView({ enabled: false, has_pin: true, platforms: [] })
+    const on = wrapper.findAll('button').find((button) => button.text().includes('Turn on Kiosk mode'))
+    await on?.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    expect(sheet.props('title')).toBe('Turn on Kiosk mode')
+    expect(sheet.props('submitLabel')).toBe('Turn on')
+  })
+
+  it('names both steps of Change PIN, and the second step is Set PIN', async () => {
+    const wrapper = mountView({ enabled: false, has_pin: true, platforms: [] })
+    const change = wrapper.findAll('button').find((button) => button.text().includes('Change PIN'))
+    await change?.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    expect(sheet.props('title')).toBe('Enter the current PIN')
+    expect(sheet.props('submitLabel')).toBe('Continue')
+
+    sheet.vm.$emit('submit', '2468')
+    await flushPromises()
+    expect(sheet.props('title')).toBe('Set PIN')
+    expect(sheet.props('submitLabel')).toBe('Set PIN')
+    expect(sheet.props('visible')).toBe(true)
+  })
+
+  it('labels the first PIN setup as Set PIN too', async () => {
+    const wrapper = mountView({ enabled: false, has_pin: false, platforms: [] })
+    const set = wrapper.findAll('button').find((button) => button.text().includes('Set a PIN'))
+    await set?.trigger('click')
+    const sheet = wrapper.findComponent({ name: 'PinDialog' })
+    expect(sheet.props('title')).toBe('Set PIN')
+    expect(sheet.props('submitLabel')).toBe('Set PIN')
+  })
 })
