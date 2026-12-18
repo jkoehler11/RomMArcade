@@ -1,5 +1,6 @@
 import { endLoading, beginLoading } from '@/lib/loading'
 import { isTauri, tauriWindowAction, tauriWindowFullscreen } from '@/lib/tauri'
+import { invokeRoute, TransportError } from './transport'
 
 export class ApiError extends Error {
   readonly status: number
@@ -56,6 +57,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const timer = setTimeout(() => controller.abort(), options.timeout ?? 30_000)
   if (options.loading) beginLoading()
   try {
+    if (!options.binary) {
+      try {
+        const routed = await invokeRoute(options.method ?? 'GET', path, options.body)
+        if (routed.handled) return routed.payload as T
+      } catch (error) {
+        if (error instanceof TransportError) throw new ApiError(error.message, error.status, error.payload)
+        throw error
+      }
+    }
     const response = await fetch(path, {
       method: options.method ?? 'GET',
       cache: 'no-store',

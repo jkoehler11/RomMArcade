@@ -7,3 +7,20 @@ commands.allow = ["app_status"]
 identifier = "allow-backend-retry"
 description = "Allows the page to ask the shell to respawn the bundled service."
 commands.allow = ["backend_retry"]
+
+[[permission]]
+identifier = "allow-core-api"
+description = "Allows the page to read config, servers, downloads and updates from the Rust core."
+commands.allow = [
+  "core_config_get",
+  "core_config_test",
+  "core_servers_list",
+  "core_pair_start",
+  "core_pair_poll",
+  "core_downloads_list",
+  "core_downloads_cancel",
+  "core_downloads_clear",
+  "core_update_get",
+  "core_update_check",
+  "core_update_dismiss"
+]

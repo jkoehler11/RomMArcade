@@ -1,0 +1,696 @@
+//! Tauri commands for the Rust core domains (Phase 5 of #264).
+//!
+//! Each command wraps a pure function so contract tests can call it without a
+//! Tauri runtime.  Errors carry the same `{error, status}` shape the HTTP
+//! routes answer so the Vue transport can map either backend into `ApiError`.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+
+use crate::domain::config::{ConfigError, ConfigStore};
+use crate::domain::downloads::DownloadManager;
+use crate::domain::romm::{RomMClient, RomMError, CLIENT_ID, REQUESTED_SCOPES};
+use crate::domain::state::StateStore;
+use crate::domain::status::StatusService;
+use crate::domain::updates::UpdateService;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CommandError {
+    pub status: u16,
+    pub error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub romm_status: Option<u16>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl CommandError {
+    pub fn new(status: u16, message: impl Into<String>) -> Self {
+        CommandError {
+            status,
+            error: message.into(),
+            romm_status: None,
+            extra: Map::new(),
+        }
+    }
+
+    pub fn from_config(error: ConfigError) -> Self {
+        CommandError::new(400, error.0)
+    }
+
+    pub fn from_romm(error: RomMError) -> Self {
+        let status = if error.auth_failed() { 401 } else { 502 };
+        CommandError {
+            status,
+            error: error.message,
+            romm_status: Some(error.status),
+            extra: Map::new(),
+        }
+    }
+}
+
+/// State shared by the Phase 5 commands.  Built once in `setup`/`run`.
+pub struct CoreState {
+    pub status: Arc<StatusService>,
+    pub state: Arc<StateStore>,
+    pub downloads: DownloadManager,
+    pub updates: Arc<UpdateService>,
+    pub pairings: Mutex<HashMap<String, (String, f64)>>,
+    pub device_identifier: String,
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn hostname() -> String {
+    std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "RomMArcade".to_string())
+}
+
+impl CoreState {
+    pub fn new() -> Self {
+        let config = ConfigStore::new(None);
+        let status = Arc::new(StatusService::new(config));
+        let data_dir = crate::domain::paths::data_dir();
+        let state = Arc::new(StateStore::new(None));
+        let downloads = DownloadManager::new(state.clone(), Some(crate::domain::paths::log_path()));
+        let version = env!("ROMMARCADE_VERSION");
+        let build = env!("ROMMARCADE_BUILD");
+        let appimage = std::env::var("APPIMAGE").unwrap_or_default();
+        let kind_override = std::env::var("ROMMARCADE_UPDATE_KIND").unwrap_or_default();
+        let kind = crate::domain::updates::detect_kind(&kind_override, &appimage, true);
+        let exe = std::env::current_exe()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let updates = Arc::new(UpdateService::new(
+            None,
+            version,
+            build,
+            kind,
+            if kind == "appimage" { &appimage } else { "" },
+            &exe,
+            data_dir.join("update-state.json"),
+        ));
+        let device_identifier = crate::domain::status::load_device_identifier(&data_dir);
+        CoreState {
+            status,
+            state,
+            downloads,
+            updates,
+            pairings: Mutex::new(HashMap::new()),
+            device_identifier,
+        }
+    }
+}
+
+impl Default for CoreState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `_mask_one`: a server profile with any secret replaced by eight bullets,
+/// like the server routes answer.
+pub fn mask_one(server: &Value) -> Value {
+    let mut out = server.clone();
+    if let Some(map) = out.as_object_mut() {
+        if let Some(Value::Object(auth)) = map.get_mut("auth") {
+            for key in ["token", "password"] {
+                if let Some(value) = auth.get(key) {
+                    let present = match value {
+                        Value::String(text) => !text.is_empty(),
+                        Value::Null => false,
+                        _ => true,
+                    };
+                    if present {
+                        auth.insert(key.to_string(), json!("\u{2022}".repeat(8)));
+                        auth.insert("has_secret".to_string(), json!(true));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+// -- config / servers -----------------------------------------------------
+
+pub fn config_get_payload(status: &StatusService, fresh: bool) -> Value {
+    status.config_payload(fresh)
+}
+
+pub fn servers_list_payload(status: &StatusService) -> Value {
+    let config = status.config();
+    let masked = config.masked();
+    let servers: Vec<Value> = masked
+        .get("servers")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().map(mask_one).collect())
+        .unwrap_or_default();
+    let active = config
+        .get()
+        .get("active_server")
+        .cloned()
+        .unwrap_or(Value::Null);
+    json!({"servers": servers, "active": active})
+}
+
+pub fn config_test_payload(status: &StatusService, body: &Value) -> Result<Value, CommandError> {
+    let url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let mut auth = body.get("auth").filter(|value| !value.is_null()).cloned();
+    let active = status.config().active_server().unwrap_or(Value::Null);
+    let same_url = |left: &str, right: &str| -> bool {
+        match (
+            crate::domain::config::normalize_url(left),
+            crate::domain::config::normalize_url(right),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    };
+    let mut url = url;
+    if !url.is_empty() && auth.is_none() {
+        if let Some(active_url) = active.get("url").and_then(Value::as_str) {
+            if same_url(active_url, &url) {
+                auth = active.get("auth").cloned();
+            }
+        }
+    }
+    if url.is_empty() {
+        if let Some(active_url) = active
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+        {
+            url = active_url.to_string();
+            if auth.is_none() {
+                auth = active.get("auth").cloned();
+            }
+        }
+    }
+    if url.is_empty() {
+        return Err(CommandError::new(400, "A server URL is required."));
+    }
+    let tls_verify = active
+        .get("tls_verify")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true);
+    let client = RomMClient::new(
+        &url,
+        auth.or_else(|| Some(json!({"mode": "none"}))),
+        tls_verify,
+        None,
+    )
+    .map_err(CommandError::from_config)?;
+    let probe = client.probe().map_err(CommandError::from_romm)?;
+    Ok(json!({"ok": true, "server": probe}))
+}
+
+pub fn pair_start_payload(state: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if url.is_empty() {
+        return Err(CommandError::new(400, "A server URL is required."));
+    }
+    let client = RomMClient::new(&url, Some(json!({"mode": "none"})), true, None)
+        .map_err(CommandError::from_config)?;
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(hostname);
+    let platform = if cfg!(target_os = "windows") {
+        "windows"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "linux"
+    };
+    let payload = json!({
+        "client_device_identifier": state.device_identifier,
+        "name": name,
+        "client": CLIENT_ID,
+        "platform": platform,
+        "client_version": env!("ROMMARCADE_VERSION"),
+        "requested_scopes": REQUESTED_SCOPES,
+    });
+    let data = client
+        .device_init(&payload)
+        .map_err(CommandError::from_romm)?;
+    let device_code = data
+        .get("device_code")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| CommandError::new(502, "The server did not start a device pairing."))?
+        .to_string();
+    state
+        .pairings
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(device_code.clone(), (url.clone(), now()));
+    let base = client.base_url.clone();
+    let verification = data
+        .get("verification_path")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("/pair/device");
+    let complete = data
+        .get("verification_path_complete")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let verification_url = format!(
+        "{}{}",
+        base,
+        if complete.is_empty() {
+            verification
+        } else {
+            complete
+        }
+    );
+    Ok(json!({
+        "device_code": device_code,
+        "user_code": data.get("user_code").cloned().unwrap_or(Value::Null),
+        "verification_path": verification,
+        "verification_url": verification_url,
+        "expires_in": data.get("expires_in").cloned().unwrap_or(Value::Null),
+        "interval": data.get("interval").cloned().unwrap_or(json!(5)),
+        "server": base,
+    }))
+}
+
+fn detail_of(error: &RomMError) -> String {
+    match &error.detail {
+        Value::Object(map) => map
+            .get("detail")
+            .map(|value| match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            })
+            .unwrap_or_default(),
+        Value::String(text) => text.clone(),
+        _ => String::new(),
+    }
+}
+
+pub fn pair_poll_payload(state: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let device_code = body
+        .get("device_code")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if device_code.is_empty() {
+        return Err(CommandError::new(400, "A device_code is required."));
+    }
+    let pending_url = state
+        .pairings
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&device_code)
+        .map(|(url, _)| url.clone());
+    let url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or(pending_url)
+        .unwrap_or_default();
+    if url.is_empty() {
+        return Err(CommandError::new(
+            400,
+            "The pairing session expired. Start again.",
+        ));
+    }
+    let client = RomMClient::new(&url, Some(json!({"mode": "none"})), true, None)
+        .map_err(CommandError::from_config)?;
+    let data = match client.device_token(&device_code) {
+        Ok(data) => data,
+        Err(error) => {
+            let mut detail = detail_of(&error);
+            if detail.is_empty() && error.status == 400 {
+                detail = error.message.clone();
+            }
+            if detail == "authorization_pending" || detail == "slow_down" {
+                return Ok(json!({"status": "pending", "detail": detail}));
+            }
+            if detail == "access_denied" {
+                return Ok(json!({"status": "denied"}));
+            }
+            if detail == "expired_token" {
+                state
+                    .pairings
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&device_code);
+                return Ok(json!({"status": "expired"}));
+            }
+            return Err(CommandError::from_romm(error));
+        }
+    };
+    let token = data
+        .get("access_token")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty());
+    let Some(token) = token else {
+        return Ok(json!({"status": "pending"}));
+    };
+    let auth_client = RomMClient::new(
+        &url,
+        Some(json!({"mode": "token", "token": token})),
+        true,
+        None,
+    )
+    .map_err(CommandError::from_config)?;
+    let me = auth_client.me().map_err(CommandError::from_romm)?;
+    let username = me
+        .get("username")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(hostname);
+    let server = state
+        .status
+        .config()
+        .add_server(
+            &url,
+            Some(&json!({"mode": "token", "token": token})),
+            &username,
+            true,
+            None,
+        )
+        .map_err(CommandError::from_config)?;
+    state
+        .pairings
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .remove(&device_code);
+    Ok(json!({
+        "status": "approved",
+        "server": mask_one(&server),
+        "user": {
+            "id": me.get("id").cloned().unwrap_or(Value::Null),
+            "username": me.get("username").cloned().unwrap_or(Value::Null),
+            "role": me.get("role").cloned().unwrap_or(Value::Null),
+        },
+        "scopes": data.get("scopes").cloned().unwrap_or_else(|| json!([])),
+    }))
+}
+
+// -- downloads ------------------------------------------------------------
+
+pub fn downloads_list_payload(state: &CoreState) -> Value {
+    json!({"downloads": state.downloads.list()})
+}
+
+pub fn downloads_cancel_payload(state: &CoreState, job_id: &str) -> Result<Value, CommandError> {
+    match state.downloads.cancel(job_id) {
+        Some(job) => Ok(json!({"download": job})),
+        None => Err(CommandError::new(404, "No such download.")),
+    }
+}
+
+pub fn downloads_clear_payload(state: &CoreState) -> Value {
+    let removed = state.downloads.clear_finished();
+    let mut payload = downloads_list_payload(state);
+    payload["cleared"] = json!(removed.len());
+    payload
+}
+
+// -- updates --------------------------------------------------------------
+
+pub fn update_get_payload(state: &CoreState) -> Value {
+    json!({"update": state.updates.snapshot()})
+}
+
+pub fn update_check_payload(state: &CoreState, body: &Value) -> Value {
+    let force = body
+        .get("force")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true);
+    json!({"update": state.updates.check(force)})
+}
+
+pub fn update_dismiss_payload(state: &CoreState, version: &str) -> Value {
+    json!({"update": state.updates.dismiss(version)})
+}
+
+// -- Tauri command wrappers ----------------------------------------------
+
+#[tauri::command]
+pub fn core_config_get(status: tauri::State<'_, Arc<StatusService>>, fresh: Option<bool>) -> Value {
+    config_get_payload(&status, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_config_test(
+    status: tauri::State<'_, Arc<StatusService>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    config_test_payload(&status, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_servers_list(status: tauri::State<'_, Arc<StatusService>>) -> Value {
+    servers_list_payload(&status)
+}
+
+#[tauri::command]
+pub fn core_pair_start(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    pair_start_payload(&core, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_pair_poll(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    pair_poll_payload(&core, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_downloads_list(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    downloads_list_payload(&core)
+}
+
+#[tauri::command]
+pub fn core_downloads_cancel(
+    core: tauri::State<'_, Arc<CoreState>>,
+    job_id: String,
+) -> Result<Value, CommandError> {
+    downloads_cancel_payload(&core, &job_id)
+}
+
+#[tauri::command]
+pub fn core_downloads_clear(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    downloads_clear_payload(&core)
+}
+
+#[tauri::command]
+pub fn core_update_get(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    update_get_payload(&core)
+}
+
+#[tauri::command]
+pub async fn core_update_check(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let core = core.inner().clone();
+    let body = body.unwrap_or_else(|| json!({}));
+    tauri::async_runtime::spawn_blocking(move || update_check_payload(&core, &body))
+        .await
+        .map_err(|error| CommandError::new(500, format!("update check failed: {error}")))
+}
+
+#[tauri::command]
+pub fn core_update_dismiss(core: tauri::State<'_, Arc<CoreState>>, version: String) -> Value {
+    update_dismiss_payload(&core, &version)
+}
+
+#[allow(dead_code)]
+pub fn data_dir_for_tests() -> PathBuf {
+    crate::domain::paths::data_dir()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::thread;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "rommarcade-commands-test-{name}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn stub(responses: Vec<(u16, Value)>) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        let queue = Arc::new(Mutex::new(responses));
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buffer = [0u8; 8192];
+                let _ = stream.read(&mut buffer);
+                counter.fetch_add(1, Ordering::SeqCst);
+                let (status, payload) = {
+                    let mut queue = queue.lock().unwrap();
+                    if queue.is_empty() {
+                        (404, json!({"detail": "not found"}))
+                    } else {
+                        queue.remove(0)
+                    }
+                };
+                let body = payload.to_string();
+                let reason = if status == 200 { "OK" } else { "Status" };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), hits)
+    }
+
+    fn service(dir: &Path, servers: &[(String, Value)]) -> StatusService {
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        for (url, auth) in servers {
+            store
+                .add_server(url, Some(auth), "Test", true, Some("srv1"))
+                .unwrap();
+        }
+        StatusService::new(store)
+    }
+
+    #[test]
+    fn servers_list_masks_secrets_with_eight_bullets_and_reports_active() {
+        let dir = temp_dir("servers");
+        let status = service(
+            &dir,
+            &[(
+                "http://127.0.0.1:7676".to_string(),
+                json!({"mode": "token", "token": "rmm_supersecret"}),
+            )],
+        );
+        let payload = servers_list_payload(&status);
+        assert_eq!(payload["active"], json!("srv1"));
+        let server = &payload["servers"][0];
+        assert_eq!(server["auth"]["token"], json!("\u{2022}".repeat(8)));
+        assert_eq!(server["auth"]["has_secret"], json!(true));
+        assert_eq!(server["id"], json!("srv1"));
+        assert!(!payload.to_string().contains("rmm_supersecret"));
+    }
+
+    #[test]
+    fn config_test_uses_the_active_server_auth_when_the_url_matches() {
+        let (url, hits) = stub(vec![
+            (200, json!({"SYSTEM": {"VERSION": "5.4.0"}})),
+            (200, json!({"id": 1, "username": "james", "role": "admin"})),
+            (200, json!([{"id": 1}])),
+            (200, json!({"SYSTEM": {"VERSION": "5.4.0"}})),
+            (200, json!({"id": 1, "username": "james", "role": "admin"})),
+            (200, json!([{"id": 1}])),
+        ]);
+        let dir = temp_dir("test-active");
+        let status = service(
+            &dir,
+            &[(url.clone(), json!({"mode": "token", "token": "rmm_token"}))],
+        );
+        let payload = config_test_payload(&status, &json!({"url": url})).unwrap();
+        assert_eq!(payload["ok"], json!(true));
+        assert_eq!(payload["server"]["version"], json!("5.4.0"));
+        assert_eq!(payload["server"]["user"]["username"], json!("james"));
+        assert_eq!(payload["server"]["platforms"], json!(1));
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        let empty = config_test_payload(&status, &json!({}));
+        assert!(empty.is_ok(), "no url falls back to the active server");
+    }
+
+    #[test]
+    fn config_test_failures_use_the_http_status_contract() {
+        let dir = temp_dir("test-errors");
+        let status = service(&dir, &[]);
+        let missing = config_test_payload(&status, &json!({})).unwrap_err();
+        assert_eq!(missing.status, 400);
+        assert_eq!(missing.error, "A server URL is required.");
+        let (url, _hits) = stub(vec![
+            (401, json!({"detail": "bad token"})),
+            (401, json!({"detail": "bad token"})),
+        ]);
+        let status = service(&dir, &[(url, json!({"mode": "token", "token": "rmm_bad"}))]);
+        let refused = config_test_payload(&status, &json!({})).unwrap_err();
+        assert_eq!(refused.status, 401);
+        assert_eq!(refused.romm_status, Some(401));
+        assert_eq!(refused.error, "The RomM server refused those credentials.");
+    }
+
+    #[test]
+    fn downloads_payloads_wrap_jobs_and_report_missing_cancel() {
+        let dir = temp_dir("downloads");
+        let state = Arc::new(StateStore::new(Some(dir.join("state.json"))));
+        let manager = DownloadManager::new(state, None);
+        let status = Arc::new(StatusService::new(ConfigStore::new(Some(
+            dir.join("config.json"),
+        ))));
+        let updates = Arc::new(UpdateService::new(
+            Some("http://127.0.0.1:1/never".to_string()),
+            "0.21.20",
+            "",
+            "source",
+            "",
+            "",
+            dir.join("update-state.json"),
+        ));
+        let core = CoreState {
+            status,
+            state: Arc::new(StateStore::new(Some(dir.join("state.json")))),
+            downloads: manager,
+            updates,
+            pairings: Mutex::new(HashMap::new()),
+            device_identifier: "rommarcade-test".to_string(),
+        };
+        assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
+        let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
+        assert_eq!(missing.status, 404);
+        assert_eq!(downloads_clear_payload(&core)["cleared"], json!(0));
+        assert_eq!(
+            update_get_payload(&core)["update"]["current"],
+            json!("0.21.20")
+        );
+    }
+}

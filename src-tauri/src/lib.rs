@@ -30,8 +30,12 @@ pub fn run() {
         status.version, status.build, status.runtime
     );
 
+    let core = std::sync::Arc::new(commands::core::CoreState::new());
+    let core_status = core.status.clone();
     let app = tauri::Builder::default()
         .manage(window_state::WindowState::default())
+        .manage(core)
+        .manage(core_status)
         // The single-instance plugin has to be first, and its deep-link
         // feature forwards a URL passed to the second launch to the plugin.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -45,7 +49,18 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .invoke_handler(tauri::generate_handler![
             commands::status::app_status,
-            commands::status::backend_retry
+            commands::status::backend_retry,
+            commands::core::core_config_get,
+            commands::core::core_config_test,
+            commands::core::core_servers_list,
+            commands::core::core_pair_start,
+            commands::core::core_pair_poll,
+            commands::core::core_downloads_list,
+            commands::core::core_downloads_cancel,
+            commands::core::core_downloads_clear,
+            commands::core::core_update_get,
+            commands::core::core_update_check,
+            commands::core::core_update_dismiss
         ])
         .on_window_event(|window, event| {
             // Closing the main window backgrounds RomMArcade to the tray so
