@@ -17,6 +17,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_log_tail',
       args: { lines: 500 },
     })
+    expect(routeToCommand('GET', '/api/roms/404/achievements?fresh=1')).toEqual({
+      command: 'core_rom_achievements',
+      args: { rom: 404, fresh: true },
+    })
+    expect(routeToCommand('GET', '/api/achievements')).toEqual({
+      command: 'core_achievements',
+      args: { fresh: false },
+    })
     expect(routeToCommand('GET', '/api/roms/404/notes')).toEqual({
       command: 'core_rom_notes',
       args: { rom: 404, fresh: false },
