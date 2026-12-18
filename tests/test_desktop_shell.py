@@ -504,9 +504,16 @@ class DesktopShellTests(unittest.TestCase):
                 super().__init__(title, url, **kwargs)
                 self.native = RecordingNative()
                 self.bounds_at_maximize = "unset"
+                self.resized_to = None
+                self.order = []
+
+            def resize(self, width, height):
+                self.resized_to = (width, height)
+                self.order.append("resize")
 
             def maximize(self):
                 self.bounds_at_maximize = self.native.MaximizedBounds
+                self.order.append("maximize")
                 super().maximize()
 
         class BoundsWebview(FakeWebview6):
@@ -527,15 +534,69 @@ class DesktopShellTests(unittest.TestCase):
         sys.modules["webview"] = windows
         with mock.patch.object(desktop.sys, "platform", "win32"), \
                 mock.patch.dict(sys.modules, {"System": system}), \
-                mock.patch.dict(os.environ, {}, clear=True):
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11"}):
             self.assertEqual(self._run(), 0)
         window = windows.windows[-1]
         self.assertNotIn("maximized", window.kwargs, "created maximized before frameless is applied")
         self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (1088, 640))
         self.assertEqual(window.maximized_calls, 1, "maximizes after the window is mapped")
+        self.assertEqual(window.resized_to, (1088, 640), "re-applies the requested outer size after map")
+        self.assertEqual(window.order, ["resize", "maximize"], "resize before maximize sets restore bounds")
         self.assertIs(window.native.MaximizedBounds, frame)
         self.assertIs(window.bounds_at_maximize, frame, "bounds must be set before maximize()")
         self.assertIn("invoke", log)
+
+    def test_windows_reapplies_a_saved_restored_rect_after_the_frameless_switch(self):
+        # #562: a restored launch saves/reopens 1088x640; pywebview creates the
+        # WinForms form framed then switches to borderless, losing the frame,
+        # so the shell re-applies the requested size once the window is shown.
+        store = ConfigStore()
+        store.update({"web": {"window": {
+            "width": 1088, "height": 640, "x": 130, "y": 130, "maximized": False,
+        }}})
+        calls = []
+
+        class ResizingWebview(FakeWebview6):
+            def _remember(self, title, url, kwargs):
+                window = FakeWindow(title, url, **kwargs)
+                window.resized_to = None
+
+                def resize(width, height):
+                    window.resized_to = (width, height)
+                    calls.append((width, height))
+
+                window.resize = resize
+                self.windows.append(window)
+                return window
+
+        six = ResizingWebview(screen=(1280, 800))
+        six.screens = [FakeScreen(1280, 800, frame=FakeWorkingArea(0, 0, 1280, 752))]
+        sys.modules["webview"] = six
+        with mock.patch.object(desktop.sys, "platform", "win32"), \
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "x11"}):
+            self.assertEqual(self._run(), 0)
+        window = six.windows[-1]
+        self.assertNotIn("maximized", window.kwargs)
+        self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (1088, 640))
+        self.assertEqual((window.kwargs["x"], window.kwargs["y"]), (130, 130))
+        self.assertEqual(calls, [(1088, 640)], "the shown frameless window gets the requested size")
+        self.assertEqual(window.maximized_calls, 0)
+        self.assertEqual(window.resized_to, (1088, 640))
+
+    def test_a_non_windows_launch_does_not_resize_after_start(self):
+        calls = []
+
+        class ResizingWebview(FakeWebview6):
+            def _remember(self, title, url, kwargs):
+                window = FakeWindow(title, url, **kwargs)
+                window.resize = lambda width, height: calls.append((width, height))
+                self.windows.append(window)
+                return window
+
+        six = ResizingWebview()
+        sys.modules["webview"] = six
+        self.assertEqual(self._run(), 0)
+        self.assertEqual(calls, [])
 
     def test_the_webview_keeps_its_storage_between_launches(self):
         """localStorage is where the UI remembers layout and sort; private mode wipes it."""

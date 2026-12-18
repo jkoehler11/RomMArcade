@@ -495,6 +495,27 @@ def _screen_size(webview):  # noqa: ANN001, ANN201 - the pywebview module
         return None
 
 
+def _windows_apply_requested_size(window, width: int, height: int) -> bool:  # noqa: ANN001
+    """Re-apply the requested outer size once the Windows window is mapped (#562).
+
+    pywebview's WinForms backend sets `Form.Size` while the form still has its
+    native frame and switches to `FormBorderStyle.None` afterwards, so the
+    frameless switch keeps the client rect and drops the horizontal frame: a
+    1088x640 window is created 1072x640 (the minimum height then hides the
+    vertical loss too).  GeometrySaver reports the outer size, so without this
+    the saved width would shrink 16 px on every launch.  `Window.resize` after
+    `shown` (frameless applied) lands the window on the requested rectangle.
+    """
+    resize = getattr(window, "resize", None)
+    if not callable(resize):
+        return False
+    try:
+        resize(int(width), int(height))
+        return True
+    except Exception:  # noqa: BLE001 - a backend without resize still opens
+        return False
+
+
 def _windows_maximized_bounds(window, screen) -> bool:  # noqa: ANN001
     """Keep a frameless WinForms maximize on the working area (#558).
 
@@ -767,6 +788,13 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
                 pass
 
         def after_start() -> None:
+            # #562: pywebview's WinForms form loses its native frame after the
+            # requested size is applied, so the first launch would report (and
+            # save) a window 16 px narrower than asked.  Re-apply the requested
+            # size once the frameless window is mapped, before maximizing, so
+            # both the restored rect and a later Restore land on it.
+            if windows:
+                _windows_apply_requested_size(window, window_kwargs["width"], window_kwargs["height"])
             # A restore size on a bigger screen reads as "it does not fill the
             # window"; maximize unless the operator sized it deliberately.
             if want_maximized and not begin_maximized:
