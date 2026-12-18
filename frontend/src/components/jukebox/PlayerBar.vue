@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { usePlayer } from '@/composables/usePlayer'
 import { useStatusStore } from '@/composables/useStatus'
 import AppIcon from '../ui/AppIcon.vue'
@@ -12,8 +12,10 @@ const played = computed(() => (player.duration.value ? (player.position.value / 
 const current = computed(() => player.current.value)
 // Session-scoped like Activities: a restart shows the bar again (#526).
 const minimized = ref(false)
+const barEl = ref<HTMLElement | null>(null)
 const minimizeBtn = ref<HTMLButtonElement | null>(null)
 const pillBtn = ref<HTMLButtonElement | null>(null)
+let barObserver: ResizeObserver | undefined
 
 function minimize(): void {
   minimized.value = true
@@ -31,10 +33,41 @@ watch(() => player.queue.value, () => {
   if (minimized.value) minimized.value = false
 })
 
+// The bar is fixed to the bottom, so the tray, the tray pill, the toasts and
+// the page's own bottom padding have to clear its real height: publish it as
+// --player-bar-h rather than a guessed 88 px, or a wrapped bar at <=900 px is
+// taller than the offsets (#553).
+function measureBar(): void {
+  const height = barEl.value ? Math.round(barEl.value.getBoundingClientRect().height) : 0
+  document.documentElement.style.setProperty('--player-bar-h', `${height}px`)
+}
+
 // The bar is on every page, so it is the one place that can tell the service
 // what is loaded and start answering the desktop's media keys before the first
 // Play - a widget that only wakes up on a play event cannot send one.
-onMounted(() => player.startBridge())
+onMounted(() => {
+  player.startBridge()
+  window.addEventListener('resize', measureBar)
+  measureBar()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', measureBar)
+  barObserver?.disconnect()
+  barObserver = undefined
+  document.documentElement.style.removeProperty('--player-bar-h')
+})
+
+watch(barEl, (el) => {
+  barObserver?.disconnect()
+  barObserver = undefined
+  if (el && typeof ResizeObserver !== 'undefined') {
+    barObserver = new ResizeObserver(measureBar)
+    barObserver.observe(el)
+  }
+  void nextTick(measureBar)
+}, { flush: 'post' })
+watch([hasQueue, minimized], () => { void nextTick(measureBar) }, { flush: 'post' })
 
 function clock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'
@@ -49,7 +82,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div v-if="hasQueue && !minimized" class="jukebox-bar">
+  <div v-if="hasQueue && !minimized" ref="barEl" class="jukebox-bar">
     <div class="jukebox-cover">
       <img v-if="current?.cover" :src="String(current.cover)" alt="">
       <div v-else class="jukebox-cover-empty"><AppIcon name="music" :size="20" /></div>
