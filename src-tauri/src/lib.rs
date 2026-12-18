@@ -33,6 +33,7 @@ pub fn run() {
 
     let core = std::sync::Arc::new(commands::core::CoreState::new());
     let core_status = core.status.clone();
+    let core_setup = core.clone();
     let app = tauri::Builder::default()
         .manage(window_state::WindowState::default())
         .manage(core)
@@ -64,7 +65,9 @@ pub fn run() {
             commands::core::core_downloads_clear,
             commands::core::core_update_get,
             commands::core::core_update_check,
-            commands::core::core_update_dismiss
+            commands::core::core_update_dismiss,
+            commands::core::core_emulation_status,
+            commands::core::core_emulation_layout
         ])
         .on_window_event(|window, event| {
             // Closing the main window backgrounds RomMArcade to the tray so
@@ -86,7 +89,12 @@ pub fn run() {
                 app.exit(0);
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
+            // Where the AppImage / installer put the bundled native library and
+            // catalogue JSONs.  The core opens on the first emulation read.
+            if let Ok(resource_dir) = app.path().resource_dir() {
+                core_setup.set_resource_dir(resource_dir);
+            }
             // Linux AppImages and Windows installs need runtime registration;
             // a packaged install may already have registered the scheme.  The
             // outcome is published on `app_status` (#467).

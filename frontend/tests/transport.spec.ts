@@ -45,6 +45,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_pair_poll',
       args: { body: { device_code: 'abc' } },
     })
+    expect(routeToCommand('GET', '/api/emulation')).toEqual({
+      command: 'core_emulation_status',
+      args: {},
+    })
+    expect(routeToCommand('GET', '/api/emulation/layout')).toEqual({
+      command: 'core_emulation_layout',
+      args: {},
+    })
   })
 
   it('leaves every not-yet-flipped route on HTTP', () => {
@@ -52,6 +60,8 @@ describe('Rust core transport mapping', () => {
       ['GET', '/api/status'],
       ['PUT', '/api/config'],
       ['GET', '/api/servers/srv_1'],
+      ['PUT', '/api/emulation/layout'],
+      ['GET', '/api/emulation/emulators'],
       ['GET', '/api/downloads'],
       ['GET', '/api/update'],
       ['POST', '/api/update/check'],

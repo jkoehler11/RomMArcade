@@ -7,11 +7,13 @@ Every route the Python API answers has one row below. State is one of `ported`
 A route with no row is a defect. `in progress` rows name the module, command or
 blocker; the cutover phase cannot start while any remain.
 
-Phase 6's EmuLibrary C ABI wrapper now exists at `src-tauri/src/native/emulibrary.rs`
-(`emulibrary_version` 1.5.8, ABI 1, smoke-tested on Linux and Windows); the
-`/api/emulation/*` rows below move to `ported` as their commands land on it.
+Phase 6's EmuLibrary C ABI wrapper lives at `src-tauri/src/native/emulibrary.rs`
+(`emulibrary_version` 1.5.8, ABI 1, smoke-tested on Linux and Windows), opened
+lazily from `native/service.rs` with the resource directory Tauri publishes. The
+read-only `GET /api/emulation` and `GET /api/emulation/layout` routes are on it;
+the other `/api/emulation/*` rows move to `ported` as their commands land.
 
-Summary: 179 routes, 8 ported, 171 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 10 ported, 169 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -25,6 +27,8 @@ Summary: 179 routes, 8 ported, 171 in progress, 0 stays in Python, 0 dropped.
 | POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` (masked server plus fresh status) |
 | POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
 | POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` (pending, denied, expired, approved) |
+| GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` over native `status`; off/unavailable/ready providers |
+| GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` over native `layout` |
 
 The config reads are read-only over the config file (or a live probe): Rust reads
 `config.json` from disk on each call, so it matches the sidecar after any write
@@ -72,7 +76,7 @@ caches follow the same file.
 | GET | `/api/downloads` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | POST | `/api/downloads/([A-Za-z0-9_-]+)/cancel` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | POST | `/api/downloads/clear` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
-| GET | `/api/emulation` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` |
 | GET | `/api/emulation/bios` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/cheevos` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/cheevos/login` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -89,8 +93,8 @@ caches follow the same file.
 | GET | `/api/emulation/jobs` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/jobs/([A-Za-z0-9_-]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/launch-plan` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/layout` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| PUT | `/api/emulation/layout` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` |
+| PUT | `/api/emulation/layout` | in progress | `native/emulibrary.rs` (`layout.set`) | native `layout.set` writes the file, but a second open handle (the sidecar's) keeps the old layout until reopened — measured with two handles, so it stays on HTTP |
 | GET | `/api/emulation/platform/([^/]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/platform/([^/]+)/emulator` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/saves` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
