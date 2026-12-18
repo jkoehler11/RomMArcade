@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 21 ported, 158 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 25 ported, 154 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -39,6 +39,10 @@ Summary: 179 routes, 21 ported, 158 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_from` / `achievements_overview_payload` (120 s cache, library + `ra_progression`) |
 | GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` over the visible shelf (`visibility_sets`, platform-key filter) / `genres_payload` |
 | GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` (library IDs + `StateStore.history(100)`, first 30) |
+| GET | `/api/installs` | ported | `core_installs` | `commands/core.rs`: `installs_payload` (library IDs, platform visibility, genres per install, 20 history) |
+| POST | `/api/installs/repair` | ported | `core_installs_repair` | `commands/core.rs`: `installs_repair_payload` over `StateStore::repair` |
+| GET | `/api/roms/{id}/playtime` | ported | `core_rom_playtime` | `commands/core.rs`: `rom_playtime_payload` over `StateStore::playtime_summary` |
+| POST | `/api/roms/{id}/playtime/reset` | ported | `core_rom_playtime_reset` | `commands/core.rs`: `rom_playtime_reset_payload` |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -127,9 +131,9 @@ caches follow the same file.
 | GET | `/api/highscores/status` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` |
 | POST | `/api/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/installs` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/installs` | ported | `core_installs` | `commands/core.rs`: `installs_payload` |
 | POST | `/api/installs/({id})/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/installs/repair` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/installs/repair` | ported | `core_installs_repair` | `commands/core.rs`: `installs_repair_payload` |
 | GET | `/api/kiosk` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
 | POST | `/api/kiosk/disable` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
 | POST | `/api/kiosk/enable` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
@@ -188,8 +192,8 @@ caches follow the same file.
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
 | POST | `/api/roms/({id})/patch` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/play-next` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| GET | `/api/roms/({id})/playtime` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/playtime/reset` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/{id}/playtime` | ported | `core_rom_playtime` | `commands/core.rs`: `rom_playtime_payload` |
+| POST | `/api/roms/{id}/playtime/reset` | ported | `core_rom_playtime_reset` | `commands/core.rs`: `rom_playtime_reset_payload` |
 | POST | `/api/roms/({id})/rescan` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/saves` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/bind` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |

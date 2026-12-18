@@ -17,6 +17,22 @@ describe('Rust core transport mapping', () => {
       command: 'core_log_tail',
       args: { lines: 500 },
     })
+    expect(routeToCommand('GET', '/api/installs')).toEqual({
+      command: 'core_installs',
+      args: {},
+    })
+    expect(routeToCommand('POST', '/api/installs/repair')).toEqual({
+      command: 'core_installs_repair',
+      args: {},
+    })
+    expect(routeToCommand('GET', '/api/roms/404/playtime')).toEqual({
+      command: 'core_rom_playtime',
+      args: { rom: 404 },
+    })
+    expect(routeToCommand('POST', '/api/roms/404/playtime/reset', {})).toEqual({
+      command: 'core_rom_playtime_reset',
+      args: { rom: 404 },
+    })
     expect(routeToCommand('GET', '/api/genres?platform=snes')).toEqual({
       command: 'core_genres',
       args: { platform: 'snes' },
