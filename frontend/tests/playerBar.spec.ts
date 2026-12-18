@@ -137,7 +137,7 @@ describe('PlayerBar (#526)', () => {
     wrapper.unmount()
   })
 
-  it('keeps the bar fixed at the bottom and leaves the page scrolling on the window', () => {
+  it('keeps the bar fixed and sizes every offset from its measured height', () => {
     const css = readFileSync(path.resolve(process.cwd(), 'src/assets/arcade.css'), 'utf8')
     const barRule = css.match(/\.jukebox-bar\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(barRule).toMatch(/position:\s*fixed/)
@@ -145,10 +145,12 @@ describe('PlayerBar (#526)', () => {
     expect(barRule).toMatch(/right:\s*0/)
     expect(barRule).toMatch(/bottom:\s*0/)
     expect(barRule).toMatch(/z-index:\s*40/)
-    expect(css).not.toContain('--player-bar-h')
-    expect(css).toMatch(/body\.has-player \.tray\s*\{[^}]*\+\s*88px/)
-    expect(css).toMatch(/body\.has-player \.tray-pill\s*\{[^}]*\+\s*88px/)
-    expect(css).toMatch(/body\.has-player \.toasts\s*\{[^}]*bottom:\s*96px/)
+    expect(css).not.toMatch(/\+\s*88px/)
+    expect(css).not.toMatch(/bottom:\s*96px/)
+    expect(css).toMatch(/body\.has-player \.tray\s*\{[^}]*var\(--player-bar-h/)
+    expect(css).toMatch(/body\.has-player \.tray-pill\s*\{[^}]*var\(--player-bar-h/)
+    expect(css).toMatch(/body\.has-player \.toasts\s*\{[^}]*var\(--player-bar-h/)
+    expect(css).toMatch(/body\.has-player \.view\s*\{[^}]*padding-bottom:\s*var\(--player-bar-h/)
     const pillRule = css.match(/\.jukebox-pill\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(pillRule).toMatch(/position:\s*fixed/)
     expect(pillRule).toMatch(/left:\s*clamp\(/)
@@ -160,5 +162,54 @@ describe('PlayerBar (#526)', () => {
     const viewRule = shell.match(/\.view\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(viewRule).not.toMatch(/overflow-y:\s*auto/)
     expect(shell).not.toContain('<slot name="player"')
+  })
+
+  it('publishes the measured bar height and clears it when the bar folds or unmounts', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ height: 132 } as DOMRect)
+    const wrapper = mountBar()
+    await nextTick()
+    await nextTick()
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('132px')
+    await wrapper.get('[aria-label="Minimize the player"]').trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('0px')
+    wrapper.unmount()
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('')
+    rect.mockRestore()
+  })
+
+  it('observes the bar with a ResizeObserver and disconnects it on unmount', async () => {
+    const instances: { targets: Element[]; disconnected: boolean; fire: () => void }[] = []
+    class FakeResizeObserver {
+      targets: Element[] = []
+      disconnected = false
+      private callback: () => void
+      constructor(callback: () => void) {
+        this.callback = callback
+        instances.push(this)
+      }
+      observe(target: Element): void { this.targets.push(target) }
+      disconnect(): void { this.disconnected = true }
+      fire(): void { this.callback() }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ height: 76 } as DOMRect)
+    const wrapper = mountBar()
+    await nextTick()
+    await nextTick()
+    expect(instances).toHaveLength(1)
+    expect(instances[0]!.targets).toContain(wrapper.get('.jukebox-bar').element)
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('76px')
+    // A two-row wrap at <=900 px is taller than one row: the observer republishes it.
+    rect.mockReturnValue({ height: 148 } as DOMRect)
+    instances[0]!.fire()
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('148px')
+    wrapper.unmount()
+    expect(instances[0]!.disconnected).toBe(true)
+    rect.mockRestore()
+    vi.unstubAllGlobals()
   })
 })
