@@ -157,16 +157,11 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap();
         let previous_home = std::env::var("ROMARCADE_HOME").ok();
         std::env::set_var("ROMARCADE_HOME", "/tmp/scratch-home");
-        assert_eq!(config_dir(), PathBuf::from("/tmp/scratch-home"));
-        assert_eq!(data_dir(), PathBuf::from("/tmp/scratch-home"));
-        assert_eq!(
-            config_path(),
-            PathBuf::from("/tmp/scratch-home/config.json")
-        );
-        assert_eq!(
-            log_path(),
-            PathBuf::from("/tmp/scratch-home/rommarcade.log")
-        );
+        let expected = std::path::absolute("/tmp/scratch-home").unwrap();
+        assert_eq!(config_dir(), expected);
+        assert_eq!(data_dir(), expected);
+        assert_eq!(config_path(), expected.join("config.json"));
+        assert_eq!(log_path(), expected.join("rommarcade.log"));
         match previous_home {
             Some(value) => std::env::set_var("ROMARCADE_HOME", value),
             None => std::env::remove_var("ROMARCADE_HOME"),

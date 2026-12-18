@@ -1065,6 +1065,7 @@ mod tests {
             "published_at": "2026-12-01T00:00:00Z",
             "assets": [
                 {"name": "RomMArcade-linux-x86_64.AppImage", "size": 123, "browser_download_url": "https://x/app.AppImage", "digest": "sha256:abc"},
+                {"name": "RomMArcade_0.22.0_x64-setup.exe", "size": 456, "browser_download_url": "https://x/setup.exe", "digest": "sha256:def"},
                 {"name": "BUILD", "size": 8, "browser_download_url": format!("http://127.0.0.1:{port}/build")}
             ]
         })
@@ -1107,10 +1108,12 @@ mod tests {
         assert_eq!(first["can_install"], json!(false));
         assert_eq!(first["install_kind"], json!("source"));
         assert_eq!(first["notes"], json!("New\n\u{2022} Big thing"));
-        assert_eq!(
-            first["asset"]["name"],
-            json!("RomMArcade-linux-x86_64.AppImage")
-        );
+        let expected_asset = if cfg!(target_os = "windows") {
+            "RomMArcade_0.22.0_x64-setup.exe"
+        } else {
+            "RomMArcade-linux-x86_64.AppImage"
+        };
+        assert_eq!(first["asset"]["name"], json!(expected_asset));
         let before = hits.load(std::sync::atomic::Ordering::SeqCst);
         let cached = service.check(false);
         assert_eq!(cached["latest"], json!("0.22.0"));

@@ -252,10 +252,15 @@ mod tests {
     fn bios_target_mirrors_file_path_under_the_bios_root() {
         let item = json!({"file_path": "bios/dreamcast", "file_name": "dc_boot.bin"});
         assert_eq!(
-            bios_target(&item, "/emu/bios"),
-            "/emu/bios/dreamcast/dc_boot.bin"
+            std::path::Path::new(&bios_target(&item, "/emu/bios")),
+            std::path::Path::new("/emu/bios")
+                .join("dreamcast")
+                .join("dc_boot.bin")
         );
         let plain = json!({"file_path": "", "file_name": "mcpx_1.0.bin"});
-        assert_eq!(bios_target(&plain, "/emu/bios"), "/emu/bios/mcpx_1.0.bin");
+        assert_eq!(
+            std::path::Path::new(&bios_target(&plain, "/emu/bios")),
+            std::path::Path::new("/emu/bios").join("mcpx_1.0.bin")
+        );
     }
 }

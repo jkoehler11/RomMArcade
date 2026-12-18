@@ -1206,7 +1206,10 @@ mod tests {
                 {"file_name": "a.bin", "is_top_level": true, "category": "game"}
             ]
         });
-        let mapping = json!({"path": dir.join("roms/xbox").to_string_lossy(), "platform": "xbox"});
+        let mapping = json!({
+            "path": dir.join("roms").join("xbox").to_string_lossy(),
+            "platform": "xbox"
+        });
         let job = manager.enqueue_rom(&rom, &mapping, client).unwrap();
         let id = job["id"].as_str().unwrap().to_string();
         wait_for(|| {
@@ -1218,17 +1221,34 @@ mod tests {
                 .unwrap_or(false)
         });
         assert_eq!(
-            fs::read(dir.join("roms/xbox/Xbox Rip/default.xbe")).unwrap(),
+            fs::read(
+                dir.join("roms")
+                    .join("xbox")
+                    .join("Xbox Rip")
+                    .join("default.xbe")
+            )
+            .unwrap(),
             b"XBE"
         );
         assert_eq!(
-            fs::read(dir.join("roms/xbox/Xbox Rip/content/a.bin")).unwrap(),
+            fs::read(
+                dir.join("roms")
+                    .join("xbox")
+                    .join("Xbox Rip")
+                    .join("content")
+                    .join("a.bin")
+            )
+            .unwrap(),
             b"AAA"
         );
         let record = state.install_for(11).unwrap();
         assert_eq!(
             record["path"],
-            json!(dir.join("roms/xbox/Xbox Rip").to_string_lossy())
+            json!(dir
+                .join("roms")
+                .join("xbox")
+                .join("Xbox Rip")
+                .to_string_lossy())
         );
     }
 
