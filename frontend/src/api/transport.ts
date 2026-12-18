@@ -101,6 +101,12 @@ export function routeToCommand(
     const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
     return invocation('core_rom_achievements', { rom: Number(achievementsRoute[1] ?? ''), fresh })
   }
+  if (upper === 'GET' && path === '/api/genres') {
+    return invocation('core_genres', { platform: url.searchParams.get('platform') ?? '' })
+  }
+  if (upper === 'GET' && path === '/api/history') {
+    return invocation('core_history', {})
+  }
   if (upper === 'GET' && path === '/api/achievements') {
     const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
     return invocation('core_achievements', { fresh })

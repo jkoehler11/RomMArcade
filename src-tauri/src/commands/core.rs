@@ -75,6 +75,7 @@ pub struct NotesState {
     me: HashMap<String, (Instant, Value)>,
     writable: HashMap<String, bool>,
     achievements: HashMap<String, (Instant, Value)>,
+    library: Option<(Instant, Vec<Value>)>,
 }
 
 fn now() -> f64 {
@@ -776,6 +777,146 @@ pub fn emulation_layout_set_from(
                 format!("EmuLibrary could not save the layout: {}", error.message),
             )
         })
+}
+
+// -- library-backed reads ----------------------------------------------------
+
+const LIBRARY_CACHE_TTL: Duration = Duration::from_secs(600);
+
+fn visibility_sets(
+    config: &ConfigStore,
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
+    let cfg = config.get();
+    let hidden: std::collections::HashSet<String> = cfg
+        .get("platforms")
+        .and_then(|platforms| platforms.get("hidden"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| crate::domain::config::py_string(item).to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+    let lock = cfg.get("lock");
+    let enabled = lock
+        .and_then(|section| section.get("enabled"))
+        .map(crate::domain::config::truthy)
+        .unwrap_or(false);
+    let allow: std::collections::HashSet<String> = if enabled {
+        lock.and_then(|section| section.get("platforms"))
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| crate::domain::config::py_string(item).to_lowercase())
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        std::collections::HashSet::new()
+    };
+    (hidden, allow)
+}
+
+fn library_items(core: &CoreState) -> Result<Vec<Value>, CommandError> {
+    let config = core.status.config();
+    let previous = {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, items)) = &state.library {
+            if at.elapsed() < LIBRARY_CACHE_TTL {
+                return Ok(items.clone());
+            }
+            Some(items.clone())
+        } else {
+            None
+        }
+    };
+    let client = active_client(config)?;
+    let report = match crate::domain::library::fetch_library(
+        &client,
+        crate::domain::library::MAX_LIBRARY,
+        None,
+    ) {
+        Ok(report) => report,
+        Err(error) => {
+            if let Some(previous) = previous {
+                return Ok(previous);
+            }
+            return Err(CommandError::new(502, error.message));
+        }
+    };
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .library = Some((Instant::now(), report.items.clone()));
+    Ok(report.items)
+}
+
+/// `GET /api/genres`: genre labels and counts over the visible shelf, optionally
+/// narrowed to one platform key (id, slug or fs_slug).
+pub fn genres_from(core: &CoreState, platform_key: &str) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let (hidden, allow) = visibility_sets(config);
+    let mut items = crate::domain::library::shelf_roms(&library_items(core)?, &hidden, &allow);
+    let key = platform_key.trim();
+    if !key.is_empty() && key != "all" && key != "*" {
+        let client = active_client(config)?;
+        let platforms = client
+            .platforms()
+            .map_err(|error| CommandError::new(502, error.message))?;
+        let lower = key.to_lowercase();
+        let found = platforms.iter().find(|platform| {
+            let id = or_empty(platform.get("id"));
+            let slug = or_empty(platform.get("slug")).to_lowercase();
+            let fs_slug = or_empty(platform.get("fs_slug")).to_lowercase();
+            (!id.is_empty() && id == key)
+                || (!slug.is_empty() && slug == lower)
+                || (!fs_slug.is_empty() && fs_slug == lower)
+        });
+        let Some(platform) = found else {
+            return Err(CommandError::new(
+                404,
+                "No such platform in this RomM library.",
+            ));
+        };
+        let platform_id = int_of(platform.get("id"));
+        let slugs: std::collections::HashSet<String> = [
+            or_empty(platform.get("slug")).to_lowercase(),
+            or_empty(platform.get("fs_slug")).to_lowercase(),
+        ]
+        .into_iter()
+        .collect();
+        items.retain(|rom| {
+            int_of(rom.get("platform_id")) == platform_id
+                || slugs.contains(&or_empty(rom.get("platform_slug")).to_lowercase())
+                || slugs.contains(&or_empty(rom.get("platform_fs_slug")).to_lowercase())
+        });
+    }
+    Ok(crate::domain::library::genres_payload(&items))
+}
+
+/// `GET /api/history`: recent plays that are still in the library.
+pub fn game_history_from(core: &CoreState) -> Result<Value, CommandError> {
+    let items = library_items(core)?;
+    let ids: std::collections::HashSet<i64> = items
+        .iter()
+        .filter_map(|rom| rom.get("id").map(|value| int_of(Some(value))))
+        .collect();
+    let history: Vec<Value> = core
+        .state
+        .history(100)
+        .into_iter()
+        .filter(|entry| ids.contains(&int_of(entry.get("rom_id"))))
+        .take(30)
+        .collect();
+    Ok(json!({"history": history}))
 }
 
 // -- achievements -----------------------------------------------------------
@@ -1563,6 +1704,19 @@ pub fn core_emulation_layout_set(
 }
 
 #[tauri::command]
+pub fn core_genres(
+    core: tauri::State<'_, Arc<CoreState>>,
+    platform: Option<String>,
+) -> Result<Value, CommandError> {
+    genres_from(&core, platform.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+pub fn core_history(core: tauri::State<'_, Arc<CoreState>>) -> Result<Value, CommandError> {
+    game_history_from(&core)
+}
+
+#[tauri::command]
 pub fn core_rom_achievements(
     core: tauri::State<'_, Arc<CoreState>>,
     rom: i64,
@@ -2092,6 +2246,33 @@ mod tests {
         assert_eq!(data["totals"]["earned"], json!(1));
         assert_eq!(data["totals"]["total"], json!(3));
         assert_eq!(data["totals"]["percent"], json!(33));
+    }
+
+    #[test]
+    fn visibility_sets_read_hidden_platforms_and_lock_allowlist() {
+        let dir = temp_dir("visibility-sets");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let (hidden, allow) = visibility_sets(&store);
+        assert!(hidden.is_empty() && allow.is_empty());
+        store
+            .update(&json!({"platforms": {"hidden": ["Arcade", "PS2"]},
+                            "lock": {"enabled": true, "platforms": ["NES"]}}))
+            .unwrap();
+        let (hidden, allow) = visibility_sets(&store);
+        assert!(hidden.contains("arcade") && hidden.contains("ps2"));
+        assert!(allow.contains("nes") && allow.len() == 1);
+    }
+
+    #[test]
+    fn genres_payload_matches_the_facet_contract() {
+        let items = vec![
+            json!({"id": 1, "platform_id": 1, "metadatum": {"genres": [{"name": "Action"}, {"name": "rpg"}]}}),
+            json!({"id": 2, "platform_id": 1, "metadatum": {"genres": [{"name": "action"}]}}),
+        ];
+        let data = crate::domain::library::genres_payload(&items);
+        assert_eq!(data["total"], json!(2));
+        assert_eq!(data["genres"][0], json!({"name": "Action", "count": 2}));
+        assert_eq!(data["genres"][1], json!({"name": "rpg", "count": 1}));
     }
 
     #[test]
