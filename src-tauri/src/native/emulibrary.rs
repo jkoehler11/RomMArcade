@@ -25,12 +25,15 @@ type FnDestroy = unsafe extern "C" fn(*mut c_void);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmuLibraryError {
     pub message: String,
+    /// The native error code (`PLATFORM_NOT_FOUND`, …) when the core sent one.
+    pub code: Option<String>,
 }
 
 impl EmuLibraryError {
     pub(crate) fn new(message: impl Into<String>) -> Self {
         EmuLibraryError {
             message: message.into(),
+            code: None,
         }
     }
 }
@@ -198,7 +201,11 @@ impl EmuLibrary {
                 .or_else(|| error.and_then(Value::as_str))
                 .map(str::to_string)
                 .unwrap_or_else(|| format!("{method} failed"));
-            return Err(EmuLibraryError::new(message));
+            let code = error
+                .and_then(|value| value.get("code"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            return Err(EmuLibraryError { message, code });
         }
         Ok(result.get("data").cloned().unwrap_or(Value::Null))
     }

@@ -17,6 +17,7 @@ use crate::domain::romm::{RomMClient, RomMError, CLIENT_ID, REQUESTED_SCOPES};
 use crate::domain::state::StateStore;
 use crate::domain::status::StatusService;
 use crate::domain::updates::UpdateService;
+use crate::native::emulibrary::EmuLibraryError;
 use crate::native::service::NativeService;
 
 #[derive(Clone, Debug, Serialize)]
@@ -597,6 +598,142 @@ pub fn emulation_layout_from(
     })
 }
 
+fn platform_id_for(native: &NativeService, platform: &str) -> String {
+    native
+        .emulibrary()
+        .ok()
+        .and_then(|core| {
+            core.call("platform_mapping", &json!({"platform": platform}))
+                .ok()
+        })
+        .and_then(|mapping| {
+            mapping
+                .get("platform")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+/// The emulator this installation remembers for one platform
+/// (`emulation.platform_emulators`, keyed by the native platform id or the
+/// lowercase slug).  Empty means the library picks.
+fn emulator_choice(config: &ConfigStore, native: &NativeService, platform: &str) -> String {
+    let cfg = config.get();
+    let Some(table) = cfg
+        .get("emulation")
+        .and_then(|section| section.get("platform_emulators"))
+        .and_then(Value::as_object)
+    else {
+        return String::new();
+    };
+    let candidates = [
+        platform_id_for(native, platform),
+        platform.trim().to_lowercase(),
+    ];
+    for candidate in candidates {
+        if candidate.is_empty() {
+            continue;
+        }
+        if let Some(value) = table.get(&candidate).and_then(Value::as_str) {
+            if !value.is_empty() {
+                return value.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn launch_plan_error(error: EmuLibraryError) -> CommandError {
+    if error.code.as_deref() == Some("PLATFORM_NOT_FOUND") {
+        let mut failure = CommandError::new(404, error.message);
+        failure
+            .extra
+            .insert("code".to_string(), json!("PLATFORM_NOT_FOUND"));
+        failure.extra.insert("details".to_string(), json!({}));
+        failure.extra.insert("remediation".to_string(), Value::Null);
+        return failure;
+    }
+    CommandError::new(
+        409,
+        format!(
+            "EmuLibrary could not build a launch plan: {}",
+            error.message
+        ),
+    )
+}
+
+/// `GET /api/emulation/launch-plan`: the native plan, with Python's fallback to
+/// the default emulator when the chosen one is missing and a default plan is
+/// available.
+pub fn emulation_launch_plan_from(
+    native: &NativeService,
+    config: &ConfigStore,
+    args: &Value,
+) -> Result<Value, CommandError> {
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let platform = text("platform");
+    let rom_path = text("rom_path");
+    if platform.trim().is_empty() || rom_path.trim().is_empty() {
+        return Err(CommandError::new(
+            400,
+            "platform and rom_path are required.",
+        ));
+    }
+    if !emulation_enabled(config) {
+        return Err(CommandError::new(
+            409,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+        ));
+    }
+    let core = native
+        .emulibrary()
+        .map_err(|error| CommandError::new(409, error.message))?;
+    let mut payload = json!({"platform": platform, "rom_path": rom_path});
+    let mut emulator = text("emulator");
+    if emulator.trim().is_empty() {
+        emulator = emulator_choice(config, native, &platform);
+    }
+    if !emulator.trim().is_empty() {
+        payload["emulator"] = json!(emulator);
+    }
+    let requested_core = text("core");
+    if !requested_core.trim().is_empty() {
+        payload["core"] = json!(requested_core);
+    }
+    let first = core
+        .call("launch_plan", &payload)
+        .map_err(launch_plan_error)?;
+    if first
+        .get("available")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(false)
+    {
+        return Ok(first);
+    }
+    let reason = first.get("reason").and_then(Value::as_str).unwrap_or("");
+    if reason == "EMULATOR_NOT_INSTALLED" || reason == "CORE_REQUIRED" {
+        if let Ok(alternative) = core.call(
+            "launch_plan",
+            &json!({"platform": payload["platform"], "rom_path": payload["rom_path"]}),
+        ) {
+            if alternative
+                .get("available")
+                .map(crate::domain::config::truthy)
+                .unwrap_or(false)
+            {
+                return Ok(alternative);
+            }
+        }
+    }
+    Ok(first)
+}
+
 /// `PUT /api/emulation/layout`: native `layout.set` with Python's `create`
 /// coercion.  The sidecar reopens its native handle on the next request when
 /// the layout config changes (`EmuLibraryService._sync_native`).
@@ -641,6 +778,18 @@ pub fn core_emulation_layout(
     core: tauri::State<'_, Arc<CoreState>>,
 ) -> Result<Value, CommandError> {
     emulation_layout_from(&core.native, core.status.config())
+}
+
+#[tauri::command]
+pub fn core_emulation_launch_plan(
+    core: tauri::State<'_, Arc<CoreState>>,
+    args: Option<Value>,
+) -> Result<Value, CommandError> {
+    emulation_launch_plan_from(
+        &core.native,
+        core.status.config(),
+        &args.unwrap_or_else(|| json!({})),
+    )
 }
 
 #[tauri::command]
@@ -934,6 +1083,44 @@ mod tests {
         assert_eq!(payload["enabled"], json!(false));
         assert_eq!(payload["provider"], json!("off"));
         assert_eq!(payload["reason"], json!("Emulator management is off."));
+    }
+
+    #[test]
+    fn emulation_launch_plan_validates_its_query() {
+        let dir = temp_dir("launch-plan-query");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let missing =
+            emulation_launch_plan_from(&NativeService::new(), &store, &json!({"platform": "nes"}))
+                .unwrap_err();
+        assert_eq!(missing.status, 400);
+        assert_eq!(missing.error, "platform and rom_path are required.");
+        store
+            .update(&json!({"emulation": {"enabled": false}}))
+            .unwrap();
+        let off = emulation_launch_plan_from(
+            &NativeService::new(),
+            &store,
+            &json!({"platform": "nes", "rom_path": "/tmp/Nope.nes"}),
+        )
+        .unwrap_err();
+        assert_eq!(off.status, 409);
+        assert_eq!(
+            off.error,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators."
+        );
+    }
+
+    #[test]
+    fn a_missing_native_platform_is_a_404_with_the_python_error_shape() {
+        let error = launch_plan_error(EmuLibraryError {
+            message: "unknown platform nope".to_string(),
+            code: Some("PLATFORM_NOT_FOUND".to_string()),
+        });
+        assert_eq!(error.status, 404);
+        assert_eq!(error.error, "unknown platform nope");
+        assert_eq!(error.extra.get("code"), Some(&json!("PLATFORM_NOT_FOUND")));
+        assert_eq!(error.extra.get("details"), Some(&json!({})));
+        assert_eq!(error.extra.get("remediation"), Some(&Value::Null));
     }
 
     #[test]
