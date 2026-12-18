@@ -1,6 +1,6 @@
 [package]
 name = "rommarcade-tauri"
-version = "0.21.21"
+version = "0.21.22"
 description = "Tauri desktop shell for RomMArcade"
 authors = ["jkoehler11"]
 edition = "2021"
