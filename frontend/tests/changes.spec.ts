@@ -105,6 +105,11 @@ describe('changesSince', () => {
     expect(texts('0.21.24', '0.21.26', true)).toHaveLength(1)
   })
 
+  it('adds no card for 0.21.27 and changes nothing for a reader from 0.21.26', () => {
+    expect(CHANGES['0.21.27']).toEqual([])
+    expect(texts('0.21.26', '0.21.27')).toEqual([])
+  })
+
   it('orders versions numerically, not as strings', () => {
     expect(compareVersions('0.20.10', '0.20.9')).toBe(1)
     expect(compareVersions('0.9.0', '0.10.0')).toBe(-1)
