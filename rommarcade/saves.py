@@ -41,6 +41,10 @@ from .romm import RomMError
 
 SLOT = "autosave"
 SIDECAR_PREFIX = "autosave-"
+# RomM appends its own version timestamp to a stored save's display name
+# (`Mcd001 [2026-12-18_15-41-27-043].ps2`).  It is not part of the file name
+# any emulator reads, so a restore has to be able to drop it.
+ROMM_VERSION_TAG_RE = re.compile(r"\s*\[\d{4}-\d{2}-\d{2}[_ ]\d{2}-\d{2}-\d{2}(?:-\d{3})?\]$")
 # Extensions an emulator writes as its battery save.  When several files belong
 # to one game the one from this list is the shared slot; the rest travel as
 # sidecars so a clock file cannot overwrite the save itself.
@@ -181,6 +185,8 @@ def _emulator_save_name(server_name: str, stem: str, slot: str) -> str:
     Writing that into RetroArch's save folder leaves the emulator looking for the
     plain stem and loading nothing.  A memory card or a sidecar is the exception:
     its own name (a product code, a `-rtc` suffix) is what the emulator reads.
+    RomM's timestamp tag is not part of that name — PCSX2 opens `Mcd001.ps2`,
+    never `Mcd001 [2026-12-18_15-41-27-043].ps2`.
     """
     base = os.path.basename(str(server_name or "").strip())
     if not base:
@@ -191,6 +197,9 @@ def _emulator_save_name(server_name: str, stem: str, slot: str) -> str:
     tagless = re.sub(r"\s*\[[^\]]*\]$", "", head).strip()
     if matches_rom_stem(tagless, stem):
         return stem + (extension or "")
+    untagged = ROMM_VERSION_TAG_RE.sub("", head).strip()
+    if untagged and untagged != head:
+        return untagged + (extension or "")
     return base
 
 
@@ -488,14 +497,17 @@ def build_library_save_context(rom: dict[str, Any], artifacts: list[dict[str, An
     if not root:
         # No save file exists yet, but the catalogue still names the folder the
         # emulator will write into.  Prefer this platform's own folder over one
-        # shared by every platform.
+        # shared by every platform.  A folder the emulator's own config names
+        # outranks both: PCSX2's MemoryCards folder may not exist yet, and
+        # writing the card to the default `memcards/` folder leaves PCSX2 blind.
         known = sorted(
             (item for item in locations if isinstance(item, dict) and item.get("path")),
-            key=lambda item: (not item.get("exists"), str(item.get("scope") or "") != "game"),
+            key=lambda item: (not item.get("configured"), not item.get("exists"),
+                              str(item.get("scope") or "") != "game"),
         )
         for item in known:
             path = str(item.get("path") or "")
-            if os.path.isdir(path):
+            if item.get("configured") or os.path.isdir(path):
                 root = path
                 break
     reason = "" if (usable or root) else "The catalogue knows no save folder for this platform."

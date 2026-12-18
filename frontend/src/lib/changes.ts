@@ -193,6 +193,10 @@ export const CHANGES: Record<string, Change[]> = {
   // (#562 fixed the 16 px restored-width shrink), a reader from 0.21.24 draws
   // it above, and nobody is on 0.21.25.
   '0.21.26': [],
+  // Empty on purpose: PS2 save sync wrote memory cards to the folder PCSX2
+  // never opens; only someone playing a PS2 game saw it, and the fix is in the
+  // release notes rather than a card.
+  '0.21.27': [],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
