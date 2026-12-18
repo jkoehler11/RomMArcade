@@ -21,6 +21,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_displays',
       args: {},
     })
+    expect(routeToCommand('GET', '/api/deeplink')).toEqual({
+      command: 'core_deeplink_get',
+      args: {},
+    })
+    expect(routeToCommand('POST', '/api/deeplink', { url: 'rommarcade://open?rom=7' })).toEqual({
+      command: 'core_deeplink_push',
+      args: { body: { url: 'rommarcade://open?rom=7' } },
+    })
     expect(routeToCommand('GET', '/api/log?lines=500')).toEqual({
       command: 'core_log_tail',
       args: { lines: 500 },

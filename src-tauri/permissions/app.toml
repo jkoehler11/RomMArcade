@@ -42,6 +42,8 @@ commands.allow = [
   "core_config_get",
   "core_debug",
   "core_displays",
+  "core_deeplink_get",
+  "core_deeplink_push",
   "core_config_test",
   "core_servers_list",
   "core_servers_add",

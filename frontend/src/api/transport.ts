@@ -68,6 +68,12 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/displays') {
     return invocation('core_displays', {})
   }
+  if (upper === 'GET' && path === '/api/deeplink') {
+    return invocation('core_deeplink_get', {})
+  }
+  if (upper === 'POST' && path === '/api/deeplink') {
+    return invocation('core_deeplink_push', { body: body ?? {} })
+  }
   if (upper === 'POST' && path === '/api/config/test') {
     return invocation('core_config_test', { body: body ?? {} })
   }

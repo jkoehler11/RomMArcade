@@ -67,6 +67,8 @@ pub struct CoreState {
     pub device_identifier: String,
     pub native: NativeService,
     pub notes: Mutex<NotesState>,
+    /// The pending deep-link target: the last URL opened while the page loads.
+    pub deeplinks: Mutex<Option<Value>>,
 }
 
 #[derive(Default)]
@@ -127,6 +129,7 @@ impl CoreState {
             device_identifier,
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
+            deeplinks: Mutex::new(None),
         }
     }
 }
@@ -792,6 +795,96 @@ fn emulation_core(
     native
         .emulibrary()
         .map_err(|error| CommandError::new(409, error.message))
+}
+
+fn deeplink_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().map(|n| n != 0.0).unwrap_or(false),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    }
+}
+
+fn deeplink_text(data: Option<&Map<String, Value>>, key: &str) -> String {
+    data.and_then(|map| map.get(key))
+        .filter(|value| deeplink_truthy(value))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default()
+}
+
+fn deeplink_rom(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(number) => number
+            .as_i64()
+            .or_else(|| number.as_f64().map(|float| float as i64)),
+        Value::String(text) => text.trim().parse::<i64>().ok(),
+        Value::Bool(flag) => Some(i64::from(*flag)),
+        _ => None,
+    }
+}
+
+/// `GET /api/deeplink`: take the pending deep-link target, once.
+pub fn deeplink_take_payload(core: &CoreState) -> Value {
+    let target = core
+        .deeplinks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    json!({"target": target})
+}
+
+/// Queue a target and switch servers when the link names one; a link opened
+/// from another server lands on that server's game.
+pub fn deeplink_accept(core: &CoreState, target: Value) -> Value {
+    let server = target
+        .get("server")
+        .filter(|value| deeplink_truthy(value))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default();
+    if !server.is_empty() && core.status.config().activate_server(&server).is_ok() {
+        *core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = NotesState::default();
+    }
+    *core
+        .deeplinks
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(target.clone());
+    json!({"target": target})
+}
+
+/// `POST /api/deeplink`: a `{url}` link or a `{rom, platform, name, play,
+/// server}` body, stored as the pending target.
+pub fn deeplink_push_payload(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let data = body.as_object();
+    let url = data
+        .and_then(|map| map.get("url"))
+        .filter(|value| deeplink_truthy(value));
+    let target = if let Some(raw) = url {
+        crate::domain::deeplink::parse_deeplink(&crate::domain::config::py_string(raw))
+            .map_err(|message| CommandError::new(400, message))?
+    } else if let Some(raw_rom) = data
+        .and_then(|map| map.get("rom"))
+        .filter(|value| deeplink_truthy(value))
+    {
+        let rom = deeplink_rom(raw_rom)
+            .ok_or_else(|| CommandError::new(400, "The link has a ROM id that is not a number."))?;
+        json!({
+            "rom": rom,
+            "platform": deeplink_text(data, "platform"),
+            "name": deeplink_text(data, "name"),
+            "play": data.and_then(|map| map.get("play")).map(deeplink_truthy).unwrap_or(false),
+            "server": deeplink_text(data, "server"),
+            "at": crate::domain::deeplink::local_stamp(),
+        })
+    } else {
+        return Err(CommandError::new(400, "A RomMArcade URL is required."));
+    };
+    Ok(deeplink_accept(core, target))
 }
 
 /// `GET /api/debug`: identity, the masked config and the paths the service
@@ -3180,6 +3273,34 @@ pub fn core_displays(status: tauri::State<'_, Arc<StatusService>>) -> Value {
     displays_payload(&status)
 }
 
+fn focus_main_window(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn core_deeplink_get(core: tauri::State<'_, Arc<CoreState>>, app: tauri::AppHandle) -> Value {
+    let payload = deeplink_take_payload(&core);
+    if !payload["target"].is_null() {
+        // Taking a target is the shell saying "here it is": bring the window
+        // forward like the Python service's focus hook does.
+        focus_main_window(&app);
+    }
+    payload
+}
+
+#[tauri::command]
+pub fn core_deeplink_push(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    deeplink_push_payload(&core, &body.unwrap_or_else(|| json!({})))
+}
+
 #[tauri::command]
 pub fn core_config_test(
     status: tauri::State<'_, Arc<StatusService>>,
@@ -3750,6 +3871,7 @@ mod tests {
             device_identifier: "rommarcade-test".to_string(),
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
+            deeplinks: Mutex::new(None),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -3799,6 +3921,7 @@ mod tests {
             device_identifier: "rommarcade-test".to_string(),
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
+            deeplinks: Mutex::new(None),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -3911,6 +4034,7 @@ mod tests {
             device_identifier: "rommarcade-test".to_string(),
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
+            deeplinks: Mutex::new(None),
         }
     }
 
@@ -4558,5 +4682,79 @@ mod tests {
             .unwrap();
         let data = displays_payload(&status);
         assert_eq!(data["current"], json!("DP-3"));
+    }
+
+    #[test]
+    fn deeplink_push_stores_a_target_the_next_read_takes_once() {
+        let core = core_for(&temp_dir("deeplink-queue"), "http://127.0.0.1:1");
+        assert!(deeplink_take_payload(&core)["target"].is_null());
+        let pushed = deeplink_push_payload(
+            &core,
+            &json!({"url": "rommarcade://open?rom=180&play=1&name=1942"}),
+        )
+        .unwrap();
+        assert_eq!(pushed["target"]["rom"], json!(180));
+        assert_eq!(pushed["target"]["play"], json!(true));
+        assert_eq!(pushed["target"]["name"], json!("1942"));
+        assert_eq!(pushed["target"]["server"], json!(""));
+        let taken = deeplink_take_payload(&core);
+        assert_eq!(taken["target"]["rom"], json!(180));
+        assert!(deeplink_take_payload(&core)["target"].is_null());
+        assert!(deeplink_take_payload(&core)["target"].is_null());
+
+        let by_rom = deeplink_push_payload(
+            &core,
+            &json!({"rom": 9, "platform": "gba", "name": "Advance", "play": true}),
+        )
+        .unwrap();
+        assert_eq!(by_rom["target"]["rom"], json!(9));
+        assert_eq!(by_rom["target"]["platform"], json!("gba"));
+        assert_eq!(by_rom["target"]["play"], json!(true));
+    }
+
+    #[test]
+    fn deeplink_push_rejects_bad_bodies_and_switches_to_a_named_server() {
+        let core = core_for(&temp_dir("deeplink-errors"), "http://127.0.0.1:1");
+        let empty = deeplink_push_payload(&core, &json!({})).unwrap_err();
+        assert_eq!(empty.status, 400);
+        assert_eq!(empty.error, "A RomMArcade URL is required.");
+        let wrong =
+            deeplink_push_payload(&core, &json!({"url": "http://rommarcade/x"})).unwrap_err();
+        assert_eq!(wrong.status, 400);
+        assert_eq!(wrong.error, "A RomMArcade link starts with rommarcade://");
+        let nameless =
+            deeplink_push_payload(&core, &json!({"url": "rommarcade://open"})).unwrap_err();
+        assert_eq!(nameless.status, 400);
+        assert_eq!(
+            nameless.error,
+            "The link does not name a ROM id or a platform."
+        );
+
+        let config = core.status.config();
+        config
+            .add_server(
+                "http://one.local:7676",
+                Some(&json!({"mode": "token", "token": "rmm_one"})),
+                "One",
+                true,
+                Some("srv_one"),
+            )
+            .unwrap();
+        config
+            .add_server(
+                "http://two.local:7676",
+                Some(&json!({"mode": "token", "token": "rmm_two"})),
+                "Two",
+                false,
+                Some("srv_two"),
+            )
+            .unwrap();
+        assert_eq!(config.active_server().unwrap()["id"], json!("srv_one"));
+        deeplink_push_payload(
+            &core,
+            &json!({"url": "rommarcade://open?rom=5&server=srv_two"}),
+        )
+        .unwrap();
+        assert_eq!(config.active_server().unwrap()["id"], json!("srv_two"));
     }
 }

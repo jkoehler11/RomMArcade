@@ -11,9 +11,15 @@ const pulse = vi.hoisted(() => ({
   jobs: [] as Record<string, unknown>[],
   calls: 0,
 }))
+const tauri = vi.hoisted(() => ({
+  active: false,
+  lookups: 0,
+  target: null as null | { rom: number; platform: string; name: string; play: boolean; server: string; at: string },
+}))
 const invalidated = vi.hoisted(() => ({ keys: [] as unknown[][] }))
 const said = vi.hoisted(() => ({ toasts: [] as string[] }))
 
+vi.mock('@/lib/tauri', () => ({ isTauri: () => tauri.active }))
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: () => ({
     invalidateQueries: (arg: { queryKey: unknown[] }) => {
@@ -26,6 +32,10 @@ vi.mock('@/api/client', () => ({
     pulse: async () => {
       pulse.calls += 1
       return { downloads: pulse.jobs }
+    },
+    deeplink: async () => {
+      tauri.lookups += 1
+      return { target: tauri.target }
     },
     downloads: async () => ({ downloads: pulse.jobs }),
     cancelDownload: async () => ({}),
@@ -43,6 +53,9 @@ describe('the install pulse', () => {
     pulse.calls = 0
     invalidated.keys = []
     said.toasts = []
+    tauri.active = false
+    tauri.lookups = 0
+    tauri.target = null
   })
 
   it('invalidates the library when the queue empties, not on every idle pulse', async () => {
@@ -92,5 +105,31 @@ describe('the install pulse', () => {
     await store.pollPulse()
     await store.pollPulse()
     expect(said.toasts.filter((line) => line.includes('cancelled'))).toEqual(['ActRaiser cancelled'])
+  })
+
+  it('asks the desktop shell\'s deeplink queue only in a Tauri window and hands a target off once', async () => {
+    const store = useDownloadsStore()
+    const seen: unknown[] = []
+    tauri.active = true
+    tauri.target = {
+      rom: 180,
+      platform: '',
+      name: '1942',
+      play: true,
+      server: '',
+      at: '2026-12-18T16:00:00+0000',
+    }
+    await store.pollPulse((target) => seen.push(target))
+    expect(seen).toEqual([tauri.target])
+    expect(tauri.lookups).toBe(1)
+
+    tauri.target = null
+    await store.pollPulse((target) => seen.push(target))
+    expect(seen).toHaveLength(1)
+    expect(tauri.lookups).toBe(2)
+
+    tauri.active = false
+    await store.pollPulse((target) => seen.push(target))
+    expect(tauri.lookups).toBe(2)
   })
 })
