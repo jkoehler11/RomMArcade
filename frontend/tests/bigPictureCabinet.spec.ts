@@ -390,13 +390,13 @@ describe('Big Picture lock gate (#287)', () => {
 
   it('does not trust a payload fetched before the attempt', async () => {
     vi.useFakeTimers()
-    // The store still holds the pre-unlock fact (`authorized: false`) while the
-    // lock call fails: reading it is how a rejected lock toasted success over a
-    // live unlock (#292). The answer has to come from after the attempt.
+    // The session is live when the timer fires and the lock call fails: the
+    // answer has to come from after the attempt, not from the payload that
+    // was cached before it (#292).
     apiMock.lockRejects = true
     apiMock.refreshAuthorized = true
     refresh.calls = 0
-    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true } })
     state.platforms = ref({ platforms: PLATFORMS })
     state.roms = ref({ items: [] })
     location.hash = '#/snes'
@@ -436,15 +436,19 @@ describe('Big Picture lock gate (#287)', () => {
 
   it('leaves the shelf only when the session is actually gone', async () => {
     vi.useFakeTimers()
+    lock.calls = 0
     apiMock.lockRejects = false
-    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true } })
     state.platforms = ref({ platforms: PLATFORMS })
     state.roms = ref({ items: [] })
     location.hash = '#/snes'
     const wrapper = mountApp()
     await vi.runOnlyPendingTimersAsync()
+    // The mount-armed clock already fired once above; this input arms a new one.
+    lock.calls = 0
     document.dispatchEvent(new Event('pointerdown'))
     await vi.advanceTimersByTimeAsync(2100)
+    expect(lock.calls).toBe(1)
     expect(wrapper.text()).not.toContain('Locking did not go through.')
     vi.useRealTimers()
   })
@@ -507,6 +511,94 @@ describe('Big Picture lock answer level (#295)', () => {
     expect(seenToast.messages).toContain('Big Picture locked after inactivity.')
     expect(wrapper.text()).not.toContain('Locking did not go through.')
     apiMock.refreshFails = false
+    vi.useRealTimers()
+  })
+})
+
+
+describe('Big Picture idle relock (#551)', () => {
+  const LOCKED_TOAST = 'Big Picture locked after inactivity.'
+
+  it('stays quiet on an already-locked shelf across two more idle windows', async () => {
+    vi.useFakeTimers()
+    lock.calls = 0
+    seenToast.messages.length = 0
+    apiMock.lockRejects = false
+    apiMock.refreshAuthorized = false
+    // A live session: the one relock that happens here is a real transition
+    // and its refresh answers authorized: false.
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    document.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    expect(lock.calls).toBe(1)
+    expect(seenToast.messages.filter((message) => message === LOCKED_TOAST)).toHaveLength(1)
+    // The cabinet is locked now: two idle windows with no input must neither
+    // POST /api/kiosk/lock nor toast again.
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    expect(lock.calls).toBe(1)
+    expect(seenToast.messages.filter((message) => message === LOCKED_TOAST)).toHaveLength(1)
+    apiMock.refreshAuthorized = undefined
+    vi.useRealTimers()
+  })
+
+  it('re-arms on the false to true unlock through the status watch with no input', async () => {
+    vi.useFakeTimers()
+    lock.calls = 0
+    seenToast.messages.length = 0
+    apiMock.lockRejects = false
+    apiMock.refreshAuthorized = false
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: false } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    await vi.runOnlyPendingTimersAsync()
+    // Locked cabinet: no timer armed, so no idle window does anything.
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    expect(lock.calls).toBe(0)
+    // The operator unlocks: the refreshed status says authorized: true and the
+    // watch arms the clock with no extra key press or pointer event.
+    state.status.value = {
+      configured: true,
+      lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true },
+    }
+    await vi.runOnlyPendingTimersAsync()
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    expect(lock.calls).toBe(1)
+    apiMock.refreshAuthorized = undefined
+    vi.useRealTimers()
+  })
+
+  it('skips the POST and the toast when the cabinet is locked by the time the timer fires', async () => {
+    vi.useFakeTimers()
+    lock.calls = 0
+    seenToast.messages.length = 0
+    apiMock.lockRejects = false
+    apiMock.refreshAuthorized = undefined
+    state.status = ref({ configured: true, lock: { enabled: true, platforms: [], idle_seconds: 2, authorized: true } })
+    state.platforms = ref({ platforms: PLATFORMS })
+    state.roms = ref({ items: [] })
+    location.hash = '#/snes'
+    const wrapper = mountApp()
+    // Another path locked the cabinet after the mount-armed clock was set; the
+    // payload now says locked in place, so the pending timer is the late one.
+    ;(state.status.value as { lock: { authorized: boolean } }).lock.authorized = false
+    await vi.advanceTimersByTimeAsync(2100)
+    await vi.runOnlyPendingTimersAsync()
+    expect(lock.calls).toBe(0)
+    expect(seenToast.messages).not.toContain(LOCKED_TOAST)
+    expect(wrapper.text()).not.toContain('Locking did not go through.')
     vi.useRealTimers()
   })
 })
