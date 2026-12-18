@@ -53,6 +53,8 @@ pub fn run() {
             commands::status::app_status,
             commands::status::backend_retry,
             commands::core::core_log_tail,
+            commands::core::core_favorites,
+            commands::core::core_set_favorite,
             commands::core::core_rom_by_igdb,
             commands::core::core_task,
             commands::core::core_supported_platforms,

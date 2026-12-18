@@ -101,6 +101,14 @@ export function routeToCommand(
     const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
     return invocation('core_rom_achievements', { rom: Number(achievementsRoute[1] ?? ''), fresh })
   }
+  if (upper === 'GET' && path === '/api/favorites') {
+    const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
+    return invocation('core_favorites', { fresh })
+  }
+  const favoriteRoute = path.match(/^\/api\/roms\/(\d+)\/favorite$/)
+  if (upper === 'POST' && favoriteRoute) {
+    return invocation('core_set_favorite', { rom: Number(favoriteRoute[1] ?? ''), body: body ?? {} })
+  }
   const igdbRoute = path.match(/^\/api\/roms\/by-igdb\/(\d+)$/)
   if (upper === 'GET' && igdbRoute) {
     return invocation('core_rom_by_igdb', { igdb: Number(igdbRoute[1] ?? '') })

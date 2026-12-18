@@ -986,6 +986,172 @@ pub fn installs_repair_payload(core: &CoreState) -> Result<Value, CommandError> 
     Ok(json!({"removed": removed, "installs": installs}))
 }
 
+// -- favorites --------------------------------------------------------------
+
+const FAVORITES_TTL: Duration = Duration::from_secs(40);
+
+/// Pick the caller's favorites collection out of RomM's collection rows and
+/// build the favorites payload.
+pub fn favorite_selection(rows: &[Value], me: &Value, can_write: bool) -> Value {
+    let favorites: Vec<&Value> = rows
+        .iter()
+        .filter(|row| row.is_object() && value_truthy(row.get("is_favorite")))
+        .collect();
+    let me_id = int_of(me.get("id"));
+    let me_name = or_empty(me.get("username"));
+    let mut selected: Option<&Value> = favorites.iter().copied().find(|row| {
+        let owner_id = int_of(row.get("user_id"));
+        let owner = {
+            let username = or_empty(row.get("owner_username"));
+            if username.is_empty() {
+                or_empty(row.get("owner"))
+            } else {
+                username
+            }
+        };
+        (me_id != 0 && owner_id == me_id) || (!me_name.is_empty() && owner == me_name)
+    });
+    if selected.is_none() && favorites.len() == 1 {
+        selected = Some(favorites[0]);
+    }
+    let (id, name, count, ids) = match selected {
+        Some(row) => {
+            let mut ids: Vec<i64> = row
+                .get("rom_ids")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().map(|value| int_of(Some(value))).collect())
+                .unwrap_or_else(Vec::new);
+            ids.truncate(500);
+            let listed = int_of(row.get("rom_count"));
+            let count = if listed != 0 {
+                listed
+            } else {
+                ids.len() as i64
+            };
+            (int_of(row.get("id")), or_empty(row.get("name")), count, ids)
+        }
+        None => (0, String::new(), 0, Vec::new()),
+    };
+    json!({
+        "id": id,
+        "name": name,
+        "count": count,
+        "ids": ids,
+        "can_write": can_write,
+    })
+}
+
+/// `GET /api/favorites`: the caller's Favorites collection, newly created
+/// favorites included after a write.
+pub fn favorites_from(core: &CoreState, fresh: bool) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("favorites:{server_id}");
+    if !fresh {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.achievements.get(&key) {
+            if at.elapsed() < FAVORITES_TTL {
+                return Ok(value.clone());
+            }
+        }
+    }
+    let client = active_client(config)?;
+    let (mut rows, can_write) = match client.collections() {
+        Ok(rows) => (rows, true),
+        Err(error) if error.status == 403 => (Vec::new(), false),
+        Err(error) => return Err(CommandError::new(502, error.message)),
+    };
+    if can_write {
+        if let Ok(smart) = client.smart_collections() {
+            rows.extend(smart);
+        }
+    }
+    let me = cached_me(core, &client, &server_id);
+    let payload = favorite_selection(&rows, &me, can_write);
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .insert(key, (Instant::now(), payload.clone()));
+    Ok(payload)
+}
+
+fn forget_cache_key(core: &CoreState, key: &str) {
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .remove(key);
+}
+
+/// `POST /api/roms/{id}/favorite`: star or unstar a game by moving it in or out
+/// of the caller's Favorites collection.
+pub fn set_favorite_from(
+    core: &CoreState,
+    rom_id: i64,
+    favorite: bool,
+) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let client = active_client(config)?;
+    let current = favorites_from(core, true)?;
+    if !value_truthy(current.get("can_write")) {
+        return Err(CommandError::new(
+            403,
+            "This RomM token cannot change collections. Favorites need the collections.write scope: pair RomMArcade again, or use a token that has it.",
+        ));
+    }
+    let mut collection_id = int_of(current.get("id"));
+    if collection_id == 0 {
+        let created = match client.create_collection("Favorites", "", false, true) {
+            Ok(created) => created,
+            Err(error) if error.status == 409 => {
+                return Err(CommandError::new(
+                    409,
+                    "RomM already has a collection named Favorites that is not the favorites collection. Rename or delete it in RomM, then try again.",
+                ));
+            }
+            Err(error) => {
+                return Err(CommandError::new(
+                    if error.status != 0 { error.status } else { 502 },
+                    error.message,
+                ));
+            }
+        };
+        collection_id = int_of(created.get("id"));
+        if collection_id == 0 {
+            return Err(CommandError::new(
+                502,
+                "RomM did not return the new Favorites collection.",
+            ));
+        }
+    }
+    let outcome = if favorite {
+        client.add_collection_roms(collection_id, &[rom_id])
+    } else {
+        client.remove_collection_roms(collection_id, &[rom_id])
+    };
+    if let Err(error) = outcome {
+        if error.status == 403 {
+            return Err(CommandError::new(
+                403,
+                "RomM refused the change: this token needs collections.write.",
+            ));
+        }
+        return Err(CommandError::new(
+            if error.status != 0 { error.status } else { 502 },
+            error.message,
+        ));
+    }
+    forget_cache_key(core, &format!("favorites:{server_id}"));
+    forget_cache_key(core, &format!("collections:{server_id}"));
+    let after = favorites_from(core, true)?;
+    Ok(json!({"rom_id": rom_id, "favorite": favorite, "favorites": after}))
+}
+
 /// `GET /api/roms/by-igdb/{id}`: map an IGDB id to the local game, 404 when
 /// RomM does not have that game.
 pub fn rom_by_igdb_from(core: &CoreState, igdb_id: i64) -> Result<Value, CommandError> {
@@ -1953,6 +2119,31 @@ pub fn core_emulation_layout_set(
 }
 
 #[tauri::command]
+pub fn core_favorites(
+    core: tauri::State<'_, Arc<CoreState>>,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    favorites_from(&core, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_set_favorite(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let favorite = match body
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|map| map.get("favorite"))
+    {
+        None | Some(Value::Null) => true,
+        Some(value) => crate::domain::config::truthy(value),
+    };
+    set_favorite_from(&core, rom, favorite)
+}
+
+#[tauri::command]
 pub fn core_rom_by_igdb(
     core: tauri::State<'_, Arc<CoreState>>,
     igdb: i64,
@@ -2565,6 +2756,31 @@ mod tests {
         assert_eq!(data["total"], json!(2));
         assert_eq!(data["genres"][0], json!({"name": "Action", "count": 2}));
         assert_eq!(data["genres"][1], json!({"name": "rpg", "count": 1}));
+    }
+
+    #[test]
+    fn favorite_selection_matches_the_owner_or_the_only_candidate() {
+        let rows = [
+            json!({"id": 1, "name": "Favorites", "is_favorite": true, "user_id": 9,
+                   "owner_username": "someone", "rom_count": 2, "rom_ids": [10, 11]}),
+            json!({"id": 2, "name": "Favorites", "is_favorite": true, "user_id": 1,
+                   "owner_username": "james", "rom_count": 5, "rom_ids": [10, 11, 12]}),
+            json!({"id": 3, "name": "Other", "is_favorite": false, "user_id": 1}),
+        ];
+        let data = favorite_selection(&rows, &json!({"id": 1, "username": "james"}), true);
+        assert_eq!(data["id"], json!(2));
+        assert_eq!(data["count"], json!(5));
+        assert_eq!(data["ids"], json!([10, 11, 12]));
+        assert_eq!(data["can_write"], json!(true));
+        let only = favorite_selection(&rows[..1], &json!({}), false);
+        assert_eq!(only["id"], json!(1));
+        assert_eq!(only["name"], json!("Favorites"));
+        assert_eq!(only["can_write"], json!(false));
+        let none = favorite_selection(&rows[2..], &json!({}), true);
+        assert_eq!(
+            none,
+            json!({"id": 0, "name": "", "count": 0, "ids": [], "can_write": true})
+        );
     }
 
     #[test]

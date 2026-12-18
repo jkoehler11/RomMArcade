@@ -17,6 +17,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_log_tail',
       args: { lines: 500 },
     })
+    expect(routeToCommand('GET', '/api/favorites?fresh=1')).toEqual({
+      command: 'core_favorites',
+      args: { fresh: true },
+    })
+    expect(routeToCommand('POST', '/api/roms/404/favorite', { favorite: false })).toEqual({
+      command: 'core_set_favorite',
+      args: { rom: 404, body: { favorite: false } },
+    })
     expect(routeToCommand('GET', '/api/roms/by-igdb/1234')).toEqual({
       command: 'core_rom_by_igdb',
       args: { igdb: 1234 },

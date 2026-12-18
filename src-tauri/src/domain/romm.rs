@@ -299,6 +299,72 @@ impl RomMClient {
         Err(RomMError::new(message, status.as_u16(), detail, ""))
     }
 
+    fn send_multipart(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        fields: &[(&str, &str)],
+        timeout: Duration,
+    ) -> Result<Value, RomMError> {
+        let boundary = format!("RomMArcade{}", std::process::id());
+        let mut body: Vec<u8> = Vec::new();
+        for (name, value) in fields {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let url = self.url(path, params);
+        let mut request = self
+            .client
+            .request(reqwest::Method::POST, &url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .timeout(timeout);
+        for (name, value) in &self.headers {
+            if name.eq_ignore_ascii_case("authorization") {
+                request = request.header(name.as_str(), value.as_str());
+            }
+        }
+        let response = request
+            .send()
+            .map_err(|error| self.map_transport_error(error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = reason_for(status);
+            let raw = response.text().unwrap_or_default();
+            let detail: Value = if raw.trim().is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&raw).unwrap_or(Value::Null)
+            };
+            let message = describe_http_error(status, &detail, &reason);
+            return Err(RomMError::new(message, status.as_u16(), detail, ""));
+        }
+        let raw = response
+            .bytes()
+            .map_err(|error| self.map_transport_error(error))?;
+        if raw.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&raw).map_err(|_| {
+            RomMError::new(
+                "The server answered with something that was not JSON.",
+                0,
+                Value::Null,
+                "",
+            )
+        })
+    }
+
     pub fn json(
         &self,
         method: &str,
@@ -478,6 +544,73 @@ impl RomMClient {
             Err(error) if error.status == 404 => Ok(None),
             Err(error) => Err(error),
         }
+    }
+
+    // -- collections ------------------------------------------------------
+    pub fn collections(&self) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", "/api/collections", &[], None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
+    pub fn smart_collections(&self) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", "/api/collections/smart", &[], None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
+    pub fn create_collection(
+        &self,
+        name: &str,
+        description: &str,
+        is_public: bool,
+        is_favorite: bool,
+    ) -> Result<Value, RomMError> {
+        let params = [
+            (
+                "is_public".to_string(),
+                if is_public { "true" } else { "false" }.to_string(),
+            ),
+            (
+                "is_favorite".to_string(),
+                if is_favorite { "true" } else { "false" }.to_string(),
+            ),
+        ];
+        let data = self.send_multipart(
+            "/api/collections",
+            &params,
+            &[("name", name), ("description", description)],
+            Duration::from_secs(60),
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn add_collection_roms(
+        &self,
+        collection_id: i64,
+        rom_ids: &[i64],
+    ) -> Result<Value, RomMError> {
+        let data = self.json(
+            "POST",
+            &format!("/api/collections/{collection_id}/roms"),
+            &[],
+            Some(&json!({"rom_ids": rom_ids})),
+            Some(Duration::from_secs(60)),
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn remove_collection_roms(
+        &self,
+        collection_id: i64,
+        rom_ids: &[i64],
+    ) -> Result<Value, RomMError> {
+        let data = self.json(
+            "DELETE",
+            &format!("/api/collections/{collection_id}/roms"),
+            &[],
+            Some(&json!({"rom_ids": rom_ids})),
+            Some(Duration::from_secs(60)),
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
     }
 
     // -- notes ------------------------------------------------------------
