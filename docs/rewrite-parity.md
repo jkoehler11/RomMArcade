@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 30 ported, 149 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 38 ported, 141 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -48,6 +48,14 @@ Summary: 179 routes, 30 ported, 149 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` / `platform_choice` (catalogue minus used keys, sorted) |
 | GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` / `favorite_selection` (40 s cache; owner match, single-row fallback) |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` (creates Favorites via multipart when absent, add/remove ROM, 403/409 sentences) |
+| GET | `/api/collections` | ported | `core_collections` | `commands/core.rs`: `collections_from` / `collection_row` (40 s cache, 403 can_write, smart rows merged) |
+| POST | `/api/collections` | ported | `core_collection_create` | `commands/core.rs`: `collection_create_from` (name required 400, named roms added after create) |
+| GET | `/api/collections/{id}` | ported | `core_collection_get` | `commands/core.rs`: `collection_get_from` (snapshot lookup, 404 sentence) |
+| PUT | `/api/collections/{id}` | ported | `core_collection_update` | `commands/core.rs`: `collection_update_from` (omitted rom_ids resend the current membership) |
+| DELETE | `/api/collections/{id}` | ported | `core_collection_delete` | `commands/core.rs`: `collection_delete_from` (`{deleted}`, cache dropped) |
+| POST | `/api/collections/{id}/roms` | ported | `core_collection_roms_add` | `commands/core.rs`: `collection_membership_from` (400 empty, refetched row) |
+| DELETE | `/api/collections/{id}/roms` | ported | `core_collection_roms_remove` | `commands/core.rs`: `collection_membership_from` (400 empty, refetched row) |
+| GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` (kind fallback, 404/422 read empty, 40 s cache) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -75,16 +83,16 @@ caches follow the same file.
 | POST | `/api/bios/local/delete` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/bios/local/upload` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/bios/repair` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/collections` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/collections` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| DELETE | `/api/collections/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/collections/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| PUT | `/api/collections/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/collections` | ported | `core_collections` | `commands/core.rs`: `collections_from` |
+| POST | `/api/collections` | ported | `core_collection_create` | `commands/core.rs`: `collection_create_from` |
+| DELETE | `/api/collections/({id})` | ported | `core_collection_delete` | `commands/core.rs`: `collection_delete_from` |
+| GET | `/api/collections/({id})` | ported | `core_collection_get` | `commands/core.rs`: `collection_get_from` |
+| PUT | `/api/collections/({id})` | ported | `core_collection_update` | `commands/core.rs`: `collection_update_from` |
 | GET | `/api/collections/({id})/cover(?:/({id}))?` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| DELETE | `/api/collections/({id})/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| DELETE | `/api/collections/({id})/roms` | ported | `core_collection_roms_remove` | `commands/core.rs`: `collection_membership_from` |
 | GET | `/api/collections/({id})/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/collections/({id})/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/collections/virtual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| POST | `/api/collections/({id})/roms` | ported | `core_collection_roms_add` | `commands/core.rs`: `collection_membership_from` |
+| GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` |
 | GET | `/api/collections/virtual/cover` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/collections/virtual/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
@@ -258,4 +266,3 @@ caches follow the same file.
 |---|---|---|
 | `GET /`, `GET /index.html` and the other `rommarcade/web` assets | in progress | The Tauri window serves the bundled `frontend/` tree in Phase 1; the Python service still serves the same files for the browser and headless `serve` mode until Phase 7 removes it. |
 | `GET /assets/romm/*` | dropped | It is the RomM asset pass-through the browser used before covers were proxied through `/api/*`; the proxy routes stay and are listed above. |
-
