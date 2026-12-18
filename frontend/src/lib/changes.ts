@@ -177,6 +177,13 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.23': [
     { text: 'The Jukebox bar sits at the bottom of the window again, with the minimise button that folds it into a pill.' },
   ],
+  // #553, #521 and #551.  #507's renderer guard is Tauri-only and the published
+  // assets stay pywebview until #272, so it has no line for a card reader here.
+  '0.21.24': [
+    { text: 'The last row of a page scrolls clear of the Jukebox bar, and the Activities tray and toasts sit above it when the bar wraps on a narrow window.' },
+    { text: "When an emulator update check fails, the Updates page says it couldn't check the installed emulators, with the raw error under Details." },
+    { text: "A cabinet that is already locked no longer shows 'Big Picture locked after inactivity' again every two minutes.", bigPicture: true },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):

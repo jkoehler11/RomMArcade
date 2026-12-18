@@ -67,6 +67,23 @@ describe('changesSince', () => {
     expect(lines[0]).not.toContain('window controls')
   })
 
+  it('draws the 0.21.24 card for the bar, Updates and cabinet fixes', () => {
+    const home = texts('0.21.23', '0.21.24')
+    expect(home).toHaveLength(2)
+    expect(home.some((line) => line.includes('scrolls clear of the Jukebox bar'))).toBe(true)
+    expect(home.some((line) => line.includes('raw error under Details'))).toBe(true)
+    expect(home.join(' ')).not.toContain('Big Picture locked after inactivity')
+    const cabinet = texts('0.21.23', '0.21.24', true)
+    expect(cabinet).toHaveLength(3)
+    expect(cabinet.some((line) => line.includes("'Big Picture locked after inactivity'"))).toBe(true)
+    // A reader crossing from 0.21.22 or 0.21.21 still gets the 0.21.23 bar line.
+    expect(texts('0.21.22', '0.21.24')).toHaveLength(3)
+    expect(texts('0.21.21', '0.21.24')).toHaveLength(3)
+    expect(texts('0.21.22', '0.21.24', true)).toHaveLength(4)
+    expect(texts('0.21.20', '0.21.24')).toHaveLength(9)
+    expect(texts('0.21.20', '0.21.24', true)).toHaveLength(11)
+  })
+
   it('orders versions numerically, not as strings', () => {
     expect(compareVersions('0.20.10', '0.20.9')).toBe(1)
     expect(compareVersions('0.9.0', '0.10.0')).toBe(-1)
