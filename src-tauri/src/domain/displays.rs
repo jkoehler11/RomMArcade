@@ -416,7 +416,7 @@ pub fn list_displays() -> Value {
         } else {
             "windows"
         };
-        return json!({"source": source, "displays": displays});
+        json!({"source": source, "displays": displays})
     }
     #[cfg(target_os = "macos")]
     {
@@ -426,7 +426,7 @@ pub fn list_displays() -> Value {
         );
         let displays = parse_macos(&text);
         let source = if displays.is_empty() { "none" } else { "macos" };
-        return json!({"source": source, "displays": displays});
+        json!({"source": source, "displays": displays})
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
