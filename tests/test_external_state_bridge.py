@@ -14,6 +14,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -95,6 +96,34 @@ class StateReloadTests(unittest.TestCase):
         core.record_playtime(self.rom, 1000.0, 90)
         self.assertEqual(sidecar.playtime_summary(42)["played_secs"], 90)
         self.assertTrue(sidecar.has_playtime(42))
+
+
+class SidecarConfigReloadTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = mock.patch.dict(
+            os.environ, {"ROMARCADE_HOME": self.tmp.name, "HOME": self.tmp.name}
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        from rommarcade.server import App
+
+        self.app = App()
+        self.addCleanup(self.app.downloads.shutdown)
+
+    def test_an_external_config_write_reloads_and_clears_caches(self) -> None:
+        self.assertEqual(self.app.config.get()["servers"], [])
+        self.app._cache["platforms"] = (0.0, {"platforms": []})
+        core = ConfigStore()
+        core.add_server("http://nas:7676", {"mode": "none"}, "NAS")
+        with mock.patch.object(self.app, "_warm_platforms", lambda: None), \
+                mock.patch.object(self.app.emulibrary, "refresh", lambda: None):
+            status, _headers, payload = self.app.dispatch("GET", "/api/servers", {}, None, {})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual([row["name"] for row in payload["servers"]], ["NAS"])
+        self.assertNotIn("platforms", self.app._cache)
+        self.assertEqual(self.app.config.active_server()["name"], "NAS")
 
 
 if __name__ == "__main__":

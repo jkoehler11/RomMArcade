@@ -166,6 +166,49 @@ pub fn servers_list_payload(status: &StatusService) -> Value {
     json!({"servers": servers, "active": active})
 }
 
+pub fn servers_add_payload(status: &StatusService, body: &Value) -> Result<Value, CommandError> {
+    let text = |key: &str| -> String {
+        body.get(key)
+            .filter(|value| !value.is_null())
+            .map(crate::domain::config::py_string)
+            .unwrap_or_default()
+    };
+    let url = text("url");
+    let name = text("name");
+    let auth = body.get("auth").filter(|value| !value.is_null());
+    let activate = body
+        .get("activate")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true);
+    let server = status
+        .config()
+        .add_server(&url, auth, &name, activate, None)
+        .map_err(CommandError::from_config)?;
+    Ok(json!({"server": mask_one(&server)}))
+}
+
+pub fn servers_remove_payload(
+    status: &StatusService,
+    server_id: &str,
+) -> Result<Value, CommandError> {
+    status
+        .config()
+        .remove_server(server_id)
+        .map_err(CommandError::from_config)?;
+    Ok(json!({"ok": true}))
+}
+
+pub fn servers_activate_payload(
+    status: &StatusService,
+    server_id: &str,
+) -> Result<Value, CommandError> {
+    let server = status
+        .config()
+        .activate_server(server_id)
+        .map_err(CommandError::from_config)?;
+    Ok(json!({"server": mask_one(&server), "status": status.server_status(true)}))
+}
+
 pub fn config_test_payload(status: &StatusService, body: &Value) -> Result<Value, CommandError> {
     let url = body
         .get("url")
@@ -294,7 +337,11 @@ pub fn pair_start_payload(state: &CoreState, body: &Value) -> Result<Value, Comm
         "verification_path": verification,
         "verification_url": verification_url,
         "expires_in": data.get("expires_in").cloned().unwrap_or(Value::Null),
-        "interval": data.get("interval").cloned().unwrap_or(json!(5)),
+        "interval": data
+            .get("interval")
+            .filter(|value| crate::domain::config::truthy(value))
+            .cloned()
+            .unwrap_or(json!(5)),
         "server": base,
     }))
 }
@@ -413,7 +460,11 @@ pub fn pair_poll_payload(state: &CoreState, body: &Value) -> Result<Value, Comma
             "username": me.get("username").cloned().unwrap_or(Value::Null),
             "role": me.get("role").cloned().unwrap_or(Value::Null),
         },
-        "scopes": data.get("scopes").cloned().unwrap_or_else(|| json!([])),
+        "scopes": data
+            .get("scopes")
+            .filter(|value| crate::domain::config::truthy(value))
+            .cloned()
+            .unwrap_or_else(|| json!([])),
     }))
 }
 
@@ -473,6 +524,30 @@ pub fn core_config_test(
 #[tauri::command]
 pub fn core_servers_list(status: tauri::State<'_, Arc<StatusService>>) -> Value {
     servers_list_payload(&status)
+}
+
+#[tauri::command]
+pub fn core_servers_add(
+    status: tauri::State<'_, Arc<StatusService>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    servers_add_payload(&status, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_servers_remove(
+    status: tauri::State<'_, Arc<StatusService>>,
+    id: String,
+) -> Result<Value, CommandError> {
+    servers_remove_payload(&status, &id)
+}
+
+#[tauri::command]
+pub fn core_servers_activate(
+    status: tauri::State<'_, Arc<StatusService>>,
+    id: String,
+) -> Result<Value, CommandError> {
+    servers_activate_payload(&status, &id)
 }
 
 #[tauri::command]
@@ -657,6 +732,35 @@ mod tests {
         assert_eq!(refused.status, 401);
         assert_eq!(refused.romm_status, Some(401));
         assert_eq!(refused.error, "The RomM server refused those credentials.");
+    }
+
+    #[test]
+    fn adding_removing_and_activating_a_server_masks_and_persists() {
+        let dir = temp_dir("server-writes");
+        let status = service(&dir, &[]);
+        let added = servers_add_payload(
+            &status,
+            &json!({
+                "url": "nas:7676",
+                "auth": {"mode": "token", "token": "rmm_secret"},
+                "name": "NAS"
+            }),
+        )
+        .unwrap();
+        let server = &added["server"];
+        assert_eq!(server["auth"]["token"], json!("\u{2022}".repeat(8)));
+        assert_eq!(server["auth"]["has_secret"], json!(true));
+        assert!(!added.to_string().contains("rmm_secret"));
+        let id = server["id"].as_str().unwrap().to_string();
+        assert_eq!(servers_list_payload(&status)["active"], json!(id));
+        let activated = servers_activate_payload(&status, &id).unwrap();
+        assert_eq!(activated["server"]["id"], json!(id));
+        assert!(activated["status"].is_object());
+        assert_eq!(
+            servers_remove_payload(&status, &id).unwrap(),
+            json!({"ok": true})
+        );
+        assert_eq!(servers_list_payload(&status)["servers"], json!([]));
     }
 
     #[test]

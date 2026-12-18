@@ -7,7 +7,7 @@ Every route the Python API answers has one row below. State is one of `ported`
 A route with no row is a defect. `in progress` rows name the module, command or
 blocker; the cutover phase cannot start while any remain.
 
-Summary: 179 routes, 3 ported, 176 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 8 ported, 171 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -16,15 +16,22 @@ Summary: 179 routes, 3 ported, 176 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/config` | ported | `core_config_get` | `commands/core.rs`: `config_get_payload`; Python route `GET /api/config` |
 | POST | `/api/config/test` | ported | `core_config_test` | `commands/core.rs`: `config_test_payload` (missing URL 400, refused token 401, probe payload) |
 | GET | `/api/servers` | ported | `core_servers_list` | `commands/core.rs`: `servers_list_payload` (8-bullet mask, active id) |
+| POST | `/api/servers` | ported | `core_servers_add` | `commands/core.rs`: `servers_add_payload` (url, auth, name, `activate` default true) |
+| DELETE | `/api/servers/{id}` | ported | `core_servers_remove` | `commands/core.rs`: `servers_remove_payload` |
+| POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` (masked server plus fresh status) |
+| POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
+| POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` (pending, denied, expired, approved) |
 
-The three ported routes are read-only over the config file (or a live probe):
-rust reads `config.json` from disk on each call, so it matches the sidecar after
-any write the sidecar has made. The sidecar's `ConfigStore` and `StateStore` now
-reload when another writer replaces the file (`tests/test_external_state_bridge.py`),
-so a Rust write is visible to Python without a restart. Config writes, pairing,
-downloads, updates and the library still stay on HTTP until the sidecar clears its
-own caches when an external write lands (server status, library pages) and the
-remaining payload sections (`emulation_status`, the lock answer) have Rust owners.
+The config reads are read-only over the config file (or a live probe): Rust reads
+`config.json` from disk on each call, so it matches the sidecar after any write
+the sidecar has made. The sidecar's `ConfigStore` and `StateStore` reload when
+another writer replaces the file (`tests/test_external_state_bridge.py`), and the
+server reloads the config and clears its caches (`_sync_external_config`) on the
+next request after an external change, so a Rust server-profile write or a pairing
+approval is visible to Python without a restart. `PUT /api/config`, downloads,
+updates and the library still stay on HTTP until the remaining payload sections
+(`emulation_status`, the lock answer) have Rust owners and the other shared
+caches follow the same file.
 
 ## Every route
 
@@ -50,8 +57,8 @@ remaining payload sections (`emulation_status`, the lock answer) have Rust owner
 | GET | `/api/collections/virtual/cover` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/collections/virtual/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
-| POST | `/api/config/pair/poll` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
-| POST | `/api/config/pair/start` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` |
+| POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
 | GET | `/api/controllers` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/cover/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/debug` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
@@ -187,9 +194,9 @@ remaining payload sections (`emulation_status`, the lock answer) have Rust owner
 | POST | `/api/saves/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/search` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/servers` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
-| DELETE | `/api/servers/([A-Za-z0-9_-]+)` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
-| POST | `/api/servers/([A-Za-z0-9_-]+)/activate` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| POST | `/api/servers` | ported | `core_servers_add` | `commands/core.rs`: `servers_add_payload` |
+| DELETE | `/api/servers/{id}` | ported | `core_servers_remove` | `commands/core.rs`: `servers_remove_payload` |
+| POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` |
 | POST | `/api/soundtracks/inspect` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/state-screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |

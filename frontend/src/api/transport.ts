@@ -7,11 +7,12 @@
  * browser tab and the Vitest suite keep working unchanged.
  *
  * Only routes whose Rust payload and side effects match the Python route are
- * flipped.  Config/servers reads and the connection test are safe because the
- * Python ConfigStore reads its file at start and Rust reads it fresh per call.
- * Config writes, pairing, downloads, updates, library, status and media stay on
- * HTTP until the sidecar cache can be told about a Rust write; see
- * `docs/rewrite-parity.md` for each row's reason.
+ * flipped.  The config/servers reads, the connection test, server profile
+ * writes and device pairing are flipped: the sidecar reloads config.json and
+ * clears its caches when the file is replaced (`_sync_external_config`).
+ * PUT /api/config, downloads, updates, library, status and media stay on HTTP
+ * until the sidecar cache and the remaining payload sections have Rust owners;
+ * see `docs/rewrite-parity.md` for each row's reason.
  */
 import { isTauri } from '@/lib/tauri'
 
@@ -59,6 +60,25 @@ export function routeToCommand(
   }
   if (upper === 'GET' && path === '/api/servers') {
     return invocation('core_servers_list', {})
+  }
+  if (upper === 'POST' && path === '/api/servers') {
+    return invocation('core_servers_add', { body: body ?? {} })
+  }
+  const serverRoute = path.match(/^\/api\/servers\/([A-Za-z0-9_-]+)(\/activate)?$/)
+  if (serverRoute) {
+    const id = decodeURIComponent(serverRoute[1] ?? '')
+    if (upper === 'DELETE' && !serverRoute[2]) {
+      return invocation('core_servers_remove', { id })
+    }
+    if (upper === 'POST' && serverRoute[2]) {
+      return invocation('core_servers_activate', { id })
+    }
+  }
+  if (upper === 'POST' && path === '/api/config/pair/start') {
+    return invocation('core_pair_start', { body: body ?? {} })
+  }
+  if (upper === 'POST' && path === '/api/config/pair/poll') {
+    return invocation('core_pair_poll', { body: body ?? {} })
   }
   return null
 }

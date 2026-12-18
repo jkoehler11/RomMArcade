@@ -25,14 +25,33 @@ describe('Rust core transport mapping', () => {
       command: 'core_servers_list',
       args: {},
     })
+    expect(routeToCommand('POST', '/api/servers', { url: 'http://x', name: 'NAS' })).toEqual({
+      command: 'core_servers_add',
+      args: { body: { url: 'http://x', name: 'NAS' } },
+    })
+    expect(routeToCommand('DELETE', '/api/servers/srv_1')).toEqual({
+      command: 'core_servers_remove',
+      args: { id: 'srv_1' },
+    })
+    expect(routeToCommand('POST', '/api/servers/srv-1/activate')).toEqual({
+      command: 'core_servers_activate',
+      args: { id: 'srv-1' },
+    })
+    expect(routeToCommand('POST', '/api/config/pair/start', { url: 'http://x' })).toEqual({
+      command: 'core_pair_start',
+      args: { body: { url: 'http://x' } },
+    })
+    expect(routeToCommand('POST', '/api/config/pair/poll', { device_code: 'abc' })).toEqual({
+      command: 'core_pair_poll',
+      args: { body: { device_code: 'abc' } },
+    })
   })
 
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],
       ['PUT', '/api/config'],
-      ['POST', '/api/servers'],
-      ['POST', '/api/config/pair/start'],
+      ['GET', '/api/servers/srv_1'],
       ['GET', '/api/downloads'],
       ['GET', '/api/update'],
       ['POST', '/api/update/check'],
