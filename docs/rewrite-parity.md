@@ -7,6 +7,10 @@ Every route the Python API answers has one row below. State is one of `ported`
 A route with no row is a defect. `in progress` rows name the module, command or
 blocker; the cutover phase cannot start while any remain.
 
+Phase 6's EmuLibrary C ABI wrapper now exists at `src-tauri/src/native/emulibrary.rs`
+(`emulibrary_version` 1.5.8, ABI 1, smoke-tested on Linux and Windows); the
+`/api/emulation/*` rows below move to `ported` as their commands land on it.
+
 Summary: 179 routes, 8 ported, 171 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
