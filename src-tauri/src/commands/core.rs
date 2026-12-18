@@ -779,6 +779,197 @@ pub fn emulation_layout_set_from(
         })
 }
 
+fn emulation_core(
+    native: &NativeService,
+    config: &ConfigStore,
+) -> Result<std::sync::Arc<crate::native::emulibrary::EmuLibrary>, CommandError> {
+    if !emulation_enabled(config) {
+        return Err(CommandError::new(
+            409,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+        ));
+    }
+    native
+        .emulibrary()
+        .map_err(|error| CommandError::new(409, error.message))
+}
+
+/// `GET /api/emulation/emulators`: the native emulator inventory, optionally
+/// narrowed to one platform.
+pub fn emulation_emulators_from(
+    native: &NativeService,
+    config: &ConfigStore,
+    platform: &str,
+) -> Result<Value, CommandError> {
+    let core = emulation_core(native, config)?;
+    core.call("emulators", &json!({"platform": platform}))
+        .map_err(|error| {
+            CommandError::new(
+                502,
+                format!("EmuLibrary could not scan emulators: {}", error.message),
+            )
+        })
+}
+
+/// `GET /api/emulation/bios`: grouped BIOS/system-file status for a platform.
+pub fn emulation_bios_from(
+    native: &NativeService,
+    config: &ConfigStore,
+    platform: &str,
+    emulator: &str,
+) -> Result<Value, CommandError> {
+    if platform.trim().is_empty() {
+        return Err(CommandError::new(400, "A platform is required."));
+    }
+    let core = emulation_core(native, config)?;
+    let mut chosen = emulator.trim().to_string();
+    if chosen.is_empty() {
+        chosen = emulator_choice(config, native, platform);
+    }
+    let mut payload = json!({"platform": platform});
+    if !chosen.is_empty() {
+        payload["emulator"] = json!(chosen);
+    }
+    match core.call("bios", &payload) {
+        Ok(value) => Ok(value),
+        Err(error) if error.code.as_deref() == Some("PLATFORM_NOT_FOUND") => Ok(json!({
+            "platform": platform,
+            "platform_known": false,
+            "ready": false,
+            "groups": [],
+        })),
+        Err(error) => Err(CommandError::new(
+            502,
+            format!("EmuLibrary could not scan BIOS files: {}", error.message),
+        )),
+    }
+}
+
+/// `GET /api/emulation/saves`: this computer's save artifacts for a platform.
+pub fn emulation_saves_from(
+    native: &NativeService,
+    config: &ConfigStore,
+    platform: &str,
+    emulator: &str,
+    checksum: bool,
+    include_missing: bool,
+) -> Result<Value, CommandError> {
+    if platform.trim().is_empty() {
+        return Err(CommandError::new(400, "A platform is required."));
+    }
+    let core = emulation_core(native, config)?;
+    let mut payload = json!({"platform": platform});
+    if !emulator.trim().is_empty() {
+        payload["emulator"] = json!(emulator.trim());
+    }
+    if checksum {
+        payload["checksum"] = json!(true);
+    }
+    if include_missing {
+        payload["include_missing"] = json!(true);
+    }
+    match core.call("saves", &payload) {
+        Ok(value) => Ok(value),
+        Err(error) if error.code.as_deref() == Some("PLATFORM_NOT_FOUND") => Ok(json!({
+            "platform": platform,
+            "platform_known": false,
+            "count": 0,
+            "saves": [],
+        })),
+        Err(error) => Err(CommandError::new(
+            502,
+            format!("EmuLibrary could not scan saves: {}", error.message),
+        )),
+    }
+}
+
+/// `GET /api/emulation/configs`: named built-in/approved configs, filtered by
+/// emulator, platform, device and free-text `q`, sorted by name and capped by
+/// `limit` (1..200, default 50) the way Python's config store lists them.
+pub fn emulation_configs_from(
+    native: &NativeService,
+    config: &ConfigStore,
+    args: &Value,
+) -> Result<Value, CommandError> {
+    let core = emulation_core(native, config)?;
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let emulator = text("emulator");
+    let platform = text("platform");
+    let device = text("device");
+    let query = text("q").to_lowercase();
+    let limit = args
+        .get("limit")
+        .and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
+        })
+        .map(|value| value.clamp(1, 200))
+        .unwrap_or(50);
+    let mut payload = json!({});
+    if !emulator.is_empty() {
+        payload["emulator"] = json!(emulator);
+    }
+    if !platform.is_empty() {
+        payload["platform"] = json!(platform);
+    }
+    let data = core.call("configs", &payload).map_err(|error| {
+        CommandError::new(
+            502,
+            format!("EmuLibrary could not list configs: {}", error.message),
+        )
+    })?;
+    let mut items: Vec<Value> = data
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    items.retain(|item| {
+        let device_ok = device.is_empty() || or_empty(item.get("device")) == device;
+        let query_ok = if query.is_empty() {
+            true
+        } else {
+            let mut hay = String::new();
+            for key in ["name", "slug", "description", "author", "emulator"] {
+                hay.push_str(&or_empty(item.get(key)).to_lowercase());
+                hay.push(' ');
+            }
+            if let Some(tags) = item.get("tags").and_then(Value::as_array) {
+                for tag in tags {
+                    hay.push_str(&or_empty(Some(tag)).to_lowercase());
+                    hay.push(' ');
+                }
+            }
+            hay.contains(&query)
+        };
+        device_ok && query_ok
+    });
+    items.sort_by(|left, right| {
+        let key = |item: &Value| {
+            (
+                or_empty(item.get("name")).to_lowercase(),
+                or_empty(item.get("slug")),
+            )
+        };
+        key(left).cmp(&key(right))
+    });
+    let total = items.len();
+    items.truncate(limit as usize);
+    Ok(json!({
+        "configs": items.clone(),
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": 0,
+    }))
+}
+
 // -- library-backed reads ----------------------------------------------------
 
 const LIBRARY_CACHE_TTL: Duration = Duration::from_secs(600);
@@ -2666,6 +2857,62 @@ pub fn core_emulation_layout_set(
 }
 
 #[tauri::command]
+pub fn core_emulation_emulators(
+    core: tauri::State<'_, Arc<CoreState>>,
+    platform: Option<String>,
+) -> Result<Value, CommandError> {
+    emulation_emulators_from(
+        &core.native,
+        core.status.config(),
+        platform.as_deref().unwrap_or(""),
+    )
+}
+
+#[tauri::command]
+pub fn core_emulation_bios(
+    core: tauri::State<'_, Arc<CoreState>>,
+    platform: Option<String>,
+    emulator: Option<String>,
+) -> Result<Value, CommandError> {
+    emulation_bios_from(
+        &core.native,
+        core.status.config(),
+        platform.as_deref().unwrap_or(""),
+        emulator.as_deref().unwrap_or(""),
+    )
+}
+
+#[tauri::command]
+pub fn core_emulation_saves(
+    core: tauri::State<'_, Arc<CoreState>>,
+    platform: Option<String>,
+    emulator: Option<String>,
+    checksum: Option<bool>,
+    include_missing: Option<bool>,
+) -> Result<Value, CommandError> {
+    emulation_saves_from(
+        &core.native,
+        core.status.config(),
+        platform.as_deref().unwrap_or(""),
+        emulator.as_deref().unwrap_or(""),
+        checksum.unwrap_or(false),
+        include_missing.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+pub fn core_emulation_configs(
+    core: tauri::State<'_, Arc<CoreState>>,
+    args: Option<Value>,
+) -> Result<Value, CommandError> {
+    emulation_configs_from(
+        &core.native,
+        core.status.config(),
+        &args.unwrap_or_else(|| json!({})),
+    )
+}
+
+#[tauri::command]
 pub fn core_favorites(
     core: tauri::State<'_, Arc<CoreState>>,
     fresh: Option<bool>,
@@ -4131,6 +4378,101 @@ mod tests {
             seen[6].starts_with("POST /api/collections/12/roms "),
             "{}",
             seen[6]
+        );
+    }
+
+    #[test]
+    fn emulation_reads_come_from_the_native_core() {
+        let core = core_for(&temp_dir("emulation-reads"), "http://127.0.0.1:1");
+        let native = &core.native;
+        let config = core.status.config();
+        let emulators = emulation_emulators_from(native, config, "psx").unwrap();
+        assert!(emulators["count"].as_i64().unwrap() >= 1);
+        let ids: Vec<&str> = emulators["emulators"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row["id"].as_str())
+            .collect();
+        assert!(ids.contains(&"retroarch"), "got {ids:?}");
+        assert!(emulators["emulators"][0]["install_methods"].is_array());
+
+        let bios = emulation_bios_from(native, config, "psx", "").unwrap();
+        assert!(bios.get("groups").is_some());
+        assert!(bios.get("ready").is_some());
+        assert_eq!(bios["platform_known"], json!(true));
+
+        let saves = emulation_saves_from(native, config, "psx", "", false, false).unwrap();
+        assert!(saves.get("saves").is_some());
+        assert_eq!(saves["platform"], json!("psx"));
+
+        let configs =
+            emulation_configs_from(native, config, &json!({"emulator": "retroarch"})).unwrap();
+        assert!(configs["total"].as_i64().unwrap() >= 1);
+        assert_eq!(
+            configs["items"].as_array().unwrap().len(),
+            configs["configs"].as_array().unwrap().len()
+        );
+        assert_eq!(configs["items"][0]["emulator"], json!("retroarch"));
+    }
+
+    #[test]
+    fn emulation_reads_validate_platforms_filter_configs_and_respect_the_switch() {
+        let core = core_for(&temp_dir("emulation-read-errors"), "http://127.0.0.1:1");
+        let native = &core.native;
+        let config = core.status.config();
+        let missing = emulation_bios_from(native, config, "", "").unwrap_err();
+        assert_eq!(missing.status, 400);
+        assert_eq!(missing.error, "A platform is required.");
+        let missing = emulation_saves_from(native, config, "  ", "", false, false).unwrap_err();
+        assert_eq!(missing.status, 400);
+        assert_eq!(missing.error, "A platform is required.");
+
+        let unknown = emulation_bios_from(native, config, "nope", "").unwrap();
+        assert_eq!(unknown["platform_known"], json!(false));
+        assert_eq!(unknown["ready"], json!(false));
+        assert_eq!(unknown["groups"], json!([]));
+        let unknown = emulation_saves_from(native, config, "nope", "", false, false).unwrap();
+        assert_eq!(unknown["count"], json!(0));
+        assert_eq!(unknown["saves"], json!([]));
+
+        let listed = emulation_configs_from(native, config, &json!({})).unwrap();
+        let total = listed["total"].as_i64().unwrap();
+        assert!(total >= 10);
+        let names: Vec<String> = listed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["name"].as_str().unwrap_or("").to_string())
+            .collect();
+        let mut sorted = names.clone();
+        sorted.sort_by_key(|name| name.to_lowercase());
+        assert_eq!(names, sorted, "sorted by name");
+        let capped = emulation_configs_from(native, config, &json!({"limit": 3})).unwrap();
+        assert_eq!(capped["items"].as_array().unwrap().len(), 3);
+        assert_eq!(capped["total"], json!(total));
+        assert_eq!(capped["limit"], json!(3));
+        let retro =
+            emulation_configs_from(native, config, &json!({"emulator": "retroarch"})).unwrap();
+        assert!(retro["total"].as_i64().unwrap() < total);
+        for item in retro["items"].as_array().unwrap() {
+            assert_eq!(item["emulator"], json!("retroarch"));
+        }
+        let queried = emulation_configs_from(native, config, &json!({"q": "vulkan"})).unwrap();
+        let matched = queried["total"].as_i64().unwrap();
+        assert!(
+            matched >= 1 && matched < total,
+            "q narrows the list: {matched}/{total}"
+        );
+
+        config
+            .update(&json!({"emulation": {"enabled": false}}))
+            .unwrap();
+        let off = emulation_emulators_from(native, config, "psx").unwrap_err();
+        assert_eq!(off.status, 409);
+        assert_eq!(
+            off.error,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators."
         );
     }
 }
