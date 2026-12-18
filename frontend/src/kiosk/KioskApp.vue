@@ -35,14 +35,9 @@ const freeEntry = (() => {
 const kioskEnabled = computed(() => Boolean((status.status.value?.lock ?? status.status.value?.kiosk)?.enabled))
 const freeMode = computed(() => freeEntry && !kioskEnabled.value)
 const busy = ref(false)
-// One source for "which dialog is up": the exit sheet belongs to a live operator
-// session, the PIN sheet to the locked state. `dialogIsOpen()` therefore covers
-// both by construction, and a third dialog cannot be added without this line.
-const openDialog = ref<'exit' | 'pin' | null>(null)
-const exitOpen = computed({
-  get: () => openDialog.value === 'exit',
-  set: (value: boolean) => { openDialog.value = value ? 'exit' : null },
-})
+// The Exit sheet is the only dialog the cabinet can raise: it belongs to a
+// live operator session, so `dialogIsOpen()` is the same fact as `exitOpen`.
+const exitOpen = ref(false)
 const exitBusy = ref(false)
 // The exit sheet spends the refusal the same way the settings sheet does: the
 // service's sentence stays on the sheet and `retry_after` is the clock (#298).
@@ -684,18 +679,16 @@ let clockTimer: number | undefined
 // Informs, never acts: the old name promised a close it did not perform, and
 // the early returns written against it cancelled the idle lock entirely (#287).
 function dialogIsOpen(): boolean {
-  return openDialog.value !== null
+  return exitOpen.value
 }
 
 /**
- * Close the dialog a press just dismissed.  The idle timer passes `idle`: a
- * sheet that belongs to the locked state has nothing to re-lock, so the timer
- * leaves it alone rather than closing it under someone's hands mid-PIN.
+ * Close the sheet a press or the idle timer dismissed.  The Exit sheet is the
+ * only sheet; the idle timer closes it too, so a dialog left open cannot keep
+ * asserting a session the cabinet no longer has.
  */
-function dismissDialog(kind: 'user' | 'idle' = 'user'): void {
-  if (openDialog.value === 'exit') { openDialog.value = null; return }
-  if (kind === 'idle') return
-  openDialog.value = null
+function dismissDialog(): void {
+  exitOpen.value = false
 }
 
 function touch(): void {
@@ -709,10 +702,15 @@ function touch(): void {
   const lock = status.status.value?.lock ?? status.status.value?.kiosk
   const seconds = Number(lock?.idle_seconds) || 0
   if (seconds <= 0) return
+  // A locked cabinet has nothing to re-lock.  Without this the refreshStatus
+  // after a relock re-armed the clock, which then POSTed /api/kiosk/lock and
+  // toasted "locked after inactivity" every idle window on an already-locked
+  // shelf (#551).  An open sheet keeps its clock so idle still closes it.
+  if (lock?.authorized === false && !dialogIsOpen()) return
   idleTimer = setTimeout(() => {
     // A dialog left open is the ordinary end of a maintenance session, not a
     // reason to skip the lock: close it and carry on.
-    if (dialogIsOpen()) dismissDialog('idle')
+    if (dialogIsOpen()) dismissDialog()
     void relock()
   }, seconds * 1000)
 }
@@ -721,6 +719,11 @@ const lockFailed = ref(false)
 
 async function relock(): Promise<void> {
   if (freeMode.value) return
+  // Another path may have locked the cabinet since this timer was armed: the
+  // transition did not happen here, so skip the POST and its toast rather
+  // than announcing a lock over a screen that is already locked (#551).
+  const current = status.status.value?.lock ?? status.status.value?.kiosk
+  if (current?.authorized === false) return
   lockFailed.value = false
   let answered: boolean | undefined
   try {

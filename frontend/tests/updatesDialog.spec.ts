@@ -72,11 +72,16 @@ describe('the updates panel', () => {
     expect(box.text()).toContain('Every emulator EmuLibrary installed is on its latest release.')
   })
 
-  it('shows a failed check as a red box', () => {
-    const wrapper = mountDialog(list({ error: 'GitHub could not be reached.' }))
+  it('shows a failed check as a red box with the raw error only under Details', () => {
+    const raw = 'error: Unable to load summary from remote flathub: Could not connect to server'
+    const wrapper = mountDialog(list({ error: raw }))
     const box = wrapper.find('.bios-banner.compact')
     expect(box.classes('bad')).toBe(true)
-    expect(box.text()).toContain('GitHub could not be reached.')
+    expect(box.find('.txt > div').text()).toBe(
+      "Couldn't check the installed emulators for updates. Check the connection, then press Check now.",
+    )
+    expect(box.find('.txt > div').text()).not.toContain('flathub')
+    expect(box.find('details .raw').text()).toBe(raw)
   })
 
   it('keeps the rows under a stale list and says the check failed', () => {
@@ -87,8 +92,33 @@ describe('the updates panel', () => {
     const boxes = wrapper.findAll('.bios-banner.compact')
     expect(boxes).toHaveLength(1)
     expect(boxes[0]!.classes('bad')).toBe(true)
-    expect(boxes[0]!.text()).toContain('The list below is what was found before it')
+    expect(boxes[0]!.find('.txt > div').text()).toBe(
+      "Couldn't check the installed emulators for updates. The list below is what was found before it.",
+    )
+    expect(boxes[0]!.find('details .raw').text()).toContain('GitHub could not be reached.')
     expect(wrapper.findAll('.update-row')).toHaveLength(1)
+  })
+
+  it('keeps a top-level Flatpak summary error out of the text above the grouped sentence', () => {
+    const raw = 'error: Unable to load summary from remote flathub: While fetching https://dl.flathub.org/repo/summary.idx: [7] Could not connect to server'
+    const wrapper = mountDialog(list({
+      error: raw,
+      failed: [
+        { emulator: 'pcsx2', name: 'PCSX2', kind: 'appimage', reason_code: 'feed_unreadable', detail: 'HTTP 502: Bad Gateway' },
+      ],
+    }))
+    const boxes = wrapper.findAll('.bios-banner.compact.bad')
+    expect(boxes).toHaveLength(2)
+    const sentences = boxes.map((box) => box.find('.txt > div').text())
+    expect(sentences[0]).toBe(
+      "Couldn't check the installed emulators for updates. Check the connection, then press Check now.",
+    )
+    expect(sentences[1]).toBe(
+      "Couldn't read the update feed for PCSX2. GitHub didn't answer. Check the connection, then press Check now.",
+    )
+    expect(sentences.join(' ')).not.toContain('Unable to load summary')
+    expect(boxes[0]!.find('details .raw').text()).toBe(raw)
+    expect(wrapper.text()).not.toContain('Updated outside RomMArcade')
   })
 
   it('draws a failed feed read as a bad banner under Emulators, not as an owner', () => {
