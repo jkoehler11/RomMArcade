@@ -554,7 +554,7 @@ export const api = {
   saveLibrary: (body: unknown) =>
     request<Record<string, unknown>>('/api/library', { method: 'POST', body, timeout: 60_000 }),
 
-  deeplink: () => request<{ deeplink: import('./types').DeeplinkTarget | null }>('/api/deeplink'),
+  deeplink: () => request<{ target: import('./types').DeeplinkTarget | null }>('/api/deeplink'),
   pushDeeplink: (url: string) => request<Record<string, unknown>>('/api/deeplink', { method: 'POST', body: { url } }),
   history: () => request<{ history: import('./types').HistoryEntry[] }>('/api/history'),
 

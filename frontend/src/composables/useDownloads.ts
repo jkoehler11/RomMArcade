@@ -5,6 +5,7 @@ import { api } from '@/api/client'
 import type { DeeplinkTarget, InstallJob } from '@/api/types'
 import { toast } from '@/composables/useToasts'
 import { keys } from '@/api/keys'
+import { isTauri } from '@/lib/tauri'
 
 const BUSY_MS = 1200
 const IDLE_MS = 5000
@@ -83,6 +84,16 @@ export const useDownloadsStore = createGlobalState(() => {
     apply(data.downloads || [])
     primed.value = true
     if (data.deeplink && onDeeplink) onDeeplink(data.deeplink)
+    // The desktop shell keeps its own URL queue in the Rust core (the sidecar
+    // pulse's deeplink is always empty in a Tauri window), so ask it too.
+    if (isTauri()) {
+      try {
+        const link = await api.deeplink()
+        if (link.target && onDeeplink) onDeeplink(link.target)
+      } catch {
+        /* the next pulse retries */
+      }
+    }
   }
 
   function schedule(onDeeplink?: (target: DeeplinkTarget) => void): void {

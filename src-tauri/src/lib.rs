@@ -82,6 +82,8 @@ pub fn run() {
             commands::core::core_config_get,
             commands::core::core_debug,
             commands::core::core_displays,
+            commands::core::core_deeplink_get,
+            commands::core::core_deeplink_push,
             commands::core::core_config_test,
             commands::core::core_servers_list,
             commands::core::core_servers_add,
@@ -135,8 +137,25 @@ pub fn run() {
             // outcome is published on `app_status` (#467).
             let link_status = deeplink::register(app);
             app.manage(link_status);
-            app.deep_link().on_open_url(|event| {
-                println!("rommarcade: deep link {:?}", event.urls());
+            // A URL that names a game or a platform is parsed into a target
+            // the page takes once (`GET /api/deeplink`); the Rust queue is
+            // the one the Tauri window polls.
+            let link_core = core_setup.clone();
+            let link_app = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for raw in event.urls() {
+                    match crate::domain::deeplink::parse_deeplink(raw.as_str()) {
+                        Ok(target) => {
+                            commands::core::deeplink_accept(&link_core, target);
+                        }
+                        Err(message) => println!("rommarcade: deep link {raw}: {message}"),
+                    }
+                }
+                if let Some(window) = link_app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
             });
             // A URL that started this process (Linux/Windows) arrives on argv
             // rather than through a second instance; hand it to the same
