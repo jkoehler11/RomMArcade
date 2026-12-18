@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 19 ported, 160 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 21 ported, 158 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -37,6 +37,8 @@ Summary: 179 routes, 19 ported, 160 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` (last N lines of the final 256 KiB, clamp 10–2000) |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_from` / `rom_achievements_payload` (300 s cache, earned/hardcore dates, badge URLs still Python) |
 | GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_from` / `achievements_overview_payload` (120 s cache, library + `ra_progression`) |
+| GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` over the visible shelf (`visibility_sets`, platform-key filter) / `genres_payload` |
+| GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` (library IDs + `StateStore.history(100)`, first 30) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -120,10 +122,10 @@ caches follow the same file.
 | POST | `/api/firmware/upload` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/game-session` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/genre-shelves` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/genres` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` |
 | GET | `/api/hero/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/highscores/status` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/history` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` |
 | POST | `/api/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/installs` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/installs/({id})/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |

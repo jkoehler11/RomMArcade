@@ -17,6 +17,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_log_tail',
       args: { lines: 500 },
     })
+    expect(routeToCommand('GET', '/api/genres?platform=snes')).toEqual({
+      command: 'core_genres',
+      args: { platform: 'snes' },
+    })
+    expect(routeToCommand('GET', '/api/history')).toEqual({
+      command: 'core_history',
+      args: {},
+    })
     expect(routeToCommand('GET', '/api/roms/404/achievements?fresh=1')).toEqual({
       command: 'core_rom_achievements',
       args: { rom: 404, fresh: true },

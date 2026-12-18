@@ -53,6 +53,8 @@ pub fn run() {
             commands::status::app_status,
             commands::status::backend_retry,
             commands::core::core_log_tail,
+            commands::core::core_genres,
+            commands::core::core_history,
             commands::core::core_rom_achievements,
             commands::core::core_achievements,
             commands::core::core_rom_notes,
