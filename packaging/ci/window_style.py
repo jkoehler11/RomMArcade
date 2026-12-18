@@ -75,12 +75,12 @@ def area(user32, hwnd: int) -> int:
     return max(0, rect.right - rect.left) * max(0, rect.bottom - rect.top)
 
 
-def run_case(exe: str, frameless: bool, label: str, user32) -> None:
+def run_case(exe: str, window: dict, expect_caption: bool, label: str, user32) -> None:
     home = tempfile.mkdtemp(prefix=f"rommarcade-window-{label}-")
     try:
         os.makedirs(home, exist_ok=True)
         with open(os.path.join(home, "config.json"), "w", encoding="utf-8") as handle:
-            json.dump({"version": 2, "web": {"window": {"frameless": frameless}}}, handle)
+            json.dump({"version": 2, "web": {"window": window}}, handle)
         env = os.environ.copy()
         env["ROMARCADE_HOME"] = home
         env.pop("ROMARCADE_WINDOW_EXPERIMENT", None)
@@ -116,11 +116,10 @@ def run_case(exe: str, frameless: bool, label: str, user32) -> None:
                 f"WS_CAPTION={'present' if has_caption else 'absent'}",
                 flush=True,
             )
-            expected = not frameless
-            if has_caption != expected:
+            if has_caption != expect_caption:
                 raise AssertionError(
-                    f"{label}: frameless={frameless} expected WS_CAPTION "
-                    f"{'present' if expected else 'absent'}, got style 0x{style:08x}"
+                    f"{label}: expected WS_CAPTION {'present' if expect_caption else 'absent'}, "
+                    f"got style 0x{style:08x}"
                 )
         finally:
             if proc.poll() is None:
@@ -143,8 +142,10 @@ def main(argv: list[str]) -> int:
         print(f"missing built app: {exe}", file=sys.stderr)
         return 2
     user32 = _load_user32()
-    run_case(exe, True, "frameless", user32)
-    run_case(exe, False, "framed-control", user32)
+    # Subject: a fresh config with no frameless key, which is what a Windows
+    # home upgrading from the old release has.  Control: explicit false.
+    run_case(exe, {}, False, "default-frameless", user32)
+    run_case(exe, {"frameless": False}, True, "framed-control", user32)
     print("Windows window style matches the frameless config")
     return 0
 

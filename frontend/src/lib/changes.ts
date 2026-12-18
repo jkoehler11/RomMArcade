@@ -165,7 +165,7 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'The game page shows the emulator that will launch the game beside Play, including when the platform uses Automatic.' },
     { text: 'The Jukebox bar sits below the page instead of covering the last row, and can be minimised to a pill that restores without losing the queue.' },
     { text: "The What's New card stays dismissed after you click Got it, instead of coming back a few minutes later." },
-    { text: 'Windows opens frameless like Linux, with the window controls in the top bar.' },
+    { text: 'Windows now opens frameless, with the window controls in the top bar.' },
     { text: 'In fullscreen the window controls are hidden until you leave fullscreen.' },
     { text: 'Big Picture stays fullscreen, and starting a game shows a starting overlay that clears when it launches, fails or times out.', bigPicture: true },
   ],

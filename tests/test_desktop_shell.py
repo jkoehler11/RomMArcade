@@ -1054,6 +1054,26 @@ class FramelessGateTests(unittest.TestCase):
             self.assertTrue(kwargs.get("frameless"))
             self.assertIs(kwargs.get("easy_drag"), False)
 
+    def test_a_fresh_windows_home_defaults_to_frameless(self):
+        # #529 was inert for every Windows home: nothing writes
+        # web.window.frameless, so a missing key must mean frameless on win32.
+        with mock.patch.object(desktop.sys, "platform", "win32"), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            for data in ({"web": {"window": {}}}, {}):
+                kwargs = desktop._window_kwargs(data)
+                self.assertTrue(kwargs.get("frameless"), data)
+                self.assertIs(kwargs.get("easy_drag"), False, data)
+            framed = desktop._window_kwargs({"web": {"window": {"frameless": False}}})
+            self.assertNotIn("frameless", framed)
+            self.assertNotIn("easy_drag", framed)
+
+    def test_a_fresh_x11_or_wayland_home_stays_framed(self):
+        for session in ("x11", "wayland"):
+            with mock.patch.object(desktop.sys, "platform", "linux"), \
+                    mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": session}, clear=True):
+                kwargs = desktop._window_kwargs({"web": {"window": {}}})
+                self.assertNotIn("frameless", kwargs, session)
+
     def test_pywebview_drag_region_is_the_topbar_band(self):
         fake = types.SimpleNamespace(settings={})
         desktop._use_topbar_drag(fake)
