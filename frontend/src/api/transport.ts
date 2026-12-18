@@ -62,6 +62,12 @@ export function routeToCommand(
       ...(fresh === '1' || fresh === 'true' ? { fresh: true } : {}),
     })
   }
+  if (upper === 'GET' && path === '/api/debug') {
+    return invocation('core_debug', {})
+  }
+  if (upper === 'GET' && path === '/api/displays') {
+    return invocation('core_displays', {})
+  }
   if (upper === 'POST' && path === '/api/config/test') {
     return invocation('core_config_test', { body: body ?? {} })
   }
