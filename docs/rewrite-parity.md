@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 38 ported, 141 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 40 ported, 139 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -56,6 +56,8 @@ Summary: 179 routes, 38 ported, 141 in progress, 0 stays in Python, 0 dropped.
 | POST | `/api/collections/{id}/roms` | ported | `core_collection_roms_add` | `commands/core.rs`: `collection_membership_from` (400 empty, refetched row) |
 | DELETE | `/api/collections/{id}/roms` | ported | `core_collection_roms_remove` | `commands/core.rs`: `collection_membership_from` (400 empty, refetched row) |
 | GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` (kind fallback, 404/422 read empty, 40 s cache) |
+| GET | `/api/play-next` | ported | `core_play_next` | `commands/core.rs`: `play_next_from` (40 s cache; owner match, non-smart/non-virtual, empty queue default) |
+| POST | `/api/roms/{id}/play-next` | ported | `core_set_play_next` | `commands/core.rs`: `set_play_next_from` (creates the queue on first use, 403/409 sentences, adopts a 409 race) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -180,7 +182,7 @@ caches follow the same file.
 | GET | `/api/platforms/([^/]+)/upload` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` |
 | POST | `/api/play` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/play-next` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/play-next` | ported | `core_play_next` | `commands/core.rs`: `play_next_from` |
 | POST | `/api/play/stop` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/player` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | POST | `/api/player` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
@@ -204,7 +206,7 @@ caches follow the same file.
 | DELETE | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_delete` | `commands/core.rs`: `delete_note_from` |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
 | POST | `/api/roms/({id})/patch` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/play-next` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| POST | `/api/roms/({id})/play-next` | ported | `core_set_play_next` | `commands/core.rs`: `set_play_next_from` |
 | GET | `/api/roms/{id}/playtime` | ported | `core_rom_playtime` | `commands/core.rs`: `rom_playtime_payload` |
 | POST | `/api/roms/{id}/playtime/reset` | ported | `core_rom_playtime_reset` | `commands/core.rs`: `rom_playtime_reset_payload` |
 | GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` over RomM `by-metadata-provider`, 600 s cache, 404 sentence |

@@ -144,6 +144,17 @@ export function routeToCommand(
       return invocation('core_collection_delete', { id })
     }
   }
+  if (upper === 'GET' && path === '/api/play-next') {
+    const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
+    return invocation('core_play_next', { fresh })
+  }
+  const playNextRoute = path.match(/^\/api\/roms\/(\d+)\/play-next$/)
+  if (upper === 'POST' && playNextRoute) {
+    return invocation('core_set_play_next', {
+      rom: Number(playNextRoute[1] ?? ''),
+      body: body ?? {},
+    })
+  }
   const igdbRoute = path.match(/^\/api\/roms\/by-igdb\/(\d+)$/)
   if (upper === 'GET' && igdbRoute) {
     return invocation('core_rom_by_igdb', { igdb: Number(igdbRoute[1] ?? '') })

@@ -1535,6 +1535,170 @@ pub fn virtual_collections_from(core: &CoreState, kind: &str) -> Result<Value, C
     Ok(data)
 }
 
+// -- play next ---------------------------------------------------------------
+
+fn field_truthy(row: &Value, key: &str) -> bool {
+    row.get(key)
+        .map(crate::domain::config::truthy)
+        .unwrap_or(false)
+}
+
+/// `GET /api/play-next`: the caller's Play Next queue, a plain RomM collection
+/// under that name, created by the first queued game.
+pub fn play_next_from(core: &CoreState, fresh: bool) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("playnext:{server_id}");
+    if !fresh {
+        if let Some(cached) = cached_payload(core, &key, COLLECTIONS_CACHE_TTL) {
+            return Ok(cached);
+        }
+    }
+    let snapshot = collections_from(core, fresh)?;
+    let rows: Vec<Value> = snapshot
+        .get("collections")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| {
+                    !field_truthy(item, "is_smart")
+                        && !field_truthy(item, "is_virtual")
+                        && or_empty(item.get("name")).trim().to_lowercase()
+                            == PLAY_NEXT_NAME.to_lowercase()
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let client = active_client(config)?;
+    let me = cached_me(core, &client, &server_id);
+    let me_id = int_of(me.get("id"));
+    let me_name = or_empty(me.get("username"));
+    let mut selected: Option<&Value> = rows.iter().find(|item| {
+        (me_id != 0 && int_of(item.get("user_id")) == me_id)
+            || (!me_name.is_empty() && or_empty(item.get("owner")) == me_name)
+    });
+    if selected.is_none() && rows.len() == 1 && me_id == 0 && me_name.is_empty() {
+        selected = Some(&rows[0]);
+    }
+    let data = match selected {
+        Some(row) => {
+            let name = or_empty(row.get("name"));
+            json!({
+                "id": int_of(row.get("id")),
+                "name": if name.is_empty() { PLAY_NEXT_NAME.to_string() } else { name },
+                "count": int_of(row.get("count")),
+                "ids": row
+                    .get("rom_ids")
+                    .and_then(Value::as_array)
+                    .map(|ids| ids.iter().map(|value| int_of(Some(value))).collect::<Vec<i64>>())
+                    .unwrap_or_default(),
+                "can_write": field_truthy(&snapshot, "can_write"),
+            })
+        }
+        None => json!({
+            "id": 0,
+            "name": PLAY_NEXT_NAME,
+            "count": 0,
+            "ids": Vec::<i64>::new(),
+            "can_write": field_truthy(&snapshot, "can_write"),
+        }),
+    };
+    cache_payload(core, &key, &data);
+    Ok(data)
+}
+
+/// `POST /api/roms/{id}/play-next`: queue or dequeue one game, creating the
+/// Play Next collection the first time something is queued.
+pub fn set_play_next_from(
+    core: &CoreState,
+    rom_id: i64,
+    queued: bool,
+) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let client = active_client(config)?;
+    let current = play_next_from(core, true)?;
+    if !field_truthy(&current, "can_write") {
+        return Err(CommandError::new(
+            403,
+            "This RomM token cannot change collections. Play Next needs the collections.write scope: pair RomMArcade again, or use a token that has it.",
+        ));
+    }
+    let mut collection_id = int_of(current.get("id"));
+    let mut created_now = false;
+    if collection_id == 0 && !queued {
+        // Nothing to take out of: creating the queue just to leave it empty
+        // would put a stray collection on the person's RomM.
+        return Ok(json!({
+            "rom_id": rom_id,
+            "queued": false,
+            "created": false,
+            "play_next": current,
+        }));
+    }
+    if collection_id == 0 {
+        match client.create_collection(PLAY_NEXT_NAME, "Queued from RomMArcade", false, false) {
+            Ok(created) => {
+                collection_id = int_of(created.get("id"));
+                created_now = true;
+                if collection_id == 0 {
+                    return Err(CommandError::new(
+                        502,
+                        "RomM did not return the new Play Next collection.",
+                    ));
+                }
+            }
+            Err(error) => {
+                // Another account's collection owns the name, or the list moved
+                // under us.  Re-read once: an existing queue is the answer, and
+                // a real refusal gets its own sentence.
+                let again = play_next_from(core, true)?;
+                collection_id = int_of(again.get("id"));
+                if collection_id == 0 {
+                    if error.status == 409 {
+                        return Err(CommandError::new(
+                            409,
+                            "RomM already has a collection named Play Next that this account cannot change. Rename it in RomM, then try again.",
+                        ));
+                    }
+                    return Err(CommandError::new(
+                        if error.status != 0 { error.status } else { 502 },
+                        error.message,
+                    ));
+                }
+            }
+        }
+    }
+    let outcome = if queued {
+        client.add_collection_roms(collection_id, &[rom_id])
+    } else {
+        client.remove_collection_roms(collection_id, &[rom_id])
+    };
+    if let Err(error) = outcome {
+        if error.status == 403 {
+            return Err(CommandError::new(
+                403,
+                "RomM refused the change: this token needs collections.write.",
+            ));
+        }
+        return Err(CommandError::new(
+            if error.status != 0 { error.status } else { 502 },
+            error.message,
+        ));
+    }
+    forget_cache_key(core, &format!("playnext:{server_id}"));
+    forget_cache_key(core, &format!("collections:{server_id}"));
+    let after = play_next_from(core, true)?;
+    Ok(json!({
+        "rom_id": rom_id,
+        "queued": queued,
+        "created": created_now,
+        "play_next": after,
+    }))
+}
+
 /// `GET /api/roms/by-igdb/{id}`: map an IGDB id to the local game, 404 when
 /// RomM does not have that game.
 pub fn rom_by_igdb_from(core: &CoreState, igdb_id: i64) -> Result<Value, CommandError> {
@@ -2591,6 +2755,31 @@ pub fn core_virtual_collections(
     kind: Option<String>,
 ) -> Result<Value, CommandError> {
     virtual_collections_from(&core, kind.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+pub fn core_play_next(
+    core: tauri::State<'_, Arc<CoreState>>,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    play_next_from(&core, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_set_play_next(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let queued = match body
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|map| map.get("queued"))
+    {
+        None | Some(Value::Null) => true,
+        Some(value) => crate::domain::config::truthy(value),
+    };
+    set_play_next_from(&core, rom, queued)
 }
 
 #[tauri::command]
@@ -3770,5 +3959,178 @@ mod tests {
         let data = virtual_collections_from(&fallback, "nonsense").unwrap();
         assert_eq!(data["type"], json!("collection"));
         assert!(fallback_seen.lock().unwrap()[0].contains("type=collection"));
+    }
+
+    fn play_next_row(id: i64, owner: &str, user_id: i64, rom_ids: &[i64]) -> Value {
+        json!({
+            "id": id, "name": "Play Next", "description": "Queued from RomMArcade",
+            "rom_ids": rom_ids, "rom_count": rom_ids.len(),
+            "is_public": false, "is_favorite": false, "is_virtual": false, "is_smart": false,
+            "owner_username": owner, "user_id": user_id,
+            "created_at": "2026-12-01T10:00:00Z", "updated_at": "2026-12-02T10:00:00Z"
+        })
+    }
+
+    #[test]
+    fn play_next_reads_the_callers_queue_and_ignores_other_accounts() {
+        let me = json!({"id": 7, "username": "james"});
+        let (url, _) = stub_log(vec![(200, json!([])), (200, json!([])), (200, me.clone())]);
+        let core = core_for(&temp_dir("play-next-empty"), &url);
+        let data = play_next_from(&core, true).unwrap();
+        assert_eq!(
+            data,
+            json!({"id": 0, "name": "Play Next", "count": 0, "ids": [], "can_write": true})
+        );
+
+        let other = play_next_row(13, "someone", 99, &[404]);
+        let (url, _) = stub_log(vec![
+            (200, json!([other])),
+            (200, json!([])),
+            (200, me.clone()),
+        ]);
+        let core = core_for(&temp_dir("play-next-other"), &url);
+        let data = play_next_from(&core, true).unwrap();
+        assert_eq!(
+            data["id"],
+            json!(0),
+            "another account's queue is not this one"
+        );
+
+        let mine = play_next_row(12, "james", 7, &[404]);
+        let other = play_next_row(13, "someone", 99, &[409]);
+        let (url, _) = stub_log(vec![
+            (200, json!([other, mine])),
+            (200, json!([])),
+            (200, me),
+        ]);
+        let core = core_for(&temp_dir("play-next-mine"), &url);
+        let data = play_next_from(&core, true).unwrap();
+        assert_eq!(data["id"], json!(12));
+        assert_eq!(data["ids"], json!([404]));
+        assert_eq!(data["count"], json!(1));
+        assert_eq!(data["can_write"], json!(true));
+    }
+
+    #[test]
+    fn play_next_creates_the_queue_on_first_use_and_adds_the_game() {
+        let me = json!({"id": 7, "username": "james"});
+        let queue = play_next_row(51, "james", 7, &[404]);
+        let (url, seen) = stub_log(vec![
+            (200, json!([])),
+            (200, json!([])),
+            (200, me),
+            (200, json!({"id": 51, "name": "Play Next"})),
+            (200, json!({})),
+            (200, json!([queue])),
+            (200, json!([])),
+        ]);
+        let core = core_for(&temp_dir("play-next-create"), &url);
+        let out = set_play_next_from(&core, 404, true).unwrap();
+        assert_eq!(out["created"], json!(true));
+        assert_eq!(out["queued"], json!(true));
+        assert_eq!(out["play_next"]["id"], json!(51));
+        assert_eq!(out["play_next"]["ids"], json!([404]));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 7);
+        assert!(
+            seen[3].starts_with("POST /api/collections?is_public=false&is_favorite=false "),
+            "{}",
+            seen[3]
+        );
+        assert!(
+            seen[3].contains("name=\"name\"\r\n\r\nPlay Next"),
+            "{}",
+            seen[3]
+        );
+        assert!(seen[3].contains("Queued from RomMArcade"), "{}", seen[3]);
+        assert!(
+            seen[4].starts_with("POST /api/collections/51/roms "),
+            "{}",
+            seen[4]
+        );
+        assert!(seen[4].ends_with(r#"{"rom_ids":[404]}"#), "{}", seen[4]);
+    }
+
+    #[test]
+    fn play_next_reuses_an_existing_queue_and_unqueues_without_creating_one() {
+        let me = json!({"id": 7, "username": "james"});
+        let queue = play_next_row(12, "james", 7, &[404]);
+        let after = play_next_row(12, "james", 7, &[404, 409]);
+        let (url, seen) = stub_log(vec![
+            (200, json!([queue])),
+            (200, json!([])),
+            (200, me.clone()),
+            (200, json!({})),
+            (200, json!([after])),
+            (200, json!([])),
+        ]);
+        let core = core_for(&temp_dir("play-next-reuse"), &url);
+        let out = set_play_next_from(&core, 409, true).unwrap();
+        assert_eq!(out["created"], json!(false));
+        assert_eq!(out["play_next"]["ids"], json!([404, 409]));
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 6);
+            assert!(
+                seen[3].starts_with("POST /api/collections/12/roms "),
+                "{}",
+                seen[3]
+            );
+            assert!(seen[3].ends_with(r#"{"rom_ids":[409]}"#), "{}", seen[3]);
+        }
+
+        let (url, seen) = stub_log(vec![(200, json!([])), (200, json!([])), (200, me)]);
+        let core = core_for(&temp_dir("play-next-unqueue-empty"), &url);
+        let out = set_play_next_from(&core, 404, false).unwrap();
+        assert_eq!(out["created"], json!(false));
+        assert_eq!(out["queued"], json!(false));
+        assert_eq!(out["play_next"]["id"], json!(0));
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen.len(),
+            3,
+            "an unqueue from no queue creates nothing and adds nothing"
+        );
+    }
+
+    #[test]
+    fn play_next_refuses_a_read_only_token_and_adopts_a_queue_created_under_it() {
+        let (url, _) = stub_log(vec![
+            (403, json!({"detail": "forbidden"})),
+            (200, json!({"id": 7, "username": "james"})),
+        ]);
+        let core = core_for(&temp_dir("play-next-forbidden"), &url);
+        let error = set_play_next_from(&core, 404, true).unwrap_err();
+        assert_eq!(error.status, 403);
+        assert!(error
+            .error
+            .contains("Play Next needs the collections.write scope"));
+        assert!(error.error.contains("pair RomMArcade again"));
+
+        let me = json!({"id": 7, "username": "james"});
+        let queue = play_next_row(12, "james", 7, &[]);
+        let queued = play_next_row(12, "james", 7, &[404]);
+        let (url, seen) = stub_log(vec![
+            (200, json!([])),
+            (200, json!([])),
+            (200, me),
+            (409, json!({"detail": "conflict"})),
+            (200, json!([queue])),
+            (200, json!([])),
+            (200, json!({})),
+            (200, json!([queued])),
+            (200, json!([])),
+        ]);
+        let core = core_for(&temp_dir("play-next-adopt"), &url);
+        let out = set_play_next_from(&core, 404, true).unwrap();
+        assert_eq!(out["created"], json!(false));
+        assert_eq!(out["queued"], json!(true));
+        assert_eq!(out["play_next"]["ids"], json!([404]));
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen[6].starts_with("POST /api/collections/12/roms "),
+            "{}",
+            seen[6]
+        );
     }
 }
