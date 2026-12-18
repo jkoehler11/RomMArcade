@@ -184,6 +184,15 @@ def _config_missing_settings(text: str, settings: dict[str, Any]) -> bool:
     return False
 
 
+def _file_stamp(path: str) -> tuple[int, int, int] | None:
+    """The identity of a file on disk, or None when it is absent."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return (info.st_ino, info.st_mtime_ns, info.st_size)
+
+
 class EmuLibraryService:
     """Lazy, read-mostly facade over the emulibrary core."""
 
@@ -209,6 +218,13 @@ class EmuLibraryService:
         self._bios_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._native = None
         self._native_error = ""
+        # The native handle snapshots the layout config when it is created
+        # (API.md: "Settings changed outside the handle require a new handle").
+        # Remember the file it loaded so a Rust `layout.set` reopens it.
+        self._native_data_root: Path | None = None
+        self._native_config_file = ""
+        self._native_stamp: tuple[int, int, int] | None = None
+        self._native_sync_lock = threading.Lock()
 
     # -- lifecycle --------------------------------------------------------
     def _load(self) -> bool:
@@ -276,13 +292,17 @@ class EmuLibraryService:
                     self._native_error = f"no native core for {machine}"
                     self.log(f"EmuLibrary native core unavailable: {self._native_error}")
                 return
+            config_file = str(Path.home() / ".config" / "emulibrary" / "config.json")
             config = {
                 "home": str(Path.home()),
                 "data_dir": str(data_root),
-                "config_file": str(Path.home() / ".config" / "emulibrary" / "config.json"),
+                "config_file": config_file,
                 "state_dir": str(self._state_dir),
             }
             native = NativeLibrary(path=path, config=config)
+            self._native_data_root = data_root
+            self._native_config_file = config_file
+            self._native_stamp = _file_stamp(config_file)
             with self._lock:
                 old, self._native = self._native, native
                 if old is not None:
@@ -292,7 +312,50 @@ class EmuLibraryService:
             self._native_error = f"{type(exc).__name__}: {exc}"
             self.log(f"EmuLibrary native core unavailable: {self._native_error}")
 
+    def _sync_native(self) -> bool:
+        """Reopen the native handle when the layout config changed outside it.
+
+        The ABI handle snapshots its configuration; another writer (the Rust
+        core's `layout.set`) leaves it on the old paths until it is recreated.
+        A failed reopen forgets the old handle instead of serving stale paths.
+        """
+        native = self._native
+        if native is None:
+            return False
+        config_file = getattr(self, "_native_config_file", "")
+        if not config_file:
+            return False
+        stamp = getattr(self, "_native_stamp", None)
+        if _file_stamp(config_file) == stamp:
+            return False
+        with getattr(self, "_native_sync_lock", threading.Lock()):
+            native = self._native
+            if native is None:
+                return False
+            if _file_stamp(config_file) == stamp:
+                return False
+            data_root = self._native_data_root
+            self.log("EmuLibrary layout config changed outside the service; reopening the native core")
+            if data_root is not None:
+                self._load_native(data_root)
+            if self._native is native:
+                with self._lock:
+                    if self._native is native:
+                        self._native = None
+                try:
+                    native.close()
+                except Exception:  # noqa: BLE001 - already unusable
+                    pass
+            self._native_stamp = _file_stamp(self._native_config_file)
+            self.refresh()
+            return True
+
+    def sync_external_config(self) -> bool:
+        """Notice a layout write from another process; True when it reloaded."""
+        return self._sync_native()
+
     def _native_call(self, method: str, payload: dict[str, Any] | None = None):
+        self._sync_native()
         with self._lock:
             native = self._native
         if native is None:
@@ -875,7 +938,10 @@ class EmuLibraryService:
             raise EmuLibraryUnavailable(self._error or "EmuLibrary is unavailable")
         if self._native is not None:
             try:
-                return self._native_call("layout.set", {**payload, "create": bool(create)})
+                result = self._native_call("layout.set", {**payload, "create": bool(create)})
+                # Our own write is what the handle now holds; no reopen needed.
+                self._native_stamp = _file_stamp(self._native_config_file)
+                return result
             except Exception as exc:  # noqa: BLE001
                 self.log(f"native layout update failed: {exc}")
         from emulibrary.core.layout import layout_summary, write_config

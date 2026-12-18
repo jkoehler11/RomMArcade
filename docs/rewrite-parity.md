@@ -11,9 +11,12 @@ Phase 6's EmuLibrary C ABI wrapper lives at `src-tauri/src/native/emulibrary.rs`
 (`emulibrary_version` 1.5.8, ABI 1, smoke-tested on Linux and Windows), opened
 lazily from `native/service.rs` with the resource directory Tauri publishes. The
 read-only `GET /api/emulation` and `GET /api/emulation/layout` routes are on it;
-the other `/api/emulation/*` rows move to `ported` as their commands land.
+`PUT /api/emulation/layout` is also on it; the sidecar reopens its native
+handle when that config file changes (`EmuLibraryService._sync_native`), so
+its Python-library routes see the new layout. The other `/api/emulation/*`
+rows move to `ported` as their commands land.
 
-Summary: 179 routes, 10 ported, 169 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 11 ported, 168 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -29,6 +32,7 @@ Summary: 179 routes, 10 ported, 169 in progress, 0 stays in Python, 0 dropped.
 | POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` (pending, denied, expired, approved) |
 | GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` over native `status`; off/unavailable/ready providers |
 | GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` over native `layout` |
+| PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` over native `layout.set`; sidecar reopens handle (`tests/test_emulibrary_layout_reopen.py`) |
 
 The config reads are read-only over the config file (or a live probe): Rust reads
 `config.json` from disk on each call, so it matches the sidecar after any write
@@ -94,7 +98,7 @@ caches follow the same file.
 | GET | `/api/emulation/jobs/([A-Za-z0-9_-]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/launch-plan` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` |
-| PUT | `/api/emulation/layout` | in progress | `native/emulibrary.rs` (`layout.set`) | native `layout.set` writes the file, but a second open handle (the sidecar's) keeps the old layout until reopened — measured with two handles, so it stays on HTTP |
+| PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` |
 | GET | `/api/emulation/platform/([^/]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/platform/([^/]+)/emulator` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/saves` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |

@@ -53,6 +53,10 @@ describe('Rust core transport mapping', () => {
       command: 'core_emulation_layout',
       args: {},
     })
+    expect(routeToCommand('PUT', '/api/emulation/layout', { preset: 'portable' })).toEqual({
+      command: 'core_emulation_layout_set',
+      args: { body: { preset: 'portable' } },
+    })
   })
 
   it('leaves every not-yet-flipped route on HTTP', () => {
@@ -60,7 +64,6 @@ describe('Rust core transport mapping', () => {
       ['GET', '/api/status'],
       ['PUT', '/api/config'],
       ['GET', '/api/servers/srv_1'],
-      ['PUT', '/api/emulation/layout'],
       ['GET', '/api/emulation/emulators'],
       ['GET', '/api/downloads'],
       ['GET', '/api/update'],
