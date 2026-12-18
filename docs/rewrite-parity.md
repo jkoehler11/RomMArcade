@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 28 ported, 151 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 30 ported, 149 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -46,6 +46,8 @@ Summary: 179 routes, 28 ported, 151 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` over RomM `by-metadata-provider`, 600 s cache, 404 sentence |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` over RomM `/api/tasks/{id}` (covers `/api/tasks/scan`) |
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` / `platform_choice` (catalogue minus used keys, sorted) |
+| GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` / `favorite_selection` (40 s cache; owner match, single-row fallback) |
+| POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` (creates Favorites via multipart when absent, add/remove ROM, 403/409 sentences) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -123,7 +125,7 @@ caches follow the same file.
 | POST | `/api/emulation/update` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/updates` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/updates/check` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/favorites` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` |
 | GET | `/api/firmware/({id})` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/firmware/({id})/delete` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/firmware/upload` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -179,7 +181,7 @@ caches follow the same file.
 | GET | `/api/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/roms/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |
-| POST | `/api/roms/({id})/favorite` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` |
 | DELETE | `/api/roms/({id})/files/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/highscores` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/media` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
@@ -200,6 +202,8 @@ caches follow the same file.
 | GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` over RomM `by-metadata-provider`, 600 s cache, 404 sentence |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` over RomM `/api/tasks/{id}` (covers `/api/tasks/scan`) |
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` / `platform_choice` (catalogue minus used keys, sorted) |
+| GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` / `favorite_selection` (40 s cache; owner match, single-row fallback) |
+| POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` (creates Favorites via multipart when absent, add/remove ROM, 403/409 sentences) |
 | POST | `/api/roms/({id})/rescan` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/saves` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/bind` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
