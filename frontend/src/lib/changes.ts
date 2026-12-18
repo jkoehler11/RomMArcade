@@ -184,6 +184,11 @@ export const CHANGES: Record<string, Change[]> = {
     { text: "When an emulator update check fails, the Updates page says it couldn't check the installed emulators, with the raw error under Details." },
     { text: "A cabinet that is already locked no longer shows 'Big Picture locked after inactivity' again every two minutes.", bigPicture: true },
   ],
+  // Windows-only: the default 1440x900 form on a display narrower than 1440
+  // opened past the screen edge with its controls out of reach (#558).
+  '0.21.25': [
+    { text: 'On a smaller Windows display the window now opens fully on screen with its window controls in reach, and a restored window reopens at the same size and position.' },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
