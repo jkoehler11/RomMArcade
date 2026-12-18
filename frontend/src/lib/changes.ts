@@ -189,6 +189,10 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.25': [
     { text: 'On a smaller Windows display the window now opens fully on screen with its window controls in reach, and a restored window reopens at the same size and position.' },
   ],
+  // Empty on purpose: the 0.21.25 line becomes true for width on this build
+  // (#562 fixed the 16 px restored-width shrink), a reader from 0.21.24 draws
+  // it above, and nobody is on 0.21.25.
+  '0.21.26': [],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):

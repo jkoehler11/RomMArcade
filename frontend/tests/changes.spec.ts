@@ -95,6 +95,16 @@ describe('changesSince', () => {
     expect(texts('0.21.24', '0.21.25', true)).toHaveLength(1)
   })
 
+  it('adds no card for 0.21.26 and keeps the 0.21.25 line for an older reader', () => {
+    expect(CHANGES['0.21.26']).toEqual([])
+    expect(texts('0.21.25', '0.21.26')).toEqual([])
+    const from24 = texts('0.21.24', '0.21.26')
+    expect(from24).toHaveLength(1)
+    expect(from24[0]).toContain('reopens at the same size and position')
+    expect(texts('0.21.23', '0.21.26')).toHaveLength(3)
+    expect(texts('0.21.24', '0.21.26', true)).toHaveLength(1)
+  })
+
   it('orders versions numerically, not as strings', () => {
     expect(compareVersions('0.20.10', '0.20.9')).toBe(1)
     expect(compareVersions('0.9.0', '0.10.0')).toBe(-1)
