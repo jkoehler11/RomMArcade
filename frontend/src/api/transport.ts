@@ -52,6 +52,10 @@ export function routeToCommand(
   const url = new URL(pathWithQuery, 'http://rommarcade.local')
   const path = url.pathname
   const upper = method.toUpperCase()
+  if (upper === 'GET' && path === '/api/log') {
+    const parsed = Number.parseInt(url.searchParams.get('lines') ?? '200', 10)
+    return invocation('core_log_tail', { lines: Number.isFinite(parsed) ? parsed : 200 })
+  }
   if (upper === 'GET' && path === '/api/config') {
     const fresh = url.searchParams.get('fresh')
     return invocation('core_config_get', {

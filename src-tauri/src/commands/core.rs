@@ -5,6 +5,7 @@
 //! routes answer so the Vue transport can map either backend into `ApiError`.
 
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -766,6 +767,32 @@ pub fn emulation_layout_set_from(
         })
 }
 
+// -- log tail ---------------------------------------------------------------
+
+/// `GET /api/log`: the last `lines` of the service log, read from at most the
+/// final 256 KiB like Python's `_tail`.
+pub fn log_tail_payload(path: &std::path::Path, lines: usize) -> Value {
+    let empty = json!({"lines": []});
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return empty;
+    };
+    let Ok(size) = file.seek(SeekFrom::End(0)) else {
+        return empty;
+    };
+    let start = size.saturating_sub(256 * 1024);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return empty;
+    }
+    let mut bytes = Vec::new();
+    if file.read_to_end(&mut bytes).is_err() {
+        return empty;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let all: Vec<String> = text.lines().map(str::to_string).collect();
+    let skip = all.len().saturating_sub(lines);
+    json!({"lines": all[skip..].to_vec()})
+}
+
 // -- Tauri command wrappers ----------------------------------------------
 
 #[tauri::command]
@@ -802,6 +829,12 @@ pub fn core_emulation_layout_set(
         core.status.config(),
         &body.unwrap_or_else(|| json!({})),
     )
+}
+
+#[tauri::command]
+pub fn core_log_tail(lines: Option<i64>) -> Value {
+    let count = lines.unwrap_or(200).clamp(10, 2000) as usize;
+    log_tail_payload(&crate::domain::paths::log_path(), count)
 }
 
 #[tauri::command]
@@ -1142,6 +1175,21 @@ mod tests {
         assert_eq!(
             error.error,
             "Emulator management is turned off. Turn it back on in Settings, Emulators."
+        );
+    }
+
+    #[test]
+    fn log_tail_returns_the_last_lines_and_survives_a_missing_file() {
+        let dir = temp_dir("log-tail");
+        let path = dir.join("rommarcade.log");
+        std::fs::write(&path, "one\ntwo\nthree\nfour\n").unwrap();
+        assert_eq!(
+            log_tail_payload(&path, 2),
+            json!({"lines": ["three", "four"]})
+        );
+        assert_eq!(
+            log_tail_payload(&dir.join("missing.log"), 5),
+            json!({"lines": []})
         );
     }
 
