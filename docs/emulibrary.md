@@ -293,3 +293,21 @@ credentials already copied into it stay there until you sign that emulator out.
 
   The id is the one EmuLibrary reports for that artifact (`sv1_`, then the emulator, platform,
   location and file, base64-url encoded), so a binding survives the file being touched.
+
+## The native core from Rust
+
+The Tauri shell calls the same shared library through the same C ABI as the
+Python adapter: `emulibrary_create`, `emulibrary_call`, `emulibrary_free_string`,
+`emulibrary_last_error`, `emulibrary_version`, `emulibrary_abi_version` and
+`emulibrary_destroy`.  `src-tauri/src/native/emulibrary.rs` loads the library
+with `libloading`, keeps the handle alive for the life of the wrapper and takes
+a `Mutex` per call so one Rust command at a time talks to the core.  A
+`{ok, data}` reply unwraps to `data`; `{ok: false, error}` becomes an
+`EmuLibraryError` with the native message, and a missing symbol, NUL byte or
+non-JSON reply is an error rather than a panic.
+
+`cargo test` opens the bundled library at
+`rommarcade/native/libemulibrary.so` (`.dll` on Windows, `.dylib` on macOS) and
+asserts `emulibrary_version` (1.5.8), `emulibrary_abi_version` (1), the
+`status`, `platform_mapping` and `layout` replies, and that an unknown method
+answers with a typed error.  It runs in CI on Linux x86_64 and Windows x64.

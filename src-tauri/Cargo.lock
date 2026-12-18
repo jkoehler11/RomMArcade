@@ -2864,6 +2864,7 @@ name = "rommarcade-tauri"
 version = "0.21.26"
 dependencies = [
  "gtk",
+ "libloading",
  "regex",
  "reqwest",
  "serde",
