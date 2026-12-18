@@ -17,6 +17,22 @@ describe('Rust core transport mapping', () => {
       command: 'core_log_tail',
       args: { lines: 500 },
     })
+    expect(routeToCommand('GET', '/api/roms/by-igdb/1234')).toEqual({
+      command: 'core_rom_by_igdb',
+      args: { igdb: 1234 },
+    })
+    expect(routeToCommand('GET', '/api/tasks/scan')).toEqual({
+      command: 'core_task',
+      args: { id: 'scan' },
+    })
+    expect(routeToCommand('GET', '/api/tasks/t-42')).toEqual({
+      command: 'core_task',
+      args: { id: 't-42' },
+    })
+    expect(routeToCommand('GET', '/api/platforms/supported')).toEqual({
+      command: 'core_supported_platforms',
+      args: {},
+    })
     expect(routeToCommand('GET', '/api/installs')).toEqual({
       command: 'core_installs',
       args: {},

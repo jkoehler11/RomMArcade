@@ -101,6 +101,17 @@ export function routeToCommand(
     const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
     return invocation('core_rom_achievements', { rom: Number(achievementsRoute[1] ?? ''), fresh })
   }
+  const igdbRoute = path.match(/^\/api\/roms\/by-igdb\/(\d+)$/)
+  if (upper === 'GET' && igdbRoute) {
+    return invocation('core_rom_by_igdb', { igdb: Number(igdbRoute[1] ?? '') })
+  }
+  const taskRoute = path.match(/^\/api\/tasks\/([\w-]+)$/)
+  if (upper === 'GET' && taskRoute) {
+    return invocation('core_task', { id: taskRoute[1] ?? '' })
+  }
+  if (upper === 'GET' && path === '/api/platforms/supported') {
+    return invocation('core_supported_platforms', {})
+  }
   if (upper === 'GET' && path === '/api/installs') {
     return invocation('core_installs', {})
   }
