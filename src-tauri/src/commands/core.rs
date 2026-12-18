@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -65,6 +66,14 @@ pub struct CoreState {
     pub pairings: Mutex<HashMap<String, (String, f64)>>,
     pub device_identifier: String,
     pub native: NativeService,
+    pub notes: Mutex<NotesState>,
+}
+
+#[derive(Default)]
+pub struct NotesState {
+    rows: HashMap<String, (Instant, Value)>,
+    me: HashMap<String, (Instant, Value)>,
+    writable: HashMap<String, bool>,
 }
 
 fn now() -> f64 {
@@ -115,6 +124,7 @@ impl CoreState {
             pairings: Mutex::new(HashMap::new()),
             device_identifier,
             native: NativeService::new(),
+            notes: Mutex::new(NotesState::default()),
         }
     }
 }
@@ -793,6 +803,343 @@ pub fn log_tail_payload(path: &std::path::Path, lines: usize) -> Value {
     json!({"lines": all[skip..].to_vec()})
 }
 
+// -- notes ------------------------------------------------------------------
+
+const NOTES_CACHE_TTL: Duration = Duration::from_secs(30);
+const ME_CACHE_TTL: Duration = Duration::from_secs(300);
+
+fn int_of(value: Option<&Value>) -> i64 {
+    match value {
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .or_else(|| number.as_f64().map(|float| float as i64))
+            .unwrap_or(0),
+        Some(Value::String(text)) => text.trim().parse::<i64>().unwrap_or(0),
+        Some(Value::Bool(flag)) => i64::from(*flag),
+        _ => 0,
+    }
+}
+
+/// `str(value or "")` for the scalar fields notes carry.
+fn or_empty(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::Bool(false)) => String::new(),
+        Some(Value::Number(number)) if number.as_f64() == Some(0.0) => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(other) => crate::domain::config::py_string(other),
+    }
+}
+
+fn active_server_id(config: &ConfigStore) -> String {
+    config
+        .active_server()
+        .and_then(|server| server.get("id").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn active_client(config: &ConfigStore) -> Result<RomMClient, CommandError> {
+    let Some(server) = config.active_server() else {
+        return Err(CommandError::new(409, "No RomM server is configured yet."));
+    };
+    let url = server.get("url").and_then(Value::as_str).unwrap_or("");
+    let auth = server
+        .get("auth")
+        .filter(|value| !value.is_null())
+        .cloned()
+        .unwrap_or_else(|| json!({"mode": "none"}));
+    let tls_verify = server
+        .get("tls_verify")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true);
+    RomMClient::new(url, Some(auth), tls_verify, None)
+        .map_err(|error| CommandError::new(400, error.0))
+}
+
+/// The notes panel's payload: RomM's rows as the signed-in user sees them.
+pub fn notes_payload(rom_id: i64, rows: &[Value], me: &Value, can_write: Option<bool>) -> Value {
+    let mine = int_of(me.get("id"));
+    let username = me
+        .get("username")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let mut notes: Vec<Value> = rows
+        .iter()
+        .filter(|note| note.is_object())
+        .map(|note| {
+            let author = int_of(note.get("user_id"));
+            let tags: Vec<Value> = note
+                .get("tags")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .map(crate::domain::config::py_string)
+                        .filter(|tag| !tag.is_empty())
+                        .map(Value::String)
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({
+                "id": int_of(note.get("id")),
+                "title": or_empty(note.get("title")),
+                "content": or_empty(note.get("content")),
+                "is_public": note.get("is_public").map(crate::domain::config::truthy).unwrap_or(false),
+                "tags": tags,
+                "created_at": or_empty(note.get("created_at")),
+                "updated_at": or_empty(note.get("updated_at")),
+                "username": or_empty(note.get("username")),
+                "user_id": author,
+                "mine": mine != 0 && author == mine,
+            })
+        })
+        .collect();
+    notes.sort_by(|left, right| {
+        let key = |note: &Value| {
+            let updated = note.get("updated_at").and_then(Value::as_str).unwrap_or("");
+            if updated.is_empty() {
+                note.get("created_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            } else {
+                updated.to_string()
+            }
+        };
+        key(right).cmp(&key(left))
+    });
+    let mut data = json!({
+        "rom_id": rom_id,
+        "count": notes.len(),
+        "notes": notes,
+        "user": {"id": mine, "username": username},
+        "can_write": match can_write {
+            Some(value) => json!(value),
+            None => Value::Null,
+        },
+    });
+    if can_write == Some(false) {
+        data["reason"] = json!(
+            "RomM only lets a token with roms.user.write change notes. This pairing cannot write them: pair RomMArcade again (Settings → Server → Pair) or add the scope to its token in RomM."
+        );
+    }
+    data
+}
+
+fn notes_key(server_id: &str, rom_id: i64) -> String {
+    format!("{server_id}:{rom_id}")
+}
+
+fn cached_me(core: &CoreState, client: &RomMClient, server_id: &str) -> Value {
+    {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.me.get(server_id) {
+            if at.elapsed() < ME_CACHE_TTL {
+                return value.clone();
+            }
+        }
+    }
+    let me = match client.me() {
+        Ok(value) if value.is_object() => value,
+        _ => json!({}),
+    };
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .me
+        .insert(server_id.to_string(), (Instant::now(), me.clone()));
+    me
+}
+
+pub fn rom_notes_from(core: &CoreState, rom_id: i64, fresh: bool) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = notes_key(&server_id, rom_id);
+    if !fresh {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.rows.get(&key) {
+            if at.elapsed() < NOTES_CACHE_TTL {
+                return Ok(value.clone());
+            }
+        }
+    }
+    let client = active_client(config)?;
+    let rows = client
+        .notes(rom_id)
+        .map_err(|error| CommandError::new(502, error.message))?;
+    let me = cached_me(core, &client, &server_id);
+    let can_write = core
+        .notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .writable
+        .get(&server_id)
+        .copied();
+    let payload = notes_payload(rom_id, &rows, &me, can_write);
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .rows
+        .insert(key, (Instant::now(), payload.clone()));
+    Ok(payload)
+}
+
+fn set_note_capability(core: &CoreState, writable: bool) {
+    let server_id = active_server_id(core.status.config());
+    let mut state = core
+        .notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    state.writable.insert(server_id, writable);
+    state.rows.clear();
+}
+
+fn forget_notes(core: &CoreState, rom_id: i64) {
+    let mut state = core
+        .notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let suffix = format!(":{rom_id}");
+    state.rows.retain(|key, _| !key.ends_with(&suffix));
+}
+
+#[derive(Debug)]
+pub struct NoteInput {
+    pub title: String,
+    pub content: String,
+    pub note_id: i64,
+    pub tags: Vec<String>,
+    pub is_public: bool,
+}
+
+pub fn note_input(body: &Value, note_override: Option<i64>) -> Result<NoteInput, CommandError> {
+    let field = |key: &str| body.get(key);
+    let title = or_empty(field("title")).trim().to_string();
+    if title.is_empty() {
+        return Err(CommandError::new(400, "Give the note a title."));
+    }
+    if title.chars().count() > 200 {
+        return Err(CommandError::new(
+            400,
+            "Keep the note title under 200 characters.",
+        ));
+    }
+    let content = or_empty(field("content"));
+    if content.chars().count() > 20000 {
+        return Err(CommandError::new(
+            400,
+            "That note is too long for RomM (20,000 characters).",
+        ));
+    }
+    let tags: Vec<String> = field("tags")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|tag| crate::domain::config::py_string(tag).trim().to_string())
+                .filter(|tag| !tag.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(NoteInput {
+        title,
+        content,
+        note_id: note_override.unwrap_or_else(|| int_of(field("note_id"))),
+        tags,
+        is_public: field("is_public")
+            .map(crate::domain::config::truthy)
+            .unwrap_or(false),
+    })
+}
+
+pub fn save_note_from(
+    core: &CoreState,
+    rom_id: i64,
+    note_override: Option<i64>,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    let input = note_input(body, note_override)?;
+    let client = active_client(core.status.config())?;
+    let outcome = if input.note_id != 0 {
+        client.update_note(
+            rom_id,
+            input.note_id,
+            &input.title,
+            &input.content,
+            input.is_public,
+            &input.tags,
+        )
+    } else {
+        client.create_note(
+            rom_id,
+            &input.title,
+            &input.content,
+            input.is_public,
+            &input.tags,
+        )
+    };
+    let note = match outcome {
+        Ok(note) => note,
+        Err(error) if error.status == 403 => {
+            set_note_capability(core, false);
+            return Err(CommandError::new(
+                400,
+                "RomM refused the note: this client token needs the roms.user.write scope. Pair RomMArcade again, or add the scope to its token in RomM.",
+            ));
+        }
+        Err(error) => {
+            let status = if matches!(error.status, 400 | 404 | 409 | 422) {
+                409
+            } else {
+                502
+            };
+            return Err(CommandError::new(status, error.message));
+        }
+    };
+    set_note_capability(core, true);
+    forget_notes(core, rom_id);
+    let list = rom_notes_from(core, rom_id, true)?;
+    let mut out = json!({"note": if note.is_object() { note } else { json!({}) }});
+    if let (Some(map), Some(list_map)) = (out.as_object_mut(), list.as_object()) {
+        for (key, value) in list_map {
+            map.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(out)
+}
+
+pub fn delete_note_from(
+    core: &CoreState,
+    rom_id: i64,
+    note_id: i64,
+) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    match client.delete_note(rom_id, note_id) {
+        Ok(_) => {
+            forget_notes(core, rom_id);
+            rom_notes_from(core, rom_id, true)
+        }
+        Err(error) if error.status == 403 => {
+            set_note_capability(core, false);
+            Err(CommandError::new(
+                400,
+                "RomM refused to delete the note: this client token needs the roms.user.write scope.",
+            ))
+        }
+        Err(error) => {
+            let status = if error.status == 404 { 404 } else { 502 };
+            Err(CommandError::new(status, error.message))
+        }
+    }
+}
+
 // -- Tauri command wrappers ----------------------------------------------
 
 #[tauri::command]
@@ -829,6 +1176,34 @@ pub fn core_emulation_layout_set(
         core.status.config(),
         &body.unwrap_or_else(|| json!({})),
     )
+}
+
+#[tauri::command]
+pub fn core_rom_notes(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    rom_notes_from(&core, rom, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_rom_note_save(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    note: Option<i64>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    save_note_from(&core, rom, note, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_rom_note_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    note: i64,
+) -> Result<Value, CommandError> {
+    delete_note_from(&core, rom, note)
 }
 
 #[tauri::command]
@@ -1179,6 +1554,63 @@ mod tests {
     }
 
     #[test]
+    fn notes_payload_marks_the_users_notes_and_sorts_newest_first() {
+        let me = json!({"id": 1, "username": "james"});
+        let rows = [
+            json!({
+                "id": 7, "title": "Where I left off", "content": "Chapter 4.",
+                "is_public": false, "tags": ["progress"], "user_id": 1,
+                "username": "james", "created_at": "2026-11-01T10:00:00Z",
+                "updated_at": "2026-12-01T09:30:00Z"
+            }),
+            json!({
+                "id": 3, "title": "older", "content": "", "user_id": 2,
+                "username": "amy", "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": ""
+            }),
+        ];
+        let data = notes_payload(404, &rows, &me, None);
+        assert_eq!(data["count"], json!(2));
+        assert_eq!(data["user"], json!({"id": 1, "username": "james"}));
+        assert_eq!(data["can_write"], Value::Null);
+        assert_eq!(data["notes"][0]["title"], json!("Where I left off"));
+        assert_eq!(data["notes"][0]["mine"], json!(true));
+        assert_eq!(data["notes"][1]["title"], json!("older"));
+        assert_eq!(data["notes"][1]["mine"], json!(false));
+        let denied = notes_payload(404, &rows, &me, Some(false));
+        assert_eq!(denied["can_write"], json!(false));
+        assert!(denied["reason"]
+            .as_str()
+            .unwrap()
+            .contains("roms.user.write"));
+    }
+
+    #[test]
+    fn note_input_validates_title_content_and_tags() {
+        let error = note_input(&json!({"title": "   ", "content": "x"}), None).unwrap_err();
+        assert_eq!(error.status, 400);
+        assert_eq!(error.error, "Give the note a title.");
+        let error = note_input(&json!({"title": "x".repeat(201)}), None).unwrap_err();
+        assert_eq!(error.error, "Keep the note title under 200 characters.");
+        let error =
+            note_input(&json!({"title": "ok", "content": "x".repeat(20001)}), None).unwrap_err();
+        assert_eq!(
+            error.error,
+            "That note is too long for RomM (20,000 characters)."
+        );
+        let parsed = note_input(
+            &json!({"title": " Hi ", "content": "Body", "tags": [" progress ", ""], "is_public": true,
+                    "note_id": "5"}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(parsed.title, "Hi");
+        assert_eq!(parsed.note_id, 5);
+        assert_eq!(parsed.tags, vec!["progress".to_string()]);
+        assert!(parsed.is_public);
+    }
+
+    #[test]
     fn log_tail_returns_the_last_lines_and_survives_a_missing_file() {
         let dir = temp_dir("log-tail");
         let path = dir.join("rommarcade.log");
@@ -1218,6 +1650,7 @@ mod tests {
             pairings: Mutex::new(HashMap::new()),
             device_identifier: "rommarcade-test".to_string(),
             native: NativeService::new(),
+            notes: Mutex::new(NotesState::default()),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();

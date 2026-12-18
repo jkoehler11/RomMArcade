@@ -456,6 +456,75 @@ impl RomMClient {
         Ok(data.as_array().cloned().unwrap_or_default())
     }
 
+    // -- notes ------------------------------------------------------------
+    /// `GET /api/roms/{id}/notes`: the signed-in user's notes on one game.
+    pub fn notes(&self, rom_id: i64) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", &format!("/api/roms/{rom_id}/notes"), &[], None, None)?;
+        Ok(data
+            .as_array()
+            .map(|rows| rows.iter().filter(|row| row.is_object()).cloned().collect())
+            .unwrap_or_default())
+    }
+
+    pub fn create_note(
+        &self,
+        rom_id: i64,
+        title: &str,
+        content: &str,
+        is_public: bool,
+        tags: &[String],
+    ) -> Result<Value, RomMError> {
+        let body = json!({
+            "title": title.trim(),
+            "content": content,
+            "is_public": is_public,
+            "tags": tags,
+        });
+        let data = self.json(
+            "POST",
+            &format!("/api/roms/{rom_id}/notes"),
+            &[],
+            Some(&body),
+            None,
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn update_note(
+        &self,
+        rom_id: i64,
+        note_id: i64,
+        title: &str,
+        content: &str,
+        is_public: bool,
+        tags: &[String],
+    ) -> Result<Value, RomMError> {
+        let body = json!({
+            "title": title.trim(),
+            "content": content,
+            "is_public": is_public,
+            "tags": tags,
+        });
+        let data = self.json(
+            "PUT",
+            &format!("/api/roms/{rom_id}/notes/{note_id}"),
+            &[],
+            Some(&body),
+            None,
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn delete_note(&self, rom_id: i64, note_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "DELETE",
+            &format!("/api/roms/{rom_id}/notes/{note_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
     // -- device pairing ---------------------------------------------------
     pub fn device_init(&self, payload: &Value) -> Result<Value, RomMError> {
         self.json("POST", "/api/auth/device/init", &[], Some(payload), None)

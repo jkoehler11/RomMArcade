@@ -13,6 +13,9 @@ identifier = "allow-core-api"
 description = "Allows the page to read config, servers, downloads and updates from the Rust core, and to change server profiles and pair a server."
 commands.allow = [
   "core_log_tail",
+  "core_rom_notes",
+  "core_rom_note_save",
+  "core_rom_note_delete",
   "core_config_get",
   "core_config_test",
   "core_servers_list",

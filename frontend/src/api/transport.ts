@@ -96,6 +96,25 @@ export function routeToCommand(
   if (upper === 'PUT' && path === '/api/emulation/layout') {
     return invocation('core_emulation_layout_set', { body: body ?? {} })
   }
+  const notesRoute = path.match(/^\/api\/roms\/(\d+)\/notes(?:\/(\d+))?$/)
+  if (notesRoute) {
+    const rom = Number(notesRoute[1] ?? '')
+    const hasNote = notesRoute[2] !== undefined
+    const noteId = hasNote ? Number(notesRoute[2]) : 0
+    if (!hasNote && upper === 'GET') {
+      const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
+      return invocation('core_rom_notes', { rom, fresh })
+    }
+    if (!hasNote && upper === 'POST') {
+      return invocation('core_rom_note_save', { rom, body: body ?? {} })
+    }
+    if (hasNote && upper === 'PUT') {
+      return invocation('core_rom_note_save', { rom, note: noteId, body: body ?? {} })
+    }
+    if (hasNote && upper === 'DELETE') {
+      return invocation('core_rom_note_delete', { rom, note: noteId })
+    }
+  }
   if (upper === 'GET' && path === '/api/emulation/launch-plan') {
     return invocation('core_emulation_launch_plan', {
       args: {
