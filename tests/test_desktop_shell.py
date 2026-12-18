@@ -103,9 +103,20 @@ class FakeWindow:
 
 
 class FakeScreen:
-    def __init__(self, width, height):
+    def __init__(self, width, height, frame=None):
         self.width = width
         self.height = height
+        self.frame = frame
+
+
+class FakeWorkingArea:
+    """A WinForms-style Rectangle (capital X/Y/Width/Height)."""
+
+    def __init__(self, x, y, width, height):
+        self.X = x
+        self.Y = y
+        self.Width = width
+        self.Height = height
 
 
 class BlockingGeometryWindow(FakeWindow):
@@ -440,12 +451,22 @@ class DesktopShellTests(unittest.TestCase):
 
     def test_a_saved_geometry_is_used_and_kept_maximized(self):
         store = ConfigStore()
+        store.update({"web": {"window": {"width": 1600, "height": 900, "x": 12, "y": 34, "maximized": True}}})
+        self.assertEqual(self._run(), 0)
+        window = self.fake.windows[-1]
+        self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (1600, 900))
+        self.assertEqual((window.kwargs["x"], window.kwargs["y"]), (12, 34))
+        self.assertEqual(window.maximized_calls, 1)
+
+    def test_a_saved_geometry_larger_than_the_screen_is_clamped(self):
+        store = ConfigStore()
         store.update({"web": {"window": {"width": 2560, "height": 1440, "x": 12, "y": 34, "maximized": True}}})
         self.assertEqual(self._run(), 0)
         window = self.fake.windows[-1]
-        self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (2560, 1440))
+        # FakeWebview's screen is 1920x1080: 85% of it, never a window larger
+        # than the display (#558).
+        self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (1632, 918))
         self.assertEqual((window.kwargs["x"], window.kwargs["y"]), (12, 34))
-        self.assertEqual(window.maximized_calls, 1)
 
     def test_an_operator_sized_window_is_not_maximized(self):
         store = ConfigStore()
@@ -462,6 +483,59 @@ class DesktopShellTests(unittest.TestCase):
         window = six.windows[-1]
         self.assertTrue(window.kwargs.get("maximized"))
         self.assertEqual(window.maximized_calls, 0, "asking twice fights the window manager")
+
+    def test_windows_creates_inside_the_working_area_and_maximizes_after_map(self):
+        # #558: on Windows a 1440x900 form created maximized on a 1280x800
+        # display lands at the OS placement with screen-bounds size and its
+        # controls off-screen.  Clamp to the working area, create un-maximized
+        # with frameless applied, then maximize with MaximizedBounds pinned.
+        log = []
+        frame = FakeWorkingArea(0, 0, 1280, 752)
+
+        class RecordingNative:
+            MaximizedBounds = None
+
+            def Invoke(self, action):
+                log.append("invoke")
+                action()
+
+        class RecordingWindow(FakeWindow):
+            def __init__(self, title, url, **kwargs):
+                super().__init__(title, url, **kwargs)
+                self.native = RecordingNative()
+                self.bounds_at_maximize = "unset"
+
+            def maximize(self):
+                self.bounds_at_maximize = self.native.MaximizedBounds
+                super().maximize()
+
+        class BoundsWebview(FakeWebview6):
+            def _remember(self, title, url, kwargs):
+                window = RecordingWindow(title, url, **kwargs)
+                self.windows.append(window)
+                return window
+
+        class FakeFunc:
+            def __class_getitem__(cls, item):
+                return lambda fn: fn
+
+        system = types.ModuleType("System")
+        system.Func = FakeFunc
+        system.Type = object
+        windows = BoundsWebview(screen=(1280, 800))
+        windows.screens = [FakeScreen(1280, 800, frame=frame)]
+        sys.modules["webview"] = windows
+        with mock.patch.object(desktop.sys, "platform", "win32"), \
+                mock.patch.dict(sys.modules, {"System": system}), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(self._run(), 0)
+        window = windows.windows[-1]
+        self.assertNotIn("maximized", window.kwargs, "created maximized before frameless is applied")
+        self.assertEqual((window.kwargs["width"], window.kwargs["height"]), (1088, 640))
+        self.assertEqual(window.maximized_calls, 1, "maximizes after the window is mapped")
+        self.assertIs(window.native.MaximizedBounds, frame)
+        self.assertIs(window.bounds_at_maximize, frame, "bounds must be set before maximize()")
+        self.assertIn("invoke", log)
 
     def test_the_webview_keeps_its_storage_between_launches(self):
         """localStorage is where the UI remembers layout and sort; private mode wipes it."""
@@ -952,6 +1026,54 @@ class DesktopShellTests(unittest.TestCase):
         saved = ConfigStore().get().get("web", {}).get("window", {})
         self.assertTrue(saved.get("maximized"), saved)
         self.assertNotIn("width", saved, "storing the screen size would undo the maximise next launch")
+
+    def test_a_window_filling_the_working_area_is_stored_as_maximized(self):
+        # On a 1280x800 screen the working area is 1280x752: a 1280x700 window
+        # fills it while staying well short of the screen bounds (#558).
+        store = ConfigStore()
+        window = types.SimpleNamespace(width=1280, height=700, x=0, y=0)
+        saver = desktop.GeometrySaver(store, window, (1280, 752))
+        saver._on_resized(1280, 700)
+        if saver._timer is not None:
+            saver._timer.cancel()
+        saver._timer = None
+        saver.save(live=False)
+        saved = store.get()["web"]["window"]
+        self.assertTrue(saved.get("maximized"), saved)
+        self.assertNotIn("width", saved)
+
+    def test_a_clamped_restored_window_is_stored_as_restored(self):
+        store = ConfigStore()
+        window = types.SimpleNamespace(width=1088, height=640, x=120, y=40)
+        saver = desktop.GeometrySaver(store, window, (1280, 752))
+        saver._on_resized(1088, 640)
+        saver._on_moved(120, 40)
+        if saver._timer is not None:
+            saver._timer.cancel()
+        saver._timer = None
+        saver.save(live=False)
+        saved = store.get()["web"]["window"]
+        self.assertFalse(saved.get("maximized"), saved)
+        self.assertEqual((saved["width"], saved["height"]), (1088, 640))
+        self.assertEqual((saved["x"], saved["y"]), (120, 40))
+
+
+class SmallDisplayWindowTests(unittest.TestCase):
+    def test_a_default_window_is_clamped_inside_the_working_area(self):
+        kwargs = desktop._window_kwargs({}, (1280, 752))
+        self.assertEqual((kwargs["width"], kwargs["height"]), (1088, 640))
+        kwargs = desktop._window_kwargs({}, (1366, 728))
+        self.assertEqual((kwargs["width"], kwargs["height"]), (1161, 640))
+        # A display big enough for the 1440x900 default keeps it.
+        kwargs = desktop._window_kwargs({}, (1920, 1040))
+        self.assertEqual((kwargs["width"], kwargs["height"]), (1440, 900))
+
+    def test_the_working_area_frame_wins_over_the_screen_bounds(self):
+        fake = types.SimpleNamespace(screens=[FakeScreen(1280, 800, frame=FakeWorkingArea(0, 0, 1280, 752))])
+        self.assertEqual(desktop._screen_size(fake), (1280, 752))
+        plain = types.SimpleNamespace(screens=[FakeScreen(1280, 800)])
+        self.assertEqual(desktop._screen_size(plain), (1280, 800))
+        self.assertIsNone(desktop._screen_size(types.SimpleNamespace(screens=[])))
 
 
 class MissingWebviewTests(unittest.TestCase):
