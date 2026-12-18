@@ -80,6 +80,8 @@ pub fn run() {
             commands::core::core_rom_note_save,
             commands::core::core_rom_note_delete,
             commands::core::core_config_get,
+            commands::core::core_debug,
+            commands::core::core_displays,
             commands::core::core_config_test,
             commands::core::core_servers_list,
             commands::core::core_servers_add,

@@ -794,6 +794,35 @@ fn emulation_core(
         .map_err(|error| CommandError::new(409, error.message))
 }
 
+/// `GET /api/debug`: identity, the masked config and the paths the service
+/// uses.  The Tauri build has no Python, so `python` is null.
+pub fn debug_payload(status: &StatusService) -> Value {
+    let version = env!("ROMMARCADE_VERSION");
+    json!({
+        "product": crate::domain::romm::PRODUCT,
+        "version": version,
+        "user_agent": crate::domain::romm::USER_AGENT,
+        "config": status.config().masked(),
+        "python": Value::Null,
+        "pid": std::process::id(),
+        "data_dir": crate::domain::paths::data_dir().to_string_lossy(),
+        "config_dir": crate::domain::paths::config_dir().to_string_lossy(),
+    })
+}
+
+/// `GET /api/displays`: enabled displays plus the configured launch display.
+pub fn displays_payload(status: &StatusService) -> Value {
+    let mut result = crate::domain::displays::list_displays();
+    let config_value = status.config().get();
+    let current = config_value
+        .get("launch")
+        .and_then(|launch| launch.get("display"))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default();
+    result["current"] = json!(current);
+    result
+}
+
 /// `GET /api/emulation/emulators`: the native emulator inventory, optionally
 /// narrowed to one platform.
 pub fn emulation_emulators_from(
@@ -3142,6 +3171,16 @@ pub fn core_config_get(status: tauri::State<'_, Arc<StatusService>>, fresh: Opti
 }
 
 #[tauri::command]
+pub fn core_debug(status: tauri::State<'_, Arc<StatusService>>) -> Value {
+    debug_payload(&status)
+}
+
+#[tauri::command]
+pub fn core_displays(status: tauri::State<'_, Arc<StatusService>>) -> Value {
+    displays_payload(&status)
+}
+
+#[tauri::command]
 pub fn core_config_test(
     status: tauri::State<'_, Arc<StatusService>>,
     body: Option<Value>,
@@ -4474,5 +4513,50 @@ mod tests {
             off.error,
             "Emulator management is turned off. Turn it back on in Settings, Emulators."
         );
+    }
+
+    #[test]
+    fn debug_payload_masks_secrets_and_names_the_runtime_paths() {
+        let dir = temp_dir("debug-payload");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store
+            .add_server(
+                "http://romm.local:7676",
+                Some(&json!({"mode": "token", "token": "rmm_secret"})),
+                "NAS",
+                true,
+                Some("srv1"),
+            )
+            .unwrap();
+        let status = StatusService::new(store);
+        let data = debug_payload(&status);
+        assert_eq!(data["product"], json!("RomMArcade"));
+        assert_eq!(data["version"], json!(env!("ROMMARCADE_VERSION")));
+        assert_eq!(data["user_agent"], json!(crate::domain::romm::USER_AGENT));
+        assert!(data["python"].is_null());
+        assert!(data["pid"].as_u64().unwrap() > 0);
+        let auth = &data["config"]["servers"][0]["auth"];
+        assert!(auth["token"].as_str().unwrap().contains('•'));
+        assert_eq!(auth["has_secret"], json!(true));
+        assert!(!data.to_string().contains("rmm_secret"));
+        assert!(data["data_dir"].is_string());
+        assert!(data["config_dir"].is_string());
+    }
+
+    #[test]
+    fn displays_payload_adds_the_configured_display_and_reads_rows() {
+        let dir = temp_dir("displays-payload");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let status = StatusService::new(store);
+        let data = displays_payload(&status);
+        assert_eq!(data["current"], json!(""));
+        assert!(data.get("source").and_then(Value::as_str).is_some());
+        assert!(data["displays"].is_array());
+        status
+            .config()
+            .update(&json!({"launch": {"display": "DP-3"}}))
+            .unwrap();
+        let data = displays_payload(&status);
+        assert_eq!(data["current"], json!("DP-3"));
     }
 }

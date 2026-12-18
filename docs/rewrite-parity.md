@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 44 ported, 135 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 47 ported, 132 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -62,6 +62,8 @@ Summary: 179 routes, 44 ported, 135 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/emulation/bios` | ported | `core_emulation_bios` | `commands/core.rs`: `emulation_bios_from` over native `bios` (emulator choice fallback, unknown platform reads `platform_known: false`) |
 | GET | `/api/emulation/saves` | ported | `core_emulation_saves` | `commands/core.rs`: `emulation_saves_from` over native `saves` (unknown platform reads empty) |
 | GET | `/api/emulation/configs` | ported | `core_emulation_configs` | `commands/core.rs`: `emulation_configs_from` over native `configs` (Rust filters device/q, sorts by name, caps limit) |
+| GET | `/api/debug` | ported | `core_debug` | `commands/core.rs`: `debug_payload` (masked config, paths, pid; `python: null` in the Tauri build) |
+| GET | `/api/displays` | ported | `core_displays` | `commands/core.rs`: `displays_payload` / `domain/displays.rs` (kscreen, xrandr, wlr-randr, Windows, macOS parsers; launch display) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -106,10 +108,10 @@ caches follow the same file.
 | POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
 | GET | `/api/controllers` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/cover/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/debug` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/debug` | ported | `core_debug` | `commands/core.rs`: `debug_payload` |
 | GET | `/api/deeplink` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | POST | `/api/deeplink` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/displays` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/displays` | ported | `core_displays` | `commands/core.rs`: `displays_payload` / `domain/displays.rs` |
 | GET | `/api/downloads` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | POST | `/api/downloads/([A-Za-z0-9_-]+)/cancel` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | POST | `/api/downloads/clear` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
@@ -253,7 +255,7 @@ caches follow the same file.
 | GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |
 | POST | `/api/storage/download` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` (also `/api/tasks/scan`) |
-| GET | `/api/tasks/scan` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/tasks/scan` | ported | `core_task` | `commands/core.rs`: `task_from` (`scan` matches the id pattern) |
 | GET | `/api/update` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
 | POST | `/api/update/check` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
 | POST | `/api/update/dismiss` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
