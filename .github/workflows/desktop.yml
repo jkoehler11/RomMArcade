@@ -370,6 +370,14 @@ jobs:
       - name: Build desktop bundle
         run: python packaging/build_desktop.py
 
+      # #529: the Windows artifact opens frameless when `web.window.frameless`
+      # is set.  This proves the win32 window style (WS_CAPTION absent, with a
+      # framed control run that must have it) on the built exe; drag feel still
+      # needs a visible seat.
+      - name: The Windows window is frameless when configured
+        if: runner.os == 'Windows'
+        run: python packaging/ci/window_style.py dist/RomMArcade/RomMArcade.exe
+
       - name: Build AppImage
         if: runner.os == 'Linux'
         run: bash packaging/build_appimage.sh
