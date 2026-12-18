@@ -176,17 +176,34 @@ def _game_window_event(window, event: str, session: dict, log=None) -> None:  # 
         if log:
             log(f"window: game session {event} failed: {exc}")
 
-def _window_kwargs(data: dict) -> dict:
+#: A window larger than this share of the working area is clamped: leaving a
+#: margin keeps a restored window visibly smaller than a maximized one and
+#: below GeometrySaver's "fills the screen" line (#558).
+MAX_WINDOW_FRACTION = 0.85
+MIN_WINDOW_SIZE = (1000, 640)
+
+
+def _window_kwargs(data: dict, screen: tuple[int, int] | None = None) -> dict:
     """The saved window geometry, or something sane for a big display.
 
     A hard-coded 1440x900 on a 1080p or 4K cabinet leaves dead space on two
-    sides, which is what "it does not show all the way" was.
+    sides, which is what "it does not show all the way" was.  On a display
+    narrower or shorter than the request, the window is clamped inside the
+    working area: a 1440x900 form on a 1280x800 screen starts with its
+    window controls off-screen (#558).
     """
     window = (data.get("web") or {}).get("window") or {}
+    width = int(window.get("width") or 1440)
+    height = int(window.get("height") or 900)
+    if screen and (width > screen[0] or height > screen[1]):
+        max_width = max(MIN_WINDOW_SIZE[0], int(screen[0] * MAX_WINDOW_FRACTION))
+        max_height = max(MIN_WINDOW_SIZE[1], int(screen[1] * MAX_WINDOW_FRACTION))
+        width = min(width, max_width)
+        height = min(height, max_height)
     kwargs: dict = {
-        "width": int(window.get("width") or 1440),
-        "height": int(window.get("height") or 900),
-        "min_size": (1000, 640),
+        "width": width,
+        "height": height,
+        "min_size": MIN_WINDOW_SIZE,
         "confirm_close": False,
         "text_select": True,
     }
@@ -420,16 +437,99 @@ def _storage_kwargs(webview) -> dict:  # noqa: ANN001 - the pywebview module
     return kwargs
 
 
-def _screen_size(webview):  # noqa: ANN001, ANN201 - the pywebview module
-    """The first screen's size, when the backend can tell us."""
+def _primary_screen(webview):  # noqa: ANN001, ANN201 - the pywebview module
+    """The first screen pywebview reports, or None."""
     try:
         screens = webview.screens
         if screens:
-            first = screens[0]
-            return int(first.width), int(first.height)
+            return screens[0]
     except Exception:  # noqa: BLE001 - a backend without screens still runs
         pass
     return None
+
+
+def _frame_rect(frame) -> tuple[int, int, int, int] | None:  # noqa: ANN001
+    """(x, y, width, height) off a backend frame, or None when it is opaque.
+
+    WinForms gives a system Rectangle (capital X/Y/Width/Height); GTK hands a
+    `Gdk.Rectangle` (lowercase).  Cocoa's frame is an NSRect this does not
+    read, so a backend whose frame is neither keeps its plain screen size.
+    """
+    if frame is None:
+        return None
+    values = []
+    for names in (("X", "x"), ("Y", "y"), ("Width", "width"), ("Height", "height")):
+        value = None
+        for name in names:
+            candidate = getattr(frame, name, None)
+            if isinstance(candidate, int):
+                value = candidate
+                break
+        if value is None:
+            return None
+        values.append(value)
+    x, y, width, height = values
+    if width <= 0 or height <= 0:
+        return None
+    return x, y, width, height
+
+
+def _screen_size(webview):  # noqa: ANN001, ANN201 - the pywebview module
+    """The primary screen's working-area size, when the backend can tell us.
+
+    pywebview's Windows backend puts the WinForms `WorkingArea` rectangle in
+    `Screen.frame`; GTK and Cocoa put the full monitor/screen frame there.
+    Using the working area keeps a taskbar-aware maximize and lets
+    GeometrySaver tell a filled working area from a window that merely fills
+    the screen bounds (#558).
+    """
+    first = _primary_screen(webview)
+    if first is None:
+        return None
+    rect = _frame_rect(getattr(first, "frame", None))
+    if rect is not None:
+        return rect[2], rect[3]
+    try:
+        return int(first.width), int(first.height)
+    except Exception:  # noqa: BLE001 - an unknown screen shape still runs
+        return None
+
+
+def _windows_maximized_bounds(window, screen) -> bool:  # noqa: ANN001
+    """Keep a frameless WinForms maximize on the working area (#558).
+
+    A borderless WinForms Form created with `maximized=True` before
+    `FormBorderStyle = None` is applied lands at the OS placement instead of
+    the monitor origin, and maximizes to the full screen bounds.  Pinning
+    `MaximizedBounds` to the screen's `WorkingArea` and maximizing after the
+    window is mapped puts a restored maximize back at the working-area origin.
+    """
+    frame = getattr(screen, "frame", None) if screen is not None else None
+    native = getattr(window, "native", None)
+    if native is None:
+        shown = getattr(getattr(window, "events", None), "shown", None)
+        if shown is not None:
+            try:
+                shown.wait(15)
+            except Exception:  # noqa: BLE001 - proceed with what is there
+                pass
+        native = getattr(window, "native", None)
+    if native is None or frame is None:
+        return False
+    try:
+        from System import Func, Type  # type: ignore[import-not-found]
+
+        def apply() -> None:
+            native.MaximizedBounds = frame
+
+        invoke = getattr(native, "Invoke", None)
+        if callable(invoke):
+            invoke(Func[Type](apply))
+        else:
+            apply()
+        return True
+    except Exception:  # noqa: BLE001 - a non-WinForms backend still opens
+        return False
 
 
 class GeometrySaver:
@@ -437,9 +537,10 @@ class GeometrySaver:
 
     pywebview exposes no "is this window maximized" property (5 and 6 both only
     have `maximize()`), so the state is inferred from the size the window
-    reports: filling the screen means maximized, and a maximized window's size is
-    the screen's -- storing that as a restore size would make the next launch
-    open at screen size without being maximized.
+    reports: filling the working area means maximized, and a maximized window's
+    size is the working area's -- storing that as a restore size would make the
+    next launch open at screen size without being maximized.  A clamped or
+    restored window stays below the threshold (#558).
 
     The handle exists because the write is deferred by 0.6 s: a caller must be
     able to `flush()` a pending write before it shuts down or tears its
@@ -619,13 +720,17 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
 
     cfg = ConfigStore()
     data = cfg.get()
-    window_kwargs = _window_kwargs(data)
+    primary = _primary_screen(webview)
+    screen = _screen_size(webview)
+    window_kwargs = _window_kwargs(data, screen)
     fullscreen = bool(kiosk)
     want_maximized = not fullscreen and _wants_maximized(data)
-    screen = _screen_size(webview)
     # 6.x takes it at creation (no visible un-maximized frame); 5.x needs the
-    # call after the loop starts.
-    begin_maximized = want_maximized and _supports_maximized(webview)
+    # call after the loop starts.  On Windows a frameless window created with
+    # `maximized=True` is placed at the OS placement with screen-bounds size
+    # instead of the working area's origin (#558), so it maximizes after map.
+    windows = sys.platform.startswith("win")
+    begin_maximized = want_maximized and _supports_maximized(webview) and not windows
     # pywebview's Window has maximize() and restore(), not toggle_maximize, so
     # the control hook remembers which end it is at: a second Maximize press
     # must restore instead of calling maximize() on an already-maximized window.
@@ -665,6 +770,8 @@ def run(port: int = 0, debug: bool = False, reuse: bool = True, kiosk: bool = Fa
             # A restore size on a bigger screen reads as "it does not fill the
             # window"; maximize unless the operator sized it deliberately.
             if want_maximized and not begin_maximized:
+                if windows:
+                    _windows_maximized_bounds(window, primary)
                 try:
                     window.maximize()
                     maximized_state["maximized"] = True
