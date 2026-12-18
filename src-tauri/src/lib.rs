@@ -52,6 +52,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::status::app_status,
             commands::status::backend_retry,
+            commands::core::core_log_tail,
             commands::core::core_config_get,
             commands::core::core_config_test,
             commands::core::core_servers_list,

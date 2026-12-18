@@ -13,6 +13,10 @@ describe('Rust core transport mapping', () => {
       command: 'core_config_get',
       args: {},
     })
+    expect(routeToCommand('GET', '/api/log?lines=500')).toEqual({
+      command: 'core_log_tail',
+      args: { lines: 500 },
+    })
     expect(routeToCommand('GET', '/api/config?fresh=1')).toEqual({
       command: 'core_config_get',
       args: { fresh: true },

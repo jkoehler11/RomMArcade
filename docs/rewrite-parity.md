@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 12 ported, 167 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 13 ported, 166 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -34,6 +34,7 @@ Summary: 179 routes, 12 ported, 167 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` over native `layout` |
 | PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` over native `layout.set`; sidecar reopens handle (`tests/test_emulibrary_layout_reopen.py`) |
 | GET | `/api/emulation/launch-plan` | ported | `core_emulation_launch_plan` | `commands/core.rs`: `emulation_launch_plan_from` over native `launch_plan`, default-emulator fallback, 404 `PLATFORM_NOT_FOUND` shape |
+| GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` (last N lines of the final 256 KiB, clamp 10–2000) |
 
 The config reads are read-only over the config file (or a live probe): Rust reads
 `config.json` from disk on each call, so it matches the sidecar after any write
@@ -130,7 +131,7 @@ caches follow the same file.
 | GET | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/library/refresh` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/log` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` |
 | GET | `/api/media/({id})/asset` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/media/({id})/doc/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | DELETE | `/api/media/({id})/manual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
