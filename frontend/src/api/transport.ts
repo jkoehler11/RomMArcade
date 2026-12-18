@@ -101,6 +101,22 @@ export function routeToCommand(
     const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
     return invocation('core_rom_achievements', { rom: Number(achievementsRoute[1] ?? ''), fresh })
   }
+  if (upper === 'GET' && path === '/api/installs') {
+    return invocation('core_installs', {})
+  }
+  if (upper === 'POST' && path === '/api/installs/repair') {
+    return invocation('core_installs_repair', {})
+  }
+  const playtimeRoute = path.match(/^\/api\/roms\/(\d+)\/playtime(\/reset)?$/)
+  if (playtimeRoute) {
+    const rom = Number(playtimeRoute[1] ?? '')
+    if (playtimeRoute[2] && upper === 'POST') {
+      return invocation('core_rom_playtime_reset', { rom })
+    }
+    if (!playtimeRoute[2] && upper === 'GET') {
+      return invocation('core_rom_playtime', { rom })
+    }
+  }
   if (upper === 'GET' && path === '/api/genres') {
     return invocation('core_genres', { platform: url.searchParams.get('platform') ?? '' })
   }

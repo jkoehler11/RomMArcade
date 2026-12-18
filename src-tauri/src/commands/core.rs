@@ -902,21 +902,100 @@ pub fn genres_from(core: &CoreState, platform_key: &str) -> Result<Value, Comman
     Ok(crate::domain::library::genres_payload(&items))
 }
 
-/// `GET /api/history`: recent plays that are still in the library.
-pub fn game_history_from(core: &CoreState) -> Result<Value, CommandError> {
-    let items = library_items(core)?;
-    let ids: std::collections::HashSet<i64> = items
+fn game_ids(items: &[Value]) -> std::collections::HashSet<i64> {
+    items
         .iter()
         .filter_map(|rom| rom.get("id").map(|value| int_of(Some(value))))
-        .collect();
-    let history: Vec<Value> = core
-        .state
+        .collect()
+}
+
+fn history_for_ids(
+    core: &CoreState,
+    ids: &std::collections::HashSet<i64>,
+    limit: usize,
+) -> Vec<Value> {
+    core.state
         .history(100)
         .into_iter()
         .filter(|entry| ids.contains(&int_of(entry.get("rom_id"))))
-        .take(30)
-        .collect();
+        .take(limit)
+        .collect()
+}
+
+fn platform_entry_visible(
+    entry: &Value,
+    hidden: &std::collections::HashSet<String>,
+    allow: &std::collections::HashSet<String>,
+) -> bool {
+    let platform = or_empty(entry.get("platform"));
+    crate::domain::library::platform_keys_visible(&[platform.as_str()], hidden, allow)
+}
+
+/// `GET /api/history`: recent plays that are still in the library.
+pub fn game_history_from(core: &CoreState) -> Result<Value, CommandError> {
+    let items = library_items(core)?;
+    let ids = game_ids(&items);
+    let history = history_for_ids(core, &ids, 30);
     Ok(json!({"history": history}))
+}
+
+/// `GET /api/installs`: installed games and recent plays still in the library,
+/// filtered by platform visibility, with each install carrying its genres.
+pub fn installs_payload(core: &CoreState) -> Result<Value, CommandError> {
+    let items = library_items(core)?;
+    let ids = game_ids(&items);
+    let (hidden, allow) = visibility_sets(core.status.config());
+    let mut installs: Vec<Value> = core
+        .state
+        .installs()
+        .into_iter()
+        .filter(|entry| ids.contains(&int_of(entry.get("rom_id"))))
+        .filter(|entry| platform_entry_visible(entry, &hidden, &allow))
+        .collect();
+    let history: Vec<Value> = history_for_ids(core, &ids, 20)
+        .into_iter()
+        .filter(|entry| platform_entry_visible(entry, &hidden, &allow))
+        .collect();
+    let mut genres: HashMap<i64, Vec<String>> = HashMap::new();
+    for rom in &items {
+        if let Some(id) = rom.get("id") {
+            genres.insert(int_of(Some(id)), crate::domain::library::rom_genres(rom));
+        }
+    }
+    for entry in installs.iter_mut() {
+        let rom_id = int_of(entry.get("rom_id"));
+        let found = genres.get(&rom_id).cloned().unwrap_or_default();
+        if let Some(map) = entry.as_object_mut() {
+            map.insert("genres".to_string(), json!(found));
+        }
+    }
+    Ok(json!({"installs": installs, "history": history}))
+}
+
+/// `POST /api/installs/repair`: drop install records whose path is gone.
+pub fn installs_repair_payload(core: &CoreState) -> Result<Value, CommandError> {
+    let removed = core.state.repair();
+    let items = library_items(core)?;
+    let ids = game_ids(&items);
+    let installs: Vec<Value> = core
+        .state
+        .installs()
+        .into_iter()
+        .filter(|entry| ids.contains(&int_of(entry.get("rom_id"))))
+        .collect();
+    Ok(json!({"removed": removed, "installs": installs}))
+}
+
+/// `GET /api/roms/{id}/playtime`: the stored play-time summary for one game.
+pub fn rom_playtime_payload(core: &CoreState, rom_id: i64) -> Value {
+    json!({"playtime": core.state.playtime_summary(rom_id)})
+}
+
+/// `POST /api/roms/{id}/playtime/reset`: clear the game's play-time record and
+/// answer with the empty summary.
+pub fn rom_playtime_reset_payload(core: &CoreState, rom_id: i64) -> Value {
+    core.state.reset_playtime(rom_id);
+    json!({"playtime": core.state.playtime_summary(rom_id)})
 }
 
 // -- achievements -----------------------------------------------------------
@@ -1704,6 +1783,26 @@ pub fn core_emulation_layout_set(
 }
 
 #[tauri::command]
+pub fn core_installs(core: tauri::State<'_, Arc<CoreState>>) -> Result<Value, CommandError> {
+    installs_payload(&core)
+}
+
+#[tauri::command]
+pub fn core_installs_repair(core: tauri::State<'_, Arc<CoreState>>) -> Result<Value, CommandError> {
+    installs_repair_payload(&core)
+}
+
+#[tauri::command]
+pub fn core_rom_playtime(core: tauri::State<'_, Arc<CoreState>>, rom: i64) -> Value {
+    rom_playtime_payload(&core, rom)
+}
+
+#[tauri::command]
+pub fn core_rom_playtime_reset(core: tauri::State<'_, Arc<CoreState>>, rom: i64) -> Value {
+    rom_playtime_reset_payload(&core, rom)
+}
+
+#[tauri::command]
 pub fn core_genres(
     core: tauri::State<'_, Arc<CoreState>>,
     platform: Option<String>,
@@ -2273,6 +2372,39 @@ mod tests {
         assert_eq!(data["total"], json!(2));
         assert_eq!(data["genres"][0], json!({"name": "Action", "count": 2}));
         assert_eq!(data["genres"][1], json!({"name": "rpg", "count": 1}));
+    }
+
+    #[test]
+    fn playtime_payloads_wrap_the_state_store_summaries() {
+        let dir = temp_dir("playtime-payload");
+        let state = Arc::new(crate::domain::state::StateStore::new(Some(
+            dir.join("state.json"),
+        )));
+        let core = CoreState {
+            status: Arc::new(StatusService::new(ConfigStore::new(Some(
+                dir.join("config.json"),
+            )))),
+            state: state.clone(),
+            downloads: DownloadManager::new(state.clone(), None),
+            updates: Arc::new(UpdateService::new(
+                None,
+                "0.21.26",
+                "",
+                "windows",
+                "",
+                "",
+                dir.join("update-state.json"),
+            )),
+            pairings: Mutex::new(HashMap::new()),
+            device_identifier: "rommarcade-test".to_string(),
+            native: NativeService::new(),
+            notes: Mutex::new(NotesState::default()),
+        };
+        let empty = rom_playtime_payload(&core, 404);
+        assert_eq!(empty["playtime"]["rom_id"], json!(404));
+        assert_eq!(empty["playtime"]["sessions"], json!(0));
+        let reset = rom_playtime_reset_payload(&core, 404);
+        assert_eq!(reset["playtime"]["rom_id"], json!(404));
     }
 
     #[test]
