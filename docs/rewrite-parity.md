@@ -19,9 +19,12 @@ Summary: 179 routes, 3 ported, 176 in progress, 0 stays in Python, 0 dropped.
 
 The three ported routes are read-only over the config file (or a live probe):
 rust reads `config.json` from disk on each call, so it matches the sidecar after
-any write the sidecar has made. Config writes, pairing, downloads, updates and the
-library stay on HTTP until the sidecar can see a Rust write without a restart
-(the Python `ConfigStore` and `StateStore` load once into memory).
+any write the sidecar has made. The sidecar's `ConfigStore` and `StateStore` now
+reload when another writer replaces the file (`tests/test_external_state_bridge.py`),
+so a Rust write is visible to Python without a restart. Config writes, pairing,
+downloads, updates and the library still stay on HTTP until the sidecar clears its
+own caches when an external write lands (server status, library pages) and the
+remaining payload sections (`emulation_status`, the lock answer) have Rust owners.
 
 ## Every route
 
@@ -46,9 +49,9 @@ library stay on HTTP until the sidecar can see a Rust write without a restart
 | GET | `/api/collections/virtual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/collections/virtual/cover` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/collections/virtual/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | Python `ConfigStore` holds config in memory; a Rust config write would leave the running sidecar stale until the bridge lands |
-| POST | `/api/config/pair/poll` | in progress | `domain/config.rs`, `commands/core.rs` | Python `ConfigStore` holds config in memory; a Rust config write would leave the running sidecar stale until the bridge lands |
-| POST | `/api/config/pair/start` | in progress | `domain/config.rs`, `commands/core.rs` | Python `ConfigStore` holds config in memory; a Rust config write would leave the running sidecar stale until the bridge lands |
+| PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| POST | `/api/config/pair/poll` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| POST | `/api/config/pair/start` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
 | GET | `/api/controllers` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/cover/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/debug` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
@@ -184,9 +187,9 @@ library stay on HTTP until the sidecar can see a Rust write without a restart
 | POST | `/api/saves/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/search` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/servers` | in progress | `domain/config.rs`, `commands/core.rs` | Python `ConfigStore` holds config in memory; a Rust config write would leave the running sidecar stale until the bridge lands |
-| DELETE | `/api/servers/([A-Za-z0-9_-]+)` | in progress | `domain/config.rs`, `commands/core.rs` | Python `ConfigStore` holds config in memory; a Rust config write would leave the running sidecar stale until the bridge lands |
-| POST | `/api/servers/([A-Za-z0-9_-]+)/activate` | in progress | `domain/config.rs`, `commands/core.rs` | Python `ConfigStore` holds config in memory; a Rust config write would leave the running sidecar stale until the bridge lands |
+| POST | `/api/servers` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| DELETE | `/api/servers/([A-Za-z0-9_-]+)` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| POST | `/api/servers/([A-Za-z0-9_-]+)/activate` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
 | POST | `/api/soundtracks/inspect` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/state-screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
