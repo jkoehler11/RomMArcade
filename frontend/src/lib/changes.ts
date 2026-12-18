@@ -169,6 +169,9 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'In fullscreen the window controls are hidden until you leave fullscreen.' },
     { text: 'Big Picture stays fullscreen, and starting a game shows a starting overlay that clears when it launches, fails or times out.', bigPicture: true },
   ],
+  // Empty on purpose: readers cross from the last promoted tag 0.21.20 and
+  // draw the corrected 0.21.21 bullets above; nobody is on 0.21.21.
+  '0.21.22': [],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
