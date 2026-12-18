@@ -74,6 +74,7 @@ pub struct NotesState {
     rows: HashMap<String, (Instant, Value)>,
     me: HashMap<String, (Instant, Value)>,
     writable: HashMap<String, bool>,
+    achievements: HashMap<String, (Instant, Value)>,
 }
 
 fn now() -> f64 {
@@ -777,6 +778,389 @@ pub fn emulation_layout_set_from(
         })
 }
 
+// -- achievements -----------------------------------------------------------
+
+const ACHIEVEMENTS_TTL: Duration = Duration::from_secs(300);
+const ACHIEVEMENTS_OVERVIEW_TTL: Duration = Duration::from_secs(120);
+
+fn value_truthy(value: Option<&Value>) -> bool {
+    value.map(crate::domain::config::truthy).unwrap_or(false)
+}
+
+fn progression_entries(progression: Option<&Value>) -> Vec<Value> {
+    let Some(progression) = progression else {
+        return Vec::new();
+    };
+    let results = if progression.is_object() {
+        progression.get("results").unwrap_or(&Value::Null)
+    } else {
+        progression
+    };
+    let entries: Vec<Value> = match results {
+        Value::Array(items) => items.clone(),
+        Value::Object(map) => map.values().cloned().collect(),
+        _ => return Vec::new(),
+    };
+    let mut rows = Vec::new();
+    for entry in entries {
+        if !entry.is_object() {
+            continue;
+        }
+        let ra_id = {
+            let first = int_of(entry.get("rom_ra_id"));
+            if first != 0 {
+                first
+            } else {
+                int_of(entry.get("ra_id"))
+            }
+        };
+        if ra_id != 0 {
+            let mut row = entry;
+            row["rom_ra_id"] = json!(ra_id);
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+pub fn earned_achievements(progression: Option<&Value>, ra_id: i64) -> HashMap<i64, Value> {
+    let mut earned = HashMap::new();
+    if ra_id == 0 {
+        return earned;
+    }
+    for entry in progression_entries(progression) {
+        if int_of(entry.get("rom_ra_id")) != ra_id {
+            continue;
+        }
+        let Some(items) = entry.get("earned_achievements").and_then(Value::as_array) else {
+            return earned;
+        };
+        for got in items {
+            if !got.is_object() || got.get("ra_id").map(Value::is_null).unwrap_or(true) {
+                continue;
+            }
+            let ident = int_of(got.get("ra_id"));
+            if ident != 0 {
+                earned.insert(ident, got.clone());
+            }
+        }
+        return earned;
+    }
+    earned
+}
+
+fn achievement_count(rom: &Value) -> i64 {
+    let Some(meta) = rom
+        .get("merged_ra_metadata")
+        .filter(|value| value.is_object())
+    else {
+        return 0;
+    };
+    meta.get("achievements")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter(|row| row.is_object()).count() as i64)
+        .unwrap_or(0)
+}
+
+fn percent_rounded(part: i64, total: i64) -> i64 {
+    if total == 0 {
+        0
+    } else {
+        ((part as f64) * 100.0 / (total as f64) + 0.5).floor() as i64
+    }
+}
+
+/// `GET /api/roms/{id}/achievements`: RetroAchievements for one game with the
+/// account's earned dates.
+pub fn rom_achievements_payload(rom_id: i64, rom: &Value, me: &Value) -> Value {
+    let meta = rom
+        .get("merged_ra_metadata")
+        .filter(|value| value.is_object())
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let ra_id = int_of(rom.get("ra_id"));
+    let earned = earned_achievements(me.get("ra_progression"), ra_id);
+    let mut rows: Vec<Value> = Vec::new();
+    if let Some(items) = meta.get("achievements").and_then(Value::as_array) {
+        for row in items {
+            if !row.is_object() {
+                continue;
+            }
+            let ident = int_of(row.get("ra_id"));
+            let got = earned.get(&ident);
+            let has_badge = ident != 0
+                && (value_truthy(row.get("badge_path")) || value_truthy(row.get("badge_url")));
+            let has_lock = ident != 0
+                && (value_truthy(row.get("badge_path_lock"))
+                    || value_truthy(row.get("badge_url_lock")));
+            rows.push(json!({
+                "ra_id": ident,
+                "title": or_empty(row.get("title")),
+                "description": or_empty(row.get("description")),
+                "points": int_of(row.get("points")),
+                "rarity": int_of(row.get("num_awarded")),
+                "rarity_hardcore": int_of(row.get("num_awarded_hardcore")),
+                "badge": if has_badge { format!("/api/badge/{rom_id}/{ident}") } else { String::new() },
+                "badge_lock": if has_lock { format!("/api/badge/{rom_id}/{ident}?lock=1") } else { String::new() },
+                "badge_path": or_empty(row.get("badge_path")),
+                "badge_url": or_empty(row.get("badge_url")),
+                "badge_path_lock": or_empty(row.get("badge_path_lock")),
+                "badge_url_lock": or_empty(row.get("badge_url_lock")),
+                "type": or_empty(row.get("type")),
+                "earned": got.and_then(|got| got.get("date")).map(|value| or_empty(Some(value))).unwrap_or_default(),
+                "earned_hardcore": got.and_then(|got| got.get("date_hardcore")).map(|value| or_empty(Some(value))).unwrap_or_default(),
+            }));
+        }
+    }
+    let earned_rows: Vec<&Value> = rows
+        .iter()
+        .filter(|row| {
+            !row.get("earned")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .is_empty()
+        })
+        .collect();
+    let types = |name: &str| {
+        rows.iter()
+            .filter(|row| row.get("type").and_then(Value::as_str) == Some(name))
+            .count()
+    };
+    json!({
+        "rom_id": rom_id,
+        "ra_id": ra_id,
+        "ra_username": or_empty(me.get("ra_username")),
+        "linked": value_truthy(me.get("ra_username")),
+        "count": rows.len(),
+        "earned": earned_rows.len(),
+        "hardcore": earned_rows.iter().filter(|row| value_truthy(row.get("earned_hardcore"))).count(),
+        "points": rows.iter().map(|row| int_of(row.get("points"))).sum::<i64>(),
+        "points_earned": earned_rows.iter().map(|row| int_of(row.get("points"))).sum::<i64>(),
+        "locked": rows.len() - earned_rows.len(),
+        "types": {
+            "progression": types("progression"),
+            "missable": types("missable"),
+            "win_condition": types("win_condition"),
+        },
+        "achievements": rows,
+    })
+}
+
+/// `GET /api/achievements`: the RetroAchievements trophy case across the
+/// library, matched on `ra_id` from the library rows and `/api/users/me`.
+pub fn achievements_overview_payload(library: &[Value], me: &Value) -> Value {
+    let progression = progression_entries(me.get("ra_progression"));
+    let mut by_ra: HashMap<i64, Value> = HashMap::new();
+    for row in &progression {
+        by_ra.insert(int_of(row.get("rom_ra_id")), row.clone());
+    }
+    let mut games: Vec<Value> = Vec::new();
+    for rom in library {
+        if value_truthy(rom.get("hidden_sibling")) {
+            continue;
+        }
+        let ra_id = int_of(rom.get("ra_id"));
+        let prog = if ra_id != 0 { by_ra.get(&ra_id) } else { None };
+        let mut total = achievement_count(rom);
+        if let Some(prog) = prog {
+            total = total.max(int_of(prog.get("max_possible")));
+        }
+        if total == 0 && prog.is_none() {
+            continue;
+        }
+        let mut earned_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+        if let Some(prog) = prog {
+            if let Some(items) = prog.get("earned_achievements").and_then(Value::as_array) {
+                for got in items {
+                    if !got.is_object() {
+                        continue;
+                    }
+                    let ident = {
+                        let first = int_of(got.get("ra_id"));
+                        if first != 0 {
+                            first
+                        } else {
+                            int_of(got.get("id"))
+                        }
+                    };
+                    if ident != 0 {
+                        earned_ids.insert(ident);
+                    }
+                }
+            }
+        }
+        let mut earned = prog
+            .map(|value| int_of(value.get("num_awarded")))
+            .unwrap_or(0);
+        if prog.is_some() && earned == 0 {
+            earned = earned_ids.len() as i64;
+        }
+        earned = if total > 0 {
+            earned.clamp(0, total)
+        } else {
+            earned.max(0)
+        };
+        let mut hardcore = prog
+            .map(|value| int_of(value.get("num_awarded_hardcore")))
+            .unwrap_or(0);
+        hardcore = if total > 0 {
+            hardcore.clamp(0, total)
+        } else {
+            hardcore.max(0)
+        };
+        let meta = rom
+            .get("merged_ra_metadata")
+            .filter(|value| value.is_object());
+        let rows: Vec<&Value> = meta
+            .and_then(|meta| meta.get("achievements"))
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter(|row| row.is_object()).collect())
+            .unwrap_or_default();
+        let points: i64 = rows.iter().map(|row| int_of(row.get("points"))).sum();
+        let points_earned: i64 = rows
+            .iter()
+            .filter(|row| earned_ids.contains(&int_of(row.get("ra_id"))))
+            .map(|row| int_of(row.get("points")))
+            .sum();
+        let name = {
+            let first = or_empty(rom.get("name"));
+            if first.is_empty() {
+                or_empty(rom.get("fs_name"))
+            } else {
+                first
+            }
+        };
+        let platform_name = {
+            let first = or_empty(rom.get("platform_display_name"));
+            if first.is_empty() {
+                or_empty(rom.get("platform_name"))
+            } else {
+                first
+            }
+        };
+        games.push(json!({
+            "id": int_of(rom.get("id")),
+            "name": name,
+            "platform_name": platform_name,
+            "platform_fs_slug": or_empty(rom.get("platform_fs_slug")),
+            "cover": value_truthy(rom.get("path_cover_large")) || value_truthy(rom.get("url_cover")),
+            "ra_id": ra_id,
+            "earned": earned,
+            "total": total,
+            "hardcore": hardcore,
+            "points": points,
+            "points_earned": points_earned,
+            "percent": percent_rounded(earned, total),
+            "completed": total > 0 && earned >= total,
+            "last_awarded": prog.map(|value| or_empty(value.get("most_recent_awarded_date"))).unwrap_or_default(),
+        }));
+    }
+    games.sort_by(|left, right| {
+        let played = |row: &Value| if int_of(row.get("earned")) > 0 { 0 } else { 1 };
+        let percent = |row: &Value| -int_of(row.get("percent"));
+        let name = |row: &Value| {
+            row.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_lowercase()
+        };
+        played(left)
+            .cmp(&played(right))
+            .then_with(|| percent(left).cmp(&percent(right)))
+            .then_with(|| name(left).cmp(&name(right)))
+            .then_with(|| int_of(left.get("id")).cmp(&int_of(right.get("id"))))
+    });
+    let earned_total: i64 = games.iter().map(|row| int_of(row.get("earned"))).sum();
+    let total_all: i64 = games.iter().map(|row| int_of(row.get("total"))).sum();
+    let points_total: i64 = games.iter().map(|row| int_of(row.get("points"))).sum();
+    let points_earned_total: i64 = games
+        .iter()
+        .map(|row| int_of(row.get("points_earned")))
+        .sum();
+    let hardcore_total: i64 = games.iter().map(|row| int_of(row.get("hardcore"))).sum();
+    let count_where =
+        |predicate: &dyn Fn(&Value) -> bool| games.iter().filter(|row| predicate(row)).count();
+    json!({
+        "ra_username": or_empty(me.get("ra_username")),
+        "linked": value_truthy(me.get("ra_username")),
+        "totals": {
+            "games": games.len(),
+            "played": count_where(&|row| int_of(row.get("earned")) > 0),
+            "completed": count_where(&|row| value_truthy(row.get("completed"))),
+            "earned": earned_total,
+            "total": total_all,
+            "hardcore": hardcore_total,
+            "points": points_total,
+            "points_earned": points_earned_total,
+            "percent": percent_rounded(earned_total, total_all),
+            "points_percent": percent_rounded(points_earned_total, points_total),
+        },
+        "games": games,
+    })
+}
+
+pub fn rom_achievements_from(
+    core: &CoreState,
+    rom_id: i64,
+    fresh: bool,
+) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("ach:{server_id}:{rom_id}");
+    if !fresh {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.achievements.get(&key) {
+            if at.elapsed() < ACHIEVEMENTS_TTL {
+                return Ok(value.clone());
+            }
+        }
+    }
+    let client = active_client(config)?;
+    let rom = client.rom(rom_id).map_err(|error| {
+        CommandError::new(if error.status == 404 { 404 } else { 502 }, error.message)
+    })?;
+    let me = cached_me(core, &client, &server_id);
+    let payload = rom_achievements_payload(rom_id, &rom, &me);
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .insert(key, (Instant::now(), payload.clone()));
+    Ok(payload)
+}
+
+pub fn achievements_overview_from(core: &CoreState, fresh: bool) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("{server_id}:overview");
+    if !fresh {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.achievements.get(&key) {
+            if at.elapsed() < ACHIEVEMENTS_OVERVIEW_TTL {
+                return Ok(value.clone());
+            }
+        }
+    }
+    let client = active_client(config)?;
+    let report =
+        crate::domain::library::fetch_library(&client, crate::domain::library::MAX_LIBRARY, None)
+            .map_err(|error| CommandError::new(502, error.message))?;
+    let me = cached_me(core, &client, &server_id);
+    let payload = achievements_overview_payload(&report.items, &me);
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .insert(key, (Instant::now(), payload.clone()));
+    Ok(payload)
+}
+
 // -- log tail ---------------------------------------------------------------
 
 /// `GET /api/log`: the last `lines` of the service log, read from at most the
@@ -1176,6 +1560,23 @@ pub fn core_emulation_layout_set(
         core.status.config(),
         &body.unwrap_or_else(|| json!({})),
     )
+}
+
+#[tauri::command]
+pub fn core_rom_achievements(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    rom_achievements_from(&core, rom, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_achievements(
+    core: tauri::State<'_, Arc<CoreState>>,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    achievements_overview_from(&core, fresh.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -1608,6 +2009,89 @@ mod tests {
         assert_eq!(parsed.note_id, 5);
         assert_eq!(parsed.tags, vec!["progress".to_string()]);
         assert!(parsed.is_public);
+    }
+
+    #[test]
+    fn earned_achievements_reads_both_progression_shapes() {
+        let progression = json!({"total": 1, "results": [{
+            "rom_ra_id": 77,
+            "earned_achievements": [
+                {"ra_id": 5, "date": "2026-01-02", "date_hardcore": ""},
+                {"ra_id": "9", "date": "2026-02-03", "date_hardcore": "2026-02-04"}
+            ]
+        }]});
+        let earned = earned_achievements(Some(&progression), 77);
+        assert_eq!(earned.len(), 2);
+        assert_eq!(earned[&9]["date"], json!("2026-02-03"));
+        let mapped =
+            json!({"results": {"88": {"rom_ra_id": 88, "earned_achievements": [{"ra_id": 1}]}}});
+        assert_eq!(earned_achievements(Some(&mapped), 88).len(), 1);
+        assert!(earned_achievements(Some(&progression), 12).is_empty());
+    }
+
+    #[test]
+    fn rom_achievements_payload_counts_and_badge_links() {
+        let rom = json!({
+            "id": 404, "ra_id": 77,
+            "merged_ra_metadata": {"achievements": [
+                {"ra_id": 5, "title": "First", "description": "d", "points": 10,
+                 "num_awarded": 100, "num_awarded_hardcore": 20, "badge_path": "/b/5.png",
+                 "type": "progression"},
+                {"ra_id": 6, "title": "Second", "points": 5, "badge_url": "https://x/6.png",
+                 "badge_url_lock": "https://x/6-lock.png", "type": "win_condition"}
+            ]}
+        });
+        let me = json!({"ra_username": "james", "ra_progression": {"results": [{
+            "rom_ra_id": 77, "earned_achievements": [{"ra_id": 5, "date": "2026-01-02"}]
+        }]}});
+        let data = rom_achievements_payload(404, &rom, &me);
+        assert_eq!(data["linked"], json!(true));
+        assert_eq!(data["count"], json!(2));
+        assert_eq!(data["earned"], json!(1));
+        assert_eq!(data["locked"], json!(1));
+        assert_eq!(data["points"], json!(15));
+        assert_eq!(data["points_earned"], json!(10));
+        assert_eq!(
+            data["types"],
+            json!({"progression": 1, "missable": 0, "win_condition": 1})
+        );
+        assert_eq!(data["achievements"][0]["badge"], json!("/api/badge/404/5"));
+        assert_eq!(data["achievements"][0]["earned"], json!("2026-01-02"));
+        assert_eq!(
+            data["achievements"][1]["badge_lock"],
+            json!("/api/badge/404/6?lock=1")
+        );
+    }
+
+    #[test]
+    fn achievements_overview_totals_and_sort_order() {
+        let library = [
+            json!({"id": 2, "name": "Zelda", "ra_id": 77, "path_cover_large": "/c.jpg",
+            "merged_ra_metadata": {"achievements": [
+                {"ra_id": 5, "points": 10}, {"ra_id": 6, "points": 5}
+            ]}}),
+            json!({"id": 1, "name": "Alpha", "ra_id": 12,
+                   "merged_ra_metadata": {"achievements": [{"ra_id": 1, "points": 20}]}}),
+            json!({"id": 3, "name": "No RA"}),
+        ];
+        let me = json!({"ra_username": "james", "ra_progression": {"results": [
+            {"rom_ra_id": 77, "num_awarded": 1, "num_awarded_hardcore": 0,
+             "most_recent_awarded_date": "2026-01-02",
+             "earned_achievements": [{"ra_id": 5}]},
+            {"rom_ra_id": 12, "num_awarded": 0, "earned_achievements": []}
+        ]}});
+        let data = achievements_overview_payload(&library, &me);
+        let games = data["games"].as_array().unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0]["id"], json!(2));
+        assert_eq!(games[0]["percent"], json!(50));
+        assert_eq!(games[0]["points_earned"], json!(10));
+        assert_eq!(games[1]["id"], json!(1));
+        assert_eq!(data["totals"]["games"], json!(2));
+        assert_eq!(data["totals"]["played"], json!(1));
+        assert_eq!(data["totals"]["earned"], json!(1));
+        assert_eq!(data["totals"]["total"], json!(3));
+        assert_eq!(data["totals"]["percent"], json!(33));
     }
 
     #[test]

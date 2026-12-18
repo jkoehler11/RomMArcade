@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 17 ported, 162 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 19 ported, 160 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -35,6 +35,8 @@ Summary: 179 routes, 17 ported, 162 in progress, 0 stays in Python, 0 dropped.
 | PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` over native `layout.set`; sidecar reopens handle (`tests/test_emulibrary_layout_reopen.py`) |
 | GET | `/api/emulation/launch-plan` | ported | `core_emulation_launch_plan` | `commands/core.rs`: `emulation_launch_plan_from` over native `launch_plan`, default-emulator fallback, 404 `PLATFORM_NOT_FOUND` shape |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` (last N lines of the final 256 KiB, clamp 10–2000) |
+| GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_from` / `rom_achievements_payload` (300 s cache, earned/hardcore dates, badge URLs still Python) |
+| GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_from` / `achievements_overview_payload` (120 s cache, library + `ra_progression`) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -55,7 +57,7 @@ caches follow the same file.
 
 | Method | Route | State | Rust module / command | Notes |
 |---|---|---|---|---|
-| GET | `/api/achievements` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_payload` |
 | GET | `/api/badge/({id})/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/bios` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/bios/local/({id})` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -167,7 +169,7 @@ caches follow the same file.
 | GET | `/api/pulse` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/roms/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/roms/({id})/achievements` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |
 | POST | `/api/roms/({id})/favorite` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | DELETE | `/api/roms/({id})/files/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/highscores` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |

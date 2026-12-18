@@ -96,6 +96,15 @@ export function routeToCommand(
   if (upper === 'PUT' && path === '/api/emulation/layout') {
     return invocation('core_emulation_layout_set', { body: body ?? {} })
   }
+  const achievementsRoute = path.match(/^\/api\/roms\/(\d+)\/achievements$/)
+  if (upper === 'GET' && achievementsRoute) {
+    const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
+    return invocation('core_rom_achievements', { rom: Number(achievementsRoute[1] ?? ''), fresh })
+  }
+  if (upper === 'GET' && path === '/api/achievements') {
+    const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
+    return invocation('core_achievements', { fresh })
+  }
   const notesRoute = path.match(/^\/api\/roms\/(\d+)\/notes(?:\/(\d+))?$/)
   if (notesRoute) {
     const rom = Number(notesRoute[1] ?? '')
