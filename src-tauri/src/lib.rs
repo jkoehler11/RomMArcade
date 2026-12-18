@@ -9,6 +9,7 @@ pub mod commands;
 pub mod deeplink;
 pub mod gst_env;
 pub mod tray;
+pub mod webview_guard;
 pub mod window_state;
 
 use tauri::{Emitter, Manager};
@@ -84,6 +85,7 @@ pub fn run() {
             // One source for the maximised label: GTK's window-state-event on
             // Linux, a post-map read elsewhere, both published to the webview.
             window_state::watch_main_window(app.handle());
+            webview_guard::install(app.handle());
             if let Err(error) = tray::start(app.handle()) {
                 eprintln!("rommarcade: no tray icon: {error}");
             }

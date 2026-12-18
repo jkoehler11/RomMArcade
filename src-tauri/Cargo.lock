@@ -2549,12 +2549,14 @@ dependencies = [
 name = "rommarcade-tauri"
 version = "0.21.22"
 dependencies = [
+ "gtk",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",
  "tauri-plugin-single-instance",
+ "webkit2gtk",
 ]
 
 [[package]]
