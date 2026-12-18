@@ -1239,7 +1239,6 @@ impl ConfigStore {
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     fn scratch_dir(name: &str) -> PathBuf {
         let dir =
@@ -1445,8 +1444,12 @@ mod tests {
         let path = dir.join("config.json");
         let store = ConfigStore::new(Some(path.clone()));
         store.update(&json!({"ui": {"theme": "midnight"}})).unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
         assert!(!dir.join("config.json.tmp").exists());
         let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(raw["ui"]["theme"], json!("midnight"));
