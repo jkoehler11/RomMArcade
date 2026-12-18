@@ -328,6 +328,10 @@ class App:
         # the previous server's name, and only successful probes are kept.
         self._reachability: tuple[float, str, dict[str, Any]] | None = None
         self.save_sync = SaveSyncService(self.config, self.log, self._device_identifier)
+        # The Rust core shares config.json (Phase 5, #270): remember the stamp
+        # this process last loaded so an external write reloads and clears the
+        # caches this process built from the old config.
+        self._config_stamp_seen = self.config._stamp
         self.emulibrary = EmuLibraryService(self.config, self.log)
         self.emulator_updates = EmulatorUpdates(self.emulibrary, self.log, data_dir=data_dir())
         self.cheevos_accounts = AccountStore()
@@ -463,6 +467,16 @@ class App:
             self._search_index = None
             self._reachability = None
         self._warm_platforms()
+
+    def _sync_external_config(self) -> None:
+        """Reload config.json when another writer (the Rust core) replaced it."""
+        if self.config._disk_stamp() == self._config_stamp_seen:
+            return
+        self.config._sync()
+        self._config_stamp_seen = self.config._stamp
+        self.log("config: reloaded after an external write")
+        self.emulibrary.refresh()
+        self._cache_clear()
 
     def _cache_forget_mappings(self) -> None:
         """Drop cached answers that embed a platform mapping, keeping the library.
@@ -3371,6 +3385,7 @@ class App:
                      "(check DBUS_SESSION_BUS_ADDRESS); playback still works")
 
     def _api(self, method: str, path: str, query: dict[str, list[str]], body: Any, headers: Any = None) -> tuple[int, dict[str, str], Any]:
+        self._sync_external_config()
         route = (method.upper(), path.rstrip("/") or "/")
         if route == ("GET", "/api/tasks/scan") or re.fullmatch(r"/api/tasks/[\w-]+", path or ""):
             match = re.fullmatch(r"/api/tasks/([\w-]+)", path or "")

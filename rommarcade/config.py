@@ -471,17 +471,38 @@ def _sanitize(section: str, value: dict[str, Any]) -> dict[str, Any]:
 
 
 class ConfigStore:
-    """Thread-safe JSON configuration store."""
+    """Thread-safe JSON configuration store.
+
+    While the Tauri rewrite is in flight the Rust core also reads and writes
+    `config.json`.  `_sync` reloads when another writer replaced the file so
+    the Python sidecar does not answer from a stale copy, and `save` stamps
+    what it wrote so our own write is not read back.  This bridge goes away
+    with the sidecar in Phase 7 (#272).
+    """
 
     def __init__(self, path: str | None = None):
         self._path = path or config_path()
         self._lock = threading.RLock()
+        self._stamp: tuple[int, int, int] | None = None
         self._data: dict[str, Any] = {}
         self.load()
 
     # -- disk -------------------------------------------------------------
+    def _disk_stamp(self) -> tuple[int, int, int] | None:
+        try:
+            info = os.stat(self._path)
+        except OSError:
+            return None
+        return (info.st_ino, info.st_mtime_ns, info.st_size)
+
+    def _sync(self) -> None:
+        with self._lock:
+            if self._disk_stamp() != self._stamp:
+                self.load()
+
     def load(self) -> dict[str, Any]:
         with self._lock:
+            stamp = self._disk_stamp()
             data = default_config()
             if os.path.exists(self._path):
                 try:
@@ -496,6 +517,7 @@ class ConfigStore:
                     except OSError:
                         pass
             self._data = data
+            self._stamp = stamp
             return copy.deepcopy(self._data)
 
     def save(self) -> None:
@@ -520,14 +542,17 @@ class ConfigStore:
                 os.fsync(handle.fileno())
             os.chmod(temp, 0o600)
             os.replace(temp, self._path)
+            self._stamp = self._disk_stamp()
 
     # -- reads ------------------------------------------------------------
     def get(self) -> dict[str, Any]:
         with self._lock:
+            self._sync()
             return copy.deepcopy(self._data)
 
     def active_server(self) -> dict[str, Any] | None:
         with self._lock:
+            self._sync()
             active = self._data.get("active_server") or ""
             for server in self._data.get("servers", []):
                 if server.get("id") == active:
@@ -537,6 +562,7 @@ class ConfigStore:
     def masked(self) -> dict[str, Any]:
         """The config as the browser may see it."""
         with self._lock:
+            self._sync()
             data = copy.deepcopy(self._data)
         for server in data.get("servers", []):
             auth = server.get("auth") or {}
@@ -585,6 +611,7 @@ class ConfigStore:
         clean_url = normalize_url(url)
         clean_auth = validate_auth(auth)
         with self._lock:
+            self._sync()
             existing = None
             for server in self._data["servers"]:
                 # A profile written before the guard existed can hold an address
@@ -609,6 +636,7 @@ class ConfigStore:
 
     def update_server(self, server_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
+            self._sync()
             server = self._server_by_id(server_id)
             if server is None:
                 raise ConfigError("No such server profile.")
@@ -625,6 +653,7 @@ class ConfigStore:
 
     def remove_server(self, server_id: str) -> None:
         with self._lock:
+            self._sync()
             self._data["servers"] = [s for s in self._data["servers"] if s.get("id") != server_id]
             if self._data.get("active_server") == server_id:
                 self._data["active_server"] = self._data["servers"][0]["id"] if self._data["servers"] else ""
@@ -632,6 +661,7 @@ class ConfigStore:
 
     def activate_server(self, server_id: str) -> dict[str, Any]:
         with self._lock:
+            self._sync()
             server = self._server_by_id(server_id)
             if server is None:
                 raise ConfigError("No such server profile.")
@@ -641,6 +671,7 @@ class ConfigStore:
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
+            self._sync()
             for key, value in (patch or {}).items():
                 if key in CONFIG_SECTIONS and isinstance(value, dict):
                     self._data[key] = _merge(self._data.get(key, {}), _sanitize(key, value))
@@ -655,6 +686,7 @@ class ConfigStore:
         whole point of unbinding, so it is written here instead.
         """
         with self._lock:
+            self._sync()
             section = self._data.setdefault("save_sync", {})
             table = section.get("bindings")
             if not isinstance(table, dict):
@@ -675,6 +707,7 @@ class ConfigStore:
         the unbinding on the next panel open, which makes the button a lie.
         """
         with self._lock:
+            self._sync()
             section = self._data.setdefault("save_sync", {})
             table = section.get("refused")
             if not isinstance(table, dict):
@@ -695,6 +728,7 @@ class ConfigStore:
         empty emulator here is the "automatic" answer and has to delete the key.
         """
         with self._lock:
+            self._sync()
             section = self._data.setdefault("emulation", {})
             table = section.get("platform_emulators")
             if not isinstance(table, dict):
@@ -713,6 +747,7 @@ class ConfigStore:
     def set_kiosk_secret(self, salt: str, digest: str) -> dict[str, Any]:
         """Write the PIN hash.  Only the kiosk endpoints call this."""
         with self._lock:
+            self._sync()
             kiosk = self._data.setdefault("lock", {})
             kiosk["pin_salt"] = salt
             kiosk["pin_hash"] = digest

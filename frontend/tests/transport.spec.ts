@@ -1,0 +1,91 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { routeToCommand, invokeRoute, TransportError } from '@/api/transport'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
+})
+
+describe('Rust core transport mapping', () => {
+  it('routes the flipped config and servers reads to their invoke commands', () => {
+    expect(routeToCommand('GET', '/api/config')).toEqual({
+      command: 'core_config_get',
+      args: {},
+    })
+    expect(routeToCommand('GET', '/api/config?fresh=1')).toEqual({
+      command: 'core_config_get',
+      args: { fresh: true },
+    })
+    expect(routeToCommand('POST', '/api/config/test', { url: 'http://x' })).toEqual({
+      command: 'core_config_test',
+      args: { body: { url: 'http://x' } },
+    })
+    expect(routeToCommand('GET', '/api/servers')).toEqual({
+      command: 'core_servers_list',
+      args: {},
+    })
+    expect(routeToCommand('POST', '/api/servers', { url: 'http://x', name: 'NAS' })).toEqual({
+      command: 'core_servers_add',
+      args: { body: { url: 'http://x', name: 'NAS' } },
+    })
+    expect(routeToCommand('DELETE', '/api/servers/srv_1')).toEqual({
+      command: 'core_servers_remove',
+      args: { id: 'srv_1' },
+    })
+    expect(routeToCommand('POST', '/api/servers/srv-1/activate')).toEqual({
+      command: 'core_servers_activate',
+      args: { id: 'srv-1' },
+    })
+    expect(routeToCommand('POST', '/api/config/pair/start', { url: 'http://x' })).toEqual({
+      command: 'core_pair_start',
+      args: { body: { url: 'http://x' } },
+    })
+    expect(routeToCommand('POST', '/api/config/pair/poll', { device_code: 'abc' })).toEqual({
+      command: 'core_pair_poll',
+      args: { body: { device_code: 'abc' } },
+    })
+  })
+
+  it('leaves every not-yet-flipped route on HTTP', () => {
+    for (const [method, path] of [
+      ['GET', '/api/status'],
+      ['PUT', '/api/config'],
+      ['GET', '/api/servers/srv_1'],
+      ['GET', '/api/downloads'],
+      ['GET', '/api/update'],
+      ['POST', '/api/update/check'],
+      ['GET', '/api/roms?limit=10'],
+      ['GET', '/api/cover/1'],
+    ]) {
+      expect(routeToCommand(method, path)).toBeNull()
+    }
+  })
+
+  it('reports handled=false outside Tauri so fetch serves the request', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ config: {}, status: {} }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { api } = await import('@/api/client')
+    const result = await api.config()
+    expect(result).toEqual({ config: {}, status: {} })
+    expect(fetchMock).toHaveBeenCalled()
+    expect(await invokeRoute('GET', '/api/config')).toEqual({ handled: false })
+  })
+
+  it('maps an invoke refusal into a status-carrying TransportError', async () => {
+    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+    vi.doMock('@tauri-apps/api/core', () => ({
+      invoke: vi.fn(async () => {
+        throw { status: 400, error: 'A server URL is required.' }
+      }),
+    }))
+    await expect(invokeRoute('POST', '/api/config/test', {})).rejects.toMatchObject({
+      name: TransportError.name,
+      status: 400,
+      message: 'A server URL is required.',
+    })
+  })
+})

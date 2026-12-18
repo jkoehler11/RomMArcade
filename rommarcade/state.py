@@ -22,23 +22,48 @@ MAX_PLAYTIME_SESSIONS = 500
 
 
 class StateStore:
+    """Local installs, history and play time in `state.json`.
+
+    While the Tauri rewrite is in flight, the Rust core writes this same file
+    (the download runner records installs) and the Python sidecar still reads it
+    for emulation.  `_sync` reloads when another writer replaced the file, and
+    `_save` stamps what it wrote so our own write is not read back.  This bridge
+    goes away with the sidecar in Phase 7 (#272).
+    """
+
     def __init__(self, path: str | None = None):
         self._path = path or state_path()
         self._lock = threading.RLock()
+        self._stamp: tuple[int, int, int] | None = None
         self._data: dict[str, Any] = {"installs": {}, "history": [], "playtime": {}}
         self._load()
 
-    def _load(self) -> None:
+    def _disk_stamp(self) -> tuple[int, int, int] | None:
         try:
-            with open(self._path, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
-            if isinstance(data, dict):
-                self._data["installs"] = data.get("installs") or {}
-                self._data["history"] = data.get("history") or []
-                playtime = data.get("playtime")
-                self._data["playtime"] = playtime if isinstance(playtime, dict) else {}
-        except (OSError, json.JSONDecodeError):
-            pass
+            info = os.stat(self._path)
+        except OSError:
+            return None
+        return (info.st_ino, info.st_mtime_ns, info.st_size)
+
+    def _sync(self) -> None:
+        with self._lock:
+            if self._disk_stamp() != self._stamp:
+                self._load()
+
+    def _load(self) -> None:
+        with self._lock:
+            stamp = self._disk_stamp()
+            self._stamp = stamp
+            try:
+                with open(self._path, "r", encoding="utf-8") as handle:
+                    data = json.load(handle)
+                if isinstance(data, dict):
+                    self._data["installs"] = data.get("installs") or {}
+                    self._data["history"] = data.get("history") or []
+                    playtime = data.get("playtime")
+                    self._data["playtime"] = playtime if isinstance(playtime, dict) else {}
+            except (OSError, json.JSONDecodeError):
+                pass
 
     def _save(self) -> None:
         os.makedirs(os.path.dirname(self._path) or ".", exist_ok=True)
@@ -47,10 +72,12 @@ class StateStore:
             json.dump(self._data, handle, indent=2, sort_keys=True)
             handle.write("\n")
         os.replace(temp, self._path)
+        self._stamp = self._disk_stamp()
 
     # -- installs ---------------------------------------------------------
     def record_install(self, rom: dict[str, Any], path: str, size: int, platform: str) -> dict[str, Any]:
         with self._lock:
+            self._sync()
             entry = {
                 "rom_id": int(rom.get("id")),
                 "name": rom.get("name") or "",
@@ -68,6 +95,7 @@ class StateStore:
 
     def install_for(self, rom_id: int) -> dict[str, Any] | None:
         with self._lock:
+            self._sync()
             entry = self._data["installs"].get(str(rom_id))
             if not entry:
                 return None
@@ -77,6 +105,7 @@ class StateStore:
 
     def installs(self) -> list[dict[str, Any]]:
         with self._lock:
+            self._sync()
             entries = [dict(e) for e in self._data["installs"].values()]
         live = [e for e in entries if os.path.exists(e.get("path", ""))]
         live.sort(key=lambda e: e.get("installed_at") or "", reverse=True)
@@ -84,12 +113,14 @@ class StateStore:
 
     def forget(self, rom_id: int) -> None:
         with self._lock:
+            self._sync()
             self._data["installs"].pop(str(rom_id), None)
             self._save()
 
     def repair(self) -> int:
         """Drop entries whose files were moved or deleted."""
         with self._lock:
+            self._sync()
             before = len(self._data["installs"])
             self._data["installs"] = {
                 key: value
@@ -104,6 +135,7 @@ class StateStore:
     # -- history ----------------------------------------------------------
     def mark_played(self, rom: dict[str, Any], platform: str) -> None:
         with self._lock:
+            self._sync()
             entry = {
                 "rom_id": int(rom.get("id")),
                 "name": rom.get("name") or "",
@@ -117,6 +149,7 @@ class StateStore:
 
     def history(self, limit: int = 12) -> list[dict[str, Any]]:
         with self._lock:
+            self._sync()
             return [dict(h) for h in self._data["history"][:limit]]
 
     # -- play time --------------------------------------------------------
@@ -149,6 +182,7 @@ class StateStore:
         if secs <= 0:
             return self.playtime_summary(rom_id)
         with self._lock:
+            self._sync()
             playtime = self._data.setdefault("playtime", {})
             raw = playtime.get(str(rom_id))
             entry = dict(raw) if isinstance(raw, dict) else {}
@@ -178,6 +212,7 @@ class StateStore:
         """What the game page's play-time card draws for one game."""
         rid = int(rom_id or 0)
         with self._lock:
+            self._sync()
             raw = (self._data.get("playtime") or {}).get(str(rid))
         entry = dict(raw) if isinstance(raw, dict) else {}
         sessions = self._clean_sessions(entry.get("sessions"))
@@ -206,6 +241,7 @@ class StateStore:
 
     def has_playtime(self, rom_id: int) -> bool:
         with self._lock:
+            self._sync()
             raw = (self._data.get("playtime") or {}).get(str(int(rom_id or 0)))
         if not isinstance(raw, dict):
             return False
@@ -218,6 +254,7 @@ class StateStore:
         """Forget a game's play time and last-played mark on this computer."""
         rid = int(rom_id or 0)
         with self._lock:
+            self._sync()
             changed = False
             playtime = self._data.setdefault("playtime", {})
             if str(rid) in playtime:

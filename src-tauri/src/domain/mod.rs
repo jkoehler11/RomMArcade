@@ -1,0 +1,15 @@
+//! Transport-independent Rust core (Phase 5 of #264).
+//!
+//! No Tauri types live here, so every module is unit-testable from
+//! `cargo test --manifest-path src-tauri/Cargo.toml` on any host.
+
+pub mod config;
+pub mod downloads;
+pub mod library;
+pub mod media;
+pub mod naming;
+pub mod paths;
+pub mod romm;
+pub mod state;
+pub mod status;
+pub mod updates;

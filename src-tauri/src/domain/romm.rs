@@ -1,0 +1,826 @@
+//! The RomM HTTP client, ported from `rommarcade/romm.py`.
+//!
+//! Same auth modes (token, HTTP Basic, or none), same URL normalisation and
+//! query building, the same error sentences for an HTTP refusal, and the same
+//! `kind` vocabulary (`offline`, `not_configured`) that `search.cause_of`
+//! reads.  Timeouts default to 25 s, like the Python client.
+
+use std::error::Error as StdError;
+use std::time::Duration;
+
+use reqwest::blocking::{Client, Response};
+use reqwest::StatusCode;
+use serde_json::{json, Value};
+
+use crate::domain::config::{auth_headers, normalize_url, ConfigError};
+
+pub const PRODUCT: &str = "RomMArcade";
+pub const CLIENT_ID: &str = "rommarcade";
+pub const USER_AGENT: &str = concat!("RomMArcade/", env!("CARGO_PKG_VERSION"));
+pub const DEFAULT_TIMEOUT_SECS: u64 = 25;
+
+pub const REQUESTED_SCOPES: [&str; 16] = [
+    "me.read",
+    "platforms.read",
+    "platforms.write",
+    "roms.read",
+    "roms.write",
+    "roms.user.read",
+    "roms.user.write",
+    "assets.read",
+    "assets.write",
+    "firmware.read",
+    "firmware.write",
+    "devices.read",
+    "devices.write",
+    "tasks.run",
+    "collections.read",
+    "collections.write",
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RomMError {
+    pub message: String,
+    pub status: u16,
+    pub detail: Value,
+    pub kind: String,
+}
+
+impl RomMError {
+    pub fn new(message: impl Into<String>, status: u16, detail: Value, kind: &str) -> Self {
+        RomMError {
+            message: message.into(),
+            status,
+            detail,
+            kind: kind.to_string(),
+        }
+    }
+
+    pub fn auth_failed(&self) -> bool {
+        self.status == 401 || self.status == 403
+    }
+}
+
+impl std::fmt::Display for RomMError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for RomMError {}
+
+impl From<ConfigError> for RomMError {
+    fn from(error: ConfigError) -> Self {
+        RomMError::new(error.0, 0, Value::Null, "not_configured")
+    }
+}
+
+/// Percent-encode like Python's `urllib.parse.quote(path, safe=...)`.
+fn quote_path(path: &str) -> String {
+    const ALWAYS_SAFE: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
+    const SAFE: &str = "/:?&=%+@~!$,;'()*[]";
+    let mut out = String::new();
+    for byte in path.as_bytes() {
+        if ALWAYS_SAFE.contains(byte) || SAFE.as_bytes().contains(byte) {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+/// `urllib.parse.quote_plus(value, safe="")`.
+fn quote_plus(value: &str) -> String {
+    const ALWAYS_SAFE: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        if *byte == b' ' {
+            out.push('+');
+        } else if ALWAYS_SAFE.contains(byte) {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+/// `urllib.parse.quote(value, safe="")`: encode a path segment completely.
+pub fn quote_segment(value: &str) -> String {
+    const SAFE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        if SAFE.contains(byte) {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
+pub fn urlencode(params: &[(String, String)]) -> String {
+    params
+        .iter()
+        .map(|(key, value)| format!("{}={}", quote_plus(key), quote_plus(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// Last-resort message from an HTTP status line, matching `HTTPError.reason`.
+fn reason_for(status: StatusCode) -> String {
+    status
+        .canonical_reason()
+        .map(|reason| reason.to_string())
+        .unwrap_or_else(|| format!("HTTP {}", status.as_u16()))
+}
+
+fn describe_http_error(status: StatusCode, detail: &Value, raw_reason: &str) -> String {
+    let mut message = String::new();
+    if let Some(map) = detail.as_object() {
+        if let Some(value) = map.get("detail").or_else(|| map.get("message")) {
+            message = match value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+        }
+    } else if let Value::String(text) = detail {
+        message = text.clone();
+    }
+    if message.is_empty() {
+        message = raw_reason.to_string();
+    }
+    match status.as_u16() {
+        401 => "The RomM server refused those credentials.".to_string(),
+        403 => "This RomM account is not allowed to do that.".to_string(),
+        404 => "The RomM server has no such item.".to_string(),
+        _ => message,
+    }
+}
+
+#[derive(Clone)]
+pub struct RomMClient {
+    pub base_url: String,
+    pub auth: Value,
+    pub timeout: Duration,
+    client: Client,
+    headers: Vec<(String, String)>,
+}
+
+impl RomMClient {
+    pub fn new(
+        base_url: &str,
+        auth: Option<Value>,
+        tls_verify: bool,
+        timeout: Option<Duration>,
+    ) -> Result<RomMClient, ConfigError> {
+        let base_url = normalize_url(base_url)?;
+        let auth = auth.unwrap_or_else(|| json!({"mode": "none"}));
+        let mut builder = Client::builder()
+            .timeout(timeout.unwrap_or_else(|| Duration::from_secs(DEFAULT_TIMEOUT_SECS)));
+        if !tls_verify {
+            builder = builder.danger_accept_invalid_certs(true);
+        }
+        let client = builder
+            .build()
+            .map_err(|error| ConfigError(format!("Could not build the HTTP client: {error}")))?;
+        let mut headers = vec![
+            ("Accept".to_string(), "application/json".to_string()),
+            ("User-Agent".to_string(), USER_AGENT.to_string()),
+        ];
+        headers.extend(auth_headers(&auth));
+        Ok(RomMClient {
+            base_url,
+            auth,
+            timeout: timeout.unwrap_or_else(|| Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
+            client,
+            headers,
+        })
+    }
+
+    pub fn url(&self, path: &str, params: &[(String, String)]) -> String {
+        let path = if path.starts_with('/') {
+            path.to_string()
+        } else {
+            format!("/{path}")
+        };
+        let mut url = format!("{}{}", self.base_url, quote_path(&path));
+        if !params.is_empty() {
+            let encoded = urlencode(params);
+            if !encoded.is_empty() {
+                url.push_str(if url.contains('?') { "&" } else { "?" });
+                url.push_str(&encoded);
+            }
+        }
+        url
+    }
+
+    fn map_transport_error(&self, error: reqwest::Error) -> RomMError {
+        if error.is_timeout() {
+            return RomMError::new(
+                format!("The RomM server at {} timed out.", self.base_url),
+                0,
+                Value::Null,
+                "offline",
+            );
+        }
+        if error.is_builder() {
+            return RomMError::new(
+                format!("No RomM server answered at {} ({}).", self.base_url, error),
+                0,
+                Value::Null,
+                "not_configured",
+            );
+        }
+        // Connection refused, DNS failure, dropped socket: the server never
+        // answered. Keep the cause short; the sentence is what the UI shows.
+        let cause = error
+            .source()
+            .and_then(|source| source.source())
+            .map(|source| source.to_string())
+            .unwrap_or_else(|| error.to_string());
+        RomMError::new(
+            format!("No RomM server answered at {} ({}).", self.base_url, cause),
+            0,
+            Value::Null,
+            "offline",
+        )
+    }
+
+    fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        params: &[(String, String)],
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+        extra_headers: &[(String, String)],
+    ) -> Result<Response, RomMError> {
+        let url = self.url(path, params);
+        let mut request = self
+            .client
+            .request(method, &url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::USER_AGENT, USER_AGENT);
+        for (name, value) in &self.headers {
+            if name.eq_ignore_ascii_case("authorization") {
+                request = request.header(name.as_str(), value.as_str());
+            }
+        }
+        for (name, value) in extra_headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        if let Some(body) = body {
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(serde_json::to_vec(body).unwrap_or_default());
+        }
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
+        let response = request
+            .send()
+            .map_err(|error| self.map_transport_error(error))?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let reason = reason_for(status);
+        let raw = response.text().unwrap_or_default();
+        let detail: Value = if raw.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&raw).unwrap_or(Value::Null)
+        };
+        let message = describe_http_error(status, &detail, &reason);
+        Err(RomMError::new(message, status.as_u16(), detail, ""))
+    }
+
+    pub fn json(
+        &self,
+        method: &str,
+        path: &str,
+        params: &[(String, String)],
+        body: Option<&Value>,
+        timeout: Option<Duration>,
+    ) -> Result<Value, RomMError> {
+        let ok_method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|error| {
+            RomMError::new(
+                format!("Invalid HTTP method {method}: {error}"),
+                0,
+                Value::Null,
+                "not_configured",
+            )
+        })?;
+        let response = self.send(ok_method, path, params, body, timeout, &[])?;
+        let raw = response
+            .bytes()
+            .map_err(|error| self.map_transport_error(error))?;
+        if raw.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&raw).map_err(|_| {
+            RomMError::new(
+                "The server answered with something that was not JSON.",
+                0,
+                Value::Null,
+                "",
+            )
+        })
+    }
+
+    /// Open a streaming response; the caller owns the body (media, content).
+    pub fn open(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        timeout: Option<Duration>,
+        headers: &[(String, String)],
+    ) -> Result<Response, RomMError> {
+        self.send(reqwest::Method::GET, path, params, None, timeout, headers)
+    }
+
+    // -- content streams --------------------------------------------------
+    pub fn content_path(rom_id: i64, file_name: &str) -> String {
+        format!("/api/roms/{rom_id}/content/{}", quote_segment(file_name))
+    }
+
+    pub fn firmware_path(firmware_id: i64, file_name: &str) -> String {
+        format!(
+            "/api/firmware/{firmware_id}/content/{}",
+            quote_segment(file_name)
+        )
+    }
+
+    /// Open a game file's bytes, optionally from an offset for a resumed
+    /// `.part` (RomM honours Range with a 206).
+    pub fn open_content(
+        &self,
+        rom_id: i64,
+        file_name: &str,
+        offset: u64,
+    ) -> Result<Response, RomMError> {
+        let headers: Vec<(String, String)> = if offset > 0 {
+            vec![("Range".to_string(), format!("bytes={offset}-"))]
+        } else {
+            Vec::new()
+        };
+        let path = Self::content_path(rom_id, file_name);
+        self.open(&path, &[], Some(Duration::from_secs(90)), &headers)
+    }
+
+    pub fn open_firmware(&self, firmware_id: i64, file_name: &str) -> Result<Response, RomMError> {
+        let path = Self::firmware_path(firmware_id, file_name);
+        self.open(&path, &[], Some(Duration::from_secs(90)), &[])
+    }
+
+    // -- endpoints --------------------------------------------------------
+    pub fn heartbeat(&self) -> Result<Value, RomMError> {
+        let data = self.json("GET", "/api/heartbeat", &[], None, None)?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn me(&self) -> Result<Value, RomMError> {
+        let data = self.json("GET", "/api/users/me", &[], None, None)?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn platforms(&self) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", "/api/platforms", &[], None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
+    pub fn supported_platforms(&self) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", "/api/platforms/supported", &[], None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
+    pub fn roms(&self, query: &RomsQuery) -> Result<Value, RomMError> {
+        let limit = query.limit.clamp(1, 500);
+        let offset = query.offset;
+        let mut params: Vec<(String, String)> = vec![
+            ("limit".to_string(), limit.to_string()),
+            ("offset".to_string(), offset.to_string()),
+            ("with_total".to_string(), "true".to_string()),
+        ];
+        for id in &query.platform_ids {
+            params.push(("platform_ids".to_string(), id.to_string()));
+        }
+        for id in &query.rom_ids {
+            params.push(("rom_ids".to_string(), id.to_string()));
+        }
+        if let Some(search) = query.search.as_deref() {
+            if !search.is_empty() {
+                params.push(("search_term".to_string(), search.to_string()));
+            }
+        }
+        if let Some(order_by) = query.order_by.as_deref() {
+            if !order_by.is_empty() {
+                params.push(("order_by".to_string(), order_by.to_string()));
+                params.push(("order_dir".to_string(), query.order_dir.to_string()));
+            }
+        }
+        if query.with_files {
+            params.push(("with_files".to_string(), "true".to_string()));
+        }
+        if let Some(provider) = query.with_provider_metadata {
+            params.push((
+                "with_provider_metadata".to_string(),
+                if provider { "true" } else { "false" }.to_string(),
+            ));
+        }
+        let data = self.json("GET", "/api/roms", &params, None, None)?;
+        if let Value::Array(items) = &data {
+            let total = items.len();
+            return Ok(json!({
+                "items": data,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }));
+        }
+        Ok(data)
+    }
+
+    pub fn rom(&self, rom_id: i64) -> Result<Value, RomMError> {
+        let data = self.json("GET", &format!("/api/roms/{rom_id}"), &[], None, None)?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    pub fn firmware(&self, platform_id: i64) -> Result<Vec<Value>, RomMError> {
+        let params = vec![("platform_id".to_string(), platform_id.to_string())];
+        let data = self.json("GET", "/api/firmware", &params, None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
+    // -- device pairing ---------------------------------------------------
+    pub fn device_init(&self, payload: &Value) -> Result<Value, RomMError> {
+        self.json("POST", "/api/auth/device/init", &[], Some(payload), None)
+    }
+
+    pub fn device_token(&self, device_code: &str) -> Result<Value, RomMError> {
+        let body = json!({"device_code": device_code});
+        self.json("POST", "/api/auth/device/token", &[], Some(&body), None)
+    }
+
+    pub fn probe(&self) -> Result<Value, RomMError> {
+        let heartbeat = self.heartbeat()?;
+        let system = heartbeat
+            .get("SYSTEM")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let version = system
+            .get("VERSION")
+            .or_else(|| system.get("VERSION_NUMBER"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let mut out = json!({
+            "url": self.base_url,
+            "version": version,
+            "system": system,
+            "user": Value::Null,
+            "platforms": Value::Null,
+        });
+        let mode = self
+            .auth
+            .get("mode")
+            .and_then(Value::as_str)
+            .unwrap_or("none");
+        if mode != "none" {
+            let me = self.me()?;
+            out["user"] = json!({
+                "id": me.get("id").cloned().unwrap_or(Value::Null),
+                "username": me.get("username").cloned().unwrap_or(Value::Null),
+                "role": me.get("role").cloned().unwrap_or(Value::Null),
+            });
+            let platforms = self.platforms()?;
+            out["platforms"] = json!(platforms.len());
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RomsQuery {
+    pub platform_ids: Vec<i64>,
+    pub search: Option<String>,
+    pub limit: u32,
+    pub offset: u32,
+    pub order_by: Option<String>,
+    pub order_dir: String,
+    pub with_files: bool,
+    pub rom_ids: Vec<i64>,
+    pub with_provider_metadata: Option<bool>,
+}
+
+impl RomsQuery {
+    pub fn new() -> Self {
+        RomsQuery {
+            limit: 60,
+            order_dir: "asc".to_string(),
+            ..Default::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::VecDeque;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+
+    /// One recorded request: method, target (path+query), headers and body.
+    #[derive(Clone, Debug)]
+    struct Seen {
+        method: String,
+        target: String,
+        headers: Vec<(String, String)>,
+        body: String,
+    }
+
+    struct Fake {
+        base: String,
+        seen: Arc<Mutex<Vec<Seen>>>,
+    }
+
+    fn fake(responses: Vec<(u16, String)>) -> Fake {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen: Arc<Mutex<Vec<Seen>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_clone = seen.clone();
+        let queue = Arc::new(Mutex::new(responses.into_iter().collect::<VecDeque<_>>()));
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buffer = Vec::new();
+                let mut temp = [0u8; 4096];
+                let header_end = loop {
+                    let n = stream.read(&mut temp).unwrap_or(0);
+                    if n == 0 {
+                        break None;
+                    }
+                    buffer.extend_from_slice(&temp[..n]);
+                    if let Some(pos) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break Some(pos);
+                    }
+                };
+                let Some(end) = header_end else { continue };
+                let head = String::from_utf8_lossy(&buffer[..end]).to_string();
+                let mut lines = head.lines();
+                let request_line = lines.next().unwrap_or("").to_string();
+                let mut parts = request_line.split(' ');
+                let method = parts.next().unwrap_or("").to_string();
+                let target = parts.next().unwrap_or("").to_string();
+                let mut headers = Vec::new();
+                let mut length = 0usize;
+                for line in lines {
+                    if let Some((name, value)) = line.split_once(':') {
+                        let name = name.trim().to_string();
+                        let value = value.trim().to_string();
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.parse().unwrap_or(0);
+                        }
+                        headers.push((name, value));
+                    }
+                }
+                let mut body = buffer[end + 4..].to_vec();
+                while body.len() < length {
+                    let n = stream.read(&mut temp).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&temp[..n]);
+                }
+                seen_clone.lock().unwrap().push(Seen {
+                    method,
+                    target,
+                    headers,
+                    body: String::from_utf8_lossy(&body).to_string(),
+                });
+                let (status, payload) = queue
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .unwrap_or((200, "{}".to_string()));
+                let reason = StatusCode::from_u16(status)
+                    .ok()
+                    .and_then(|code| code.canonical_reason())
+                    .unwrap_or("Error");
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                    payload.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        Fake {
+            base: format!("http://127.0.0.1:{port}"),
+            seen,
+        }
+    }
+
+    fn header_of<'a>(seen: &'a Seen, name: &str) -> &'a str {
+        seen.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+            .unwrap_or("")
+    }
+
+    #[test]
+    fn client_sends_token_and_basic_auth_headers() {
+        let server = fake(vec![
+            (200, r#"{"ok":true}"#.to_string()),
+            (200, r#"{"ok":true}"#.to_string()),
+        ]);
+        let token_client = RomMClient::new(
+            &server.base,
+            Some(json!({"mode": "token", "token": "rmm_abc"})),
+            true,
+            None,
+        )
+        .unwrap();
+        token_client.heartbeat().unwrap();
+        let basic_client = RomMClient::new(
+            &server.base,
+            Some(json!({"mode": "password", "username": "james", "password": "pw"})),
+            true,
+            None,
+        )
+        .unwrap();
+        basic_client.heartbeat().unwrap();
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(header_of(&seen[0], "Authorization"), "Bearer rmm_abc");
+        assert_eq!(header_of(&seen[1], "Authorization"), "Basic amFtZXM6cHc=");
+        assert_eq!(header_of(&seen[0], "User-Agent"), USER_AGENT);
+    }
+
+    #[test]
+    fn roms_query_sends_repeated_platform_ids_and_same_param_names() {
+        let server = fake(vec![(
+            200,
+            r#"{"items":[{"id":1}],"total":1,"limit":60,"offset":0}"#.to_string(),
+        )]);
+        let client = RomMClient::new(&server.base, None, true, None).unwrap();
+        let query = RomsQuery {
+            platform_ids: vec![3, 7],
+            search: Some("mario".to_string()),
+            limit: 60,
+            offset: 0,
+            order_by: Some("name".to_string()),
+            order_dir: "asc".to_string(),
+            with_files: true,
+            rom_ids: vec![],
+            with_provider_metadata: Some(false),
+        };
+        let data = client.roms(&query).unwrap();
+        assert_eq!(data["total"], json!(1));
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(seen[0].method, "GET");
+        assert_eq!(
+            seen[0].target,
+            "/api/roms?limit=60&offset=0&with_total=true&platform_ids=3&platform_ids=7&search_term=mario&order_by=name&order_dir=asc&with_files=true&with_provider_metadata=false"
+        );
+    }
+
+    #[test]
+    fn http_errors_map_to_the_python_sentences_and_statuses() {
+        let cases = vec![
+            (
+                401,
+                r#"{"detail":"bad token"}"#,
+                "The RomM server refused those credentials.",
+            ),
+            (
+                403,
+                r#"{"detail":"missing scope"}"#,
+                "This RomM account is not allowed to do that.",
+            ),
+            (
+                404,
+                r#"{"detail":"no rom"}"#,
+                "The RomM server has no such item.",
+            ),
+            (400, r#"{"detail":"Invalid request"}"#, "Invalid request"),
+            (
+                422,
+                r#"{"detail":[{"msg":"field required"}]}"#,
+                r#"[{"msg":"field required"}]"#,
+            ),
+            (500, r#"{"message":"boom"}"#, "boom"),
+            (502, "not json", "Bad Gateway"),
+        ];
+        let responses: Vec<(u16, String)> = cases
+            .iter()
+            .map(|(status, body, _)| (*status, body.to_string()))
+            .collect();
+        let server = fake(responses);
+        let client = RomMClient::new(&server.base, None, true, None).unwrap();
+        for (status, _body, expected) in cases {
+            let error = client.heartbeat().unwrap_err();
+            assert_eq!(error.status, status, "{expected}");
+            assert_eq!(error.message, expected, "status {status}");
+        }
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(seen.len(), 7);
+    }
+
+    #[test]
+    fn non_json_success_is_a_typed_error_not_a_panic() {
+        let server = fake(vec![(200, "<html>proxy page</html>".to_string())]);
+        let client = RomMClient::new(&server.base, None, true, None).unwrap();
+        let error = client.heartbeat().unwrap_err();
+        assert_eq!(
+            error.message,
+            "The server answered with something that was not JSON."
+        );
+        assert_eq!(error.status, 0);
+    }
+
+    #[test]
+    fn offline_server_is_marked_offline_with_the_base_url() {
+        // Bind and drop the listener so the port refuses connections.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let client =
+            RomMClient::new(&format!("http://127.0.0.1:{port}"), None, true, None).unwrap();
+        let error = client.heartbeat().unwrap_err();
+        assert_eq!(error.kind, "offline");
+        assert!(error.message.contains("No RomM server answered at"));
+    }
+
+    #[test]
+    fn probe_reads_heartbeat_and_identity_when_authenticated() {
+        let server = fake(vec![
+            (200, r#"{"SYSTEM":{"VERSION":"5.4.0"}}"#.to_string()),
+            (
+                200,
+                r#"{"id":1,"username":"james","role":"admin"}"#.to_string(),
+            ),
+            (200, r#"[{"id":1},{"id":2}]"#.to_string()),
+        ]);
+        let client = RomMClient::new(
+            &server.base,
+            Some(json!({"mode": "token", "token": "rmm_x"})),
+            true,
+            None,
+        )
+        .unwrap();
+        let probe = client.probe().unwrap();
+        assert_eq!(probe["version"], json!("5.4.0"));
+        assert_eq!(probe["user"]["username"], json!("james"));
+        assert_eq!(probe["platforms"], json!(2));
+        // An anonymous server is one request: no /users/me, no /platforms.
+        let anon_server = fake(vec![(200, r#"{"SYSTEM":{"VERSION":"5.4.0"}}"#.to_string())]);
+        let anon = RomMClient::new(&anon_server.base, None, true, None).unwrap();
+        let anon_probe = anon.probe().unwrap();
+        assert_eq!(anon_probe["user"], Value::Null);
+        assert_eq!(anon_probe["platforms"], Value::Null);
+        assert_eq!(anon_server.seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn device_pairing_posts_the_documented_bodies() {
+        let server = fake(vec![
+            (
+                200,
+                r#"{"device_code":"dc","user_code":"ABCD"}"#.to_string(),
+            ),
+            (400, r#"{"detail":"authorization_pending"}"#.to_string()),
+            (200, r#"{"access_token":"rmm_new"}"#.to_string()),
+        ]);
+        let client = RomMClient::new(&server.base, None, true, None).unwrap();
+        let init = client
+            .device_init(&json!({"client": "rommarcade"}))
+            .unwrap();
+        assert_eq!(init["user_code"], json!("ABCD"));
+        let pending = client.device_token("dc").unwrap_err();
+        assert_eq!(pending.status, 400);
+        assert_eq!(pending.detail["detail"], json!("authorization_pending"));
+        let approved = client.device_token("dc").unwrap();
+        assert_eq!(approved["access_token"], json!("rmm_new"));
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(seen[0].method, "POST");
+        assert_eq!(seen[0].target, "/api/auth/device/init");
+        assert_eq!(seen[2].body, r#"{"device_code":"dc"}"#);
+    }
+
+    #[test]
+    fn path_quoting_keeps_romm_asset_queries_intact() {
+        let client = RomMClient::new("http://romm.local:7676", None, true, None).unwrap();
+        let url = client.url("/assets/romm/resources/a b.png?ts=2026-08-06 18:34:24", &[]);
+        assert_eq!(
+            url,
+            "http://romm.local:7676/assets/romm/resources/a%20b.png?ts=2026-08-06%2018:34:24"
+        );
+    }
+}
