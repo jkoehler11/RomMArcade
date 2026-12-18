@@ -17,6 +17,26 @@ describe('Rust core transport mapping', () => {
       command: 'core_log_tail',
       args: { lines: 500 },
     })
+    expect(routeToCommand('GET', '/api/roms/404/notes')).toEqual({
+      command: 'core_rom_notes',
+      args: { rom: 404, fresh: false },
+    })
+    expect(routeToCommand('GET', '/api/roms/404/notes?fresh=1')).toEqual({
+      command: 'core_rom_notes',
+      args: { rom: 404, fresh: true },
+    })
+    expect(routeToCommand('POST', '/api/roms/404/notes', { title: 'New' })).toEqual({
+      command: 'core_rom_note_save',
+      args: { rom: 404, body: { title: 'New' } },
+    })
+    expect(routeToCommand('PUT', '/api/roms/404/notes/7', { title: 'Edit' })).toEqual({
+      command: 'core_rom_note_save',
+      args: { rom: 404, note: 7, body: { title: 'Edit' } },
+    })
+    expect(routeToCommand('DELETE', '/api/roms/404/notes/7')).toEqual({
+      command: 'core_rom_note_delete',
+      args: { rom: 404, note: 7 },
+    })
     expect(routeToCommand('GET', '/api/config?fresh=1')).toEqual({
       command: 'core_config_get',
       args: { fresh: true },

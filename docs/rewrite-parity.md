@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 13 ported, 166 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 17 ported, 162 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -35,6 +35,10 @@ Summary: 179 routes, 13 ported, 166 in progress, 0 stays in Python, 0 dropped.
 | PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` over native `layout.set`; sidecar reopens handle (`tests/test_emulibrary_layout_reopen.py`) |
 | GET | `/api/emulation/launch-plan` | ported | `core_emulation_launch_plan` | `commands/core.rs`: `emulation_launch_plan_from` over native `launch_plan`, default-emulator fallback, 404 `PLATFORM_NOT_FOUND` shape |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` (last N lines of the final 256 KiB, clamp 10–2000) |
+| GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
+| POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
+| PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
+| DELETE | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_delete` | `commands/core.rs`: `delete_note_from` |
 
 The config reads are read-only over the config file (or a live probe): Rust reads
 `config.json` from disk on each call, so it matches the sidecar after any write
@@ -174,10 +178,10 @@ caches follow the same file.
 | DELETE | `/api/roms/({id})/media/screenshot/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/media/screenshot/upload` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/media/walkthrough/gamefaqs` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| GET | `/api/roms/({id})/notes` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/notes` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| DELETE | `/api/roms/({id})/notes/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| PUT | `/api/roms/({id})/notes/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` |
+| POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
+| DELETE | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_delete` | `commands/core.rs`: `delete_note_from` |
+| PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
 | POST | `/api/roms/({id})/patch` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/play-next` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/playtime` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
