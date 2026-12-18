@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 40 ported, 139 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 44 ported, 135 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -58,6 +58,10 @@ Summary: 179 routes, 40 ported, 139 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` (kind fallback, 404/422 read empty, 40 s cache) |
 | GET | `/api/play-next` | ported | `core_play_next` | `commands/core.rs`: `play_next_from` (40 s cache; owner match, non-smart/non-virtual, empty queue default) |
 | POST | `/api/roms/{id}/play-next` | ported | `core_set_play_next` | `commands/core.rs`: `set_play_next_from` (creates the queue on first use, 403/409 sentences, adopts a 409 race) |
+| GET | `/api/emulation/emulators` | ported | `core_emulation_emulators` | `commands/core.rs`: `emulation_emulators_from` over native `emulators` (platform filter) |
+| GET | `/api/emulation/bios` | ported | `core_emulation_bios` | `commands/core.rs`: `emulation_bios_from` over native `bios` (emulator choice fallback, unknown platform reads `platform_known: false`) |
+| GET | `/api/emulation/saves` | ported | `core_emulation_saves` | `commands/core.rs`: `emulation_saves_from` over native `saves` (unknown platform reads empty) |
+| GET | `/api/emulation/configs` | ported | `core_emulation_configs` | `commands/core.rs`: `emulation_configs_from` over native `configs` (Rust filters device/q, sorts by name, caps limit) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -110,16 +114,16 @@ caches follow the same file.
 | POST | `/api/downloads/([A-Za-z0-9_-]+)/cancel` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | POST | `/api/downloads/clear` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` |
-| GET | `/api/emulation/bios` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/bios` | ported | `core_emulation_bios` | `commands/core.rs`: `emulation_bios_from` |
 | GET | `/api/emulation/cheevos` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/cheevos/login` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/cheevos/logout` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/configs` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/configs` | ported | `core_emulation_configs` | `commands/core.rs`: `emulation_configs_from` |
 | GET | `/api/emulation/configs/([^/]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/cores` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/cores/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/cores/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/emulators` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/emulators` | ported | `core_emulation_emulators` | `commands/core.rs`: `emulation_emulators_from` |
 | GET | `/api/emulation/input` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/input` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -130,7 +134,7 @@ caches follow the same file.
 | PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` |
 | GET | `/api/emulation/platform/([^/]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/platform/([^/]+)/emulator` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/saves` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/saves` | ported | `core_emulation_saves` | `commands/core.rs`: `emulation_saves_from` |
 | POST | `/api/emulation/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/update` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/updates` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |

@@ -96,7 +96,11 @@ pub fn run() {
             commands::core::core_emulation_status,
             commands::core::core_emulation_layout,
             commands::core::core_emulation_launch_plan,
-            commands::core::core_emulation_layout_set
+            commands::core::core_emulation_layout_set,
+            commands::core::core_emulation_emulators,
+            commands::core::core_emulation_bios,
+            commands::core::core_emulation_saves,
+            commands::core::core_emulation_configs
         ])
         .on_window_event(|window, event| {
             // Closing the main window backgrounds RomMArcade to the tray so

@@ -221,6 +221,35 @@ export function routeToCommand(
       },
     })
   }
+  if (upper === 'GET' && path === '/api/emulation/emulators') {
+    return invocation('core_emulation_emulators', {
+      platform: url.searchParams.get('platform') ?? '',
+    })
+  }
+  if (upper === 'GET' && path === '/api/emulation/bios') {
+    return invocation('core_emulation_bios', {
+      platform: url.searchParams.get('platform') ?? '',
+      emulator: url.searchParams.get('emulator') ?? '',
+    })
+  }
+  if (upper === 'GET' && path === '/api/emulation/saves') {
+    const yes = (key: string) =>
+      ['1', 'true', 'yes'].includes((url.searchParams.get(key) ?? '').toLowerCase())
+    return invocation('core_emulation_saves', {
+      platform: url.searchParams.get('platform') ?? '',
+      emulator: url.searchParams.get('emulator') ?? '',
+      checksum: yes('checksum'),
+      include_missing: yes('include_missing'),
+    })
+  }
+  if (upper === 'GET' && path === '/api/emulation/configs') {
+    const args: Record<string, string> = {}
+    for (const key of ['emulator', 'platform', 'device', 'q', 'limit']) {
+      const value = url.searchParams.get(key)
+      if (value !== null && value !== '') args[key] = value
+    }
+    return invocation('core_emulation_configs', { args })
+  }
   return null
 }
 

@@ -66,6 +66,24 @@ describe('Rust core transport mapping', () => {
       command: 'core_set_play_next',
       args: { rom: 404, body: { queued: false } },
     })
+    expect(routeToCommand('GET', '/api/emulation/emulators?platform=psx')).toEqual({
+      command: 'core_emulation_emulators',
+      args: { platform: 'psx' },
+    })
+    expect(routeToCommand('GET', '/api/emulation/bios?platform=psx&emulator=duckstation')).toEqual({
+      command: 'core_emulation_bios',
+      args: { platform: 'psx', emulator: 'duckstation' },
+    })
+    expect(routeToCommand('GET', '/api/emulation/saves?platform=psx&checksum=1')).toEqual({
+      command: 'core_emulation_saves',
+      args: { platform: 'psx', emulator: '', checksum: true, include_missing: false },
+    })
+    expect(routeToCommand('GET', '/api/emulation/configs?platform=psx&limit=10')).toEqual({
+      command: 'core_emulation_configs',
+      args: { args: { platform: 'psx', limit: '10' } },
+    })
+    expect(routeToCommand('GET', '/api/emulation/configs/retroarch-steamdeck')).toBeNull()
+    expect(routeToCommand('GET', '/api/emulation/cores?platform=nes')).toBeNull()
     expect(routeToCommand('GET', '/api/roms/by-igdb/1234')).toEqual({
       command: 'core_rom_by_igdb',
       args: { igdb: 1234 },
@@ -201,7 +219,8 @@ describe('Rust core transport mapping', () => {
       ['GET', '/api/status'],
       ['PUT', '/api/config'],
       ['GET', '/api/servers/srv_1'],
-      ['GET', '/api/emulation/emulators'],
+      ['GET', '/api/emulation/cores?platform=nes'],
+      ['GET', '/api/emulation/configs/retroarch-steamdeck'],
       ['GET', '/api/downloads'],
       ['GET', '/api/update'],
       ['POST', '/api/update/check'],
