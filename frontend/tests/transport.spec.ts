@@ -57,6 +57,22 @@ describe('Rust core transport mapping', () => {
       command: 'core_emulation_layout_set',
       args: { body: { preset: 'portable' } },
     })
+    expect(
+      routeToCommand(
+        'GET',
+        '/api/emulation/launch-plan?platform=ngc&rom_path=%2Fgames%2Fx.iso&emulator=dolphin&core=abc',
+      ),
+    ).toEqual({
+      command: 'core_emulation_launch_plan',
+      args: {
+        args: {
+          platform: 'ngc',
+          rom_path: '/games/x.iso',
+          emulator: 'dolphin',
+          core: 'abc',
+        },
+      },
+    })
   })
 
   it('leaves every not-yet-flipped route on HTTP', () => {

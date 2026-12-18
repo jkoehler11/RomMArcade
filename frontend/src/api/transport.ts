@@ -92,6 +92,16 @@ export function routeToCommand(
   if (upper === 'PUT' && path === '/api/emulation/layout') {
     return invocation('core_emulation_layout_set', { body: body ?? {} })
   }
+  if (upper === 'GET' && path === '/api/emulation/launch-plan') {
+    return invocation('core_emulation_launch_plan', {
+      args: {
+        platform: url.searchParams.get('platform') ?? '',
+        rom_path: url.searchParams.get('rom_path') ?? '',
+        emulator: url.searchParams.get('emulator') ?? '',
+        core: url.searchParams.get('core') ?? '',
+      },
+    })
+  }
   return null
 }
 
