@@ -301,9 +301,10 @@ impl RomMClient {
 
     fn send_multipart(
         &self,
+        method: reqwest::Method,
         path: &str,
         params: &[(String, String)],
-        fields: &[(&str, &str)],
+        fields: &[(String, String)],
         timeout: Duration,
     ) -> Result<Value, RomMError> {
         let boundary = format!("RomMArcade{}", std::process::id());
@@ -320,7 +321,7 @@ impl RomMClient {
         let url = self.url(path, params);
         let mut request = self
             .client
-            .request(reqwest::Method::POST, &url)
+            .request(method, &url)
             .header(reqwest::header::ACCEPT, "application/json")
             .header(reqwest::header::USER_AGENT, USER_AGENT)
             .header(
@@ -574,13 +575,98 @@ impl RomMClient {
                 if is_favorite { "true" } else { "false" }.to_string(),
             ),
         ];
+        let fields = [
+            ("name".to_string(), name.to_string()),
+            ("description".to_string(), description.to_string()),
+        ];
         let data = self.send_multipart(
+            reqwest::Method::POST,
             "/api/collections",
             &params,
-            &[("name", name), ("description", description)],
+            &fields,
             Duration::from_secs(60),
         )?;
         Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    /// `RomMClient.create_collection` in Python: create the row, then add any
+    /// named roms (the add response is the answer, the created row otherwise).
+    pub fn create_collection_with_roms(
+        &self,
+        name: &str,
+        description: &str,
+        rom_ids: &[i64],
+        is_public: bool,
+    ) -> Result<Value, RomMError> {
+        let created = self.create_collection(name, description, is_public, false)?;
+        let id = created
+            .get("id")
+            .and_then(|value| {
+                value
+                    .as_i64()
+                    .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+            })
+            .unwrap_or(0);
+        if id != 0 && !rom_ids.is_empty() {
+            return self.add_collection_roms(id, rom_ids);
+        }
+        Ok(created)
+    }
+
+    /// `PUT /api/collections/{id}` (multipart form; the list replaces membership).
+    pub fn update_collection(
+        &self,
+        collection_id: i64,
+        name: Option<&str>,
+        description: Option<&str>,
+        rom_ids: &[i64],
+        is_public: Option<bool>,
+    ) -> Result<Value, RomMError> {
+        let mut params: Vec<(String, String)> = Vec::new();
+        if let Some(public) = is_public {
+            params.push((
+                "is_public".to_string(),
+                if public { "true" } else { "false" }.to_string(),
+            ));
+        }
+        let mut fields: Vec<(String, String)> = Vec::new();
+        if let Some(name) = name {
+            fields.push(("name".to_string(), name.to_string()));
+        }
+        if let Some(description) = description {
+            fields.push(("description".to_string(), description.to_string()));
+        }
+        fields.push((
+            "rom_ids".to_string(),
+            serde_json::to_string(rom_ids).unwrap_or_else(|_| "[]".to_string()),
+        ));
+        let data = self.send_multipart(
+            reqwest::Method::PUT,
+            &format!("/api/collections/{collection_id}"),
+            &params,
+            &fields,
+            Duration::from_secs(60),
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    /// `DELETE /api/collections/{id}`.
+    pub fn delete_collection(&self, collection_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "DELETE",
+            &format!("/api/collections/{collection_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `GET /api/collections/virtual?type=<kind>`: read-only groupings RomM
+    /// derives from metadata, one kind at a time.
+    pub fn virtual_collections(&self, kind: &str) -> Result<Vec<Value>, RomMError> {
+        let params = [("type".to_string(), kind.to_string())];
+        let data = self.json("GET", "/api/collections/virtual", &params, None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
     }
 
     pub fn add_collection_roms(
@@ -1048,5 +1134,53 @@ mod tests {
             url,
             "http://romm.local:7676/assets/romm/resources/a%20b.png?ts=2026-08-06%2018:34:24"
         );
+    }
+
+    #[test]
+    fn collection_writes_use_multipart_forms_and_the_right_verbs() {
+        let server = fake(vec![
+            (200, r#"{"id": 9, "name": "Racers"}"#.to_string()),
+            (200, r#"{"id": 9, "rom_ids": [1]}"#.to_string()),
+            (
+                200,
+                r#"{"id": 4, "name": "Racers", "rom_ids": [404, 409]}"#.to_string(),
+            ),
+            (200, r#"{"deleted": true}"#.to_string()),
+            (200, r#"[{"id": "abc", "name": "X"}]"#.to_string()),
+        ]);
+        let client = RomMClient::new(&server.base, None, true, None).unwrap();
+        let created = client
+            .create_collection_with_roms("Racers", "desc", &[1], false)
+            .unwrap();
+        assert_eq!(created["rom_ids"], json!([1]));
+        let updated = client
+            .update_collection(4, Some("Racers"), None, &[404, 409], Some(true))
+            .unwrap();
+        assert_eq!(updated["name"], json!("Racers"));
+        client.delete_collection(4).unwrap();
+        let virt = client.virtual_collections("genre").unwrap();
+        assert_eq!(virt.len(), 1);
+
+        let seen = server.seen.lock().unwrap();
+        assert_eq!(seen.len(), 5, "create, add roms, update, delete, virtual");
+        assert_eq!(seen[0].method, "POST");
+        assert_eq!(
+            seen[0].target,
+            "/api/collections?is_public=false&is_favorite=false"
+        );
+        assert!(seen[0].body.contains("name=\"name\"\r\n\r\nRacers"));
+        assert!(seen[0].body.contains("name=\"description\"\r\n\r\ndesc"));
+        assert_eq!(seen[1].method, "POST");
+        assert_eq!(seen[1].target, "/api/collections/9/roms");
+        assert_eq!(seen[1].body, r#"{"rom_ids":[1]}"#);
+        assert_eq!(seen[2].method, "PUT");
+        assert_eq!(seen[2].target, "/api/collections/4?is_public=true");
+        assert!(seen[2].body.contains("name=\"name\"\r\n\r\nRacers"));
+        assert!(seen[2].body.contains("[404,409]"));
+        assert!(!seen[2].body.contains("name=\"description\""));
+        assert_eq!(seen[3].method, "DELETE");
+        assert_eq!(seen[3].target, "/api/collections/4");
+        assert_eq!(seen[4].method, "GET");
+        assert_eq!(seen[4].target, "/api/collections/virtual?type=genre");
     }
 }

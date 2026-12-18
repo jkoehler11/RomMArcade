@@ -25,6 +25,39 @@ describe('Rust core transport mapping', () => {
       command: 'core_set_favorite',
       args: { rom: 404, body: { favorite: false } },
     })
+    expect(routeToCommand('GET', '/api/collections?fresh=1')).toEqual({
+      command: 'core_collections',
+      args: { fresh: true },
+    })
+    expect(routeToCommand('POST', '/api/collections', { name: 'Racers', rom_ids: [404] })).toEqual({
+      command: 'core_collection_create',
+      args: { body: { name: 'Racers', rom_ids: [404] } },
+    })
+    expect(routeToCommand('GET', '/api/collections/virtual?type=genre')).toEqual({
+      command: 'core_virtual_collections',
+      args: { kind: 'genre' },
+    })
+    expect(routeToCommand('GET', '/api/collections/4')).toEqual({
+      command: 'core_collection_get',
+      args: { id: 4 },
+    })
+    expect(routeToCommand('PUT', '/api/collections/4', { name: 'Racers' })).toEqual({
+      command: 'core_collection_update',
+      args: { id: 4, body: { name: 'Racers' } },
+    })
+    expect(routeToCommand('DELETE', '/api/collections/4')).toEqual({
+      command: 'core_collection_delete',
+      args: { id: 4 },
+    })
+    expect(routeToCommand('POST', '/api/collections/4/roms', { rom_ids: [404] })).toEqual({
+      command: 'core_collection_roms_add',
+      args: { id: 4, body: { rom_ids: [404] } },
+    })
+    expect(routeToCommand('DELETE', '/api/collections/4/roms', { rom_ids: [404] })).toEqual({
+      command: 'core_collection_roms_remove',
+      args: { id: 4, body: { rom_ids: [404] } },
+    })
+    expect(routeToCommand('GET', '/api/collections/4/cover?smart=0')).toBeNull()
     expect(routeToCommand('GET', '/api/roms/by-igdb/1234')).toEqual({
       command: 'core_rom_by_igdb',
       args: { igdb: 1234 },

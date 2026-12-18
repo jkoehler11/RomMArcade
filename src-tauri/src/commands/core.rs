@@ -1152,6 +1152,389 @@ pub fn set_favorite_from(
     Ok(json!({"rom_id": rom_id, "favorite": favorite, "favorites": after}))
 }
 
+// -- collections -------------------------------------------------------------
+
+const COLLECTIONS_CACHE_TTL: Duration = Duration::from_secs(40);
+const VIRTUAL_KINDS: [&str; 8] = [
+    "collection",
+    "franchise",
+    "genre",
+    "mode",
+    "company",
+    "publisher",
+    "developer",
+    "all",
+];
+const PLAY_NEXT_NAME: &str = "Play Next";
+
+fn cached_payload(core: &CoreState, key: &str, ttl: Duration) -> Option<Value> {
+    let state = core
+        .notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    state
+        .achievements
+        .get(key)
+        .filter(|(at, _)| at.elapsed() < ttl)
+        .map(|(_, value)| value.clone())
+}
+
+fn cache_payload(core: &CoreState, key: &str, value: &Value) {
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .insert(key.to_string(), (Instant::now(), value.clone()));
+}
+
+/// `App._collection_row`: one RomM collection row in the shape the Vue pages
+/// read, with this app's cover proxy paths instead of RomM's own paths.
+pub fn collection_row(row: &Value, smart: bool, virtual_row: bool) -> Value {
+    let id_number = int_of(row.get("id"));
+    let ident_text = or_empty(row.get("id"));
+    let ident = if virtual_row {
+        json!(ident_text)
+    } else {
+        json!(id_number)
+    };
+    let quoted = if virtual_row {
+        crate::domain::romm::quote_segment(&ident_text)
+    } else {
+        String::new()
+    };
+    let kind = if virtual_row {
+        let raw = or_empty(row.get("type"));
+        if raw.is_empty() {
+            VIRTUAL_KINDS[0].to_string()
+        } else {
+            raw
+        }
+    } else {
+        String::new()
+    };
+    let smart_flag = if smart { 1 } else { 0 };
+    let mut covers: Vec<Value> = Vec::new();
+    if let Some(paths) = row.get("path_covers_small").and_then(Value::as_array) {
+        for (index, path) in paths.iter().enumerate() {
+            if index >= 6 {
+                break;
+            }
+            if !crate::domain::config::truthy(path) {
+                continue;
+            }
+            let url = if virtual_row {
+                format!("/api/collections/virtual/cover?id={quoted}&index={index}&type={kind}")
+            } else {
+                format!("/api/collections/{id_number}/cover/{index}?smart={smart_flag}")
+            };
+            covers.push(json!(url));
+        }
+    }
+    let own_cover = if virtual_row {
+        format!("/api/collections/virtual/cover?id={quoted}&type={kind}")
+    } else {
+        format!("/api/collections/{id_number}/cover?smart={smart_flag}")
+    };
+    let has_cover = ["path_cover_small", "url_cover", "path_cover_large"]
+        .iter()
+        .any(|key| {
+            row.get(*key)
+                .map(crate::domain::config::truthy)
+                .unwrap_or(false)
+        });
+    let raw_ids: Vec<Value> = row
+        .get("rom_ids")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let listed = int_of(row.get("rom_count"));
+    let count = if listed != 0 {
+        listed
+    } else {
+        raw_ids.len() as i64
+    };
+    let mut rom_ids: Vec<i64> = raw_ids.iter().map(|value| int_of(Some(value))).collect();
+    rom_ids.truncate(500);
+    let name = or_empty(row.get("name"));
+    let is_smart = smart
+        || row
+            .get("is_smart")
+            .map(crate::domain::config::truthy)
+            .unwrap_or(false);
+    let is_virtual = virtual_row
+        || row
+            .get("is_virtual")
+            .map(crate::domain::config::truthy)
+            .unwrap_or(false);
+    let is_play_next =
+        !smart && !virtual_row && name.trim().to_lowercase() == PLAY_NEXT_NAME.to_lowercase();
+    json!({
+        "id": ident,
+        "name": name,
+        "description": or_empty(row.get("description")),
+        "count": count,
+        "is_favorite": row.get("is_favorite").map(crate::domain::config::truthy).unwrap_or(false),
+        "is_public": row.get("is_public").map(crate::domain::config::truthy).unwrap_or(false),
+        "is_smart": is_smart,
+        "is_virtual": is_virtual,
+        "is_play_next": is_play_next,
+        "owner": or_empty(row.get("owner_username")),
+        "created_at": or_empty(row.get("created_at")),
+        "updated_at": or_empty(row.get("updated_at")),
+        "cover": if has_cover { json!(own_cover) } else { json!("") },
+        "covers": covers,
+        "rom_ids": rom_ids,
+        "user_id": int_of(row.get("user_id")),
+    })
+}
+
+/// `GET /api/collections`: every collection this account may see, with the
+/// covers RomM holds and whether the token can write them.
+pub fn collections_from(core: &CoreState, fresh: bool) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("collections:{server_id}");
+    if !fresh {
+        if let Some(cached) = cached_payload(core, &key, COLLECTIONS_CACHE_TTL) {
+            return Ok(cached);
+        }
+    }
+    let client = active_client(config)?;
+    let (rows, writable) = match client.collections() {
+        Ok(rows) => (rows, true),
+        Err(error) if error.status == 403 => (Vec::new(), false),
+        Err(error) => return Err(CommandError::new(502, error.message)),
+    };
+    let mut items: Vec<Value> = rows
+        .iter()
+        .map(|row| collection_row(row, false, false))
+        .collect();
+    if writable {
+        if let Ok(smart) = client.smart_collections() {
+            items.extend(smart.iter().map(|row| collection_row(row, true, false)));
+        }
+    }
+    let count = items.len();
+    let data = json!({
+        "collections": items,
+        "count": count,
+        "can_write": writable,
+        "reason": if writable {
+            ""
+        } else {
+            "This RomM token was paired before collections were allowed. Pair RomMArcade again (Settings → Server → Pair) to browse and edit them."
+        },
+    });
+    cache_payload(core, &key, &data);
+    Ok(data)
+}
+
+/// `GET /api/collections/{id}`: one row from the same snapshot the list serves.
+pub fn collection_get_from(core: &CoreState, collection_id: i64) -> Result<Value, CommandError> {
+    let snapshot = collections_from(core, false)?;
+    let found = snapshot
+        .get("collections")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|item| int_of(item.get("id")) == collection_id)
+                .cloned()
+        });
+    match found {
+        Some(item) => Ok(json!({"collection": item})),
+        None => Err(CommandError::new(404, "No such collection.")),
+    }
+}
+
+fn collection_write_error(error: RomMError) -> CommandError {
+    CommandError::new(
+        if error.status != 0 { error.status } else { 502 },
+        error.message,
+    )
+}
+
+/// `POST /api/collections`: create a collection and put any named roms in it.
+pub fn collection_create_from(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let payload = body.as_object().cloned().unwrap_or_default();
+    let name = or_empty(payload.get("name")).trim().to_string();
+    if name.is_empty() {
+        return Err(CommandError::new(400, "A collection needs a name."));
+    }
+    let rom_ids: Vec<i64> = payload
+        .get("rom_ids")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|value| int_of(Some(value)))
+                .filter(|value| *value > 0)
+                .collect()
+        })
+        .unwrap_or_default();
+    let description = or_empty(payload.get("description"));
+    let is_public = payload
+        .get("is_public")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(false);
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let client = active_client(config)?;
+    let created = client
+        .create_collection_with_roms(&name, &description, &rom_ids, is_public)
+        .map_err(collection_write_error)?;
+    forget_cache_key(core, &format!("collections:{server_id}"));
+    Ok(json!({"collection": collection_row(&created, false, false)}))
+}
+
+/// `PUT /api/collections/{id}`: RomM replaces membership on update, so a body
+/// that omits `rom_ids` sends the games the collection already holds.
+pub fn collection_update_from(
+    core: &CoreState,
+    collection_id: i64,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    let payload = body.as_object().cloned().unwrap_or_default();
+    let rom_ids: Option<Vec<i64>> = match payload.get("rom_ids") {
+        Some(Value::Array(items)) => Some(items.iter().map(|value| int_of(Some(value))).collect()),
+        _ => None,
+    };
+    let rom_ids = match rom_ids {
+        Some(ids) => ids,
+        None => {
+            let snapshot = collections_from(core, false)?;
+            snapshot
+                .get("collections")
+                .and_then(Value::as_array)
+                .and_then(|items| {
+                    items
+                        .iter()
+                        .find(|item| int_of(item.get("id")) == collection_id)
+                })
+                .and_then(|item| item.get("rom_ids"))
+                .and_then(Value::as_array)
+                .map(|ids| ids.iter().map(|value| int_of(Some(value))).collect())
+                .unwrap_or_default()
+        }
+    };
+    let name = payload
+        .get("name")
+        .filter(|value| !value.is_null())
+        .map(crate::domain::config::py_string);
+    let description = payload
+        .get("description")
+        .filter(|value| !value.is_null())
+        .map(crate::domain::config::py_string);
+    let is_public = payload
+        .get("is_public")
+        .filter(|value| !value.is_null())
+        .map(crate::domain::config::truthy);
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let client = active_client(config)?;
+    let updated = client
+        .update_collection(
+            collection_id,
+            name.as_deref(),
+            description.as_deref(),
+            &rom_ids,
+            is_public,
+        )
+        .map_err(collection_write_error)?;
+    forget_cache_key(core, &format!("collections:{server_id}"));
+    Ok(json!({"collection": collection_row(&updated, false, false)}))
+}
+
+/// `DELETE /api/collections/{id}`.
+pub fn collection_delete_from(core: &CoreState, collection_id: i64) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let client = active_client(config)?;
+    client
+        .delete_collection(collection_id)
+        .map_err(collection_write_error)?;
+    forget_cache_key(core, &format!("collections:{server_id}"));
+    Ok(json!({"deleted": collection_id}))
+}
+
+/// `POST`/`DELETE /api/collections/{id}/roms`: add or remove games, then
+/// answer the refetched row.
+pub fn collection_membership_from(
+    core: &CoreState,
+    collection_id: i64,
+    body: &Value,
+    add: bool,
+) -> Result<Value, CommandError> {
+    let payload = body.as_object().cloned().unwrap_or_default();
+    let rom_ids: Vec<i64> = payload
+        .get("rom_ids")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|value| int_of(Some(value)))
+                .filter(|value| *value > 0)
+                .collect()
+        })
+        .unwrap_or_default();
+    if rom_ids.is_empty() {
+        return Err(CommandError::new(400, "No games were named."));
+    }
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let client = active_client(config)?;
+    let outcome = if add {
+        client.add_collection_roms(collection_id, &rom_ids)
+    } else {
+        client.remove_collection_roms(collection_id, &rom_ids)
+    };
+    outcome.map_err(collection_write_error)?;
+    let rows = client.collections().map_err(collection_write_error)?;
+    forget_cache_key(core, &format!("collections:{server_id}"));
+    let row = rows
+        .iter()
+        .find(|row| int_of(row.get("id")) == collection_id)
+        .map(|row| collection_row(row, false, false))
+        .unwrap_or_else(|| json!({}));
+    Ok(json!({"collection": row}))
+}
+
+/// `GET /api/collections/virtual?type=<kind>`: RomM's metadata-built
+/// groupings, one kind at a time.  A server without the endpoint reads empty.
+pub fn virtual_collections_from(core: &CoreState, kind: &str) -> Result<Value, CommandError> {
+    let kind = if VIRTUAL_KINDS.contains(&kind) {
+        kind
+    } else {
+        VIRTUAL_KINDS[0]
+    };
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("virtual:{kind}:{server_id}");
+    if let Some(cached) = cached_payload(core, &key, COLLECTIONS_CACHE_TTL) {
+        return Ok(cached);
+    }
+    let client = active_client(config)?;
+    let rows = match client.virtual_collections(kind) {
+        Ok(rows) => rows,
+        Err(error) if error.status == 404 || error.status == 422 => Vec::new(),
+        Err(error) => return Err(CommandError::new(502, error.message)),
+    };
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|row| collection_row(row, false, true))
+        .collect();
+    let count = items.len();
+    let types: Vec<Value> = VIRTUAL_KINDS.iter().map(|value| json!(value)).collect();
+    let data = json!({
+        "type": kind,
+        "types": types,
+        "collections": items,
+        "count": count,
+    });
+    cache_payload(core, &key, &data);
+    Ok(data)
+}
+
 /// `GET /api/roms/by-igdb/{id}`: map an IGDB id to the local game, 404 when
 /// RomM does not have that game.
 pub fn rom_by_igdb_from(core: &CoreState, igdb_id: i64) -> Result<Value, CommandError> {
@@ -2144,6 +2527,73 @@ pub fn core_set_favorite(
 }
 
 #[tauri::command]
+pub fn core_collections(
+    core: tauri::State<'_, Arc<CoreState>>,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    collections_from(&core, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_collection_get(
+    core: tauri::State<'_, Arc<CoreState>>,
+    id: i64,
+) -> Result<Value, CommandError> {
+    collection_get_from(&core, id)
+}
+
+#[tauri::command]
+pub fn core_collection_create(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    collection_create_from(&core, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_collection_update(
+    core: tauri::State<'_, Arc<CoreState>>,
+    id: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    collection_update_from(&core, id, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_collection_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    id: i64,
+) -> Result<Value, CommandError> {
+    collection_delete_from(&core, id)
+}
+
+#[tauri::command]
+pub fn core_collection_roms_add(
+    core: tauri::State<'_, Arc<CoreState>>,
+    id: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    collection_membership_from(&core, id, &body.unwrap_or_else(|| json!({})), true)
+}
+
+#[tauri::command]
+pub fn core_collection_roms_remove(
+    core: tauri::State<'_, Arc<CoreState>>,
+    id: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    collection_membership_from(&core, id, &body.unwrap_or_else(|| json!({})), false)
+}
+
+#[tauri::command]
+pub fn core_virtual_collections(
+    core: tauri::State<'_, Arc<CoreState>>,
+    kind: Option<String>,
+) -> Result<Value, CommandError> {
+    virtual_collections_from(&core, kind.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
 pub fn core_rom_by_igdb(
     core: tauri::State<'_, Arc<CoreState>>,
     igdb: i64,
@@ -2883,5 +3333,442 @@ mod tests {
             update_get_payload(&core)["update"]["current"],
             json!("0.21.20")
         );
+    }
+
+    /// Like `stub`, but records each request as `METHOD target body` so a test
+    /// can assert what was sent, not only how many calls happened.
+    fn stub_log(responses: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let queue = Arc::new(Mutex::new(responses));
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut buffer = Vec::new();
+                let mut temp = [0u8; 4096];
+                let end = loop {
+                    let n = stream.read(&mut temp).unwrap_or(0);
+                    if n == 0 {
+                        break None;
+                    }
+                    buffer.extend_from_slice(&temp[..n]);
+                    if let Some(pos) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break Some(pos);
+                    }
+                };
+                let Some(end) = end else { continue };
+                let head = String::from_utf8_lossy(&buffer[..end]).to_string();
+                let mut length = 0usize;
+                for line in head.lines().skip(1) {
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.trim().eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                let mut body = buffer[end + 4..].to_vec();
+                while body.len() < length {
+                    let n = stream.read(&mut temp).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&temp[..n]);
+                }
+                let first = head.lines().next().unwrap_or("").to_string();
+                let mut parts = first.split(' ');
+                let method = parts.next().unwrap_or("");
+                let target = parts.next().unwrap_or("");
+                log.lock().unwrap().push(format!(
+                    "{method} {target} {}",
+                    String::from_utf8_lossy(&body)
+                ));
+                let (status, payload) = {
+                    let mut queue = queue.lock().unwrap();
+                    if queue.is_empty() {
+                        (404, json!({"detail": "not found"}))
+                    } else {
+                        queue.remove(0)
+                    }
+                };
+                let body = payload.to_string();
+                let reason = if status == 200 { "OK" } else { "Status" };
+                let response = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (format!("http://127.0.0.1:{port}"), seen)
+    }
+
+    fn core_for(dir: &Path, url: &str) -> CoreState {
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store
+            .add_server(
+                url,
+                Some(&json!({"mode": "token", "token": "rmm_token"})),
+                "Test",
+                true,
+                Some("srv1"),
+            )
+            .unwrap();
+        let state = Arc::new(crate::domain::state::StateStore::new(Some(
+            dir.join("state.json"),
+        )));
+        CoreState {
+            status: Arc::new(StatusService::new(store)),
+            state: state.clone(),
+            downloads: DownloadManager::new(state.clone(), None),
+            updates: Arc::new(UpdateService::new(
+                None,
+                "0.21.26",
+                "",
+                "windows",
+                "",
+                "",
+                dir.join("update-state.json"),
+            )),
+            pairings: Mutex::new(HashMap::new()),
+            device_identifier: "rommarcade-test".to_string(),
+            native: NativeService::new(),
+            notes: Mutex::new(NotesState::default()),
+        }
+    }
+
+    #[test]
+    fn collection_row_matches_the_python_shape() {
+        let plain = json!({
+            "id": 4, "name": "Driving games", "description": "Arcade racers",
+            "rom_ids": [404, 409, 416], "rom_count": 3,
+            "path_cover_small": "/assets/romm/resources/collections/4/cover/small.png",
+            "path_covers_small": ["/assets/a.png", "/assets/b.png", "/assets/c.png"],
+            "is_public": false, "is_favorite": false, "is_virtual": false, "is_smart": false,
+            "owner_username": "james", "created_at": "2026-11-01T10:00:00Z",
+            "updated_at": "2026-11-20T10:00:00Z"
+        });
+        let row = collection_row(&plain, false, false);
+        assert_eq!(row["id"], json!(4));
+        assert_eq!(row["name"], json!("Driving games"));
+        assert_eq!(row["count"], json!(3));
+        assert_eq!(row["cover"], json!("/api/collections/4/cover?smart=0"));
+        assert_eq!(
+            row["covers"][0],
+            json!("/api/collections/4/cover/0?smart=0")
+        );
+        assert_eq!(row["rom_ids"], json!([404, 409, 416]));
+        assert_eq!(row["is_play_next"], json!(false));
+        assert_eq!(row["owner"], json!("james"));
+        assert!(
+            row.get("path_cover_small").is_none(),
+            "RomM's own paths stay server-side"
+        );
+
+        let smart = json!({
+            "id": 7, "name": "Three players", "description": "",
+            "rom_ids": [404], "rom_count": 1, "is_smart": true,
+            "path_covers_small": ["/assets/a.png", "/assets/b.png"]
+        });
+        let row = collection_row(&smart, true, false);
+        assert_eq!(row["is_smart"], json!(true));
+        assert_eq!(
+            row["cover"],
+            json!(""),
+            "no cover of its own, so the collage is used"
+        );
+        assert_eq!(
+            row["covers"][0],
+            json!("/api/collections/7/cover/0?smart=1")
+        );
+        assert_eq!(row["count"], json!(1));
+
+        let queue = json!({"id": 5, "name": "Play Next", "rom_ids": [1]});
+        assert_eq!(
+            collection_row(&queue, false, false)["is_play_next"],
+            json!(true)
+        );
+        assert_eq!(
+            collection_row(&queue, true, false)["is_play_next"],
+            json!(false)
+        );
+
+        let virt_id = "eyJuYW1lIjogIkRvbmtleSBLb25nIENvdW50cnkifQ==";
+        let virt = json!({
+            "id": virt_id, "name": "Donkey Kong Country", "description": "Games in this franchise",
+            "rom_ids": [404, 500], "type": "collection",
+            "path_covers_small": ["/assets/a.png", "/assets/b.png"],
+            "path_cover_large": "/assets/romm/resources/virtual/cover/big.png",
+            "is_public": true, "is_virtual": true
+        });
+        let row = collection_row(&virt, false, true);
+        assert_eq!(row["id"], json!(virt_id), "RomM's string id is kept as-is");
+        assert_eq!(row["count"], json!(2), "no rom_count, so rom_ids decide");
+        assert_eq!(row["is_virtual"], json!(true));
+        assert_eq!(row["is_smart"], json!(false));
+        assert!(row["cover"]
+            .as_str()
+            .unwrap()
+            .starts_with("/api/collections/virtual/cover?id="));
+        assert!(row["covers"][0].as_str().unwrap().contains("index=0"));
+        assert!(row["covers"][1].as_str().unwrap().contains("index=1"));
+        assert!(row["covers"][0]
+            .as_str()
+            .unwrap()
+            .contains("type=collection"));
+    }
+
+    #[test]
+    fn collections_snapshot_caches_and_marks_a_forbidden_token() {
+        let dir = temp_dir("collections-snapshot");
+        let rows = json!([{
+            "id": 4, "name": "Driving games", "description": "Arcade racers",
+            "rom_ids": [404, 409, 416], "rom_count": 3,
+            "path_cover_small": "/assets/cover.png", "is_favorite": false,
+            "owner_username": "james"
+        }]);
+        let smart = json!([{
+            "id": 7, "name": "Three players", "rom_ids": [404],
+            "path_covers_small": ["/a.png"]
+        }]);
+        let (url, hits) = stub(vec![(200, rows), (200, smart)]);
+        let core = core_for(&dir, &url);
+        let data = collections_from(&core, true).unwrap();
+        assert_eq!(data["can_write"], json!(true));
+        assert_eq!(data["reason"], json!(""));
+        assert_eq!(data["count"], json!(2));
+        assert_eq!(data["collections"][0]["name"], json!("Driving games"));
+        assert_eq!(data["collections"][1]["is_smart"], json!(true));
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        let cached = collections_from(&core, false).unwrap();
+        assert_eq!(cached, data);
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            2,
+            "second read is served from the 40 s cache"
+        );
+        let got = collection_get_from(&core, 4).unwrap();
+        assert_eq!(got["collection"]["id"], json!(4));
+        let missing = collection_get_from(&core, 99).unwrap_err();
+        assert_eq!(missing.status, 404);
+        assert_eq!(missing.error, "No such collection.");
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            2,
+            "the single read uses the snapshot"
+        );
+
+        let (denied_url, denied_hits) = stub(vec![(403, json!({"detail": "no scope"}))]);
+        let denied = core_for(&temp_dir("collections-denied"), &denied_url);
+        let data = collections_from(&denied, true).unwrap();
+        assert_eq!(data["can_write"], json!(false));
+        assert_eq!(data["collections"], json!([]));
+        assert!(data["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Pair RomMArcade again"));
+        assert_eq!(
+            denied_hits.load(Ordering::SeqCst),
+            1,
+            "a forbidden token does not ask for smart rows"
+        );
+    }
+
+    #[test]
+    fn collection_create_requires_a_name_and_adds_its_roms() {
+        let core = core_for(&temp_dir("collection-create"), "http://127.0.0.1:1");
+        let blank = collection_create_from(&core, &json!({"name": "   "})).unwrap_err();
+        assert_eq!(blank.status, 400);
+        assert_eq!(blank.error, "A collection needs a name.");
+
+        let created = json!({
+            "id": 9, "name": "Racers", "description": "", "rom_ids": [], "rom_count": 0
+        });
+        let added = json!({
+            "id": 9, "name": "Racers", "description": "", "rom_ids": [404, 409], "rom_count": 2
+        });
+        let (url, seen) = stub_log(vec![(200, created), (200, added)]);
+        let core = core_for(&temp_dir("collection-create-wire"), &url);
+        let out = collection_create_from(&core, &json!({"name": "Racers", "rom_ids": [404, 409]}))
+            .unwrap();
+        assert_eq!(out["collection"]["name"], json!("Racers"));
+        assert_eq!(out["collection"]["count"], json!(2));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "create, then add the named roms");
+        assert!(
+            seen[0].starts_with("POST /api/collections?is_public=false&is_favorite=false "),
+            "{}",
+            seen[0]
+        );
+        assert!(
+            seen[1].starts_with("POST /api/collections/9/roms "),
+            "{}",
+            seen[1]
+        );
+        assert!(seen[1].ends_with(r#"{"rom_ids":[404,409]}"#), "{}", seen[1]);
+    }
+
+    #[test]
+    fn collection_update_sends_the_membership_it_keeps() {
+        let dir = temp_dir("collection-update");
+        let rows = json!([{
+            "id": 4, "name": "Driving games", "description": "Arcade racers",
+            "rom_ids": [404, 409, 416], "rom_count": 3
+        }]);
+        let updated = json!({
+            "id": 4, "name": "Racers", "description": "Arcade racers",
+            "rom_ids": [404, 409, 416], "rom_count": 3
+        });
+        let (url, seen) = stub_log(vec![(200, rows), (200, json!([])), (200, updated)]);
+        let core = core_for(&dir, &url);
+        let out = collection_update_from(&core, 4, &json!({"name": "Racers"})).unwrap();
+        assert_eq!(out["collection"]["name"], json!("Racers"));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3, "snapshot, smart rows, then the PUT");
+        let put = &seen[2];
+        assert!(put.starts_with("PUT /api/collections/4 "), "{put}");
+        assert!(
+            put.contains("name=\"name\"\r\n\r\nRacers"),
+            "name is sent as a form field: {put}"
+        );
+        assert!(
+            put.contains("[404,409,416]"),
+            "rom_ids go back so a rename keeps the games: {put}"
+        );
+        assert!(
+            !put.contains("name=\"description\""),
+            "an omitted description is not sent: {put}"
+        );
+
+        let explicit = json!({"id": 4, "name": "Driving games", "rom_ids": [404], "rom_count": 1});
+        let (url, seen) = stub_log(vec![(200, explicit)]);
+        let core = core_for(&temp_dir("collection-update-explicit"), &url);
+        let out = collection_update_from(&core, 4, &json!({"rom_ids": [404]})).unwrap();
+        assert_eq!(out["collection"]["rom_ids"], json!([404]));
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen.len(),
+            1,
+            "an explicit membership needs no snapshot read"
+        );
+        assert!(seen[0].contains("[404]"), "{}", seen[0]);
+        assert!(!seen[0].contains("name=\"name\""), "{}", seen[0]);
+    }
+
+    #[test]
+    fn collection_membership_adds_removes_and_validates_games() {
+        let core = core_for(&temp_dir("collection-roms"), "http://127.0.0.1:1");
+        let empty =
+            collection_membership_from(&core, 4, &json!({"rom_ids": []}), true).unwrap_err();
+        assert_eq!(empty.status, 400);
+        assert_eq!(empty.error, "No games were named.");
+
+        let rows = json!([{
+            "id": 4, "name": "Driving games", "rom_ids": [404, 409, 416, 500], "rom_count": 4
+        }]);
+        let (url, seen) = stub_log(vec![(200, json!({})), (200, rows)]);
+        let core = core_for(&temp_dir("collection-roms-add"), &url);
+        let out =
+            collection_membership_from(&core, 4, &json!({"rom_ids": [500, 0]}), true).unwrap();
+        assert_eq!(out["collection"]["count"], json!(4));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(
+            seen[0].starts_with("POST /api/collections/4/roms "),
+            "{}",
+            seen[0]
+        );
+        assert!(
+            seen[0].ends_with(r#"{"rom_ids":[500]}"#),
+            "non-positive ids are dropped: {}",
+            seen[0]
+        );
+
+        let after = json!([{
+            "id": 4, "name": "Driving games", "rom_ids": [404, 409], "rom_count": 2
+        }]);
+        let (url, seen) = stub_log(vec![(200, json!({})), (200, after)]);
+        let core = core_for(&temp_dir("collection-roms-remove"), &url);
+        let out = collection_membership_from(&core, 4, &json!({"rom_ids": [416]}), false).unwrap();
+        assert_eq!(out["collection"]["count"], json!(2));
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen[0].starts_with("DELETE /api/collections/4/roms "),
+            "{}",
+            seen[0]
+        );
+        assert!(seen[0].ends_with(r#"{"rom_ids":[416]}"#), "{}", seen[0]);
+    }
+
+    #[test]
+    fn collection_delete_reports_the_id_and_forgets_the_cache() {
+        let dir = temp_dir("collection-delete");
+        let (url, seen) = stub_log(vec![
+            (200, json!([])),
+            (200, json!([])),
+            (200, json!({})),
+            (
+                200,
+                json!([{"id": 4, "name": "Driving games", "rom_ids": [1]}]),
+            ),
+        ]);
+        let core = core_for(&dir, &url);
+        collections_from(&core, false).unwrap();
+        let out = collection_delete_from(&core, 4).unwrap();
+        assert_eq!(out, json!({"deleted": 4}));
+        let after = collections_from(&core, false).unwrap();
+        assert_eq!(
+            after["count"],
+            json!(1),
+            "a write drops the cached snapshot"
+        );
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen[2].starts_with("DELETE /api/collections/4 "),
+            "{}",
+            seen[2]
+        );
+    }
+
+    #[test]
+    fn virtual_collections_read_a_kind_and_fall_back_when_the_server_cannot_answer() {
+        let virt_id = "eyJuYW1lIjogIkRvbmtleSBLb25nIENvdW50cnkifQ==";
+        let rows = json!([{
+            "id": virt_id, "name": "Donkey Kong Country", "description": "Games in this franchise",
+            "rom_ids": [404, 500], "type": "collection", "path_covers_small": ["/a.png"],
+            "path_cover_large": "/assets/virtual/big.png", "is_public": true, "is_virtual": true
+        }]);
+        let (url, seen) = stub_log(vec![(200, rows), (422, json!({"detail": "no virtual"}))]);
+        let core = core_for(&temp_dir("virtual-collections"), &url);
+        let data = virtual_collections_from(&core, "genre").unwrap();
+        assert_eq!(data["type"], json!("genre"));
+        assert!(data["types"].as_array().unwrap().contains(&json!("all")));
+        assert_eq!(data["count"], json!(1));
+        assert_eq!(data["collections"][0]["name"], json!("Donkey Kong Country"));
+        assert_eq!(data["collections"][0]["is_virtual"], json!(true));
+        assert!(data["collections"][0]["cover"]
+            .as_str()
+            .unwrap()
+            .starts_with("/api/collections/virtual/cover?id="));
+        {
+            let seen = seen.lock().unwrap();
+            assert!(
+                seen[0].starts_with("GET /api/collections/virtual?type=genre "),
+                "{}",
+                seen[0]
+            );
+        }
+        let old = core_for(&temp_dir("virtual-old"), &url);
+        let empty = virtual_collections_from(&old, "genre").unwrap();
+        assert_eq!(empty["collections"], json!([]));
+        assert_eq!(empty["type"], json!("genre"));
+
+        let (fallback_url, fallback_seen) = stub_log(vec![(200, json!([]))]);
+        let fallback = core_for(&temp_dir("virtual-fallback"), &fallback_url);
+        let data = virtual_collections_from(&fallback, "nonsense").unwrap();
+        assert_eq!(data["type"], json!("collection"));
+        assert!(fallback_seen.lock().unwrap()[0].contains("type=collection"));
     }
 }

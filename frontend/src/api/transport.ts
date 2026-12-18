@@ -109,6 +109,41 @@ export function routeToCommand(
   if (upper === 'POST' && favoriteRoute) {
     return invocation('core_set_favorite', { rom: Number(favoriteRoute[1] ?? ''), body: body ?? {} })
   }
+  if (upper === 'GET' && path === '/api/collections') {
+    const fresh = ['1', 'true', 'yes'].includes((url.searchParams.get('fresh') ?? '').toLowerCase())
+    return invocation('core_collections', { fresh })
+  }
+  if (upper === 'POST' && path === '/api/collections') {
+    return invocation('core_collection_create', { body: body ?? {} })
+  }
+  if (upper === 'GET' && path === '/api/collections/virtual') {
+    return invocation('core_virtual_collections', {
+      kind: url.searchParams.get('type') ?? '',
+    })
+  }
+  const collectionRomsRoute = path.match(/^\/api\/collections\/(\d+)\/roms$/)
+  if (collectionRomsRoute) {
+    const id = Number(collectionRomsRoute[1] ?? '')
+    if (upper === 'POST') {
+      return invocation('core_collection_roms_add', { id, body: body ?? {} })
+    }
+    if (upper === 'DELETE') {
+      return invocation('core_collection_roms_remove', { id, body: body ?? {} })
+    }
+  }
+  const collectionRoute = path.match(/^\/api\/collections\/(\d+)$/)
+  if (collectionRoute) {
+    const id = Number(collectionRoute[1] ?? '')
+    if (upper === 'GET') {
+      return invocation('core_collection_get', { id })
+    }
+    if (upper === 'PUT') {
+      return invocation('core_collection_update', { id, body: body ?? {} })
+    }
+    if (upper === 'DELETE') {
+      return invocation('core_collection_delete', { id })
+    }
+  }
   const igdbRoute = path.match(/^\/api\/roms\/by-igdb\/(\d+)$/)
   if (upper === 'GET' && igdbRoute) {
     return invocation('core_rom_by_igdb', { igdb: Number(igdbRoute[1] ?? '') })
