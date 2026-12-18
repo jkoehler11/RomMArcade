@@ -23,6 +23,9 @@ serde_json = "1"
 # window-state-event, the one signal that cannot race the window manager.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+# `web-process-terminated` and the live `uri` property on the GTK WebView
+# drive the renderer recovery in webview_guard (#507).
+webkit2gtk = { version = "3", features = ["v2_20"] }
 
 [profile.release]
 codegen-units = 1

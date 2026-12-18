@@ -75,6 +75,22 @@ for real and shuts the sidecar down (the same path as exiting when the tray
 could not be created). The webview receives tray destinations as the
 `tray-navigate` event and routes to them.
 
+## Renderer recovery
+
+A dead `WebKitWebProcess` used to leave the window painted and inert while
+the sidecar kept answering (#507).  `src-tauri/src/webview_guard.rs` hooks
+WebKitGTK's `web-process-terminated` signal on the main webview, remembers
+the live route (including the hash) and loads it again on the GTK main loop;
+a finished reload is logged with its latency.  A renderer that fails again
+inside 60 s is retried at most twice, and a reload that does not finish
+loading within 20 s counts as a failure of its own.  The third failure stops
+the loop: the shell shows a native message naming the reason and closes when
+it is dismissed.  Every termination, reload, completion and give-up prints a
+`rommarcade:` line on stdout or stderr.
+
+The hook is Linux-only today: WebView2 and WKWebView renderer-failure events
+are not wired yet, so Windows and macOS keep the previous behaviour.
+
 ## Prerequisites
 
 - Node.js 22.12 or newer (the same requirement as `frontend/package.json`).
