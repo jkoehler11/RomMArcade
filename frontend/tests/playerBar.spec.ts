@@ -49,7 +49,6 @@ beforeEach(() => {
   player.dismissed.value = false
   player.playing.value = false
   document.body.className = ''
-  document.documentElement.style.removeProperty('--player-bar-h')
 })
 
 afterEach(() => {
@@ -65,10 +64,12 @@ describe('PlayerBar (#526)', () => {
     const wrapper = mountBar()
     await nextTick()
     expect(wrapper.find('.jukebox-bar').exists()).toBe(true)
+    expect(document.body.classList.contains('has-player')).toBe(true)
 
     await wrapper.get('[aria-label="Minimize the player"]').trigger('click')
     await nextTick()
     expect(wrapper.find('.jukebox-bar').exists()).toBe(false)
+    expect(document.body.classList.contains('has-player')).toBe(false)
     const pill = wrapper.get('.jukebox-pill')
     expect(pill.attributes('aria-label')).toBe('Show the player')
     expect(document.activeElement).toBe(pill.element)
@@ -76,6 +77,7 @@ describe('PlayerBar (#526)', () => {
     await pill.trigger('click')
     await nextTick()
     expect(wrapper.find('.jukebox-bar').exists()).toBe(true)
+    expect(document.body.classList.contains('has-player')).toBe(true)
     expect(document.activeElement).toBe(wrapper.get('[aria-label="Minimize the player"]').element)
     wrapper.unmount()
   })
@@ -135,22 +137,28 @@ describe('PlayerBar (#526)', () => {
     wrapper.unmount()
   })
 
-  it('puts the bar in flow and positions the fixed overlays from its measured height', () => {
+  it('keeps the bar fixed at the bottom and leaves the page scrolling on the window', () => {
     const css = readFileSync(path.resolve(process.cwd(), 'src/assets/arcade.css'), 'utf8')
     const barRule = css.match(/\.jukebox-bar\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(barRule).not.toMatch(/position:\s*fixed/)
-    expect(barRule).toMatch(/flex:\s*none/)
-    expect(css).not.toContain('+ 88px')
-    expect(css).toMatch(/body\.has-player \.tray\s*\{[^}]*var\(--player-bar-h/)
-    expect(css).toMatch(/body\.has-player \.tray-pill\s*\{[^}]*var\(--player-bar-h/)
-    expect(css).toMatch(/body\.has-player \.toasts\s*\{[^}]*var\(--player-bar-h/)
+    expect(barRule).toMatch(/position:\s*fixed/)
+    expect(barRule).toMatch(/left:\s*0/)
+    expect(barRule).toMatch(/right:\s*0/)
+    expect(barRule).toMatch(/bottom:\s*0/)
+    expect(barRule).toMatch(/z-index:\s*40/)
+    expect(css).not.toContain('--player-bar-h')
+    expect(css).toMatch(/body\.has-player \.tray\s*\{[^}]*\+\s*88px/)
+    expect(css).toMatch(/body\.has-player \.tray-pill\s*\{[^}]*\+\s*88px/)
+    expect(css).toMatch(/body\.has-player \.toasts\s*\{[^}]*bottom:\s*96px/)
     const pillRule = css.match(/\.jukebox-pill\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(pillRule).toMatch(/position:\s*fixed/)
     expect(pillRule).toMatch(/left:\s*clamp\(/)
     expect(pillRule).not.toMatch(/\bright:/)
     const shell = readFileSync(path.resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
-    expect(shell).toMatch(/\.shell\s*\{[^}]*height:\s*100vh/)
-    expect(shell).toMatch(/\.view\s*\{[^}]*overflow-y:\s*auto/)
-    expect(shell.indexOf('<slot name="player" />')).toBeGreaterThan(shell.indexOf('</main>'))
+    const shellRule = shell.match(/\.shell\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(shellRule).toMatch(/min-height:\s*100vh/)
+    expect(shellRule).not.toMatch(/(^|[;\s])height:\s*100vh/)
+    const viewRule = shell.match(/\.view\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(viewRule).not.toMatch(/overflow-y:\s*auto/)
+    expect(shell).not.toContain('<slot name="player"')
   })
 })
