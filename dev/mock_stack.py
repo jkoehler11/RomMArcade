@@ -243,12 +243,14 @@ RELEASES: dict[str, list[str]] = {
     # Bumped, not yet published: the bump commit lands before the tag, and a
     # version with no published build cannot have a body or a sha to record.
     "0.21.22": [],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.21.23": [],
-    # Bumped, not yet published: the bump commit lands before the tag, and a
-    # version with no published build cannot have a body or a sha to record.
-    "0.21.24": [],
+    # Published 2026-12-18T04:38Z as a never-promoted pre-release: the tag is
+    # `v0.21.23`, its `BUILD` asset reads this sha, and
+    # `dev/fixtures/release-0.21.23.md` is the superseded body off the page.
+    "0.21.23": ["ec36c5b"],
+    # Published 2026-12-18T05:33Z as the latest release: the tag is
+    # `v0.21.24`, its `BUILD` asset reads this sha, and
+    # `dev/fixtures/release-0.21.24.md` is the body off the page.
+    "0.21.24": ["ce8e57d"],
 }
 
 #: Set by `--build`/`--version` in `main()`; empty means "this checkout's own".
