@@ -87,7 +87,7 @@ describe('changesSince', () => {
   it('draws the 0.21.25 card for the small-display Windows window fix', () => {
     const home = texts('0.21.24', '0.21.25')
     expect(home).toHaveLength(1)
-    expect(home[0]).toContain('opens inside the screen')
+    expect(home[0]).toContain('opens fully on screen')
     // A reader crossing from 0.21.23 or 0.21.22 still sees 0.21.24 ahead of it.
     expect(texts('0.21.23', '0.21.25')).toHaveLength(3)
     expect(texts('0.21.22', '0.21.25')).toHaveLength(4)

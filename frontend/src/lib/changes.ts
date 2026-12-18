@@ -187,7 +187,7 @@ export const CHANGES: Record<string, Change[]> = {
   // Windows-only: the default 1440x900 form on a display narrower than 1440
   // opened past the screen edge with its controls out of reach (#558).
   '0.21.25': [
-    { text: 'On a smaller Windows display the window now opens inside the screen with its window buttons in reach, and a restored window stays restored on the next launch.' },
+    { text: 'On a smaller Windows display the window now opens fully on screen with its window controls in reach, and a restored window reopens at the same size and position.' },
   ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
