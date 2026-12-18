@@ -58,6 +58,14 @@ describe('Rust core transport mapping', () => {
       args: { id: 4, body: { rom_ids: [404] } },
     })
     expect(routeToCommand('GET', '/api/collections/4/cover?smart=0')).toBeNull()
+    expect(routeToCommand('GET', '/api/play-next?fresh=1')).toEqual({
+      command: 'core_play_next',
+      args: { fresh: true },
+    })
+    expect(routeToCommand('POST', '/api/roms/404/play-next', { queued: false })).toEqual({
+      command: 'core_set_play_next',
+      args: { rom: 404, body: { queued: false } },
+    })
     expect(routeToCommand('GET', '/api/roms/by-igdb/1234')).toEqual({
       command: 'core_rom_by_igdb',
       args: { igdb: 1234 },

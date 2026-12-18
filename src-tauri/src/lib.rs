@@ -63,6 +63,8 @@ pub fn run() {
             commands::core::core_collection_roms_add,
             commands::core::core_collection_roms_remove,
             commands::core::core_virtual_collections,
+            commands::core::core_play_next,
+            commands::core::core_set_play_next,
             commands::core::core_rom_by_igdb,
             commands::core::core_task,
             commands::core::core_supported_platforms,
