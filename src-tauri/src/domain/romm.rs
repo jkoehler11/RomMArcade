@@ -456,6 +456,30 @@ impl RomMClient {
         Ok(data.as_array().cloned().unwrap_or_default())
     }
 
+    /// `GET /api/tasks/{id}`: RomM's background task status.
+    pub fn task(&self, task_id: &str) -> Result<Value, RomMError> {
+        let data = self.json(
+            "GET",
+            &format!("/api/tasks/{task_id}"),
+            &[],
+            None,
+            Some(Duration::from_secs(30)),
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    /// `GET /api/roms/by-metadata-provider?igdb_id=N`: the local ROM carrying
+    /// that IGDB id, or `None` when RomM answers 404.
+    pub fn rom_by_igdb(&self, igdb_id: i64) -> Result<Option<Value>, RomMError> {
+        let params = [("igdb_id".to_string(), igdb_id.to_string())];
+        match self.json("GET", "/api/roms/by-metadata-provider", &params, None, None) {
+            Ok(value) if value.is_object() => Ok(Some(value)),
+            Ok(_) => Ok(None),
+            Err(error) if error.status == 404 => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     // -- notes ------------------------------------------------------------
     /// `GET /api/roms/{id}/notes`: the signed-in user's notes on one game.
     pub fn notes(&self, rom_id: i64) -> Result<Vec<Value>, RomMError> {

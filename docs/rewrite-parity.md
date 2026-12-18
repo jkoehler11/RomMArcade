@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 25 ported, 154 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 28 ported, 151 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -43,6 +43,9 @@ Summary: 179 routes, 25 ported, 154 in progress, 0 stays in Python, 0 dropped.
 | POST | `/api/installs/repair` | ported | `core_installs_repair` | `commands/core.rs`: `installs_repair_payload` over `StateStore::repair` |
 | GET | `/api/roms/{id}/playtime` | ported | `core_rom_playtime` | `commands/core.rs`: `rom_playtime_payload` over `StateStore::playtime_summary` |
 | POST | `/api/roms/{id}/playtime/reset` | ported | `core_rom_playtime_reset` | `commands/core.rs`: `rom_playtime_reset_payload` |
+| GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` over RomM `by-metadata-provider`, 600 s cache, 404 sentence |
+| GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` over RomM `/api/tasks/{id}` (covers `/api/tasks/scan`) |
+| GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` / `platform_choice` (catalogue minus used keys, sorted) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
@@ -165,7 +168,7 @@ caches follow the same file.
 | GET | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/platforms/([^/]+)/upload` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/platforms/supported` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` |
 | POST | `/api/play` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/play-next` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/play/stop` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -194,6 +197,9 @@ caches follow the same file.
 | POST | `/api/roms/({id})/play-next` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/{id}/playtime` | ported | `core_rom_playtime` | `commands/core.rs`: `rom_playtime_payload` |
 | POST | `/api/roms/{id}/playtime/reset` | ported | `core_rom_playtime_reset` | `commands/core.rs`: `rom_playtime_reset_payload` |
+| GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` over RomM `by-metadata-provider`, 600 s cache, 404 sentence |
+| GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` over RomM `/api/tasks/{id}` (covers `/api/tasks/scan`) |
+| GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` / `platform_choice` (catalogue minus used keys, sorted) |
 | POST | `/api/roms/({id})/rescan` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/saves` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/bind` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
@@ -214,7 +220,7 @@ caches follow the same file.
 | POST | `/api/roms/({id})/states/clear` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/states/upload` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/roms/({id})/troubleshoot` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| GET | `/api/roms/by-igdb/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` |
 | POST | `/api/saves/({id})/(favorite|rename|visibility|delete|labels)` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/saves/({id})/download` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/saves/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
@@ -228,7 +234,7 @@ caches follow the same file.
 | POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |
 | POST | `/api/storage/download` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/tasks/([\w-]+)` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` (also `/api/tasks/scan`) |
 | GET | `/api/tasks/scan` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/update` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
 | POST | `/api/update/check` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |

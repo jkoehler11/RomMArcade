@@ -986,6 +986,176 @@ pub fn installs_repair_payload(core: &CoreState) -> Result<Value, CommandError> 
     Ok(json!({"removed": removed, "installs": installs}))
 }
 
+/// `GET /api/roms/by-igdb/{id}`: map an IGDB id to the local game, 404 when
+/// RomM does not have that game.
+pub fn rom_by_igdb_from(core: &CoreState, igdb_id: i64) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("igdb:{server_id}:{igdb_id}");
+    {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.achievements.get(&key) {
+            if at.elapsed() < LIBRARY_CACHE_TTL {
+                return Ok(value.clone());
+            }
+        }
+    }
+    let client = active_client(config)?;
+    let found = client.rom_by_igdb(igdb_id).map_err(|error| {
+        CommandError::new(if error.auth_failed() { 401 } else { 502 }, error.message)
+    })?;
+    let Some(rom) = found else {
+        return Err(CommandError::new(
+            404,
+            "That IGDB game is not in this library.",
+        ));
+    };
+    let id = int_of(rom.get("id"));
+    if id == 0 {
+        return Err(CommandError::new(
+            404,
+            "That IGDB game is not in this library.",
+        ));
+    }
+    let payload = json!({"id": id, "name": or_empty(rom.get("name"))});
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .insert(key, (Instant::now(), payload.clone()));
+    Ok(payload)
+}
+
+/// `GET /api/tasks/{id}` and `GET /api/tasks/scan`: RomM task progress.
+pub fn task_from(core: &CoreState, task_id: &str) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let task = client.task(task_id).map_err(|error| {
+        CommandError::new(
+            if error.status != 0 { error.status } else { 502 },
+            error.message,
+        )
+    })?;
+    Ok(json!({"task": task}))
+}
+
+fn platform_choice(platform: &Value) -> Value {
+    let raw_fs = or_empty(platform.get("fs_slug"));
+    let raw_slug = or_empty(platform.get("slug"));
+    let fs_slug = if raw_fs.trim().is_empty() {
+        raw_slug.trim().to_string()
+    } else {
+        raw_fs.trim().to_string()
+    };
+    let slug = if raw_slug.is_empty() {
+        fs_slug.clone()
+    } else {
+        raw_slug
+    };
+    let raw_name = or_empty(platform.get("name"));
+    let name = if raw_name.is_empty() {
+        fs_slug.clone()
+    } else {
+        raw_name
+    };
+    let raw_display = or_empty(platform.get("display_name"));
+    let display_name = if raw_display.is_empty() {
+        name.clone()
+    } else {
+        raw_display
+    };
+    json!({
+        "fs_slug": fs_slug,
+        "slug": slug,
+        "name": name,
+        "display_name": display_name,
+        "family_name": or_empty(platform.get("family_name")),
+        "category": or_empty(platform.get("category")),
+        "generation": platform.get("generation").cloned().unwrap_or(Value::Null),
+        "url_logo": or_empty(platform.get("url_logo")),
+    })
+}
+
+fn platform_action_error(error: crate::domain::romm::RomMError) -> CommandError {
+    if error.status == 403 {
+        return CommandError::new(
+            403,
+            "RomM refused to read the platform catalogue: this client token needs the platforms.read scope. Re-pair RomMArcade, or create a token with that scope in RomM.",
+        );
+    }
+    if error.status == 404 {
+        return CommandError::new(
+            409,
+            "This RomM server does not offer adding platforms from the API. RomM 5.4 or newer is needed.",
+        );
+    }
+    CommandError::new(
+        if error.status != 0 { error.status } else { 502 },
+        error.message,
+    )
+}
+
+/// `GET /api/platforms/supported`: RomM's catalogue minus the platforms this
+/// library already uses, trimmed for the platform picker.
+pub fn supported_platforms_from(core: &CoreState) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    if config.active_server().is_none() {
+        return Err(CommandError::new(400, "No RomM server is configured."));
+    }
+    let client = active_client(config)?;
+    let supported = client
+        .supported_platforms()
+        .map_err(platform_action_error)?;
+    let current = client.platforms().map_err(platform_action_error)?;
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for platform in &current {
+        for key in ["fs_slug", "slug"] {
+            let value = or_empty(platform.get(key)).to_lowercase();
+            if !value.is_empty() {
+                used.insert(value);
+            }
+        }
+    }
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut rows: Vec<Value> = Vec::new();
+    for platform in &supported {
+        if !platform.is_object() {
+            continue;
+        }
+        let choice = platform_choice(platform);
+        let fs_slug = choice["fs_slug"].as_str().unwrap_or("").to_string();
+        let slug = choice["slug"].as_str().unwrap_or("").to_string();
+        let lower_fs = fs_slug.to_lowercase();
+        let lower_slug = slug.to_lowercase();
+        if fs_slug.is_empty() || used.contains(&lower_fs) || used.contains(&lower_slug) {
+            continue;
+        }
+        if !seen.insert(lower_fs) {
+            continue;
+        }
+        rows.push(choice);
+    }
+    rows.sort_by(|left, right| {
+        let name = |row: &Value| {
+            let display = or_empty(row.get("display_name"));
+            let chosen = if display.is_empty() {
+                or_empty(row.get("name"))
+            } else {
+                display
+            };
+            chosen.to_lowercase()
+        };
+        name(left)
+            .cmp(&name(right))
+            .then_with(|| or_empty(left.get("fs_slug")).cmp(&or_empty(right.get("fs_slug"))))
+    });
+    let available = rows.len();
+    let total = supported.len();
+    Ok(json!({"platforms": rows, "available": available, "supported": total}))
+}
+
 /// `GET /api/roms/{id}/playtime`: the stored play-time summary for one game.
 pub fn rom_playtime_payload(core: &CoreState, rom_id: i64) -> Value {
     json!({"playtime": core.state.playtime_summary(rom_id)})
@@ -1783,6 +1953,29 @@ pub fn core_emulation_layout_set(
 }
 
 #[tauri::command]
+pub fn core_rom_by_igdb(
+    core: tauri::State<'_, Arc<CoreState>>,
+    igdb: i64,
+) -> Result<Value, CommandError> {
+    rom_by_igdb_from(&core, igdb)
+}
+
+#[tauri::command]
+pub fn core_task(
+    core: tauri::State<'_, Arc<CoreState>>,
+    id: String,
+) -> Result<Value, CommandError> {
+    task_from(&core, &id)
+}
+
+#[tauri::command]
+pub fn core_supported_platforms(
+    core: tauri::State<'_, Arc<CoreState>>,
+) -> Result<Value, CommandError> {
+    supported_platforms_from(&core)
+}
+
+#[tauri::command]
 pub fn core_installs(core: tauri::State<'_, Arc<CoreState>>) -> Result<Value, CommandError> {
     installs_payload(&core)
 }
@@ -2372,6 +2565,23 @@ mod tests {
         assert_eq!(data["total"], json!(2));
         assert_eq!(data["genres"][0], json!({"name": "Action", "count": 2}));
         assert_eq!(data["genres"][1], json!({"name": "rpg", "count": 1}));
+    }
+
+    #[test]
+    fn platform_choice_trims_supported_rows_like_python() {
+        let row = platform_choice(&json!({
+            "fs_slug": "  snes ", "slug": "snes", "name": "Nintendo SNES",
+            "display_name": "", "family_name": "Nintendo", "category": "Console",
+            "generation": 4, "url_logo": "/logo.png", "extra": "dropped"
+        }));
+        assert_eq!(
+            row,
+            json!({
+                "fs_slug": "snes", "slug": "snes", "name": "Nintendo SNES",
+                "display_name": "Nintendo SNES", "family_name": "Nintendo",
+                "category": "Console", "generation": 4, "url_logo": "/logo.png"
+            })
+        );
     }
 
     #[test]
