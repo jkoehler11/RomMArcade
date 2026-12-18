@@ -164,6 +164,25 @@ class BindingTests(unittest.TestCase):
         self.assertFalse(context.supported)
         self.assertIn("no save folder", context.reason.lower())
 
+    def test_a_configured_location_outranks_the_catalogue_folder(self):
+        # PCSX2's MemoryCards folder can be missing until PCSX2 or the app
+        # creates it; the catalogue's native folder exists but PCSX2 never
+        # reads it.
+        rom = {"id": 191, "name": "Romance of the Three Kingdoms XI",
+               "platform_fs_slug": "ps2",
+               "file_name": "Romance of the Three Kingdoms XI (USA) (En,Zh).chd",
+               "fs_name_no_ext": "Romance of the Three Kingdoms XI (USA) (En,Zh)"}
+        locations = [
+            {"id": "pcsx2-memcards-native", "path": "/home/james/.config/PCSX2",
+             "exists": True, "scope": "card"},
+            {"id": "pcsx2-memcards-configured", "configured": True,
+             "path": "/home/james/Emulation/saves/pcsx2/saves",
+             "exists": False, "scope": "card"},
+        ]
+        context = build_library_save_context(rom, [], locations=locations)
+        self.assertEqual(context.root, "/home/james/Emulation/saves/pcsx2/saves")
+        self.assertTrue(context.supported)
+
 
 SONIC = {"id": 416, "name": "Sonic Adventure", "platform_fs_slug": "dreamcast",
          "file_name": "Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A)",
@@ -402,6 +421,18 @@ class DownloadNamingTests(unittest.TestCase):
         self.service._download(self.client(b"SRM" * 100), "server", 168, item, {},
                                self.root, "1942 (Japan, USA)", named=False)
         self.assertEqual(os.listdir(self.root), ["1942 (Japan, USA).srm"])
+
+    def test_a_memory_card_drops_romms_version_tag(self):
+        # PCSX2 opens Mcd001.ps2; the timestamp RomM appends is a display name.
+        item = {"do": "download", "slot": "autosave",
+                "op": {"save_id": 7,
+                       "file_name": "Mcd001 [2026-12-18_15-41-27-043].ps2",
+                       "server_content_hash": "abc"}}
+        self.service._download(self.client(b"CARD" * 100), "server", 191, item, {},
+                               self.root,
+                               "Romance of the Three Kingdoms XI (USA) (En,Zh)",
+                               named=True)
+        self.assertEqual(os.listdir(self.root), ["Mcd001.ps2"])
 
 
 class ServiceTests(unittest.TestCase):

@@ -8,7 +8,7 @@ A route with no row is a defect. `in progress` rows name the module, command or
 blocker; the cutover phase cannot start while any remain.
 
 Phase 6's EmuLibrary C ABI wrapper lives at `src-tauri/src/native/emulibrary.rs`
-(`emulibrary_version` 1.5.8, ABI 1, smoke-tested on Linux and Windows), opened
+(`emulibrary_version` 1.5.9, ABI 1, smoke-tested on Linux and Windows), opened
 lazily from `native/service.rs` with the resource directory Tauri publishes. The
 read-only `GET /api/emulation` and `GET /api/emulation/layout` routes are on it;
 `PUT /api/emulation/layout` is also on it; the sidecar reopens its native
