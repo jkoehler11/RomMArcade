@@ -195,7 +195,11 @@ def _window_kwargs(data: dict) -> dict:
     # Wayland a toplevel cannot position itself (`gtk_window_move` is a no-op),
     # and a drag needs the seat serial of the press, which an HTTP call cannot
     # carry — so Wayland keeps the frame the compositor drew.
-    if window.get("frameless") and _frameless_supported():
+    # Windows has the WebView2 drag region (#529), so a fresh Windows home
+    # opens frameless without needing a key the old release never wrote; an
+    # explicit `false` still asks for the native frame.
+    frameless = window["frameless"] if "frameless" in window else sys.platform.startswith("win")
+    if frameless and _frameless_supported():
         kwargs["frameless"] = True
         # pywebview's easy_drag starts a window move from a drag anywhere in
         # the page (sliders and text selection included); the shell's own
