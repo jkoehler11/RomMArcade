@@ -17,6 +17,7 @@ use crate::domain::romm::{RomMClient, RomMError, CLIENT_ID, REQUESTED_SCOPES};
 use crate::domain::state::StateStore;
 use crate::domain::status::StatusService;
 use crate::domain::updates::UpdateService;
+use crate::native::service::NativeService;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct CommandError {
@@ -61,6 +62,7 @@ pub struct CoreState {
     pub updates: Arc<UpdateService>,
     pub pairings: Mutex<HashMap<String, (String, f64)>>,
     pub device_identifier: String,
+    pub native: NativeService,
 }
 
 fn now() -> f64 {
@@ -110,7 +112,16 @@ impl CoreState {
             updates,
             pairings: Mutex::new(HashMap::new()),
             device_identifier,
+            native: NativeService::new(),
         }
+    }
+}
+
+impl CoreState {
+    /// Publish the Tauri resource directory so the native core is found in a
+    /// bundled install (Linux AppImage and Windows installer alike).
+    pub fn set_resource_dir(&self, dir: PathBuf) {
+        self.native.set_resource_dir(dir);
     }
 }
 
@@ -506,7 +517,99 @@ pub fn update_dismiss_payload(state: &CoreState, version: &str) -> Value {
     json!({"update": state.updates.dismiss(version)})
 }
 
+// -- emulation -----------------------------------------------------------
+
+fn emulation_enabled(config: &ConfigStore) -> bool {
+    config
+        .get()
+        .get("emulation")
+        .and_then(|section| section.get("enabled"))
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true)
+}
+
+pub fn emulation_status_payload(config: &ConfigStore, library: &Value) -> Value {
+    let enabled = emulation_enabled(config);
+    let available = library
+        .get("available")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(false);
+    let (provider, reason) = if !enabled {
+        ("off", "Emulator management is off.".to_string())
+    } else if !available {
+        let reason = library
+            .get("error")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or("EmuLibrary is unavailable.")
+            .to_string();
+        ("unavailable", reason)
+    } else {
+        ("emulibrary", String::new())
+    };
+    json!({
+        "enabled": enabled,
+        "provider": provider,
+        "reason": reason,
+        "emulibrary": library,
+    })
+}
+
+/// `GET /api/emulation`: the native core's status in the shape Python's
+/// `emulation_status()` answers (enabled switch, provider and its reason).
+pub fn emulation_status_from(native: &NativeService, config: &ConfigStore) -> Value {
+    let library = match native.emulibrary() {
+        Ok(core) => match core.call("status", &json!({})) {
+            Ok(mut value) => {
+                if let Some(map) = value.as_object_mut() {
+                    let native_version = map.get("version").cloned().unwrap_or(json!(""));
+                    map.insert("native_version".to_string(), native_version);
+                }
+                value
+            }
+            Err(error) => json!({"available": false, "version": "", "error": error.message}),
+        },
+        Err(error) => json!({"available": false, "version": "", "error": error.message}),
+    };
+    emulation_status_payload(config, &library)
+}
+
+/// `GET /api/emulation/layout`: the same refusals Python's
+/// `require_emulation()` gives before it asks the core for the layout.
+pub fn emulation_layout_from(
+    native: &NativeService,
+    config: &ConfigStore,
+) -> Result<Value, CommandError> {
+    if !emulation_enabled(config) {
+        return Err(CommandError::new(
+            409,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+        ));
+    }
+    let core = native
+        .emulibrary()
+        .map_err(|error| CommandError::new(409, error.message))?;
+    core.call("layout", &json!({})).map_err(|error| {
+        CommandError::new(
+            502,
+            format!("EmuLibrary could not read the layout: {}", error.message),
+        )
+    })
+}
+
 // -- Tauri command wrappers ----------------------------------------------
+
+#[tauri::command]
+pub fn core_emulation_status(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    emulation_status_from(&core.native, core.status.config())
+}
+
+#[tauri::command]
+pub fn core_emulation_layout(
+    core: tauri::State<'_, Arc<CoreState>>,
+) -> Result<Value, CommandError> {
+    emulation_layout_from(&core.native, core.status.config())
+}
 
 #[tauri::command]
 pub fn core_config_get(status: tauri::State<'_, Arc<StatusService>>, fresh: Option<bool>) -> Value {
@@ -764,6 +867,47 @@ mod tests {
     }
 
     #[test]
+    fn emulation_status_reports_off_unavailable_and_ready() {
+        let dir = temp_dir("emulation-status");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let ready = json!({"available": true, "version": "1.5.8", "native_version": "1.5.8"});
+        let payload = emulation_status_payload(&store, &ready);
+        assert_eq!(payload["enabled"], json!(true));
+        assert_eq!(payload["provider"], json!("emulibrary"));
+        assert_eq!(payload["reason"], json!(""));
+        let missing =
+            json!({"available": false, "error": "native EmuLibrary library was not found"});
+        let payload = emulation_status_payload(&store, &missing);
+        assert_eq!(payload["provider"], json!("unavailable"));
+        assert_eq!(
+            payload["reason"],
+            json!("native EmuLibrary library was not found")
+        );
+        store
+            .update(&json!({"emulation": {"enabled": false}}))
+            .unwrap();
+        let payload = emulation_status_payload(&store, &ready);
+        assert_eq!(payload["enabled"], json!(false));
+        assert_eq!(payload["provider"], json!("off"));
+        assert_eq!(payload["reason"], json!("Emulator management is off."));
+    }
+
+    #[test]
+    fn emulation_layout_refuses_when_the_switch_is_off() {
+        let dir = temp_dir("emulation-layout-off");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store
+            .update(&json!({"emulation": {"enabled": false}}))
+            .unwrap();
+        let error = emulation_layout_from(&NativeService::new(), &store).unwrap_err();
+        assert_eq!(error.status, 409);
+        assert_eq!(
+            error.error,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators."
+        );
+    }
+
+    #[test]
     fn downloads_payloads_wrap_jobs_and_report_missing_cancel() {
         let dir = temp_dir("downloads");
         let state = Arc::new(StateStore::new(Some(dir.join("state.json"))));
@@ -787,6 +931,7 @@ mod tests {
             updates,
             pairings: Mutex::new(HashMap::new()),
             device_identifier: "rommarcade-test".to_string(),
+            native: NativeService::new(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();

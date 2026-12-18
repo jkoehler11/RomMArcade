@@ -10,6 +10,8 @@
  * flipped.  The config/servers reads, the connection test, server profile
  * writes and device pairing are flipped: the sidecar reloads config.json and
  * clears its caches when the file is replaced (`_sync_external_config`).
+ * The read-only emulation status and layout routes come from the native
+ * EmuLibrary core.
  * PUT /api/config, downloads, updates, library, status and media stay on HTTP
  * until the sidecar cache and the remaining payload sections have Rust owners;
  * see `docs/rewrite-parity.md` for each row's reason.
@@ -79,6 +81,12 @@ export function routeToCommand(
   }
   if (upper === 'POST' && path === '/api/config/pair/poll') {
     return invocation('core_pair_poll', { body: body ?? {} })
+  }
+  if (upper === 'GET' && path === '/api/emulation') {
+    return invocation('core_emulation_status', {})
+  }
+  if (upper === 'GET' && path === '/api/emulation/layout') {
+    return invocation('core_emulation_layout', {})
   }
   return null
 }
