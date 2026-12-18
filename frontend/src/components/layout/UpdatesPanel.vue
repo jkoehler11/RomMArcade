@@ -73,6 +73,8 @@ const failedGroups = computed<FailedGroup[]>(() => {
 function failedSentence(group: FailedGroup): string {
   return (FAILED_COPY[group.reason_code] ?? feedUnreadable)(group.names.join(', '))
 }
+// The check payload's top-level error is machine text (a Flatpak or API
+// failure): it belongs under Details, never as the visible sentence (#521).
 const error = computed(() => updates.emulatorUpdates.value?.error || '')
 // A list that was never loaded is not an answer: without this the page says
 // "everything is on its latest release" on the way in, then fills in.
@@ -180,7 +182,13 @@ async function checkNow(): Promise<void> {
         compact
         text="Not checked yet. The first look at your emulators takes a moment."
       />
-      <Banner v-else-if="error && !rows.length" tone="bad" compact :text="error" />
+      <Banner
+        v-else-if="error && !rows.length"
+        tone="bad"
+        compact
+        text="Couldn't check the installed emulators for updates. Check the connection, then press Check now."
+        :detail="error"
+      />
       <Banner
         v-else-if="!rows.length && (manual.length || !failedGroups.length)"
         :tone="manual.length ? 'info' : 'ok'"
@@ -193,7 +201,8 @@ async function checkNow(): Promise<void> {
         v-if="error && rows.length"
         tone="bad"
         compact
-        :text="`${error} The list below is what was found before it.`"
+        text="Couldn't check the installed emulators for updates. The list below is what was found before it."
+        :detail="error"
       />
       <Banner
         v-for="group in failedGroups"
