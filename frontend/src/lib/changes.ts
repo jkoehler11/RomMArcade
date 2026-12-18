@@ -163,7 +163,7 @@ export const CHANGES: Record<string, Change[]> = {
   '0.21.21': [
     { text: 'Emulator and update feeds work again in the installed app, instead of failing with a certificate error.' },
     { text: 'The game page shows the emulator that will launch the game beside Play, including when the platform uses Automatic.' },
-    { text: 'The Jukebox bar sits below the page instead of covering the last row, and can be minimised to a pill that restores without losing the queue.' },
+    { text: 'The Jukebox bar can be minimised to a pill that restores without losing the queue.' },
     { text: "The What's New card stays dismissed after you click Got it, instead of coming back a few minutes later." },
     { text: 'Windows now opens frameless, with the window controls in the top bar.' },
     { text: 'In fullscreen the window controls are hidden until you leave fullscreen.' },
@@ -172,6 +172,11 @@ export const CHANGES: Record<string, Change[]> = {
   // Empty on purpose: readers cross from the last promoted tag 0.21.20 and
   // draw the corrected 0.21.21 bullets above; nobody is on 0.21.21.
   '0.21.22': [],
+  // The bar is fixed at the bottom of the window again; the minimise pill
+  // from #526 stays.
+  '0.21.23': [
+    { text: 'The Jukebox bar sits at the bottom of the window again, with the minimise button that folds it into a pill.' },
+  ],
   // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
   // two lines to that release's entry (not before — on the pywebview artifact
   // they describe chrome no default home can see):
