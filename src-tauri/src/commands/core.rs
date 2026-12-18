@@ -597,6 +597,38 @@ pub fn emulation_layout_from(
     })
 }
 
+/// `PUT /api/emulation/layout`: native `layout.set` with Python's `create`
+/// coercion.  The sidecar reopens its native handle on the next request when
+/// the layout config changes (`EmuLibraryService._sync_native`).
+pub fn emulation_layout_set_from(
+    native: &NativeService,
+    config: &ConfigStore,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    if !emulation_enabled(config) {
+        return Err(CommandError::new(
+            409,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+        ));
+    }
+    let core = native
+        .emulibrary()
+        .map_err(|error| CommandError::new(409, error.message))?;
+    let mut payload = body.as_object().cloned().unwrap_or_default();
+    let create = payload
+        .get("create")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(false);
+    payload.insert("create".to_string(), Value::Bool(create));
+    core.call("layout.set", &Value::Object(payload))
+        .map_err(|error| {
+            CommandError::new(
+                409,
+                format!("EmuLibrary could not save the layout: {}", error.message),
+            )
+        })
+}
+
 // -- Tauri command wrappers ----------------------------------------------
 
 #[tauri::command]
@@ -609,6 +641,18 @@ pub fn core_emulation_layout(
     core: tauri::State<'_, Arc<CoreState>>,
 ) -> Result<Value, CommandError> {
     emulation_layout_from(&core.native, core.status.config())
+}
+
+#[tauri::command]
+pub fn core_emulation_layout_set(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    emulation_layout_set_from(
+        &core.native,
+        core.status.config(),
+        &body.unwrap_or_else(|| json!({})),
+    )
 }
 
 #[tauri::command]
@@ -900,6 +944,13 @@ mod tests {
             .update(&json!({"emulation": {"enabled": false}}))
             .unwrap();
         let error = emulation_layout_from(&NativeService::new(), &store).unwrap_err();
+        assert_eq!(error.status, 409);
+        assert_eq!(
+            error.error,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators."
+        );
+        let error =
+            emulation_layout_set_from(&NativeService::new(), &store, &json!({})).unwrap_err();
         assert_eq!(error.status, 409);
         assert_eq!(
             error.error,

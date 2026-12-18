@@ -469,14 +469,20 @@ class App:
         self._warm_platforms()
 
     def _sync_external_config(self) -> None:
-        """Reload config.json when another writer (the Rust core) replaced it."""
-        if self.config._disk_stamp() == self._config_stamp_seen:
-            return
-        self.config._sync()
-        self._config_stamp_seen = self.config._stamp
-        self.log("config: reloaded after an external write")
-        self.emulibrary.refresh()
-        self._cache_clear()
+        """Reload files another writer (the Rust core) replaced.
+
+        Covers this app's config.json and the EmuLibrary layout config, which
+        a Rust `layout.set` rewrites behind the service's native handle.
+        """
+        layout_changed = self.emulibrary.sync_external_config()
+        config_changed = self.config._disk_stamp() != self._config_stamp_seen
+        if config_changed:
+            self.config._sync()
+            self._config_stamp_seen = self.config._stamp
+            self.log("config: reloaded after an external write")
+            self.emulibrary.refresh()
+        if config_changed or layout_changed:
+            self._cache_clear()
 
     def _cache_forget_mappings(self) -> None:
         """Drop cached answers that embed a platform mapping, keeping the library.
