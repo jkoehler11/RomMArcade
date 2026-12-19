@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 71 ported, 108 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 76 ported, 103 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -73,6 +73,8 @@ Summary: 179 routes, 71 ported, 108 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/music/facets/{kind}` | ported | `core_music_facets` | `commands/core.rs`: `music_facets_from` / `domain/music.rs` |
 | GET | `/api/music/playlists` | ported | `core_music_playlists` | `commands/core.rs`: `music_playlists_from` |
 | POST | `/api/music/favorite` | ported | `core_music_favorite` | `commands/core.rs`: `set_music_favorite_from` |
+| POST | `/api/window/{action}` (close, drag, maximize, minimize) | ported | `core_window_action` | `commands/window.rs`; the Tauri client now routes `api.windowAction` through the transport |
+| POST | `/api/window/fullscreen` | ported | `core_window_fullscreen` | `commands/window.rs`; `api.windowFullscreen` routes through the transport |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` (hi2txt lookup, Java, definitions, bundled games list) |
 | GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
 | POST | `/api/roms/{id}/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (quick scan of one game; 400 tasks.run refusal) |
@@ -284,11 +286,11 @@ caches follow the same file.
 | POST | `/api/update/check` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
 | POST | `/api/update/dismiss` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
 | POST | `/api/update/install` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
-| POST | `/api/window/close` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| POST | `/api/window/drag` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| POST | `/api/window/fullscreen` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| POST | `/api/window/maximize` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| POST | `/api/window/minimize` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| POST | `/api/window/close` | ported | `core_window_action` | `commands/window.rs`: `core_window_action` (close; Tauri `WebviewWindow::close`) |
+| POST | `/api/window/drag` | ported | `core_window_action` | `commands/window.rs`: `core_window_action` (drag via `start_dragging`) |
+| POST | `/api/window/fullscreen` | ported | `core_window_fullscreen` | `commands/window.rs`: `core_window_fullscreen` (`fullscreen_wanted` toggle/true/false) |
+| POST | `/api/window/maximize` | ported | `core_window_action` | `commands/window.rs`: `core_window_action` (toggle maximize, returns `maximized`) |
+| POST | `/api/window/minimize` | ported | `core_window_action` | `commands/window.rs`: `core_window_action` (minimize) |
 
 `/api/lock` and `/api/lock/*` are rewritten to `/api/kiosk` and `/api/kiosk/*` before dispatch, so they share the kiosk rows. Rows marked `RE` in the Python source are listed with `{id}` or `{slug}` placeholders.
 

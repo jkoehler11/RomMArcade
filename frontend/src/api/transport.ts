@@ -84,6 +84,16 @@ export function routeToCommand(
       fresh: ['1', 'true', 'yes'].includes(freshParam),
     })
   }
+  const windowActionRoute = path.match(/^\/api\/window\/(minimize|maximize|close|drag)$/)
+  if (upper === 'POST' && windowActionRoute) {
+    return invocation('core_window_action', {
+      action: windowActionRoute[1] ?? '',
+      body: body ?? {},
+    })
+  }
+  if (upper === 'POST' && path === '/api/window/fullscreen') {
+    return invocation('core_window_fullscreen', { body: body ?? {} })
+  }
   if (upper === 'GET' && path === '/api/music') {
     const freshParam = (url.searchParams.get('fresh') ?? '').toLowerCase()
     return invocation('core_music_home', {

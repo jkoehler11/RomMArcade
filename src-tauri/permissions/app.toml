@@ -48,6 +48,8 @@ commands.allow = [
   "core_music_facets",
   "core_music_playlists",
   "core_music_favorite",
+  "core_window_action",
+  "core_window_fullscreen",
   "core_deeplink_get",
   "core_deeplink_push",
   "core_rom_similar",

@@ -29,6 +29,18 @@ describe('Rust core transport mapping', () => {
       command: 'core_controllers',
       args: { fresh: true },
     })
+    expect(routeToCommand('POST', '/api/window/maximize', {})).toEqual({
+      command: 'core_window_action',
+      args: { action: 'maximize', body: {} },
+    })
+    expect(routeToCommand('POST', '/api/window/drag', { x: 1, y: 2 })).toEqual({
+      command: 'core_window_action',
+      args: { action: 'drag', body: { x: 1, y: 2 } },
+    })
+    expect(routeToCommand('POST', '/api/window/fullscreen', { fullscreen: null })).toEqual({
+      command: 'core_window_fullscreen',
+      args: { body: { fullscreen: null } },
+    })
     expect(routeToCommand('GET', '/api/music')).toEqual({
       command: 'core_music_home',
       args: { fresh: false },
