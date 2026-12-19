@@ -1,0 +1,108 @@
+//! Native window controls behind the `/api/window/*` routes.
+//!
+//! The Tauri shell owns the window, so the titlebar controls act on the
+//! `WebviewWindow` directly and answer the same payloads the Python desktop
+//! shell's `window_control` hook returned.
+
+use serde_json::{json, Value};
+
+use crate::commands::core::CommandError;
+
+fn window_error(error: tauri::Error) -> CommandError {
+    CommandError::new(500, error.to_string())
+}
+
+/// `fullscreen` from a request body: absent or null means toggle.
+fn fullscreen_wanted(body: Option<&Value>) -> Option<bool> {
+    match body.and_then(|value| value.get("fullscreen")) {
+        None | Some(Value::Null) => None,
+        Some(other) => Some(crate::domain::config::truthy(other)),
+    }
+}
+
+fn set_fullscreen(
+    window: &tauri::WebviewWindow,
+    wanted: Option<bool>,
+) -> Result<Value, CommandError> {
+    let target = match wanted {
+        Some(value) => value,
+        None => !window.is_fullscreen().map_err(window_error)?,
+    };
+    window.set_fullscreen(target).map_err(window_error)?;
+    Ok(json!({"supported": true, "fullscreen": target}))
+}
+
+#[tauri::command]
+pub fn core_window_action(
+    window: tauri::WebviewWindow,
+    action: String,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    match action.as_str() {
+        "minimize" => {
+            window.minimize().map_err(window_error)?;
+            Ok(json!({"supported": true}))
+        }
+        "maximize" => {
+            // The titlebar's Maximize and Restore buttons share one toggle
+            // action, like the Python shell's `toggle_maximize` branch.
+            let before = window.is_maximized().map_err(window_error)?;
+            if before {
+                window.unmaximize().map_err(window_error)?;
+            } else {
+                window.maximize().map_err(window_error)?;
+            }
+            Ok(json!({"supported": true, "maximized": !before}))
+        }
+        "restore" => {
+            window.unmaximize().map_err(window_error)?;
+            Ok(json!({"supported": true, "maximized": false}))
+        }
+        "close" => {
+            window.close().map_err(window_error)?;
+            Ok(json!({"supported": true}))
+        }
+        "drag" => {
+            window.start_dragging().map_err(window_error)?;
+            Ok(json!({"supported": true}))
+        }
+        "fullscreen" => set_fullscreen(&window, fullscreen_wanted(body.as_ref())),
+        _ => Err(CommandError::new(400, "Unknown window action.")),
+    }
+}
+
+#[tauri::command]
+pub fn core_window_fullscreen(
+    window: tauri::WebviewWindow,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    set_fullscreen(&window, fullscreen_wanted(body.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fullscreen_wanted_reads_null_missing_and_truthy_values() {
+        assert_eq!(fullscreen_wanted(None), None);
+        assert_eq!(fullscreen_wanted(Some(&json!({}))), None);
+        assert_eq!(fullscreen_wanted(Some(&json!({"fullscreen": null}))), None);
+        assert_eq!(
+            fullscreen_wanted(Some(&json!({"fullscreen": true}))),
+            Some(true)
+        );
+        assert_eq!(
+            fullscreen_wanted(Some(&json!({"fullscreen": false}))),
+            Some(false)
+        );
+        assert_eq!(
+            fullscreen_wanted(Some(&json!({"fullscreen": 1}))),
+            Some(true)
+        );
+        assert_eq!(
+            fullscreen_wanted(Some(&json!({"fullscreen": 0}))),
+            Some(false)
+        );
+    }
+}

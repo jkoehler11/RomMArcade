@@ -1,5 +1,4 @@
 import { endLoading, beginLoading } from '@/lib/loading'
-import { isTauri, tauriWindowAction, tauriWindowFullscreen } from '@/lib/tauri'
 import { invokeRoute, TransportError } from './transport'
 
 export class ApiError extends Error {
@@ -559,14 +558,12 @@ export const api = {
   history: () => request<{ history: import('./types').HistoryEntry[] }>('/api/history'),
 
   windowFullscreen: async (fullscreen: boolean | null = null) => {
-    if (isTauri()) return tauriWindowFullscreen(fullscreen)
     return request<{ supported?: boolean; fullscreen?: boolean }>('/api/window/fullscreen', {
       method: 'POST',
       body: { fullscreen },
     })
   },
   windowAction: async (action: 'minimize' | 'maximize' | 'close' | 'drag', point?: { x: number; y: number }) => {
-    if (isTauri()) return tauriWindowAction(action) as Promise<{ supported: boolean; maximized?: boolean | null }>
     return request<{ supported: boolean; maximized?: boolean | null }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} })
   },
   kiosk: () => request<import('./types').KioskAnswer>('/api/kiosk'),

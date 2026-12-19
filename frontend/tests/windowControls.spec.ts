@@ -53,10 +53,20 @@ const shell = vi.hoisted(() => ({
   invokes: [] as string[],
 }))
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (command: string) => {
+  invoke: vi.fn(async (command: string, args?: Record<string, unknown>) => {
     shell.invokes.push(command)
     if (command === 'app_status') {
       return { version: '0.21.12', build: '', runtime: 'tauri', maximized: shell.maximized }
+    }
+    if (command === 'core_window_action') {
+      if (args?.action === 'maximize') {
+        tauri.max = !tauri.max
+        return { supported: true, maximized: tauri.max }
+      }
+      return { supported: true }
+    }
+    if (command === 'core_window_fullscreen') {
+      return { supported: true, fullscreen: true }
     }
     return null
   }),

@@ -88,6 +88,8 @@ pub fn run() {
             commands::core::core_music_facets,
             commands::core::core_music_playlists,
             commands::core::core_music_favorite,
+            commands::window::core_window_action,
+            commands::window::core_window_fullscreen,
             commands::core::core_deeplink_get,
             commands::core::core_deeplink_push,
             commands::core::core_rom_similar,
