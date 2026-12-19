@@ -12,6 +12,7 @@ pub mod downloads;
 pub mod highscores;
 pub mod library;
 pub mod media;
+pub mod music;
 pub mod naming;
 pub mod paths;
 pub mod romm;

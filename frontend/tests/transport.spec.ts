@@ -29,6 +29,41 @@ describe('Rust core transport mapping', () => {
       command: 'core_controllers',
       args: { fresh: true },
     })
+    expect(routeToCommand('GET', '/api/music')).toEqual({
+      command: 'core_music_home',
+      args: { fresh: false },
+    })
+    expect(routeToCommand('GET', '/api/music?fresh=1')).toEqual({
+      command: 'core_music_home',
+      args: { fresh: true },
+    })
+    expect(
+      routeToCommand(
+        'GET',
+        '/api/music/games?limit=200&order_by=value&platform_ids=1&platform_ids=2',
+      ),
+    ).toEqual({
+      command: 'core_music_games',
+      args: { params: { limit: '200', order_by: 'value', platform_ids: ['1', '2'] } },
+    })
+    expect(
+      routeToCommand('GET', '/api/music/facets/platforms?limit=200&order_by=value'),
+    ).toEqual({
+      command: 'core_music_facets',
+      args: { kind: 'platforms', params: { limit: '200', order_by: 'value' } },
+    })
+    expect(routeToCommand('GET', '/api/music/playlists')).toEqual({
+      command: 'core_music_playlists',
+      args: {},
+    })
+    expect(
+      routeToCommand('POST', '/api/music/favorite', { rom_file_ids: [5], favorite: true }),
+    ).toEqual({
+      command: 'core_music_favorite',
+      args: { body: { rom_file_ids: [5], favorite: true } },
+    })
+    expect(routeToCommand('GET', '/api/music/tracks?limit=5')).toBeNull()
+    expect(routeToCommand('GET', '/api/music/favorites?limit=5')).toBeNull()
     expect(routeToCommand('GET', '/api/deeplink')).toEqual({
       command: 'core_deeplink_get',
       args: {},

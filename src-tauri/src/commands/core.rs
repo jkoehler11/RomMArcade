@@ -1360,6 +1360,161 @@ pub fn similar_roms_from(
     Ok(payload)
 }
 
+fn music_502(error: RomMError) -> CommandError {
+    CommandError::new(502, error.message)
+}
+
+fn music_duration(value: Option<&Value>) -> f64 {
+    match value {
+        None | Some(Value::Null) => 0.0,
+        Some(Value::Bool(flag)) => {
+            if *flag {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Some(Value::Number(number)) => number.as_f64().unwrap_or(0.0),
+        Some(Value::String(text)) => text.trim().parse::<f64>().unwrap_or(0.0),
+        _ => 0.0,
+    }
+}
+
+/// `GET /api/music`: totals, the album cards and the playlists in one answer.
+pub fn music_home_from(core: &CoreState, _fresh: bool) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let mut stats = json!({});
+    let mut games = json!({"items": [], "total": 0});
+    let mut playlists: Vec<Value> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    match client.music_stats() {
+        Ok(value) => stats = value,
+        Err(error) => errors.push(error.message),
+    }
+    let games_params = [
+        ("limit".to_string(), "60".to_string()),
+        ("order_by".to_string(), "value".to_string()),
+    ];
+    match client.music_facet("games", &games_params) {
+        Ok(value) => games = crate::domain::music::game_page(&value),
+        Err(error) => errors.push(error.message),
+    }
+    match client.music_playlists() {
+        Ok(rows) => {
+            playlists = rows.iter().map(crate::domain::music::playlist).collect();
+        }
+        Err(error) => errors.push(error.message),
+    }
+    let stats_present = crate::domain::config::truthy(&stats);
+    let error_text = if !errors.is_empty() && !stats_present {
+        errors[0].clone()
+    } else {
+        String::new()
+    };
+    let duration = music_duration(stats.get("total_duration_seconds"));
+    let game_items = games.get("items").cloned().unwrap_or_else(|| json!([]));
+    Ok(json!({
+        "tracks": int_of(stats.get("total_tracks")),
+        "duration": duration,
+        "games": game_items,
+        "games_total": int_of(games.get("total")),
+        "playlists": playlists,
+        "error": error_text,
+    }))
+}
+
+/// `GET /api/music/games`: the games that have soundtrack tracks.
+pub fn music_games_from(core: &CoreState, params: &Value) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let query = crate::domain::music::music_params(params);
+    let data = client.music_facet("games", &query).map_err(music_502)?;
+    Ok(crate::domain::music::game_page(&data))
+}
+
+/// `GET /api/music/facets/{kind}`: albums, artists, genres, years, platforms or
+/// game-genres.
+pub fn music_facets_from(
+    core: &CoreState,
+    kind: &str,
+    params: &Value,
+) -> Result<Value, CommandError> {
+    let kind = kind.trim().to_lowercase();
+    if !matches!(
+        kind.as_str(),
+        "albums" | "artists" | "genres" | "years" | "platforms" | "game-genres"
+    ) {
+        return Err(CommandError::new(404, "No such jukebox list."));
+    }
+    let client = active_client(core.status.config())?;
+    let query = crate::domain::music::music_params(params);
+    let data = client.music_facet(&kind, &query).map_err(music_502)?;
+    if kind == "platforms" {
+        let rows: Vec<Value> = match &data {
+            Value::Object(map) => map
+                .get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            Value::Array(items) => items.clone(),
+            _ => Vec::new(),
+        };
+        let items: Vec<Value> = rows
+            .iter()
+            .filter(|row| row.is_object())
+            .map(crate::domain::music::platform_facet)
+            .collect();
+        let count = items.len();
+        return Ok(json!({
+            "items": items,
+            "total": count,
+            "limit": count,
+            "offset": 0,
+        }));
+    }
+    Ok(crate::domain::music::facet_page(&data))
+}
+
+/// `GET /api/music/playlists`: the playlist list.
+pub fn music_playlists_from(core: &CoreState) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let rows = client.music_playlists().map_err(music_502)?;
+    let items: Vec<Value> = rows.iter().map(crate::domain::music::playlist).collect();
+    Ok(json!({"items": items}))
+}
+
+/// `POST /api/music/favorite`: star or unstar one or more tracks.
+pub fn set_music_favorite_from(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let data = body.as_object();
+    let mut ids: Vec<i64> = Vec::new();
+    if let Some(values) = data
+        .and_then(|map| map.get("rom_file_ids"))
+        .and_then(Value::as_array)
+    {
+        for value in values {
+            let ident = int_of(Some(value));
+            if ident > 0 {
+                ids.push(ident);
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Err(CommandError::new(400, "Send the track ids to star."));
+    }
+    let favorite = data
+        .and_then(|map| map.get("favorite"))
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true);
+    let client = active_client(core.status.config())?;
+    match client.set_music_favorite(&ids, favorite) {
+        Ok(_) => Ok(json!({"ok": true, "rom_file_ids": ids, "favorite": favorite})),
+        Err(error) if error.status == 403 => Err(CommandError::new(
+            400,
+            "RomM refused the star: this client token needs the roms.user.write scope.",
+        )),
+        Err(error) => Err(CommandError::new(502, error.message)),
+    }
+}
+
 const FIRMWARE_UPLOAD_LIMIT: usize = 2 * 1024 * 1024 * 1024;
 const FIRMWARE_DECODE_STEP: usize = 4 * 1024 * 1024;
 
@@ -4336,6 +4491,44 @@ pub fn core_controllers(
     controllers_payload(&status, fresh.unwrap_or(false))
 }
 
+#[tauri::command]
+pub fn core_music_home(
+    core: tauri::State<'_, Arc<CoreState>>,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    music_home_from(&core, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_music_games(
+    core: tauri::State<'_, Arc<CoreState>>,
+    params: Option<Value>,
+) -> Result<Value, CommandError> {
+    music_games_from(&core, &params.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_music_facets(
+    core: tauri::State<'_, Arc<CoreState>>,
+    kind: String,
+    params: Option<Value>,
+) -> Result<Value, CommandError> {
+    music_facets_from(&core, &kind, &params.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_music_playlists(core: tauri::State<'_, Arc<CoreState>>) -> Result<Value, CommandError> {
+    music_playlists_from(&core)
+}
+
+#[tauri::command]
+pub fn core_music_favorite(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    set_music_favorite_from(&core, &body.unwrap_or_else(|| json!({})))
+}
+
 fn focus_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
@@ -6766,5 +6959,198 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(bad.error, "The BIOS file could not be decoded.");
+    }
+
+    #[test]
+    fn music_home_gathers_totals_games_and_playlists() {
+        let dir = temp_dir("music-home");
+        let (url, log) = stub_log(vec![
+            (
+                200,
+                json!({"total_tracks": 12, "total_duration_seconds": 345.5}),
+            ),
+            (
+                200,
+                json!({
+                    "items": [{
+                        "rom_id": 5, "name": "Metroid OST", "platform_name": "SNES",
+                        "platform_slug": "snes", "platform_id": 3, "count": 4,
+                        "cover_url": "c.png",
+                    }],
+                    "total": 1,
+                }),
+            ),
+            (
+                200,
+                json!([{
+                    "id": 9, "name": "Favorites", "description": "", "is_public": true,
+                    "owner_username": "james", "track_count": 3,
+                    "created_at": "a", "updated_at": "b",
+                }]),
+            ),
+        ]);
+        let core = core_for(&dir, &url);
+        let home = music_home_from(&core, false).unwrap();
+        assert_eq!(home["tracks"], json!(12));
+        assert_eq!(home["duration"], json!(345.5));
+        assert_eq!(home["games_total"], json!(1));
+        assert_eq!(home["games"][0]["cover"], json!("/api/cover/5?size=small"));
+        assert_eq!(home["games"][0]["has_cover"], json!(true));
+        assert_eq!(home["playlists"][0]["tracks"], json!(3));
+        assert_eq!(home["playlists"][0]["public"], json!(true));
+        assert_eq!(home["error"], json!(""));
+        let log = log.lock().unwrap();
+        assert_eq!(log.len(), 3);
+        assert!(log[0].starts_with("GET /api/music/stats "), "{}", log[0]);
+        assert!(log[1].starts_with("GET /api/music/games?"), "{}", log[1]);
+        assert!(log[1].contains("limit=60"), "{}", log[1]);
+        assert!(log[1].contains("order_by=value"), "{}", log[1]);
+        assert!(
+            log[2].starts_with("GET /api/music/playlists "),
+            "{}",
+            log[2]
+        );
+    }
+
+    #[test]
+    fn music_home_reports_the_first_error_only_when_stats_are_missing() {
+        let dir = temp_dir("music-home-error");
+        let (url, _log) = stub_log(vec![
+            (502, json!({"detail": "down"})),
+            (200, json!({"items": [], "total": 0})),
+            (200, json!([])),
+        ]);
+        let core = core_for(&dir, &url);
+        let home = music_home_from(&core, true).unwrap();
+        assert!(!home["error"].as_str().unwrap().is_empty());
+        assert_eq!(home["games"], json!([]));
+        assert_eq!(home["playlists"], json!([]));
+
+        let dir2 = temp_dir("music-home-partial");
+        let (url2, _log2) = stub_log(vec![
+            (200, json!({"total_tracks": 1})),
+            (500, json!({"detail": "boom"})),
+            (200, json!([])),
+        ]);
+        let core2 = core_for(&dir2, &url2);
+        let partial = music_home_from(&core2, false).unwrap();
+        assert_eq!(partial["error"], json!(""));
+        assert_eq!(partial["tracks"], json!(1));
+        assert_eq!(partial["games"], json!([]));
+    }
+
+    #[test]
+    fn music_games_and_facets_pass_filters_shape_pages_and_validate_kind() {
+        let dir = temp_dir("music-games");
+        let (url, log) = stub_log(vec![
+            (200, json!({"items": [], "total": 0})),
+            (401, json!({"detail": "unauthorized"})),
+        ]);
+        let core = core_for(&dir, &url);
+        let page = music_games_from(
+            &core,
+            &json!({"limit": "5", "search": "zelda", "bogus": "x"}),
+        )
+        .unwrap();
+        assert_eq!(page["items"], json!([]));
+        assert_eq!(page["total"], json!(0));
+        {
+            let log = log.lock().unwrap();
+            assert!(log[0].starts_with("GET /api/music/games?"), "{}", log[0]);
+            assert!(log[0].contains("limit=5"), "{}", log[0]);
+            assert!(log[0].contains("search=zelda"), "{}", log[0]);
+            assert!(!log[0].contains("bogus"), "{}", log[0]);
+        }
+        let failure = music_games_from(&core, &json!({})).unwrap_err();
+        assert_eq!(failure.status, 502);
+        let err = music_facets_from(&core, "nonsense", &json!({})).unwrap_err();
+        assert_eq!(err.status, 404);
+        assert_eq!(err.error, "No such jukebox list.");
+
+        let dir2 = temp_dir("music-facets");
+        let (url2, log2) = stub_log(vec![
+            (
+                200,
+                json!({"items": [{"id": 3, "slug": "snes", "name": "SNES", "count": 2}]}),
+            ),
+            (
+                200,
+                json!({"items": [{"value": "OST", "count": 2}, {"value": "", "count": 1}], "total": 2}),
+            ),
+        ]);
+        let core2 = core_for(&dir2, &url2);
+        let platforms = music_facets_from(
+            &core2,
+            "Platforms",
+            &json!({"limit": 200, "order_by": "value"}),
+        )
+        .unwrap();
+        assert_eq!(
+            platforms["items"],
+            json!([{"id": 3, "slug": "snes", "name": "SNES", "count": 2}])
+        );
+        assert_eq!(platforms["total"], json!(1));
+        assert_eq!(platforms["limit"], json!(1));
+        assert_eq!(platforms["offset"], json!(0));
+        let albums = music_facets_from(&core2, "albums", &json!({})).unwrap();
+        assert_eq!(albums["items"], json!([{"value": "OST", "count": 2}]));
+        assert_eq!(albums["total"], json!(2));
+        let log2 = log2.lock().unwrap();
+        assert!(
+            log2[0].starts_with("GET /api/music/platforms?"),
+            "{}",
+            log2[0]
+        );
+        assert!(log2[1].starts_with("GET /api/music/albums "), "{}", log2[1]);
+    }
+
+    #[test]
+    fn music_favorite_stars_unstars_and_maps_scope_refusal() {
+        let dir = temp_dir("music-favorite");
+        let (url, log) = stub_log(vec![
+            (200, json!({"ok": true})),
+            (200, Value::Null),
+            (403, json!({"detail": "forbidden"})),
+        ]);
+        let core = core_for(&dir, &url);
+        let starred = set_music_favorite_from(
+            &core,
+            &json!({"rom_file_ids": [5, "7", 0, "x", -1, 5], "favorite": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            starred,
+            json!({"ok": true, "rom_file_ids": [5, 7, 5], "favorite": true})
+        );
+        let unstarred =
+            set_music_favorite_from(&core, &json!({"rom_file_ids": [5], "favorite": false}))
+                .unwrap();
+        assert_eq!(
+            unstarred,
+            json!({"ok": true, "rom_file_ids": [5], "favorite": false})
+        );
+        {
+            let log = log.lock().unwrap();
+            assert!(
+                log[0].starts_with("POST /api/music/favorites "),
+                "{}",
+                log[0]
+            );
+            assert!(log[0].contains("\"rom_file_ids\":[5,7,5]"), "{}", log[0]);
+            assert!(
+                log[1].starts_with("DELETE /api/music/favorites "),
+                "{}",
+                log[1]
+            );
+            assert!(log[1].contains("\"rom_file_ids\":[5]"), "{}", log[1]);
+        }
+        let refused = set_music_favorite_from(&core, &json!({"rom_file_ids": [5]})).unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.error,
+            "RomM refused the star: this client token needs the roms.user.write scope."
+        );
+        let empty = set_music_favorite_from(&core, &json!({"rom_file_ids": [0, "x"]})).unwrap_err();
+        assert_eq!(empty.error, "Send the track ids to star.");
     }
 }
