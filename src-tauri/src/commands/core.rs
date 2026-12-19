@@ -1338,6 +1338,122 @@ pub fn similar_roms_from(
     Ok(payload)
 }
 
+const SOUNDTRACK_LIMIT: usize = 200 * 1024 * 1024;
+
+fn is_audio_file_name(name: &str) -> bool {
+    let lowered = name.trim().to_lowercase();
+    [
+        ".mp3", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".flac", ".spc", ".vgm", ".vgz",
+        ".gym",
+    ]
+    .iter()
+    .any(|extension| lowered.ends_with(extension))
+}
+
+/// `base64.b64decode(text, validate=True)`: strict alphabet and padding.
+fn decode_base64_strict(text: &str) -> Option<Vec<u8>> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let value = |byte: u8| -> Option<u8> {
+        match byte {
+            b'A'..=b'Z' => Some(byte - b'A'),
+            b'a'..=b'z' => Some(byte - b'a' + 26),
+            b'0'..=b'9' => Some(byte - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let chunks = bytes.len() / 4;
+    let mut out: Vec<u8> = Vec::with_capacity(chunks * 3);
+    for index in 0..chunks {
+        let chunk = &bytes[index * 4..index * 4 + 4];
+        let last = index + 1 == chunks;
+        let pad = chunk.iter().filter(|byte| **byte == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        if pad == 1 && chunk[3] != b'=' {
+            return None;
+        }
+        if pad == 2 && (chunk[2] != b'=' || chunk[3] != b'=') {
+            return None;
+        }
+        if pad > 0 && chunk[..4 - pad].contains(&b'=') {
+            return None;
+        }
+        let first = value(chunk[0])?;
+        let second = value(chunk[1])?;
+        let third = if pad >= 2 { 0 } else { value(chunk[2])? };
+        let fourth = if pad >= 1 { 0 } else { value(chunk[3])? };
+        out.push((first << 2) | (second >> 4));
+        if pad < 2 {
+            out.push((second << 4) | (third >> 2));
+        }
+        if pad < 1 {
+            out.push((third << 6) | fourth);
+        }
+    }
+    Some(out)
+}
+
+/// `POST /api/soundtracks/inspect`: validate an upload body like
+/// `_soundtrack_body` and answer with what the file says about itself.
+pub fn inspect_soundtrack_payload(body: &Value) -> Result<Value, CommandError> {
+    let data = body.as_object();
+    let text_field = |key: &str| -> String {
+        data.and_then(|map| map.get(key))
+            .filter(|value| value_truthy(Some(value)))
+            .map(crate::domain::config::py_string)
+            .unwrap_or_default()
+    };
+    let file_name = text_field("file_name").trim().to_string();
+    let encoded = text_field("content");
+    if file_name.is_empty() || encoded.is_empty() {
+        return Err(CommandError::new(400, "Choose an audio file to upload."));
+    }
+    if file_name.contains('/') || file_name.contains('\\') || file_name == "." || file_name == ".."
+    {
+        return Err(CommandError::new(
+            400,
+            "That file name cannot be stored on the server.",
+        ));
+    }
+    if !is_audio_file_name(&file_name) {
+        return Err(CommandError::new(
+            400,
+            "RomM plays mp3, ogg, opus, m4a, aac, wav, flac, spc, vgm and gym.",
+        ));
+    }
+    let Some(content) = decode_base64_strict(&encoded) else {
+        return Err(CommandError::new(
+            400,
+            "That file did not arrive intact. Try again.",
+        ));
+    };
+    if content.is_empty() {
+        return Err(CommandError::new(400, "That file is empty."));
+    }
+    if content.len() > SOUNDTRACK_LIMIT {
+        return Err(CommandError::new(
+            400,
+            "Soundtrack files are limited to 200 MB each.",
+        ));
+    }
+    let format = crate::domain::audiotags::format_of(&file_name);
+    let tags = crate::domain::audiotags::read_tags(&file_name, &content);
+    let rewritable = crate::domain::audiotags::looks_like(&file_name, &content);
+    Ok(json!({
+        "file_name": file_name,
+        "format": format,
+        "size": content.len(),
+        "tags": tags,
+        "rewritable": rewritable,
+    }))
+}
+
 fn doc_kind(name: &str) -> &'static str {
     let (_stem, extension) = crate::domain::library::splitext(name);
     match extension.to_lowercase().as_str() {
@@ -3871,6 +3987,11 @@ pub fn core_rom_file_delete(
 }
 
 #[tauri::command]
+pub fn core_soundtrack_inspect(body: Option<Value>) -> Result<Value, CommandError> {
+    inspect_soundtrack_payload(&body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
 pub fn core_config_test(
     status: tauri::State<'_, Arc<StatusService>>,
     body: Option<Value>,
@@ -5686,5 +5807,86 @@ mod tests {
             "RomM refused the removal: this client token needs the roms.write scope, and its RomM account needs permission to delete ROMs. Pair RomMArcade again, or add the scope to its token in RomM."
         );
         assert_eq!(log.lock().unwrap().len(), 6);
+    }
+
+    fn base64_encode(data: &[u8]) -> String {
+        const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in data.chunks(3) {
+            let first = chunk[0] as u32;
+            let second = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let third = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let triple = (first << 16) | (second << 8) | third;
+            out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+            out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[((triple >> 6) & 0x3F) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(triple & 0x3F) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn soundtrack_inspect_reads_tags_and_validates_the_audio_upload() {
+        let bare = [0xFFu8, 0xFB, 0x90, 0x00, 1, 2, 3, 4];
+        let tagged = crate::domain::audiotags::write_tags(
+            "03 - Green Hill.mp3",
+            &bare,
+            &json!({"title": "Green Hill", "artist": "Sega", "album": "Sonic OST",
+                    "year": "1991", "track": "3/12"}),
+        );
+        let content = base64_encode(&tagged);
+        let data = inspect_soundtrack_payload(&json!({
+            "file_name": "03 - Green Hill.mp3",
+            "content": content,
+        }))
+        .unwrap();
+        assert_eq!(data["file_name"], json!("03 - Green Hill.mp3"));
+        assert_eq!(data["format"], json!("mp3"));
+        assert_eq!(data["size"], json!(tagged.len()));
+        assert_eq!(data["tags"]["title"], json!("Green Hill"));
+        assert_eq!(data["tags"]["artist"], json!("Sega"));
+        assert_eq!(data["tags"]["year"], json!("1991"));
+        assert_eq!(data["tags"]["track"], json!("3/12"));
+        assert_eq!(data["rewritable"], json!(true));
+
+        let ogg = base64_encode(b"OggS\x00\x00");
+        let data =
+            inspect_soundtrack_payload(&json!({"file_name": "song.ogg", "content": ogg})).unwrap();
+        assert_eq!(data["format"], json!(""));
+        assert_eq!(data["tags"], json!({}));
+        assert_eq!(data["rewritable"], json!(false));
+
+        let missing =
+            inspect_soundtrack_payload(&json!({"file_name": "", "content": "AAAA"})).unwrap_err();
+        assert_eq!(missing.status, 400);
+        assert_eq!(missing.error, "Choose an audio file to upload.");
+        let bad_name =
+            inspect_soundtrack_payload(&json!({"file_name": "../x.mp3", "content": "AAAA"}))
+                .unwrap_err();
+        assert_eq!(
+            bad_name.error,
+            "That file name cannot be stored on the server."
+        );
+        let not_audio =
+            inspect_soundtrack_payload(&json!({"file_name": "notes.txt", "content": "AAAA"}))
+                .unwrap_err();
+        assert_eq!(
+            not_audio.error,
+            "RomM plays mp3, ogg, opus, m4a, aac, wav, flac, spc, vgm and gym."
+        );
+        let bad_b64 = inspect_soundtrack_payload(&json!({"file_name": "a.mp3", "content": "YQ"}))
+            .unwrap_err();
+        assert_eq!(bad_b64.error, "That file did not arrive intact. Try again.");
+        let spaced = inspect_soundtrack_payload(&json!({"file_name": "a.mp3", "content": "YQ== "}))
+            .unwrap_err();
+        assert_eq!(spaced.error, "That file did not arrive intact. Try again.");
     }
 }

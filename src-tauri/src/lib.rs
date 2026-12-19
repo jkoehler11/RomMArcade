@@ -89,6 +89,7 @@ pub fn run() {
             commands::core::core_rom_media,
             commands::core::core_rom_rescan,
             commands::core::core_rom_file_delete,
+            commands::core::core_soundtrack_inspect,
             commands::core::core_config_test,
             commands::core::core_servers_list,
             commands::core::core_servers_add,
