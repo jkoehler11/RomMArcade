@@ -12,6 +12,7 @@ pub mod downloads;
 pub mod highscores;
 pub mod inputs;
 pub mod library;
+pub mod lock;
 pub mod media;
 pub mod music;
 pub mod naming;

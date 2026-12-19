@@ -279,6 +279,28 @@ struct Inner {
     embedded_url: Option<String>,
     sidecar: Option<PathBuf>,
     temp_dir: PathBuf,
+    /// When the operator session ends, for a sidecar that starts mid-session.
+    operator_until: Option<Instant>,
+}
+
+/// One line of the parent channel: `operator <seconds left>`.
+fn operator_line(until: Option<Instant>) -> String {
+    let left = until
+        .map(|until| until.saturating_duration_since(Instant::now()))
+        .unwrap_or_default();
+    format!("operator {:.3}\n", left.as_secs_f64())
+}
+
+impl Inner {
+    fn send_operator(&mut self) {
+        let line = operator_line(self.operator_until);
+        if let Some(stdin) = self.stdin.as_mut() {
+            // A dead sidecar is the watcher's to report.
+            let _ = stdin
+                .write_all(line.as_bytes())
+                .and_then(|()| stdin.flush());
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -297,6 +319,7 @@ impl Supervisor {
                 embedded_url,
                 sidecar: if has_payload { sidecar } else { None },
                 temp_dir: std::env::temp_dir(),
+                operator_until: None,
             })),
         }
     }
@@ -309,6 +332,15 @@ impl Supervisor {
 
     pub fn view(&self) -> BackendView {
         self.lock().state.view()
+    }
+
+    /// Tell the sidecar how long the operator session has left (zero is
+    /// locked).  Its routes cannot see the Rust session, and its stdin is the
+    /// one channel only this process can write to.
+    pub fn share_operator(&self, left: Duration) {
+        let mut inner = self.lock();
+        inner.operator_until = (!left.is_zero()).then(|| Instant::now() + left);
+        inner.send_operator();
     }
 
     /// Kill the current child and forget its handles.
@@ -368,6 +400,9 @@ impl Supervisor {
                     let mut inner = self.lock();
                     inner.child = Some(child);
                     inner.stdin = Some(stdin);
+                    if inner.operator_until.is_some() {
+                        inner.send_operator();
+                    }
                 }
                 let supervisor = self.clone();
                 let app = app.clone();
@@ -603,6 +638,20 @@ mod tests {
         ));
         let _ = std::fs::remove_file(&path);
         path
+    }
+
+    #[test]
+    fn the_operator_line_counts_down_and_reads_zero_when_locked() {
+        assert_eq!(operator_line(None), "operator 0.000\n");
+        assert_eq!(operator_line(Some(Instant::now())), "operator 0.000\n");
+        let line = operator_line(Some(Instant::now() + Duration::from_secs(600)));
+        let left: f64 = line
+            .trim()
+            .strip_prefix("operator ")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(left > 590.0 && left <= 600.0, "{line}");
     }
 
     #[test]

@@ -72,6 +72,17 @@ export function routeToCommand(
       ...(fresh === '1' || fresh === 'true' ? { fresh: true } : {}),
     })
   }
+  // `/api/lock/*` is the same family under its new name.
+  const lockRoute = path.match(/^\/api\/(?:kiosk|lock)(?:\/(unlock|lock|enable|disable|pin))?$/)
+  if (lockRoute) {
+    const action = lockRoute[1]
+    if (upper === 'GET' && !action) return invocation('core_lock_status', {})
+    if (upper === 'POST' && action === 'lock') return invocation('core_lock_relock', {})
+    if (upper === 'POST' && action) {
+      const command = action === 'pin' ? 'core_lock_set_pin' : `core_lock_${action}`
+      return invocation(command, { body: body ?? {} })
+    }
+  }
   if (upper === 'GET' && path === '/api/debug') {
     return invocation('core_debug', {})
   }
@@ -413,6 +424,24 @@ export function routeToCommand(
   return null
 }
 
+/**
+ * A write the sidecar serves slides the Rust operator session too, or a person
+ * busy on those routes would be locked out mid-session.  Launching is what a
+ * player does, so it does not count, exactly like the Python gate.
+ */
+function slidesOperatorSession(method: string, pathWithQuery: string): boolean {
+  if (method.toUpperCase() === 'GET') return false
+  const path = new URL(pathWithQuery, 'http://rommarcade.local').pathname
+  return path.startsWith('/api/') && path !== '/api/play' && path !== '/api/play/stop'
+}
+
+export async function slideOperatorSession(method: string, pathWithQuery: string): Promise<void> {
+  if (!isTauri() || !slidesOperatorSession(method, pathWithQuery)) return
+  const { invoke } = await import('@tauri-apps/api/core')
+  // The sidecar's own gate decides the request; a failed slide changes nothing.
+  await invoke('core_lock_touch').catch(() => undefined)
+}
+
 export interface RoutedResult {
   handled: boolean
   payload?: unknown
@@ -426,7 +455,10 @@ export async function invokeRoute(
 ): Promise<RoutedResult> {
   if (!isTauri()) return { handled: false }
   const route = routeToCommand(method, pathWithQuery, body)
-  if (!route) return { handled: false }
+  if (!route) {
+    await slideOperatorSession(method, pathWithQuery)
+    return { handled: false }
+  }
   const { invoke } = await import('@tauri-apps/api/core')
   try {
     const payload = await invoke<unknown>(route.command, route.args)

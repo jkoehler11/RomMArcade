@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 78 ported, 101 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 84 ported, 95 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -96,6 +96,12 @@ Summary: 179 routes, 78 ported, 101 in progress, 0 stays in Python, 0 dropped.
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (create; validation, 403 capability) |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` (update by id) |
 | DELETE | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_delete` | `commands/core.rs`: `delete_note_from` |
+| GET | `/api/kiosk` | ported | `core_lock_status` | `domain/lock.rs`: `OperatorLock::status`; shapes pinned by `tests/fixtures/lock_routes.json` |
+| POST | `/api/kiosk/disable` | ported | `core_lock_disable` | `domain/lock.rs`: `OperatorLock::disable`; shapes pinned by `tests/fixtures/lock_routes.json` |
+| POST | `/api/kiosk/enable` | ported | `core_lock_enable` | `domain/lock.rs`: `OperatorLock::enable` (confirms an existing PIN, never replaces it); shapes pinned by `tests/fixtures/lock_routes.json` |
+| POST | `/api/kiosk/lock` | ported | `core_lock_relock` | `domain/lock.rs`: `OperatorLock::relock`; shapes pinned by `tests/fixtures/lock_routes.json` |
+| POST | `/api/kiosk/pin` | ported | `core_lock_set_pin` | `domain/lock.rs`: `OperatorLock::set_pin`; shapes pinned by `tests/fixtures/lock_routes.json` |
+| POST | `/api/kiosk/unlock` | ported | `core_lock_unlock` | `domain/lock.rs`: `OperatorLock::unlock` (shared attempt ladder, 401/429 fields); shapes pinned by `tests/fixtures/lock_routes.json` |
 
 The config reads are read-only over the config file (or a live probe): Rust reads
 `config.json` from disk on each call, so it matches the sidecar after any write
@@ -107,6 +113,12 @@ approval is visible to Python without a restart. `PUT /api/config`, downloads,
 updates and the library still stay on HTTP until the remaining payload sections
 (`emulation_status`, the lock answer) have Rust owners and the other shared
 caches follow the same file.
+
+Every command passes one operator gate (`commands/lock.rs`: `gate`) before it
+runs. A command that is not on its open list is refused with the Python 403 while
+Big Picture is locked, so a newly ported write is locked by default. The unlock
+session lives in Rust; the shell sends its remaining time to the sidecar over the
+stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 
 ## Every route
 
@@ -183,12 +195,12 @@ caches follow the same file.
 | GET | `/api/installs` | ported | `core_installs` | `commands/core.rs`: `installs_payload` |
 | POST | `/api/installs/({id})/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/installs/repair` | ported | `core_installs_repair` | `commands/core.rs`: `installs_repair_payload` |
-| GET | `/api/kiosk` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
-| POST | `/api/kiosk/disable` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
-| POST | `/api/kiosk/enable` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
-| POST | `/api/kiosk/lock` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
-| POST | `/api/kiosk/pin` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
-| POST | `/api/kiosk/unlock` | in progress | Phase 6 (#271) / `lock` config | kiosk state reads the config `lock` section; moves with the config bridge and window commands |
+| GET | `/api/kiosk` | ported | `core_lock_status` | `domain/lock.rs`: `OperatorLock::status` |
+| POST | `/api/kiosk/disable` | ported | `core_lock_disable` | `domain/lock.rs`: `OperatorLock::disable` |
+| POST | `/api/kiosk/enable` | ported | `core_lock_enable` | `domain/lock.rs`: `OperatorLock::enable` (confirms an existing PIN, never replaces it) |
+| POST | `/api/kiosk/lock` | ported | `core_lock_relock` | `domain/lock.rs`: `OperatorLock::relock` |
+| POST | `/api/kiosk/pin` | ported | `core_lock_set_pin` | `domain/lock.rs`: `OperatorLock::set_pin` |
+| POST | `/api/kiosk/unlock` | ported | `core_lock_unlock` | `domain/lock.rs`: `OperatorLock::unlock` (shared attempt ladder, 401/429 fields) |
 | GET | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/library/refresh` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |

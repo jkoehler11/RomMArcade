@@ -18,6 +18,7 @@ actually assigned.
 from __future__ import annotations
 
 import json
+import math
 import os
 import signal
 import stat
@@ -56,7 +57,25 @@ def stdin_is_pipe() -> bool:
     return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)
 
 
-def watch_parent(stop: threading.Event, log) -> None:  # noqa: ANN001 - callable
+def shell_line(line: bytes, operator) -> None:  # noqa: ANN001 - OperatorSession
+    """Apply one line from the shell: ``operator <seconds left>``.
+
+    The Rust core owns the Big Picture unlock; this keeps the routes still
+    served here on the same session.  Anything unreadable is ignored, which
+    leaves the gate as it was.
+    """
+    word, _, value = line.decode("ascii", "replace").strip().partition(" ")
+    if word != "operator":
+        return
+    try:
+        seconds = float(value)
+    except ValueError:
+        return
+    if math.isfinite(seconds):
+        operator.share_shell(seconds)
+
+
+def watch_parent(stop: threading.Event, log, on_line=None) -> None:  # noqa: ANN001 - callables
     """Set ``stop`` when this process's stdin reaches EOF.
 
     The shell keeps the write end open for as long as it lives, so EOF means
@@ -66,6 +85,7 @@ def watch_parent(stop: threading.Event, log) -> None:  # noqa: ANN001 - callable
     """
 
     def _watch() -> None:
+        pending = b""
         try:
             while not stop.is_set():
                 chunk = os.read(0, 64)
@@ -73,6 +93,11 @@ def watch_parent(stop: threading.Event, log) -> None:  # noqa: ANN001 - callable
                     log("sidecar: stdin closed by parent, shutting down")
                     stop.set()
                     return
+                *lines, pending = (pending + chunk).split(b"\n")
+                pending = pending[-64:]
+                if on_line is not None:
+                    for line in lines:
+                        on_line(line)
         except OSError as exc:
             log(f"sidecar: stdin watch unavailable: {exc}")
 
@@ -140,7 +165,7 @@ def run(port: int = 0, ready_file: str = "", watch_stdin: bool = True) -> int:
             return 1
 
     if watch_stdin and stdin_is_pipe():
-        watch_parent(stop, app.log)
+        watch_parent(stop, app.log, lambda line: shell_line(line, app.operator))
 
     try:
         while not stop.wait(0.5):
