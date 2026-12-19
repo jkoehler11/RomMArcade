@@ -68,6 +68,12 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/displays') {
     return invocation('core_displays', {})
   }
+  if (upper === 'GET' && path === '/api/controllers') {
+    const freshParam = (url.searchParams.get('fresh') ?? '').toLowerCase()
+    return invocation('core_controllers', {
+      fresh: ['1', 'true', 'yes'].includes(freshParam),
+    })
+  }
   if (upper === 'GET' && path === '/api/deeplink') {
     return invocation('core_deeplink_get', {})
   }
