@@ -49,6 +49,7 @@ commands.allow = [
   "core_rom_media",
   "core_rom_rescan",
   "core_rom_file_delete",
+  "core_soundtrack_inspect",
   "core_config_test",
   "core_servers_list",
   "core_servers_add",

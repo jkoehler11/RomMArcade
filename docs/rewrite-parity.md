@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 54 ported, 125 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 55 ported, 124 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -68,6 +68,7 @@ Summary: 179 routes, 54 ported, 125 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
 | POST | `/api/roms/{id}/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (quick scan of one game; 400 tasks.run refusal) |
 | GET | `/api/roms/{id}/media` | ported | `core_rom_media` | `commands/core.rs`: `rom_media_from` / `rom_media_payload` (no 120 s detail cache: reads RomM each call) |
+| POST | `/api/soundtracks/inspect` | ported | `core_soundtrack_inspect` | `commands/core.rs`: `inspect_soundtrack_payload` / `domain/audiotags.rs` (`_soundtrack_body` validation, strict base64, ID3v2/FLAC tag read, format, rewritable) |
 | DELETE | `/api/roms/{id}/files/{file_id}` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file goes through `/api/roms/delete`; mirrors `game_removed`/`files_left`) |
 | GET | `/api/deeplink` | ported | `core_deeplink_get` | `commands/core.rs`: `deeplink_take_payload` (the Tauri URL handler pushes into the same queue) |
 | POST | `/api/deeplink` | ported | `core_deeplink_push` | `commands/core.rs`: `deeplink_push_payload` / `domain/deeplink.rs` (url or rom body, server switch, 400 sentences) |
@@ -256,7 +257,7 @@ caches follow the same file.
 | POST | `/api/servers` | ported | `core_servers_add` | `commands/core.rs`: `servers_add_payload` |
 | DELETE | `/api/servers/{id}` | ported | `core_servers_remove` | `commands/core.rs`: `servers_remove_payload` |
 | POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` |
-| POST | `/api/soundtracks/inspect` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| POST | `/api/soundtracks/inspect` | ported | `core_soundtrack_inspect` | `commands/core.rs`: `inspect_soundtrack_payload` / `domain/audiotags.rs` (body validation, base64, ID3/FLAC tag read, rewritable) |
 | GET | `/api/state-screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |

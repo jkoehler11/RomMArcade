@@ -33,6 +33,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_highscores_status',
       args: {},
     })
+    expect(
+      routeToCommand('POST', '/api/soundtracks/inspect', { file_name: 'a.mp3', content: 'YQ==' }),
+    ).toEqual({
+      command: 'core_soundtrack_inspect',
+      args: { body: { file_name: 'a.mp3', content: 'YQ==' } },
+    })
+    expect(routeToCommand('POST', '/api/roms/10/soundtracks', {})).toBeNull()
+    expect(routeToCommand('GET', '/api/music/stream/5')).toBeNull()
     expect(routeToCommand('GET', '/api/roms/180/similar')).toEqual({
       command: 'core_rom_similar',
       args: { rom: 180 },

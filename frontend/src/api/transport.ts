@@ -77,6 +77,9 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/highscores/status') {
     return invocation('core_highscores_status', {})
   }
+  if (upper === 'POST' && path === '/api/soundtracks/inspect') {
+    return invocation('core_soundtrack_inspect', { body: body ?? {} })
+  }
   if (upper === 'POST' && path === '/api/config/test') {
     return invocation('core_config_test', { body: body ?? {} })
   }
