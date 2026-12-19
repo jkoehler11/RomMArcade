@@ -74,6 +74,9 @@ export function routeToCommand(
   if (upper === 'POST' && path === '/api/deeplink') {
     return invocation('core_deeplink_push', { body: body ?? {} })
   }
+  if (upper === 'GET' && path === '/api/highscores/status') {
+    return invocation('core_highscores_status', {})
+  }
   if (upper === 'POST' && path === '/api/config/test') {
     return invocation('core_config_test', { body: body ?? {} })
   }
@@ -165,6 +168,14 @@ export function routeToCommand(
     return invocation('core_set_play_next', {
       rom: Number(playNextRoute[1] ?? ''),
       body: body ?? {},
+    })
+  }
+  const similarRoute = path.match(/^\/api\/roms\/(\d+)\/similar$/)
+  if (upper === 'GET' && similarRoute) {
+    const fresh = (url.searchParams.get('fresh') ?? '').toLowerCase()
+    return invocation('core_rom_similar', {
+      rom: Number(similarRoute[1] ?? ''),
+      ...(fresh === '1' || fresh === 'true' || fresh === 'yes' ? { fresh: true } : {}),
     })
   }
   const igdbRoute = path.match(/^\/api\/roms\/by-igdb\/(\d+)$/)

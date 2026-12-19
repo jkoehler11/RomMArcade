@@ -29,6 +29,19 @@ describe('Rust core transport mapping', () => {
       command: 'core_deeplink_push',
       args: { body: { url: 'rommarcade://open?rom=7' } },
     })
+    expect(routeToCommand('GET', '/api/highscores/status')).toEqual({
+      command: 'core_highscores_status',
+      args: {},
+    })
+    expect(routeToCommand('GET', '/api/roms/180/similar')).toEqual({
+      command: 'core_rom_similar',
+      args: { rom: 180 },
+    })
+    expect(routeToCommand('GET', '/api/roms/180/similar?fresh=1')).toEqual({
+      command: 'core_rom_similar',
+      args: { rom: 180, fresh: true },
+    })
+    expect(routeToCommand('GET', '/api/roms/180/highscores')).toBeNull()
     expect(routeToCommand('GET', '/api/log?lines=500')).toEqual({
       command: 'core_log_tail',
       args: { lines: 500 },

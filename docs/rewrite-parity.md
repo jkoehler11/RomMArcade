@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 49 ported, 130 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 51 ported, 128 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -64,6 +64,8 @@ Summary: 179 routes, 49 ported, 130 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/emulation/configs` | ported | `core_emulation_configs` | `commands/core.rs`: `emulation_configs_from` over native `configs` (Rust filters device/q, sorts by name, caps limit) |
 | GET | `/api/debug` | ported | `core_debug` | `commands/core.rs`: `debug_payload` (masked config, paths, pid; `python: null` in the Tauri build) |
 | GET | `/api/displays` | ported | `core_displays` | `commands/core.rs`: `displays_payload` / `domain/displays.rs` (kscreen, xrandr, wlr-randr, Windows, macOS parsers; launch display) |
+| GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` (hi2txt lookup, Java, definitions, bundled games list) |
+| GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
 | GET | `/api/deeplink` | ported | `core_deeplink_get` | `commands/core.rs`: `deeplink_take_payload` (the Tauri URL handler pushes into the same queue) |
 | POST | `/api/deeplink` | ported | `core_deeplink_push` | `commands/core.rs`: `deeplink_push_payload` / `domain/deeplink.rs` (url or rom body, server switch, 400 sentences) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
@@ -151,7 +153,7 @@ caches follow the same file.
 | GET | `/api/genre-shelves` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` |
 | GET | `/api/hero/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/highscores/status` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` |
 | GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` |
 | POST | `/api/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/installs` | ported | `core_installs` | `commands/core.rs`: `installs_payload` |
@@ -231,7 +233,7 @@ caches follow the same file.
 | POST | `/api/roms/({id})/saves/slots` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/snapshots` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/upload` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| GET | `/api/roms/({id})/similar` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/roms/({id})/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (`similar_payload` / `playable_similar`, 300 s cache, unsupported on 404/405) |
 | GET | `/api/roms/({id})/soundtracks` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/soundtracks` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | DELETE | `/api/roms/({id})/soundtracks/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |

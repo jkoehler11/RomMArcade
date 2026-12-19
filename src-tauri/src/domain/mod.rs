@@ -7,6 +7,7 @@ pub mod config;
 pub mod deeplink;
 pub mod displays;
 pub mod downloads;
+pub mod highscores;
 pub mod library;
 pub mod media;
 pub mod naming;
