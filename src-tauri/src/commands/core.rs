@@ -1338,6 +1338,210 @@ pub fn similar_roms_from(
     Ok(payload)
 }
 
+const MEDIA_DOC_LIMIT: usize = 64 * 1024 * 1024;
+const MEDIA_SCREENSHOT_LIMIT: usize = 24 * 1024 * 1024;
+
+fn media_action_error(action: &str, scope: &str, error: RomMError) -> CommandError {
+    if error.status == 403 {
+        return CommandError::new(
+            400,
+            format!(
+                "RomM refused the {action}: this client token needs the {scope} scope. Re-pair the server or create a token with {scope} in RomM."
+            ),
+        );
+    }
+    CommandError::from_romm(error)
+}
+
+/// `_upload_body`: a base64 media upload with its name, size and cap checked.
+fn media_upload_body(
+    body: &Value,
+    limit: usize,
+    noun: &str,
+) -> Result<(String, Vec<u8>), CommandError> {
+    let data = body.as_object();
+    let text = |key: &str| -> String {
+        data.and_then(|map| map.get(key))
+            .filter(|value| value_truthy(Some(value)))
+            .map(crate::domain::config::py_string)
+            .unwrap_or_default()
+    };
+    let file_name = text("file_name").trim().to_string();
+    let encoded = text("content");
+    if file_name.is_empty() || encoded.is_empty() {
+        return Err(CommandError::new(
+            400,
+            format!("Choose a {noun} file to upload."),
+        ));
+    }
+    if file_name.contains('/') || file_name.contains('\\') || file_name == "." || file_name == ".."
+    {
+        return Err(CommandError::new(
+            400,
+            "That file name cannot be stored on the server.",
+        ));
+    }
+    let Some(content) = decode_base64_strict(&encoded) else {
+        return Err(CommandError::new(
+            400,
+            format!("The {noun} file could not be decoded."),
+        ));
+    };
+    if content.is_empty() {
+        return Err(CommandError::new(400, format!("The {noun} file is empty.")));
+    }
+    if content.len() > limit {
+        return Err(CommandError::new(
+            400,
+            format!(
+                "That {noun} file is larger than {} MB.",
+                limit / (1024 * 1024)
+            ),
+        ));
+    }
+    Ok((file_name, content))
+}
+
+/// `_media_refresh`: run one media write, then answer with the repainted
+/// media section (and `{}` for a write that returned nothing).
+fn media_refresh(
+    core: &CoreState,
+    rom_id: i64,
+    result: Option<Value>,
+) -> Result<Value, CommandError> {
+    let refreshed = rom_media_from(core, rom_id, true)?;
+    let media = refreshed.get("media").cloned().unwrap_or_else(|| json!({}));
+    let result = result
+        .filter(|value| value_truthy(Some(value)))
+        .unwrap_or_else(|| json!({}));
+    Ok(json!({"ok": true, "result": result, "media": media}))
+}
+
+/// `POST /api/roms/{id}/media/(manual|walkthrough)/upload`.
+pub fn upload_rom_doc_from(
+    core: &CoreState,
+    rom_id: i64,
+    category: &str,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    if category != "manual" && category != "walkthrough" {
+        return Err(CommandError::new(400, "Unknown media category."));
+    }
+    let noun = if category == "manual" {
+        "manual"
+    } else {
+        "walkthrough"
+    };
+    let (file_name, content) = media_upload_body(body, MEDIA_DOC_LIMIT, noun)?;
+    let client = active_client(core.status.config())?;
+    let result = client
+        .upload_rom_doc(rom_id, category, &file_name, &content)
+        .map_err(|error| media_action_error(&format!("{noun} upload"), "roms.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
+/// `POST /api/roms/{id}/media/walkthrough/gamefaqs`.
+pub fn add_gamefaqs_walkthrough_from(
+    core: &CoreState,
+    rom_id: i64,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    let url = body
+        .get("url")
+        .filter(|value| value_truthy(Some(value)))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if !url
+        .to_lowercase()
+        .starts_with("https://gamefaqs.gamespot.com/")
+    {
+        return Err(CommandError::new(
+            400,
+            "Paste an https://gamefaqs.gamespot.com guide URL.",
+        ));
+    }
+    let client = active_client(core.status.config())?;
+    let result = client
+        .add_gamefaqs_walkthrough(rom_id, &url)
+        .map_err(|error| media_action_error("GameFAQs fetch", "roms.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
+/// `POST /api/roms/{id}/media/doc/delete`.
+pub fn delete_rom_doc_from(
+    core: &CoreState,
+    rom_id: i64,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    let category = body
+        .get("category")
+        .filter(|value| value_truthy(Some(value)))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default();
+    if category != "manual" && category != "walkthrough" {
+        return Err(CommandError::new(
+            400,
+            "Say whether the file is a manual or a walkthrough.",
+        ));
+    }
+    let file_id = int_of(body.get("file_id"));
+    if file_id <= 0 {
+        return Err(CommandError::new(400, "A file id is required."));
+    }
+    let client = active_client(core.status.config())?;
+    let result = client
+        .delete_rom_doc(rom_id, &category, file_id)
+        .map_err(|error| media_action_error("document delete", "roms.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
+/// `POST /api/roms/{id}/media/manual/redownload`.
+pub fn redownload_manual_from(core: &CoreState, rom_id: i64) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let result = client
+        .redownload_manual(rom_id)
+        .map_err(|error| media_action_error("manual download", "roms.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
+/// `DELETE /api/media/{id}/manual`: drop the scraped manual.
+pub fn delete_scraped_manual_from(core: &CoreState, rom_id: i64) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let result = client
+        .delete_manual(rom_id)
+        .map_err(|error| media_action_error("manual delete", "roms.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
+/// `POST /api/roms/{id}/media/screenshot/upload`.
+pub fn upload_rom_screenshot_from(
+    core: &CoreState,
+    rom_id: i64,
+    body: &Value,
+) -> Result<Value, CommandError> {
+    let (file_name, content) = media_upload_body(body, MEDIA_SCREENSHOT_LIMIT, "screenshot")?;
+    let client = active_client(core.status.config())?;
+    let result = client
+        .upload_screenshot(rom_id, &file_name, &content)
+        .map_err(|error| media_action_error("screenshot upload", "assets.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
+/// `DELETE /api/roms/{id}/media/screenshot/{screenshot_id}`.
+pub fn delete_rom_screenshot_from(
+    core: &CoreState,
+    rom_id: i64,
+    screenshot_id: i64,
+) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let result = client
+        .delete_screenshot(screenshot_id)
+        .map_err(|error| media_action_error("screenshot delete", "assets.write", error))?;
+    media_refresh(core, rom_id, Some(result))
+}
+
 const SOUNDTRACK_LIMIT: usize = 200 * 1024 * 1024;
 
 fn is_audio_file_name(name: &str) -> bool {
@@ -3992,6 +4196,68 @@ pub fn core_soundtrack_inspect(body: Option<Value>) -> Result<Value, CommandErro
 }
 
 #[tauri::command]
+pub fn core_rom_doc_upload(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    category: String,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    upload_rom_doc_from(&core, rom, &category, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_rom_gamefaqs(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    add_gamefaqs_walkthrough_from(&core, rom, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_rom_doc_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    delete_rom_doc_from(&core, rom, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_rom_manual_redownload(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+) -> Result<Value, CommandError> {
+    redownload_manual_from(&core, rom)
+}
+
+#[tauri::command]
+pub fn core_rom_manual_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+) -> Result<Value, CommandError> {
+    delete_scraped_manual_from(&core, rom)
+}
+
+#[tauri::command]
+pub fn core_rom_screenshot_upload(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    upload_rom_screenshot_from(&core, rom, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn core_rom_screenshot_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    screenshot: i64,
+) -> Result<Value, CommandError> {
+    delete_rom_screenshot_from(&core, rom, screenshot)
+}
+
+#[tauri::command]
 pub fn core_config_test(
     status: tauri::State<'_, Arc<StatusService>>,
     body: Option<Value>,
@@ -5888,5 +6154,189 @@ mod tests {
         let spaced = inspect_soundtrack_payload(&json!({"file_name": "a.mp3", "content": "YQ== "}))
             .unwrap_err();
         assert_eq!(spaced.error, "That file did not arrive intact. Try again.");
+    }
+
+    fn media_rom_fixture() -> Value {
+        json!({
+            "id": 180, "name": "Mega Game", "platform_slug": "snes", "platform_fs_slug": "snes",
+            "has_manual": true, "path_manual": "/m/manual.pdf",
+            "files": [
+                {"id": 31, "category": "game", "file_name": "Game.sfc", "is_top_level": true},
+                {"id": 32, "category": "manual", "file_name": "guide.pdf", "is_top_level": false}
+            ]
+        })
+    }
+
+    #[test]
+    fn media_doc_upload_posts_the_multipart_file_and_repaints_the_media() {
+        let dir = temp_dir("media-upload");
+        let content = base64_encode(b"%PDF-1.4 hello");
+        let (url, log) = stub_log(vec![
+            (200, json!({"id": 9, "file_name": "guide.pdf"})),
+            (200, media_rom_fixture()),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = upload_rom_doc_from(
+            &core,
+            180,
+            "manual",
+            &json!({"file_name": "guide.pdf", "content": content}),
+        )
+        .unwrap();
+        assert_eq!(data["ok"], json!(true));
+        assert_eq!(data["result"]["id"], json!(9));
+        assert_eq!(
+            data["media"]["manual"]["items"][1]["file_name"],
+            json!("guide.pdf")
+        );
+        let first = log.lock().unwrap()[0].clone();
+        assert!(
+            first.starts_with("POST /api/roms/180/manuals/files "),
+            "{first}"
+        );
+        assert!(
+            first
+                .contains("name=\"guide.pdf\"; filename=\"guide.pdf\"; filename*=UTF-8''guide.pdf"),
+            "{first}"
+        );
+        assert!(first.contains("%PDF-1.4 hello"), "{first}");
+
+        let err = upload_rom_doc_from(&core, 180, "walkthrough", &json!({})).unwrap_err();
+        assert_eq!(err.error, "Choose a walkthrough file to upload.");
+        let err = upload_rom_doc_from(
+            &core,
+            180,
+            "manual",
+            &json!({"file_name": "a/b.pdf", "content": "AAAA"}),
+        )
+        .unwrap_err();
+        assert_eq!(err.error, "That file name cannot be stored on the server.");
+        let err = upload_rom_doc_from(&core, 180, "screenshot", &json!({})).unwrap_err();
+        assert_eq!(err.error, "Unknown media category.");
+        let err =
+            upload_rom_screenshot_from(&core, 180, &json!({"file_name": "s.png", "content": "YQ"}))
+                .unwrap_err();
+        assert_eq!(err.error, "The screenshot file could not be decoded.");
+    }
+
+    #[test]
+    fn screenshot_upload_uses_the_screenshot_file_part_and_other_media_writes_hit_their_paths() {
+        let dir = temp_dir("media-writes");
+        let content = base64_encode(b"\x89PNG\r\n");
+        let rom = media_rom_fixture();
+        let (url, log) = stub_log(vec![
+            (200, json!({"id": 5})),
+            (200, rom.clone()),
+            (200, json!({"ok": true})),
+            (200, rom.clone()),
+            (200, json!({"ok": true})),
+            (200, rom.clone()),
+            (200, json!({})),
+            (200, rom.clone()),
+            (200, json!({"ok": true})),
+            (200, rom.clone()),
+            (200, json!({"queued": true})),
+            (200, rom),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = upload_rom_screenshot_from(
+            &core,
+            180,
+            &json!({"file_name": "shot.png", "content": content}),
+        )
+        .unwrap();
+        assert_eq!(data["ok"], json!(true));
+        assert_eq!(data["result"]["id"], json!(5));
+        {
+            let log = log.lock().unwrap();
+            let entry = &log[0];
+            assert!(
+                entry.starts_with("POST /api/screenshots?rom_id=180 "),
+                "{entry}"
+            );
+            assert!(
+                entry.contains("name=\"screenshotFile\"; filename=\"shot.png\""),
+                "{entry}"
+            );
+        }
+        delete_rom_screenshot_from(&core, 180, 44).unwrap();
+        assert!(log.lock().unwrap()[2].starts_with("DELETE /api/screenshots/44 "));
+        delete_rom_doc_from(
+            &core,
+            180,
+            &json!({"category": "walkthrough", "file_id": 32}),
+        )
+        .unwrap();
+        assert!(log.lock().unwrap()[4].starts_with("DELETE /api/roms/180/walkthroughs/files/32 "));
+        redownload_manual_from(&core, 180).unwrap();
+        assert!(log.lock().unwrap()[6].starts_with("POST /api/roms/180/manuals/redownload "));
+        delete_scraped_manual_from(&core, 180).unwrap();
+        assert!(log.lock().unwrap()[8].starts_with("DELETE /api/roms/180/manuals "));
+        let data = add_gamefaqs_walkthrough_from(
+            &core,
+            180,
+            &json!({"url": "https://gamefaqs.gamespot.com/snes/588488/faqs/1"}),
+        )
+        .unwrap();
+        assert_eq!(data["ok"], json!(true));
+        {
+            let log = log.lock().unwrap();
+            let entry = &log[10];
+            assert!(
+                entry.starts_with("POST /api/roms/180/walkthroughs/gamefaqs "),
+                "{entry}"
+            );
+            assert!(
+                entry.contains("\"url\":\"https://gamefaqs.gamespot.com/snes/588488/faqs/1\""),
+                "{entry}"
+            );
+        }
+        let bad = add_gamefaqs_walkthrough_from(&core, 180, &json!({"url": "http://example/x"}))
+            .unwrap_err();
+        assert_eq!(
+            bad.error,
+            "Paste an https://gamefaqs.gamespot.com guide URL."
+        );
+        let no_category = delete_rom_doc_from(&core, 180, &json!({})).unwrap_err();
+        assert_eq!(
+            no_category.error,
+            "Say whether the file is a manual or a walkthrough."
+        );
+        let no_id = delete_rom_doc_from(&core, 180, &json!({"category": "manual"})).unwrap_err();
+        assert_eq!(no_id.error, "A file id is required.");
+    }
+
+    #[test]
+    fn media_writes_turn_a_scope_refusal_into_the_python_sentence() {
+        let dir = temp_dir("media-403");
+        let content = base64_encode(b"data");
+        let (url, _log) = stub_log(vec![
+            (403, json!({"detail": "forbidden"})),
+            (403, json!({"detail": "forbidden"})),
+        ]);
+        let core = core_for(&dir, &url);
+        let refused = upload_rom_doc_from(
+            &core,
+            180,
+            "manual",
+            &json!({"file_name": "m.pdf", "content": content.clone()}),
+        )
+        .unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.error,
+            "RomM refused the manual upload: this client token needs the roms.write scope. Re-pair the server or create a token with roms.write in RomM."
+        );
+        let screenshot = upload_rom_screenshot_from(
+            &core,
+            180,
+            &json!({"file_name": "s.png", "content": content}),
+        )
+        .unwrap_err();
+        assert_eq!(screenshot.status, 400);
+        assert_eq!(
+            screenshot.error,
+            "RomM refused the screenshot upload: this client token needs the assets.write scope. Re-pair the server or create a token with assets.write in RomM."
+        );
     }
 }

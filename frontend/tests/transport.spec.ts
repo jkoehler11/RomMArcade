@@ -66,8 +66,50 @@ describe('Rust core transport mapping', () => {
       command: 'core_rom_file_delete',
       args: { rom: 180, file: 31 },
     })
+    expect(
+      routeToCommand('POST', '/api/roms/180/media/manual/upload', { file_name: 'm.pdf' }),
+    ).toEqual({
+      command: 'core_rom_doc_upload',
+      args: { rom: 180, category: 'manual', body: { file_name: 'm.pdf' } },
+    })
+    expect(
+      routeToCommand('POST', '/api/roms/180/media/walkthrough/upload', { file_name: 'w.md' }),
+    ).toEqual({
+      command: 'core_rom_doc_upload',
+      args: { rom: 180, category: 'walkthrough', body: { file_name: 'w.md' } },
+    })
+    expect(
+      routeToCommand('POST', '/api/roms/180/media/walkthrough/gamefaqs', { url: 'https://x' }),
+    ).toEqual({
+      command: 'core_rom_gamefaqs',
+      args: { rom: 180, body: { url: 'https://x' } },
+    })
+    expect(
+      routeToCommand('POST', '/api/roms/180/media/doc/delete', { category: 'manual', file_id: 4 }),
+    ).toEqual({
+      command: 'core_rom_doc_delete',
+      args: { rom: 180, body: { category: 'manual', file_id: 4 } },
+    })
+    expect(routeToCommand('POST', '/api/roms/180/media/manual/redownload', {})).toEqual({
+      command: 'core_rom_manual_redownload',
+      args: { rom: 180 },
+    })
+    expect(routeToCommand('DELETE', '/api/media/180/manual')).toEqual({
+      command: 'core_rom_manual_delete',
+      args: { rom: 180 },
+    })
+    expect(
+      routeToCommand('POST', '/api/roms/180/media/screenshot/upload', { file_name: 's.png' }),
+    ).toEqual({
+      command: 'core_rom_screenshot_upload',
+      args: { rom: 180, body: { file_name: 's.png' } },
+    })
+    expect(routeToCommand('DELETE', '/api/roms/180/media/screenshot/44')).toEqual({
+      command: 'core_rom_screenshot_delete',
+      args: { rom: 180, screenshot: 44 },
+    })
     expect(routeToCommand('GET', '/api/media/180/manual')).toBeNull()
-    expect(routeToCommand('POST', '/api/roms/180/media/manual/upload', {})).toBeNull()
+    expect(routeToCommand('GET', '/api/media/180/doc/4')).toBeNull()
     expect(routeToCommand('GET', '/api/log?lines=500')).toEqual({
       command: 'core_log_tail',
       args: { lines: 500 },
