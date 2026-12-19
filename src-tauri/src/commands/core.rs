@@ -72,6 +72,8 @@ pub struct CoreState {
     pub deeplinks: Mutex<Option<Value>>,
     /// The Big Picture unlock every mutating command asks about.
     pub operator: OperatorLock,
+    /// Where fetched artwork is kept between runs.
+    pub cache_dir: PathBuf,
 }
 
 #[derive(Default)]
@@ -134,6 +136,7 @@ impl CoreState {
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
+            cache_dir: crate::domain::paths::cache_dir(),
         }
     }
 }
@@ -1325,7 +1328,7 @@ pub fn emulation_configs_from(
 
 const LIBRARY_CACHE_TTL: Duration = Duration::from_secs(600);
 
-fn visibility_sets(
+pub(crate) fn visibility_sets(
     config: &ConfigStore,
 ) -> (
     std::collections::HashSet<String>,
@@ -1362,6 +1365,19 @@ fn visibility_sets(
         std::collections::HashSet::new()
     };
     (hidden, allow)
+}
+
+/// A row of the shelf already in memory; never asks RomM.
+pub(crate) fn cached_library(core: &CoreState, found: impl Fn(&Value) -> bool) -> Option<Value> {
+    let state = core
+        .notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (at, items) = state.library.as_ref()?;
+    if at.elapsed() >= LIBRARY_CACHE_TTL {
+        return None;
+    }
+    items.iter().find(|item| found(item)).cloned()
 }
 
 fn library_items(core: &CoreState) -> Result<Vec<Value>, CommandError> {
@@ -2430,7 +2446,7 @@ pub fn rom_media_payload(rom: &Value) -> Value {
 /// The ROM row a detail read works from: `GET /api/roms/{id}`, falling back
 /// to the list when the single-row answer carries no files, then the same
 /// game/visibility refusals as `rom_detail`.
-fn fetch_detail_rom(
+pub(crate) fn fetch_detail_rom(
     core: &CoreState,
     client: &RomMClient,
     rom_id: i64,
@@ -2885,7 +2901,7 @@ pub fn set_favorite_from(
 // -- collections -------------------------------------------------------------
 
 const COLLECTIONS_CACHE_TTL: Duration = Duration::from_secs(40);
-const VIRTUAL_KINDS: [&str; 8] = [
+pub(crate) const VIRTUAL_KINDS: [&str; 8] = [
     "collection",
     "franchise",
     "genre",
@@ -4025,7 +4041,7 @@ pub fn log_tail_payload(path: &std::path::Path, lines: usize) -> Value {
 const NOTES_CACHE_TTL: Duration = Duration::from_secs(30);
 const ME_CACHE_TTL: Duration = Duration::from_secs(300);
 
-fn int_of(value: Option<&Value>) -> i64 {
+pub(crate) fn int_of(value: Option<&Value>) -> i64 {
     match value {
         Some(Value::Number(number)) => number
             .as_i64()
@@ -4038,7 +4054,7 @@ fn int_of(value: Option<&Value>) -> i64 {
 }
 
 /// `str(value or "")` for the scalar fields notes carry.
-fn or_empty(value: Option<&Value>) -> String {
+pub(crate) fn or_empty(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
         Some(Value::Bool(false)) => String::new(),
@@ -4048,14 +4064,14 @@ fn or_empty(value: Option<&Value>) -> String {
     }
 }
 
-fn active_server_id(config: &ConfigStore) -> String {
+pub(crate) fn active_server_id(config: &ConfigStore) -> String {
     config
         .active_server()
         .and_then(|server| server.get("id").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_default()
 }
 
-fn active_client(config: &ConfigStore) -> Result<RomMClient, CommandError> {
+pub(crate) fn active_client(config: &ConfigStore) -> Result<RomMClient, CommandError> {
     let Some(server) = config.active_server() else {
         return Err(CommandError::new(409, "No RomM server is configured yet."));
     };
@@ -5021,7 +5037,7 @@ pub fn data_dir_for_tests() -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -5050,7 +5066,7 @@ mod tests {
         assert_eq!(payload["labels"]["accept"], json!("Cross"));
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
+    pub(crate) fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "rommarcade-commands-test-{name}-{}-{}",
             std::process::id(),
@@ -5515,6 +5531,7 @@ mod tests {
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
+            cache_dir: dir.join("cache"),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5566,6 +5583,7 @@ mod tests {
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
+            cache_dir: dir.join("cache"),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5647,7 +5665,7 @@ mod tests {
         (format!("http://127.0.0.1:{port}"), seen)
     }
 
-    fn core_for(dir: &Path, url: &str) -> CoreState {
+    pub(crate) fn core_for(dir: &Path, url: &str) -> CoreState {
         let store = ConfigStore::new(Some(dir.join("config.json")));
         store
             .add_server(
@@ -5680,6 +5698,7 @@ mod tests {
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
+            cache_dir: dir.join("cache"),
         }
     }
 

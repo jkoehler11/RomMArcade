@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 
+use crate::front::Front;
+
 /// How long the supervisor waits for the ready file and a status probe.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -278,6 +280,8 @@ struct Inner {
     stdin: Option<ChildStdin>,
     embedded_url: Option<String>,
     sidecar: Option<PathBuf>,
+    /// The server the window loads; without one it loads the sidecar itself.
+    front: Option<Arc<Front>>,
     temp_dir: PathBuf,
     /// When the operator session ends, for a sidecar that starts mid-session.
     operator_until: Option<Instant>,
@@ -318,6 +322,7 @@ impl Supervisor {
                 stdin: None,
                 embedded_url,
                 sidecar: if has_payload { sidecar } else { None },
+                front: None,
                 temp_dir: std::env::temp_dir(),
                 operator_until: None,
             })),
@@ -476,7 +481,7 @@ pub fn bundled_sidecar(app: &AppHandle) -> Option<PathBuf> {
 /// Build the supervisor and, when the build carries the payload, start the
 /// first attempt.  Call once from `setup`; the returned value is managed so
 /// `app_status` and `backend_retry` can see it.
-pub fn start(app: &AppHandle) -> Supervisor {
+pub fn start(app: &AppHandle, front: Option<Arc<Front>>) -> Supervisor {
     // Captured before the first navigation so the return trip does not
     // hard-code the embedded scheme (`tauri://localhost/` on Linux,
     // `http://tauri.localhost/` on Windows).
@@ -485,6 +490,7 @@ pub fn start(app: &AppHandle) -> Supervisor {
         .and_then(|window| window.url().ok().map(|url| url.to_string()));
     let sidecar = bundled_sidecar(app).filter(|path| path.is_file());
     let supervisor = Supervisor::new(sidecar, embedded_url);
+    supervisor.lock().front = front;
     let payload = {
         let inner = supervisor.lock();
         if inner.state.backend == Backend::Bundled {
@@ -553,15 +559,22 @@ fn watch(supervisor: Supervisor, app: AppHandle, generation: u64, ready_file: Pa
         if let Some(port) = ready_port {
             match probe_status(port) {
                 Probe::Answer(product) if product == EXPECTED_PRODUCT => {
-                    {
+                    let url = {
                         let mut inner = supervisor.lock();
                         if !inner.state.is_current(generation) {
                             return;
                         }
                         let log_path = inner.state.log_path.clone();
                         inner.state.mark_ready(port, log_path);
-                    }
-                    navigate(&app, &format!("http://127.0.0.1:{port}/"));
+                        match &inner.front {
+                            Some(front) => {
+                                front.set_sidecar(port);
+                                front.url()
+                            }
+                            None => format!("http://127.0.0.1:{port}/"),
+                        }
+                    };
+                    navigate(&app, &url);
                     monitor(supervisor, app, generation);
                     return;
                 }
