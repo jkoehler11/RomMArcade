@@ -193,6 +193,52 @@ export function routeToCommand(
   if (upper === 'POST' && rescanRoute) {
     return invocation('core_rom_rescan', { rom: Number(rescanRoute[1] ?? '') })
   }
+  const docUploadRoute = path.match(/^\/api\/roms\/(\d+)\/media\/(manual|walkthrough)\/upload$/)
+  if (upper === 'POST' && docUploadRoute) {
+    return invocation('core_rom_doc_upload', {
+      rom: Number(docUploadRoute[1] ?? ''),
+      category: docUploadRoute[2] ?? 'manual',
+      body: body ?? {},
+    })
+  }
+  const gamefaqsRoute = path.match(/^\/api\/roms\/(\d+)\/media\/walkthrough\/gamefaqs$/)
+  if (upper === 'POST' && gamefaqsRoute) {
+    return invocation('core_rom_gamefaqs', {
+      rom: Number(gamefaqsRoute[1] ?? ''),
+      body: body ?? {},
+    })
+  }
+  const docDeleteRoute = path.match(/^\/api\/roms\/(\d+)\/media\/doc\/delete$/)
+  if (upper === 'POST' && docDeleteRoute) {
+    return invocation('core_rom_doc_delete', {
+      rom: Number(docDeleteRoute[1] ?? ''),
+      body: body ?? {},
+    })
+  }
+  const manualRedownloadRoute = path.match(/^\/api\/roms\/(\d+)\/media\/manual\/redownload$/)
+  if (upper === 'POST' && manualRedownloadRoute) {
+    return invocation('core_rom_manual_redownload', {
+      rom: Number(manualRedownloadRoute[1] ?? ''),
+    })
+  }
+  const scrapedManualRoute = path.match(/^\/api\/media\/(\d+)\/manual$/)
+  if (upper === 'DELETE' && scrapedManualRoute) {
+    return invocation('core_rom_manual_delete', { rom: Number(scrapedManualRoute[1] ?? '') })
+  }
+  const screenshotUploadRoute = path.match(/^\/api\/roms\/(\d+)\/media\/screenshot\/upload$/)
+  if (upper === 'POST' && screenshotUploadRoute) {
+    return invocation('core_rom_screenshot_upload', {
+      rom: Number(screenshotUploadRoute[1] ?? ''),
+      body: body ?? {},
+    })
+  }
+  const screenshotDeleteRoute = path.match(/^\/api\/roms\/(\d+)\/media\/screenshot\/(\d+)$/)
+  if (upper === 'DELETE' && screenshotDeleteRoute) {
+    return invocation('core_rom_screenshot_delete', {
+      rom: Number(screenshotDeleteRoute[1] ?? ''),
+      screenshot: Number(screenshotDeleteRoute[2] ?? ''),
+    })
+  }
   const fileDeleteRoute = path.match(/^\/api\/roms\/(\d+)\/files\/(\d+)$/)
   if (upper === 'DELETE' && fileDeleteRoute) {
     return invocation('core_rom_file_delete', {

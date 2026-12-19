@@ -108,6 +108,22 @@ fn quote_plus(value: &str) -> String {
     out
 }
 
+/// `urllib.parse.quote(value)` with the default safe `'/'`: the RFC 5987
+/// file name in a multipart upload's Content-Disposition.
+fn quote_filename(value: &str) -> String {
+    const ALWAYS_SAFE: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        if ALWAYS_SAFE.contains(byte) || *byte == b'/' {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
+
 /// `urllib.parse.quote(value, safe="")`: encode a path segment completely.
 pub fn quote_segment(value: &str) -> String {
     const SAFE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~";
@@ -444,6 +460,90 @@ impl RomMClient {
         self.open(&path, &[], Some(Duration::from_secs(90)), &[])
     }
 
+    /// `_multipart_upload`: one file part with the `X-Upload-Filename`
+    /// header.
+    fn send_multipart_file(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        field_name: &str,
+        file_name: &str,
+        content: &[u8],
+        timeout: Duration,
+    ) -> Result<Value, RomMError> {
+        let boundary = format!("----rommarcade{}", uuid::Uuid::new_v4().simple());
+        let ascii_name: String = file_name
+            .chars()
+            .map(|ch| if ch.is_ascii() { ch } else { '?' })
+            .collect::<String>()
+            .replace('"', "_");
+        let quoted = quote_filename(file_name);
+        let raw_part = if field_name.is_empty() {
+            if ascii_name.is_empty() {
+                "file"
+            } else {
+                ascii_name.as_str()
+            }
+        } else {
+            field_name
+        };
+        let part_name = raw_part.replace('"', "_");
+        let mut body: Vec<u8> = Vec::new();
+        let head = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{part_name}\"; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}\r\nContent-Type: application/octet-stream\r\n\r\n"
+        );
+        body.extend_from_slice(head.as_bytes());
+        body.extend_from_slice(content);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let url = self.url(path, params);
+        let mut request = self
+            .client
+            .request(reqwest::Method::POST, &url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header("X-Upload-Filename", file_name)
+            .body(body)
+            .timeout(timeout);
+        for (name, value) in &self.headers {
+            if name.eq_ignore_ascii_case("authorization") {
+                request = request.header(name.as_str(), value.as_str());
+            }
+        }
+        let response = request
+            .send()
+            .map_err(|error| self.map_transport_error(error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = reason_for(status);
+            let raw = response.text().unwrap_or_default();
+            let detail: Value = if raw.trim().is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&raw).unwrap_or(Value::Null)
+            };
+            let message = describe_http_error(status, &detail, &reason);
+            return Err(RomMError::new(message, status.as_u16(), detail, ""));
+        }
+        let raw = response
+            .bytes()
+            .map_err(|error| self.map_transport_error(error))?;
+        if raw.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&raw).map_err(|_| {
+            RomMError::new(
+                "The server answered that upload with something that was not JSON.",
+                0,
+                Value::Null,
+                "",
+            )
+        })
+    }
+
     // -- endpoints --------------------------------------------------------
     pub fn heartbeat(&self) -> Result<Value, RomMError> {
         let data = self.json("GET", "/api/heartbeat", &[], None, None)?;
@@ -565,6 +665,115 @@ impl RomMClient {
         let body = json!({"roms": [rom_id], "delete_from_fs": [rom_id]});
         let data = self.json("POST", "/api/roms/delete", &[], Some(&body), None)?;
         Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    /// `POST /api/roms/{id}/{manuals|walkthroughs}/files`: one document part.
+    pub fn upload_rom_doc(
+        &self,
+        rom_id: i64,
+        category: &str,
+        file_name: &str,
+        content: &[u8],
+    ) -> Result<Value, RomMError> {
+        let kind = if category == "manual" {
+            "manuals"
+        } else {
+            "walkthroughs"
+        };
+        let path = format!("/api/roms/{rom_id}/{kind}/files");
+        self.send_multipart_file(
+            &path,
+            &[],
+            file_name,
+            file_name,
+            content,
+            Duration::from_secs(180),
+        )
+    }
+
+    /// `POST /api/roms/{id}/walkthroughs/gamefaqs`: have RomM fetch a guide.
+    pub fn add_gamefaqs_walkthrough(&self, rom_id: i64, url: &str) -> Result<Value, RomMError> {
+        let body = json!({"url": url});
+        self.json(
+            "POST",
+            &format!("/api/roms/{rom_id}/walkthroughs/gamefaqs"),
+            &[],
+            Some(&body),
+            Some(Duration::from_secs(120)),
+        )
+    }
+
+    /// `DELETE /api/roms/{id}/{manuals|walkthroughs}/files/{file_id}`.
+    pub fn delete_rom_doc(
+        &self,
+        rom_id: i64,
+        category: &str,
+        file_id: i64,
+    ) -> Result<Value, RomMError> {
+        let kind = if category == "manual" {
+            "manuals"
+        } else {
+            "walkthroughs"
+        };
+        self.json(
+            "DELETE",
+            &format!("/api/roms/{rom_id}/{kind}/files/{file_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/roms/{id}/manuals/redownload`: re-fetch the scraped manual.
+    pub fn redownload_manual(&self, rom_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "POST",
+            &format!("/api/roms/{rom_id}/manuals/redownload"),
+            &[],
+            None,
+            Some(Duration::from_secs(180)),
+        )
+    }
+
+    /// `DELETE /api/roms/{id}/manuals`: drop the scraped manual.
+    pub fn delete_manual(&self, rom_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "DELETE",
+            &format!("/api/roms/{rom_id}/manuals"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/screenshots?rom_id=N`: one screenshot part named
+    /// `screenshotFile`.
+    pub fn upload_screenshot(
+        &self,
+        rom_id: i64,
+        file_name: &str,
+        content: &[u8],
+    ) -> Result<Value, RomMError> {
+        let params = [("rom_id".to_string(), rom_id.to_string())];
+        self.send_multipart_file(
+            "/api/screenshots",
+            &params,
+            "screenshotFile",
+            file_name,
+            content,
+            Duration::from_secs(180),
+        )
+    }
+
+    /// `DELETE /api/screenshots/{screenshot_id}`.
+    pub fn delete_screenshot(&self, screenshot_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "DELETE",
+            &format!("/api/screenshots/{screenshot_id}"),
+            &[],
+            None,
+            None,
+        )
     }
 
     /// `GET /api/roms/{id}/similar?limit=N`: RomM's similarity rows.  Stock

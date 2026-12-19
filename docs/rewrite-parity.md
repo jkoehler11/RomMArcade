@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 55 ported, 124 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 62 ported, 117 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -70,6 +70,13 @@ Summary: 179 routes, 55 ported, 124 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/roms/{id}/media` | ported | `core_rom_media` | `commands/core.rs`: `rom_media_from` / `rom_media_payload` (no 120 s detail cache: reads RomM each call) |
 | POST | `/api/soundtracks/inspect` | ported | `core_soundtrack_inspect` | `commands/core.rs`: `inspect_soundtrack_payload` / `domain/audiotags.rs` (`_soundtrack_body` validation, strict base64, ID3v2/FLAC tag read, format, rewritable) |
 | DELETE | `/api/roms/{id}/files/{file_id}` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file goes through `/api/roms/delete`; mirrors `game_removed`/`files_left`) |
+| POST | `/api/roms/{id}/media/{manual|walkthrough}/upload` | ported | `core_rom_doc_upload` | `commands/core.rs`: `upload_rom_doc_from` / `media_upload_body` (multipart file part, 64 MB cap, repaints media) |
+| POST | `/api/roms/{id}/media/walkthrough/gamefaqs` | ported | `core_rom_gamefaqs` | `commands/core.rs`: `add_gamefaqs_walkthrough_from` |
+| POST | `/api/roms/{id}/media/doc/delete` | ported | `core_rom_doc_delete` | `commands/core.rs`: `delete_rom_doc_from` |
+| POST | `/api/roms/{id}/media/manual/redownload` | ported | `core_rom_manual_redownload` | `commands/core.rs`: `redownload_manual_from` |
+| DELETE | `/api/media/{id}/manual` | ported | `core_rom_manual_delete` | `commands/core.rs`: `delete_scraped_manual_from` (GET media bytes still HTTP) |
+| POST | `/api/roms/{id}/media/screenshot/upload` | ported | `core_rom_screenshot_upload` | `commands/core.rs`: `upload_rom_screenshot_from` (`screenshotFile` part + `rom_id` query, 24 MB cap) |
+| DELETE | `/api/roms/{id}/media/screenshot/{screenshot_id}` | ported | `core_rom_screenshot_delete` | `commands/core.rs`: `delete_rom_screenshot_from` |
 | GET | `/api/deeplink` | ported | `core_deeplink_get` | `commands/core.rs`: `deeplink_take_payload` (the Tauri URL handler pushes into the same queue) |
 | POST | `/api/deeplink` | ported | `core_deeplink_push` | `commands/core.rs`: `deeplink_push_payload` / `domain/deeplink.rs` (url or rom body, server switch, 400 sentences) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
@@ -175,7 +182,7 @@ caches follow the same file.
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` |
 | GET | `/api/media/({id})/asset` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/media/({id})/doc/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| DELETE | `/api/media/({id})/manual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| DELETE | `/api/media/({id})/manual` | ported | `core_rom_manual_delete` | `commands/core.rs`: `delete_scraped_manual_from` (DELETE `/api/roms/{id}/manuals`, media refresh) |
 | GET | `/api/media/({id})/manual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/music` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/music/cover/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
@@ -209,12 +216,12 @@ caches follow the same file.
 | DELETE | `/api/roms/({id})/files/({id})` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file removes the game, 400/403/404/409 sentences, drops the shelf cache) |
 | GET | `/api/roms/({id})/highscores` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/({id})/media` | ported | `core_rom_media` | `commands/core.rs`: `rom_media_from` / `rom_media_payload` (scraped + file manuals, walkthroughs, screenshots, game/visibility refusals) |
-| POST | `/api/roms/({id})/media/(manual|walkthrough)/upload` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/media/doc/delete` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/media/manual/redownload` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| DELETE | `/api/roms/({id})/media/screenshot/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/media/screenshot/upload` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/media/walkthrough/gamefaqs` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| POST | `/api/roms/({id})/media/(manual|walkthrough)/upload` | ported | `core_rom_doc_upload` | `commands/core.rs`: `upload_rom_doc_from` (multipart file part + `X-Upload-Filename`, 64 MB cap, media refresh) |
+| POST | `/api/roms/({id})/media/doc/delete` | ported | `core_rom_doc_delete` | `commands/core.rs`: `delete_rom_doc_from` (manual/walkthrough file delete, media refresh) |
+| POST | `/api/roms/({id})/media/manual/redownload` | ported | `core_rom_manual_redownload` | `commands/core.rs`: `redownload_manual_from` |
+| DELETE | `/api/roms/({id})/media/screenshot/({id})` | ported | `core_rom_screenshot_delete` | `commands/core.rs`: `delete_rom_screenshot_from` (`assets.write` scope sentence) |
+| POST | `/api/roms/({id})/media/screenshot/upload` | ported | `core_rom_screenshot_upload` | `commands/core.rs`: `upload_rom_screenshot_from` (`screenshotFile` part, 24 MB cap) |
+| POST | `/api/roms/({id})/media/walkthrough/gamefaqs` | ported | `core_rom_gamefaqs` | `commands/core.rs`: `add_gamefaqs_walkthrough_from` (Gamespot URL check, 120 s timeout) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` |
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
 | DELETE | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_delete` | `commands/core.rs`: `delete_note_from` |
