@@ -65,6 +65,9 @@ Summary: 179 routes, 63 ported, 116 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/debug` | ported | `core_debug` | `commands/core.rs`: `debug_payload` (masked config, paths, pid; `python: null` in the Tauri build) |
 | GET | `/api/displays` | ported | `core_displays` | `commands/core.rs`: `displays_payload` / `domain/displays.rs` (kscreen, xrandr, wlr-randr, Windows, macOS parsers; launch display) |
 | GET | `/api/controllers` | ported | `core_controllers` | `commands/core.rs`: `controllers_payload` / `domain/controllers.rs` (Linux sysfs bitmaps, SDL GUID pads via libloading, classification, profile labels/mappings) |
+| GET | `/api/firmware/{id}` | ported | `core_firmware` | `commands/core.rs`: `firmware_from` / `firmware_rows` / `emulation_bios_root` |
+| POST | `/api/firmware/{id}/delete` | ported | `core_firmware_delete` | `commands/core.rs`: `delete_firmware_from` |
+| POST | `/api/firmware/upload` | ported | `core_firmware_upload` | `commands/core.rs`: `upload_firmware_from` / `RomMClient::upload_firmware_file` |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` (hi2txt lookup, Java, definitions, bundled games list) |
 | GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
 | POST | `/api/roms/{id}/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (quick scan of one game; 400 tasks.run refusal) |
@@ -158,9 +161,9 @@ caches follow the same file.
 | GET | `/api/emulation/updates` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/updates/check` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` |
-| GET | `/api/firmware/({id})` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/firmware/({id})/delete` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/firmware/upload` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/firmware/({id})` | ported | `core_firmware` | `commands/core.rs`: `firmware_from` / `firmware_rows` (RomM firmware list plus bios target/installed/platform via native layout) |
+| POST | `/api/firmware/({id})/delete` | ported | `core_firmware_delete` | `commands/core.rs`: `delete_firmware_from` (RomM `/api/firmware/delete`, firmware.write 403 sentence) |
+| POST | `/api/firmware/upload` | ported | `core_firmware_upload` | `commands/core.rs`: `upload_firmware_from` / `RomMClient::upload_firmware_file` (4 MB strict base64 chunks, 2 GB cap, spool, streamed multipart with Content-Length) |
 | GET | `/api/game-session` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/genre-shelves` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` |

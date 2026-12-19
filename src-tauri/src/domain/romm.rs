@@ -6,9 +6,11 @@
 //! reads.  Timeouts default to 25 s, like the Python client.
 
 use std::error::Error as StdError;
+use std::fs::File;
+use std::io::{Cursor, Read};
 use std::time::Duration;
 
-use reqwest::blocking::{Client, Response};
+use reqwest::blocking::{Body, Client, Response};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 
@@ -620,7 +622,101 @@ impl RomMClient {
     pub fn firmware(&self, platform_id: i64) -> Result<Vec<Value>, RomMError> {
         let params = vec![("platform_id".to_string(), platform_id.to_string())];
         let data = self.json("GET", "/api/firmware", &params, None, None)?;
-        Ok(data.as_array().cloned().unwrap_or_default())
+        let items = if let Some(map) = data.as_object() {
+            map.get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            data.as_array().cloned().unwrap_or_default()
+        };
+        Ok(items)
+    }
+
+    /// `POST /api/firmware`: one BIOS file as the multipart `files` part,
+    /// streamed from disk with an explicit Content-Length (the upload is up
+    /// to 2 GB and must not be buffered in memory).
+    pub fn upload_firmware_file(
+        &self,
+        platform_id: i64,
+        file_name: &str,
+        path: &std::path::Path,
+    ) -> Result<Value, RomMError> {
+        let boundary = format!("RomMArcade{}", uuid::Uuid::new_v4().simple());
+        let safe = file_name.replace(['"', '\r', '\n'], "_");
+        let head = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{safe}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        );
+        let tail = format!("\r\n--{boundary}--\r\n");
+        let file = File::open(path).map_err(|error| {
+            RomMError::new(
+                format!("The BIOS file could not be read: {error}"),
+                0,
+                Value::Null,
+                "",
+            )
+        })?;
+        let file_len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        let total = head.len() as u64 + file_len + tail.len() as u64;
+        let reader = Cursor::new(head.into_bytes())
+            .chain(file)
+            .chain(Cursor::new(tail.into_bytes()));
+        let params = [("platform_id".to_string(), platform_id.to_string())];
+        let mut request = self
+            .client
+            .request(reqwest::Method::POST, self.url("/api/firmware", &params))
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::sized(reader, total))
+            .timeout(Duration::from_secs(1800));
+        for (name, value) in &self.headers {
+            if name.eq_ignore_ascii_case("authorization") {
+                request = request.header(name.as_str(), value.as_str());
+            }
+        }
+        let response = request
+            .send()
+            .map_err(|error| self.map_transport_error(error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = reason_for(status);
+            let raw = response.text().unwrap_or_default();
+            let detail: Value = if raw.trim().is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&raw).unwrap_or(Value::Null)
+            };
+            let message = describe_http_error(status, &detail, &reason);
+            return Err(RomMError::new(message, status.as_u16(), detail, ""));
+        }
+        let raw = response
+            .bytes()
+            .map_err(|error| self.map_transport_error(error))?;
+        if raw.is_empty() {
+            return Ok(json!({}));
+        }
+        serde_json::from_slice(&raw).map_err(|_| {
+            RomMError::new(
+                "The server answered that upload with something that was not JSON.",
+                0,
+                Value::Null,
+                "",
+            )
+        })
+    }
+
+    /// `POST /api/firmware/delete`: drop one firmware file from RomM and disk.
+    pub fn delete_firmware(&self, firmware_id: i64) -> Result<Value, RomMError> {
+        let body = json!({
+            "firmware": [firmware_id],
+            "delete_from_fs": [firmware_id],
+        });
+        let data = self.json("POST", "/api/firmware/delete", &[], Some(&body), None)?;
+        Ok(if data.is_object() { data } else { json!({}) })
     }
 
     /// `GET /api/tasks/{id}`: RomM's background task status.
