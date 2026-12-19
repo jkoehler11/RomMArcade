@@ -83,6 +83,19 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/highscores/status') {
     return invocation('core_highscores_status', {})
   }
+  if (upper === 'POST' && path === '/api/firmware/upload') {
+    return invocation('core_firmware_upload', { body: body ?? {} })
+  }
+  const firmwareRoute = path.match(/^\/api\/firmware\/(\d+)$/)
+  if (upper === 'GET' && firmwareRoute) {
+    return invocation('core_firmware', { platform: Number(firmwareRoute[1] ?? '') })
+  }
+  const firmwareDeleteRoute = path.match(/^\/api\/firmware\/(\d+)\/delete$/)
+  if (upper === 'POST' && firmwareDeleteRoute) {
+    return invocation('core_firmware_delete', {
+      firmware: Number(firmwareDeleteRoute[1] ?? ''),
+    })
+  }
   if (upper === 'POST' && path === '/api/soundtracks/inspect') {
     return invocation('core_soundtrack_inspect', { body: body ?? {} })
   }

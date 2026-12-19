@@ -1360,6 +1360,197 @@ pub fn similar_roms_from(
     Ok(payload)
 }
 
+const FIRMWARE_UPLOAD_LIMIT: usize = 2 * 1024 * 1024 * 1024;
+const FIRMWARE_DECODE_STEP: usize = 4 * 1024 * 1024;
+
+fn firmware_action_error(action: &str, error: RomMError) -> CommandError {
+    if error.status == 403 {
+        return CommandError::new(
+            400,
+            format!(
+                "RomM refused the {action}: this client token needs the firmware.write scope. Re-pair the server or create a token with firmware.write in RomM."
+            ),
+        );
+    }
+    CommandError::from_romm(error)
+}
+
+fn firmware_rows(platform_row: &Value, items: Vec<Value>, bios_root: &str) -> Vec<Value> {
+    let fs_slug = or_empty(platform_row.get("fs_slug"));
+    let platform_slug = if fs_slug.is_empty() {
+        or_empty(platform_row.get("slug"))
+    } else {
+        fs_slug
+    };
+    let mut out: Vec<Value> = Vec::new();
+    for item in items {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let target = if bios_root.is_empty() {
+            String::new()
+        } else {
+            crate::domain::naming::bios_target(&item, bios_root)
+        };
+        let installed = !target.is_empty() && std::path::Path::new(&target).exists();
+        let mut row = map.clone();
+        row.insert("target".to_string(), json!(target));
+        row.insert("installed".to_string(), json!(installed));
+        row.insert("platform".to_string(), json!(platform_slug));
+        out.push(Value::Object(row));
+    }
+    out
+}
+
+fn emulation_bios_root(native: &NativeService) -> String {
+    native
+        .emulibrary()
+        .ok()
+        .and_then(|core| core.call("layout", &json!({})).ok())
+        .and_then(|layout| {
+            layout
+                .get("bios_root")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+fn resolve_platform_row(client: &RomMClient, key: &str) -> Result<Option<Value>, CommandError> {
+    let wanted = key.to_string();
+    let wanted_lower = key.to_lowercase();
+    let rows = client.platforms().map_err(CommandError::from_romm)?;
+    for row in rows {
+        let id = or_empty(row.get("id"));
+        let slug = or_empty(row.get("slug")).to_lowercase();
+        let fs_slug = or_empty(row.get("fs_slug")).to_lowercase();
+        if (!id.is_empty() && id == wanted)
+            || (!slug.is_empty() && slug == wanted_lower)
+            || (!fs_slug.is_empty() && fs_slug == wanted_lower)
+        {
+            return Ok(Some(row));
+        }
+    }
+    Ok(None)
+}
+
+/// `firmware(platform_id)`: RomM's firmware rows with the local target path,
+/// whether that file exists, and the platform's folder slug.
+fn firmware_list(
+    core: &CoreState,
+    client: &RomMClient,
+    platform_id: i64,
+) -> Result<Vec<Value>, CommandError> {
+    let key = platform_id.to_string();
+    let platform_row = resolve_platform_row(client, &key)?
+        .unwrap_or_else(|| json!({"id": platform_id, "fs_slug": "", "name": ""}));
+    let items = client.firmware(platform_id).unwrap_or_default();
+    let bios_root = emulation_bios_root(&core.native);
+    Ok(firmware_rows(&platform_row, items, &bios_root))
+}
+
+/// `GET /api/firmware/{id}`: firmware files RomM holds for one platform.
+pub fn firmware_from(core: &CoreState, platform_id: i64) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let rows = firmware_list(core, &client, platform_id)?;
+    Ok(json!({"firmware": rows}))
+}
+
+/// `POST /api/firmware/{id}/delete`: drop one firmware file from RomM.
+pub fn delete_firmware_from(core: &CoreState, firmware_id: i64) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    client
+        .delete_firmware(firmware_id)
+        .map_err(|error| firmware_action_error("delete", error))?;
+    Ok(json!({"deleted": firmware_id}))
+}
+
+/// `POST /api/firmware/upload`: spool the base64 body (up to 2 GB) to disk and
+/// stream it to RomM as one multipart part, then return the refreshed list.
+pub fn upload_firmware_from(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let platform_id = int_of(body.get("platform_id"));
+    let file_name = body
+        .get("file_name")
+        .filter(|value| value_truthy(Some(value)))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let encoded = body
+        .get("content")
+        .filter(|value| value_truthy(Some(value)))
+        .map(crate::domain::config::py_string)
+        .unwrap_or_default();
+    if platform_id <= 0 || file_name.is_empty() || encoded.is_empty() {
+        return Err(CommandError::new(
+            400,
+            "Choose a BIOS file and a platform to upload it to.",
+        ));
+    }
+    let spool = std::env::temp_dir().join(format!(
+        "rommarcade-firmware-{}.upload",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let result = (|| -> Result<Value, CommandError> {
+        {
+            use std::io::Write;
+            let mut handle = std::fs::File::create(&spool).map_err(|error| {
+                CommandError::new(
+                    500,
+                    format!("The BIOS file could not be stored for upload: {error}"),
+                )
+            })?;
+            let mut written: usize = 0;
+            for chunk in encoded.as_bytes().chunks(FIRMWARE_DECODE_STEP) {
+                let text = std::str::from_utf8(chunk)
+                    .map_err(|_| CommandError::new(400, "The BIOS file could not be decoded."))?;
+                let Some(decoded) = decode_base64_strict(text) else {
+                    return Err(CommandError::new(
+                        400,
+                        "The BIOS file could not be decoded.",
+                    ));
+                };
+                written += decoded.len();
+                if written > FIRMWARE_UPLOAD_LIMIT {
+                    return Err(CommandError::new(
+                        400,
+                        "That BIOS file is larger than 2 GB.",
+                    ));
+                }
+                handle.write_all(&decoded).map_err(|error| {
+                    CommandError::new(
+                        500,
+                        format!("The BIOS file could not be stored for upload: {error}"),
+                    )
+                })?;
+            }
+            if written == 0 {
+                return Err(CommandError::new(400, "The BIOS file is empty."));
+            }
+        }
+        let size = std::fs::metadata(&spool)
+            .map_err(|_| CommandError::new(400, "That BIOS file could not be read."))?
+            .len();
+        if size == 0 {
+            return Err(CommandError::new(400, "That BIOS file is empty."));
+        }
+        if size > FIRMWARE_UPLOAD_LIMIT as u64 {
+            return Err(CommandError::new(
+                400,
+                "That BIOS file is larger than 2 GB.",
+            ));
+        }
+        let client = active_client(core.status.config())?;
+        let uploaded = client
+            .upload_firmware_file(platform_id, &file_name, &spool)
+            .map_err(|error| firmware_action_error("upload", error))?;
+        let firmware = firmware_list(core, &client, platform_id)?;
+        Ok(json!({"uploaded": uploaded, "firmware": firmware}))
+    })();
+    let _ = std::fs::remove_file(&spool);
+    result
+}
+
 const MEDIA_DOC_LIMIT: usize = 64 * 1024 * 1024;
 const MEDIA_SCREENSHOT_LIMIT: usize = 24 * 1024 * 1024;
 
@@ -4226,6 +4417,34 @@ pub fn core_soundtrack_inspect(body: Option<Value>) -> Result<Value, CommandErro
 }
 
 #[tauri::command]
+pub fn core_firmware(
+    core: tauri::State<'_, Arc<CoreState>>,
+    platform: i64,
+) -> Result<Value, CommandError> {
+    firmware_from(&core, platform)
+}
+
+#[tauri::command]
+pub fn core_firmware_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    firmware: i64,
+) -> Result<Value, CommandError> {
+    delete_firmware_from(&core, firmware)
+}
+
+#[tauri::command]
+pub async fn core_firmware_upload(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let core = core.inner().clone();
+    let body = body.unwrap_or_else(|| json!({}));
+    tauri::async_runtime::spawn_blocking(move || upload_firmware_from(&core, &body))
+        .await
+        .map_err(|error| CommandError::new(500, format!("firmware upload failed: {error}")))?
+}
+
+#[tauri::command]
 pub fn core_rom_doc_upload(
     core: tauri::State<'_, Arc<CoreState>>,
     rom: i64,
@@ -6389,5 +6608,163 @@ mod tests {
             screenshot.error,
             "RomM refused the screenshot upload: this client token needs the assets.write scope. Re-pair the server or create a token with assets.write in RomM."
         );
+    }
+
+    #[test]
+    fn firmware_rows_add_target_installed_and_platform() {
+        let dir = temp_dir("firmware-rows");
+        let bios_root = dir.join("bios");
+        std::fs::create_dir_all(bios_root.join("psx")).unwrap();
+        std::fs::write(bios_root.join("psx").join("scph1001.bin"), b"bios").unwrap();
+        let platform = json!({"id": 180, "fs_slug": "psx", "slug": "psx"});
+        let items = vec![
+            json!({"id": 7, "file_name": "scph1001.bin", "file_path": "bios/psx"}),
+            json!({"id": 8, "file_name": "missing.bin", "file_path": "bios/psx"}),
+        ];
+        let rows = firmware_rows(&platform, items, bios_root.to_str().unwrap());
+        assert_eq!(
+            rows[0]["target"],
+            json!(bios_root
+                .join("psx")
+                .join("scph1001.bin")
+                .to_string_lossy()
+                .to_string())
+        );
+        assert_eq!(rows[0]["installed"], json!(true));
+        assert_eq!(rows[0]["platform"], json!("psx"));
+        assert_eq!(rows[1]["installed"], json!(false));
+        let no_root = firmware_rows(
+            &json!({"id": 1, "slug": "snes"}),
+            vec![json!({"id": 2, "file_name": "a.bin"})],
+            "",
+        );
+        assert_eq!(no_root[0]["target"], json!(""));
+        assert_eq!(no_root[0]["installed"], json!(false));
+        assert_eq!(no_root[0]["platform"], json!("snes"));
+    }
+
+    #[test]
+    fn firmware_reads_platforms_then_romm_firmware() {
+        let dir = temp_dir("firmware-get");
+        let (url, log) = stub_log(vec![
+            (
+                200,
+                json!([{"id": 180, "slug": "psx", "fs_slug": "psx", "name": "PlayStation"}]),
+            ),
+            (
+                200,
+                json!([{"id": 7, "file_name": "scph1001.bin", "file_path": "bios/psx"}]),
+            ),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = firmware_from(&core, 180).unwrap();
+        let rows = data["firmware"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["platform"], json!("psx"));
+        assert!(rows[0]["target"].is_string());
+        assert!(rows[0]["installed"].is_boolean());
+        let log = log.lock().unwrap();
+        assert_eq!(log.len(), 2);
+        assert!(log[0].starts_with("GET /api/platforms "), "{}", log[0]);
+        assert!(
+            log[1].starts_with("GET /api/firmware?platform_id=180 "),
+            "{}",
+            log[1]
+        );
+    }
+
+    #[test]
+    fn firmware_swallows_romm_firmware_errors_and_missing_platforms() {
+        let dir = temp_dir("firmware-empty");
+        let (url, _log) = stub_log(vec![(200, json!([])), (502, json!({"detail": "down"}))]);
+        let core = core_for(&dir, &url);
+        let data = firmware_from(&core, 999).unwrap();
+        assert_eq!(data["firmware"], json!([]));
+    }
+
+    #[test]
+    fn firmware_delete_posts_the_delete_body_and_maps_scope_refusal() {
+        let dir = temp_dir("firmware-delete");
+        let (url, log) = stub_log(vec![
+            (200, json!({"deleted": 7})),
+            (403, json!({"detail": "forbidden"})),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = delete_firmware_from(&core, 7).unwrap();
+        assert_eq!(data, json!({"deleted": 7}));
+        {
+            let log = log.lock().unwrap();
+            assert!(
+                log[0].starts_with("POST /api/firmware/delete "),
+                "{}",
+                log[0]
+            );
+            assert!(log[0].contains("\"firmware\":[7]"), "{}", log[0]);
+            assert!(log[0].contains("\"delete_from_fs\":[7]"), "{}", log[0]);
+        }
+        let refused = delete_firmware_from(&core, 8).unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.error,
+            "RomM refused the delete: this client token needs the firmware.write scope. Re-pair the server or create a token with firmware.write in RomM."
+        );
+    }
+
+    #[test]
+    fn firmware_upload_streams_the_spooled_file_then_refreshes_the_list() {
+        let dir = temp_dir("firmware-upload");
+        let content = base64_encode(b"\x00PS3UPDAT.PUP bytes");
+        let (url, log) = stub_log(vec![
+            (200, json!({"id": 7, "file_name": "PS3UPDAT.PUP"})),
+            (
+                200,
+                json!([{"id": 180, "slug": "ps3", "fs_slug": "ps3", "name": "PS3"}]),
+            ),
+            (
+                200,
+                json!([{"id": 7, "file_name": "PS3UPDAT.PUP", "file_path": "bios/ps3"}]),
+            ),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = upload_firmware_from(
+            &core,
+            &json!({"platform_id": 180, "file_name": " PS3UPDAT.PUP ", "content": content}),
+        )
+        .unwrap();
+        assert_eq!(data["uploaded"]["id"], json!(7));
+        assert_eq!(data["firmware"][0]["platform"], json!("ps3"));
+        {
+            let log = log.lock().unwrap();
+            assert_eq!(log.len(), 3);
+            assert!(
+                log[0].starts_with("POST /api/firmware?platform_id=180 "),
+                "{}",
+                log[0]
+            );
+            assert!(
+                log[0].contains("name=\"files\"; filename=\"PS3UPDAT.PUP\""),
+                "{}",
+                log[0]
+            );
+            assert!(
+                log[0].contains("Content-Type: application/octet-stream"),
+                "{}",
+                log[0]
+            );
+            assert!(log[1].starts_with("GET /api/platforms "));
+            assert!(log[2].starts_with("GET /api/firmware?platform_id=180 "));
+        }
+
+        let missing = upload_firmware_from(&core, &json!({})).unwrap_err();
+        assert_eq!(
+            missing.error,
+            "Choose a BIOS file and a platform to upload it to."
+        );
+        let bad = upload_firmware_from(
+            &core,
+            &json!({"platform_id": 180, "file_name": "b.bin", "content": "AAAA!"}),
+        )
+        .unwrap_err();
+        assert_eq!(bad.error, "The BIOS file could not be decoded.");
     }
 }

@@ -58,6 +58,20 @@ describe('Rust core transport mapping', () => {
       args: { rom: 180, fresh: true },
     })
     expect(routeToCommand('GET', '/api/roms/180/highscores')).toBeNull()
+    expect(routeToCommand('GET', '/api/firmware/180')).toEqual({
+      command: 'core_firmware',
+      args: { platform: 180 },
+    })
+    expect(routeToCommand('POST', '/api/firmware/7/delete', {})).toEqual({
+      command: 'core_firmware_delete',
+      args: { firmware: 7 },
+    })
+    expect(
+      routeToCommand('POST', '/api/firmware/upload', { platform_id: 180, file_name: 'b.bin' }),
+    ).toEqual({
+      command: 'core_firmware_upload',
+      args: { body: { platform_id: 180, file_name: 'b.bin' } },
+    })
     expect(routeToCommand('GET', '/api/roms/180/media')).toEqual({
       command: 'core_rom_media',
       args: { rom: 180 },
