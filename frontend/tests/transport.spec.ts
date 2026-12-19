@@ -42,6 +42,24 @@ describe('Rust core transport mapping', () => {
       args: { rom: 180, fresh: true },
     })
     expect(routeToCommand('GET', '/api/roms/180/highscores')).toBeNull()
+    expect(routeToCommand('GET', '/api/roms/180/media')).toEqual({
+      command: 'core_rom_media',
+      args: { rom: 180 },
+    })
+    expect(routeToCommand('GET', '/api/roms/180/media?fresh=1')).toEqual({
+      command: 'core_rom_media',
+      args: { rom: 180, fresh: true },
+    })
+    expect(routeToCommand('POST', '/api/roms/180/rescan', {})).toEqual({
+      command: 'core_rom_rescan',
+      args: { rom: 180 },
+    })
+    expect(routeToCommand('DELETE', '/api/roms/180/files/31')).toEqual({
+      command: 'core_rom_file_delete',
+      args: { rom: 180, file: 31 },
+    })
+    expect(routeToCommand('GET', '/api/media/180/manual')).toBeNull()
+    expect(routeToCommand('POST', '/api/roms/180/media/manual/upload', {})).toBeNull()
     expect(routeToCommand('GET', '/api/log?lines=500')).toEqual({
       command: 'core_log_tail',
       args: { lines: 500 },

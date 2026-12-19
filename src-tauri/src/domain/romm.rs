@@ -535,6 +535,38 @@ impl RomMClient {
         Ok(if data.is_object() { data } else { json!({}) })
     }
 
+    /// `POST /api/tasks/scan` narrowed to one game: a quick scan of that ROM.
+    pub fn scan_rom(&self, rom_id: i64) -> Result<Value, RomMError> {
+        let body = json!({"type": "quick", "roms_ids": [rom_id]});
+        let data = self.json(
+            "POST",
+            "/api/tasks/scan",
+            &[],
+            Some(&body),
+            Some(Duration::from_secs(60)),
+        )?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    /// `DELETE /api/roms/{id}/files/{file_id}`: one RomFile row and its bytes.
+    pub fn delete_rom_file(&self, rom_id: i64, file_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "DELETE",
+            &format!("/api/roms/{rom_id}/files/{file_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    /// `POST /api/roms/delete`: a whole game — the row, its files on disk and
+    /// its resources in one request.
+    pub fn delete_rom(&self, rom_id: i64) -> Result<Value, RomMError> {
+        let body = json!({"roms": [rom_id], "delete_from_fs": [rom_id]});
+        let data = self.json("POST", "/api/roms/delete", &[], Some(&body), None)?;
+        Ok(if data.is_object() { data } else { json!({}) })
+    }
+
     /// `GET /api/roms/{id}/similar?limit=N`: RomM's similarity rows.  Stock
     /// builds without the similarity index answer 404/405; the caller decides
     /// what that means.

@@ -178,6 +178,25 @@ export function routeToCommand(
       ...(fresh === '1' || fresh === 'true' || fresh === 'yes' ? { fresh: true } : {}),
     })
   }
+  const mediaRoute = path.match(/^\/api\/roms\/(\d+)\/media$/)
+  if (upper === 'GET' && mediaRoute) {
+    const fresh = (url.searchParams.get('fresh') ?? '').toLowerCase()
+    return invocation('core_rom_media', {
+      rom: Number(mediaRoute[1] ?? ''),
+      ...(fresh === '1' || fresh === 'true' || fresh === 'yes' ? { fresh: true } : {}),
+    })
+  }
+  const rescanRoute = path.match(/^\/api\/roms\/(\d+)\/rescan$/)
+  if (upper === 'POST' && rescanRoute) {
+    return invocation('core_rom_rescan', { rom: Number(rescanRoute[1] ?? '') })
+  }
+  const fileDeleteRoute = path.match(/^\/api\/roms\/(\d+)\/files\/(\d+)$/)
+  if (upper === 'DELETE' && fileDeleteRoute) {
+    return invocation('core_rom_file_delete', {
+      rom: Number(fileDeleteRoute[1] ?? ''),
+      file: Number(fileDeleteRoute[2] ?? ''),
+    })
+  }
   const igdbRoute = path.match(/^\/api\/roms\/by-igdb\/(\d+)$/)
   if (upper === 'GET' && igdbRoute) {
     return invocation('core_rom_by_igdb', { igdb: Number(igdbRoute[1] ?? '') })
