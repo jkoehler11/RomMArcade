@@ -591,6 +591,209 @@ pub fn emulation_status_from(native: &NativeService, config: &ConfigStore) -> Va
     emulation_status_payload(config, &library)
 }
 
+fn require_emulation_core(
+    core: &CoreState,
+) -> Result<Arc<crate::native::emulibrary::EmuLibrary>, CommandError> {
+    let config = core.status.config();
+    if !emulation_enabled(config) {
+        return Err(CommandError::new(
+            409,
+            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+        ));
+    }
+    let library = core
+        .native
+        .emulibrary()
+        .map_err(|error| CommandError::new(409, error.message))?;
+    match library.call("status", &json!({})) {
+        Ok(status) => {
+            let available = status
+                .get("available")
+                .map(crate::domain::config::truthy)
+                .unwrap_or(false);
+            if !available {
+                let reason = status
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or("EmuLibrary is unavailable.")
+                    .to_string();
+                return Err(CommandError::new(409, reason));
+            }
+        }
+        Err(error) => return Err(CommandError::new(409, error.message)),
+    }
+    Ok(library)
+}
+
+fn input_mapping(
+    library: &crate::native::emulibrary::EmuLibrary,
+    platform: &str,
+) -> Result<Option<Value>, CommandError> {
+    match library.call("platform_mapping", &json!({"platform": platform})) {
+        Ok(value) if value.is_object() => Ok(Some(value)),
+        Ok(_) => Ok(None),
+        Err(error) if error.code.as_deref() == Some("PLATFORM_NOT_FOUND") => Ok(None),
+        Err(error) => Err(CommandError::new(
+            502,
+            format!(
+                "EmuLibrary could not inspect this platform: {}",
+                error.message
+            ),
+        )),
+    }
+}
+
+/// The emulator `platform_info` picks for `/api/emulation/input`: the remembered
+/// choice when the catalogue still offers it, otherwise the first installed
+/// emulator in catalogue order, otherwise the platform's default.
+fn chosen_input_emulator(mapping: &Value, preferred: &str) -> (String, String) {
+    let rows: Vec<&Value> = mapping
+        .get("emulators")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().collect())
+        .unwrap_or_default();
+    let row_id = |row: &Value| {
+        row.get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let row_name = |row: &Value| {
+        let id = row_id(row);
+        row.get("name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&id)
+            .to_string()
+    };
+    if !preferred.is_empty() {
+        if let Some(row) = rows.iter().find(|row| row_id(row) == preferred) {
+            return (row_id(row), row_name(row));
+        }
+    }
+    if let Some(row) = rows.iter().find(|row| {
+        row.get("installed")
+            .map(crate::domain::config::truthy)
+            .unwrap_or(false)
+    }) {
+        return (row_id(row), row_name(row));
+    }
+    let launcher = mapping
+        .get("launcher")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let launcher_name = mapping
+        .get("launcher_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if !launcher.is_empty() {
+        if let Some(row) = rows.iter().find(|row| row_id(row) == launcher) {
+            return (row_id(row), row_name(row));
+        }
+    }
+    if let Some(row) = rows.first() {
+        return (row_id(row), row_name(row));
+    }
+    (launcher, launcher_name)
+}
+
+fn input_py_text(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => String::new(),
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        Some(Value::Bool(true)) => "True".to_string(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// `GET /api/emulation/input`: the platform's emulator and whether a connected
+/// pad is bound to Azahar's config.
+pub fn emulation_input_from(core: &CoreState, platform: &str) -> Result<Value, CommandError> {
+    if platform.is_empty() {
+        return Err(CommandError::new(400, "A platform is required."));
+    }
+    let library = require_emulation_core(core)?;
+    let mapping = input_mapping(&library, platform)?;
+    let (platform_out, emulator_id, emulator_name) = match mapping {
+        None => (platform.to_string(), String::new(), String::new()),
+        Some(mapping) => {
+            let preferred = emulator_choice(core.status.config(), &core.native, platform);
+            let (id, name) = chosen_input_emulator(&mapping, &preferred);
+            let canonical = mapping
+                .get("platform")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .unwrap_or(platform)
+                .to_string();
+            (canonical, id, name)
+        }
+    };
+    let supported = emulator_id == "azahar";
+    let pads_seen = crate::domain::inputs::pads();
+    let input = if supported {
+        crate::domain::inputs::azahar_input_status(None)
+    } else {
+        let subject = if emulator_name.is_empty() {
+            "This emulator".to_string()
+        } else {
+            emulator_name.clone()
+        };
+        json!({
+            "ready": false,
+            "reason": format!(
+                "{subject} keeps its own controller settings; RomMArcade only binds Azahar's pad for you."
+            ),
+            "config": "",
+            "profile": "",
+            "profiles": [],
+        })
+    };
+    Ok(json!({
+        "platform": platform_out,
+        "emulator": emulator_id,
+        "emulator_name": emulator_name,
+        "supported": supported,
+        "pads": pads_seen,
+        "input": input,
+    }))
+}
+
+/// `POST /api/emulation/input`: write and select Azahar's pad profile now.
+pub fn emulation_prepare_input_from(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let platform = input_py_text(body.get("platform"));
+    if !platform.is_empty() {
+        let library = require_emulation_core(core)?;
+        if let Some(mapping) = input_mapping(&library, &platform)? {
+            let preferred = emulator_choice(core.status.config(), &core.native, &platform);
+            let (emulator_id, emulator_name) = chosen_input_emulator(&mapping, &preferred);
+            if !emulator_id.is_empty() && emulator_id != "azahar" {
+                let name = if emulator_name.is_empty() {
+                    emulator_id
+                } else {
+                    emulator_name
+                };
+                return Err(CommandError::new(
+                    409,
+                    format!("{name} does not take a pad profile from RomMArcade."),
+                ));
+            }
+        }
+    }
+    let mut result = crate::domain::inputs::ensure_azahar_pad(
+        None,
+        true,
+        Some(&crate::domain::paths::data_dir()),
+    );
+    if let Some(map) = result.as_object_mut() {
+        map.insert("pads".to_string(), json!(crate::domain::inputs::pads()));
+    }
+    Ok(json!({"input": result}))
+}
+
 /// `GET /api/emulation/layout`: the same refusals Python's
 /// `require_emulation()` gives before it asks the core for the layout.
 pub fn emulation_layout_from(
@@ -4201,6 +4404,22 @@ pub fn core_emulation_emulators(
 }
 
 #[tauri::command]
+pub fn core_emulation_input(
+    core: tauri::State<'_, Arc<CoreState>>,
+    platform: String,
+) -> Result<Value, CommandError> {
+    emulation_input_from(&core, &platform)
+}
+
+#[tauri::command]
+pub fn core_emulation_prepare_input(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    emulation_prepare_input_from(&core, &body.unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
 pub fn core_emulation_bios(
     core: tauri::State<'_, Arc<CoreState>>,
     platform: Option<String>,
@@ -7152,5 +7371,56 @@ mod tests {
         );
         let empty = set_music_favorite_from(&core, &json!({"rom_file_ids": [0, "x"]})).unwrap_err();
         assert_eq!(empty.error, "Send the track ids to star.");
+    }
+
+    #[test]
+    fn chosen_input_emulator_prefers_the_choice_then_first_installed_then_default() {
+        let mapping = json!({
+            "platform": "3ds",
+            "launcher": "azahar",
+            "launcher_name": "Azahar",
+            "emulators": [
+                {"id": "citra", "name": "Citra", "installed": false},
+                {"id": "azahar", "name": "Azahar", "installed": true},
+                {"id": "lime3ds", "name": "Lime3DS", "installed": false},
+            ],
+        });
+        assert_eq!(
+            chosen_input_emulator(&mapping, "lime3ds"),
+            ("lime3ds".to_string(), "Lime3DS".to_string())
+        );
+        assert_eq!(
+            chosen_input_emulator(&mapping, ""),
+            ("azahar".to_string(), "Azahar".to_string())
+        );
+        let both_installed = json!({
+            "platform": "3ds",
+            "launcher": "azahar",
+            "launcher_name": "Azahar",
+            "emulators": [
+                {"id": "citra", "name": "Citra", "installed": true},
+                {"id": "azahar", "name": "Azahar", "installed": true},
+            ],
+        });
+        assert_eq!(
+            chosen_input_emulator(&both_installed, ""),
+            ("citra".to_string(), "Citra".to_string())
+        );
+        let none_installed = json!({
+            "platform": "3ds",
+            "launcher": "azahar",
+            "launcher_name": "Azahar",
+            "emulators": [
+                {"id": "citra", "name": "Citra", "installed": false},
+                {"id": "azahar", "name": "Azahar", "installed": false},
+            ],
+        });
+        assert_eq!(
+            chosen_input_emulator(&none_installed, ""),
+            ("azahar".to_string(), "Azahar".to_string())
+        );
+        assert_eq!(input_py_text(Some(&json!(null))), "");
+        assert_eq!(input_py_text(Some(&json!("3ds"))), "3ds");
+        assert_eq!(input_py_text(Some(&json!(7))), "7");
     }
 }

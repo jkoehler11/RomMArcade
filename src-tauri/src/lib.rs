@@ -122,6 +122,8 @@ pub fn run() {
             commands::core::core_update_check,
             commands::core::core_update_dismiss,
             commands::core::core_emulation_status,
+            commands::core::core_emulation_input,
+            commands::core::core_emulation_prepare_input,
             commands::core::core_emulation_layout,
             commands::core::core_emulation_launch_plan,
             commands::core::core_emulation_layout_set,

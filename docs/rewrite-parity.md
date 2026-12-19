@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 76 ported, 103 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 78 ported, 101 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -75,6 +75,8 @@ Summary: 179 routes, 76 ported, 103 in progress, 0 stays in Python, 0 dropped.
 | POST | `/api/music/favorite` | ported | `core_music_favorite` | `commands/core.rs`: `set_music_favorite_from` |
 | POST | `/api/window/{action}` (close, drag, maximize, minimize) | ported | `core_window_action` | `commands/window.rs`; the Tauri client now routes `api.windowAction` through the transport |
 | POST | `/api/window/fullscreen` | ported | `core_window_fullscreen` | `commands/window.rs`; `api.windowFullscreen` routes through the transport |
+| GET | `/api/emulation/input` | ported | `core_emulation_input` | `commands/core.rs`: `emulation_input_from` / `domain/inputs.rs` |
+| POST | `/api/emulation/input` | ported | `core_emulation_prepare_input` | `commands/core.rs`: `emulation_prepare_input_from` / `domain/inputs.rs` |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` (hi2txt lookup, Java, definitions, bundled games list) |
 | GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
 | POST | `/api/roms/{id}/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (quick scan of one game; 400 tasks.run refusal) |
@@ -152,8 +154,8 @@ caches follow the same file.
 | POST | `/api/emulation/cores/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/emulation/cores/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/emulators` | ported | `core_emulation_emulators` | `commands/core.rs`: `emulation_emulators_from` |
-| GET | `/api/emulation/input` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/input` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/input` | ported | `core_emulation_input` | `commands/core.rs`: `emulation_input_from`; `domain/inputs.rs` Azahar status (native `platform_mapping` + config choice) |
+| POST | `/api/emulation/input` | ported | `core_emulation_prepare_input` | `commands/core.rs`: `emulation_prepare_input_from`; `domain/inputs.rs` `ensure_azahar_pad` (profile rewrite, backup, state file) |
 | POST | `/api/emulation/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/jobs` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/emulation/jobs/([A-Za-z0-9_-]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |

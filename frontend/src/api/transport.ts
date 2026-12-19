@@ -378,6 +378,14 @@ export function routeToCommand(
       platform: url.searchParams.get('platform') ?? '',
     })
   }
+  if (upper === 'GET' && path === '/api/emulation/input') {
+    return invocation('core_emulation_input', {
+      platform: url.searchParams.get('platform') ?? '',
+    })
+  }
+  if (upper === 'POST' && path === '/api/emulation/input') {
+    return invocation('core_emulation_prepare_input', { body: body ?? {} })
+  }
   if (upper === 'GET' && path === '/api/emulation/bios') {
     return invocation('core_emulation_bios', {
       platform: url.searchParams.get('platform') ?? '',
