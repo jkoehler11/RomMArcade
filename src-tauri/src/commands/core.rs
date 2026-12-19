@@ -916,6 +916,28 @@ pub fn displays_payload(status: &StatusService) -> Value {
     result
 }
 
+/// `GET /api/controllers`: controller hardware and the active profile.
+/// Python caches the probe for two seconds; probing on every read is the same
+/// answer without the stale window, and `fresh` therefore changes nothing.
+pub fn controllers_payload(status: &StatusService, _fresh: bool) -> Value {
+    let config_value = status.config().get();
+    let section = config_value
+        .get("controller")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let override_value = section
+        .get("profile")
+        .filter(|value| crate::domain::config::truthy(value))
+        .cloned()
+        .unwrap_or_else(|| json!("auto"));
+    let start_exits_game = section
+        .get("start_exits_game")
+        .map(crate::domain::config::truthy)
+        .unwrap_or(true);
+    let rows = crate::domain::controllers::detect_controllers();
+    crate::domain::controllers::status(&override_value, start_exits_game, &rows)
+}
+
 /// `GET /api/emulation/emulators`: the native emulator inventory, optionally
 /// narrowed to one platform.
 pub fn emulation_emulators_from(
@@ -4115,6 +4137,14 @@ pub fn core_displays(status: tauri::State<'_, Arc<StatusService>>) -> Value {
     displays_payload(&status)
 }
 
+#[tauri::command]
+pub fn core_controllers(
+    status: tauri::State<'_, Arc<StatusService>>,
+    fresh: Option<bool>,
+) -> Value {
+    controllers_payload(&status, fresh.unwrap_or(false))
+}
+
 fn focus_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
@@ -4363,6 +4393,27 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
+
+    #[test]
+    fn controllers_payload_reads_the_profile_override_and_start_exits_setting() {
+        let dir = temp_dir("controllers");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        let status = StatusService::new(store);
+        let payload = controllers_payload(&status, false);
+        assert_eq!(payload["override"], json!("auto"));
+        assert_eq!(payload["start_exits_game"], json!(true));
+        assert!(payload["keyboard"].is_boolean());
+        assert_eq!(payload["profiles"].as_array().unwrap().len(), 6);
+        status
+            .config()
+            .update(&json!({"controller": {"profile": "playstation", "start_exits_game": false}}))
+            .unwrap();
+        let payload = controllers_payload(&status, true);
+        assert_eq!(payload["profile"], json!("playstation"));
+        assert_eq!(payload["override"], json!("playstation"));
+        assert_eq!(payload["start_exits_game"], json!(false));
+        assert_eq!(payload["labels"]["accept"], json!("Cross"));
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

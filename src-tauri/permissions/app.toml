@@ -42,6 +42,7 @@ commands.allow = [
   "core_config_get",
   "core_debug",
   "core_displays",
+  "core_controllers",
   "core_deeplink_get",
   "core_deeplink_push",
   "core_rom_similar",

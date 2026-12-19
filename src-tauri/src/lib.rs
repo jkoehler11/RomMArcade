@@ -82,6 +82,7 @@ pub fn run() {
             commands::core::core_config_get,
             commands::core::core_debug,
             commands::core::core_displays,
+            commands::core::core_controllers,
             commands::core::core_deeplink_get,
             commands::core::core_deeplink_push,
             commands::core::core_rom_similar,

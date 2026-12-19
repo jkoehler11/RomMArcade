@@ -21,6 +21,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_displays',
       args: {},
     })
+    expect(routeToCommand('GET', '/api/controllers')).toEqual({
+      command: 'core_controllers',
+      args: { fresh: false },
+    })
+    expect(routeToCommand('GET', '/api/controllers?fresh=1')).toEqual({
+      command: 'core_controllers',
+      args: { fresh: true },
+    })
     expect(routeToCommand('GET', '/api/deeplink')).toEqual({
       command: 'core_deeplink_get',
       args: {},

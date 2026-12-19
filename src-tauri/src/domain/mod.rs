@@ -5,6 +5,7 @@
 
 pub mod audiotags;
 pub mod config;
+pub mod controllers;
 pub mod deeplink;
 pub mod displays;
 pub mod downloads;
