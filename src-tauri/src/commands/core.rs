@@ -1172,6 +1172,172 @@ fn library_items(core: &CoreState) -> Result<Vec<Value>, CommandError> {
     Ok(report.items)
 }
 
+const SIMILAR_TTL: Duration = Duration::from_secs(300);
+
+/// `_playable_similar`: the shelf entry a similarity row can open, following
+/// a version group.  A row that is itself on the shelf answers as-is;
+/// otherwise its linked siblings whose title normalises the same are the
+/// candidates, and the shelf's preferred one wins.
+pub fn playable_similar(rom: &Value, games: &HashMap<i64, Value>) -> Option<Value> {
+    let ident = int_of(rom.get("id"));
+    if let Some(entry) = games.get(&ident) {
+        return Some(entry.clone());
+    }
+    let name = crate::domain::library::rom_name_key(rom);
+    let mut siblings: Vec<&Value> = Vec::new();
+    if let Some(items) = rom.get("sibling_roms").and_then(Value::as_array) {
+        for sibling in items {
+            let id = int_of(sibling.get("id"));
+            if let Some(entry) = games.get(&id) {
+                if crate::domain::library::rom_name_key(entry) == name {
+                    siblings.push(entry);
+                }
+            }
+        }
+    }
+    siblings
+        .into_iter()
+        .min_by_key(|entry| crate::domain::library::rom_preference(entry))
+        .cloned()
+}
+
+fn rounded_score(value: Option<&Value>) -> f64 {
+    let number = match value {
+        Some(Value::Number(number)) => number.as_f64().unwrap_or(0.0),
+        Some(Value::String(text)) => text.trim().parse::<f64>().unwrap_or(0.0),
+        Some(Value::Bool(true)) => 1.0,
+        _ => 0.0,
+    };
+    if !number.is_finite() {
+        return 0.0;
+    }
+    (number * 10000.0).round() / 10000.0
+}
+
+/// Shape one `GET /api/roms/{id}/similar` answer: resolve each row onto the
+/// playable shelf entry, drop unresolvable ones, dedupe and keep RomM's order.
+pub fn similar_payload(rom_id: i64, rows: &[Value], library: &[Value]) -> Value {
+    let games: HashMap<i64, Value> = library
+        .iter()
+        .filter_map(|entry| {
+            let id = entry.get("id").filter(|value| !value.is_null())?;
+            Some((int_of(Some(id)), entry.clone()))
+        })
+        .collect();
+    let mut items: Vec<Value> = Vec::new();
+    let mut seen: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    for row in rows {
+        let Some(rom) = row.get("rom").filter(|value| value.is_object()) else {
+            continue;
+        };
+        if !value_truthy(rom.get("id")) {
+            continue;
+        }
+        let game = if games.is_empty() {
+            Some(rom.clone())
+        } else {
+            playable_similar(rom, &games)
+        };
+        let Some(game) = game else {
+            continue;
+        };
+        let has_id = game
+            .get("id")
+            .map(|value| value_truthy(Some(value)))
+            .unwrap_or(false);
+        if !has_id {
+            continue;
+        }
+        let ident = int_of(game.get("id"));
+        if !seen.insert(ident) {
+            continue;
+        }
+        let name = {
+            let value = or_empty(game.get("name"));
+            if value.is_empty() {
+                or_empty(game.get("fs_name"))
+            } else {
+                value
+            }
+        };
+        let platform_name = {
+            let value = or_empty(game.get("platform_display_name"));
+            if value.is_empty() {
+                or_empty(game.get("platform_slug"))
+            } else {
+                value
+            }
+        };
+        let reasons: Vec<Value> = row
+            .get("reasons")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter(|reason| reason.is_object())
+                    .map(|reason| {
+                        json!({
+                            "facet": or_empty(reason.get("facet")),
+                            "value": or_empty(reason.get("value")),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        items.push(json!({
+            "id": ident,
+            "name": name,
+            "platform_name": platform_name,
+            "platform_slug": or_empty(game.get("platform_slug")),
+            "cover": value_truthy(game.get("path_cover_large"))
+                || value_truthy(game.get("url_cover")),
+            "score": rounded_score(row.get("score")),
+            "reasons": reasons,
+        }));
+    }
+    json!({"rom_id": rom_id, "items": items, "unsupported": false})
+}
+
+/// `GET /api/roms/{id}/similar` (route flag `fresh`): RomM's similarity index
+/// resolved onto this library's shelf, cached for five minutes.  A build
+/// without the index answers `unsupported: true` instead of an error.
+pub fn similar_roms_from(
+    core: &CoreState,
+    rom_id: i64,
+    fresh: bool,
+) -> Result<Value, CommandError> {
+    let config = core.status.config();
+    let server_id = active_server_id(config);
+    let key = format!("similar:{server_id}:{rom_id}");
+    if !fresh {
+        let state = core
+            .notes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((at, value)) = state.achievements.get(&key) {
+            if at.elapsed() < SIMILAR_TTL {
+                return Ok(value.clone());
+            }
+        }
+    }
+    let client = active_client(config)?;
+    let payload = match client.similar_roms(rom_id, 12) {
+        Ok(rows) => {
+            let library = library_items(core)?;
+            similar_payload(rom_id, &rows, &library)
+        }
+        Err(error) if error.status == 404 || error.status == 405 => {
+            json!({"rom_id": rom_id, "items": [], "unsupported": true})
+        }
+        Err(error) => return Err(CommandError::from_romm(error)),
+    };
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .achievements
+        .insert(key, (Instant::now(), payload.clone()));
+    Ok(payload)
+}
+
 /// `GET /api/genres`: genre labels and counts over the visible shelf, optionally
 /// narrowed to one platform key (id, slug or fs_slug).
 pub fn genres_from(core: &CoreState, platform_key: &str) -> Result<Value, CommandError> {
@@ -3302,6 +3468,27 @@ pub fn core_deeplink_push(
 }
 
 #[tauri::command]
+pub fn core_rom_similar(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    similar_roms_from(&core, rom, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_highscores_status(
+    status: tauri::State<'_, Arc<StatusService>>,
+    app: tauri::AppHandle,
+) -> Value {
+    let resource = {
+        use tauri::Manager;
+        app.path().resource_dir().ok()
+    };
+    crate::domain::highscores::status_payload(status.config(), resource.as_deref())
+}
+
+#[tauri::command]
 pub fn core_config_test(
     status: tauri::State<'_, Arc<StatusService>>,
     body: Option<Value>,
@@ -4756,5 +4943,115 @@ mod tests {
         )
         .unwrap();
         assert_eq!(config.active_server().unwrap()["id"], json!("srv_two"));
+    }
+
+    #[test]
+    fn similar_payload_resolves_shelf_entries_and_versions() {
+        let library = vec![
+            json!({"id": 10, "name": "Super Metroid (USA)", "platform_slug": "snes",
+                   "platform_display_name": "Super Nintendo", "path_cover_large": "/c.jpg",
+                   "is_main_sibling": true, "fs_size_bytes": 100}),
+            json!({"id": 11, "name": "Super Metroid (Japan)", "platform_slug": "snes",
+                   "url_cover": "http://c/img", "is_main_sibling": false, "fs_size_bytes": 200}),
+        ];
+        let rows = vec![
+            json!({"rom": {"id": 10}, "score": 0.912345,
+                   "reasons": [{"facet": "genre", "value": "Action"}]}),
+            json!({"rom": {"id": 99, "name": "Super Metroid (Beta)",
+                            "sibling_roms": [{"id": 11}, {"id": 10}]}, "score": 0.5}),
+            json!({"rom": {"id": 98, "name": "Other Game",
+                            "sibling_roms": [{"id": 10}]}}),
+            json!({"rom": {"id": 12, "name": "Not On Shelf"}}),
+            json!({"rom": {"id": 0}}),
+            json!({"not_a_rom": true}),
+            json!({"rom": {"id": 11}, "score": "0.25"}),
+        ];
+        let data = similar_payload(180, &rows, &library);
+        let items = data["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["id"], json!(10));
+        assert_eq!(items[0]["name"], json!("Super Metroid (USA)"));
+        assert_eq!(items[0]["platform_name"], json!("Super Nintendo"));
+        assert_eq!(items[0]["platform_slug"], json!("snes"));
+        assert_eq!(items[0]["cover"], json!(true));
+        assert_eq!(items[0]["score"], json!(0.9123));
+        assert_eq!(
+            items[0]["reasons"],
+            json!([{"facet": "genre", "value": "Action"}])
+        );
+        assert_eq!(items[1]["id"], json!(11));
+        assert_eq!(items[1]["platform_name"], json!("snes"));
+        assert_eq!(items[1]["cover"], json!(true));
+        assert_eq!(items[1]["score"], json!(0.25));
+        assert_eq!(items[1]["reasons"], json!([]));
+        assert_eq!(data["rom_id"], json!(180));
+        assert_eq!(data["unsupported"], json!(false));
+    }
+
+    #[test]
+    fn similar_roms_reads_the_index_resolves_against_the_library_and_caches() {
+        let dir = temp_dir("similar-fetch");
+        let rows = json!([
+            {"rom": {"id": 12}, "score": 0.87654,
+             "reasons": [{"facet": "genre", "value": "Action"}]},
+            {"rom": {"id": 404}, "score": 0.1}
+        ]);
+        let library = json!({"items": [
+            {"id": 12, "name": "Super Metroid", "platform_slug": "snes",
+             "platform_fs_slug": "snes", "platform_display_name": "SNES",
+             "path_cover_large": "/c.jpg",
+             "files": [{"file_name": "Super Metroid.sfc", "is_top_level": true,
+                        "category": "game"}]}
+        ], "total": 1});
+        let (url, log) = stub_log(vec![
+            (200, rows.clone()),
+            (200, library.clone()),
+            (200, rows),
+            (200, library),
+        ]);
+        let core = core_for(&dir, &url);
+        let first = similar_roms_from(&core, 180, false).unwrap();
+        assert_eq!(first["rom_id"], json!(180));
+        assert_eq!(first["unsupported"], json!(false));
+        let items = first["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["id"], json!(12));
+        assert_eq!(items[0]["name"], json!("Super Metroid"));
+        assert_eq!(items[0]["platform_name"], json!("SNES"));
+        assert_eq!(items[0]["cover"], json!(true));
+        assert_eq!(items[0]["score"], json!(0.8765));
+        assert_eq!(items[0]["reasons"][0]["facet"], json!("genre"));
+        assert_eq!(log.lock().unwrap().len(), 2);
+        assert!(
+            log.lock().unwrap()[0].starts_with("GET /api/roms/180/similar?limit=12 "),
+            "{:?}",
+            log.lock().unwrap()
+        );
+
+        let cached = similar_roms_from(&core, 180, false).unwrap();
+        assert_eq!(cached, first);
+        assert_eq!(log.lock().unwrap().len(), 2);
+
+        let fresh = similar_roms_from(&core, 180, true).unwrap();
+        assert_eq!(fresh["items"].as_array().unwrap().len(), 1);
+        // The library snapshot is cached on its own, so only the similarity
+        // request went out again.
+        assert_eq!(log.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn similar_roms_on_a_build_without_the_index_reads_unsupported_and_caches_it() {
+        let dir = temp_dir("similar-unsupported");
+        let (url, log) = stub_log(vec![(405, json!({"detail": "Method Not Allowed"}))]);
+        let core = core_for(&dir, &url);
+        let data = similar_roms_from(&core, 77, false).unwrap();
+        assert_eq!(
+            data,
+            json!({"rom_id": 77, "items": [], "unsupported": true})
+        );
+        assert_eq!(log.lock().unwrap().len(), 1);
+        let again = similar_roms_from(&core, 77, false).unwrap();
+        assert_eq!(again["unsupported"], json!(true));
+        assert_eq!(log.lock().unwrap().len(), 1);
     }
 }

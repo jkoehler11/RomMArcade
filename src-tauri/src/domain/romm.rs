@@ -535,6 +535,22 @@ impl RomMClient {
         Ok(if data.is_object() { data } else { json!({}) })
     }
 
+    /// `GET /api/roms/{id}/similar?limit=N`: RomM's similarity rows.  Stock
+    /// builds without the similarity index answer 404/405; the caller decides
+    /// what that means.
+    pub fn similar_roms(&self, rom_id: i64, limit: i64) -> Result<Vec<Value>, RomMError> {
+        let limit = limit.clamp(1, 50);
+        let params = [("limit".to_string(), limit.to_string())];
+        let data = self.json(
+            "GET",
+            &format!("/api/roms/{rom_id}/similar"),
+            &params,
+            None,
+            None,
+        )?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
     /// `GET /api/roms/by-metadata-provider?igdb_id=N`: the local ROM carrying
     /// that IGDB id, or `None` when RomM answers 404.
     pub fn rom_by_igdb(&self, igdb_id: i64) -> Result<Option<Value>, RomMError> {
