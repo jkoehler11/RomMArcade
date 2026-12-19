@@ -10,6 +10,7 @@ pub mod deeplink;
 pub mod displays;
 pub mod downloads;
 pub mod highscores;
+pub mod inputs;
 pub mod library;
 pub mod media;
 pub mod music;

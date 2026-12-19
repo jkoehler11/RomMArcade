@@ -41,6 +41,14 @@ describe('Rust core transport mapping', () => {
       command: 'core_window_fullscreen',
       args: { body: { fullscreen: null } },
     })
+    expect(routeToCommand('GET', '/api/emulation/input?platform=3ds')).toEqual({
+      command: 'core_emulation_input',
+      args: { platform: '3ds' },
+    })
+    expect(routeToCommand('POST', '/api/emulation/input', { platform: '3ds' })).toEqual({
+      command: 'core_emulation_prepare_input',
+      args: { body: { platform: '3ds' } },
+    })
     expect(routeToCommand('GET', '/api/music')).toEqual({
       command: 'core_music_home',
       args: { fresh: false },

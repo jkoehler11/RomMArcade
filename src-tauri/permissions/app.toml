@@ -82,6 +82,8 @@ commands.allow = [
   "core_update_check",
   "core_update_dismiss",
   "core_emulation_status",
+  "core_emulation_input",
+  "core_emulation_prepare_input",
   "core_emulation_layout",
   "core_emulation_launch_plan",
   "core_emulation_layout_set",
