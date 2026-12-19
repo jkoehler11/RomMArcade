@@ -40,6 +40,16 @@ function invocation(command: string, args: Record<string, unknown>): CommandRout
   return { command, args }
 }
 
+/** Query parameters as an object, repeated `platform_ids` kept as a list. */
+function musicQuery(url: URL): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const key of Array.from(new Set(url.searchParams.keys()))) {
+    if (key === 'platform_ids') out[key] = url.searchParams.getAll(key)
+    else out[key] = url.searchParams.getAll(key).slice(-1)[0] ?? ''
+  }
+  return out
+}
+
 /**
  * Map a request to its Rust command, or `null` to leave it on HTTP.
  * Exported for the transport contract test.
@@ -73,6 +83,28 @@ export function routeToCommand(
     return invocation('core_controllers', {
       fresh: ['1', 'true', 'yes'].includes(freshParam),
     })
+  }
+  if (upper === 'GET' && path === '/api/music') {
+    const freshParam = (url.searchParams.get('fresh') ?? '').toLowerCase()
+    return invocation('core_music_home', {
+      fresh: ['1', 'true', 'yes'].includes(freshParam),
+    })
+  }
+  if (upper === 'GET' && path === '/api/music/games') {
+    return invocation('core_music_games', { params: musicQuery(url) })
+  }
+  const musicFacetRoute = path.match(/^\/api\/music\/facets\/([a-z-]+)$/)
+  if (upper === 'GET' && musicFacetRoute) {
+    return invocation('core_music_facets', {
+      kind: decodeURIComponent(musicFacetRoute[1] ?? ''),
+      params: musicQuery(url),
+    })
+  }
+  if (upper === 'GET' && path === '/api/music/playlists') {
+    return invocation('core_music_playlists', {})
+  }
+  if (upper === 'POST' && path === '/api/music/favorite') {
+    return invocation('core_music_favorite', { body: body ?? {} })
   }
   if (upper === 'GET' && path === '/api/deeplink') {
     return invocation('core_deeplink_get', {})

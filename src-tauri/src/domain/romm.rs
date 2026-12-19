@@ -110,6 +110,15 @@ fn quote_plus(value: &str) -> String {
     out
 }
 
+/// Python `self.json(...) or {}`: falsy JSON answers collapse to an object.
+fn or_empty_object(data: Value) -> Value {
+    if crate::domain::config::truthy(&data) {
+        data
+    } else {
+        json!({})
+    }
+}
+
 /// `urllib.parse.quote(value)` with the default safe `'/'`: the RFC 5987
 /// file name in a multipart upload's Content-Disposition.
 fn quote_filename(value: &str) -> String {
@@ -717,6 +726,36 @@ impl RomMClient {
         });
         let data = self.json("POST", "/api/firmware/delete", &[], Some(&body), None)?;
         Ok(if data.is_object() { data } else { json!({}) })
+    }
+
+    /// `GET /api/music/stats`: RomM soundtrack totals.
+    pub fn music_stats(&self) -> Result<Value, RomMError> {
+        let data = self.json("GET", "/api/music/stats", &[], None, None)?;
+        Ok(or_empty_object(data))
+    }
+
+    /// `GET /api/music/{kind}`: games, albums, artists, genres, platforms, years.
+    pub fn music_facet(&self, kind: &str, params: &[(String, String)]) -> Result<Value, RomMError> {
+        let data = self.json("GET", &format!("/api/music/{kind}"), params, None, None)?;
+        Ok(or_empty_object(data))
+    }
+
+    /// `GET /api/music/playlists`: RomM's music playlists.
+    pub fn music_playlists(&self) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", "/api/music/playlists", &[], None, None)?;
+        let rows = data.as_array().cloned().unwrap_or_default();
+        Ok(rows.into_iter().filter(|row| row.is_object()).collect())
+    }
+
+    /// `POST`/`DELETE /api/music/favorites`: star or unstar tracks.
+    pub fn set_music_favorite(
+        &self,
+        rom_file_ids: &[i64],
+        favorite: bool,
+    ) -> Result<Value, RomMError> {
+        let method = if favorite { "POST" } else { "DELETE" };
+        let body = json!({"rom_file_ids": rom_file_ids});
+        self.json(method, "/api/music/favorites", &[], Some(&body), None)
     }
 
     /// `GET /api/tasks/{id}`: RomM's background task status.

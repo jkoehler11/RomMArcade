@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 63 ported, 116 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 71 ported, 108 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -68,6 +68,11 @@ Summary: 179 routes, 63 ported, 116 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/firmware/{id}` | ported | `core_firmware` | `commands/core.rs`: `firmware_from` / `firmware_rows` / `emulation_bios_root` |
 | POST | `/api/firmware/{id}/delete` | ported | `core_firmware_delete` | `commands/core.rs`: `delete_firmware_from` |
 | POST | `/api/firmware/upload` | ported | `core_firmware_upload` | `commands/core.rs`: `upload_firmware_from` / `RomMClient::upload_firmware_file` |
+| GET | `/api/music` | ported | `core_music_home` | `commands/core.rs`: `music_home_from` |
+| GET | `/api/music/games` | ported | `core_music_games` | `commands/core.rs`: `music_games_from` / `domain/music.rs` |
+| GET | `/api/music/facets/{kind}` | ported | `core_music_facets` | `commands/core.rs`: `music_facets_from` / `domain/music.rs` |
+| GET | `/api/music/playlists` | ported | `core_music_playlists` | `commands/core.rs`: `music_playlists_from` |
+| POST | `/api/music/favorite` | ported | `core_music_favorite` | `commands/core.rs`: `set_music_favorite_from` |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` (hi2txt lookup, Java, definitions, bundled games list) |
 | GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
 | POST | `/api/roms/{id}/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (quick scan of one game; 400 tasks.run refusal) |
@@ -188,13 +193,13 @@ caches follow the same file.
 | GET | `/api/media/({id})/doc/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | DELETE | `/api/media/({id})/manual` | ported | `core_rom_manual_delete` | `commands/core.rs`: `delete_scraped_manual_from` (DELETE `/api/roms/{id}/manuals`, media refresh) |
 | GET | `/api/media/({id})/manual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/music` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/music` | ported | `core_music_home` | `commands/core.rs`: `music_home_from` (stats, games facet, playlists; 45 s cache dropped; stream routes stay sidecar) |
 | GET | `/api/music/cover/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/music/facets/([a-z-]+)` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| POST | `/api/music/favorite` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/music/facets/([a-z-]+)` | ported | `core_music_facets` | `commands/core.rs`: `music_facets_from` / `domain/music.rs` (`music_params`, `facet_page`, `platform_facet`; 404 for unknown list) |
+| POST | `/api/music/favorite` | ported | `core_music_favorite` | `commands/core.rs`: `set_music_favorite_from` (POST/DELETE `/api/music/favorites`, 403 roms.user.write sentence) |
 | GET | `/api/music/favorites` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/music/games` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/music/playlists` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/music/games` | ported | `core_music_games` | `commands/core.rs`: `music_games_from` / `game_page` (RomM 502 sentence) |
+| GET | `/api/music/playlists` | ported | `core_music_playlists` | `commands/core.rs`: `music_playlists_from` / `domain/music.rs` `playlist` |
 | GET | `/api/music/playlists/({id})/tracks` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/music/stream/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | HEAD | `/api/music/stream/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
