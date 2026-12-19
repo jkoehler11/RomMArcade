@@ -1338,6 +1338,362 @@ pub fn similar_roms_from(
     Ok(payload)
 }
 
+fn doc_kind(name: &str) -> &'static str {
+    let (_stem, extension) = crate::domain::library::splitext(name);
+    match extension.to_lowercase().as_str() {
+        ".pdf" => "pdf",
+        ".md" | ".markdown" => "md",
+        ".txt" | ".text" | ".htm" | ".html" => "text",
+        ".png" | ".jpg" | ".jpeg" | ".webp" | ".gif" => "image",
+        _ => "file",
+    }
+}
+
+fn basename_of(name: &str) -> &str {
+    name.rsplit('/').next().unwrap_or(name)
+}
+
+/// `_is_rom_file`: whether a RomFile row is game content (not a manual, track
+/// or screenshot).  A missing category reads as `game`.
+pub fn is_rom_file(file: &Value) -> bool {
+    let raw = or_empty(file.get("category")).to_lowercase();
+    let category = if raw.is_empty() { "game" } else { raw.as_str() };
+    matches!(
+        category,
+        "game" | "dlc" | "hack" | "mod" | "demo" | "translation" | "prototype"
+    )
+}
+
+/// `_rom_media`: shape a ROM's manuals, walkthroughs and screenshots for the
+/// browser.  Scraped manuals are `has_manual` + `path_manual`; uploaded ones
+/// are RomFile rows whose `category` says what they are.
+pub fn rom_media_payload(rom: &Value) -> Value {
+    let rom_id = int_of(rom.get("id"));
+    let mut manual_items: Vec<Value> = Vec::new();
+    let path_manual = or_empty(rom.get("path_manual"));
+    if value_truthy(rom.get("has_manual")) && !path_manual.is_empty() {
+        let meta = rom
+            .get("manual_metadata")
+            .filter(|value| value.is_object())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let base = basename_of(&path_manual).to_string();
+        let title = or_empty(meta.get("title"));
+        let label = if !title.is_empty() {
+            title.clone()
+        } else if !base.is_empty() {
+            base.clone()
+        } else {
+            "Scraped manual".to_string()
+        };
+        let source = or_empty(meta.get("source"));
+        manual_items.push(json!({
+            "id": "scraped",
+            "file_id": Value::Null,
+            "file_name": base,
+            "path": path_manual,
+            "label": label,
+            "kind": doc_kind(&path_manual),
+            "size": 0,
+            "scraped": true,
+            "source": if source.is_empty() { "scraper".to_string() } else { source },
+            "title": title,
+            "author": "",
+            "source_url": or_empty(rom.get("url_manual")),
+            "url": format!("/api/media/{rom_id}/manual"),
+        }));
+    }
+    let mut walkthroughs: Vec<Value> = Vec::new();
+    let mut screenshot_files: Vec<Value> = Vec::new();
+    if let Some(files) = rom.get("files").and_then(Value::as_array) {
+        for entry in files {
+            if !entry.is_object() {
+                continue;
+            }
+            let category = or_empty(entry.get("category")).to_lowercase();
+            if !matches!(category.as_str(), "manual" | "walkthrough" | "screenshot") {
+                continue;
+            }
+            let file_id = int_of(entry.get("id"));
+            if file_id <= 0 {
+                continue;
+            }
+            let meta = entry
+                .get("doc_meta")
+                .filter(|value| value.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            let name = or_empty(entry.get("file_name"));
+            let title = or_empty(meta.get("title"));
+            let label = if !title.is_empty() {
+                title.clone()
+            } else if !name.is_empty() {
+                name.clone()
+            } else {
+                "document".to_string()
+            };
+            let item = json!({
+                "id": format!("file-{file_id}"),
+                "file_id": file_id,
+                "file_name": name,
+                "label": label,
+                "kind": doc_kind(&name),
+                "size": int_of(entry.get("file_size_bytes")),
+                "scraped": false,
+                "source": or_empty(meta.get("source")),
+                "title": title,
+                "author": or_empty(meta.get("author")),
+                "source_url": or_empty(meta.get("source_url")),
+                "url": format!("/api/media/{rom_id}/doc/{file_id}"),
+            });
+            match category.as_str() {
+                "manual" => manual_items.push(item),
+                "walkthrough" => walkthroughs.push(item),
+                _ => screenshot_files.push(item),
+            }
+        }
+    }
+    let mut scraped: Vec<Value> = Vec::new();
+    if let Some(shots) = rom.get("merged_screenshots").and_then(Value::as_array) {
+        for shot in shots {
+            let path = match shot {
+                Value::Object(map) => or_empty(map.get("path")),
+                Value::String(text) => text.clone(),
+                _ => String::new(),
+            };
+            if !path.starts_with("/assets/") {
+                continue;
+            }
+            scraped.push(json!({
+                "path": path,
+                "url": format!(
+                    "/api/media/{rom_id}/asset?path={}",
+                    crate::domain::romm::quote_segment(&path)
+                ),
+            }));
+        }
+    }
+    let rows: Vec<Value> = match rom.get("all_user_screenshots") {
+        Some(Value::Array(items)) => items.clone(),
+        _ => rom
+            .get("user_screenshots")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|shot| {
+                        shot.is_object()
+                            && shot
+                                .get("is_gallery")
+                                .map(|value| value_truthy(Some(value)))
+                                .unwrap_or(true)
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let mut user: Vec<Value> = Vec::new();
+    for shot in rows {
+        if !shot.is_object() || !value_truthy(shot.get("id")) {
+            continue;
+        }
+        let shot_id = int_of(shot.get("id"));
+        let updated = or_empty(shot.get("updated_at"));
+        user.push(json!({
+            "id": shot_id,
+            "file_name": or_empty(shot.get("file_name")),
+            "size": int_of(shot.get("file_size_bytes")),
+            "is_public": value_truthy(shot.get("is_public")),
+            "user_id": shot.get("user_id").cloned().unwrap_or(Value::Null),
+            "username": or_empty(shot.get("username")),
+            "updated_at": updated,
+            "url": format!(
+                "/api/screenshot/{shot_id}?v={}",
+                crate::domain::romm::quote_segment(&updated)
+            ),
+        }));
+    }
+    let supported = rom.get("has_manual").is_some()
+        || rom.get("path_manual").is_some()
+        || !manual_items.is_empty()
+        || !walkthroughs.is_empty()
+        || !scraped.is_empty()
+        || !user.is_empty();
+    json!({
+        "supported": supported,
+        "manual": {
+            "items": manual_items,
+            "can_redownload": value_truthy(rom.get("url_manual")),
+            "scrape_url": or_empty(rom.get("url_manual")),
+        },
+        "walkthroughs": walkthroughs,
+        "screenshots": {"scraped": scraped, "files": screenshot_files, "user": user},
+    })
+}
+
+/// The ROM row a detail read works from: `GET /api/roms/{id}`, falling back
+/// to the list when the single-row answer carries no files, then the same
+/// game/visibility refusals as `rom_detail`.
+fn fetch_detail_rom(
+    core: &CoreState,
+    client: &RomMClient,
+    rom_id: i64,
+) -> Result<Value, CommandError> {
+    let mut rom = client.rom(rom_id).map_err(CommandError::from_romm)?;
+    let has_files = rom
+        .get("files")
+        .and_then(Value::as_array)
+        .map(|items| !items.is_empty())
+        .unwrap_or(false);
+    if !has_files {
+        let mut query = crate::domain::romm::RomsQuery::new();
+        query.limit = 1;
+        query.with_files = true;
+        query.rom_ids = vec![rom_id];
+        let data = client.roms(&query).map_err(CommandError::from_romm)?;
+        if let Some(first) = data
+            .get("items")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+        {
+            rom = first.clone();
+        }
+    }
+    if !crate::domain::library::is_game_rom(&rom) {
+        return Err(CommandError::new(404, "That RomM entry is not a game."));
+    }
+    let (hidden, allow) = visibility_sets(core.status.config());
+    if !crate::domain::library::rom_platform_visible(&rom, &hidden, &allow) {
+        return Err(CommandError::new(404, "That game is not on this device."));
+    }
+    Ok(rom)
+}
+
+/// `GET /api/roms/{id}/media` (route flag `fresh`): manuals, walkthroughs and
+/// screenshots for one game.  The Rust core keeps no 120 s detail cache, so
+/// every call reads RomM's row; `fresh` therefore changes nothing.
+pub fn rom_media_from(core: &CoreState, rom_id: i64, _fresh: bool) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let rom = fetch_detail_rom(core, &client, rom_id)?;
+    Ok(json!({"media": rom_media_payload(&rom)}))
+}
+
+/// `POST /api/roms/{id}/rescan`: ask RomM for a quick scan of one game.
+pub fn rescan_rom_from(core: &CoreState, rom_id: i64) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    match client.scan_rom(rom_id) {
+        Ok(_) => Ok(json!({"ok": true, "queued": true, "rom_id": rom_id})),
+        Err(error) if error.status == 403 => Err(CommandError::new(
+            400,
+            "RomM refused the scan: this client token needs the tasks.run scope.",
+        )),
+        Err(error) => Err(CommandError::new(
+            if error.status == 409 { 409 } else { 502 },
+            error.message,
+        )),
+    }
+}
+
+fn map_removal_error(error: RomMError) -> CommandError {
+    if error.status == 403 {
+        CommandError::new(
+            400,
+            "RomM refused the removal: this client token needs the roms.write scope, and its RomM account needs permission to delete ROMs. Pair RomMArcade again, or add the scope to its token in RomM.",
+        )
+    } else {
+        CommandError::new(if error.status == 404 { 404 } else { 502 }, error.message)
+    }
+}
+
+/// `DELETE /api/roms/{id}/files/{file_id}`: remove one game file, or the whole
+/// game when it was the last ROM file (RomM leaves an empty row behind).
+pub fn delete_rom_file_from(
+    core: &CoreState,
+    rom_id: i64,
+    file_id: i64,
+) -> Result<Value, CommandError> {
+    let client = active_client(core.status.config())?;
+    let rom = fetch_detail_rom(core, &client, rom_id)?;
+    let files: Vec<&Value> = rom
+        .get("files")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter(|row| row.get("id").map(|value| !value.is_null()).unwrap_or(false))
+                .collect()
+        })
+        .unwrap_or_default();
+    let Some(target) = files.iter().find(|row| int_of(row.get("id")) == file_id) else {
+        return Err(CommandError::new(
+            404,
+            "That file is no longer part of this game.",
+        ));
+    };
+    if !is_rom_file(target) {
+        return Err(CommandError::new(
+            400,
+            "That file is not a ROM. Remove it from its own tab: Media for a manual, a walkthrough or a screenshot, Soundtrack for a track.",
+        ));
+    }
+    let rom_file_count = files.iter().filter(|row| is_rom_file(row)).count();
+    let last = rom_file_count <= 1;
+    if last {
+        let answer = client.delete_rom(rom_id).map_err(map_removal_error)?;
+        if int_of(answer.get("successful_items")) < 1 {
+            let reason = answer
+                .get("errors")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter(|item| value_truthy(Some(item)))
+                        .map(crate::domain::config::py_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                })
+                .unwrap_or_default();
+            return Err(CommandError::new(
+                409,
+                if reason.is_empty() {
+                    "RomM did not remove the game.".to_string()
+                } else {
+                    reason
+                },
+            ));
+        }
+    } else {
+        client
+            .delete_rom_file(rom_id, file_id)
+            .map_err(map_removal_error)?;
+    }
+    // The shelf and the platform counts mention this file; a removed game
+    // also leaves the library short an entry.
+    core.notes
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .library = None;
+    let category = {
+        let raw = or_empty(target.get("category"));
+        if raw.is_empty() {
+            "game".to_string()
+        } else {
+            raw
+        }
+    };
+    Ok(json!({
+        "ok": true,
+        "removed": {
+            "file_id": file_id,
+            "file_name": or_empty(target.get("file_name")),
+            "category": category,
+        },
+        "game_removed": last,
+        "files_left": if last { 0 } else { files.len() - 1 },
+    }))
+}
+
 /// `GET /api/genres`: genre labels and counts over the visible shelf, optionally
 /// narrowed to one platform key (id, slug or fs_slug).
 pub fn genres_from(core: &CoreState, platform_key: &str) -> Result<Value, CommandError> {
@@ -3489,6 +3845,32 @@ pub fn core_highscores_status(
 }
 
 #[tauri::command]
+pub fn core_rom_media(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    fresh: Option<bool>,
+) -> Result<Value, CommandError> {
+    rom_media_from(&core, rom, fresh.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn core_rom_rescan(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+) -> Result<Value, CommandError> {
+    rescan_rom_from(&core, rom)
+}
+
+#[tauri::command]
+pub fn core_rom_file_delete(
+    core: tauri::State<'_, Arc<CoreState>>,
+    rom: i64,
+    file: i64,
+) -> Result<Value, CommandError> {
+    delete_rom_file_from(&core, rom, file)
+}
+
+#[tauri::command]
 pub fn core_config_test(
     status: tauri::State<'_, Arc<StatusService>>,
     body: Option<Value>,
@@ -5053,5 +5435,256 @@ mod tests {
         let again = similar_roms_from(&core, 77, false).unwrap();
         assert_eq!(again["unsupported"], json!(true));
         assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rom_media_shapes_documents_screenshots_and_scraped_manuals() {
+        let rom = json!({
+            "id": 42,
+            "has_manual": true,
+            "path_manual": "/server/resources/manuals/Game (USA).pdf",
+            "manual_metadata": {"title": "Game Manual", "source": "libretro"},
+            "url_manual": "http://example/manual.pdf",
+            "files": [
+                {"id": 30, "category": "manual", "file_name": "BW Manual.txt",
+                 "file_size_bytes": 120, "doc_meta": {"author": "James"}},
+                {"id": 31, "category": "walkthrough", "file_name": "guide.md",
+                 "file_size_bytes": 10, "doc_meta": {"title": "Walk"}},
+                {"id": 32, "category": "screenshot", "file_name": "shot.png",
+                 "file_size_bytes": 55, "doc_meta": {}},
+                {"id": 33, "category": "game", "file_name": "Game.sfc", "file_size_bytes": 9}
+            ],
+            "merged_screenshots": [
+                "/assets/ss/1.png", {"path": "/assets/ss/2.jpg"}, {"path": "/other.png"}, 7
+            ],
+            "all_user_screenshots": [
+                {"id": 5, "file_name": "user.png", "file_size_bytes": 8,
+                 "is_public": true, "user_id": 3, "username": "james",
+                 "updated_at": "2026-01-02T03:04:05"},
+                {"id": 0, "file_name": "skip.png"}
+            ]
+        });
+        let media = rom_media_payload(&rom);
+        assert_eq!(media["supported"], json!(true));
+        let items = media["manual"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["id"], json!("scraped"));
+        assert_eq!(items[0]["file_id"], Value::Null);
+        assert_eq!(items[0]["file_name"], json!("Game (USA).pdf"));
+        assert_eq!(items[0]["label"], json!("Game Manual"));
+        assert_eq!(items[0]["kind"], json!("pdf"));
+        assert_eq!(items[0]["scraped"], json!(true));
+        assert_eq!(items[0]["source"], json!("libretro"));
+        assert_eq!(items[0]["url"], json!("/api/media/42/manual"));
+        assert_eq!(items[1]["id"], json!("file-30"));
+        assert_eq!(items[1]["file_id"], json!(30));
+        assert_eq!(items[1]["label"], json!("BW Manual.txt"));
+        assert_eq!(items[1]["kind"], json!("text"));
+        assert_eq!(items[1]["author"], json!("James"));
+        assert_eq!(items[1]["url"], json!("/api/media/42/doc/30"));
+        assert_eq!(media["manual"]["can_redownload"], json!(true));
+        assert_eq!(
+            media["manual"]["scrape_url"],
+            json!("http://example/manual.pdf")
+        );
+        assert_eq!(media["walkthroughs"][0]["label"], json!("Walk"));
+        assert_eq!(media["walkthroughs"][0]["kind"], json!("md"));
+        assert_eq!(media["screenshots"]["files"][0]["id"], json!("file-32"));
+        assert_eq!(media["screenshots"]["files"][0]["kind"], json!("image"));
+        let scraped = media["screenshots"]["scraped"].as_array().unwrap();
+        assert_eq!(scraped.len(), 2);
+        assert_eq!(scraped[0]["path"], json!("/assets/ss/1.png"));
+        assert_eq!(
+            scraped[0]["url"],
+            json!("/api/media/42/asset?path=%2Fassets%2Fss%2F1.png")
+        );
+        let user = media["screenshots"]["user"].as_array().unwrap();
+        assert_eq!(user.len(), 1);
+        assert_eq!(user[0]["id"], json!(5));
+        assert_eq!(user[0]["is_public"], json!(true));
+        assert_eq!(user[0]["username"], json!("james"));
+        assert_eq!(
+            user[0]["url"],
+            json!("/api/screenshot/5?v=2026-01-02T03%3A04%3A05")
+        );
+    }
+
+    #[test]
+    fn rom_media_falls_back_to_gallery_user_screenshots_and_reports_unsupported() {
+        let rom = json!({
+            "id": 7,
+            "files": [{"id": 1, "category": "game", "file_name": "x.nes"}],
+            "user_screenshots": [
+                {"id": 9, "file_name": "gallery.png", "is_gallery": true},
+                {"id": 10, "file_name": "hidden.png", "is_gallery": false},
+                {"id": 11, "file_name": "default.png"}
+            ]
+        });
+        let media = rom_media_payload(&rom);
+        let user = media["screenshots"]["user"].as_array().unwrap();
+        assert_eq!(user.len(), 2);
+        assert_eq!(user[0]["id"], json!(9));
+        assert_eq!(user[1]["id"], json!(11));
+        assert_eq!(media["supported"], json!(true));
+        assert_eq!(media["manual"]["items"], json!([]));
+        assert_eq!(media["manual"]["can_redownload"], json!(false));
+        let bare = rom_media_payload(&json!({"id": 8, "files": []}));
+        assert_eq!(bare["supported"], json!(false));
+        let with_key = rom_media_payload(&json!({"id": 8, "has_manual": false}));
+        assert_eq!(with_key["supported"], json!(true));
+    }
+
+    #[test]
+    fn rom_media_reads_the_detail_and_refuses_tools_and_hidden_platforms() {
+        let dir = temp_dir("rom-media");
+        let game = json!({
+            "id": 180, "name": "Mega Game", "platform_slug": "snes", "platform_fs_slug": "snes",
+            "has_manual": true, "path_manual": "/m/manual.pdf",
+            "files": [{"id": 31, "category": "game", "file_name": "Game.sfc", "is_top_level": true}]
+        });
+        let (url, log) = stub_log(vec![
+            (200, game.clone()),
+            (200, game.clone()),
+            (200, json!({})),
+            (200, json!({"items": []})),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = rom_media_from(&core, 180, false).unwrap();
+        assert_eq!(data["media"]["supported"], json!(true));
+        assert_eq!(
+            data["media"]["manual"]["items"].as_array().unwrap().len(),
+            1
+        );
+        assert!(log.lock().unwrap()[0].starts_with("GET /api/roms/180 "));
+
+        core.status
+            .config()
+            .update(&json!({"platforms": {"hidden": ["snes"]}}))
+            .unwrap();
+        let hidden = rom_media_from(&core, 180, false).unwrap_err();
+        assert_eq!(hidden.status, 404);
+        assert_eq!(hidden.error, "That game is not on this device.");
+        core.status
+            .config()
+            .update(&json!({"platforms": {"hidden": []}}))
+            .unwrap();
+
+        let tool = rom_media_from(&core, 180, false).unwrap_err();
+        assert_eq!(tool.status, 404);
+        assert_eq!(tool.error, "That RomM entry is not a game.");
+        assert_eq!(log.lock().unwrap().len(), 4);
+        assert!(
+            log.lock().unwrap()[3].starts_with("GET /api/roms?"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+    }
+
+    #[test]
+    fn rescan_queues_a_quick_scan_of_one_game_and_maps_refusals() {
+        let dir = temp_dir("rom-rescan");
+        let (url, log) = stub_log(vec![
+            (200, json!({"task_id": "abc"})),
+            (403, json!({"detail": "forbidden"})),
+            (409, json!({"detail": "busy"})),
+            (500, json!({"detail": "boom"})),
+        ]);
+        let core = core_for(&dir, &url);
+        let ok = rescan_rom_from(&core, 9).unwrap();
+        assert_eq!(ok, json!({"ok": true, "queued": true, "rom_id": 9}));
+        assert!(log.lock().unwrap()[0].starts_with("POST /api/tasks/scan "));
+        assert!(log.lock().unwrap()[0].contains("\"roms_ids\":[9]"));
+        assert!(log.lock().unwrap()[0].contains("\"type\":\"quick\""));
+
+        let refused = rescan_rom_from(&core, 9).unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.error,
+            "RomM refused the scan: this client token needs the tasks.run scope."
+        );
+        let busy = rescan_rom_from(&core, 9).unwrap_err();
+        assert_eq!(busy.status, 409);
+        assert_eq!(busy.error, "busy");
+        let failed = rescan_rom_from(&core, 9).unwrap_err();
+        assert_eq!(failed.status, 502);
+    }
+
+    #[test]
+    fn delete_rom_file_removes_the_last_game_and_clears_the_library_cache() {
+        let dir = temp_dir("rom-delete-last");
+        let rom = json!({
+            "id": 10, "name": "Solo", "platform_slug": "snes", "platform_fs_slug": "snes",
+            "files": [
+                {"id": 30, "category": "manual", "file_name": "manual.pdf", "is_top_level": false},
+                {"id": 31, "category": "game", "file_name": "Solo.sfc", "is_top_level": true}
+            ]
+        });
+        let (url, log) = stub_log(vec![
+            (200, rom.clone()),
+            (200, json!({"successful_items": 1, "errors": []})),
+            (200, rom),
+            (
+                200,
+                json!({"successful_items": 0, "errors": ["disk is read-only"]}),
+            ),
+        ]);
+        let core = core_for(&dir, &url);
+        core.notes.lock().unwrap().library = Some((Instant::now(), vec![json!({"id": 10})]));
+        let data = delete_rom_file_from(&core, 10, 31).unwrap();
+        assert_eq!(data["ok"], json!(true));
+        assert_eq!(data["game_removed"], json!(true));
+        assert_eq!(data["files_left"], json!(0));
+        assert_eq!(
+            data["removed"],
+            json!({"file_id": 31, "file_name": "Solo.sfc", "category": "game"})
+        );
+        assert!(core.notes.lock().unwrap().library.is_none());
+        assert!(log.lock().unwrap()[1].starts_with("POST /api/roms/delete "));
+        assert!(log.lock().unwrap()[1].contains("\"roms\":[10]"));
+
+        let refused = delete_rom_file_from(&core, 10, 31).unwrap_err();
+        assert_eq!(refused.status, 409);
+        assert_eq!(refused.error, "disk is read-only");
+    }
+
+    #[test]
+    fn delete_rom_file_handles_shared_games_tools_and_missing_rows() {
+        let dir = temp_dir("rom-delete-shared");
+        let rom = json!({
+            "id": 20, "platform_slug": "snes", "platform_fs_slug": "snes",
+            "files": [
+                {"id": 40, "category": "game", "file_name": "A.sfc", "is_top_level": true},
+                {"id": 41, "category": "hack", "file_name": "B.sfc", "is_top_level": true},
+                {"id": 43, "category": "manual", "file_name": "m.pdf", "is_top_level": false}
+            ]
+        });
+        let (url, log) = stub_log(vec![
+            (200, rom.clone()),
+            (200, json!({"ok": true})),
+            (200, rom.clone()),
+            (200, rom.clone()),
+            (200, rom),
+            (403, json!({"detail": "forbidden"})),
+        ]);
+        let core = core_for(&dir, &url);
+        let data = delete_rom_file_from(&core, 20, 40).unwrap();
+        assert_eq!(data["game_removed"], json!(false));
+        assert_eq!(data["files_left"], json!(2));
+        assert_eq!(data["removed"]["category"], json!("game"));
+        assert!(log.lock().unwrap()[1].starts_with("DELETE /api/roms/20/files/40 "));
+
+        let tool = delete_rom_file_from(&core, 20, 43).unwrap_err();
+        assert_eq!(tool.status, 400);
+        assert!(tool.error.contains("That file is not a ROM."));
+        let missing = delete_rom_file_from(&core, 20, 99).unwrap_err();
+        assert_eq!(missing.status, 404);
+        assert_eq!(missing.error, "That file is no longer part of this game.");
+        let refused = delete_rom_file_from(&core, 20, 41).unwrap_err();
+        assert_eq!(refused.status, 400);
+        assert_eq!(
+            refused.error,
+            "RomM refused the removal: this client token needs the roms.write scope, and its RomM account needs permission to delete ROMs. Pair RomMArcade again, or add the scope to its token in RomM."
+        );
+        assert_eq!(log.lock().unwrap().len(), 6);
     }
 }

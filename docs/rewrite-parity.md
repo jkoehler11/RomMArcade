@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 51 ported, 128 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 54 ported, 125 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -66,6 +66,9 @@ Summary: 179 routes, 51 ported, 128 in progress, 0 stays in Python, 0 dropped.
 | GET | `/api/displays` | ported | `core_displays` | `commands/core.rs`: `displays_payload` / `domain/displays.rs` (kscreen, xrandr, wlr-randr, Windows, macOS parsers; launch display) |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` (hi2txt lookup, Java, definitions, bundled games list) |
 | GET | `/api/roms/{id}/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (RomM `/similar` rows resolved onto the shelf, deduped, 300 s cache; 404/405 reads `unsupported: true`) |
+| POST | `/api/roms/{id}/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (quick scan of one game; 400 tasks.run refusal) |
+| GET | `/api/roms/{id}/media` | ported | `core_rom_media` | `commands/core.rs`: `rom_media_from` / `rom_media_payload` (no 120 s detail cache: reads RomM each call) |
+| DELETE | `/api/roms/{id}/files/{file_id}` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file goes through `/api/roms/delete`; mirrors `game_removed`/`files_left`) |
 | GET | `/api/deeplink` | ported | `core_deeplink_get` | `commands/core.rs`: `deeplink_take_payload` (the Tauri URL handler pushes into the same queue) |
 | POST | `/api/deeplink` | ported | `core_deeplink_push` | `commands/core.rs`: `deeplink_push_payload` / `domain/deeplink.rs` (url or rom body, server switch, 400 sentences) |
 | GET | `/api/roms/{id}/notes` | ported | `core_rom_notes` | `commands/core.rs`: `rom_notes_from` / `notes_payload` (30 s cache, me 300 s, can_write reason) |
@@ -202,9 +205,9 @@ caches follow the same file.
 | GET | `/api/roms/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` |
-| DELETE | `/api/roms/({id})/files/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| DELETE | `/api/roms/({id})/files/({id})` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file removes the game, 400/403/404/409 sentences, drops the shelf cache) |
 | GET | `/api/roms/({id})/highscores` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| GET | `/api/roms/({id})/media` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/({id})/media` | ported | `core_rom_media` | `commands/core.rs`: `rom_media_from` / `rom_media_payload` (scraped + file manuals, walkthroughs, screenshots, game/visibility refusals) |
 | POST | `/api/roms/({id})/media/(manual|walkthrough)/upload` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/media/doc/delete` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | POST | `/api/roms/({id})/media/manual/redownload` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
@@ -224,7 +227,7 @@ caches follow the same file.
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` / `platform_choice` (catalogue minus used keys, sorted) |
 | GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` / `favorite_selection` (40 s cache; owner match, single-row fallback) |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` (creates Favorites via multipart when absent, add/remove ROM, 403/409 sentences) |
-| POST | `/api/roms/({id})/rescan` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| POST | `/api/roms/({id})/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (POST `/api/tasks/scan` quick, `roms_ids`, 400 scope / 409 / 502) |
 | GET | `/api/roms/({id})/saves` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/bind` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/roms/({id})/saves/channels` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
