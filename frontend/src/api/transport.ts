@@ -212,6 +212,11 @@ export function routeToCommand(
   if (upper === 'POST' && path === '/api/deeplink') {
     return invocation('core_deeplink_push', { body: body ?? {} })
   }
+  const toolRoute = path.match(/^\/api\/roms\/(\d+)\/(troubleshoot|highscores|patch)$/)
+  if (toolRoute && upper === (toolRoute[2] === 'patch' ? 'POST' : 'GET')) {
+    const rom = Number(toolRoute[1])
+    return invocation(`core_rom_${toolRoute[2]}`, toolRoute[2] === 'patch' ? { rom, body: body ?? {} } : { rom })
+  }
   if (upper === 'GET' && path === '/api/highscores/status') {
     return invocation('core_highscores_status', {})
   }

@@ -106,6 +106,54 @@ fn log(line: String) {
 
 // -- one game ----------------------------------------------------------------------
 
+/// EmuLibrary's saves for this platform.  Its ids carry the platform's
+/// name, so it is always asked by the catalogue's own: a binding must mean
+/// the same file whatever RomM calls the folder.
+pub(super) fn inventory_of(core: &CoreState, rom: &Value) -> Inventory {
+    let slugs = ["platform_fs_slug", "platform_slug"].map(|key| or_empty(rom.get(key)));
+    let Some(slug) = slugs.into_iter().find(|slug| !slug.is_empty()) else {
+        return Inventory::default();
+    };
+    let ask = || -> Result<Inventory, String> {
+        let library = emulation_core(&core.native, core.status.config()).map_err(|e| e.error)?;
+        let call = |method: &str, payload: Value| {
+            library
+                .call(method, &payload)
+                .map_err(|error| error.message)
+        };
+        let mapping = call("platform_mapping", json!({"platform": slug.to_lowercase()}))?;
+        let platform = or_empty(mapping.get("platform"));
+        let mut saves = call(
+            "saves",
+            json!({"platform": platform, "include_locations": true}),
+        )?;
+        let mut locations = Vec::new();
+        for group in saves["by_emulator"].as_array().into_iter().flatten() {
+            locations.extend(group["locations"].as_array().into_iter().flatten().cloned());
+        }
+        let emulators = call("emulators", json!({"platform": platform}))?;
+        let emulators = emulators["emulators"].as_array().cloned();
+        let offering = emulators.filter(|rows| !rows.is_empty()).map(|rows| {
+            rows.iter()
+                .filter(|row| row["platforms"][0] == platform.as_str())
+                .map(|row| or_empty(row.get("id")))
+                .collect()
+        });
+        Ok(Inventory {
+            artifacts: match saves["saves"].take() {
+                Value::Array(rows) => rows,
+                _ => Vec::new(),
+            },
+            locations,
+            offering,
+        })
+    };
+    ask().unwrap_or_else(|error| {
+        log(format!("EmuLibrary saves for {slug} failed: {error}"));
+        Inventory::default()
+    })
+}
+
 /// Everything a save or state action needs to know about its game.
 pub(super) struct Game<'a> {
     core: &'a CoreState,
@@ -159,50 +207,8 @@ impl<'a> Game<'a> {
         self.record().slot(&self.server, self.id)
     }
 
-    /// EmuLibrary's saves for this platform.  Its ids carry the platform's
-    /// name, so it is always asked by the catalogue's own: a binding must mean
-    /// the same file whatever RomM calls the folder.
     fn inventory(&self) -> Inventory {
-        let slugs = ["platform_fs_slug", "platform_slug"].map(|key| or_empty(self.rom.get(key)));
-        let Some(slug) = slugs.into_iter().find(|slug| !slug.is_empty()) else {
-            return Inventory::default();
-        };
-        let ask = || -> Result<Inventory, String> {
-            let core = emulation_core(&self.core.native, self.config()).map_err(|e| e.error)?;
-            let call = |method: &str, payload: Value| {
-                core.call(method, &payload).map_err(|error| error.message)
-            };
-            let mapping = call("platform_mapping", json!({"platform": slug.to_lowercase()}))?;
-            let platform = or_empty(mapping.get("platform"));
-            let mut saves = call(
-                "saves",
-                json!({"platform": platform, "include_locations": true}),
-            )?;
-            let mut locations = Vec::new();
-            for group in saves["by_emulator"].as_array().into_iter().flatten() {
-                locations.extend(group["locations"].as_array().into_iter().flatten().cloned());
-            }
-            let emulators = call("emulators", json!({"platform": platform}))?;
-            let emulators = emulators["emulators"].as_array().cloned();
-            let offering = emulators.filter(|rows| !rows.is_empty()).map(|rows| {
-                rows.iter()
-                    .filter(|row| row["platforms"][0] == platform.as_str())
-                    .map(|row| or_empty(row.get("id")))
-                    .collect()
-            });
-            Ok(Inventory {
-                artifacts: match saves["saves"].take() {
-                    Value::Array(rows) => rows,
-                    _ => Vec::new(),
-                },
-                locations,
-                offering,
-            })
-        };
-        ask().unwrap_or_else(|error| {
-            log(format!("EmuLibrary saves for {slug} failed: {error}"));
-            Inventory::default()
-        })
+        inventory_of(self.core, &self.rom)
     }
 
     fn claims(&self, server_names: HashSet<String>) -> Claims {

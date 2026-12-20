@@ -16,7 +16,7 @@ Play, what changed: it reopens its native handle when the layout config moves
 emulators when `emulators-changed` in the data folder does. `save-sync.json` is
 read again for every use, because Play and the save panel both write it.
 
-Summary: 181 routes, 172 ported, 8 in progress, 0 stays in Python, 1 dropped.
+Summary: 181 routes, 175 ported, 5 in progress, 0 stays in Python, 1 dropped.
 
 ## Flipped namespaces
 
@@ -246,7 +246,7 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` |
 | DELETE | `/api/roms/({id})/files/({id})` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file removes the game, 400/403/404/409 sentences, drops the shelf cache) |
-| GET | `/api/roms/({id})/highscores` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/({id})/highscores` | ported | `core_rom_highscores` | `commands/tools.rs`: `highscores_from`; `domain/scores.rs` |
 | GET | `/api/roms/({id})/media` | ported | `core_rom_media` | `commands/core.rs`: `rom_media_from` / `rom_media_payload` (scraped + file manuals, walkthroughs, screenshots, game/visibility refusals) |
 | POST | `/api/roms/({id})/media/(manual|walkthrough)/upload` | ported | `core_rom_doc_upload` | `commands/core.rs`: `upload_rom_doc_from` (multipart file part + `X-Upload-Filename`, 64 MB cap, media refresh) |
 | POST | `/api/roms/({id})/media/doc/delete` | ported | `core_rom_doc_delete` | `commands/core.rs`: `delete_rom_doc_from` (manual/walkthrough file delete, media refresh) |
@@ -258,7 +258,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/roms/{id}/notes` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
 | DELETE | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_delete` | `commands/core.rs`: `delete_note_from` |
 | PUT | `/api/roms/{id}/notes/{note}` | ported | `core_rom_note_save` | `commands/core.rs`: `save_note_from` |
-| POST | `/api/roms/({id})/patch` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| POST | `/api/roms/({id})/patch` | ported | `core_rom_patch` | `commands/tools.rs`: `patch_from`; RomM patches, this machine keeps the file |
 | POST | `/api/roms/({id})/play-next` | ported | `core_set_play_next` | `commands/core.rs`: `set_play_next_from` |
 | GET | `/api/roms/{id}/playtime` | ported | `core_rom_playtime` | `commands/core.rs`: `rom_playtime_payload` |
 | POST | `/api/roms/{id}/playtime/reset` | ported | `core_rom_playtime_reset` | `commands/core.rs`: `rom_playtime_reset_payload` |
@@ -286,7 +286,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/roms/({id})/states/({id})/play` | in progress | Phase 6 (#271): save sync | starts an emulator, so it moves with `POST /api/play` |
 | POST | `/api/roms/({id})/states/clear` | ported | `core_states_clear` | `commands/states.rs`: `clear_from` |
 | POST | `/api/roms/({id})/states/upload` | ported | `core_state_upload` | `commands/states.rs`: `upload_from` |
-| GET | `/api/roms/({id})/troubleshoot` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/({id})/troubleshoot` | ported | `core_rom_troubleshoot` | `commands/tools.rs`: `troubleshoot_from`; `domain/troubleshoot.rs` |
 | GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` |
 | POST | `/api/saves/({id})/(favorite|rename|visibility|delete|labels)` | ported | `core_save_change` | `commands/saves.rs`: `change_from` |
 | GET | `/api/saves/({id})/download` | ported | `front/media.rs` | `front/media.rs`: `save_file` |

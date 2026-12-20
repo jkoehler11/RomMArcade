@@ -11,5 +11,6 @@ pub mod settings;
 pub mod shelf;
 pub mod states;
 pub mod status;
+pub mod tools;
 pub mod uploads;
 pub mod window;

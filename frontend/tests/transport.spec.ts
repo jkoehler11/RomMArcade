@@ -630,6 +630,13 @@ describe('Rust core transport mapping', () => {
     expect(routeToCommand('GET', '/api/saves/4/download')).toBeNull()
   })
 
+  it('routes scores, patching and troubleshooting', () => {
+    expect(routeToCommand('GET', '/api/roms/7/highscores?fresh=1')).toEqual({ command: 'core_rom_highscores', args: { rom: 7 } })
+    expect(routeToCommand('GET', '/api/roms/7/troubleshoot')).toEqual({ command: 'core_rom_troubleshoot', args: { rom: 7 } })
+    expect(routeToCommand('POST', '/api/roms/7/patch', { file_id: 1 }))
+      .toEqual({ command: 'core_rom_patch', args: { rom: 7, body: { file_id: 1 } } })
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],
