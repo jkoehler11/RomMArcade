@@ -68,6 +68,11 @@ What it does depends on how this copy was installed:
 Progress is a real job: downloading with byte counts, then installing, then
 restarting. If the window has to close for the swap, the app reopens by itself.
 
+An AppImage keeps its file name, so a file that was downloaded as `RomMArcade-0.22.0-…` still says
+0.22.0 after an update. Renaming it would break menu entries and Steam shortcuts that point at it,
+and the app cannot find those. Settings → About and `--version` name the real version. Calling the
+file `RomMArcade.AppImage` once avoids the question. The copy an update leaves to go back to does
+say what it holds: `….AppImage.old-0.22.0-<date>`.
 
 ## When it cannot install
 
