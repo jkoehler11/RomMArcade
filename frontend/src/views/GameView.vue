@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { artUnderBar } from '@/lib/heroBar'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
@@ -134,6 +136,11 @@ const missingCore = computed(() => mapping.value.enabled !== false
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
 const platformName = computed(() => rom.value?.platform_name || platformSlug.value || 'this platform')
+// On a phone the game's art runs under the top bar, as on the home page.
+const phone = useMediaQuery('(max-width: 699px)')
+watchEffect(() => { artUnderBar.value = phone.value && Boolean(rom.value) })
+onBeforeUnmount(() => { artUnderBar.value = false })
+
 async function openApp(name: string): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core')
   await invoke('core_android_open_app', { package: name }).catch(() => undefined)

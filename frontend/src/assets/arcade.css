@@ -1849,3 +1849,32 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
 .plat-toggle > input { width: 18px; height: 18px; accent-color: var(--cyan); }
 .plat-toggle .p-toggleswitch,
 .plat-toggle .p-toggleswitch-input { cursor: pointer; }
+/* ---------- a phone's game page, after RecompLauncher's ----------
+   The game's banner (or its cover, blurred) fills the width and the top of
+   the screen under the top bar, fading into the page; the cover and title sit
+   over its lower part, and the buttons run the full width below them. */
+@media (max-width: 699px) {
+  .breadcrumbs { display: none; }
+  .game-hero, .game-hero.has-banner {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: end;
+    min-height: 0; margin: -22px -16px 0; padding: 250px 16px 0;
+    border: 0; border-radius: 0; background: transparent; overflow: visible;
+  }
+  .game-hero > .hero-aura { inset: 0 0 auto 0; height: 400px; }
+  .game-hero > .hero-aura img { object-position: 50% 30%; }
+  .game-hero > .hero-aura::after,
+  .game-hero .hero-aura.hero-banner::after {
+    background: linear-gradient(180deg, rgba(11, 18, 32, .55) 0%, rgba(11, 18, 32, 0) 26%, rgba(11, 18, 32, 0) 38%,
+      rgba(11, 18, 32, .75) 72%, var(--bg) 94%);
+  }
+  .game-hero .art { width: 104px; border-radius: 16px; box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .7); }
+  .game-hero-body { display: contents; }
+  .game-hero-info { align-self: end; }
+  .game-hero .eyebrow { margin-bottom: 4px; }
+  .game-title { font-size: 23px; line-height: 1.12; margin: 4px 0 0; }
+  .game-hero-info .game-hero-summary { display: none; }
+  .game-hero-actions { grid-column: 1 / -1; justify-content: stretch; flex-wrap: nowrap; gap: 10px; padding: 4px 0 0; }
+  .game-hero-actions .btn { height: 50px; border-radius: 999px; font-size: 15.5px; }
+  .game-hero-actions .btn.primary { flex: 1 1 auto; min-width: 0; justify-content: center; }
+  .game-hero-actions .btn.hero-more { width: 50px; flex: none; }
+}

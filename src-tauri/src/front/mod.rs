@@ -118,6 +118,29 @@ impl From<CommandError> for Reply {
     }
 }
 
+/// A loopback port that stays the same from launch to launch.  The page's
+/// saved settings (pinned games, the music queue, sorts) belong to its
+/// address, port included, so a new port each launch started it with none.
+/// The last port is kept in `memo` and taken again; only when another program
+/// holds it is a new one picked, and remembered.
+fn steady_listener(memo: &std::path::Path) -> std::io::Result<TcpListener> {
+    let last = std::fs::read_to_string(memo)
+        .ok()
+        .and_then(|text| text.trim().parse::<u16>().ok())
+        .filter(|port| *port > 0);
+    if let Some(listener) =
+        last.and_then(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok())
+    {
+        return Ok(listener);
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    if let Some(folder) = memo.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let _ = std::fs::write(memo, listener.local_addr()?.port().to_string());
+    Ok(listener)
+}
+
 pub struct Front {
     core: Arc<CoreState>,
     assets: Assets,
@@ -127,7 +150,7 @@ pub struct Front {
 impl Front {
     /// Bind a loopback port and serve it until the process exits.
     pub fn start(core: Arc<CoreState>, assets: Assets) -> std::io::Result<Arc<Self>> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let listener = steady_listener(&crate::domain::paths::data_dir().join("front-port"))?;
         let front = Arc::new(Front {
             core,
             assets,
@@ -431,6 +454,25 @@ fn write_reply(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn the_page_keeps_its_port_from_launch_to_launch() {
+        let dir = std::env::temp_dir().join(format!("rm-front-port-{}", std::process::id()));
+        let memo = dir.join("front-port");
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = steady_listener(&memo).unwrap();
+        let port = first.local_addr().unwrap().port();
+        assert_eq!(std::fs::read_to_string(&memo).unwrap(), port.to_string());
+        drop(first);
+        let again = steady_listener(&memo).unwrap();
+        assert_eq!(again.local_addr().unwrap().port(), port);
+        // Held by someone else: a new port, remembered for next time.
+        let other = steady_listener(&memo).unwrap();
+        let moved = other.local_addr().unwrap().port();
+        assert_ne!(moved, port);
+        assert_eq!(std::fs::read_to_string(&memo).unwrap(), moved.to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// One request as a stub server sees it: its first line and its body.
     pub(crate) fn read_whole(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
