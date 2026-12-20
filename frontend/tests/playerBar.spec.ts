@@ -145,7 +145,8 @@ describe('PlayerBar (#526)', () => {
     expect(barRule).toMatch(/position:\s*fixed/)
     expect(barRule).toMatch(/left:\s*0/)
     expect(barRule).toMatch(/right:\s*0/)
-    expect(barRule).toMatch(/bottom:\s*0/)
+    // On the bottom edge, above a phone's gesture bar.
+    expect(barRule).toMatch(/bottom:\s*env\(safe-area-inset-bottom\)/)
     expect(barRule).toMatch(/z-index:\s*40/)
     expect(css).not.toMatch(/\+\s*88px/)
     expect(css).not.toMatch(/bottom:\s*96px/)

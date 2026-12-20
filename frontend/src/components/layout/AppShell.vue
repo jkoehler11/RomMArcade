@@ -411,7 +411,9 @@ onBeforeUnmount(() => {
 
 @media (max-width: 699px) {
   .sidebar {
-    position: fixed; inset: 0 auto 0 0; width: 236px; z-index: 50;
+    /* Between a phone's status and gesture bars, like the page itself. */
+    position: fixed; inset: env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left);
+    width: 236px; z-index: 50;
     transform: translateX(-100%); transition: transform .18s ease;
   }
   .sidebar.open { transform: none; }
