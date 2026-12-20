@@ -1,10 +1,10 @@
-//! Tauri 2 desktop shell for RomMArcade (Phase 0 of #264).
+//! RomMArcade: a Tauri window over a Rust core.
 //!
-//! This is the foundation spike: one window, one command (`app_status`), the
-//! single-instance and deep-link plugins, and no ported domain behaviour.  The
-//! Python service stays the backend until a later phase flips a namespace.
+//! The page asks for its data through the commands registered here, and loads
+//! itself, pictures and music from the loopback server in `front`.
 
 pub mod backend;
+pub mod cli;
 pub mod commands;
 pub mod deeplink;
 pub mod domain;
@@ -31,20 +31,17 @@ fn version_line(build: &str) -> String {
 }
 
 pub fn run() {
-    // The updater runs a new AppImage this way before it replaces the old one,
-    // so this answers before anything else starts.
-    if std::env::args().any(|arg| arg == "--version") {
-        println!("{}", version_line(env!("ROMMARCADE_BUILD")));
-        return;
-    }
+    // The updater runs a new AppImage with `--version` before it replaces the
+    // old one, so the command line is answered before anything else starts.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cabinet = match cli::run(cli::parse(&args)) {
+        Ok(code) => std::process::exit(code),
+        Err(cabinet) => cabinet,
+    };
     // AppRun's GStreamer search path names a plugin directory this AppImage
-    // no longer carries; clean it before the webview and sidecar spawn (#506).
+    // no longer carries; clean it before the webview starts (#506).
     gst_env::clear_apprun_gstreamer_paths();
-    let status = commands::status::status_payload(
-        None,
-        backend::BackendView::absent(),
-        deeplink::DeeplinkStatus::default(),
-    );
+    let status = commands::status::status_payload(None, None, deeplink::DeeplinkStatus::default());
     println!(
         "rommarcade: tauri shell {} ({}) runtime={}",
         status.version, status.build, status.runtime
@@ -108,7 +105,6 @@ pub fn run() {
             commands::window::core_window_action,
             commands::window::core_window_fullscreen,
             commands::lock::core_lock_status,
-            commands::lock::core_lock_touch,
             commands::lock::core_lock_relock,
             commands::lock::core_lock_unlock,
             commands::lock::core_lock_enable,
@@ -216,14 +212,20 @@ pub fn run() {
             commands::emulation::core_emulation_cheevos_login,
             commands::emulation::core_emulation_cheevos_logout
         ]);
-    let app = tauri::Builder::default()
+    tauri::Builder::default()
         .manage(window_state::WindowState::default())
         .manage(core)
         .manage(core_status)
         // The single-instance plugin has to be first, and its deep-link
         // feature forwards a URL passed to the second launch to the plugin.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             println!("rommarcade: second launch focused the running window");
+            let args = args.get(1..).unwrap_or_default();
+            if let cli::Action::Cabinet(platforms) = cli::parse(args) {
+                let core = app.state::<std::sync::Arc<commands::core::CoreState>>();
+                cli::force_cabinet(core.status.config(), &platforms);
+                backend::show_cabinet(app);
+            }
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
@@ -257,7 +259,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Closing the main window backgrounds RomMArcade to the tray so
             // downloads, installs and uploads keep going; only Quit (or a
-            // shell without a tray) stops the bundled service.
+            // shell without a tray) ends the app.
             if window.label() != "main" {
                 return;
             }
@@ -267,9 +269,6 @@ pub fn run() {
                 if app.tray_by_id(tray::TRAY_ID).is_some() && window.hide().is_ok() {
                     let _ = app.emit("tray-hidden", ());
                     return;
-                }
-                if let Some(supervisor) = window.try_state::<backend::Supervisor>() {
-                    supervisor.shutdown();
                 }
                 app.exit(0);
             }
@@ -309,6 +308,10 @@ pub fn run() {
             // rather than through a second instance; hand it to the same
             // listener so the log records either route.
             app.deep_link().handle_cli_arguments(std::env::args());
+            core_setup.facts.ran(core_setup.status.config());
+            let service = backend::Service::default();
+            service.open(app.handle(), cabinet)?;
+            app.manage(service);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();
             }
@@ -342,36 +345,8 @@ pub fn run() {
                     }
                 });
             }
-            // Spawn the bundled sidecar, if this build carries it, and report
-            // its state on `app_status`.
-            let resolver = app.asset_resolver();
-            let front = front::Front::start(
-                core_setup.clone(),
-                Box::new(move |name| {
-                    resolver
-                        .get(name.to_string())
-                        .map(|asset| (asset.bytes, asset.mime_type))
-                }),
-            );
-            let front = front
-                .inspect_err(|error| println!("rommarcade: front: {error}"))
-                .ok();
-            let supervisor = backend::start(app.handle(), front);
-            let session_sink = supervisor.clone();
-            core_setup
-                .operator
-                .set_listener(move |left| session_sink.share_operator(left));
-            app.manage(supervisor);
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .run(tauri::generate_context!())
         .expect("error while running RomMArcade");
-
-    app.run(|handle, event| {
-        if let tauri::RunEvent::Exit = event {
-            if let Some(supervisor) = handle.try_state::<backend::Supervisor>() {
-                supervisor.shutdown();
-            }
-        }
-    });
 }

@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::commands::core::{CommandError, CoreState};
 use crate::domain::lock::LockError;
@@ -27,7 +27,6 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_window_fullscreen",
     "core_lock_disable",
     "core_lock_relock",
-    "core_lock_touch",
     "core_lock_unlock",
     // Reads.
     "core_achievements",
@@ -147,12 +146,6 @@ pub fn core_lock_status(core: tauri::State<'_, Arc<CoreState>>) -> Value {
     core.operator.status(core.status.config())
 }
 
-/// Slide the session for a write the Python sidecar is about to serve.
-#[tauri::command]
-pub fn core_lock_touch(core: tauri::State<'_, Arc<CoreState>>) -> Value {
-    json!({"allowed": core.operator.writes_allowed(core.status.config())})
-}
-
 #[tauri::command]
 pub fn core_lock_relock(core: tauri::State<'_, Arc<CoreState>>) -> Value {
     core.operator.relock(core.status.config())
@@ -210,6 +203,7 @@ pub async fn core_lock_set_pin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::BTreeSet;
 
     /// Every command name between `generate_handler![` and its closing bracket.

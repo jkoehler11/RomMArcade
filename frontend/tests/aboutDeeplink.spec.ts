@@ -47,7 +47,6 @@ function desktopFailure(error: string | null) {
     build: 'abc1234',
     runtime: 'tauri',
     deeplink: { registered: false, error },
-    backend: 'bundled',
     backend_error: null,
   }
 }
@@ -70,7 +69,6 @@ describe('AboutSettings URL scheme dialog (#467)', () => {
     state.shellStatus = ref({
       runtime: 'tauri',
       deeplink: { registered: true, error: null },
-      backend: 'bundled',
       backend_error: null,
     })
 

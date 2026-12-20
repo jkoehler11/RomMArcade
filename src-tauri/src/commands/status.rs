@@ -5,7 +5,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::backend::BackendView;
 use crate::commands::core::{
     active_client, active_server_id, controllers_payload, emulation_status_from, or_empty,
     CommandError, CoreState,
@@ -35,15 +34,9 @@ pub struct AppStatus {
     /// no trustworthy value exists yet, so the window control stays neutral
     /// instead of painting a Maximize glyph the window manager will contradict.
     pub maximized: Option<bool>,
-    /// `"bundled"` when this build carries the sidecar payload, `"absent"`
-    /// otherwise.  `backend` alone decides State A vs B; `absent` is State A.
-    pub backend: String,
-    /// Short, cause-shaped failure reason while the supervisor is failed
-    /// (`None` while starting, ready or absent).  Non-null is the only State B
-    /// trigger; the frontend never renders it in the body, only in Details.
+    /// Why the app's own loopback server did not start.  The page then shows
+    /// its "not answering" screen, with this under Details.
     pub backend_error: Option<String>,
-    /// Sidecar log file named by its ready file, when one was written.
-    pub log_path: Option<String>,
     /// Whether this shell is the registered `rommarcade://` handler, and why
     /// not when it is not (#467).  The About dialog renders it; a failure is
     /// never silent.
@@ -54,7 +47,7 @@ pub struct AppStatus {
 /// Tauri runtime.
 pub fn status_payload(
     maximized: Option<bool>,
-    backend: BackendView,
+    backend_error: Option<String>,
     deeplink: DeeplinkStatus,
 ) -> AppStatus {
     AppStatus {
@@ -62,9 +55,7 @@ pub fn status_payload(
         build: env!("ROMMARCADE_BUILD").to_string(),
         runtime: "tauri".to_string(),
         maximized,
-        backend: backend.backend,
-        backend_error: backend.backend_error,
-        log_path: backend.log_path,
+        backend_error,
         deeplink,
     }
 }
@@ -73,24 +64,23 @@ pub fn status_payload(
 pub fn app_status(
     window: tauri::WebviewWindow,
     maximized: tauri::State<'_, crate::window_state::WindowState>,
-    backend: tauri::State<'_, crate::backend::Supervisor>,
+    backend: tauri::State<'_, crate::backend::Service>,
     deeplink: tauri::State<'_, DeeplinkStatus>,
 ) -> AppStatus {
     status_payload(
         crate::window_state::status_value(&window, &maximized),
-        backend.view(),
+        backend.error(),
         deeplink.inner().clone(),
     )
 }
 
-/// Respawn the sidecar, re-run the ready probe and return the new state.
-/// Runs off the UI thread; the probe has its own supervisor-owned deadline.
+/// Start the loopback server again and return the new state.
 #[tauri::command]
 pub async fn backend_retry(app: tauri::AppHandle) -> Result<AppStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
-        let supervisor = app.state::<crate::backend::Supervisor>();
-        supervisor.retry(&app);
+        let service = app.state::<crate::backend::Service>();
+        service.retry(&app);
         let maximized = match app.get_webview_window("main") {
             Some(window) => {
                 let state = app.state::<crate::window_state::WindowState>();
@@ -99,7 +89,7 @@ pub async fn backend_retry(app: tauri::AppHandle) -> Result<AppStatus, String> {
             None => None,
         };
         let deeplink = app.state::<DeeplinkStatus>().inner().clone();
-        status_payload(maximized, supervisor.view(), deeplink)
+        status_payload(maximized, service.error(), deeplink)
     })
     .await
     .map_err(|error| format!("backend retry did not complete: {error:?}"))
@@ -120,20 +110,24 @@ pub struct Facts {
 }
 
 impl Facts {
-    /// Note which version ran last, and that this one has now.
+    /// Note which version ran last.
     pub fn at_start(config: &ConfigStore) -> Self {
-        let version = env!("ROMMARCADE_VERSION");
         let previous = or_empty(config.get().pointer("/ui/last_seen_version"));
-        if previous != version {
-            if let Err(error) = config.update(&json!({"ui": {"last_seen_version": version}})) {
-                println!("rommarcade: could not note the version: {}", error.0);
-            }
-        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         Facts {
             previous_version: previous,
             started: now.unwrap_or_default().as_secs_f64(),
             patcher: Mutex::default(),
+        }
+    }
+
+    /// The window is opening: this version has run now.
+    pub fn ran(&self, config: &ConfigStore) {
+        let version = env!("ROMMARCADE_VERSION");
+        if self.previous_version != version {
+            if let Err(error) = config.update(&json!({"ui": {"last_seen_version": version}})) {
+                println!("rommarcade: could not note the version: {}", error.0);
+            }
         }
     }
 
@@ -254,13 +248,9 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    fn absent() -> BackendView {
-        BackendView::absent()
-    }
-
     #[test]
     fn app_status_reports_the_build_and_tauri_runtime() {
-        let status = status_payload(None, absent(), DeeplinkStatus::default());
+        let status = status_payload(None, None, DeeplinkStatus::default());
         assert_eq!(status.runtime, "tauri");
         let parts: Vec<&str> = status.version.split('.').collect();
         assert_eq!(
@@ -289,71 +279,39 @@ mod tests {
         // Null rather than false: false would let the boot frame paint Maximize
         // while the window manager is about to maximize the window.
         assert_eq!(
-            status_payload(None, absent(), DeeplinkStatus::default()).maximized,
+            status_payload(None, None, DeeplinkStatus::default()).maximized,
             None
         );
         assert_eq!(
-            status_payload(Some(true), absent(), DeeplinkStatus::default()).maximized,
+            status_payload(Some(true), None, DeeplinkStatus::default()).maximized,
             Some(true)
         );
         let json =
-            serde_json::to_string(&status_payload(None, absent(), DeeplinkStatus::default()))
-                .unwrap();
+            serde_json::to_string(&status_payload(None, None, DeeplinkStatus::default())).unwrap();
         assert!(json.contains("\"maximized\":null"), "{json}");
     }
 
     #[test]
-    fn app_status_carries_the_backend_fields() {
-        let absent_json =
-            serde_json::to_string(&status_payload(None, absent(), DeeplinkStatus::default()))
-                .unwrap();
-        assert!(
-            absent_json.contains("\"backend\":\"absent\""),
-            "{absent_json}"
-        );
-        assert!(
-            absent_json.contains("\"backend_error\":null"),
-            "{absent_json}"
-        );
-        assert!(absent_json.contains("\"log_path\":null"), "{absent_json}");
-
-        let failed = BackendView {
-            backend: "bundled".to_string(),
-            backend_error: Some("sidecar exited with code 1".to_string()),
-            log_path: Some("/tmp/app.log".to_string()),
-        };
-        let failed_json =
-            serde_json::to_string(&status_payload(None, failed, DeeplinkStatus::default()))
-                .unwrap();
-        assert!(
-            failed_json.contains("\"backend\":\"bundled\""),
-            "{failed_json}"
-        );
-        assert!(
-            failed_json.contains("\"backend_error\":\"sidecar exited with code 1\""),
-            "{failed_json}"
-        );
-        assert!(
-            failed_json.contains("\"log_path\":\"/tmp/app.log\""),
-            "{failed_json}"
-        );
+    fn app_status_says_why_the_server_did_not_start() {
+        let error = Some("could not open a local port".to_string());
+        let status = json!(status_payload(None, error, DeeplinkStatus::default()));
+        assert_eq!(status["backend_error"], "could not open a local port");
+        let status = json!(status_payload(None, None, DeeplinkStatus::default()));
+        assert!(status["backend_error"].is_null());
     }
 
     #[test]
     fn app_status_carries_the_deeplink_state() {
-        let ok_json = serde_json::to_string(&status_payload(
-            None,
-            absent(),
-            DeeplinkStatus::registered(),
-        ))
-        .unwrap();
+        let ok_json =
+            serde_json::to_string(&status_payload(None, None, DeeplinkStatus::registered()))
+                .unwrap();
         assert!(
             ok_json.contains("\"deeplink\":{\"registered\":true,\"error\":null}"),
             "{ok_json}"
         );
         let failed = status_payload(
             None,
-            absent(),
+            None,
             DeeplinkStatus::failed("xdg-mime failed".to_string()),
         );
         let failed_json = serde_json::to_string(&failed).unwrap();
@@ -405,7 +363,9 @@ mod tests {
         let config = ConfigStore::new(Some(dir.join("config.json")));
         let seen = json!({"ui": {"last_seen_version": "0.1.0"}});
         config.update(&seen).unwrap();
-        assert_eq!(Facts::at_start(&config).previous_version, "0.1.0");
+        let facts = Facts::at_start(&config);
+        assert_eq!(facts.previous_version, "0.1.0");
+        facts.ran(&config);
         let now = env!("ROMMARCADE_VERSION");
         assert_eq!(Facts::at_start(&config).previous_version, now);
         std::fs::remove_dir_all(dir).unwrap();

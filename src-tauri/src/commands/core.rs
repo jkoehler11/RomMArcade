@@ -76,8 +76,6 @@ pub struct CoreState {
     pub cache_dir: PathBuf,
     /// Where RomM keeps each listed track, for the stream and cover routes.
     pub music: super::music::MusicState,
-    /// Where the Python sidecar answers; zero until it is ready.
-    pub sidecar_port: std::sync::atomic::AtomicU16,
     /// The active server's games.
     pub shelf: super::shelf::ShelfState,
     /// What the page plays, and the desktop's media keys for it.
@@ -161,7 +159,6 @@ impl CoreState {
             cache_dir: crate::domain::paths::cache_dir(),
             music: Default::default(),
             player: Default::default(),
-            sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::emulation::EmulationState::new(&data_dir),
             platforms: Default::default(),
@@ -5539,7 +5536,6 @@ pub(crate) mod tests {
             cache_dir: dir.join("cache"),
             music: Default::default(),
             player: Default::default(),
-            sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::super::emulation::EmulationState::new(&dir),
             platforms: Default::default(),
@@ -5602,7 +5598,6 @@ pub(crate) mod tests {
             cache_dir: dir.join("cache"),
             music: Default::default(),
             player: Default::default(),
-            sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::super::emulation::EmulationState::new(&dir),
             platforms: Default::default(),
@@ -5728,7 +5723,6 @@ pub(crate) mod tests {
             cache_dir: dir.join("cache"),
             music: Default::default(),
             player: Default::default(),
-            sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::super::emulation::EmulationState::new(dir),
             platforms: Default::default(),

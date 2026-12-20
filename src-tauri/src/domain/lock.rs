@@ -6,10 +6,9 @@
 //!
 //! The Tauri window is the only client, so the session is one deadline in
 //! memory rather than a table of cookies: a reload keeps the unlock and a
-//! restart of the app re-locks.  While the Python sidecar still serves routes,
-//! every change of the deadline is handed to it through `set_listener`, so
-//! both halves answer "may this write?" the same way.
+//! restart of the app re-locks.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -170,6 +169,17 @@ fn number(value: Option<&Value>) -> f64 {
 }
 
 /// The `lock` section of the config file, read once per decision.
+static FORCED: AtomicBool = AtomicBool::new(false);
+
+/// `rommarcade kiosk`: the lock is on for this run, whatever is stored.
+pub fn force() {
+    FORCED.store(true, Ordering::Relaxed);
+}
+
+fn forced() -> bool {
+    FORCED.load(Ordering::Relaxed)
+}
+
 struct LockConfig(Value);
 
 impl LockConfig {
@@ -182,7 +192,7 @@ impl LockConfig {
     }
 
     fn enabled(&self) -> bool {
-        self.0.get("enabled").is_some_and(truthy)
+        forced() || self.0.get("enabled").is_some_and(truthy)
     }
 
     fn has_pin(&self) -> bool {
@@ -219,9 +229,7 @@ impl LockConfig {
     fn status(&self) -> Map<String, Value> {
         let status = json!({
             "enabled": self.enabled(),
-            // `rommarcade kiosk` pins the lock on for one Python process; the
-            // Tauri shell has no such launch.
-            "forced": false,
+            "forced": forced(),
             "has_pin": self.has_pin(),
             "locked_until": self.locked_until(),
             "unlock_minutes": self.unlock_minutes(),
@@ -252,14 +260,11 @@ struct Session {
     minutes: Option<u64>,
 }
 
-type Listener = Box<dyn Fn(Duration) + Send + Sync>;
-
 /// The operator session and the PIN operations over the config file.
 pub struct OperatorLock {
     session: Mutex<Session>,
     /// Held across a whole PIN check, so parallel guesses each count.
     ladder: Mutex<()>,
-    listener: Mutex<Option<Listener>>,
 }
 
 fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -282,21 +287,6 @@ impl OperatorLock {
                 minutes: None,
             }),
             ladder: Mutex::new(()),
-            listener: Mutex::new(None),
-        }
-    }
-
-    /// Told how long the session has left whenever it changes; zero is locked.
-    pub fn set_listener(&self, listener: impl Fn(Duration) + Send + Sync + 'static) {
-        *guard(&self.listener) = Some(Box::new(listener));
-    }
-
-    /// Move the deadline and tell the listener, under the caller's session
-    /// guard: the sidecar hears changes in the order they happened.
-    fn move_deadline(&self, session: &mut Session, window: Option<Duration>) {
-        session.expires = window.map(|window| Instant::now() + window);
-        if let Some(listener) = guard(&self.listener).as_ref() {
-            listener(window.unwrap_or_default());
         }
     }
 
@@ -304,12 +294,12 @@ impl OperatorLock {
         let window = Duration::from_secs(config.unlock_minutes() * 60);
         let mut session = guard(&self.session);
         session.minutes = Some(config.unlock_minutes());
-        self.move_deadline(&mut session, Some(window));
+        session.expires = Some(Instant::now() + window);
         window
     }
 
     pub fn revoke(&self) {
-        self.move_deadline(&mut guard(&self.session), None);
+        guard(&self.session).expires = None;
     }
 
     /// Is there a live session?  With `slide`, a live one starts its window
@@ -326,11 +316,11 @@ impl OperatorLock {
         }
         if lowered {
             println!("rommarcade: kiosk: unlock window lowered; operator session ended");
-            self.move_deadline(&mut session, None);
+            session.expires = None;
             return false;
         }
         if slide {
-            self.move_deadline(&mut session, Some(Duration::from_secs(minutes * 60)));
+            session.expires = Some(Instant::now() + Duration::from_secs(minutes * 60));
         }
         true
     }
@@ -493,7 +483,6 @@ impl OperatorLock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     const PIN: &str = "4821";
 
@@ -744,17 +733,5 @@ mod tests {
         ] {
             refused(name, lock.unlock(&config, &wrong).unwrap_err());
         }
-    }
-
-    #[test]
-    fn the_listener_hears_every_change() {
-        let (config, lock) = enabled("listener");
-        let heard = Arc::new(Mutex::new(Vec::new()));
-        let sink = heard.clone();
-        lock.set_listener(move |left| sink.lock().unwrap().push(left.as_secs()));
-        lock.unlock(&config, &json!(PIN)).unwrap();
-        assert!(lock.writes_allowed(&config));
-        lock.relock(&config);
-        assert_eq!(*heard.lock().unwrap(), vec![600, 600, 0]);
     }
 }

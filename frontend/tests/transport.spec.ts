@@ -512,26 +512,6 @@ describe('Rust core transport mapping', () => {
     expect(routeToCommand('GET', '/api/kiosk/unlock')).toBeNull()
   })
 
-  it('slides the operator session for a sidecar write, not for a read', async () => {
-    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
-    const invoke = vi.fn(async () => {
-      throw new Error('the slide failed')
-    })
-    vi.doMock('@tauri-apps/api/core', () => ({ invoke }))
-    expect(await invokeRoute('GET', '/api/servers/srv_1', {})).toEqual({ handled: false })
-    expect(invoke).not.toHaveBeenCalled()
-    expect(await invokeRoute('POST', '/api/saves/apply', {})).toEqual({ handled: false })
-    expect(invoke).toHaveBeenCalledExactlyOnceWith('core_lock_touch')
-
-    // A binary upload never asks for a command, and still counts as activity.
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
-    vi.stubGlobal('fetch', fetchMock)
-    const { request } = await import('@/api/client')
-    await request('/api/upload/chunk', { method: 'PUT', body: new Blob(['x']), binary: true })
-    expect(invoke).toHaveBeenCalledTimes(2)
-    expect(fetchMock).toHaveBeenCalledOnce()
-  })
-
   it('routes platforms, the library layout and a game page', () => {
     for (const [method, path, command, args] of [
       ['GET', '/api/platforms', 'core_platforms', {}],

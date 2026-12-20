@@ -990,7 +990,6 @@ mod tests {
             method: "GET".to_string(),
             path: path.to_string(),
             query: super::super::parse_query(query),
-            target: target.to_string(),
             headers: vec![("Range".to_string(), range.to_string())],
         };
         let reply = route(core, &request)
@@ -1240,7 +1239,6 @@ mod tests {
                 method: "GET".to_string(),
                 path: path.to_string(),
                 query: Vec::new(),
-                target: path.to_string(),
                 headers: Vec::new(),
             };
             assert!(route(&core, &request).is_none(), "{path}");

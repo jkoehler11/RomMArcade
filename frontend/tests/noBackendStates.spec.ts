@@ -1,9 +1,8 @@
 /**
- * #461: the Tauri shell's boot gate and its two no-backend states.
+ * #461: the Tauri shell's boot gate and its no-backend state.
  *
- * The gate is decided from `app_status` before any `/api/*` call: on the
- * embedded bundle there is no API behind the origin, and a build with no
- * service must make zero `/api/*` requests at all.
+ * The gate is decided from `app_status` before any `/api/*` call: without the
+ * app's own server there is no API behind the page.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -14,19 +13,16 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
-import StateAView from '@/components/layout/StateAView.vue'
 import StateBView from '@/components/layout/StateBView.vue'
 
 const shell = vi.hoisted(() => ({
   isTauri: true,
-  embedded: true,
   status: vi.fn(),
   retry: vi.fn(),
   windowAction: vi.fn(),
 }))
 vi.mock('@/lib/tauri', () => ({
   isTauri: () => shell.isTauri,
-  isEmbeddedOrigin: () => shell.embedded,
   tauriAppStatus: (...args: unknown[]) => shell.status(...args),
   tauriBackendRetry: (...args: unknown[]) => shell.retry(...args),
   tauriWindowAction: (...args: unknown[]) => shell.windowAction(...args),
@@ -61,15 +57,12 @@ function appStatus(overrides: Record<string, unknown> = {}) {
     build: 'abc1234',
     runtime: 'tauri',
     maximized: null,
-    backend: 'bundled',
     backend_error: null,
-    log_path: null,
     ...overrides,
   }
 }
 
-const ERROR = 'sidecar exited with code 1'
-const LOG = '/home/u/.config/rommarcade/logs/app.log'
+const ERROR = 'could not open a local port'
 
 function stubClipboard(copied: string[]) {
   Object.defineProperty(navigator, 'clipboard', {
@@ -84,19 +77,9 @@ function stubClipboard(copied: string[]) {
 
 const queryClient = createQueryClient()
 
-function mountA() {
-  const store = useStatusStore()
-  store.shellStatus.value = appStatus({ backend: 'absent' })
-  store.gate.value = 'absent'
-  return mount(StateAView, {
-    attachTo: document.body,
-    global: { plugins: [[VueQueryPlugin, { queryClient }] as unknown as never] },
-  })
-}
-
 function mountB(overrides: Record<string, unknown> = {}) {
   const store = useStatusStore()
-  store.shellStatus.value = appStatus({ backend_error: ERROR, log_path: LOG, ...overrides })
+  store.shellStatus.value = appStatus({ backend_error: ERROR, ...overrides })
   store.gate.value = 'failed'
   return mount(StateBView, {
     attachTo: document.body,
@@ -109,15 +92,13 @@ beforeEach(() => {
   calls.status = 0
   calls.config = 0
   shell.isTauri = true
-  shell.embedded = true
   shell.status.mockReset()
   shell.status.mockResolvedValue(appStatus())
   shell.retry.mockReset()
-  shell.retry.mockResolvedValue(appStatus({ backend_error: ERROR, log_path: LOG }))
+  shell.retry.mockResolvedValue(appStatus({ backend_error: ERROR }))
   shell.windowAction.mockReset()
   shell.windowAction.mockResolvedValue({ supported: true })
   const store = useStatusStore()
-  store.stopShellPoll()
   store.gate.value = 'checking'
   store.shellStatus.value = null
   store.status.value = null
@@ -128,22 +109,12 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  useStatusStore().stopShellPoll()
   vi.useRealTimers()
 })
 
 describe('the Tauri boot gate', () => {
-  it('paints State A on an absent backend and makes zero /api requests', async () => {
-    shell.status.mockResolvedValue(appStatus({ backend: 'absent' }))
-    await useStatusStore().load()
-
-    expect(useStatusStore().gate.value).toBe('absent')
-    expect(calls.status).toBe(0)
-    expect(calls.config).toBe(0)
-  })
-
-  it('paints State B on a supervisor error and makes zero /api requests', async () => {
-    shell.status.mockResolvedValue(appStatus({ backend_error: ERROR, log_path: LOG }))
+  it('paints State B when the server did not start and makes zero /api requests', async () => {
+    shell.status.mockResolvedValue(appStatus({ backend_error: ERROR }))
     await useStatusStore().load()
 
     expect(useStatusStore().gate.value).toBe('failed')
@@ -152,24 +123,7 @@ describe('the Tauri boot gate', () => {
     expect(calls.config).toBe(0)
   })
 
-  it('keeps the boot overlay while starting on the embedded bundle and polls app_status only', async () => {
-    vi.useFakeTimers()
-    shell.status
-      .mockResolvedValueOnce(appStatus())
-      .mockResolvedValueOnce(appStatus({ backend_error: 'no ready file within 10s' }))
-
-    await useStatusStore().load()
-    expect(useStatusStore().gate.value).toBe('starting')
-    expect(calls.status).toBe(0)
-
-    await vi.advanceTimersByTimeAsync(450)
-    expect(useStatusStore().gate.value).toBe('failed')
-    expect(useStatusStore().shellStatus.value?.backend_error).toBe('no ready file within 10s')
-    expect(calls.status).toBe(0)
-  })
-
-  it('runs the ordinary boot on the sidecar origin', async () => {
-    shell.embedded = false
+  it('runs the ordinary boot when the server runs', async () => {
     shell.status.mockResolvedValue(appStatus())
 
     await useStatusStore().load()
@@ -190,65 +144,8 @@ describe('the Tauri boot gate', () => {
   })
 })
 
-describe('State A — shell preview', () => {
-  it('renders the preview copy, meta line and two actions, plain and never a spinner', async () => {
-    const wrapper = mountA()
-    await nextTick()
-
-    expect(wrapper.get('h3').text()).toBe('This build has no service yet')
-    expect(wrapper.get('p').text()).toBe(
-      "This is the RomMArcade Tauri shell preview. It draws the window and its controls; the part that talks to your RomM server isn't included yet. Nothing is broken, and your settings and library haven't been touched.",
-    )
-    expect(wrapper.get('.state-meta').text()).toBe('RomMArcade 0.21.12 (abc1234) · shell preview')
-    expect(wrapper.get('.empty').classes()).not.toContain('bad')
-    expect(wrapper.findAll('.empty .row button').map((button) => button.text())).toEqual([
-      'Close RomMArcade',
-      'Copy build info',
-    ])
-    expect(wrapper.find('details').exists()).toBe(false)
-    expect(wrapper.find('.spinner').exists()).toBe(false)
-    expect(wrapper.find('.boot').exists()).toBe(false)
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-  })
-
-  it('names the landmark and moves focus to the heading, not the button', async () => {
-    const wrapper = mountA()
-    await nextTick()
-    await nextTick()
-
-    expect(wrapper.get('main').attributes('aria-labelledby')).toBe('state-a-heading')
-    expect(wrapper.get('h3').attributes('id')).toBe('state-a-heading')
-    expect(wrapper.get('h3').attributes('tabindex')).toBe('-1')
-    expect(document.activeElement).toBe(wrapper.get('h3').element)
-  })
-
-  it('copies the build stamp and says so', async () => {
-    vi.useFakeTimers()
-    const copied: string[] = []
-    stubClipboard(copied)
-    const wrapper = mountA()
-    await nextTick()
-
-    await wrapper.get('.empty .row button.ghost').trigger('click')
-    await nextTick()
-
-    expect(copied).toEqual(['RomMArcade 0.21.12 (abc1234) · tauri shell'])
-    expect(useToasts().entries.value.map((entry) => entry.message)).toContain('Build info copied')
-  })
-
-  it('closes the window from the primary action', async () => {
-    const wrapper = mountA()
-    await nextTick()
-
-    await wrapper.get('.empty .row button.primary').trigger('click')
-    await nextTick()
-
-    expect(shell.windowAction).toHaveBeenCalledWith('close')
-  })
-})
-
 describe('State B — service not answering', () => {
-  it('renders the failure copy, alert body, Details with error and log path, and no Open log', async () => {
+  it('renders the failure copy, alert body, Details with the error, and no Open log', async () => {
     const wrapper = mountB()
     await nextTick()
 
@@ -258,7 +155,6 @@ describe('State B — service not answering', () => {
     )
     expect(wrapper.get('.empty').classes()).toContain('bad')
     expect(wrapper.get('details .raw').text()).toContain(ERROR)
-    expect(wrapper.get('details .raw').text()).toContain(LOG)
     expect(wrapper.findAll('.empty .row button').map((button) => button.text())).toEqual([
       'Try again',
       'Copy details',
@@ -305,14 +201,14 @@ describe('State B — service not answering', () => {
     expect(shell.retry).toHaveBeenCalledTimes(1)
 
     // Resolve with a fresh failure: Details replaced in place, label restored.
-    resolveRetry(appStatus({ backend_error: 'no ready file within 10s', log_path: null }))
+    resolveRetry(appStatus({ backend_error: 'out of ports' }))
     await flushPromises()
     await nextTick()
 
     expect(primary.text()).toBe('Try again')
     expect(primary.attributes('aria-disabled')).toBeUndefined()
     expect(primary.classes()).not.toContain('installing')
-    expect(wrapper.get('details .raw').text()).toContain('no ready file within 10s')
+    expect(wrapper.get('details .raw').text()).toContain('out of ports')
     expect(wrapper.get('details .raw').text()).not.toContain(ERROR)
     expect(document.activeElement).toBe(primary.element)
   })
@@ -336,7 +232,7 @@ describe('State B — service not answering', () => {
     expect(wrapper.get('p[role="alert"]').text()).toBe(body)
   })
 
-  it('copies the build stamp, error and log path from Copy details', async () => {
+  it('copies the build stamp, and error from Copy details', async () => {
     vi.useFakeTimers()
     const copied: string[] = []
     stubClipboard(copied)
@@ -346,7 +242,7 @@ describe('State B — service not answering', () => {
     await wrapper.get('.empty .row button.ghost').trigger('click')
     await nextTick()
 
-    expect(copied).toEqual([`RomMArcade 0.21.12 (abc1234) · tauri\n${ERROR}\n${LOG}`])
+    expect(copied).toEqual([`RomMArcade 0.21.12 (abc1234) · tauri\n${ERROR}`])
     expect(useToasts().entries.value.map((entry) => entry.message)).toContain('Details copied')
   })
 

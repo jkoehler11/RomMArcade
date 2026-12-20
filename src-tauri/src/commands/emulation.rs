@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -41,9 +42,8 @@ pub struct EmulationState {
     accounts: AccountStore,
     /// Jobs started here whose end nobody has acted on yet.
     running: Mutex<HashSet<String>>,
-    /// Touched when an emulator or core changes.  The Python service still runs
-    /// Play, and drops what it remembers about emulators when this file moves.
-    marker: PathBuf,
+    /// Counts the changes to the emulators and cores.
+    changes: AtomicU64,
 }
 
 impl EmulationState {
@@ -52,21 +52,18 @@ impl EmulationState {
             updates: EmulatorUpdates::new(data_dir.join("emulator-appimages.json")),
             accounts: AccountStore::new(data_dir.join("cheevos.json")),
             running: Mutex::new(HashSet::new()),
-            marker: data_dir.join("emulators-changed"),
+            changes: AtomicU64::new(0),
         }
     }
 
     /// Moves with every change to the emulators, whoever made it.
-    pub fn generation(&self) -> String {
-        std::fs::read_to_string(&self.marker).unwrap_or_default()
+    pub fn generation(&self) -> u64 {
+        self.changes.load(Ordering::Relaxed)
     }
 
     pub fn changed(&self) {
         self.updates.invalidate();
-        if let Some(parent) = self.marker.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(&self.marker, uuid::Uuid::new_v4().to_string());
+        self.changes.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Act on a finished job once, whoever sees it first: the page's poll or
@@ -795,10 +792,10 @@ mod tests {
     #[test]
     fn a_finished_job_is_acted_on_once() {
         let core = core("emulation-jobs");
-        let marker = || std::fs::read_to_string(&core.emulation.marker).ok();
+        let changes = || core.emulation.generation();
         let job = json!({"id": "job_1", "state": "succeeded"});
         core.emulation.note(&job);
-        assert!(marker().is_none());
+        assert_eq!(changes(), 0);
         core.emulation
             .running
             .lock()
@@ -806,11 +803,10 @@ mod tests {
             .insert("job_1".into());
         core.emulation
             .note(&json!({"id": "job_1", "state": "running"}));
-        assert!(marker().is_none());
+        assert_eq!(changes(), 0);
         core.emulation.note(&job);
-        let first = marker().unwrap();
         core.emulation.note(&job);
-        assert_eq!(marker().unwrap(), first);
+        assert_eq!(changes(), 1);
     }
 
     #[test]

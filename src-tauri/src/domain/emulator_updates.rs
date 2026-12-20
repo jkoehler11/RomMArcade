@@ -622,15 +622,8 @@ impl EmulatorUpdates {
         fresh.then(|| data.clone())
     }
 
-    /// The last check for the Python service, which still runs Play and asks
-    /// whether the emulator it is about to start has an update.
-    fn shared_file(&self) -> PathBuf {
-        self.state_file.with_file_name("emulator-updates.json")
-    }
-
     /// The next reader looks at the disk again: an install changed it.
     pub fn invalidate(&self) {
-        let _ = fs::remove_file(self.shared_file());
         *lock(&self.last) = None;
     }
 
@@ -682,7 +675,6 @@ impl EmulatorUpdates {
                 "failed": [], "supported": false, "error": error, "host_os": "",
             }),
         };
-        let _ = write_json(&self.shared_file(), &data);
         *lock(&self.last) = Some((Instant::now(), data.clone()));
         data
     }

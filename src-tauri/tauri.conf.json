@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "RomMArcade",
         "width": 1280,
         "height": 800,
@@ -51,8 +52,7 @@
       "../rommarcade/native/devices.json": "native/devices.json",
       "../rommarcade/native/launch.json": "native/launch.json",
       "../rommarcade/native/os.json": "native/os.json",
-      "../rommarcade/data/hi2txt-games.txt": "data/hi2txt-games.txt",
-      "resources/sidecar/": "sidecar/"
+      "../rommarcade/data/hi2txt-games.txt": "data/hi2txt-games.txt"
     }
   },
   "plugins": {

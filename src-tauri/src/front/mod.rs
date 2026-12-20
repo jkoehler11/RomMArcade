@@ -1,10 +1,9 @@
-//! The address the window loads: a loopback HTTP server in front of the sidecar.
+//! The address the window loads: a loopback HTTP server.
 //!
 //! Pages fetch covers, manuals and audio by plain URL (`<img>`, `<audio>`,
 //! `<iframe>`), which a Tauri command cannot answer, and WebKitGTK does not
-//! play media from a custom scheme.  This server answers the routes that have
-//! a Rust owner plus the web bundle, and relays everything else to the Python
-//! sidecar unchanged, so a route moves here without the page knowing.
+//! play media from a custom scheme.  This server answers those, the web bundle
+//! and uploads; every other request of the page is a command.
 //!
 //! It speaks just enough HTTP/1.1 for one browser on the same machine: one
 //! thread per connection, bodies by `Content-Length` only.
@@ -13,8 +12,7 @@ mod logo;
 pub mod media;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::Ordering;
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +25,6 @@ use crate::domain::lock::LockError;
 const HEAD_LIMIT: u64 = 64 * 1024;
 /// An idle keep-alive connection gives its thread back after this long.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// One file of the web bundle: its bytes and MIME type.
 pub type Assets = Box<dyn Fn(&str) -> Option<(Vec<u8>, String)> + Send + Sync>;
@@ -37,7 +34,6 @@ pub struct Request {
     /// The path as sent, without the query.
     pub path: String,
     pub query: Vec<(String, String)>,
-    target: String,
     headers: Vec<(String, String)>,
 }
 
@@ -160,11 +156,6 @@ impl Front {
         format!("http://127.0.0.1:{}/", self.port)
     }
 
-    /// Where requests without a Rust owner go.
-    pub fn set_sidecar(&self, port: u16) {
-        self.core.sidecar_port.store(port, Ordering::Relaxed);
-    }
-
     fn serve(&self, stream: TcpStream) {
         let _ = stream.set_read_timeout(Some(IDLE_TIMEOUT));
         let _ = stream.set_nodelay(true);
@@ -198,10 +189,7 @@ impl Front {
                 let _ = std::io::copy(&mut reader, &mut std::io::sink());
                 return;
             } else {
-                match self.relay(&request, &mut reader, &mut writer) {
-                    Ok(()) => return,
-                    Err(reply) => reply,
-                }
+                Reply::from(CommandError::new(404, "There is no such address."))
             };
             // A stream can end early, and then only closing says so.
             let keep = keep && matches!(reply.body, Body::Bytes(_));
@@ -211,7 +199,7 @@ impl Front {
         }
     }
 
-    /// The Rust half; `None` sends the request to the sidecar.
+    /// Everything read; `None` when the address is not one of these.
     fn answer(&self, request: &Request) -> Option<Reply> {
         if !request.is_read() {
             return None;
@@ -294,66 +282,6 @@ impl Front {
         // An update replaces the bundle: always revalidate.
         Reply::bytes(&mime, "no-cache", bytes)
     }
-
-    /// Pass one request to the sidecar and its answer back, byte for byte.
-    /// `Err` is an answer for a sidecar that could not be reached.
-    fn relay(
-        &self,
-        request: &Request,
-        reader: &mut BufReader<TcpStream>,
-        writer: &mut TcpStream,
-    ) -> Result<(), Reply> {
-        let unreachable = || {
-            Reply::from(CommandError::new(
-                502,
-                "The RomMArcade service is not answering.",
-            ))
-        };
-        if request.header("transfer-encoding").is_some() {
-            return Err(Reply::from(CommandError::new(
-                411,
-                "The upload must be sent with a Content-Length.",
-            )));
-        }
-        let port = self.core.sidecar_port.load(Ordering::Relaxed);
-        if port == 0 {
-            return Err(unreachable());
-        }
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
-        let mut upstream =
-            TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| unreachable())?;
-        let _ = upstream.set_nodelay(true);
-        // One request per upstream connection, so its answer ends at EOF.
-        let mut head = format!("{} {} HTTP/1.1\r\n", request.method, request.target);
-        for (name, value) in &request.headers {
-            if !name.eq_ignore_ascii_case("connection") {
-                head.push_str(&format!("{name}: {value}\r\n"));
-            }
-        }
-        head.push_str("Connection: close\r\n\r\n");
-        upstream
-            .write_all(head.as_bytes())
-            .map_err(|_| unreachable())?;
-        // A refusal can arrive before the upload ends; its answer still counts.
-        let length = request.content_length();
-        let sent = std::io::copy(&mut reader.by_ref().take(length), &mut upstream);
-        if sent.is_ok_and(|sent| sent < length) {
-            // The browser gave up: end the upload instead of leaving it open.
-            let _ = upstream.shutdown(Shutdown::Write);
-        }
-        let mut answer = BufReader::new(upstream);
-        let mut status = String::new();
-        match answer.read_line(&mut status) {
-            Ok(read) if read > 0 => {}
-            _ => return Err(unreachable()),
-        }
-        // The browser must not reuse a connection that ends with this answer.
-        let _ = writer
-            .write_all(format!("{}\r\nConnection: close\r\n", status.trim_end()).as_bytes())
-            .and_then(|()| std::io::copy(&mut answer, writer).map(|_| ()));
-        let _ = writer.shutdown(Shutdown::Both);
-        Ok(())
-    }
 }
 
 /// `request_guard.py` for a server only this machine's window uses: a foreign
@@ -406,7 +334,6 @@ fn read_request(reader: &mut BufReader<TcpStream>) -> Option<Request> {
         method,
         path: path.to_string(),
         query: parse_query(query),
-        target: target.clone(),
         headers,
     })
 }
@@ -489,14 +416,13 @@ fn write_reply(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::sync::Mutex;
 
     /// One request as a stub server sees it: its first line and its body.
     pub(crate) fn read_whole(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
         let request = read_request(reader)?;
         let mut body = vec![0; request.content_length() as usize];
         reader.read_exact(&mut body).ok()?;
-        Some((format!("{} {}", request.method, request.target), body))
+        Some((format!("{} {}", request.method, request.path), body))
     }
 
     fn front() -> Arc<Front> {
@@ -552,35 +478,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A sidecar that records each request and answers with a fixed body.
-    fn sidecar(front: &Front) -> Arc<Mutex<Vec<String>>> {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        front.set_sidecar(listener.local_addr().unwrap().port());
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let log = seen.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let request = read_request(&mut reader).unwrap();
-                let mut body = vec![0; request.content_length() as usize];
-                reader.read_exact(&mut body).unwrap();
-                log.lock().unwrap().push(format!(
-                    "{} {} host={} origin={} body={}",
-                    request.method,
-                    request.target,
-                    request.header("host").unwrap_or(""),
-                    request.header("origin").unwrap_or(""),
-                    String::from_utf8_lossy(&body)
-                ));
-                let mut stream = stream;
-                stream
-                    .write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/9\r\nContent-Length: 4\r\n\r\n\x00\xffok")
-                    .unwrap();
-            }
-        });
-        seen
-    }
-
     #[test]
     fn the_bundle_is_served_with_the_page_names_and_the_spa_fallback() {
         let front = front();
@@ -625,24 +522,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn unported_requests_reach_the_sidecar_whole_and_bytes_come_back() {
+    fn an_unknown_address_is_not_found() {
         let front = front();
-        assert!(get(&front, "/api/status").starts_with("HTTP/1.1 502"));
-        let seen = sidecar(&front);
-        let mut stream = TcpStream::connect(("127.0.0.1", front.port)).unwrap();
-        stream
-            .write_all(b"POST /api/x?a=%20b HTTP/1.1\r\nHost: 127.0.0.1:9\r\nOrigin: http://127.0.0.1:9\r\nContent-Length: 5\r\n\r\nhello")
-            .unwrap();
-        let mut out = Vec::new();
-        stream.read_to_end(&mut out).unwrap();
-        assert_eq!(
-            seen.lock().unwrap()[0],
-            "POST /api/x?a=%20b host=127.0.0.1:9 origin=http://127.0.0.1:9 body=hello"
-        );
-        let head = String::from_utf8_lossy(&out).into_owned();
-        assert!(head.starts_with("HTTP/1.1 206 Partial Content\r\nConnection: close\r\n"));
-        assert!(head.contains("Content-Range: bytes 0-3/9"));
-        assert!(out.ends_with(b"\x00\xffok"));
+        let answer = get(&front, "/api/nothing");
+        assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
+        let host = "Host: localhost\r\nContent-Length: 2\r\n\r\n{}";
+        let answer = send(front.port, &format!("POST /api/nothing HTTP/1.1\r\n{host}"));
+        assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
     }
 
     #[test]
