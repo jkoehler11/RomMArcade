@@ -215,7 +215,7 @@ an existing cache is used.
 | GET | `/api/music/stream/({id})` | ported | `front/media.rs` | `music_stream`, served by the front server (the page loads it by URL); `Range` forwarded, streamed, no limit on the total time |
 | HEAD | `/api/music/stream/({id})` | ported | `front/media.rs` | `music_stream`, headers only |
 | GET | `/api/music/tracks` | ported | `core_music_tracks` | `commands/music.rs`: `music_track_page_from` (fills the stream/cover index) |
-| GET | `/api/pad/edges` | ported | `front/mod.rs` | the Tauri shell has no pad bridge, so it answers `bridge: false` like the sidecar did |
+| GET | `/api/pad/edges` | ported | `front/mod.rs` | `domain/pads.rs` reads the kernel's input devices on Linux; elsewhere it answers `bridge: false` |
 | GET | `/api/platform-icon/([A-Za-z0-9][A-Za-z0-9._-]{0,80})` | ported | `front/media.rs` | `platform_icon`, served by the front server (the page loads it by URL) |
 | GET | `/api/platform-logo/({id})` | ported | `front/media.rs` | `platform_logo` / `front/logo.rs`: `tile` (backing cleared, 320x120), served by the front server |
 | GET | `/api/platforms` | ported | `core_platforms` | `commands/platforms.rs`: `platforms_from`; `?all=1` is `core_platforms_all`, behind the operator PIN |
