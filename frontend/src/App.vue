@@ -18,7 +18,6 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
 import AppShell, { type NavItem } from '@/components/layout/AppShell.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
-import StateAView from '@/components/layout/StateAView.vue'
 import StateBView from '@/components/layout/StateBView.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
 import WhatsNewCard from '@/components/layout/WhatsNewCard.vue'
@@ -34,11 +33,6 @@ const status = useStatusStore()
 // that mock the store without `gate` render the ordinary app tree.
 const gate = computed<ShellGate>(() => status.gate?.value ?? 'app')
 const shellInfo = computed(() => status.shellStatus?.value ?? null)
-const bootNote = computed(() =>
-  gate.value === 'starting'
-    ? "Starting RomMArcade's service…"
-    : 'Still connecting to your RomM server…',
-)
 const updates = useUpdatesStore()
 const downloads = useDownloadsStore()
 const transfers = useTransferSummary()
@@ -233,7 +227,7 @@ onMounted(async () => {
   await status.load()
   status.applyDisplayMode()
   if (status.fatal.value) return
-  // State A/B own the whole window: no router, no setup wizard, no downloads.
+  // State B owns the whole window: no router, no setup wizard, no downloads.
   if (gate.value !== 'app') return
   // Big Picture being on decides which shell renders, not whether a server
   // answers: a locked cabinet with no server is a cabinet that says so, and
@@ -261,72 +255,68 @@ onBeforeUnmount(() => {
   disposed = true
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   stopTrayNav?.()
-  status.stopShellPoll?.()
 })
 </script>
 
 <template>
-  <!-- State A/B own the whole window: no sidebar, no router, no /api/* call.
+  <!-- State B owns the whole window: no sidebar, no router, no /api/* call.
        While the gate is still checking nothing is painted but the window. -->
-  <StateAView v-if="gate === 'absent'" />
-  <StateBView v-else-if="gate === 'failed'" />
-  <template v-else-if="gate === 'app' || gate === 'starting'">
+  <StateBView v-if="gate === 'failed'" />
+  <template v-else-if="gate === 'app'">
     <div class="boot" :class="{ done: booted }" aria-hidden="true">
       <div class="boot-mark"><span>RomM</span><span>Arcade</span></div>
       <div class="boot-bar"><i /></div>
-      <p v-if="bootSlow" class="boot-note">{{ bootNote }}</p>
+      <p v-if="bootSlow" class="boot-note">Still connecting to your RomM server…</p>
     </div>
 
-    <template v-if="gate === 'app'">
-      <AppShell ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
-        <template #header>
-          <SearchBox />
-        </template>
-        <template #pinned>
-          <SidebarPinned />
-        </template>
-        <!-- These three are siblings, never a chain. `v-if`/`v-else` here is what
-             shipped 0.20.6 and 0.20.7: the card took the `v-else` that belonged to
-             the route, so on every launch with nothing to announce the card drew a
-             comment and the page with it (#335). An apology and a changelog may
-             only *add* themselves above the view. -->
-        <EmptyState
-          v-if="status.fatal.value"
-          glyph="alert"
-          title="RomMArcade can't start"
-          body="The service behind this window isn't answering. Restart RomMArcade. If it still happens, copy the details below into a bug report."
-          :detail="status.fatal.value"
-        >
-          <div class="row">
-            <button class="btn primary" type="button" @click="reload">Try again</button>
-            <button class="btn ghost" type="button" @click="copyFatalDetails">Copy details</button>
-          </div>
-        </EmptyState>
-        <!-- Precedence: an apology beats a changelog, and the update banner defers
-             the card a launch. The card is never drawn over `fatal`. -->
-        <WhatsNewCard
-          v-if="!status.fatal.value && !status.status.value?.update?.available"
-          v-model:dismissed="whatsNewDismissed"
-        />
-        <RouterView v-slot="{ Component }">
-          <RouteError>
-            <!-- Settings is cached so a refused write survives the trip to unlock
-                 and back; the screen itself re-seeds when its draft is clean, so a
-                 stale value is never presented as current. -->
-            <KeepAlive :include="['SettingsView']">
-              <component :is="Component" :key="route.fullPath" />
-            </KeepAlive>
-          </RouteError>
-        </RouterView>
-      </AppShell>
+    <AppShell ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">
+      <template #header>
+        <SearchBox />
+      </template>
+      <template #pinned>
+        <SidebarPinned />
+      </template>
+      <!-- These three are siblings, never a chain. `v-if`/`v-else` here is what
+           shipped 0.20.6 and 0.20.7: the card took the `v-else` that belonged to
+           the route, so on every launch with nothing to announce the card drew a
+           comment and the page with it (#335). An apology and a changelog may
+           only *add* themselves above the view. -->
+      <EmptyState
+        v-if="status.fatal.value"
+        glyph="alert"
+        title="RomMArcade can't start"
+        body="The service behind this window isn't answering. Restart RomMArcade. If it still happens, copy the details below into a bug report."
+        :detail="status.fatal.value"
+      >
+        <div class="row">
+          <button class="btn primary" type="button" @click="reload">Try again</button>
+          <button class="btn ghost" type="button" @click="copyFatalDetails">Copy details</button>
+        </div>
+      </EmptyState>
+      <!-- Precedence: an apology beats a changelog, and the update banner defers
+           the card a launch. The card is never drawn over `fatal`. -->
+      <WhatsNewCard
+        v-if="!status.fatal.value && !status.status.value?.update?.available"
+        v-model:dismissed="whatsNewDismissed"
+      />
+      <RouterView v-slot="{ Component }">
+        <RouteError>
+          <!-- Settings is cached so a refused write survives the trip to unlock
+               and back; the screen itself re-seeds when its draft is clean, so a
+               stale value is never presented as current. -->
+          <KeepAlive :include="['SettingsView']">
+            <component :is="Component" :key="route.fullPath" />
+          </KeepAlive>
+        </RouteError>
+      </RouterView>
+    </AppShell>
 
-      <DownloadTray />
-      <UpdateAnnouncementModal />
-      <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
-      <ConfirmDialog />
-      <GameActionMenu />
-      <PlayerBar />
-    </template>
+    <DownloadTray />
+    <UpdateAnnouncementModal />
+    <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
+    <ConfirmDialog />
+    <GameActionMenu />
+    <PlayerBar />
   </template>
   <ToastStack />
 </template>

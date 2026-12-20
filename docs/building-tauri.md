@@ -1,22 +1,16 @@
-# Building the Tauri shell
+# Building the Tauri app
 
-Phase 0 of the Tauri 2 rewrite (#264, issue #265) adds a small Tauri application in
-`src-tauri/`. It replaces pywebview as the desktop window in the `-tauri` build; the
-Python service and the PyInstaller release stay the default until the later phases
-flip the domains and cut over.
+The app in `src-tauri/` is a Tauri 2 window over a Rust core (#264). It needs no
+Python. The PyInstaller build in `packaging/` is still the released one until the
+cutover (#272).
 
-The Tauri window loads the committed Vue bundle from `rommarcade/web`, which is the
-same `frontendDist` the Python desktop shell serves. In Phase 0 the shell starts
-without a Python process and answers one command, `app_status`:
+The page is the committed Vue bundle in `rommarcade/web`. It asks for its data
+through Tauri commands, and loads itself, pictures, music and uploads from a small
+server inside the app (`src-tauri/src/front/`), which listens on a free loopback port
+and answers only the app's own window.
 
-```json
-{ "version": "0.21.27", "build": "", "runtime": "tauri" }
-```
-
-`version` is read from `pyproject.toml` and `build` from `rommarcade/_build.py` — the
-same stamp `packaging/stamp_build.py` writes before the Python build. The frontend
-logs the answer once on boot, and the same value is printed to the terminal when the
-shell starts.
+`--version` prints the number in `pyproject.toml` and the commit that
+`packaging/stamp_build.py` wrote to `rommarcade/_build.py`.
 
 ## What is in the bundle
 
@@ -28,57 +22,34 @@ shell starts.
   `emulibrary.dll` and `libemulibrary.dylib` as resources under `native/`.
   `cargo test` checks those source files are present.
 
-## Sidecar payload
+## Command line
 
-The Tauri bundle ships the Python service as a slim sidecar payload built by
-`python packaging/build_sidecar.py` (spec: `packaging/Sidecar.spec`, entry:
-`packaging/sidecar_entry.py`). It is a onedir PyInstaller tree at
-`dist/sidecar/RomMArcadeSidecar/` and staged into the tracked, mostly-gitignored
-`src-tauri/resources/sidecar/` directory, which `bundle.resources` copies into the
-installer as the `sidecar/` resource directory:
+| Command | Does |
+| --- | --- |
+| `rommarcade` or `rommarcade app` | opens the window |
+| `rommarcade kiosk [--platform nes,snes]` | opens the cabinet full screen and locks it for this run |
+| `rommarcade open <url>` | opens a `rommarcade://` link, in the running app if there is one |
+| `rommarcade status` | prints the server and the emulators |
+| `rommarcade where` | prints the config and data folders |
+| `rommarcade version` | prints the version |
 
-- `<resource_dir>/sidecar/RomMArcadeSidecar` (Linux) or
-  `<resource_dir>/sidecar/RomMArcadeSidecar.exe` (Windows)
-- `<resource_dir>/sidecar/_internal/` — Python runtime, EmuLibrary, web assets,
-  native cores; no PyGObject, GTK or WebKit libraries (`packaging/ci/sidecar_slim.py`
-  fails the build if any are listed).
-
-`src-tauri/resources/sidecar/` is tracked with a `.gitkeep` only, so `cargo
-clippy`, `cargo test` and a shell-only `tauri build` validate the resource path
-without a payload; the staged payload is gitignored. `build_sidecar.py` must run
-before `npx tauri build` for the installers to carry the sidecar. The sidecar is
-started as `RomMArcadeSidecar --port 0 --ready-file <path>` and reports its
-bound port and pid in that file (see `rommarcade/sidecar.py`).
-
-## Sidecar supervision
-
-The Rust shell owns the sidecar lifecycle (`src-tauri/src/backend.rs`): it
-spawns the payload from `<resource_dir>/sidecar/`, holds the child's stdin open
-as the parent-liveness channel, waits up to 10 s for the ready file and
-`/api/status` to answer with `product: RomMArcade`, then navigates the window to
-`http://127.0.0.1:<port>/` (the `remote.urls` entry in
-`src-tauri/capabilities/default.json` allows that origin; the app permissions in
-`src-tauri/permissions/app.toml` allow `app_status` and `backend_retry` from it).
-`app_status` reports `backend` (`bundled`/`absent`), `backend_error` and
-`log_path`. A failed probe leaves the window on the embedded bundle; an
-unexpected exit afterwards navigates back to it. `backend_retry` respawns the
-sidecar.
+On Windows the app is not a console program, so a terminal shows none of this output
+unless it is sent to a file.
 
 ## Tray and closing the window
 
 A tray icon (`src-tauri/src/tray.rs`) stays beside the clock. Closing the main
-window hides it to the tray instead of quitting, so the sidecar and any
+window hides it to the tray instead of quitting, so any
 running installs, downloads or uploads keep going; a left click on the icon
 brings the window back. The tray menu opens Home, Library, Installed,
 Activities, Emulators or Settings in the window, and **Quit RomMArcade** exits
-for real and shuts the sidecar down (the same path as exiting when the tray
-could not be created). The webview receives tray destinations as the
+for real. The webview receives tray destinations as the
 `tray-navigate` event and routes to them.
 
 ## Renderer recovery
 
 A dead `WebKitWebProcess` used to leave the window painted and inert while
-the sidecar kept answering (#507).  `src-tauri/src/webview_guard.rs` hooks
+the app kept answering (#507).  `src-tauri/src/webview_guard.rs` hooks
 WebKitGTK's `web-process-terminated` signal on the main webview, remembers
 the live route (including the hash) and loads it again on the GTK main loop;
 a finished reload is logged with its latency.  A renderer that fails again
@@ -140,13 +111,6 @@ chmod +x src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
 ./src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
 ```
 
-In Phase 0 the existing Vue page loads from the bundle and reports that its local
-service is not running, which is expected: the Python service is not sidecarred
-yet. The window itself is the deliverable. Drag the titlebar, drag any edge to
-resize, press F11 to toggle fullscreen, and launch the binary a second time to see
-the first window raise and focus. With a desktop launcher or `xdg-open`, open
-`rommarcade://game/1`; the running console prints `rommarcade: deep link [...]`.
-
 ## CI
 
 `.github/workflows/desktop.yml` has a `tauri` job (matrix `Tauri Linux x86_64` and
@@ -158,6 +122,7 @@ the first window raise and focus. With a desktop launcher or `xdg-open`, open
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
 - `cargo test --manifest-path src-tauri/Cargo.toml`
 - `python packaging/stamp_build.py`, then `npx tauri build --bundles <appimage|nsis>`
+- on Linux, that the AppImage holds no Python and answers `--version` and `status`
 
 Each leg uploads its installer as `tauri-linux-x86_64` or
 `tauri-windows-x64`. The existing PyInstaller `build` and `release` jobs are

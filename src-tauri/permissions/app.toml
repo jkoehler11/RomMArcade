@@ -14,7 +14,6 @@ description = "Allows the page to read config, servers, downloads and updates fr
 commands.allow = [
   "core_log_tail",
   "core_lock_status",
-  "core_lock_touch",
   "core_lock_relock",
   "core_lock_unlock",
   "core_lock_enable",

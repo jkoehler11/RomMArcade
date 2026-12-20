@@ -2,20 +2,9 @@
  * Tauri transport for the Rust core (Phase 5 of #264).
  *
  * `request()` asks this module first.  A mapped route is answered by a Rust
- * command with the same payload the Python route returned; an unmapped route
- * returns `{ handled: false }` and `request()` falls through to HTTP, so a
- * browser tab and the Vitest suite keep working unchanged.
- *
- * Only routes whose Rust payload and side effects match the Python route are
- * flipped.  The config/servers reads, the connection test, server profile
- * writes and device pairing are flipped: the sidecar reloads config.json and
- * clears its caches when the file is replaced (`_sync_external_config`).
- * The emulation status, layout read and layout write routes come from the
- * native EmuLibrary core; the sidecar reopens its handle when the layout
- * config changes.
- * PUT /api/config, downloads, updates, library, status and media stay on HTTP
- * until the sidecar cache and the remaining payload sections have Rust owners;
- * see `docs/rewrite-parity.md` for each row's reason.
+ * command; the rest (uploads, whose body is the file) returns
+ * `{ handled: false }` and goes over HTTP to the app's own loopback server.
+ * `docs/rewrite-parity.md` has a row for each route.
  */
 import { isTauri } from '@/lib/tauri'
 
@@ -663,22 +652,6 @@ export function routeToCommand(
   return null
 }
 
-/**
- * A write the sidecar serves slides the Rust operator session too, or a person
- * busy on those routes would be locked out mid-session.
- */
-function slidesOperatorSession(method: string, pathWithQuery: string): boolean {
-  if (method.toUpperCase() === 'GET') return false
-  return new URL(pathWithQuery, 'http://rommarcade.local').pathname.startsWith('/api/')
-}
-
-export async function slideOperatorSession(method: string, pathWithQuery: string): Promise<void> {
-  if (!isTauri() || !slidesOperatorSession(method, pathWithQuery)) return
-  const { invoke } = await import('@tauri-apps/api/core')
-  // The sidecar's own gate decides the request; a failed slide changes nothing.
-  await invoke('core_lock_touch').catch(() => undefined)
-}
-
 export interface RoutedResult {
   handled: boolean
   payload?: unknown
@@ -692,10 +665,7 @@ export async function invokeRoute(
 ): Promise<RoutedResult> {
   if (!isTauri()) return { handled: false }
   const route = routeToCommand(method, pathWithQuery, body)
-  if (!route) {
-    await slideOperatorSession(method, pathWithQuery)
-    return { handled: false }
-  }
+  if (!route) return { handled: false }
   const { invoke } = await import('@tauri-apps/api/core')
   try {
     const payload = await invoke<unknown>(route.command, route.args)

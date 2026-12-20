@@ -52,7 +52,7 @@ class ContextTests(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as handle:
             self.assertIn("certifi", handle.read())
-        for name in ("Sidecar.spec", "RomMArcade.spec"):
+        for name in ("RomMArcade.spec",):
             with open(os.path.join(root, "packaging", name), encoding="utf-8") as handle:
                 self.assertIn('collect_data_files("certifi")', handle.read(), name)
 

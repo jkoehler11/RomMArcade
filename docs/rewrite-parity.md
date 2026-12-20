@@ -2,19 +2,15 @@
 
 Every route the Python API answers has one row below. State is one of `ported`
 (the Rust command is the only implementation and the Vue transport calls it),
-`in progress` (planned or partly written, still served by the Python sidecar),
+`in progress` (planned or partly written, still served by Python),
 `stays in Python` (a route that will not move) or `dropped` (no longer needed).
 A route with no row is a defect. `in progress` rows name the module, command or
-blocker; the cutover phase cannot start while any remain.
+blocker. None remain: the Tauri app no longer carries the Python sidecar.
 
 Phase 6's EmuLibrary C ABI wrapper lives at `src-tauri/src/native/emulibrary.rs`
 (`emulibrary_version` 1.8.1, ABI 1, smoke-tested on Linux and Windows), opened
 lazily from `native/service.rs` with the resource directory Tauri publishes. All
-`/api/emulation/*` routes are on it. Two files tell the sidecar, which still runs
-Play, what changed: it reopens its native handle when the layout config moves
-(`EmuLibraryService._sync_native`), and it drops what it remembers about
-emulators when `emulators-changed` in the data folder does. `save-sync.json` is
-read again for every use, because Play and the save panel both write it.
+`/api/emulation/*` routes are on it.
 
 Summary: 181 routes, 180 ported, 0 in progress, 0 stays in Python, 1 dropped.
 
@@ -32,7 +28,7 @@ Summary: 181 routes, 180 ported, 0 in progress, 0 stays in Python, 1 dropped.
 | POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` (pending, denied, expired, approved) |
 | GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` over native `status`; off/unavailable/ready providers |
 | GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` over native `layout` |
-| PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` over native `layout.set`; sidecar reopens handle (`tests/test_emulibrary_layout_reopen.py`) |
+| PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` over native `layout.set` |
 | GET | `/api/emulation/launch-plan` | ported | `core_emulation_launch_plan` | `commands/core.rs`: `emulation_launch_plan_from` over native `launch_plan`, default-emulator fallback, 404 `PLATFORM_NOT_FOUND` shape |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` (last N lines of the final 256 KiB, clamp 10–2000) |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_from` / `rom_achievements_payload` (300 s cache, earned/hardcore dates, badge URLs still Python) |
@@ -103,27 +99,18 @@ Summary: 181 routes, 180 ported, 0 in progress, 0 stays in Python, 1 dropped.
 | POST | `/api/kiosk/pin` | ported | `core_lock_set_pin` | `domain/lock.rs`: `OperatorLock::set_pin`; shapes pinned by `tests/fixtures/lock_routes.json` |
 | POST | `/api/kiosk/unlock` | ported | `core_lock_unlock` | `domain/lock.rs`: `OperatorLock::unlock` (shared attempt ladder, 401/429 fields); shapes pinned by `tests/fixtures/lock_routes.json` |
 
-The config reads are read-only over the config file (or a live probe): Rust reads
-`config.json` from disk on each call, so it matches the sidecar after any write
-the sidecar has made. The sidecar's `ConfigStore` and `StateStore` reload when
-another writer replaces the file (`tests/test_external_state_bridge.py`), and the
-server reloads the config and clears its caches (`_sync_external_config`) on the
-next request after an external change, so a Rust server-profile write or a pairing
-approval is visible to Python without a restart. Launches stay on HTTP until they have
-a Rust owner. The sidecar starts without its transfer queue: the Rust one reads the
-same `transfers.json` and resumes it.
+Rust reads `config.json`, `state.json` and `transfers.json` where Python kept them, so
+an existing profile opens as it is.
 
 Every command passes one operator gate (`commands/lock.rs`: `gate`) before it
 runs. A command that is not on its open list is refused with the Python 403 while
 Big Picture is locked, so a newly ported write is locked by default. The unlock
-session lives in Rust; the shell sends its remaining time to the sidecar over the
-stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
+session is kept in memory, so a restart locks again.
 
 The window loads the front server (`src-tauri/src/front/`), a loopback HTTP
-server in the Rust shell. It answers the web bundle and the picture and document
-routes itself and relays every other request to the sidecar unchanged, so a route
-the page loads by URL moves by adding it to `front/media.rs`. Cached artwork
-keeps Python's file names, so both halves share one cache.
+server in the Rust shell. It answers the web bundle, the uploads and the routes the
+page loads by URL (`front/media.rs`). Cached artwork keeps Python's file names, so
+an existing cache is used.
 
 ## Every route
 
@@ -208,13 +195,13 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/kiosk/unlock` | ported | `core_lock_unlock` | `domain/lock.rs`: `OperatorLock::unlock` (shared attempt ladder, 401/429 fields) |
 | GET | `/api/library` | ported | `core_library` | `commands/platforms.rs`: `library_from` |
 | POST | `/api/library` | ported | `core_library_save` | `commands/platforms.rs`: `save_library_from` over native `layout.set` |
-| POST | `/api/library/refresh` | ported | `core_library_refresh` | `commands/shelf.rs`: `refresh_from`; refreshes the sidecar too while it keeps a library |
+| POST | `/api/library/refresh` | ported | `core_library_refresh` | `commands/shelf.rs`: `refresh_from` |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` |
 | GET | `/api/media/({id})/asset` | ported | `front/media.rs` | `asset`, served by the front server (the page loads it by URL) |
 | GET | `/api/media/({id})/doc/({id})` | ported | `front/media.rs` | `document`, served by the front server (the page loads it by URL) |
 | DELETE | `/api/media/({id})/manual` | ported | `core_rom_manual_delete` | `commands/core.rs`: `delete_scraped_manual_from` (DELETE `/api/roms/{id}/manuals`, media refresh) |
 | GET | `/api/media/({id})/manual` | ported | `front/media.rs` | `manual`, served by the front server (the page loads it by URL) |
-| GET | `/api/music` | ported | `core_music_home` | `commands/core.rs`: `music_home_from` (stats, games facet, playlists; 45 s cache dropped; stream routes stay sidecar) |
+| GET | `/api/music` | ported | `core_music_home` | `commands/core.rs`: `music_home_from` (stats, games facet, playlists; 45 s cache dropped) |
 | GET | `/api/music/cover/({id})` | ported | `front/media.rs` | `music_cover`, served by the front server (the page loads it by URL); needs a listing first, like Python |
 | GET | `/api/music/facets/([a-z-]+)` | ported | `core_music_facets` | `commands/core.rs`: `music_facets_from` / `domain/music.rs` (`music_params`, `facet_page`, `platform_facet`; 404 for unknown list) |
 | POST | `/api/music/favorite` | ported | `core_music_favorite` | `commands/core.rs`: `set_music_favorite_from` (POST/DELETE `/api/music/favorites`, 403 roms.user.write sentence) |

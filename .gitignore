@@ -27,8 +27,3 @@ frontend/.vite/
 # Tauri CLI dependencies at the repository root.
 /node_modules/
 
-# The sidecar payload is a build product staged here for `tauri build`; the
-# directory itself is tracked with a .gitkeep so `cargo clippy`/`cargo test`
-# and a shell-only build still validate the resource path without a payload.
-/src-tauri/resources/sidecar/*
-!/src-tauri/resources/sidecar/.gitkeep

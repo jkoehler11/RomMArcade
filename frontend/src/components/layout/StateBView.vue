@@ -1,10 +1,8 @@
 <script setup lang="ts">
 /**
- * State B — service not answering (`backend === 'bundled'` with
- * `backend_error` set, #461).  Boot failure and a sidecar that died after a
- * successful load are the same condition.  There is no Open log button: the
- * shell has no reveal command, so the log path lives in Details and the copy
- * payload.
+ * State B — the app's own server did not start (`backend_error`, #461).  There
+ * is no Open log button: the shell has no reveal command, so the reason lives
+ * in Details and the copy payload.
  */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -44,9 +42,8 @@ async function tryAgain(): Promise<void> {
   rejection.value = ''
   try {
     await store.retryBackend()
-    // The store applies the returned AppStatus: a fresh backend_error / log_path
-    // replaces Details in place; a clean result moves the gate to `starting`
-    // (boot overlay and polling until the service answers).
+    // The store applies the answer: another backend_error replaces Details in
+    // place, and a clean one boots the app.
   } catch (error) {
     rejection.value = error instanceof Error ? error.message : String(error)
   } finally {
