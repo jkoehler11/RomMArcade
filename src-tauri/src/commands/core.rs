@@ -88,6 +88,7 @@ pub struct CoreState {
     pub platforms: super::platforms::PlatformsState,
     pub uploads: super::uploads::UploadState,
     pub search: super::search::SearchState,
+    pub saves: super::saves::SaveState,
 }
 
 #[derive(Default)]
@@ -105,7 +106,7 @@ fn now() -> f64 {
         .unwrap_or(0.0)
 }
 
-fn hostname() -> String {
+pub(super) fn hostname() -> String {
     std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("COMPUTERNAME"))
         .ok()
@@ -163,6 +164,7 @@ impl CoreState {
             platforms: Default::default(),
             uploads: Default::default(),
             search: Default::default(),
+            saves: super::saves::SaveState::new(&data_dir),
         }
     }
 }
@@ -5556,6 +5558,7 @@ pub(crate) mod tests {
             platforms: Default::default(),
             uploads: Default::default(),
             search: Default::default(),
+            saves: crate::commands::saves::SaveState::new(&dir),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5616,6 +5619,7 @@ pub(crate) mod tests {
             platforms: Default::default(),
             uploads: Default::default(),
             search: Default::default(),
+            saves: crate::commands::saves::SaveState::new(&dir),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5739,6 +5743,7 @@ pub(crate) mod tests {
             platforms: Default::default(),
             uploads: Default::default(),
             search: Default::default(),
+            saves: crate::commands::saves::SaveState::new(dir),
         }
     }
 

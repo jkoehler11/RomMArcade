@@ -17,6 +17,7 @@ use crate::commands::core::{
     rom_media_from, visibility_sets, CommandError, CoreState, VIRTUAL_KINDS,
 };
 use crate::commands::platforms::platforms;
+use crate::commands::saves;
 use crate::commands::shelf::cached_rom;
 use crate::domain::library::rom_platform_visible;
 use crate::domain::romm::{quote_segment, RomMClient, USER_AGENT};
@@ -49,6 +50,7 @@ pub fn route(core: &CoreState, request: &Request) -> Option<Answer> {
         ["hero", rom] => hero(core, id(rom)?),
         ["badge", rom, badge] => self::badge(core, id(rom)?, id(badge)?, request.flag("lock")),
         ["screenshot" | "state-screenshot", shot] => screenshot(core, id(shot)?),
+        ["saves", save, "download"] => save_file(core, id(save)?, request.query("core")),
         ["platform-logo", platform] => platform_logo(core, id(platform)?),
         ["platform-icon", key] if icon_name(key) => {
             platform_icon(core, &key.to_lowercase(), request.query("alt"))
@@ -87,6 +89,25 @@ fn icon_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+/// One save from RomM as a file for this computer.
+fn save_file(core: &CoreState, save_id: i64, for_core: &str) -> Answer {
+    let for_core = for_core.trim();
+    let save = saves::download(core, save_id, for_core)?;
+    let kind = match save.content_type.as_str() {
+        "" => "application/octet-stream",
+        kind => kind,
+    };
+    let mut reply = Reply::bytes(kind, "no-store", save.data);
+    let name = quote_segment(&save.name);
+    let disposition = format!("attachment; filename*=UTF-8''{name}");
+    reply.headers.push(("Content-Disposition", disposition));
+    // Whether RomM converted the file for this machine's emulator.
+    let converted = if save.converted { "1" } else { "0" };
+    let said = ("X-RomMArcade-Converted", converted.to_string());
+    reply.headers.push(said);
+    Ok(reply)
 }
 
 // -- shared pieces ----------------------------------------------------------

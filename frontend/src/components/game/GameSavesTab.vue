@@ -95,7 +95,7 @@ function useSave(save: SaveRow, play: boolean): void {
     return
   }
   if (play) void actions.restoreAndPlay(props.rom.id, save.id)
-  else void act(`use-${save.id}`, () => api.restoreSave(props.rom.id, save.id, false), `This machine now uses ${save.file_name}`)
+  else void act(`use-${save.id}`, () => api.restoreSave(props.rom.id, save.id), `This machine now uses ${save.file_name}`)
 }
 
 function toggle(save: SaveRow): void {
@@ -300,7 +300,7 @@ function useSnapshot(snapshot: SaveSnapshot): void {
   }
   void act(
     `use-snap-${snapshot.id}`,
-    () => api.restoreSave(props.rom.id, snapshot.save_id, false),
+    () => api.restoreSave(props.rom.id, snapshot.save_id),
     `This machine now uses the snapshot from ${shortDate(snapshot.created_at) || 'RomM'}`,
   )
 }

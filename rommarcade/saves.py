@@ -721,7 +721,10 @@ class LibrarySaves:
 
 
 class SyncState:
-    """What this machine last agreed with the server, per server/ROM/slot."""
+    """What this machine last agreed with the server, per server/ROM/slot.
+
+    The Rust core writes the same file, so every call reads it again.
+    """
 
     def __init__(self, path: str | None = None):
         self._path = path or os.path.join(data_dir(), "save-sync.json")
@@ -753,25 +756,30 @@ class SyncState:
 
     def get(self, key: str) -> dict[str, Any] | None:
         with self._lock:
+            self._load()
             entry = self._data["saves"].get(key)
             return dict(entry) if isinstance(entry, dict) else None
 
     def put(self, key: str, record: dict[str, Any]) -> None:
         with self._lock:
+            self._load()
             self._data["saves"][key] = record
             self._save()
 
     def drop(self, key: str) -> None:
         with self._lock:
+            self._load()
             if self._data["saves"].pop(key, None) is not None:
                 self._save()
 
     def title_for(self, key: str) -> str:
         with self._lock:
+            self._load()
             return str(self._data.get("titles", {}).get(key) or "")
 
     def set_title(self, key: str, title_id: str) -> None:
         with self._lock:
+            self._load()
             titles = self._data.setdefault("titles", {})
             if title_id:
                 titles[key] = title_id
@@ -781,10 +789,12 @@ class SyncState:
 
     def slot_for(self, key: str) -> str:
         with self._lock:
+            self._load()
             return str(self._data["slots"].get(key) or "")
 
     def set_slot(self, key: str, slot: str) -> None:
         with self._lock:
+            self._load()
             if slot:
                 self._data["slots"][key] = slot
             else:
