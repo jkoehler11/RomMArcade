@@ -3,6 +3,7 @@
 //! No Tauri types live here, so every module is unit-testable from
 //! `cargo test --manifest-path src-tauri/Cargo.toml` on any host.
 
+pub mod audio;
 pub mod audiotags;
 pub mod cheevos;
 pub mod config;

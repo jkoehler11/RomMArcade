@@ -136,6 +136,7 @@ commands.allow = [
   "core_rom_highscores",
   "core_rom_patch",
   "core_play",
+  "core_status",
   "core_play_stop",
   "core_game_session",
   "core_state_play",

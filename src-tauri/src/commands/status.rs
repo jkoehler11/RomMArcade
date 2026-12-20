@@ -1,7 +1,19 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::backend::BackendView;
+use crate::commands::core::{
+    active_client, active_server_id, controllers_payload, emulation_status_from, or_empty,
+    CommandError, CoreState,
+};
+use crate::commands::emulation::away;
 use crate::deeplink::DeeplinkStatus;
+use crate::domain::config::ConfigStore;
+use crate::domain::{audio, hardware};
 
 /// The files the bundle carries as Tauri resources, relative to the resource
 /// directory.  The Python app names the same three libraries in
@@ -91,6 +103,150 @@ pub async fn backend_retry(app: tauri::AppHandle) -> Result<AppStatus, String> {
     })
     .await
     .map_err(|error| format!("backend retry did not complete: {error:?}"))
+}
+
+// -- the service's status ------------------------------------------------------
+
+/// RomM's patch formats change only when RomM itself does.
+const PATCHER_TTL: Duration = Duration::from_secs(3600);
+
+/// What the status says about this run of the app.
+#[derive(Default)]
+pub struct Facts {
+    /// The version the last run was; empty after a fresh install.
+    previous_version: String,
+    started: f64,
+    patcher: Mutex<HashMap<String, (Instant, Value)>>,
+}
+
+impl Facts {
+    /// Note which version ran last, and that this one has now.
+    pub fn at_start(config: &ConfigStore) -> Self {
+        let version = env!("ROMMARCADE_VERSION");
+        let previous = or_empty(config.get().pointer("/ui/last_seen_version"));
+        if previous != version {
+            if let Err(error) = config.update(&json!({"ui": {"last_seen_version": version}})) {
+                println!("rommarcade: could not note the version: {}", error.0);
+            }
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        Facts {
+            previous_version: previous,
+            started: now.unwrap_or_default().as_secs_f64(),
+            patcher: Mutex::default(),
+        }
+    }
+
+    /// The patch formats the server can apply.
+    fn patcher(&self, core: &CoreState, reachable: bool) -> Value {
+        let server = active_server_id(core.status.config());
+        let keep = || self.patcher.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((at, answer)) = keep().get(&server) {
+            if at.elapsed() < PATCHER_TTL {
+                return answer.clone();
+            }
+        }
+        let none = json!({"extensions": []});
+        if !reachable {
+            return none;
+        }
+        let client = active_client(core.status.config()).ok();
+        let Some(beat) = client.and_then(|client| client.heartbeat().ok()) else {
+            return none;
+        };
+        let listed = beat["ROM_PATCHER"]["SUPPORTED_EXTENSIONS"].as_array();
+        let names = listed.into_iter().flatten().filter_map(Value::as_str);
+        let mut names: Vec<_> = names.filter(|name| !name.is_empty()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let answer = json!({"extensions": names});
+        keep().insert(server, (Instant::now(), answer.clone()));
+        answer
+    }
+}
+
+/// `GET /api/status`.  `window` and `deeplink` are the shell's own answers.
+pub fn status_from(core: &CoreState, fresh: bool, window: Value, deeplink: Value) -> Value {
+    let store = core.status.config();
+    let config = store.get();
+    let (version, build) = (env!("ROMMARCADE_VERSION"), env!("ROMMARCADE_BUILD"));
+    let mut out = core.status.status_base(version, build, "tauri");
+    let emulation = emulation_status_from(&core.native, store);
+    let mut controller = controllers_payload(&core.status, false);
+    if let Some(rows) = controller.as_object_mut() {
+        rows.remove("controllers");
+    }
+    let supported = emulation["provider"] == "emulibrary";
+    let saves = &config["save_sync"];
+    let mut sync = json!({
+        "enabled": supported && saves["enabled"] != false,
+        "play_gate": saves["play_gate"] != false,
+        "conflicts": saves["conflicts"],
+        "provider": emulation["provider"],
+        "supported": supported,
+    });
+    if !supported {
+        sync["reason"] = emulation["reason"].clone();
+    }
+    let tier = hardware::effective_tier(&or_empty(config.pointer("/hardware/tier")));
+    let jobs = core.downloads.list();
+    let moving = ["queued", "downloading", "extracting"];
+    let moving = jobs.iter().filter(|job| {
+        job["status"]
+            .as_str()
+            .is_some_and(|at| moving.contains(&at))
+    });
+    let reachable = out["server"]["reachable"] == true;
+    for (key, value) in [
+        ("window", window),
+        ("deeplink", deeplink),
+        // The page reads the pads itself in this shell.
+        ("pad", json!({"bridge": false, "pads": 0})),
+        ("controller", controller),
+        ("game_session", core.play.session()),
+        ("jukebox", audio::check(fresh)),
+        ("emulation", emulation),
+        ("emulator_updates", core.emulation.updates.summary()),
+        ("patcher", core.facts.patcher(core, reachable)),
+        ("save_sync", sync),
+        ("update", core.updates.snapshot()),
+        ("previous_version", json!(core.facts.previous_version)),
+        (
+            "hardware",
+            json!({
+                "tier": tier,
+                "detected": hardware::detect_tier(),
+                "label": hardware::label(tier),
+            }),
+        ),
+        ("started", json!(core.facts.started)),
+        ("downloads", json!(moving.count())),
+    ] {
+        out[key] = value;
+    }
+    for (name, state) in core.operator.both_states(store) {
+        out[name] = state;
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn core_status(
+    window: tauri::WebviewWindow,
+    maximized: tauri::State<'_, crate::window_state::WindowState>,
+    link: tauri::State<'_, DeeplinkStatus>,
+    core: tauri::State<'_, Arc<CoreState>>,
+    fresh: bool,
+) -> Result<Value, CommandError> {
+    let shell = json!({
+        "frameless": true,
+        "movable": true,
+        "controls": true,
+        "maximized": crate::window_state::status_value(&window, &maximized).unwrap_or(false),
+        "fullscreen": window.is_fullscreen().unwrap_or(false),
+    });
+    let link = json!(link.inner());
+    away(core, move |core| Ok(status_from(core, fresh, shell, link))).await
 }
 
 #[cfg(test)]
@@ -222,5 +378,36 @@ mod tests {
                 native.join(name).display()
             );
         }
+    }
+
+    #[test]
+    fn the_service_status_has_every_section_the_page_reads() {
+        use crate::commands::core::tests::{core_for, temp_dir};
+        let dir = temp_dir("status");
+        let core = core_for(&dir, "http://127.0.0.1:1");
+        let window = json!({"fullscreen": true});
+        let status = status_from(&core, false, window, json!({"registered": true}));
+        assert_eq!(status["runtime"], "tauri");
+        assert_eq!(status["window"]["fullscreen"], true);
+        assert_eq!(status["server"]["reachable"], false);
+        assert_eq!(status["patcher"], json!({"extensions": []}));
+        assert_eq!(status["game_session"], json!({"active": false}));
+        assert_eq!(status["lock"], status["kiosk"]);
+        assert_eq!(status["lock"]["authorized"], false);
+        assert!(status["controller"].get("controllers").is_none());
+        assert!(status["jukebox"]["ready"].is_boolean());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_last_version_is_told_once() {
+        let dir = crate::commands::core::tests::temp_dir("status-version");
+        let config = ConfigStore::new(Some(dir.join("config.json")));
+        let seen = json!({"ui": {"last_seen_version": "0.1.0"}});
+        config.update(&seen).unwrap();
+        assert_eq!(Facts::at_start(&config).previous_version, "0.1.0");
+        let now = env!("ROMMARCADE_VERSION");
+        assert_eq!(Facts::at_start(&config).previous_version, now);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

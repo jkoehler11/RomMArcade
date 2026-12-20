@@ -518,7 +518,7 @@ describe('Rust core transport mapping', () => {
       throw new Error('the slide failed')
     })
     vi.doMock('@tauri-apps/api/core', () => ({ invoke }))
-    expect(await invokeRoute('GET', '/api/status', {})).toEqual({ handled: false })
+    expect(await invokeRoute('GET', '/api/servers/srv_1', {})).toEqual({ handled: false })
     expect(invoke).not.toHaveBeenCalled()
     expect(await invokeRoute('POST', '/api/saves/apply', {})).toEqual({ handled: false })
     expect(invoke).toHaveBeenCalledExactlyOnceWith('core_lock_touch')
@@ -629,6 +629,11 @@ describe('Rust core transport mapping', () => {
       .toEqual({ command: 'core_rom_patch', args: { rom: 7, body: { file_id: 1 } } })
   })
 
+  it('routes the status', () => {
+    expect(routeToCommand('GET', '/api/status')).toEqual({ command: 'core_status', args: { fresh: false } })
+    expect(routeToCommand('GET', '/api/status?fresh=1')).toEqual({ command: 'core_status', args: { fresh: true } })
+  })
+
   it('routes playing a game', () => {
     const body = { rom_id: 7, dry_run: false, allow_outdated: true, game_mode: true }
     expect(routeToCommand('POST', '/api/play', body)).toEqual({ command: 'core_play', args: { body } })
@@ -640,7 +645,6 @@ describe('Rust core transport mapping', () => {
 
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
-      ['GET', '/api/status'],
       ['GET', '/api/servers/srv_1'],
       ['GET', '/api/cover/1'],
     ]) {

@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use super::core::{
     active_client, active_server_id, collections_from, favorites_from, int_of, or_empty,
-    play_next_from, sidecar_call, virtual_collections_from, visibility_sets, CommandError,
-    CoreState, VIRTUAL_KINDS,
+    play_next_from, virtual_collections_from, visibility_sets, CommandError, CoreState,
+    VIRTUAL_KINDS,
 };
 use super::platforms::platforms;
 use crate::domain::config::truthy;
@@ -152,7 +152,7 @@ impl ShelfState {
     }
 }
 
-/// `<cache>/libraries/<server>.json`, the file the sidecar writes too.
+/// `<cache>/libraries/<server>.json`, kept between runs.
 fn snapshot_path(core: &CoreState, server: &str) -> Option<PathBuf> {
     let safe: String = server
         .chars()
@@ -333,19 +333,11 @@ pub(crate) fn cached_rom(core: &CoreState, rom_id: i64) -> Option<Value> {
         .cloned()
 }
 
-/// Read the library again, here and in the sidecar, whose platform rows carry
-/// the game counts.
+/// Read the library again.
 fn reload(core: &CoreState) -> Result<Library, CommandError> {
     core.shelf.forget();
     core.search.forget();
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            if let Err(error) = sidecar_call(core, "/api/roms?fresh=1&limit=1") {
-                println!("rommarcade: the sidecar kept its library: {}", error.error);
-            }
-        });
-        library(core)
-    })
+    library(core)
 }
 
 /// `POST /api/library/refresh`.

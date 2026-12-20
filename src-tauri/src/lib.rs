@@ -57,6 +57,7 @@ pub fn run() {
     let handler: std::sync::Arc<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =
         std::sync::Arc::new(tauri::generate_handler![
             commands::status::app_status,
+            commands::status::core_status,
             commands::status::backend_retry,
             commands::core::core_log_tail,
             commands::core::core_favorites,

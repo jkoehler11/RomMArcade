@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::commands::core::{sidecar_call, CommandError, CoreState};
+use crate::commands::core::{CommandError, CoreState};
 use crate::commands::uploads;
 use crate::domain::lock::LockError;
 
@@ -222,9 +222,6 @@ impl Front {
             let none = json!({"edges": [], "cursor": 0, "wait_ms": 0, "bridge": false});
             return Some(Reply::json(200, &none));
         }
-        if request.path == "/api/status" {
-            return self.status(request);
-        }
         if request.path.starts_with("/api/") {
             return media::route(&self.core, request)
                 .map(|result| result.unwrap_or_else(Reply::from));
@@ -261,16 +258,6 @@ impl Front {
             Ok(answer) => Reply::json(200, &answer),
             Err(error) => Reply::from(error),
         })
-    }
-
-    /// The sidecar's status with the sections Rust owns in place of its own.
-    /// Without an answer, the relay reports what is wrong with the sidecar.
-    fn status(&self, request: &Request) -> Option<Reply> {
-        let mut status = sidecar_call(&self.core, &request.target).ok()?;
-        let sections = status.as_object_mut()?;
-        sections.insert("update".into(), self.core.updates.snapshot());
-        sections.insert("game_session".into(), self.core.play.session());
-        Some(Reply::json(200, &status))
     }
 
     /// The web bundle, with the Python service's page names and SPA fallback.
@@ -703,28 +690,5 @@ pub(crate) mod tests {
     fn the_pad_route_says_there_is_no_bridge() {
         let answer = get(&front(), "/api/pad/edges?since=0&wait=250");
         assert!(answer.contains("\"bridge\":false"), "{answer}");
-    }
-
-    #[test]
-    fn the_status_names_the_rust_updater() {
-        let front = front();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        front.set_sidecar(listener.local_addr().unwrap().port());
-        std::thread::spawn(move || {
-            for mut stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let (head, _) = read_whole(&mut reader).unwrap();
-                assert_eq!(head, "GET /api/status?fresh=1");
-                let body = r#"{"product":"RomMArcade","update":{"current":"python"}}"#;
-                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
-                stream
-                    .write_all(&[head.as_bytes(), body.as_bytes()].concat())
-                    .unwrap();
-            }
-        });
-        let answer = get(&front, "/api/status?fresh=1");
-        assert!(answer.contains(r#""product":"RomMArcade""#), "{answer}");
-        assert!(answer.contains(r#""failed_update""#), "{answer}");
-        assert!(!answer.contains("python"), "{answer}");
     }
 }
