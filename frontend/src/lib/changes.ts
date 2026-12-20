@@ -206,6 +206,11 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'The minimized Jukebox sits in the bottom-right corner, with Activities above it.' },
     { text: 'RomMArcade now runs only in its own window. Opening it in a browser with rommarcade serve ended with 0.21.27.' },
   ],
+  // 0.22.0 pinned the bar and the sidebar over a scrolling window, and
+  // WebKitGTK drew them a frame or more late.
+  '0.22.1': [
+    { text: 'The top bar and sidebar no longer jump while a page scrolls.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

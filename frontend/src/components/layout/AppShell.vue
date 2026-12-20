@@ -13,9 +13,9 @@
  * its ✕, Esc, a scrim click and a route change — because the fourth is the one
  * that leaves a panel open over the page it just navigated to.
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { useLocalStorage } from '@vueuse/core'
+import { useEventListener, useLocalStorage } from '@vueuse/core'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useStatusStore } from '@/composables/useStatus'
@@ -24,6 +24,7 @@ import { statusFor } from '@/lib/searchCopy'
 import WindowControls from '@/components/layout/WindowControls.vue'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
 import { isTauri } from '@/lib/tauri'
+import { scrollPageByKey, setPageScroller } from '@/lib/pageScroll'
 
 export interface NavItem {
   key: string
@@ -65,6 +66,8 @@ const status = useStatusStore()
 // shell move focus here when something above the page unmounts under the
 // person's hands (#343), and keeps it out of the Tab order everywhere else.
 const viewEl = ref<HTMLElement | null>(null)
+watchEffect(() => setPageScroller(viewEl.value), { flush: 'post' })
+useEventListener(document, 'keydown', scrollPageByKey)
 defineExpose({ focusView: () => viewEl.value?.focus({ preventScroll: true }) })
 
 const drawer = ref(false)
@@ -145,34 +148,9 @@ function linkTitle(item: NavItem): string | undefined {
   return item.label
 }
 
-// Scrolling is locked by taking the body out of flow at the offset it was at.
-// `overflow: hidden` alone leaves the root scroller live to `scrollTo`, which is
-// how a "locked" page measured at 400 (#246); a fixed body has no scroll range
-// at all, and the offset is restored on close.
-let savedY = 0
-
-function lockScroll(): void {
-  savedY = window.scrollY
-  document.body.style.position = 'fixed'
-  document.body.style.top = `-${savedY}px`
-  document.body.style.width = '100%'
-  document.documentElement.classList.add('drawer-open')
-  document.body.classList.add('drawer-open')
-}
-
-function unlockScroll(): void {
-  document.body.style.position = ''
-  document.body.style.top = ''
-  document.body.style.width = ''
-  document.documentElement.classList.remove('drawer-open')
-  document.body.classList.remove('drawer-open')
-  window.scrollTo(0, savedY)
-}
-
 function openDrawer(event: Event): void {
   opener = (event.currentTarget as HTMLElement) ?? null
   drawer.value = true
-  lockScroll()
   // The drawer is a layer; a modal opened over it registers above and takes
   // Escape first, so closing the modal cannot close the drawer (#247).
   dropEscape = registerEscape(() => closeDrawer())
@@ -186,7 +164,6 @@ function closeDrawer(restore = true): void {
   drawer.value = false
   dropEscape?.()
   dropEscape = null
-  unlockScroll()
   if (restore) opener?.focus({ preventScroll: true })
 }
 
@@ -203,7 +180,7 @@ watch(() => route.fullPath, () => closeDrawer(false))
 onBeforeUnmount(() => {
   dropEscape?.()
   media.removeEventListener('change', onMedia)
-  unlockScroll()
+  setPageScroller(null)
 })
 </script>
 
@@ -330,10 +307,14 @@ onBeforeUnmount(() => {
           :controls="controls"
         />
       </header>
-      <!-- While the drawer is open the page behind it is not operable: body
+      <!-- While the drawer is open the page behind it is not operable: the
            lock stops the wheel, inert stops Tab. -->
-      <main ref="viewEl" class="view" tabindex="-1" :inert="drawer && !wide ? true : undefined">
-        <slot />
+      <main ref="viewEl" class="page-scroll" :class="{ locked: drawer && !wide }" tabindex="-1" :inert="drawer && !wide ? true : undefined">
+        <!-- The column's width and padding are its own: on the scroller they
+             would put the scrollbar mid-window and offset every pinned row. -->
+        <div class="view">
+          <slot />
+        </div>
       </main>
     </div>
     </div>
@@ -341,17 +322,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.shell { display: flex; min-height: 100vh; }
+/* The shell is exactly the window, and only the page inside it scrolls.  The
+   bar and the sidebar stay put because nothing moves them: pinning them over a
+   scrolling window made them jump on Linux (see lib/pageScroll). */
+.shell { display: flex; height: 100vh; overflow: hidden; }
 .sidebar {
   flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
   padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
   background: var(--panel, #0b1219); min-width: 0;
-  /* The nav is a fixed-height rail of its own: the page on the right scrolls
-     under it, so the destination list and the status footer never drift off
-     the bottom of a long catalogue.  The sidebar itself never scrolls; the
-     Pinned list scrolls inside its own section when it outgrows the rail. */
-  position: sticky; top: 0; align-self: flex-start;
-  height: 100vh; max-height: 100vh; overflow: hidden;
+  /* The nav is a rail of its own beside the page, so the destination list and
+     the status footer never drift off the bottom of a long catalogue.  The
+     sidebar itself never scrolls; the Pinned list scrolls inside its own
+     section when it outgrows the rail. */
+  overflow: hidden;
 }
 .side-nav { flex: none; display: flex; flex-direction: column; gap: .25rem; }
 .side-nav a, .side-util a, .side-util button {
@@ -393,10 +376,13 @@ onBeforeUnmount(() => {
    scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
    that behaviour rather than teaching every view a new rule. */
 .view { width: 100%; min-width: 0; }
+/* The gutter keeps columns from reflowing when a page outgrows the window. */
+.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
+.page-scroll.locked { overflow: hidden; }
 /* Programmatic focus only: a ring around the whole page reads as a broken
    layout, and the landmark's own name is what announces the move. */
-.view:focus { outline: none; }
-.topbar { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
+.page-scroll:focus { outline: none; }
+.topbar { position: relative; flex: none; display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
 .search-trigger { width: 44px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
 @media (max-width: 699px) {
   /* The field gives way to the trigger; one search control, not two. */
@@ -404,9 +390,9 @@ onBeforeUnmount(() => {
 }
 /* Frameless: the topbar itself is the 44 px band at the very top — rail brand
    on the left, controls at the top right, drag region across the background.
-   Opaque so page content scrolls under it, sticky so the controls never leave. */
+   It sits above the page rather than over it. */
 .topbar.frameless {
-  position: sticky; top: 0; z-index: 30;
+  z-index: 30;
   height: 44px; padding: 4px 8px; gap: .5rem; flex-wrap: nowrap;
   background: var(--bg, #070c14); backdrop-filter: none;
   border-bottom: 1px solid var(--line, #22303d);

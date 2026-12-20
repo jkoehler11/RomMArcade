@@ -1,3 +1,4 @@
+import { pageScroll, scrollPageTo } from '@/lib/pageScroll'
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
 
 /**
@@ -34,15 +35,15 @@ const scrollPositions = new Map<string, number>()
 export const router = createRouter({
   history: createWebHashHistory(),
   routes,
-  scrollBehavior(to, _from, savedPosition) {
-    if (savedPosition) return savedPosition
-    const remembered = scrollPositions.get(to.fullPath)
-    return remembered !== undefined ? { top: remembered, behavior: 'instant' as ScrollBehavior } : { top: 0 }
+  // The page scrolls inside the shell, not the window the router knows about.
+  scrollBehavior(to) {
+    scrollPageTo(scrollPositions.get(to.fullPath) ?? 0)
+    return false
   },
 })
 
 router.beforeEach((_to, from) => {
-  if (from.fullPath) scrollPositions.set(from.fullPath, window.scrollY)
+  if (from.fullPath) scrollPositions.set(from.fullPath, pageScroll())
 })
 
 router.afterEach((to) => {

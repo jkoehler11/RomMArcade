@@ -205,7 +205,7 @@ describe('dismissing the card leaves the person somewhere', () => {
 
     expect(wrapper.find('.whats-new').exists()).toBe(false)
     expect(document.activeElement).not.toBe(document.body)
-    expect(document.activeElement).toBe(wrapper.get('.view').element)
+    expect(document.activeElement).toBe(wrapper.get('.page-scroll').element)
     // The page is still there after the card goes: the dismissal is a removal
     // of one child, not a toggle of the route.
     expect(wrapper.get('.view').find('.route-page').exists()).toBe(true)
