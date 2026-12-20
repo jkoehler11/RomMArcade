@@ -825,7 +825,7 @@ impl UpdateService {
                 return self.snapshot();
             }
         }
-        let client = match reqwest::blocking::Client::builder()
+        let client = match super::tls::roots(reqwest::blocking::Client::builder())
             .timeout(std::time::Duration::from_secs(20))
             .user_agent(crate::domain::romm::USER_AGENT)
             .build()

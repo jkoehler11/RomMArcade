@@ -191,7 +191,7 @@ fn describe_http_error(status: StatusCode, detail: &Value, raw_reason: &str) -> 
 
 /// `timeout` bounds each wait for the server, not the whole transfer.
 fn build_client(timeout: Duration, tls_verify: bool) -> Result<Client, ConfigError> {
-    Client::builder()
+    super::tls::roots(Client::builder())
         .timeout(timeout)
         .danger_accept_invalid_certs(!tls_verify)
         .build()

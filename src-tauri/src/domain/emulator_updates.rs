@@ -284,7 +284,7 @@ pub fn latest_release(repo: &str, prerelease: bool) -> Feed {
     } else {
         "releases/latest"
     };
-    let client = reqwest::blocking::Client::builder()
+    let client = super::tls::roots(reqwest::blocking::Client::builder())
         .timeout(FEED_TIMEOUT)
         .user_agent(super::romm::USER_AGENT)
         .build();
