@@ -37,6 +37,9 @@ android {
             keyPassword = "android"
         }
     }
+    // EmuLibrary's Android build, beside the desktop libraries it ships with
+    // (rommarcade/native). Stripped and 16 KB page aligned.
+    sourceSets["main"].jniLibs.srcDir("../../../../rommarcade/native/android")
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
