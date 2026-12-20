@@ -8,15 +8,14 @@ A route with no row is a defect. `in progress` rows name the module, command or
 blocker; the cutover phase cannot start while any remain.
 
 Phase 6's EmuLibrary C ABI wrapper lives at `src-tauri/src/native/emulibrary.rs`
-(`emulibrary_version` 1.5.9, ABI 1, smoke-tested on Linux and Windows), opened
-lazily from `native/service.rs` with the resource directory Tauri publishes. The
-read-only `GET /api/emulation` and `GET /api/emulation/layout` routes are on it;
-`PUT /api/emulation/layout` is also on it; the sidecar reopens its native
-handle when that config file changes (`EmuLibraryService._sync_native`), so
-its Python-library routes see the new layout. The other `/api/emulation/*`
-rows move to `ported` as their commands land.
+(`emulibrary_version` 1.8.1, ABI 1, smoke-tested on Linux and Windows), opened
+lazily from `native/service.rs` with the resource directory Tauri publishes. All
+`/api/emulation/*` routes are on it. Two files tell the sidecar, which still runs
+Play, what changed: it reopens its native handle when the layout config moves
+(`EmuLibraryService._sync_native`), and it drops what it remembers about
+emulators when `emulators-changed` in the data folder does.
 
-Summary: 179 routes, 118 ported, 61 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 134 ported, 45 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -163,30 +162,30 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/downloads/clear` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
 | GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` |
 | GET | `/api/emulation/bios` | ported | `core_emulation_bios` | `commands/core.rs`: `emulation_bios_from` |
-| GET | `/api/emulation/cheevos` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/cheevos/login` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/cheevos/logout` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/cheevos` | ported | `core_emulation_cheevos` | `commands/emulation.rs`: `cheevos_from`; `domain/cheevos.rs` |
+| POST | `/api/emulation/cheevos/login` | ported | `core_emulation_cheevos_login` | `commands/emulation.rs`: `cheevos_login_from`; `domain/cheevos.rs` |
+| POST | `/api/emulation/cheevos/logout` | ported | `core_emulation_cheevos_logout` | `commands/emulation.rs`: `cheevos_logout_from`; `domain/cheevos.rs` |
 | GET | `/api/emulation/configs` | ported | `core_emulation_configs` | `commands/core.rs`: `emulation_configs_from` |
-| GET | `/api/emulation/configs/([^/]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/cores` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/cores/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/cores/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/configs/([^/]+)` | ported | `core_emulation_config` | `commands/emulation.rs`: `config_from` |
+| GET | `/api/emulation/cores` | ported | `core_emulation_cores` | `commands/emulation.rs`: `cores_from` |
+| POST | `/api/emulation/cores/install` | ported | `core_emulation_core_install` | `commands/emulation.rs`: `install_core_from` |
+| POST | `/api/emulation/cores/uninstall` | ported | `core_emulation_core_uninstall` | `commands/emulation.rs`: `uninstall_core_from` |
 | GET | `/api/emulation/emulators` | ported | `core_emulation_emulators` | `commands/core.rs`: `emulation_emulators_from` |
 | GET | `/api/emulation/input` | ported | `core_emulation_input` | `commands/core.rs`: `emulation_input_from`; `domain/inputs.rs` Azahar status (native `platform_mapping` + config choice) |
 | POST | `/api/emulation/input` | ported | `core_emulation_prepare_input` | `commands/core.rs`: `emulation_prepare_input_from`; `domain/inputs.rs` `ensure_azahar_pad` (profile rewrite, backup, state file) |
-| POST | `/api/emulation/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/jobs` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/jobs/([A-Za-z0-9_-]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/emulation/install` | ported | `core_emulation_install` | `commands/emulation.rs`: `install_from` |
+| GET | `/api/emulation/jobs` | ported | `core_emulation_jobs` | `commands/emulation.rs`: `jobs_from` |
+| GET | `/api/emulation/jobs/([A-Za-z0-9_-]+)` | ported | `core_emulation_job` | `commands/emulation.rs`: `job_from` |
 | GET | `/api/emulation/launch-plan` | ported | `core_emulation_launch_plan` | `commands/core.rs`: `emulation_launch_plan_from` |
 | GET | `/api/emulation/layout` | ported | `core_emulation_layout` | `commands/core.rs`: `emulation_layout_from` |
 | PUT | `/api/emulation/layout` | ported | `core_emulation_layout_set` | `commands/core.rs`: `emulation_layout_set_from` |
-| GET | `/api/emulation/platform/([^/]+)` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/platform/([^/]+)/emulator` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/emulation/platform/([^/]+)` | ported | `core_emulation_platform` | `commands/emulation.rs`: `platform_from` |
+| POST | `/api/emulation/platform/([^/]+)/emulator` | ported | `core_emulation_choose_emulator` | `commands/emulation.rs`: `choose_emulator_from` |
 | GET | `/api/emulation/saves` | ported | `core_emulation_saves` | `commands/core.rs`: `emulation_saves_from` |
-| POST | `/api/emulation/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/update` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/emulation/updates` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/emulation/updates/check` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/emulation/uninstall` | ported | `core_emulation_uninstall` | `commands/emulation.rs`: `uninstall_from` |
+| POST | `/api/emulation/update` | ported | `core_emulation_update` | `commands/emulation.rs`: `update_from`; `domain/emulator_updates.rs` |
+| GET | `/api/emulation/updates` | ported | `core_emulation_updates` | `commands/emulation.rs`: `updates_from`; `domain/emulator_updates.rs` |
+| POST | `/api/emulation/updates/check` | ported | `core_emulation_updates_check` | `commands/emulation.rs`: `updates_from`; `domain/emulator_updates.rs` |
 | GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` |
 | GET | `/api/firmware/({id})` | ported | `core_firmware` | `commands/core.rs`: `firmware_from` / `firmware_rows` (RomM firmware list plus bios target/installed/platform via native layout) |
 | POST | `/api/firmware/({id})/delete` | ported | `core_firmware_delete` | `commands/core.rs`: `delete_firmware_from` (RomM `/api/firmware/delete`, firmware.write 403 sentence) |

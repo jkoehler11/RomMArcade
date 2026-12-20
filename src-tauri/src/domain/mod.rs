@@ -4,13 +4,16 @@
 //! `cargo test --manifest-path src-tauri/Cargo.toml` on any host.
 
 pub mod audiotags;
+pub mod cheevos;
 pub mod config;
 pub mod controllers;
 pub mod deeplink;
 pub mod displays;
 pub mod downloads;
+pub mod emulator_updates;
 pub mod highscores;
 pub mod inputs;
+pub mod launching;
 pub mod library;
 pub mod lock;
 pub mod media;
@@ -18,6 +21,7 @@ pub mod music;
 pub mod naming;
 pub mod paths;
 pub mod player;
+pub mod program;
 pub mod romm;
 pub mod state;
 pub mod status;

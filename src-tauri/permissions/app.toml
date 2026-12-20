@@ -113,5 +113,21 @@ commands.allow = [
   "core_emulation_emulators",
   "core_emulation_bios",
   "core_emulation_saves",
-  "core_emulation_configs"
+  "core_emulation_configs",
+  "core_emulation_platform",
+  "core_emulation_choose_emulator",
+  "core_emulation_config",
+  "core_emulation_cores",
+  "core_emulation_core_install",
+  "core_emulation_core_uninstall",
+  "core_emulation_install",
+  "core_emulation_uninstall",
+  "core_emulation_jobs",
+  "core_emulation_job",
+  "core_emulation_updates",
+  "core_emulation_updates_check",
+  "core_emulation_update",
+  "core_emulation_cheevos",
+  "core_emulation_cheevos_login",
+  "core_emulation_cheevos_logout"
 ]

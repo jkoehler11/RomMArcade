@@ -323,8 +323,44 @@ describe('Rust core transport mapping', () => {
       command: 'core_emulation_configs',
       args: { args: { platform: 'psx', limit: '10' } },
     })
-    expect(routeToCommand('GET', '/api/emulation/configs/retroarch-steamdeck')).toBeNull()
-    expect(routeToCommand('GET', '/api/emulation/cores?platform=nes')).toBeNull()
+    const emulation: Array<[string, string, string, Record<string, unknown>]> = [
+      ['GET', 'configs/retroarch-steamdeck', 'config', { slug: 'retroarch-steamdeck' }],
+      ['GET', 'platform/psx', 'platform', { platform: 'psx' }],
+      ['GET', 'cores?platform=nes', 'cores', { platform: 'nes', emulator: '' }],
+      ['GET', 'jobs', 'jobs', { limit: 25 }],
+      ['GET', 'jobs?limit=5', 'jobs', { limit: 5 }],
+      ['GET', 'jobs/job_1a', 'job', { id: 'job_1a' }],
+      ['GET', 'updates', 'updates', { force: false }],
+      ['GET', 'updates?force=1', 'updates', { force: true }],
+      ['POST', 'updates/check', 'updates_check', {}],
+      ['GET', 'cheevos', 'cheevos', {}],
+    ]
+    for (const [method, path, command, args] of emulation) {
+      expect(routeToCommand(method, `/api/emulation/${path}`)).toEqual({
+        command: `core_emulation_${command}`,
+        args,
+      })
+    }
+    const body = { emulator: 'duckstation' }
+    expect(routeToCommand('POST', '/api/emulation/platform/psx/emulator', body)).toEqual({
+      command: 'core_emulation_choose_emulator',
+      args: { platform: 'psx', body },
+    })
+    for (const [path, command] of [
+      ['install', 'install'],
+      ['uninstall', 'uninstall'],
+      ['update', 'update'],
+      ['cores/install', 'core_install'],
+      ['cores/uninstall', 'core_uninstall'],
+      ['cheevos/login', 'cheevos_login'],
+      ['cheevos/logout', 'cheevos_logout'],
+    ]) {
+      expect(routeToCommand('POST', `/api/emulation/${path}`, body)).toEqual({
+        command: `core_emulation_${command}`,
+        args: { body },
+      })
+    }
+    expect(routeToCommand('GET', '/api/emulation/install')).toBeNull()
     expect(routeToCommand('GET', '/api/roms/by-igdb/1234')).toEqual({
       command: 'core_rom_by_igdb',
       args: { igdb: 1234 },
@@ -508,8 +544,6 @@ describe('Rust core transport mapping', () => {
       ['GET', '/api/status'],
       ['PUT', '/api/config'],
       ['GET', '/api/servers/srv_1'],
-      ['GET', '/api/emulation/cores?platform=nes'],
-      ['GET', '/api/emulation/configs/retroarch-steamdeck'],
       ['GET', '/api/downloads'],
       ['GET', '/api/cover/1'],
     ]) {

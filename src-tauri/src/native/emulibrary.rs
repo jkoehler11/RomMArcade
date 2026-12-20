@@ -9,7 +9,6 @@
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::Path;
-use std::sync::Mutex;
 
 use libloading::Library;
 use serde_json::Value;
@@ -27,6 +26,8 @@ pub struct EmuLibraryError {
     pub message: String,
     /// The native error code (`PLATFORM_NOT_FOUND`, …) when the core sent one.
     pub code: Option<String>,
+    /// What the person can do about it.
+    pub remediation: Option<String>,
 }
 
 impl EmuLibraryError {
@@ -34,6 +35,7 @@ impl EmuLibraryError {
         EmuLibraryError {
             message: message.into(),
             code: None,
+            remediation: None,
         }
     }
 }
@@ -79,16 +81,15 @@ unsafe fn symbol<T: Copy>(library: &Library, name: &[u8]) -> Result<T, EmuLibrar
     })
 }
 
-struct Inner {
+/// One open EmuLibrary native core.
+///
+/// The handle takes calls from any thread.  It is not locked here: a core
+/// download answers when it is done, and the page reads job progress meanwhile.
+pub struct EmuLibrary {
     // Held so the function pointers stay valid for as long as the handle.
     _library: Library,
     symbols: Symbols,
     handle: usize,
-}
-
-/// One open EmuLibrary native core.
-pub struct EmuLibrary {
-    inner: Mutex<Inner>,
 }
 
 fn last_error(symbols: &Symbols) -> String {
@@ -128,20 +129,15 @@ impl EmuLibrary {
             return Err(EmuLibraryError::new(message));
         }
         Ok(EmuLibrary {
-            inner: Mutex::new(Inner {
-                _library: library,
-                symbols,
-                handle: handle as usize,
-            }),
+            _library: library,
+            symbols,
+            handle: handle as usize,
         })
     }
 
     pub fn version(&self) -> String {
-        let Ok(inner) = self.inner.lock() else {
-            return String::new();
-        };
         unsafe {
-            let pointer = (inner.symbols.version)();
+            let pointer = (self.symbols.version)();
             if pointer.is_null() {
                 String::new()
             } else {
@@ -151,21 +147,11 @@ impl EmuLibrary {
     }
 
     pub fn abi_version(&self) -> i32 {
-        let Ok(inner) = self.inner.lock() else {
-            return 0;
-        };
-        unsafe { (inner.symbols.abi_version)() }
+        unsafe { (self.symbols.abi_version)() }
     }
 
     /// Call one ABI method and unwrap the `{ok, data}` envelope.
     pub fn call(&self, method: &str, payload: &Value) -> Result<Value, EmuLibraryError> {
-        let inner = self
-            .inner
-            .lock()
-            .map_err(|_| EmuLibraryError::new("EmuLibrary handle is closed"))?;
-        if inner.handle == 0 {
-            return Err(EmuLibraryError::new("EmuLibrary handle is closed"));
-        }
         let method_c = CString::new(method)
             .map_err(|_| EmuLibraryError::new("EmuLibrary method contains a NUL byte"))?;
         let payload_text = serde_json::to_string(payload)
@@ -173,8 +159,8 @@ impl EmuLibrary {
         let payload_c = CString::new(payload_text)
             .map_err(|_| EmuLibraryError::new("EmuLibrary payload contains a NUL byte"))?;
         let raw = unsafe {
-            (inner.symbols.call)(
-                inner.handle as *mut c_void,
+            (self.symbols.call)(
+                self.handle as *mut c_void,
                 method_c.as_ptr(),
                 payload_c.as_ptr(),
             )
@@ -187,7 +173,7 @@ impl EmuLibrary {
         let text = unsafe { CStr::from_ptr(raw as *const c_char) }
             .to_string_lossy()
             .into_owned();
-        unsafe { (inner.symbols.free)(raw) };
+        unsafe { (self.symbols.free)(raw) };
         let result: Value = serde_json::from_str(&text).map_err(|error| {
             EmuLibraryError::new(format!(
                 "EmuLibrary answered non-JSON for {method}: {error}"
@@ -205,7 +191,16 @@ impl EmuLibrary {
                 .and_then(|value| value.get("code"))
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            return Err(EmuLibraryError { message, code });
+            let remediation = error
+                .and_then(|value| value.get("remediation"))
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string);
+            return Err(EmuLibraryError {
+                message,
+                code,
+                remediation,
+            });
         }
         Ok(result.get("data").cloned().unwrap_or(Value::Null))
     }
@@ -213,12 +208,7 @@ impl EmuLibrary {
 
 impl Drop for EmuLibrary {
     fn drop(&mut self) {
-        if let Ok(mut inner) = self.inner.lock() {
-            let handle = std::mem::replace(&mut inner.handle, 0);
-            if handle != 0 {
-                unsafe { (inner.symbols.destroy)(handle as *mut c_void) };
-            }
-        }
+        unsafe { (self.symbols.destroy)(self.handle as *mut c_void) };
     }
 }
 

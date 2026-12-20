@@ -3203,8 +3203,8 @@
   },
   {
    "id": "pokemon-mini",
-   "name": "Pok\u00e9mon Mini",
-   "short_name": "Pok\u00e9mon Mini",
+   "name": "Pokémon Mini",
+   "short_name": "Pokémon Mini",
    "manufacturer": "Nintendo",
    "aliases": [
     "pokemini",
@@ -4255,8 +4255,8 @@
   },
   {
    "id": "sam-coupe",
-   "name": "SAM Coup\u00e9",
-   "short_name": "SAM Coup\u00e9",
+   "name": "SAM Coupé",
+   "short_name": "SAM Coupé",
    "manufacturer": "MGT",
    "aliases": [
     "samcoupe"
@@ -5296,6 +5296,21 @@
      "notes": [
       "Install this emulator by hand from its own site; emulibrary detects the installer's binary afterwards."
      ]
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [
+      "retroarch.com's own builds (com.retroarch.aarch64, com.retroarch.ra32) are detected too."
+     ],
+     "source": "https://play.google.com/store/apps/details?id=com.retroarch"
     }
    ],
    "locations": [
@@ -5329,6 +5344,29 @@
      "scope": "game",
      "mode": "file",
      "path": "{config_home}/retroarch/saves",
+     "globs": [
+      "*.srm",
+      "*.sav",
+      "*.eep",
+      "*.sra",
+      "*.fla",
+      "*.dsv"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "RetroArch may sort saves into per-core subdirectories; the parent folder is reported as core."
+    },
+    {
+     "id": "retroarch-saves-macos",
+     "kind": "save",
+     "format": "auto",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_documents}/RetroArch/saves",
      "globs": [
       "*.srm",
       "*.sav",
@@ -5434,6 +5472,27 @@
      "note": "Shared or per-game memory cards and VMU files."
     },
     {
+     "id": "retroarch-memcards-macos",
+     "kind": "memory_card",
+     "format": "auto",
+     "scope": "card",
+     "mode": "file",
+     "path": "{mac_documents}/RetroArch/saves",
+     "globs": [
+      "*.mcd",
+      "*.mcr",
+      "*.vmu",
+      "*.mpk"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Shared or per-game memory cards and VMU files."
+    },
+    {
      "id": "retroarch-memcards-legacy",
      "kind": "memory_card",
      "format": "auto",
@@ -5516,6 +5575,26 @@
      "note": "Save states are listed separately from battery saves."
     },
     {
+     "id": "retroarch-states-macos",
+     "kind": "state",
+     "format": "retroarch-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_documents}/RetroArch/states",
+     "globs": [
+      "*.state",
+      "*.state[0-9]",
+      "*.state.auto"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Save states are listed separately from battery saves."
+    },
+    {
      "id": "retroarch-states-legacy",
      "kind": "state",
      "format": "retroarch-state",
@@ -5554,6 +5633,307 @@
      "rom_key": "basename",
      "confidence": "documented",
      "note": "Save states are listed separately from battery saves."
+    },
+    {
+     "id": "retroarch-saves-android",
+     "kind": "save",
+     "format": "auto",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/RetroArch/saves",
+     "globs": [
+      "*.srm",
+      "*.sav",
+      "*.eep",
+      "*.sra",
+      "*.fla",
+      "*.dsv"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch",
+      "android:com.retroarch.aarch64",
+      "android:com.retroarch.ra32"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 10 and earlier, or 11 and later when RetroArch has All files access.",
+     "android_access": "shared"
+    },
+    {
+     "id": "retroarch-saves-android-media-play",
+     "kind": "save",
+     "format": "auto",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch/RetroArch/saves",
+     "globs": [
+      "*.srm",
+      "*.sav",
+      "*.eep",
+      "*.sra",
+      "*.fla",
+      "*.dsv"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-saves-android-media-aarch64",
+     "kind": "save",
+     "format": "auto",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch.aarch64/RetroArch/saves",
+     "globs": [
+      "*.srm",
+      "*.sav",
+      "*.eep",
+      "*.sra",
+      "*.fla",
+      "*.dsv"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch.aarch64"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-saves-android-media-ra32",
+     "kind": "save",
+     "format": "auto",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch.ra32/RetroArch/saves",
+     "globs": [
+      "*.srm",
+      "*.sav",
+      "*.eep",
+      "*.sra",
+      "*.fla",
+      "*.dsv"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch.ra32"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-memcards-android",
+     "kind": "memory_card",
+     "format": "auto",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/RetroArch/saves",
+     "globs": [
+      "*.mcd",
+      "*.mcr",
+      "*.vmu",
+      "*.mpk"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.retroarch",
+      "android:com.retroarch.aarch64",
+      "android:com.retroarch.ra32"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 10 and earlier, or 11 and later when RetroArch has All files access.",
+     "android_access": "shared"
+    },
+    {
+     "id": "retroarch-memcards-android-media-play",
+     "kind": "memory_card",
+     "format": "auto",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch/RetroArch/saves",
+     "globs": [
+      "*.mcd",
+      "*.mcr",
+      "*.vmu",
+      "*.mpk"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.retroarch"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-memcards-android-media-aarch64",
+     "kind": "memory_card",
+     "format": "auto",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch.aarch64/RetroArch/saves",
+     "globs": [
+      "*.mcd",
+      "*.mcr",
+      "*.vmu",
+      "*.mpk"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.retroarch.aarch64"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-memcards-android-media-ra32",
+     "kind": "memory_card",
+     "format": "auto",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch.ra32/RetroArch/saves",
+     "globs": [
+      "*.mcd",
+      "*.mcr",
+      "*.vmu",
+      "*.mpk"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.retroarch.ra32"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-states-android",
+     "kind": "state",
+     "format": "retroarch-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/RetroArch/states",
+     "globs": [
+      "*.state",
+      "*.state[0-9]",
+      "*.state.auto"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch",
+      "android:com.retroarch.aarch64",
+      "android:com.retroarch.ra32"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 10 and earlier, or 11 and later when RetroArch has All files access.",
+     "android_access": "shared"
+    },
+    {
+     "id": "retroarch-states-android-media-play",
+     "kind": "state",
+     "format": "retroarch-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch/RetroArch/states",
+     "globs": [
+      "*.state",
+      "*.state[0-9]",
+      "*.state.auto"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-states-android-media-aarch64",
+     "kind": "state",
+     "format": "retroarch-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch.aarch64/RetroArch/states",
+     "globs": [
+      "*.state",
+      "*.state[0-9]",
+      "*.state.auto"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch.aarch64"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "id": "retroarch-states-android-media-ra32",
+     "kind": "state",
+     "format": "retroarch-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.retroarch.ra32/RetroArch/states",
+     "globs": [
+      "*.state",
+      "*.state[0-9]",
+      "*.state.auto"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:com.retroarch.ra32"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Android 11 and later without All files access: RetroArch writes these folders into retroarch.cfg on first run (checked on Android 17 with RetroArch 1.22), and keeps them if access is granted later.",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
     }
    ],
    "bios_dirs": [
@@ -5573,6 +5953,13 @@
      "confidence": "documented"
     },
     {
+     "path": "{mac_documents}/RetroArch/system",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
+    },
+    {
      "path": "{home}/.retroarch/system",
      "variants": [
       "native"
@@ -5586,6 +5973,49 @@
      ],
      "confidence": "community",
      "source": "https://emudeck.github.io/"
+    },
+    {
+     "path": "{android_storage}/RetroArch/system",
+     "variants": [
+      "android:com.retroarch",
+      "android:com.retroarch.aarch64",
+      "android:com.retroarch.ra32"
+     ],
+     "confidence": "documented",
+     "android_access": "shared"
+    },
+    {
+     "path": "{android_storage}/Android/media/com.retroarch/RetroArch/system",
+     "variants": [
+      "android:com.retroarch"
+     ],
+     "confidence": "documented",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "path": "{android_storage}/Android/media/com.retroarch.aarch64/RetroArch/system",
+     "variants": [
+      "android:com.retroarch.aarch64"
+     ],
+     "confidence": "documented",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
+    },
+    {
+     "path": "{android_storage}/Android/media/com.retroarch.ra32/RetroArch/system",
+     "variants": [
+      "android:com.retroarch.ra32"
+     ],
+     "confidence": "documented",
+     "android_access": "shared",
+     "android_api": {
+      "min": 30
+     }
     }
    ],
    "config_targets": [
@@ -5598,7 +6028,7 @@
       "linux-flatpak": "{flatpak_config}/retroarch/retroarch.cfg",
       "linux-native": "{config_home}/retroarch/retroarch.cfg",
       "windows": "{win_appdata}/RetroArch/retroarch.cfg",
-      "macos": "{mac_appsupport}/RetroArch/retroarch.cfg"
+      "macos": "{mac_appsupport}/RetroArch/config/retroarch.cfg"
      },
      "note": "Only keys in the selected named config are changed; all other keys and comments are preserved."
     }
@@ -5855,6 +6285,14 @@
    "binaries_windows": [
     "C:/RetroArch-Win64/retroarch.exe",
     "{win_localappdata}/Microsoft/WinGet/Links/retroarch.exe"
+   ],
+   "apps_macos": [
+    "RetroArch.app"
+   ],
+   "android_packages": [
+    "com.retroarch",
+    "com.retroarch.aarch64",
+    "com.retroarch.ra32"
    ]
   },
   {
@@ -5946,6 +6384,19 @@
       "winget's Dolphin package is 5.0 (2016) and its download currently 403s; use the dev build from dolphin-emu.org."
      ],
      "source": "https://dolphin-emu.org/download/"
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [],
+     "source": "https://play.google.com/store/apps/details?id=org.dolphinemu.dolphinemu"
     }
    ],
    "locations": [
@@ -5974,6 +6425,24 @@
      "scope": "card",
      "mode": "file",
      "path": "{data_home}/dolphin-emu",
+     "globs": [
+      "GC/*.raw"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "GameCube raw memory cards such as MemoryCardA.USA.raw."
+    },
+    {
+     "id": "dolphin-gc-memcards-macos",
+     "kind": "memory_card",
+     "format": "gcmemcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{mac_appsupport}/Dolphin",
      "globs": [
       "GC/*.raw"
      ],
@@ -6040,6 +6509,24 @@
      "note": "Per-game GCI folder saves."
     },
     {
+     "id": "dolphin-gc-gci-macos",
+     "kind": "save",
+     "format": "gci",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/Dolphin",
+     "globs": [
+      "GC/**/*.gci"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Per-game GCI folder saves."
+    },
+    {
      "id": "dolphin-gc-gci-emudeck",
      "kind": "save",
      "format": "gci",
@@ -6092,6 +6579,23 @@
      "confidence": "documented"
     },
     {
+     "id": "dolphin-states-macos",
+     "kind": "state",
+     "format": "dolphin-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/Dolphin",
+     "globs": [
+      "StateSaves/**/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented"
+    },
+    {
      "id": "dolphin-states-emudeck",
      "kind": "state",
      "format": "dolphin-state",
@@ -6133,6 +6637,24 @@
      "scope": "game",
      "mode": "file",
      "path": "{data_home}/dolphin-emu",
+     "globs": [
+      "Wii/title/**/*.bin"
+     ],
+     "depth": 6,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "Wii save data is stored as title directories; matching is by title path, not ROM filename."
+    },
+    {
+     "id": "dolphin-wii-saves-macos",
+     "kind": "save",
+     "format": "wii-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/Dolphin",
      "globs": [
       "Wii/title/**/*.bin"
      ],
@@ -6234,6 +6756,170 @@
      "rom_key": "basename",
      "confidence": "documented",
      "note": "GameCube raw memory cards such as MemoryCardA.USA.raw in the Dolphin user directory."
+    },
+    {
+     "id": "dolphin-gc-memcards-android-legacy",
+     "kind": "memory_card",
+     "format": "gcmemcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/dolphin-emu",
+     "globs": [
+      "GC/*.raw"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Dolphin keeps an existing dolphin-emu folder only with legacy storage (Android 10 and earlier).",
+     "android_access": "shared",
+     "android_api": {
+      "max": 29
+     }
+    },
+    {
+     "id": "dolphin-gc-memcards-android",
+     "kind": "memory_card",
+     "format": "gcmemcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/org.dolphinemu.dolphinemu/files",
+     "globs": [
+      "GC/*.raw"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Dolphin's user folder on Android; other apps cannot read it on Android 11 and later.",
+     "android_access": "app_data"
+    },
+    {
+     "id": "dolphin-gc-gci-android-legacy",
+     "kind": "save",
+     "format": "gci",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/dolphin-emu",
+     "globs": [
+      "GC/**/*.gci"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Dolphin keeps an existing dolphin-emu folder only with legacy storage (Android 10 and earlier).",
+     "android_access": "shared",
+     "android_api": {
+      "max": 29
+     }
+    },
+    {
+     "id": "dolphin-gc-gci-android",
+     "kind": "save",
+     "format": "gci",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/org.dolphinemu.dolphinemu/files",
+     "globs": [
+      "GC/**/*.gci"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Dolphin's user folder on Android; other apps cannot read it on Android 11 and later.",
+     "android_access": "app_data"
+    },
+    {
+     "id": "dolphin-states-android-legacy",
+     "kind": "state",
+     "format": "dolphin-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/dolphin-emu",
+     "globs": [
+      "StateSaves/**/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "shared",
+     "android_api": {
+      "max": 29
+     },
+     "note": "Dolphin keeps an existing dolphin-emu folder only with legacy storage (Android 10 and earlier)."
+    },
+    {
+     "id": "dolphin-states-android",
+     "kind": "state",
+     "format": "dolphin-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/org.dolphinemu.dolphinemu/files",
+     "globs": [
+      "StateSaves/**/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "app_data",
+     "note": "Dolphin's user folder on Android; other apps cannot read it on Android 11 and later."
+    },
+    {
+     "id": "dolphin-wii-saves-android-legacy",
+     "kind": "save",
+     "format": "wii-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/dolphin-emu",
+     "globs": [
+      "Wii/title/**/*.bin"
+     ],
+     "depth": 6,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "Dolphin keeps an existing dolphin-emu folder only with legacy storage (Android 10 and earlier).",
+     "android_access": "shared",
+     "android_api": {
+      "max": 29
+     }
+    },
+    {
+     "id": "dolphin-wii-saves-android",
+     "kind": "save",
+     "format": "wii-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/org.dolphinemu.dolphinemu/files",
+     "globs": [
+      "Wii/title/**/*.bin"
+     ],
+     "depth": 6,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "Dolphin's user folder on Android; other apps cannot read it on Android 11 and later.",
+     "android_access": "app_data"
     }
    ],
    "bios_dirs": [
@@ -6319,6 +7005,12 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/emulibrary/portable/dolphin/Dolphin.exe"
+   ],
+   "apps_macos": [
+    "Dolphin.app"
+   ],
+   "android_packages": [
+    "org.dolphinemu.dolphinemu"
    ]
   },
   {
@@ -6444,6 +7136,25 @@
      "note": "PS2 memory cards contain saves for multiple games and are treated as card-scoped artifacts."
     },
     {
+     "id": "pcsx2-memcards-macos",
+     "kind": "memory_card",
+     "format": "ps2-memcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{mac_appsupport}/PCSX2",
+     "globs": [
+      "memcards/*.ps2",
+      "memcards/*.mcd"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "PS2 memory cards contain saves for multiple games and are treated as card-scoped artifacts."
+    },
+    {
      "id": "pcsx2-memcards-emudeck",
      "kind": "memory_card",
      "format": "ps2-memcard",
@@ -6486,6 +7197,23 @@
      "scope": "game",
      "mode": "file",
      "path": "{config_home}/PCSX2",
+     "globs": [
+      "sstates/**/*.p2s"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented"
+    },
+    {
+     "id": "pcsx2-states-macos",
+     "kind": "state",
+     "format": "pcsx2-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/PCSX2",
      "globs": [
       "sstates/**/*.p2s"
      ],
@@ -6568,6 +7296,13 @@
      "confidence": "documented"
     },
     {
+     "path": "{mac_appsupport}/PCSX2/bios",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
+    },
+    {
      "path": "{emudeck_bios}",
      "variants": [
       "emudeck"
@@ -6600,7 +7335,8 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/PCSX2/inis/PCSX2.ini",
       "linux-native": "{config_home}/PCSX2/inis/PCSX2.ini",
-      "windows": "{win_documents}/PCSX2/inis/PCSX2.ini"
+      "windows": "{win_documents}/PCSX2/inis/PCSX2.ini",
+      "macos": "{mac_appsupport}/PCSX2/inis/PCSX2.ini"
      }
     }
    ],
@@ -6644,6 +7380,9 @@
    ],
    "binaries_windows": [
     "{program_files}/PCSX2/pcsx2-qt.exe"
+   ],
+   "apps_macos": [
+    "PCSX2*.app"
    ]
   },
   {
@@ -6709,6 +7448,19 @@
      "notes": [
       "Install this emulator by hand from its own site; emulibrary detects the installer's binary afterwards."
      ]
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [],
+     "source": "https://play.google.com/store/apps/details?id=com.github.stenzek.duckstation"
     }
    ],
    "locations": [
@@ -6737,6 +7489,24 @@
      "scope": "card",
      "mode": "file",
      "path": "{data_home}/duckstation",
+     "globs": [
+      "memcards/*.mcd",
+      "memcards/*.mcr"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented"
+    },
+    {
+     "id": "duckstation-memcards-macos",
+     "kind": "memory_card",
+     "format": "psx-memcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{mac_appsupport}/DuckStation",
      "globs": [
       "memcards/*.mcd",
       "memcards/*.mcr"
@@ -6801,6 +7571,23 @@
      "confidence": "documented"
     },
     {
+     "id": "duckstation-states-macos",
+     "kind": "state",
+     "format": "duckstation-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/DuckStation",
+     "globs": [
+      "savestates/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented"
+    },
+    {
      "id": "duckstation-states-emudeck",
      "kind": "state",
      "format": "duckstation-state",
@@ -6834,6 +7621,45 @@
      "rom_key": "basename",
      "confidence": "documented",
      "note": null
+    },
+    {
+     "id": "duckstation-memcards-android",
+     "kind": "memory_card",
+     "format": "psx-memcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/com.github.stenzek.duckstation/files",
+     "globs": [
+      "memcards/*.mcd",
+      "memcards/*.mcr"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.github.stenzek.duckstation"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "app_data",
+     "note": "DuckStation's user folder on Android (checked on Android 17 with the Play build); other apps cannot read it on Android 11 and later."
+    },
+    {
+     "id": "duckstation-states-android",
+     "kind": "state",
+     "format": "duckstation-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/com.github.stenzek.duckstation/files",
+     "globs": [
+      "savestates/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.github.stenzek.duckstation"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "app_data",
+     "note": "DuckStation's user folder on Android (checked on Android 17 with the Play build); other apps cannot read it on Android 11 and later."
     }
    ],
    "bios_dirs": [
@@ -6847,6 +7673,14 @@
     },
     {
      "path": "{data_home}/duckstation/bios",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented",
+     "source": "https://github.com/stenzek/duckstation"
+    },
+    {
+     "path": "{mac_appsupport}/DuckStation/bios",
      "variants": [
       "native"
      ],
@@ -6875,6 +7709,14 @@
      ],
      "confidence": "documented",
      "source": null
+    },
+    {
+     "path": "{android_storage}/Android/data/com.github.stenzek.duckstation/files/bios",
+     "variants": [
+      "android:com.github.stenzek.duckstation"
+     ],
+     "confidence": "documented",
+     "android_access": "app_data"
     }
    ],
    "config_targets": [
@@ -6886,7 +7728,8 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/duckstation/settings.ini",
       "linux-native": "{data_home}/duckstation/settings.ini",
-      "windows": "{win_localappdata}/DuckStation/settings.ini"
+      "windows": "{win_localappdata}/DuckStation/settings.ini",
+      "macos": "{mac_appsupport}/DuckStation/settings.ini"
      }
     }
    ],
@@ -6928,6 +7771,12 @@
    "binaries_windows": [
     "{win_localappdata}/Microsoft/WinGet/Links/DuckStation.exe",
     "{win_localappdata}/Microsoft/WinGet/Links/duckstation-qt-x64-ReleaseLTCG.exe"
+   ],
+   "apps_macos": [
+    "DuckStation.app"
+   ],
+   "android_packages": [
+    "com.github.stenzek.duckstation"
    ]
   },
   {
@@ -7010,6 +7859,21 @@
      "notes": [
       "Install this emulator by hand from its own site; emulibrary detects the installer's binary afterwards."
      ]
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [
+      "PPSSPP Gold is detected too."
+     ],
+     "source": "https://play.google.com/store/apps/details?id=org.ppsspp.ppsspp"
     }
    ],
    "locations": [
@@ -7116,6 +7980,122 @@
      ],
      "rom_key": "basename",
      "confidence": "community"
+    },
+    {
+     "id": "ppsspp-savedata-android",
+     "kind": "save",
+     "format": "psp-savedata",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{android_storage}",
+     "globs": [
+      "PSP/SAVEDATA/*"
+     ],
+     "depth": 4,
+     "variants": [
+      "android:org.ppsspp.ppsspp",
+      "android:org.ppsspp.ppssppgold"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "note": "PSP/ at the storage root: Android 10 and earlier, or an install upgraded from one. A fresh install on 11 and later asks for a folder (the storage root cannot be picked) and builds <folder>/PSP there: pass <folder>/PSP/SAVEDATA in extra_dirs. Checked on Android 17 with PPSSPP 2.0.1.",
+     "android_access": "shared"
+    },
+    {
+     "id": "ppsspp-savedata-android-private",
+     "kind": "save",
+     "format": "psp-savedata",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{android_storage}/Android/data/org.ppsspp.ppsspp/files",
+     "globs": [
+      "PSP/SAVEDATA/*"
+     ],
+     "depth": 4,
+     "variants": [
+      "android:org.ppsspp.ppsspp"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "note": "\"Skip for now (Use App Private Data)\" on first run keeps the memory stick here; other apps cannot read it on Android 11 and later.",
+     "android_access": "app_data"
+    },
+    {
+     "id": "ppsspp-savedata-android-private-gold",
+     "kind": "save",
+     "format": "psp-savedata",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{android_storage}/Android/data/org.ppsspp.ppssppgold/files",
+     "globs": [
+      "PSP/SAVEDATA/*"
+     ],
+     "depth": 4,
+     "variants": [
+      "android:org.ppsspp.ppssppgold"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "note": "\"Skip for now (Use App Private Data)\" on first run keeps the memory stick here; other apps cannot read it on Android 11 and later.",
+     "android_access": "app_data"
+    },
+    {
+     "id": "ppsspp-states-android",
+     "kind": "state",
+     "format": "ppsspp-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/PSP",
+     "globs": [
+      "PPSSPP_STATE/*.ppst"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.ppsspp.ppsspp",
+      "android:org.ppsspp.ppssppgold"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "shared",
+     "note": "PSP/ at the storage root: Android 10 and earlier, or an install upgraded from one. A fresh install on 11 and later asks for a folder (the storage root cannot be picked) and builds <folder>/PSP there: pass <folder>/PSP/SAVEDATA in extra_dirs. Checked on Android 17 with PPSSPP 2.0.1."
+    },
+    {
+     "id": "ppsspp-states-android-private",
+     "kind": "state",
+     "format": "ppsspp-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/org.ppsspp.ppsspp/files/PSP",
+     "globs": [
+      "PPSSPP_STATE/*.ppst"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.ppsspp.ppsspp"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "app_data",
+     "note": "\"Skip for now (Use App Private Data)\" on first run keeps the memory stick here; other apps cannot read it on Android 11 and later."
+    },
+    {
+     "id": "ppsspp-states-android-private-gold",
+     "kind": "state",
+     "format": "ppsspp-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/org.ppsspp.ppssppgold/files/PSP",
+     "globs": [
+      "PPSSPP_STATE/*.ppst"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.ppsspp.ppssppgold"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "app_data",
+     "note": "\"Skip for now (Use App Private Data)\" on first run keeps the memory stick here; other apps cannot read it on Android 11 and later."
     }
    ],
    "bios_dirs": [],
@@ -7128,7 +8108,8 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/ppsspp/PSP/SYSTEM/ppsspp.ini",
       "linux-native": "{config_home}/ppsspp/PSP/SYSTEM/ppsspp.ini",
-      "windows": "{win_documents}/PPSSPP/PSP/SYSTEM/ppsspp.ini"
+      "windows": "{win_documents}/PPSSPP/PSP/SYSTEM/ppsspp.ini",
+      "macos": "{home}/.config/ppsspp/PSP/SYSTEM/ppsspp.ini"
      }
     }
    ],
@@ -7171,6 +8152,13 @@
    "binaries_windows": [
     "{program_files}/PPSSPP/PPSSPPWindows64.exe",
     "{program_files}/PPSSPP/PPSSPPWindows.exe"
+   ],
+   "apps_macos": [
+    "PPSSPPSDL.app"
+   ],
+   "android_packages": [
+    "org.ppsspp.ppsspp",
+    "org.ppsspp.ppssppgold"
    ]
   },
   {
@@ -7332,7 +8320,8 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/mgba/config.ini",
       "linux-native": "{config_home}/mgba/config.ini",
-      "windows": "{win_appdata}/mGBA/config.ini"
+      "windows": "{win_appdata}/mGBA/config.ini",
+      "macos": "{config_home}/mgba/config.ini"
      }
     }
    ],
@@ -7364,6 +8353,9 @@
    ],
    "binaries_windows": [
     "{program_files}/mGBA/mGBA.exe"
+   ],
+   "apps_macos": [
+    "mGBA.app"
    ]
   },
   {
@@ -7448,6 +8440,21 @@
      "notes": [
       "Install this emulator by hand from its own site; emulibrary detects the installer's binary afterwards."
      ]
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [
+      "melonDS on Android is rafaelvcaetano's port (me.magnum.melonds)."
+     ],
+     "source": "https://github.com/rafaelvcaetano/melonDS-android/releases"
     }
    ],
    "locations": [
@@ -7476,6 +8483,24 @@
      "scope": "game",
      "mode": "file",
      "path": "{config_home}/melonDS",
+     "globs": [
+      "saves/*.sav",
+      "saves/*.srm"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented"
+    },
+    {
+     "id": "melonDS-saves-macos",
+     "kind": "save",
+     "format": "nds-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_library}/Preferences/melonDS",
      "globs": [
       "saves/*.sav",
       "saves/*.srm"
@@ -7560,6 +8585,24 @@
      "confidence": "documented"
     },
     {
+     "id": "melonDS-states-macos",
+     "kind": "state",
+     "format": "melonDS-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_library}/Preferences/melonDS",
+     "globs": [
+      "states/*.mln",
+      "states/*.state"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented"
+    },
+    {
      "id": "melonDS-states-data",
      "kind": "state",
      "format": "melonDS-state",
@@ -7613,6 +8656,13 @@
      "confidence": "documented"
     },
     {
+     "path": "{mac_library}/Preferences/melonDS",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
+    },
+    {
      "path": "{emudeck_bios}",
      "variants": [
       "emudeck"
@@ -7628,19 +8678,7 @@
      "confidence": "community"
     }
    ],
-   "config_targets": [
-    {
-     "id": "melonds-ini",
-     "name": "melonDS.ini",
-     "format": "ini",
-     "strategy": "merge",
-     "paths": {
-      "linux-flatpak": "{flatpak_config}/melonDS/melonDS.ini",
-      "linux-native": "{config_home}/melonDS/melonDS.ini",
-      "windows": "{win_appdata}/melonDS/melonDS.ini"
-     }
-    }
-   ],
+   "config_targets": [],
    "retroachievements": {
     "supported": false,
     "reason": "melonDS's desktop build has no RetroAchievements support; the melonDS libretro core does.",
@@ -7668,6 +8706,12 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/Microsoft/WinGet/Links/melonDS.exe"
+   ],
+   "apps_macos": [
+    "melonDS.app"
+   ],
+   "android_packages": [
+    "me.magnum.melonds"
    ]
   },
   {
@@ -7734,6 +8778,21 @@
      "notes": [
       "Install this emulator by hand from its own site; emulibrary detects the installer's binary afterwards."
      ]
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [
+      "The Play Store build keeps Lime3DS's package id, io.github.lime3ds.android."
+     ],
+     "source": "https://github.com/azahar-emu/azahar/releases"
     }
    ],
    "locations": [
@@ -7776,12 +8835,50 @@
      "game_id_regex": "/title/([0-9a-fA-F]{16})/"
     },
     {
+     "id": "azahar-title-saves-macos",
+     "kind": "save",
+     "format": "3ds-title-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/Azahar/sdmc",
+     "globs": [
+      "**/title/**/data/00000001.sav"
+     ],
+     "depth": 9,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "3DS saves are title-ID directory trees inside the emulated SD card; matching is by title ID, not ROM filename.",
+     "game_id_regex": "/title/([0-9a-fA-F]{16})/"
+    },
+    {
      "id": "azahar-title-saves-citra",
      "kind": "save",
      "format": "3ds-title-save",
      "scope": "game",
      "mode": "file",
      "path": "{data_home}/citra-emu/sdmc",
+     "globs": [
+      "**/title/**/data/00000001.sav"
+     ],
+     "depth": 9,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "3DS saves are title-ID directory trees inside the emulated SD card; matching is by title ID, not ROM filename.",
+     "game_id_regex": "/title/([0-9a-fA-F]{16})/"
+    },
+    {
+     "id": "azahar-title-saves-citra-macos",
+     "kind": "save",
+     "format": "3ds-title-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/Citra/sdmc",
      "globs": [
       "**/title/**/data/00000001.sav"
      ],
@@ -7852,7 +8949,8 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/azahar-emu/qt-config.ini",
       "linux-native": "{config_home}/azahar-emu/qt-config.ini",
-      "windows": "{win_appdata}/Azahar/qt-config.ini"
+      "windows": "{win_appdata}/Azahar/qt-config.ini",
+      "macos": "{mac_appsupport}/Azahar/config/qt-config.ini"
      }
     }
    ],
@@ -7883,6 +8981,13 @@
    ],
    "binaries_windows": [
     "{program_files}/Azahar/azahar.exe"
+   ],
+   "apps_macos": [
+    "Azahar.app"
+   ],
+   "android_packages": [
+    "org.azahar_emu.azahar",
+    "io.github.lime3ds.android"
    ]
   },
   {
@@ -7992,6 +9097,24 @@
      "note": "Each PS3 savedata directory is one title's save set."
     },
     {
+     "id": "rpcs3-savedata-macos",
+     "kind": "save",
+     "format": "ps3-savedata",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{mac_appsupport}/rpcs3",
+     "globs": [
+      "dev_hdd0/home/*/savedata/*"
+     ],
+     "depth": 5,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "note": "Each PS3 savedata directory is one title's save set."
+    },
+    {
      "id": "rpcs3-savedata-emudeck",
      "kind": "save",
      "format": "ps3-savedata",
@@ -8062,6 +9185,13 @@
      "confidence": "documented"
     },
     {
+     "path": "{mac_appsupport}/rpcs3/dev_flash",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
+    },
+    {
      "path": "{emudeck_saves}/rpcs3/dev_flash",
      "variants": [
       "emudeck"
@@ -8105,6 +9235,9 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/emulibrary/portable/rpcs3/rpcs3.exe"
+   ],
+   "apps_macos": [
+    "RPCS3.app"
    ]
   },
   {
@@ -8119,6 +9252,10 @@
    "binaries": [
     "shadPS5",
     "shadps5"
+   ],
+   "binaries_windows": [
+    "{win_localappdata}/shadPS5/shadPS5.exe",
+    "C:/shadPS5/shadPS5.exe"
    ],
    "launcher_ids": [],
    "install_methods": [
@@ -8148,7 +9285,8 @@
      "runtime_support": "manual",
      "confidence": "documented",
      "notes": [
-      "Download the build for this OS from shadps5.com. emulibrary does not download or install it."
+      "Download the build for this OS from shadps5.com (or shadps5-win64-*.zip / shadps5-macos-*.zip on GitHub). emulibrary does not download or install it.",
+      "On Windows, extract it to %LOCALAPPDATA%\\shadPS5 or C:\\shadPS5, or put shadPS5.exe on PATH; those are the places emulibrary looks."
      ]
     }
    ],
@@ -8367,6 +9505,13 @@
      "confidence": "community"
     },
     {
+     "path": "{mac_appsupport}/Cemu",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
+    },
+    {
      "path": "{emudeck_saves}/cemu",
      "variants": [
       "emudeck"
@@ -8410,6 +9555,9 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/Microsoft/WinGet/Links/Cemu.exe"
+   ],
+   "apps_macos": [
+    "Cemu.app"
    ]
   },
   {
@@ -8484,6 +9632,19 @@
       "Flycast publishes no winget manifest; download the Windows zip."
      ],
      "source": "https://github.com/flyinghead/flycast/releases"
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [],
+     "source": "https://play.google.com/store/apps/details?id=com.flycast.emulator"
     }
    ],
    "locations": [
@@ -8514,6 +9675,26 @@
      "scope": "card",
      "mode": "file",
      "path": "{data_home}/flycast",
+     "globs": [
+      "*.vmu",
+      "*.vmi",
+      "*_vmu_save_*.bin"
+     ],
+     "depth": 2,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "community",
+     "note": "VMU files can sit beside the ROM or in Flycast's data directory."
+    },
+    {
+     "id": "flycast-vmu-macos",
+     "kind": "memory_card",
+     "format": "vmu",
+     "scope": "card",
+     "mode": "file",
+     "path": "{mac_appsupport}/Flycast/data",
      "globs": [
       "*.vmu",
       "*.vmi",
@@ -8566,6 +9747,27 @@
      "rom_key": "basename",
      "confidence": "community",
      "note": "VMU files can sit beside the ROM or in Flycast's data directory."
+    },
+    {
+     "id": "flycast-vmu-android",
+     "kind": "memory_card",
+     "format": "vmu",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/data/com.flycast.emulator/files/data",
+     "globs": [
+      "*.vmu",
+      "*.vmi",
+      "*_vmu_save_*.bin"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:com.flycast.emulator"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Flycast's default home folder; other apps cannot read it on Android 11 and later.",
+     "android_access": "app_data"
     }
    ],
    "bios_dirs": [
@@ -8582,6 +9784,13 @@
       "native"
      ],
      "confidence": "community"
+    },
+    {
+     "path": "{mac_appsupport}/Flycast/data",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
     },
     {
      "path": "{config_home}/flycast",
@@ -8612,6 +9821,14 @@
       "emudeck"
      ],
      "confidence": "community"
+    },
+    {
+     "path": "{android_storage}/Android/data/com.flycast.emulator/files/data",
+     "variants": [
+      "android:com.flycast.emulator"
+     ],
+     "confidence": "documented",
+     "android_access": "app_data"
     }
    ],
    "config_targets": [
@@ -8623,7 +9840,7 @@
      "paths": {
       "linux-flatpak": "{flatpak_config}/flycast/emu.cfg",
       "linux-native": "{config_home}/flycast/emu.cfg",
-      "macos": "{home}/.flycast/emu.cfg"
+      "macos": "{mac_appsupport}/Flycast/emu.cfg"
      }
     }
    ],
@@ -8663,6 +9880,12 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/emulibrary/portable/flycast/flycast.exe"
+   ],
+   "apps_macos": [
+    "Flycast.app"
+   ],
+   "android_packages": [
+    "com.flycast.emulator"
    ]
   },
   {
@@ -8885,6 +10108,9 @@
     "snes9x-gtk",
     "snes9x"
    ],
+   "apps_macos": [
+    "Snes9x.app"
+   ],
    "launcher_ids": [
     "snes9x"
    ],
@@ -9086,6 +10312,13 @@
      "confidence": "documented"
     },
     {
+     "path": "{mac_appsupport}/xemu/xemu",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
+    },
+    {
      "path": "{win_documents}/xemu",
      "variants": [
       "emudeck"
@@ -9129,6 +10362,9 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/Microsoft/WinGet/Links/xemu.exe"
+   ],
+   "apps_macos": [
+    "xemu.app"
    ]
   },
   {
@@ -9239,6 +10475,25 @@
      "rom_key": "basename",
      "confidence": "community",
      "note": "ares groups saves by system folder under its data directory."
+    },
+    {
+     "id": "ares-saves-macos",
+     "kind": "save",
+     "format": "auto",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/ares",
+     "globs": [
+      "**/*.srm",
+      "**/*.sav"
+     ],
+     "depth": 4,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "community",
+     "note": "ares groups saves by system folder under its data directory."
     }
    ],
    "bios_dirs": [
@@ -9255,6 +10510,13 @@
       "native"
      ],
      "confidence": "community"
+    },
+    {
+     "path": "{mac_appsupport}/ares",
+     "variants": [
+      "native"
+     ],
+     "confidence": "documented"
     },
     {
      "path": "{emudeck_bios}",
@@ -9292,6 +10554,9 @@
    ],
    "binaries_windows": [
     "{win_localappdata}/Microsoft/WinGet/Links/ares.exe"
+   ],
+   "apps_macos": [
+    "ares.app"
    ]
   },
   {
@@ -9305,6 +10570,9 @@
    "binaries": [
     "desmume",
     "desmume-cli"
+   ],
+   "apps_macos": [
+    "DeSmuME.app"
    ],
    "launcher_ids": [
     "desmume"
@@ -9393,6 +10661,24 @@
      ],
      "rom_key": "basename",
      "confidence": "community"
+    },
+    {
+     "id": "desmume-saves-macos",
+     "kind": "save",
+     "format": "desmume-sav",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/DeSmuME",
+     "globs": [
+      "*.dsv"
+     ],
+     "depth": 3,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "The macOS app keeps battery saves in a folder per version, such as 0.9.13/Battery."
     },
     {
      "id": "desmume-saves-emudeck",
@@ -9534,6 +10820,25 @@
      "scope": "game",
      "mode": "file",
      "path": "{data_home}/lime3ds/sdmc",
+     "globs": [
+      "**/title/**/data/00000001.sav"
+     ],
+     "depth": 9,
+     "variants": [
+      "native"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "3DS saves are title-ID directory trees inside the emulated SD card.",
+     "game_id_regex": "/title/([0-9a-fA-F]{16})/"
+    },
+    {
+     "id": "lime3ds-title-saves-macos",
+     "kind": "save",
+     "format": "3ds-title-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{mac_appsupport}/Lime3DS/sdmc",
      "globs": [
       "**/title/**/data/00000001.sav"
      ],
@@ -9741,6 +11046,9 @@
     "lichii",
     "orchid"
    ],
+   "android_packages": [
+    "dev.eden.eden_emulator"
+   ],
    "launcher_ids": [
     "eden"
    ],
@@ -9797,10 +11105,52 @@
       "Eden publishes no winget manifest; the Switch 2 builds are its forks."
      ],
      "source": "https://eden-emu.dev/"
+    },
+    {
+     "id": "android",
+     "type": "manual",
+     "os": {
+      "families": [
+       "android"
+      ]
+     },
+     "runtime_support": "manual",
+     "confidence": "documented",
+     "notes": [],
+     "source": "https://eden-emu.dev/"
     }
    ],
-   "locations": [],
-   "bios_dirs": [],
+   "locations": [
+    {
+     "id": "eden-title-saves-android",
+     "kind": "save",
+     "format": "switch-title-save",
+     "scope": "game",
+     "mode": "dir",
+     "path": "{android_storage}/Android/data/dev.eden.eden_emulator/files/nand/user/save/0000000000000000",
+     "globs": [
+      "*/*"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:dev.eden.eden_emulator"
+     ],
+     "rom_key": "dirname",
+     "confidence": "documented",
+     "android_access": "app_data",
+     "note": "Per-user title saves (<user id>/<title id>); other apps cannot read them on Android 11 and later."
+    }
+   ],
+   "bios_dirs": [
+    {
+     "path": "{android_storage}/Android/data/dev.eden.eden_emulator/files/keys",
+     "variants": [
+      "android:dev.eden.eden_emulator"
+     ],
+     "confidence": "documented",
+     "android_access": "app_data"
+    }
+   ],
    "config_targets": [],
    "retroachievements": {
     "supported": false,

@@ -101,7 +101,7 @@ function jobFor(row: EmulatorUpdateRow): EmulationJob | undefined {
 }
 
 function jobActive(job: EmulationJob | undefined): boolean {
-  return Boolean(job && !['succeeded', 'failed', 'canceled'].includes(job.state))
+  return Boolean(job && !['succeeded', 'failed', 'canceled', 'cancelled'].includes(job.state))
 }
 
 async function update(row: EmulatorUpdateRow): Promise<void> {
