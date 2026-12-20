@@ -34,6 +34,8 @@ gtk = "0.19"
 # `web-process-terminated` and the live `uri` property on the GTK WebView
 # drive the renderer recovery in webview_guard (#507).
 webkit2gtk = { version = "3", features = ["v2_20"] }
+# The desktop's media widget and media keys (MPRIS); Tauri already carries it.
+zbus = "5"
 
 [profile.release]
 codegen-units = 1

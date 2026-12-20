@@ -10,6 +10,8 @@ pub mod deeplink;
 pub mod domain;
 pub mod front;
 pub mod gst_env;
+#[cfg(target_os = "linux")]
+pub mod mpris;
 pub mod native;
 pub mod tray;
 pub mod webview_guard;
@@ -36,8 +38,8 @@ pub fn run() {
     let core_status = core.status.clone();
     let core_setup = core.clone();
     let core_gate = core.clone();
-    let handler: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =
-        Box::new(tauri::generate_handler![
+    let handler: std::sync::Arc<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =
+        std::sync::Arc::new(tauri::generate_handler![
             commands::status::app_status,
             commands::status::backend_retry,
             commands::core::core_log_tail,
@@ -76,6 +78,16 @@ pub fn run() {
             commands::core::core_music_facets,
             commands::core::core_music_playlists,
             commands::core::core_music_favorite,
+            commands::music::core_music_tracks,
+            commands::music::core_music_favorites,
+            commands::music::core_music_playlist_tracks,
+            commands::music::core_rom_soundtracks,
+            commands::music::core_rom_soundtrack_upload,
+            commands::music::core_rom_soundtrack_delete,
+            commands::music::core_rom_soundtracks_retag,
+            commands::music::core_player_get,
+            commands::music::core_player_update,
+            commands::music::core_player_command,
             commands::window::core_window_action,
             commands::window::core_window_fullscreen,
             commands::lock::core_lock_status,
@@ -146,7 +158,19 @@ pub fn run() {
         // the operator exactly like the Python route it replaced.
         .invoke_handler(move |invoke| {
             match commands::lock::gate(&core_gate, invoke.message.command()) {
-                Ok(()) => handler(invoke),
+                // Tauri runs a plain command on the window's own thread, where
+                // one slow RomM answer would freeze the whole window.
+                Ok(()) => {
+                    let handler = handler.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let resolver = invoke.resolver.clone();
+                        let command = invoke.message.command().to_string();
+                        if !handler(invoke) {
+                            resolver.reject(format!("Command {command} not found"));
+                        }
+                    });
+                    true
+                }
                 Err(refusal) => {
                     invoke.resolver.reject(refusal);
                     true
@@ -217,6 +241,25 @@ pub fn run() {
             webview_guard::install(app.handle());
             if let Err(error) = tray::start(app.handle()) {
                 eprintln!("rommarcade: no tray icon: {error}");
+            }
+            // Off the window's thread: a session bus that does not answer must
+            // not hold up the start.
+            #[cfg(target_os = "linux")]
+            {
+                let player = core_setup.player.clone();
+                let app = app.handle().clone();
+                std::thread::spawn(move || {
+                    let raise = move || {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    };
+                    if let Err(error) = mpris::start(&player, raise) {
+                        println!("rommarcade: no desktop media controls: {error}");
+                    }
+                });
             }
             // Spawn the bundled sidecar, if this build carries it, and report
             // its state on `app_status`.

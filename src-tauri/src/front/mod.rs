@@ -71,11 +71,16 @@ impl Request {
     }
 }
 
-#[derive(Debug)]
+pub enum Body {
+    Bytes(Vec<u8>),
+    /// RomM's answer as it arrives, with its length when RomM said one.
+    Stream(Box<dyn Read + Send>, Option<u64>),
+}
+
 pub struct Reply {
     pub status: u16,
     pub headers: Vec<(&'static str, String)>,
-    pub body: Vec<u8>,
+    pub body: Body,
 }
 
 impl Reply {
@@ -86,7 +91,7 @@ impl Reply {
                 ("Content-Type", content_type.to_string()),
                 ("Cache-Control", cache.to_string()),
             ],
-            body,
+            body: Body::Bytes(body),
         }
     }
 
@@ -94,7 +99,7 @@ impl Reply {
         Reply {
             status,
             headers: vec![("Content-Type", "application/json; charset=utf-8".into())],
-            body: value.to_string().into_bytes(),
+            body: Body::Bytes(value.to_string().into_bytes()),
         }
     }
 }
@@ -192,7 +197,9 @@ impl Front {
                     Err(reply) => reply,
                 }
             };
-            if write_reply(&mut writer, &reply, head, keep).is_err() || !keep {
+            // A stream can end early, and then only closing says so.
+            let keep = keep && matches!(reply.body, Body::Bytes(_));
+            if write_reply(&mut writer, reply, head, keep).is_err() || !keep {
                 return;
             }
         }
@@ -202,6 +209,12 @@ impl Front {
     fn answer(&self, request: &Request) -> Option<Reply> {
         if !request.is_read() {
             return None;
+        }
+        if request.path == "/api/pad/edges" {
+            // The page reads the pad itself in this shell: say there is no
+            // bridge, so it stops asking.
+            let none = json!({"edges": [], "cursor": 0, "wait_ms": 0, "bridge": false});
+            return Some(Reply::json(200, &none));
         }
         if request.path.starts_with("/api/") {
             return media::route(&self.core, request)
@@ -403,7 +416,7 @@ pub fn percent_decode(text: &str, plus_is_space: bool) -> String {
 
 fn write_reply(
     writer: &mut TcpStream,
-    reply: &Reply,
+    reply: Reply,
     head: bool,
     keep: bool,
 ) -> std::io::Result<()> {
@@ -413,21 +426,40 @@ fn write_reply(
         let value: String = value.chars().filter(|ch| !ch.is_control()).collect();
         out.push_str(&format!("{name}: {value}\r\n"));
     }
+    let length = match &reply.body {
+        Body::Bytes(bytes) => Some(bytes.len() as u64),
+        Body::Stream(_, length) => *length,
+    };
+    if let Some(length) = length {
+        out.push_str(&format!("Content-Length: {length}\r\n"));
+    }
     out.push_str(&format!(
-        "Content-Length: {}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: {}\r\n\r\n",
-        reply.body.len(),
+        "X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: {}\r\n\r\n",
         if keep { "keep-alive" } else { "close" },
     ));
     writer.write_all(out.as_bytes())?;
     if !head {
-        writer.write_all(&reply.body)?;
+        match reply.body {
+            Body::Bytes(bytes) => writer.write_all(&bytes)?,
+            Body::Stream(mut stream, _) => {
+                std::io::copy(&mut stream, writer)?;
+            }
+        }
     }
     writer.flush()
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// One request as a stub server sees it: its first line and its body.
+    pub(crate) fn read_whole(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
+        let request = read_request(reader)?;
+        let mut body = vec![0; request.content_length() as usize];
+        reader.read_exact(&mut body).ok()?;
+        Some((format!("{} {}", request.method, request.target), body))
+    }
 
     fn front() -> Arc<Front> {
         let assets: Assets = Box::new(|name| {
@@ -569,5 +601,32 @@ mod tests {
         let query = parse_query("path=%2Fassets%2Fa+b.png&lock=1&bad=%zz");
         assert_eq!(query[0].1, "/assets/a b.png");
         assert_eq!(query[2].1, "%zz");
+    }
+
+    #[test]
+    fn a_stream_closes_its_connection_and_keeps_romms_length() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        // RomM promised nine bytes and stopped after four.
+        let reply = Reply {
+            status: 206,
+            headers: vec![("Content-Type", "audio/mpeg".into())],
+            body: Body::Stream(Box::new(&b"\x00\xffok"[..]), Some(9)),
+        };
+        write_reply(&mut server, reply, false, false).unwrap();
+        drop(server);
+        let mut out = Vec::new();
+        client.read_to_end(&mut out).unwrap();
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("Content-Length: 9\r\n"), "{text}");
+        assert!(text.contains("Connection: close\r\n"), "{text}");
+        assert!(out.ends_with(b"\r\n\r\n\x00\xffok"));
+    }
+
+    #[test]
+    fn the_pad_route_says_there_is_no_bridge() {
+        let answer = get(&front(), "/api/pad/edges?since=0&wait=250");
+        assert!(answer.contains("\"bridge\":false"), "{answer}");
     }
 }

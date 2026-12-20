@@ -19,7 +19,7 @@ use crate::commands::core::{
 use crate::domain::library::rom_platform_visible;
 use crate::domain::romm::{quote_segment, RomMClient, USER_AGENT};
 
-use super::{Reply, Request};
+use super::{Body, Reply, Request};
 
 const MB: u64 = 1024 * 1024;
 const COVER_LIMIT: u64 = 12 * MB;
@@ -53,6 +53,10 @@ pub fn route(core: &CoreState, request: &Request) -> Option<Answer> {
         ["media", rom, "manual"] => manual(core, id(rom)?),
         ["media", rom, "doc", file] => document(core, id(rom)?, id(file)?),
         ["media", rom, "asset"] => asset(core, id(rom)?, request.query("path")),
+        ["music", "stream", track] => {
+            music_stream(core, id(track)?, request.header("range").unwrap_or(""))
+        }
+        ["music", "cover", track] => music_cover(core, id(track)?),
         ["collections", "virtual", "cover"] => virtual_cover(
             core,
             request.query("id"),
@@ -294,6 +298,82 @@ fn cover(core: &CoreState, rom_id: i64, size: &str) -> Answer {
     let content_type = image_type(&data, &declared);
     file.write(&data, &json!({"type": content_type}));
     Ok(Reply::bytes(&content_type, CACHE, data))
+}
+
+/// Album art for one track: RomM holds the cover it read from the file.
+fn music_cover(core: &CoreState, file_id: i64) -> Answer {
+    const CACHE: &str = "max-age=604800";
+    let server = server_id(core)?;
+    let reference = core
+        .music
+        .source(&server, file_id)
+        .map(|source| source.cover)
+        .filter(|cover| !cover.is_empty())
+        .ok_or_else(|| CommandError::new(404, "That track has no album art."))?;
+    let file = CacheFile::new(core, "music", &server, &file_id.to_string());
+    if let Some(reply) = file.read("image/jpeg", CACHE) {
+        return Ok(reply);
+    }
+    let client = active_client(core.status.config())?;
+    let (declared, data) = fetch(&client, &path_of(&reference), 30, COVER_LIMIT)?;
+    if data.len() as u64 > COVER_LIMIT {
+        return Err(CommandError::new(
+            502,
+            "That image is larger than RomMArcade will cache.",
+        ));
+    }
+    let content_type = image_type(&data, &declared);
+    file.write(&data, &json!({"type": content_type}));
+    Ok(Reply::bytes(&content_type, CACHE, data))
+}
+
+/// One track's bytes as RomM sends them, with the player's `Range` passed on.
+fn music_stream(core: &CoreState, file_id: i64, range: &str) -> Answer {
+    let path = core
+        .music
+        .source(&server_id(core)?, file_id)
+        .map(|source| source.stream)
+        .filter(|stream| !stream.is_empty())
+        .ok_or_else(|| {
+            CommandError::new(
+                404,
+                "That track is not loaded any more: open the album again.",
+            )
+        })?;
+    let headers: Vec<(String, String)> = (!range.is_empty())
+        .then(|| ("Range".to_string(), range.to_string()))
+        .into_iter()
+        .collect();
+    let response = active_client(core.status.config())?
+        .open_stream(&path, Duration::from_secs(120), &headers)
+        .map_err(|error| {
+            CommandError::new(if error.status == 404 { 404 } else { 502 }, error.message)
+        })?;
+    let header = |name: &str| {
+        let value = response.headers().get(name)?.to_str().ok()?;
+        Some(value.to_string())
+    };
+    let mut headers = vec![
+        (
+            "Content-Type",
+            header("content-type").unwrap_or_else(|| "audio/mpeg".to_string()),
+        ),
+        ("Accept-Ranges", "bytes".to_string()),
+        ("Cache-Control", "private, max-age=3600".to_string()),
+    ];
+    if let Some(range) = header("content-range") {
+        headers.push(("Content-Range", range));
+    }
+    let length = header("content-length").and_then(|length| length.parse().ok());
+    Ok(Reply {
+        status: if response.status().as_u16() == 206 {
+            206
+        } else {
+            200
+        },
+        headers,
+        body: Body::Stream(Box::new(response), length),
+    })
 }
 
 /// Wide artwork for a game's banner, best first (`_hero_candidates`).
@@ -830,21 +910,45 @@ mod tests {
         (url, seen)
     }
 
-    fn get(core: &CoreState, target: &str) -> Reply {
+    #[derive(Debug)]
+    struct Got {
+        status: u16,
+        headers: Vec<(&'static str, String)>,
+        body: Vec<u8>,
+    }
+
+    fn get(core: &CoreState, target: &str) -> Got {
+        get_range(core, target, "")
+    }
+
+    fn get_range(core: &CoreState, target: &str, range: &str) -> Got {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let request = Request {
             method: "GET".to_string(),
             path: path.to_string(),
             query: super::super::parse_query(query),
             target: target.to_string(),
-            headers: Vec::new(),
+            headers: vec![("Range".to_string(), range.to_string())],
         };
-        route(core, &request)
+        let reply = route(core, &request)
             .expect("the route is owned here")
-            .unwrap_or_else(Reply::from)
+            .unwrap_or_else(Reply::from);
+        let body = match reply.body {
+            Body::Bytes(bytes) => bytes,
+            Body::Stream(mut stream, _) => {
+                let mut bytes = Vec::new();
+                stream.read_to_end(&mut bytes).unwrap();
+                bytes
+            }
+        };
+        Got {
+            status: reply.status,
+            headers: reply.headers,
+            body,
+        }
     }
 
-    fn header<'a>(reply: &'a Reply, name: &str) -> &'a str {
+    fn header<'a>(reply: &'a Got, name: &str) -> &'a str {
         reply
             .headers
             .iter()
@@ -1079,5 +1183,60 @@ mod tests {
             };
             assert!(route(&core, &request).is_none(), "{path}");
         }
+    }
+
+    #[test]
+    fn a_listed_track_streams_with_its_range_and_caches_its_cover() {
+        use crate::commands::music::music_track_page_from;
+        use crate::front::tests::read_whole;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let Some((head, _)) = read_whole(&mut reader) else {
+                    continue;
+                };
+                let list =
+                    br#"{"items":[{"rom_file_id":5,"stream_url":"/s/5","cover_url":"/c/5"}]}"#;
+                let (status, body): (&str, &[u8]) = if head.contains("/tracks") {
+                    ("200 OK", list)
+                } else if head.contains("/c/5") {
+                    ("200 OK", PNG)
+                } else {
+                    (
+                        "206 Partial\r\nContent-Range: bytes 2-5/9\r\nContent-Type: audio/flac",
+                        b"\x00\xffok",
+                    )
+                };
+                log.lock().unwrap().push(head);
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&[head.as_bytes(), body].concat());
+            }
+        });
+        let core = core_for(&temp_dir("media-music"), &url);
+        assert_eq!(get(&core, "/api/music/stream/5").status, 404);
+        assert_eq!(get(&core, "/api/music/cover/5").status, 404);
+        music_track_page_from(&core, "tracks", &json!({})).unwrap();
+
+        let part = get_range(&core, "/api/music/stream/5", "bytes=2-5");
+        assert_eq!(part.status, 206);
+        assert_eq!(part.body, b"\x00\xffok");
+        assert_eq!(header(&part, "Content-Range"), "bytes 2-5/9");
+        assert_eq!(header(&part, "Content-Type"), "audio/flac");
+        assert_eq!(header(&part, "Accept-Ranges"), "bytes");
+
+        for _ in 0..2 {
+            let cover = get(&core, "/api/music/cover/5");
+            assert_eq!(header(&cover, "Content-Type"), "image/png");
+            assert_eq!(cover.body, PNG);
+        }
+        assert_eq!(seen.lock().unwrap().len(), 3, "the cover was fetched once");
     }
 }
