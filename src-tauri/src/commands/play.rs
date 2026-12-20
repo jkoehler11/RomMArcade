@@ -241,8 +241,17 @@ fn on_shared_storage(
     platform: &str,
 ) -> Result<(), CommandError> {
     let path = PathBuf::from(or_empty(installed.get("path")));
-    if path.starts_with(crate::android::shared_storage()) {
+    if crate::android::is_shared(&path) {
         return Ok(());
+    }
+    if !path.exists() {
+        core.state.forget(game.id);
+        let mut error = CommandError::new(
+            409,
+            "The downloaded game is no longer on this phone. Install it again.".to_string(),
+        );
+        error.extra.insert("needs_install".into(), json!(true));
+        return Err(error);
     }
     if !crate::android::storage_granted() {
         crate::android::ask_storage();
@@ -259,7 +268,7 @@ fn on_shared_storage(
     }
     let layout = library.call("layout", &json!({})).unwrap_or_default();
     let roms = PathBuf::from(or_empty(layout.get("roms_root")));
-    let roms = if roms.as_os_str().is_empty() {
+    let roms = if roms.as_os_str().is_empty() || !crate::android::is_shared(&roms) {
         crate::android::library_root().join("roms")
     } else {
         roms

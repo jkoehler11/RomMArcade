@@ -92,11 +92,34 @@ fn encode(text: &str) -> String {
     out
 }
 
+/// Whether `path` is in shared storage, where other apps can read it.  The
+/// app's own folder has two names (`/data/data/<id>` and `/data/user/0/<id>`),
+/// so the test is for shared storage, never for one of those.
+pub fn is_shared(path: &Path) -> bool {
+    path.starts_with(shared_storage())
+        || path.starts_with("/storage")
+        || path.starts_with("/sdcard")
+}
+
 /// Copy a game from the app's private folder into the shared library, keeping
-/// its path under `roms/`; a game already in shared storage stays put.
+/// its path under `roms/`; a game already in shared storage stays put.  The
+/// original is removed only once the copy is whole.
 pub fn into_shared(file: &Path, roms_root: &Path) -> std::io::Result<PathBuf> {
-    if file.starts_with(shared_storage()) {
+    use std::io::{Error, ErrorKind};
+    if is_shared(file) {
         return Ok(file.to_path_buf());
+    }
+    if !is_shared(roms_root) {
+        return Err(Error::other(format!(
+            "the games folder {} is not in shared storage",
+            roms_root.display()
+        )));
+    }
+    if !file.exists() {
+        return Err(Error::new(
+            ErrorKind::NotFound,
+            format!("{} is missing", file.display()),
+        ));
     }
     let text = file.to_string_lossy();
     let relative = text.split_once("/roms/").map_or_else(
@@ -111,7 +134,13 @@ pub fn into_shared(file: &Path, roms_root: &Path) -> std::io::Result<PathBuf> {
         copy_tree(file, &target)?;
         std::fs::remove_dir_all(file)?;
     } else {
-        std::fs::copy(file, &target)?;
+        let partial = target.with_extension("rommarcade-part");
+        let copied = std::fs::copy(file, &partial)?;
+        if copied != std::fs::metadata(file)?.len() {
+            let _ = std::fs::remove_file(&partial);
+            return Err(Error::other("the copy came out short"));
+        }
+        std::fs::rename(&partial, &target)?;
         std::fs::remove_file(file)?;
     }
     Ok(target)

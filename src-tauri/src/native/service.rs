@@ -80,8 +80,9 @@ fn phone_library(core: &EmuLibrary, home: &Path) {
     let Ok(layout) = core.call("layout", &json!({})) else {
         return;
     };
+    let _ = home;
     let root = layout["root"].as_str().unwrap_or_default();
-    if !root.is_empty() && !Path::new(root).starts_with(home) {
+    if !root.is_empty() && crate::android::is_shared(Path::new(root)) {
         return;
     }
     let root = crate::android::library_root();
