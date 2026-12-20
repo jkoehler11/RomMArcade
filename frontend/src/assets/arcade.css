@@ -234,6 +234,38 @@ a { color: inherit; text-decoration: none; }
 .hero-meta { display: flex; flex-wrap: wrap; gap: 7px 16px; color: var(--muted); font-size: 14.5px; }
 .hero-meta b { color: var(--text); font-weight: 600; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.hero-wide { display: none; }
+/* A phone's home banner, after RecompLauncher's: the game's art across the
+   whole width and most of the screen, fading into the page at the foot, with
+   the title and buttons over its lower part.  The tint keeps the text and the
+   top bar readable over any picture. */
+@media (max-width: 699px) {
+  /* A phone scrolls by touch and shows no scrollbar; the desktop's 9 px bar
+     only narrowed the page, leaving a strip beside full-width art. */
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { width: 0; height: 0; }
+  .hero {
+    display: block; height: 494px; padding: 0; gap: 0;
+    margin: -22px -16px 22px; border: 0; border-radius: 0; background: var(--bg);
+  }
+  .hero > .hero-aura, .hero > .hero-art { display: none; }
+  .hero > .hero-wide { display: block; position: absolute; inset: 0; z-index: 0; }
+  .hero-wide img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%;
+    -webkit-mask-image: linear-gradient(#000 46%, transparent 97%); mask-image: linear-gradient(#000 46%, transparent 97%);
+  }
+  .hero-wide::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(11, 18, 32, .97) 0%, rgba(11, 18, 32, .85) 9%, rgba(11, 18, 32, .6) 19%,
+      rgba(11, 18, 32, .3) 31%, rgba(11, 18, 32, 0) 47%, rgba(11, 18, 32, 0) 50%, rgba(11, 18, 32, .82) 86%, var(--bg) 100%);
+  }
+  .hero > .hero-body { position: absolute; left: 16px; right: 16px; bottom: 56px; z-index: 1; gap: 10px; align-items: flex-start; }
+  .hero-title { font-size: 27px; line-height: 1.05; text-shadow: 0 2px 18px rgba(0, 0, 0, .55); }
+  .hero-kicker { font-size: 11px; }
+  .hero-meta { font-size: 13.5px; gap: 4px 12px; }
+  .hero-actions { gap: 10px; margin-top: 2px; }
+  .hero-actions .btn { height: 46px; padding: 0 20px; border-radius: 999px; font-size: 15px; }
+}
 .hero-empty { grid-column: 1 / -1; min-height: 300px; display: grid; place-content: center; text-align: center; gap: 12px; padding: 30px; }
 
 /* ---------- rails and platform cards ---------- */
