@@ -205,16 +205,31 @@ impl Front {
             return None;
         }
         if request.path == "/api/pad/edges" {
-            // The page reads the pad itself in this shell: say there is no
-            // bridge, so it stops asking.
-            let none = json!({"edges": [], "cursor": 0, "wait_ms": 0, "bridge": false});
-            return Some(Reply::json(200, &none));
+            return Some(Reply::json(200, &self.pad_edges(request)));
         }
         if request.path.starts_with("/api/") {
             return media::route(&self.core, request)
                 .map(|result| result.unwrap_or_else(Reply::from));
         }
         Some(self.asset(&request.path))
+    }
+
+    /// The controller presses since the page last asked.
+    fn pad_edges(&self, request: &Request) -> Value {
+        let config = self.core.status.config().get();
+        let pad = &config["web"]["pad"];
+        if !cfg!(target_os = "linux") || pad["bridge"] == false {
+            return json!({"edges": [], "cursor": 0, "bridge": false});
+        }
+        let core = self.core.clone();
+        let playing = move || core.play.session()["active"] == true;
+        let device = pad["device"].as_str().unwrap_or("");
+        let kind = config["controller"]["profile"].as_str().unwrap_or("");
+        let kind = if kind == "auto" { "" } else { kind };
+        self.core.pads.start(device, kind, playing);
+        let wait = request.query("wait").parse().unwrap_or(0).min(1000);
+        let since = request.query("since").parse().unwrap_or(0);
+        self.core.pads.poll(since, Duration::from_millis(wait))
     }
 
     /// The two uploads whose body is the file itself.
@@ -573,8 +588,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_pad_route_says_there_is_no_bridge() {
-        let answer = get(&front(), "/api/pad/edges?since=0&wait=250");
+    fn the_pad_route_answers_where_the_engine_does_not() {
+        let front = front();
+        let answer = get(&front, "/api/pad/edges?since=0&wait=1");
+        let bridge = format!("\"bridge\":{}", cfg!(target_os = "linux"));
+        assert!(answer.contains(&bridge), "{answer}");
+        let off = json!({"web": {"pad": {"bridge": false}}});
+        front.core.status.config().update(&off).unwrap();
+        let answer = get(&front, "/api/pad/edges?since=0&wait=1");
         assert!(answer.contains("\"bridge\":false"), "{answer}");
     }
 }

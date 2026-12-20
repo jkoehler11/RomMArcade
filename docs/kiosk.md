@@ -123,6 +123,11 @@ Start.
 | `1` | open the leave sheet from a keyboard-clone arcade encoder |
 | `Ctrl+Alt+Shift+Q` | open the leave sheet (a keyboard cabinet) |
 
+On Linux the app reads the controllers itself, because the page's engine does not know every
+one of them. That leaves two keys in `config.json`, for a controller it does not pick up:
+`"web": {"pad": {"device": "Some USB Gamepad"}}` reads only the device whose name contains that
+text, and `"bridge": false` hands the job back to the engine.
+
 A keyboard-clone arcade encoder's Button 1 (left Ctrl or Z) confirms and Button
 2 (left Alt or X) goes back. The encoder's Start is the `1` key.
 

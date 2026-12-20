@@ -88,6 +88,8 @@ pub struct CoreState {
     pub search: super::search::SearchState,
     pub saves: super::saves::SaveState,
     pub play: super::play::PlayState,
+    /// The controllers, for the Big Picture page.
+    pub pads: crate::domain::pads::PadBridge,
     pub facts: super::status::Facts,
 }
 
@@ -168,6 +170,7 @@ impl CoreState {
             search: Default::default(),
             saves: super::saves::SaveState::new(&data_dir),
             play: super::play::PlayState::new(&data_dir),
+            pads: Default::default(),
             facts,
         }
     }
@@ -5628,6 +5631,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
             play: crate::commands::play::PlayState::new(&dir),
+            pads: Default::default(),
             facts: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
@@ -5690,6 +5694,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
             play: crate::commands::play::PlayState::new(&dir),
+            pads: Default::default(),
             facts: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
@@ -5815,6 +5820,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(dir),
             play: crate::commands::play::PlayState::new(dir),
+            pads: Default::default(),
             facts: Default::default(),
         }
     }

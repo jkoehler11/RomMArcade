@@ -1059,7 +1059,7 @@ impl UpdateService {
         match self.kind.as_str() {
             "appimage" => {
                 let target = Path::new(&self.target);
-                let result = update_install::install_appimage(target, &file);
+                let result = update_install::install_appimage(target, &file, &self.current);
                 let _ = fs::remove_file(&file);
                 result?;
                 update_install::relaunch_after_exit(target)?;
@@ -1429,7 +1429,7 @@ mod tests {
             |_, _| (),
         )
         .unwrap();
-        update_install::install_appimage(&target, &file).unwrap();
+        update_install::install_appimage(&target, &file, "1.0").unwrap();
         assert_eq!(fs::read(&target).unwrap(), script);
         assert!(!service
             .download_dir
