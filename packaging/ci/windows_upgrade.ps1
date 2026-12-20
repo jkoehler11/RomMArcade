@@ -73,10 +73,13 @@ function WaitFor([string]$what, [scriptblock]$test) {
     if (& $test) { return }
     Start-Sleep -Milliseconds 500
   }
+  $window.Refresh()
+  Write-Output "app exited: $($window.HasExited)"
   Get-Content $said, $wrong
   throw "no $what within 30 s"
 }
 try {
+  WaitFor 'armed guard' { Select-String 'web process guard armed' $said }
   WaitFor 'renderer' { Renderer }
   foreach ($kill in 1..3) {
     $old = @(Renderer | ForEach-Object ProcessId)
