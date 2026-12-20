@@ -8,6 +8,7 @@ pub mod backend;
 pub mod commands;
 pub mod deeplink;
 pub mod domain;
+pub mod front;
 pub mod gst_env;
 pub mod native;
 pub mod tray;
@@ -219,7 +220,19 @@ pub fn run() {
             }
             // Spawn the bundled sidecar, if this build carries it, and report
             // its state on `app_status`.
-            let supervisor = backend::start(app.handle());
+            let resolver = app.asset_resolver();
+            let front = front::Front::start(
+                core_setup.clone(),
+                Box::new(move |name| {
+                    resolver
+                        .get(name.to_string())
+                        .map(|asset| (asset.bytes, asset.mime_type))
+                }),
+            );
+            let front = front
+                .inspect_err(|error| println!("rommarcade: front: {error}"))
+                .ok();
+            let supervisor = backend::start(app.handle(), front);
             let session_sink = supervisor.clone();
             core_setup
                 .operator

@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 84 ported, 95 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 95 ported, 84 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -120,12 +120,18 @@ Big Picture is locked, so a newly ported write is locked by default. The unlock
 session lives in Rust; the shell sends its remaining time to the sidecar over the
 stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 
+The window loads the front server (`src-tauri/src/front/`), a loopback HTTP
+server in the Rust shell. It answers the web bundle and the picture and document
+routes itself and relays every other request to the sidecar unchanged, so a route
+the page loads by URL moves by adding it to `front/media.rs`. Cached artwork
+keeps Python's file names, so both halves share one cache.
+
 ## Every route
 
 | Method | Route | State | Rust module / command | Notes |
 |---|---|---|---|---|
 | GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_payload` |
-| GET | `/api/badge/({id})/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/badge/({id})/({id})` | ported | `front/media.rs` | `badge`, served by the front server (the page loads it by URL) |
 | POST | `/api/bios` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/bios/local/({id})` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | POST | `/api/bios/local/delete` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -136,18 +142,18 @@ stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 | DELETE | `/api/collections/({id})` | ported | `core_collection_delete` | `commands/core.rs`: `collection_delete_from` |
 | GET | `/api/collections/({id})` | ported | `core_collection_get` | `commands/core.rs`: `collection_get_from` |
 | PUT | `/api/collections/({id})` | ported | `core_collection_update` | `commands/core.rs`: `collection_update_from` |
-| GET | `/api/collections/({id})/cover(?:/({id}))?` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/collections/({id})/cover(?:/({id}))?` | ported | `front/media.rs` | `collection_cover`, served by the front server (the page loads it by URL) |
 | DELETE | `/api/collections/({id})/roms` | ported | `core_collection_roms_remove` | `commands/core.rs`: `collection_membership_from` |
 | GET | `/api/collections/({id})/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/collections/({id})/roms` | ported | `core_collection_roms_add` | `commands/core.rs`: `collection_membership_from` |
 | GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` |
-| GET | `/api/collections/virtual/cover` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/collections/virtual/cover` | ported | `front/media.rs` | `virtual_cover`, served by the front server (the page loads it by URL) |
 | GET | `/api/collections/virtual/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
 | POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` |
 | POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
 | GET | `/api/controllers` | ported | `core_controllers` | `commands/core.rs`: `controllers_payload` / `domain/controllers.rs` (sysfs + SDL detection, 2 s Python probe cache dropped, profile override/start_exits_game from config) |
-| GET | `/api/cover/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/cover/({id})` | ported | `front/media.rs` | `cover`, served by the front server (the page loads it by URL) |
 | GET | `/api/debug` | ported | `core_debug` | `commands/core.rs`: `debug_payload` |
 | GET | `/api/deeplink` | ported | `core_deeplink_get` | `commands/core.rs`: `deeplink_take_payload` (takes the pending target once, focuses the window) |
 | POST | `/api/deeplink` | ported | `core_deeplink_push` | `commands/core.rs`: `deeplink_push_payload` / `domain/deeplink.rs` (url or rom body, server switch) |
@@ -188,7 +194,7 @@ stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 | GET | `/api/game-session` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/genre-shelves` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` |
-| GET | `/api/hero/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/hero/({id})` | ported | `front/media.rs` | `hero`, served by the front server (the page loads it by URL) |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` |
 | GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` |
 | POST | `/api/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
@@ -205,10 +211,10 @@ stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 | POST | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/library/refresh` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` |
-| GET | `/api/media/({id})/asset` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/media/({id})/doc/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/media/({id})/asset` | ported | `front/media.rs` | `asset`, served by the front server (the page loads it by URL) |
+| GET | `/api/media/({id})/doc/({id})` | ported | `front/media.rs` | `document`, served by the front server (the page loads it by URL) |
 | DELETE | `/api/media/({id})/manual` | ported | `core_rom_manual_delete` | `commands/core.rs`: `delete_scraped_manual_from` (DELETE `/api/roms/{id}/manuals`, media refresh) |
-| GET | `/api/media/({id})/manual` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/media/({id})/manual` | ported | `front/media.rs` | `manual`, served by the front server (the page loads it by URL) |
 | GET | `/api/music` | ported | `core_music_home` | `commands/core.rs`: `music_home_from` (stats, games facet, playlists; 45 s cache dropped; stream routes stay sidecar) |
 | GET | `/api/music/cover/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/music/facets/([a-z-]+)` | ported | `core_music_facets` | `commands/core.rs`: `music_facets_from` / `domain/music.rs` (`music_params`, `facet_page`, `platform_facet`; 404 for unknown list) |
@@ -221,7 +227,7 @@ stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 | HEAD | `/api/music/stream/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/music/tracks` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/pad/edges` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/platform-icon/([A-Za-z0-9][A-Za-z0-9._-]{0,80})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/platform-icon/([A-Za-z0-9][A-Za-z0-9._-]{0,80})` | ported | `front/media.rs` | `platform_icon`, served by the front server (the page loads it by URL) |
 | GET | `/api/platform-logo/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
@@ -284,13 +290,13 @@ stdin pipe (`operator <seconds>`), so routes still served by Python follow it.
 | POST | `/api/saves/({id})/(favorite|rename|visibility|delete|labels)` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/saves/({id})/download` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/saves/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| GET | `/api/screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
 | GET | `/api/search` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/servers` | ported | `core_servers_add` | `commands/core.rs`: `servers_add_payload` |
 | DELETE | `/api/servers/{id}` | ported | `core_servers_remove` | `commands/core.rs`: `servers_remove_payload` |
 | POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` |
 | POST | `/api/soundtracks/inspect` | ported | `core_soundtrack_inspect` | `commands/core.rs`: `inspect_soundtrack_payload` / `domain/audiotags.rs` (body validation, base64, ID3/FLAC tag read, rewritable) |
-| GET | `/api/state-screenshot/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/state-screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
 | POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |
 | POST | `/api/storage/download` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
