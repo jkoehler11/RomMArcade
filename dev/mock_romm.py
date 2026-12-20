@@ -2,6 +2,14 @@
 
     python3 dev/mock_romm.py [--port 8798]
 
+`--profile big` makes it 10,000 games and 10,000 tracks on 40 platforms, and
+`--emudeck <new folder>` writes save, state and BIOS files to go with them:
+
+    python3 dev/mock_romm.py --profile big --emudeck /tmp/emudeck/Emulation
+
+Every number has an option of its own, and the same numbers give the same
+library each time.
+
 Point RomMArcade at the address it prints, with the client token beside it.
 Give the app a home of its own, or it changes your settings:
 
@@ -15,12 +23,15 @@ import hashlib
 import itertools
 import json
 import os
+import random
 import re
 import tempfile
 import threading
 import time
 import urllib.parse
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 
 TOKEN = "rmm_mocktoken"
@@ -307,6 +318,116 @@ COLLECTIONS = [
 ]
 
 
+# -- a library of any size (#188) ----------------------------------------------
+
+PROFILES = {
+    "small": {"games": None, "tracks": 0, "platforms": 6, "saves": 0, "states": 0, "bios": 0},
+    "big": {"games": 10000, "tracks": 10000, "platforms": 40, "saves": 2000, "states": 1000, "bios": 100},
+}
+# Real platforms, so the app finds emulators and folders for them.
+MORE_PLATFORMS = """gb gbc genesis psx psp nds n3ds dreamcast saturn mastersystem gamegear segacd
+sega32x tg16 wonderswan ngp ngpc atari2600 atari5200 atari7800 lynx jaguar virtualboy wii wiiu
+switch ps3 xbox xbox360 arcade neogeo colecovision intellivision msx c64 amiga dos scummvm
+3do vectrex fds pcengine""".split()
+# The same names turn up on several platforms and start other names, which is
+# what makes ranking and ties worth looking at.
+SERIES = """Super Mario Bros.|Zelda II: The Adventure of Link|Zelda no Densetsu|Mega Man|Rockman
+Castlevania|Akumajou Dracula|Metroid|Contra|Final Fantasy|Dragon Quest|Dragon Warrior|Sonic the Hedgehog
+Street Fighter II|Tetris|Bomberman|Kirby's Dream Land|Ys|Gradius|R-Type|Puyo Puyo|Chrono Trigger
+Pokémon|Ninja Gaiden|Double Dragon|Golden Axe|Shinobi|Phantasy Star|Fire Emblem|Harvest Moon
+Bubble Bobble|Pac-Man|Galaga|Prince of Persia|Lemmings|Tomb Raider|Resident Evil|Biohazard|Tekken
+Ridge Racer|Gran Turismo|Wipeout|Parodius|Darius|Ghosts 'n Goblins|1942|Adventure Island|Wonder Boy"""
+SERIES = [name for line in SERIES.splitlines() for name in line.split("|")]
+SUFFIXES = ["", "", " II", " III", " IV", " Deluxe", " Special", " 64", " Advance", ": The Lost Levels",
+            " Collection", " & Friends", " World", " Returns", " Gaiden", " Championship Edition"]
+MADE_GENRES = ["Platform", "Shooter", "Role-playing (RPG)", "Puzzle", "Racing", "Fighting", "Strategy",
+               "Sport", "Adventure", "Hack and slash/Beat 'em up", "Simulator", "Arcade"]
+TRACKS = []
+
+
+def grow(games, platforms, tracks):
+    """Make the library this big, from the same seed every time."""
+    rng = random.Random(188)
+    known = {row[2] for row in PLATFORMS}
+    for slug in MORE_PLATFORMS:
+        if len(PLATFORMS) >= platforms:
+            break
+        if slug not in known:
+            PLATFORMS.append((200 + len(PLATFORMS), slug.upper(), slug, slug.upper(), 0))
+            GAMES[slug] = []
+    used = {row[2] for row in PLATFORMS}
+    EMPTY_PLATFORMS[:] = [row for row in EMPTY_PLATFORMS if row[2] not in used]
+    if games is not None:
+        del ROMS[games:]
+        taken = {(rom["platform_slug"], rom["name"]) for rom in ROMS}
+        while len(ROMS) < games:
+            index = len(ROMS)
+            pid, _name, slug, display, _count = PLATFORMS[index % len(PLATFORMS)]
+            name = rng.choice(SERIES) + rng.choice(SUFFIXES)
+            series = name
+            while (slug, name) in taken:
+                name = f"{series} - Disc {rng.randint(1, 10 * games)}"
+            taken.add((slug, name))
+            rid = 100 + index
+            file_name = name.replace("/", "-").replace(":", " -") + ".zip"
+            region = rng.choice([["USA"], ["USA", "Europe"], ["Europe"], ["Japan"], []])
+            ROMS.append({
+                "id": rid, "name": name, "platform_id": pid, "platform_slug": slug,
+                "platform_fs_slug": slug, "platform_display_name": display,
+                "fs_name": file_name, "fs_size_bytes": rng.randint(16, 4_000_000) * 1024,
+                "has_multiple_files": False, "summary": "", "igdb_id": 9000 + rid,
+                "path_cover_large": f"/assets/roms/{rid}/cover.svg",
+                "path_cover_small": f"/assets/roms/{rid}/cover.svg",
+                "metadatum": {
+                    "genres": rng.sample(MADE_GENRES, rng.choice([1, 1, 2])),
+                    "player_count": rng.choice(["1", "1-2", "1-4"]),
+                    "companies": [f"{rng.choice(['North', 'Blue', 'Iron', 'Pixel'])} Studio {rng.randint(1, 60)}"],
+                    "franchises": [series.split(":")[0]], "collections": [], "game_modes": ["Single player"],
+                    "age_ratings": [], "average_rating": round(rng.uniform(3, 10), 1),
+                    "first_release_date": rng.randint(400_000_000, 1_500_000_000) * 1000,
+                },
+                "rom_user": {"status": rng.choice([None, None, None, "finished", "incomplete"])},
+                "created_at": f"2026-{rng.randint(1, 12):02d}-{rng.randint(1, 27):02d}T12:00:00Z",
+                "languages": ["English"], "regions": region,
+                "files": [{"id": rid * 10 + 1, "file_name": file_name, "file_size_bytes": 1024,
+                           "is_top_level": True, "category": "game"}],
+                "merged_screenshots": [], "_color": COLORS[rid % len(COLORS)],
+            })
+    for index in range(tracks):
+        rom = ROMS[index % len(ROMS)] if ROMS else None
+        TRACKS.append({
+            "id": 1 + index, "title": f"{rng.choice(SERIES)} Theme {index % 30 + 1}",
+            "artist": f"Composer {rng.randint(1, 200)}", "album": rom["name"] if rom else "",
+            "duration": rng.randint(30, 400), "rom_id": rom["id"] if rom else None,
+            "rom_name": rom["name"] if rom else "", "platform_slug": rom["platform_slug"] if rom else "",
+        })
+
+
+def write_emudeck(root, saves, states, bios):
+    """Files for the part of a search RomM has no say in: what is on disk."""
+    root = Path(root)
+    if root.exists() and any(root.iterdir()):
+        raise SystemExit(f"{root} is not empty. Name a new folder: this writes thousands of files.")
+    folders = {name: root / "saves/retroarch" / name for name in ("saves", "states")}
+    for folder in (*folders.values(), root / "bios", root / "roms"):
+        folder.mkdir(parents=True, exist_ok=True)
+    stems = list(dict.fromkeys(rom["files"][0]["file_name"].rsplit(".", 1)[0] for rom in ROMS))
+    made = {}
+    for name, wanted, ending in (("saves", saves, ".srm"), ("states", states, ".state")):
+        for stem in stems[:wanted]:
+            (folders[name] / f"{stem}{ending}").write_bytes(b"mock")
+        made[name] = len(stems[:wanted])
+    catalogue = Path(__file__).resolve().parents[1] / "rommarcade/native/bios.json"
+    groups = json.loads(catalogue.read_text(encoding="utf-8"))["groups"]
+    names = list(dict.fromkeys(row["name"] for group in groups for row in group["files"]))
+    for name in names[:bios]:
+        path = root / "bios" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"mock")
+    made["bios"] = len(names[:bios])
+    return made
+
+
 def collection_row(row):
     """A collection as RomM lists it, with the count the app reads."""
     out = {key: value for key, value in row.items() if key != "rom_ids"}
@@ -446,9 +567,10 @@ class MockRomM(BaseHTTPRequestHandler):
                 "ra_progression": {"total": len(RA_PROGRESS), "results": RA_PROGRESS},
             })
         if path == "/api/platforms":
+            counts = Counter(rom["platform_slug"] for rom in ROMS)
             return self._json([
                 {"id": pid, "name": name, "slug": slug, "fs_slug": slug, "display_name": display,
-                 "rom_count": len(GAMES.get(slug, [])), "firmware_count": 4 if slug == "ps2" else 0,
+                 "rom_count": counts[slug], "firmware_count": 4 if slug == "ps2" else 0,
                  "url_logo": f"/assets/platforms/{slug}.svg"}
                 for pid, name, slug, display, _count in PLATFORMS + EMPTY_PLATFORMS
             ] + list(ADDED_PLATFORMS))
@@ -473,6 +595,11 @@ class MockRomM(BaseHTTPRequestHandler):
                     {"id": 1, "platform_id": 21, "file_name": "SCPH-70012_BIOS_V12_USA_200.BIN", "file_path": "bios/ps2", "file_size_bytes": 4 * 1024 * 1024},
                 ])
             return self._json([])
+        if path == "/api/music/tracks" and TRACKS:
+            limit = int((query.get("limit") or ["50"])[0])
+            offset = int((query.get("offset") or ["0"])[0])
+            return self._json({"items": TRACKS[offset:offset + limit], "total": len(TRACKS),
+                               "limit": limit, "offset": offset})
         if path == "/api/roms":
             items = list(ROMS)
             platform = (query.get("platform_ids") or [""])[0]
@@ -792,7 +919,23 @@ def main():
     # The patcher's warn state ("Patched, but the checksum didn't match") is
     # only reachable when RomM says it could not confirm the patch.
     parser.add_argument("--patch-unvalidated", action="store_true")
+    parser.add_argument("--profile", choices=PROFILES, default="small")
+    for name in PROFILES["small"]:
+        parser.add_argument(f"--{name}", type=int, help=f"how many {name}, instead of the profile's")
+    parser.add_argument("--emudeck", metavar="FOLDER", help="write saves, states and BIOS files here")
     args = parser.parse_args()
+    size = {name: value if getattr(args, name) is None else getattr(args, name)
+            for name, value in PROFILES[args.profile].items()}
+    began = time.monotonic()
+    grow(size["games"], size["platforms"], size["tracks"])
+    files = {"saves": 0, "states": 0, "bios": 0}
+    if args.emudeck:
+        files = write_emudeck(args.emudeck, size["saves"], size["states"], size["bios"])
+    shown = len({rom["platform_slug"] for rom in ROMS})
+    print(f"{len(ROMS)} games on {shown} platforms, {len(TRACKS)} tracks, {files['saves']} saves, "
+          f"{files['states']} states, {files['bios']} BIOS files in {time.monotonic() - began:.1f} s. "
+          f"A cold search reads {3 + 3 * shown} sources: games, installs, tracks, and three on each platform.",
+          flush=True)
 
     global LIBRARY, PATCH_VALIDATED
     PATCH_VALIDATED = not args.patch_unvalidated

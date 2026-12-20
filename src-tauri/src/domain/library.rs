@@ -16,7 +16,9 @@ use serde_json::{json, Map, Value};
 
 use crate::domain::romm::{RomMClient, RomMError, RomsQuery};
 
-pub const MAX_LIBRARY: usize = 5000;
+/// Only a server that never stops counting should meet this: games past it
+/// would be missing from every shelf without a word.
+pub const MAX_LIBRARY: usize = 50_000;
 pub const LIBRARY_TTL: Duration = Duration::from_secs(600);
 pub const LIBRARY_PAGE: u32 = 500;
 
