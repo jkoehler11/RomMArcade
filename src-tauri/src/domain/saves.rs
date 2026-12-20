@@ -849,6 +849,11 @@ impl SyncRecord {
         self.set("slots", &format!("{server}|{rom_id}"), json!(slot))
     }
 
+    /// What both sides last held in one slot; null when they never agreed.
+    pub fn agreed(&self, server: &str, rom_id: i64, slot: &str) -> Value {
+        self.load()["saves"][format!("{server}|{rom_id}|{slot}")].clone()
+    }
+
     /// Both sides hold this save now.
     pub fn agree(
         &self,

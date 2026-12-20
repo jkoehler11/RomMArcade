@@ -30,6 +30,9 @@ use crate::domain::saves::{
     Context, Inventory, LocalSave, SyncRecord, MAX_UPLOAD,
 };
 
+mod sync;
+pub(super) use sync::Synced;
+
 const NAMES_TTL: Duration = Duration::from_secs(300);
 const HISTORY_PAGE: usize = 30;
 /// Files that load a game of several files, so the ones a channel keys to.
@@ -895,11 +898,24 @@ pub fn snapshot_from(core: &CoreState, rom_id: i64, body: &Value) -> Result<Valu
 
 // -- uploading ---------------------------------------------------------------------------------
 
+/// Whether an upload may take the place of a version the server has.
+#[derive(Clone, Copy, PartialEq)]
+enum Over {
+    Never,
+    /// Only when the slot moved on: the user chose this save, or just played it.
+    IfMoved,
+    Always,
+}
+
 impl Game<'_> {
     /// Store a save in its slot.  The server refuses when the slot moved on
-    /// since this machine last synced; the save the user chose then wins, and
-    /// RomM keeps the other version.
-    fn push(&self, save: &mut LocalSave, device: &str) -> Result<(Value, usize), CommandError> {
+    /// since this machine last synced, and keeps both versions when told to go on.
+    fn push(
+        &self,
+        save: &mut LocalSave,
+        device: &str,
+        over: Over,
+    ) -> Result<(Value, usize), CommandError> {
         let too_large = || stopped("That save is larger than the server allows.", "error");
         let read = |error| disk_said("read that save", error);
         let (data, name) = if save.is_dir {
@@ -930,8 +946,8 @@ impl Game<'_> {
             ];
             self.client.upload_asset("save", &params, &name, &data)
         };
-        let stored = match send("") {
-            Err(error) if error.status == 409 => send("true"),
+        let stored = match send(if over == Over::Always { "true" } else { "" }) {
+            Err(error) if error.status == 409 && over == Over::IfMoved => send("true"),
             other => other,
         };
         let stored = stored.map_err(romm_said)?;
@@ -1051,7 +1067,7 @@ pub fn upload_from(core: &CoreState, rom_id: i64, name: &str) -> Result<Value, C
             "no_op": true,
         }));
     }
-    let (id, bytes) = game.push(&mut save, &device)?;
+    let (id, bytes) = game.push(&mut save, &device, Over::IfMoved)?;
     game.keep_slot(&save.slot)?;
     Ok(json!({"slot": save.slot, "file": save.name, "save_id": id, "bytes": bytes}))
 }
@@ -1088,7 +1104,7 @@ pub fn create_slot_from(
     let here = game.context(&slot, &rows)?;
     let mut created = json!({"slot": slot, "seeded": false, "file": ""});
     if let Some(mut save) = here.saves.into_iter().next().filter(|_| seed) {
-        let (id, _) = game.push(&mut save, &game.syncing_device()?)?;
+        let (id, _) = game.push(&mut save, &game.syncing_device()?, Over::IfMoved)?;
         created = json!({"slot": slot, "seeded": true, "file": save.name, "save_id": id});
     }
     game.keep_slot(&slot)?;
@@ -1126,6 +1142,95 @@ pub(super) fn read_all(
     Ok(data)
 }
 
+/// A server save that is in place here.
+struct Brought {
+    save: LocalSave,
+    /// The save it replaced.
+    backup: Option<PathBuf>,
+    bytes: usize,
+}
+
+impl Game<'_> {
+    /// Write one server save where the emulator looks for it: over `held`, the
+    /// save of that slot here, or under the name the emulator uses.
+    fn bring(
+        &self,
+        here: &Context,
+        wanted: &Value,
+        slot: &str,
+        held: Option<&LocalSave>,
+        device: &str,
+    ) -> Result<Brought, CommandError> {
+        let save_id = int_of(wanted.get("id"));
+        let root = PathBuf::from(&here.root);
+        let place = |name: &str, is_dir: bool| {
+            let held = held.filter(|save| save.is_dir == is_dir);
+            let held = held.or_else(|| here.saves.iter().find(|save| save.name == name));
+            held.map_or_else(|| root.join(name), |save| save.path.clone())
+        };
+        let response = self.client.open_save(save_id, device, "");
+        let response = response.map_err(romm_said)?;
+        let kind = header(&response, "content-type");
+        let content = read_all(
+            response,
+            "That save is larger than RomMArcade will restore.",
+        )?;
+        if content.is_empty() {
+            return Err(stopped("RomM returned an empty save.", "error"));
+        }
+        if kind.contains("text/html") {
+            let message = "RomM returned a web page instead of the save.";
+            return Err(stopped(message, "error"));
+        }
+        std::fs::create_dir_all(&root).map_err(|error| disk_said("make the save folder", error))?;
+        tidy_old_backups(&root);
+        let name = or_empty(wanted.get("file_name"));
+        let mut backup = None;
+        let target = if is_zip(&content, &kind) {
+            let folder = archived_name(&name);
+            let folder = if folder.is_empty() {
+                &here.stem
+            } else {
+                folder
+            };
+            let target = place(folder, true);
+            backup = restore_folder(&content, &target).map_err(|error| {
+                stopped(format!("Could not restore that save: {error}"), "error")
+            })?;
+            target
+        } else {
+            let target = place(&restored_name(&name, &here.stem, slot), false);
+            if target.exists() {
+                let copied = back_up(&target);
+                backup = Some(copied.map_err(|error| disk_said("back up the save here", error))?);
+            }
+            write_atomic(&target, &content).map_err(|error| disk_said("write the save", error))?;
+            set_time(&target, &updated(wanted));
+            target
+        };
+        log(format!(
+            "wrote save {save_id} ({slot}) to {}",
+            target.display()
+        ));
+        Ok(Brought {
+            save: LocalSave::read(&target, slot),
+            backup,
+            bytes: content.len(),
+        })
+    }
+
+    /// Tell RomM this device has that save now.
+    fn confirm(&self, row: &Value, device: &str) {
+        let (id, hash) = (int_of(row.get("id")), or_empty(row.get("content_hash")));
+        if device.is_empty() {
+            return;
+        }
+        if let Err(error) = self.client.confirm_save(id, device, &hash) {
+            log(format!("RomM did not confirm save {id}: {}", error.message));
+        }
+    }
+}
+
 /// `POST /api/roms/{id}/saves/restore`: write one server save here and make it
 /// the game's synced save.
 pub fn restore_from(core: &CoreState, rom_id: i64, save_id: i64) -> Result<Value, CommandError> {
@@ -1144,52 +1249,9 @@ pub fn restore_from(core: &CoreState, rom_id: i64, save_id: i64) -> Result<Value
         let message = "No save folder is known for this platform.";
         return Err(stopped(message, "error"));
     }
-    let root = PathBuf::from(&here.root);
-    // A save that is here already is replaced where it is.
-    let place = |name: &str| {
-        let held = here.saves.iter().find(|save| save.name == name);
-        held.map_or_else(|| root.join(name), |save| save.path.clone())
-    };
     let device = game.syncing_device()?;
-    let response = game.client.open_save(save_id, &device, "");
-    let response = response.map_err(romm_said)?;
-    let kind = header(&response, "content-type");
-    let content = read_all(
-        response,
-        "That save is larger than RomMArcade will restore.",
-    )?;
-    if content.is_empty() {
-        return Err(stopped("RomM returned an empty save.", "error"));
-    }
-    if kind.contains("text/html") {
-        let message = "RomM returned a web page instead of the save.";
-        return Err(stopped(message, "error"));
-    }
-    std::fs::create_dir_all(&root).map_err(|error| disk_said("make the save folder", error))?;
-    tidy_old_backups(&root);
-    let name = or_empty(wanted.get("file_name"));
-    let mut backup = None;
-    let target = if is_zip(&content, &kind) {
-        let folder = archived_name(&name);
-        let target = place(if folder.is_empty() {
-            &here.stem
-        } else {
-            folder
-        });
-        backup = restore_folder(&content, &target)
-            .map_err(|error| stopped(format!("Could not restore that save: {error}"), "error"))?;
-        target
-    } else {
-        let target = place(&restored_name(&name, &here.stem, &slot));
-        if target.exists() {
-            let copied = back_up(&target);
-            backup = Some(copied.map_err(|error| disk_said("back up the save here", error))?);
-        }
-        write_atomic(&target, &content).map_err(|error| disk_said("write the save", error))?;
-        set_time(&target, &updated(&wanted));
-        target
-    };
-    let mut save = LocalSave::read(&target, &slot);
+    let got = game.bring(&here, &wanted, &slot, None, &device)?;
+    let mut save = got.save;
     // The chosen version becomes the slot's newest, so the next launch here or
     // elsewhere starts from it.  When it already is, a copy would only add a
     // duplicate.
@@ -1201,25 +1263,16 @@ pub fn restore_from(core: &CoreState, rom_id: i64, save_id: i64) -> Result<Value
         game.agree(&save, &save.hash, &json!(save_id))?;
         json!(save_id)
     } else {
-        game.push(&mut save, &device)?.0
+        game.push(&mut save, &device, Over::IfMoved)?.0
     };
     game.keep_slot(&slot)?;
-    if !device.is_empty() {
-        let hash = or_empty(wanted.get("content_hash"));
-        if let Err(error) = game.client.confirm_save(save_id, &device, &hash) {
-            log(format!(
-                "RomM did not confirm save {save_id}: {}",
-                error.message
-            ));
-        }
-    }
-    log(format!("restored save {save_id} into {}", target.display()));
+    game.confirm(&wanted, &device);
     Ok(json!({
         "save_id": save_id,
         "slot": slot,
-        "path": target,
-        "bytes": content.len(),
-        "backup": backup.unwrap_or_default(),
+        "path": save.path,
+        "bytes": got.bytes,
+        "backup": got.backup.unwrap_or_default(),
         "uploaded": uploaded,
         "promoted": !held,
         "file": save.name,

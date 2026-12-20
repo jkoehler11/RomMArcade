@@ -85,7 +85,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// `shutil.which` for one name, with the Windows `PATHEXT` suffix search.
-fn which(name: &str) -> Option<PathBuf> {
+pub(super) fn which(name: &str) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
     }

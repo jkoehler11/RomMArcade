@@ -13,7 +13,6 @@ use super::emulation::away;
 use super::saves::{labels, read_all, romm_said, Game};
 use crate::domain::config::truthy;
 use crate::domain::library::splitext;
-use crate::domain::romm::RomMError;
 use crate::domain::saves::{
     back_up, backup_name, iso, matches_stem, parse_iso, rom_stem, set_time, write_atomic,
     MAX_UPLOAD,
@@ -218,16 +217,22 @@ fn writable<'a>(core: &'a CoreState, rom_id: i64) -> Result<(Game<'a>, PathBuf),
     Ok((game, root))
 }
 
-/// `POST /api/roms/{id}/states/{state}/download`: one state into the
-/// emulator's folder, under the name its menu looks for.
-pub fn download_from(core: &CoreState, rom_id: i64, state_id: i64) -> Result<Value, CommandError> {
-    let (game, root) = writable(core, rom_id)?;
-    let said = |error: RomMError| romm_said(error);
-    let state = game.client.state(state_id).map_err(said)?;
-    if int_of(state.get("rom_id")) != rom_id {
+/// One of this game's states on RomM.
+pub(super) fn wanted(game: &Game, state_id: i64) -> Result<Value, CommandError> {
+    let mut state = game.client.state(state_id).map_err(romm_said)?;
+    if int_of(state.get("rom_id")) != game.id {
         return Err(refused("That save state belongs to a different game."));
     }
-    let response = game.client.open_state(state_id).map_err(said)?;
+    state["id"] = json!(state_id);
+    Ok(state)
+}
+
+/// Write a state into the emulator's folder, under the name its menu looks for.
+fn bring(game: &Game, root: &Path, state: &Value) -> Result<Value, CommandError> {
+    let response = game
+        .client
+        .open_state(int_of(state.get("id")))
+        .map_err(romm_said)?;
     let kind = response.headers().get("content-type");
     let html = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
     let content = read_all(
@@ -242,7 +247,7 @@ pub fn download_from(core: &CoreState, rom_id: i64, state_id: i64) -> Result<Val
         let message = "RomM returned a web page instead of the save state.";
         return Err(refused(message));
     }
-    let name = active_name(&game.rom, &state);
+    let name = active_name(&game.rom, state);
     let target = root.join(&name);
     let mut backup = PathBuf::new();
     if target.exists() {
@@ -254,13 +259,38 @@ pub fn download_from(core: &CoreState, rom_id: i64, state_id: i64) -> Result<Val
         .map_err(|error| refused(format!("Could not write that save state: {error}")))?;
     set_time(&target, &or_empty(state.get("updated_at")));
     Ok(json!({
-        "state_id": state_id,
+        "state_id": state["id"],
         "file": name,
         "path": target,
         "bytes": content.len(),
         "backup": backup,
         "root": root,
     }))
+}
+
+/// Put a state where RetroArch loads it from as it starts.
+pub(super) fn stage(game: &Game, state: &Value, slot: u8) -> Result<Value, CommandError> {
+    let root = game.states_root()?;
+    let brought = bring(game, &root, state)?;
+    let entry = root.join(format!("{}.state{slot}.entry", rom_stem(&game.rom)));
+    let put = || -> std::io::Result<()> {
+        if entry.exists() {
+            back_up(&entry)?;
+        }
+        let content = std::fs::read(or_empty(brought.get("path")))?;
+        write_atomic(&entry, &content)
+    };
+    put().map_err(|error| refused(format!("Could not prepare that save state: {error}")))?;
+    Ok(json!({
+        "id": state["id"], "file": brought["file"], "path": brought["path"], "entry": entry,
+        "entry_slot": slot,
+    }))
+}
+
+/// `POST /api/roms/{id}/states/{state}/download`.
+pub fn download_from(core: &CoreState, rom_id: i64, state_id: i64) -> Result<Value, CommandError> {
+    let (game, root) = writable(core, rom_id)?;
+    bring(&game, &root, &wanted(&game, state_id)?)
 }
 
 /// `POST /api/roms/{id}/states/clear`: move this game's states aside, so the
