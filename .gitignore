@@ -9,8 +9,8 @@ dist/
 *.part
 
 # The Vue front end: dependencies and build caches stay out of the repo; the
-# built assets under rommarcade/web/assets are committed because the Python
-# package serves them.
+# built assets under rommarcade/web/assets are committed because the app
+# carries them.
 # No trailing slash: a worktree links this path to the shared checkout, and
 # `node_modules/` only matches a directory, so the symlink used to be addable.
 frontend/node_modules

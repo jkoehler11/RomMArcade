@@ -33,12 +33,7 @@ jobs:
           # (ES2024) instead of printing the assertion — a red run nobody can read.
           node-version: "22.12"
 
-      - name: Install the package
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e .
-
-      - name: Python suite
+      - name: Packaging tests
         run: python -m unittest discover -s tests
 
       # Armed only on a tag, which is the moment it has to be true: between
@@ -143,15 +138,15 @@ jobs:
           # was built on, and Raspberry Pi OS Bookworm has 2.36.
           - os: ubuntu-22.04
             label: Linux x86_64
-            artifact: tauri-linux-x86_64
+            artifact: RomMArcade-linux-x86_64
             elfarch: x86_64
           - os: ubuntu-22.04-arm
             label: Linux aarch64
-            artifact: tauri-linux-aarch64
+            artifact: RomMArcade-linux-aarch64
             elfarch: aarch64
           - os: windows-2022
             label: Windows x64
-            artifact: tauri-windows-x64
+            artifact: RomMArcade-windows-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -203,10 +198,10 @@ jobs:
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      # The same stamp the Python build writes, so the Tauri shell names the
-      # commit it was built from in app_status.
-      - name: Stamp the build commit
-        run: python packaging/stamp_build.py
+      # `--version` names it, and so does the release page.
+      - name: Name the commit in the build
+        shell: bash
+        run: echo "ROMMARCADE_BUILD=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
 
       - name: Build Tauri bundle
         if: runner.os == 'Linux'
@@ -313,8 +308,22 @@ jobs:
           home=$(mktemp -d)
           ROMARCADE_HOME="$home" "$appimage" --appimage-extract-and-run status | tee "$home/status"
           grep -q "EmuLibrary [0-9]" "$home/status"
-          python3 packaging/ci/elf_floor.py squashfs-root --arch "${{ matrix.elfarch }}" --max-above 2.35
-          python3 packaging/ci/native_layout.py squashfs-root --arch "${{ matrix.elfarch }}"
+
+      # Exit 1 is over the ceiling, exit 2 means nothing was measured.
+      - name: The payload's glibc floor
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 packaging/ci/elf_floor.py squashfs-root \
+            --arch "${{ matrix.elfarch }}" \
+            --max-above 2.35
+
+      - name: One payload carries one CPU
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 packaging/ci/native_layout.py squashfs-root \
+            --arch "${{ matrix.elfarch }}"
 
       - name: The AppImage opens its window
         if: runner.os == 'Linux'
@@ -359,185 +368,10 @@ jobs:
             dist/*-setup.exe
           if-no-files-found: error
 
-  build:
-    name: ${{ matrix.label }}
-    needs: checks
-    # Packaging is expensive, so tags and manual dispatches only. macOS is not
-    # shipped in 1.0 (no gate row, no Mac to run it): it is a separate
-    # manual-dispatch job below, because a job-level `if` is evaluated before the
-    # matrix exists and cannot read `matrix.os` (the expression is rejected and
-    # the whole workflow fails to load).
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # 22.04 for both Linux legs, for the same reason twice: a 24.04 build
-          # is glibc 2.39, so the x86_64 AppImage refuses to start on Debian 12
-          # (2.36) and Ubuntu 22.04 (2.35) — while this is the artifact most
-          # users download.  The floor a user reads is the one measured off the
-          # payload (audit/RELEASE.md row 11), never the base image's, so the
-          # published v0.20.3 payload is what README states (2.38) until the
-          # next payload is measured and row 11's cell moves with it.
-          # 22.04's package names differ from 24.04's for PyGObject and the
-          # girepository headers; `arm64-run.yml` already installs the same set
-          # on the aarch64 leg, so the x86 leg's step is exercised by that leg.
-          - os: ubuntu-22.04
-            label: Linux x86_64
-            artifact: RomMArcade-linux-x86_64
-            # The payload's own architecture, passed to packaging/ci/elf_floor.py.
-            # Every payload also carries a core for the other CPU, so a leg that
-            # scans unfiltered reads the foreign file's floor: the aarch64
-            # AppImage ships an x86-64 libemulibrary.so and would measure 2.38.
-            elfarch: x86_64
-          # 22.04 on purpose: the arm64 AppImage has to run on Raspberry Pi OS
-          # Bookworm, which is glibc 2.36, and a 24.04 build is glibc 2.39 — it
-          # would build here and die on the Pi at start.  22.04 is glibc 2.35.
-          - os: ubuntu-22.04-arm
-            label: Linux aarch64
-            artifact: RomMArcade-linux-aarch64
-            elfarch: aarch64
-          - os: windows-2022
-            label: Windows x64
-            artifact: RomMArcade-windows-x64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Linux webview dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgirepository1.0-dev libcairo2-dev pkg-config \
-            libgtk-3-dev libwebkit2gtk-4.1-dev gir1.2-webkit2-4.1
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[build]"
-
-      - name: PyGObject for the GTK backend
-        if: runner.os == 'Linux'
-        run: python -m pip install 'pygobject==3.50.0'
-
-      # The frozen app has no .git: this writes the commit into
-      # rommarcade/_build.py so --version and /api/status can name the build.
-      - name: Stamp the build commit
-        run: python packaging/stamp_build.py
-
-      - name: Build desktop bundle
-        run: python packaging/build_desktop.py
-
-      # #529: the Windows artifact opens frameless when `web.window.frameless`
-      # is set.  This proves the win32 window style (WS_CAPTION absent, with a
-      # framed control run that must have it) on the built exe; drag feel still
-      # needs a visible seat.
-      - name: The Windows window is frameless when configured
-        if: runner.os == 'Windows'
-        run: python packaging/ci/window_style.py dist/RomMArcade/RomMArcade.exe
-
-      - name: Build AppImage
-        if: runner.os == 'Linux'
-        run: bash packaging/build_appimage.sh
-
-      # Row 11 of audit/RELEASE.md, as a gate rather than a description: the
-      # subject is the artifact, never the base image (2.39 was once stated for
-      # a payload that needed 2.38 because the base image was read instead).
-      # Each leg passes its own `--arch`; unfiltered, the aarch64 payload reads
-      # its x86-64 core and measures 2.38 (#168).  Exit 1 means over the
-      # ceiling with the max file named, exit 2 means nothing was measured and
-      # must not pass.  The expected good answer is 2.35 set by
-      # `_internal/libpython3.12.so.1.0`: a red row naming that file means the
-      # base image moved, not that the scan missed something.
-      - name: The payload's glibc floor
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          appimage=$(ls dist/*.AppImage | head -1)
-          "$appimage" --appimage-extract > /dev/null
-          python3 packaging/ci/elf_floor.py squashfs-root \
-            --arch "${{ matrix.elfarch }}" \
-            --max-above 2.35
-
-      # The other half of #168, on the same extracted payload: one payload
-      # carries one CPU's core.  The floor scan filters by arch, so a foreign
-      # core in the wrong place is invisible to it -- this reads each core's
-      # e_machine against the directory holding it, and exit 2 means no core
-      # was found rather than "nothing to check".
-      - name: One payload carries one CPU
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          python3 packaging/ci/native_layout.py squashfs-root \
-            --arch "${{ matrix.elfarch }}"
-
-      - name: Build installer package
-        if: runner.os == 'macOS'
-        run: bash packaging/build_pkg.sh
-
-      - name: Build Windows installer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install innosetup --no-progress -y
-          $version = python -c "import rommarcade; print(rommarcade.__version__)"
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" "packaging\windows\RomMArcade.iss"
-
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: |
-            dist/*.AppImage
-            dist/*.pkg
-            dist/*.exe
-          if-no-files-found: error
-
-  build-macos:
-    name: macOS x86_64
-    needs: checks
-    # Tags ship Linux and Windows only; macOS stays buildable by hand for the
-    # day there is a Mac to run the gate row. It is its own job because a
-    # job-level `if` cannot read `matrix`.
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[build]"
-
-      - name: Stamp the build commit
-        run: python packaging/stamp_build.py
-
-      - name: Build desktop bundle
-        run: python packaging/build_desktop.py
-
-      - name: Build installer package
-        run: bash packaging/build_pkg.sh
-
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: RomMArcade-macos-x86_64
-          path: dist/*.pkg
-          if-no-files-found: error
-
   release:
     name: Publish executables
-    # always(): on a tag the manual-only macOS job is skipped, and a skipped
-    # dependency would otherwise skip the publish job with it.
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
-    needs: [build, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, tauri]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -545,10 +379,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
-          # Only the PyInstaller build artifacts belong on the release page.
-          # Without a pattern this also downloads the tauri-* artifacts from
-          # the Tauri matrix job, and its NSIS setup was published alongside
-          # the real Windows installer on v0.21.9.
+          # The checks job uploads an artifact too, which is not an installer.
           pattern: "RomMArcade-*"
 
       - name: Attach executables to the release
@@ -562,14 +393,14 @@ jobs:
           # naive sha256sum would write "release/<dir>/<file>" into the sums and
           # every line would fail on the release page, where files are flat.
           # Bare names, stable order (sort -z), and generated before the upload.
-          files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' \) -print)"
+          files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' \) -print)"
           if [ -z "$files" ]; then
             echo "No installer artifacts found" >&2
             exit 1
           fi
           # The build identity, from the commit this tag points at. Two forms of
           # one value, because two readers need it: the BUILD asset is what
-          # rommarcade/updates.py prefers (a body can be edited later, an asset
+          # the app's updater prefers (a body can be edited later, an asset
           # cannot), and the sentence is what a person reads on the page.
           # 7 characters is the length the stamp inside the binary prints, so
           # `--version` and the release page name the same commit the same way.
@@ -578,7 +409,7 @@ jobs:
           # would name a commit that does not exist.
           short="${GITHUB_SHA:0:7}"
           printf '%s\n' "$short" > BUILD
-          find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' \) -print0 \
+          find release -type f \( -name '*.AppImage' -o -name '*.exe' \) -print0 \
             | sort -z | xargs -0 sha256sum \
             | sed -E 's#^([0-9a-f]{64})  .*/([^/]+)$#\1  \2#' > SHA256SUMS
           test -s SHA256SUMS

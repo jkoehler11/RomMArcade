@@ -55,16 +55,3 @@ A game page's **Manage emulator** opens the Emulators page already inspecting th
 platform. The same rule holds for the platform page's emulator banners: the platform travels
 in the address as `?platform=<slug>`, choosing another platform in the dropdown rewrites it,
 and a link whose platform this library does not have falls back to the provider's default.
-
-## The API
-
-| Route | Returns |
-| --- | --- |
-| `GET /api/genres[?platform=<slug>]` | `{genres: [{name, count}], total}` — the dropdown's labels, biggest first |
-| `GET /api/genre-shelves?limit=&per=` | `{rows: [{genre, title, plays, total, items}], basis, played}` — the home rails |
-| `GET /api/roms?genre=A&genre=B` | the list, filtered; repeated `genre` values are a union |
-| `GET /api/collections/<id>/roms?genre=` | the same filter inside a collection |
-
-Every rom row in a list now carries `genres`, so a card, a filter pill and a row all agree
-on the labels without a second request. `basis` is `plays` when the rails followed this
-machine's history and `library` when they fell back to the library's own sizes.

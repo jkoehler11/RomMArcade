@@ -188,13 +188,12 @@ is installed twice and nothing is configured twice.
 
 Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page.
 Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
-Silicon, where the macOS build is Intel-only.
+Silicon, and no macOS build ships with a release.
 
 Both Linux AppImages are built on Ubuntu 22.04 and need **glibc 2.35 or newer** (Ubuntu 22.04,
-Debian 12). The number is measured from the payloads rather than taken from the build images: the
-highest requirement inside either one is the bundled `libpython3.12.so.1.0` at 2.35, and the native
-emulibrary core needs only 2.34. On an older distribution a "cannot execute" error is usually
-glibc rather than a broken download.
+Debian 12). Every build measures its own files and stops above that number. On an older distribution
+a "cannot execute" error is usually glibc rather than a broken download. They also use the
+distribution's own GLib, GStreamer and systemd libraries.
 
 An AppImage is a filesystem image, so it mounts itself at startup and needs a `fusermount` on
 `PATH`. Without one, `chmod +x` and running it stops with `No suitable fusermount binary found on
@@ -204,26 +203,24 @@ DietPi among them, has the device and no helper. `sudo apt install fuse3` suppli
 mounting is impossible, `APPIMAGE_EXTRACT_AND_RUN=1 ./RomMArcade-….AppImage` runs the same bytes
 without a mount.
 
-The aarch64 AppImage has also run on Raspberry Pi 4 hardware under Debian 13 (`--version` and `serve`
-both answered). That box had no `fuse3`, so the AppImage could not mount and the run used
-`APPIMAGE_EXTRACT_AND_RUN=1`. **The desktop window on Raspberry Pi OS is unverified** — that needs
-WebKitGTK 4.1 from the distribution, and nothing has run it there.
+**The desktop window on Raspberry Pi OS is unverified.** The aarch64 AppImage opens its window on an
+ARM build machine, and nobody has reported running this version on a Pi yet.
 
 | Platform | Install |
 | --- | --- |
-| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, GStreamer's good plugins (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian) for Jukebox audio, and FUSE (`fuse3`) to mount. |
-| **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), WebKitGTK 4.1, PyGObject, and FUSE (`fuse3`) to mount. |
+| **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian) for Jukebox audio, and FUSE (`fuse3`) to mount. |
+| **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
-| **macOS** | No `.pkg` ships with a release. The macOS build is run by hand and is Intel-only, so an Apple Silicon Mac needs Rosetta 2, or build it from source. |
+| **macOS** | No macOS build ships with a release. It can be built from source, which nobody has checked recently. |
 
 On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the
-install can run `rommarcade --version`, `rommarcade serve` and the rest; uninstalling takes the entry
+install can run `rommarcade --version`, `rommarcade status` and the rest; uninstalling takes the entry
 back off again.
 
 On Arch Linux, the Linux runtime dependencies are:
 
 ```bash
-sudo pacman -S webkit2gtk-4.1 python-gobject gst-plugins-good
+sudo pacman -S gst-plugins-good fuse3
 ```
 
 The Jukebox on Linux plays through WebKitGTK's GStreamer backend. Without the good plugin set the desktop window can lock up when a track starts, so RomMArcade checks the audio elements before offering Play, keeps Play disabled while they are missing, and names the package to install in a message box.
@@ -271,7 +268,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 
 | Guide | What's inside |
 | --- | --- |
-| [Configuration](docs/configuration.md) | Server addresses, pairing, deep links, config paths, headless mode |
+| [Configuration](docs/configuration.md) | Server addresses, pairing, deep links, config paths |
 | [EmuLibrary](docs/emulibrary.md) | Emulation provider, install jobs, update checks, layout and launching |
 | [Adding games](docs/uploads.md) | Uploading from a platform page, what RomM does with the file, scan and limits |
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
@@ -286,29 +283,17 @@ manual because they are tied to a particular emulator/core version. [Read the de
 
 ## Development
 
+The app is Rust (Tauri 2) with a Vue 3 + TypeScript page:
+
 ```bash
 git clone https://github.com/jkoehler11/RomMArcade.git
 cd RomMArcade
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -e ".[build]"
-python packaging/build_desktop.py
+npm ci && npm --prefix frontend ci
+npm run tauri dev
 ```
 
-```bash
-python3 -m unittest discover -s tests   # 414 tests, no network
-```
-
-The web client is a Vue 3 + TypeScript single-page app under `frontend/`, built with Vite into
-`rommarcade/web/assets/` and served by the same Python process that serves the API. A checkout
-ships the built files, so editing `rommarcade/web/` is not how the UI changes; run the frontend
-build after changing `frontend/`:
-
-```bash
-cd frontend
-npm ci
-npm run build      # writes ../rommarcade/web
-```
+[Development](docs/development.md) has the tests and the layout, and
+[Building the app](docs/building-tauri.md) has the packages.
 
 ## License
 

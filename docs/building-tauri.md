@@ -1,16 +1,15 @@
-# Building the Tauri app
+# Building the app
 
 The app in `src-tauri/` is a Tauri 2 window over a Rust core (#264). It needs no
-Python. The PyInstaller build in `packaging/` is still the released one until the
-cutover (#272).
+Python.
 
 The page is the committed Vue bundle in `rommarcade/web`. It asks for its data
 through Tauri commands, and loads itself, pictures, music and uploads from a small
 server inside the app (`src-tauri/src/front/`), which listens on a free loopback port
 and answers only the app's own window.
 
-`--version` prints the number in `pyproject.toml` and the commit that
-`packaging/stamp_build.py` wrote to `rommarcade/_build.py`.
+`--version` prints the number in `src-tauri/Cargo.toml` and the commit in
+`ROMMARCADE_BUILD`, which CI sets while it builds. A local build names no commit.
 
 ## What is in the bundle
 
@@ -91,7 +90,6 @@ From the repository root:
 ```bash
 npm ci                          # Tauri CLI
 (cd frontend && npm ci)         # Vue build dependencies
-python packaging/stamp_build.py # optional: stamp the commit into the shell
 npx tauri build --bundles appimage   # Linux
 npx tauri build --no-bundle          # Windows, then the installer step in desktop.yml
 ```
@@ -124,16 +122,22 @@ chmod +x src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
 - `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
 - `cargo test --manifest-path src-tauri/Cargo.toml`
-- `python packaging/stamp_build.py`, then the AppImage or the Windows setup
+- the AppImage or the Windows setup
 - on Linux, that the AppImage holds no Python, needs no glibc newer than 2.35, answers
   `--version` and `status`, and opens its window
 - on Windows, that the setup upgrades an installed 0.21.27 and the app opens its window
 
-Each leg uploads its installer as `tauri-linux-x86_64`, `tauri-linux-aarch64` or
-`tauri-windows-x64`. The existing PyInstaller `build` and `release` jobs are
-unchanged and still produce the default release assets; the release job only
-downloads `RomMArcade-*` artifacts so the Tauri installers never attach to a
-release page.
+Each leg uploads its installer as `RomMArcade-linux-x86_64`, `RomMArcade-linux-aarch64` or
+`RomMArcade-windows-x64`.
+
+## Releasing
+
+Set the same version in `src-tauri/Cargo.toml` (and its lock), `src-tauri/tauri.conf.json`, and both
+`package.json` files and their locks; `tests/test_version_identity.py` fails when one is missed. Add
+the release's lines to `frontend/src/lib/changes.ts`.
+
+A `v*` tag then builds all three installers and publishes them as a **prerelease** with `SHA256SUMS`
+and `BUILD`. Installed copies are offered it once it is made the latest release by hand.
 
 ## Testing the Rust side alone
 

@@ -5,11 +5,8 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
 /**
- * The built app is served by the Python service, which owns /api and reads
- * rommarcade/web at runtime.  The Vite dev server proxies the API to a running
- * `rommarcade serve` so `npm run dev` talks to the same service the package
- * ships.  Override the target with ROMARCADE_DEV_API when the service is on a
- * different port.
+ * `npm run build` writes rommarcade/web, which the app carries and serves.
+ * The dev server sends pictures, music and uploads to ROMARCADE_DEV_API.
  */
 const apiTarget = process.env.ROMARCADE_DEV_API || 'http://127.0.0.1:8790'
 

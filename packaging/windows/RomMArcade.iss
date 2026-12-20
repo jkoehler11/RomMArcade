@@ -49,6 +49,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; shell has refreshed its environment yet.  It does NOT satisfy a `cmd.exe`
 ; lookup: that is the user PATH entry in [Code].
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#MyAppExeName}"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName}"; Flags: uninsdeletekey
+; The app registers rommarcade:// links when it starts; the uninstaller takes it back.
+Root: HKCU; Subkey: "Software\Classes\rommarcade"; Flags: uninsdeletekey dontcreatekey
 
 [InstallDelete]
 ; The Python runtime of 0.21 and older, which this setup installs over.

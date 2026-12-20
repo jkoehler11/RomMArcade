@@ -1,5 +1,8 @@
 # Release checklist
 
+> Written for the Python releases up to 0.21.27. The scripts and workflows it names are in that tag;
+> [Building the app](../docs/building-tauri.md#releasing) describes releases after it.
+
 The gate for a RomMArcade release, split at the one boundary that matters: **rows that can run on the
 commit** and **rows that can only run on the published files**. A row belongs to exactly one phase.
 

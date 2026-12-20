@@ -43,8 +43,8 @@ target with no `rom` names a platform and lands on that platform's page, which i
 play marker on a platform opens. A target is consumed once; reloading the page does not navigate
 again.
 
-`packaging/install.sh` registers `x-scheme-handler/rommarcade`; `rommarcade-open` hands the URL to
-the running service and starts it if necessary.
+The app registers the `rommarcade://` scheme when it starts. A link opens in the window that is
+already running, or starts the app.
 
 ## The RomM plugin
 
@@ -79,8 +79,7 @@ settings stay until that emulator is signed out.
 
 RomMArcade has one emulator-management provider: **EmuLibrary**. It supplies emulator inventory,
 BIOS/system-file checks, local save discovery, named configs, explicit install plans, directory
-layout, update checks and launch argv. Set `EMULIBRARY_PATH` to a checkout during development, or
-install the package.
+layout, update checks and launch argv. It ships inside the app.
 
 The per-installation config carries one switch and the emulator remembered per platform:
 
@@ -97,14 +96,13 @@ The per-installation config carries one switch and the emulator remembered per p
 browsable. A config written by an older version may still hold an `emudeck` section or a
 `provider` key; they are dropped on load, and a write cannot put them back.
 
-`emulation.platform_emulators` is written by the game page's **Play with** picker (rendered when a
-platform offers more than one emulator) and by `POST /api/emulation/platform/{platform}/emulator`.
+`emulation.platform_emulators` is written by the game page's **Play with** picker (shown when a
+platform offers more than one emulator).
 An empty or missing entry means EmuLibrary's own choice: the platform's default when installed,
 otherwise the first installed build. Keys are EmuLibrary platform ids, so RomM's `ngc` is stored as
 `gc`. Clearing the last entry removes the key; the switch's payload cannot erase the table.
 
-`GET /api/status` reports `emulation.provider` as `emulibrary`, `off` (the switch is off) or
-`unavailable` (the package is missing), with the reason next to it.
+**Settings → About** and `rommarcade status` say whether EmuLibrary is running, and why not.
 
 ## Launching
 
@@ -163,33 +161,11 @@ Two settings decide what the app offers on *this* machine:
 `kiosk.platforms` is an allowlist: empty means every platform this device shows.
 `hardware.tier` (`auto`, `pi4`, `pi5`, `desktop`) only drives the suggestion
 button in Settings, Platforms; it never hides anything by itself. The PIN is
-stored as a scrypt hash and is written by the kiosk endpoints only — a plain
-`PUT /api/config` cannot set it or clear it.
+stored as a scrypt hash, and saving other settings cannot set it or clear it.
 
 RomM's own permissions are a different axis: they decide what the *account* may
 see (collections, age limits, hidden platforms per user) and they apply on every
 machine that account signs in from.
-
-## The local API
-
-Everything the window does goes through a small JSON API on the loopback port
-(`8790` by default), so a script or a Stream Deck can do it too. The paths worth
-knowing:
-
-| Area | Routes |
-| --- | --- |
-| Status and config | `GET /api/status`, `GET /api/config`, `PUT /api/config` |
-| Library | `GET /api/roms`, `GET /api/roms/{id}`, `GET /api/platforms`, `GET /api/cover/{id}` |
-| Installs and play | `POST /api/install`, `POST /api/play`, `GET /api/downloads`, `GET /api/installs` |
-| Saves and states | `GET /api/roms/{id}/saves`, `POST /api/roms/{id}/saves/upload`, `/restore`, `/bind`, `GET /api/roms/{id}/states` |
-| Notes and achievements | `GET/POST /api/roms/{id}/notes`, `PUT/DELETE /api/roms/{id}/notes/{note}`, `GET /api/roms/{id}/achievements`, `GET /api/achievements` |
-| Jukebox | `GET /api/music`, `/api/music/tracks`, `/api/music/stream/{id}`, `GET/POST /api/roms/{id}/soundtracks` |
-| Collections | `GET /api/collections`, `GET /api/collections/{id}/roms`, `POST/PUT/DELETE /api/collections…` |
-| Player | `POST /api/player/state`, `GET /api/player/command` (how the OS media widget talks back) |
-| Updates | `GET /api/update`, `POST /api/update/check`, `POST /api/update/install` |
-
-Mutating routes on a kiosk cabinet need the operator's unlock: see
-[kiosk.md](kiosk.md).
 
 ## One app, one machine
 
@@ -198,28 +174,12 @@ folders and emulators. There is no shared browser profile and no remote service 
 desktops can browse the same RomM library while installing and playing against their own local
 emulators.
 
-## Headless mode
+## Browser and headless use
 
-The older headless mode is still available for a Steam Deck, NAS or remote browser setup:
+`rommarcade serve`, which let a browser use RomMArcade without its window, ended with 0.21.27. The
+app now runs in its own window only. To keep the browser version, stay on
+[0.21.27](https://github.com/jkoehler11/RomMArcade/releases/tag/v0.21.27); it gets no further
+updates.
 
-```bash
-rommarcade serve --port 8790                  # this computer only (the default)
-rommarcade serve --host 0.0.0.0 --port 8790   # other devices on the network too
-```
-
-That mode is a local web service; it does not execute anything on the computer viewing the page.
-
-The service has no login, so `--host 0.0.0.0` lets every device that can reach the port browse,
-install, launch and change settings. Use it only on a network you trust.
-
-The service answers only requests addressed to this machine: by IP address, `localhost`, or this
-computer's own name (`mydeck` or `mydeck.local`). This blocks DNS rebinding, where another web
-page points its own domain name at your computer. To reach the service through some other name, such as a
-reverse proxy or a NAS alias, list it in `config.json`:
-
-```json
-{ "web": { "allowed_hosts": ["arcade.home.arpa"] } }
-```
-
-Requests that a different web page sends (a cross-site `fetch` or form post) are refused with
-`403` and a `code` of `forbidden_origin`, `forbidden_host` or `forbidden_content_type`.
+RomMArcade still uses a port on this computer for its own page (`web.port`, `8790` by default). It
+answers only the app's window.

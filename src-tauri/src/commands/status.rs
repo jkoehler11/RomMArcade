@@ -25,9 +25,8 @@ pub const NATIVE_LIBRARIES: [&str; 3] = [
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct AppStatus {
-    /// Same number as `pyproject.toml` / `rommarcade.__version__`.
     pub version: String,
-    /// Same stamp `packaging/stamp_build.py` writes; empty in a source checkout.
+    /// The commit CI built; empty in a local build.
     pub build: String,
     pub runtime: String,
     /// Trusted maximised state of the main window.  `None` (JSON `null`) means

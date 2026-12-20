@@ -130,11 +130,8 @@ jobs:
             $why = @(
               'The installed exe printed nothing for --version.',
               '',
-              'This is a windowed PyInstaller build (console=False), so on Windows',
-              'sys.stdout may be a null stream and print() goes nowhere. The release',
-              'notes tell people to quote this line in a bug report, so empty output',
-              'is a real defect, not a rig problem: check packaging before changing',
-              'this step.'
+              'The release notes tell people to quote this line in a bug report, so',
+              'empty output is a real defect, not a rig problem.'
             ) -join "`n"
             throw $why
           }
@@ -143,31 +140,13 @@ jobs:
           }
           Write-Host "version line: $line"
 
-      - name: The installed build stamp answers over its own API
+      - name: The installed app loads EmuLibrary
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Independent of stdout: the same stamp the window shows in About and
-          # that the updater compares. This assertion still holds if the print
-          # path is ever broken again.
-          $version = "${{ steps.tag.outputs.version }}"
-          $sha = "${{ steps.tag.outputs.sha }}"
-          $proc = Start-Process -FilePath 'RomMArcade' `
-            -ArgumentList 'serve', '--host', '127.0.0.1', '--port', '8796' -PassThru
-          try {
-            $status = $null
-            for ($i = 0; $i -lt 40; $i++) {
-              try { $status = Invoke-RestMethod 'http://127.0.0.1:8796/api/status' -TimeoutSec 2; break }
-              catch { Start-Sleep -Milliseconds 750 }
-            }
-            if (-not $status) { throw "the installed app did not answer /api/status within 30 s" }
-            if ($status.version -ne $version -or $status.build -ne $sha) {
-              throw "status says $($status.version) ($($status.build)); expected $version ($sha)"
-            }
-            Write-Host "status: $($status.version) ($($status.build))"
-          } finally {
-            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-          }
+          $status = (& RomMArcade status 2>&1 | Out-String)
+          Write-Host $status
+          if ($status -notmatch 'EmuLibrary \d') { throw 'EmuLibrary did not load' }
 
       - name: The installed app is unsigned, as the notes say
         shell: pwsh

@@ -50,10 +50,11 @@ class GateIsWired(unittest.TestCase):
         self.assertRegex(text, r"- os: ubuntu-22\.04-arm\n(?:.*\n)*?\s+elfarch: aarch64")
 
     def test_the_gate_runs_on_the_built_appimage(self) -> None:
-        step = gate_step(workflow())
-        self.assertIn("dist/*.AppImage", step, "the gate must measure the artifact it ships")
-        self.assertIn("--appimage-extract", step)
-        self.assertIn("packaging/ci/elf_floor.py", step)
+        text = workflow()
+        unpack = text.index('"$appimage" --appimage-extract')
+        self.assertIn("dist/*.AppImage", text[:unpack], "the gate must measure the artifact it ships")
+        self.assertLess(unpack, text.index("- name: The payload's glibc floor"))
+        self.assertIn("packaging/ci/elf_floor.py squashfs-root", gate_step(text))
 
     def test_each_leg_passes_its_own_arch(self) -> None:
         step = gate_step(workflow())
@@ -75,35 +76,3 @@ class GateIsWired(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-class WindowsInstallDispatchTests(unittest.TestCase):
-    """Row 4's dispatch cannot produce a false red about its own default (#234).
-
-    `expect-version` defaulted to the previous release, so a dispatch by run id
-    compared a correct installer to a two-release-old number and reddened the
-    harness.  The input has no default now, `validate` names it, and the row's
-    command passes it.
-    """
-
-    ROOT = Path(__file__).resolve().parents[1]
-
-    def _workflow(self) -> str:
-        return (self.ROOT / ".github" / "workflows" / "windows-install.yml").read_text()
-
-    def test_expect_version_has_no_default(self):
-        block = self._workflow().split("expect-version:", 1)[1].split("control-tag:", 1)[0]
-        # The comment explaining why there is no default mentions the word;
-        # only a YAML key at the input's indentation counts.
-        self.assertNotRegex(block, r"(?m)^\s{8}default:",
-                            "a default here is a stale version that reds a correct installer")
-
-    def test_validate_names_the_missing_input(self):
-        source = self._workflow()
-        self.assertIn("expect-version is empty", source)
-        self.assertIn("there is deliberately no default", source)
-
-    def test_the_row_command_passes_it(self):
-        row = (self.ROOT / "audit" / "RELEASE.md").read_text()
-        command = [line for line in row.splitlines() if "windows-install.yml -f run-id=" in line]
-        self.assertTrue(command, "row 4's dispatch command is missing")
-        for line in command:
-            self.assertIn("-f expect-version=", line, "the documented invocation must pass the version")

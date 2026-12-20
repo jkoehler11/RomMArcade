@@ -5,9 +5,8 @@ ARM one, so a whole-payload glibc scan read 2.38 for a payload a Pi runs at 2.35
 (#168). Nothing failed at runtime because the loader filters by ELF machine; the
 packaging still claimed both CPUs.
 
-Two halves here: what the PyInstaller spec stages, and what `packaging/ci/
-native_layout.py` reports on a staged payload.  The fake ELF headers are the same
-kind `test_native_core_arch` builds, so neither half needs a cross-compiled core.
+This holds what `packaging/ci/native_layout.py` reports on a payload.  The ELF
+headers are fake, so it needs no cross-compiled library.
 """
 
 from __future__ import annotations
@@ -23,9 +22,6 @@ import unittest
 from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-
-from rommarcade import native_staging
 
 # Imported by path, as CI runs it: the repository's `packaging/` directory is
 # not a Python package, and the installed `packaging` library owns that name.
@@ -51,61 +47,6 @@ def elf_header(machine: int) -> bytes:
 def write_core(path: Path, machine: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(elf_header(machine))
-
-
-class StagingTests(unittest.TestCase):
-    """What the spec hands PyInstaller, per build machine."""
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.tree = Path(tmp.name) / "native"
-        write_core(self.tree / "libemulibrary.so", ELF_X86_64)
-        write_core(self.tree / "linux-aarch64" / "libemulibrary.so", ELF_AARCH64)
-        (self.tree / "catalog.json").write_text("{}", encoding="utf-8")
-
-    def destinations(self, machine: str) -> dict[str, list[str]]:
-        staged: dict[str, list[str]] = {}
-        for source, destination in native_staging.stage_entries(self.tree, machine=machine, plat="linux"):
-            name = os.path.relpath(source, self.tree).replace(os.sep, "/")
-            staged.setdefault(name, []).append(destination)
-        return staged
-
-    def test_an_aarch64_build_ships_only_the_aarch64_core(self) -> None:
-        staged = self.destinations("aarch64")
-        self.assertNotIn("libemulibrary.so", staged, "the x86-64 core must not be in an ARM payload")
-        self.assertEqual(
-            sorted(staged["linux-aarch64/libemulibrary.so"]),
-            ["rommarcade/native", "rommarcade/native/linux-aarch64"],
-            "the ARM core is the flat copy and the per-arch copy",
-        )
-
-    def test_an_x86_64_build_ships_only_the_x86_64_core(self) -> None:
-        staged = self.destinations("x86_64")
-        self.assertNotIn("linux-aarch64/libemulibrary.so", staged)
-        self.assertEqual(
-            sorted(staged["libemulibrary.so"]),
-            ["rommarcade/native", "rommarcade/native/linux-x86_64"],
-        )
-
-    def test_the_catalogue_is_staged_once(self) -> None:
-        staged = self.destinations("aarch64")
-        self.assertEqual(staged["catalog.json"], ["rommarcade/native"])
-
-    def test_a_non_elf_platform_keeps_its_single_library(self) -> None:
-        (self.tree / "emulibrary.dll").write_bytes(b"MZ" + b"\x00" * 18)
-        staged: list[tuple[str, str]] = native_staging.stage_entries(
-            self.tree, machine="AMD64", plat="win32"
-        )
-        dll = [(s, d) for s, d in staged if s.endswith("emulibrary.dll")]
-        self.assertEqual(len(dll), 1, "a PE payload stages its one library, not a copy per arch")
-        self.assertEqual(dll[0][1], "rommarcade/native")
-
-    def test_the_spec_uses_this_staging_and_not_a_walk(self) -> None:
-        spec = (Path(ROOT) / "packaging" / "RomMArcade.spec").read_text(encoding="utf-8")
-        self.assertIn("from rommarcade.native_staging import stage_entries", spec)
-        self.assertIn("native_files = stage_entries(native_dir)", spec)
-        self.assertNotIn("def native_entries(", spec, "the unfiltered walk is what shipped both cores")
 
 
 class PayloadCheckTests(unittest.TestCase):

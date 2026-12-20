@@ -700,7 +700,7 @@ mod tests {
     #[test]
     fn every_answer_has_the_shape_the_python_route_sent() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../../../tests/fixtures/lock_routes.json")).unwrap();
+            serde_json::from_str(include_str!("../../tests/fixtures/lock_routes.json")).unwrap();
         let (config, lock) = enabled("fixture");
         let answered = |name: &str, body: &Value| {
             assert_eq!(fixture[name]["status"], json!(200), "{name}");

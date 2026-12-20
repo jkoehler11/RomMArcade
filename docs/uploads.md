@@ -122,46 +122,8 @@ What that means in practice:
 - The scan needs `tasks.run`. Without it the file still lands and RomM still shows the
   game after its next scheduled scan; the app says that instead of waiting forever.
 - Multi-file games (a `.cue` with several `.bin` tracks, for example) are not grouped
-  by this route: each file is uploaded on its own. Put those on the server directly,
+  by an upload: each file is uploaded on its own. Put those on the server directly,
   or upload the archive RomM already understands.
-
-## From a script
-
-The same two calls the sheet makes:
-
-```bash
-# What RomM supports and this library does not have yet
-curl http://127.0.0.1:8790/api/platforms/supported
-
-# Whether RomM already holds a name, before sending a byte
-curl "http://127.0.0.1:8790/api/platforms/dreamcast/upload?name=Sonic%20Adventure%20(USA).chd&size=812000000"
-
-# Create the folder and scan it; custom_name is optional
-curl -X POST http://127.0.0.1:8790/api/platforms \
-     -H 'Content-Type: application/json' \
-     -d '{"fs_slug":"my-homebrew-console","custom_name":"My Homebrew Console"}'
-```
-
-`POST /api/platforms` answers `201` with the platform RomM created. A supported
-slug returns RomM's own name for it; a custom slug displays as the folder name in
-title case unless `custom_name` is given.
-
-An upload:
-
-```bash
-curl --data-binary @'Sonic Adventure (USA).chd' \
-     -H 'Content-Type: application/octet-stream' \
-     "http://127.0.0.1:8790/api/platforms/dreamcast/upload?name=Sonic%20Adventure%20(USA).chd"
-```
-
-```json
-{"file": "Sonic Adventure (USA).chd", "bytes": 812000000, "platform": "dreamcast",
- "platform_id": 28, "scanned": true, "scan_error": "", "scan_task": "a79bfb38-…"}
-```
-
-Follow the scan with `GET /api/tasks/<scan_task>`, then read the list fresh with
-`GET /api/roms?platform=dreamcast&fresh=1`. The `fresh` flag is what skips the cached
-library — without it a list read in the same second would still be the old one.
 
 ## What survives a restart
 
@@ -171,7 +133,7 @@ A transfer is not forgotten when the window closes:
   while they run. On the next launch they go back on the queue by themselves, and a `.part` file
   left on disk is continued with a Range request instead of being downloaded again from zero.
   A job whose game no longer exists on the server is dropped, so it cannot retry on every launch.
-- **Uploads** cannot continue the same way: the bytes live in the browser's file handle, and that
+- **Uploads** cannot continue the same way: the bytes live in the page's file handle, and that
   handle does not survive the window. An upload that was still running comes back in the
   **Activities** tray as *Interrupted*, saying how much had been sent, with **Add again** — one
   click opens that platform's upload sheet so the same file can be chosen. Nothing is silently
