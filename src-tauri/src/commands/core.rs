@@ -90,6 +90,7 @@ pub struct CoreState {
     pub search: super::search::SearchState,
     pub saves: super::saves::SaveState,
     pub play: super::play::PlayState,
+    pub facts: super::status::Facts,
 }
 
 #[derive(Default)]
@@ -118,6 +119,7 @@ pub(super) fn hostname() -> String {
 impl CoreState {
     pub fn new() -> Self {
         let config = ConfigStore::new(None);
+        let facts = super::status::Facts::at_start(&config);
         let status = Arc::new(StatusService::new(config));
         let data_dir = crate::domain::paths::data_dir();
         let state = Arc::new(StateStore::new(None));
@@ -167,6 +169,7 @@ impl CoreState {
             search: Default::default(),
             saves: super::saves::SaveState::new(&data_dir),
             play: super::play::PlayState::new(&data_dir),
+            facts,
         }
     }
 }
@@ -565,31 +568,6 @@ pub fn update_check_payload(state: &CoreState, body: &Value) -> Value {
         .map(crate::domain::config::truthy)
         .unwrap_or(true);
     json!({"update": state.updates.check(force)})
-}
-
-/// One JSON answer from the sidecar, for what it still owns.
-pub(crate) fn sidecar_call(core: &CoreState, path: &str) -> Result<Value, CommandError> {
-    let unreachable = || CommandError::new(502, "The RomMArcade service is not answering.");
-    let port = core.sidecar_port.load(std::sync::atomic::Ordering::Relaxed);
-    if port == 0 {
-        return Err(unreachable());
-    }
-    let response = reqwest::blocking::Client::builder()
-        .no_proxy()
-        // The first platform list waits for RomM and for EmuLibrary.
-        .timeout(Duration::from_secs(90))
-        .build()
-        .and_then(|client| client.get(format!("http://127.0.0.1:{port}{path}")).send())
-        .map_err(|_| unreachable())?;
-    let status = response.status();
-    let body: Value = response.json().map_err(|_| unreachable())?;
-    if status.is_success() {
-        return Ok(body);
-    }
-    Err(CommandError::new(
-        status.as_u16(),
-        or_empty(body.get("error")),
-    ))
 }
 
 /// `POST /api/update/install`.
@@ -5569,6 +5547,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
             play: crate::commands::play::PlayState::new(&dir),
+            facts: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5631,6 +5610,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
             play: crate::commands::play::PlayState::new(&dir),
+            facts: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5756,6 +5736,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(dir),
             play: crate::commands::play::PlayState::new(dir),
+            facts: Default::default(),
         }
     }
 

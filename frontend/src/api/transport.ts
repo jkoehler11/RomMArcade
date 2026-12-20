@@ -117,6 +117,10 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/debug') {
     return invocation('core_debug', {})
   }
+  if (upper === 'GET' && path === '/api/status') {
+    const fresh = (url.searchParams.get('fresh') ?? '').toLowerCase()
+    return invocation('core_status', { fresh: ['1', 'true', 'yes'].includes(fresh) })
+  }
   if (upper === 'GET' && path === '/api/game-session') return invocation('core_game_session', {})
   if (upper === 'POST' && path === '/api/play') return invocation('core_play', { body: body ?? {} })
   if (upper === 'POST' && path === '/api/play/stop') return invocation('core_play_stop', {})

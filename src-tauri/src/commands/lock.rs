@@ -103,6 +103,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_save_channels",
     "core_rom_states",
     "core_game_session",
+    "core_status",
     "core_pulse",
 ];
 

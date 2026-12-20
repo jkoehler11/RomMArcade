@@ -16,7 +16,7 @@ Play, what changed: it reopens its native handle when the layout config moves
 emulators when `emulators-changed` in the data folder does. `save-sync.json` is
 read again for every use, because Play and the save panel both write it.
 
-Summary: 181 routes, 179 ported, 1 in progress, 0 stays in Python, 1 dropped.
+Summary: 181 routes, 180 ported, 0 in progress, 0 stays in Python, 1 dropped.
 
 ## Flipped namespaces
 
@@ -299,11 +299,11 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/soundtracks/inspect` | ported | `core_soundtrack_inspect` | `commands/core.rs`: `inspect_soundtrack_payload` / `domain/audiotags.rs` (body validation, base64, ID3/FLAC tag read, rewritable) |
 | GET | `/api/state-screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
 | POST | `/api/states/delete` | ported | `core_assets_delete` | `commands/saves.rs`: `delete_from` |
-| GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |
+| GET | `/api/status` | ported | `core_status` | `commands/status.rs`: `status_from`; `domain/audio.rs` checks what the Jukebox needs. The window answers for itself |
 | POST | `/api/storage/download` | dropped | none | it only ever answered "not implemented", and no page calls it |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` (also `/api/tasks/scan`) |
 | GET | `/api/tasks/scan` | ported | `core_task` | `commands/core.rs`: `task_from` (`scan` matches the id pattern) |
-| GET | `/api/update` | ported | `core_update_get` | `domain/updates.rs`: `UpdateService::snapshot`; the front server puts the same block in `/api/status` |
+| GET | `/api/update` | ported | `core_update_get` | `domain/updates.rs`: `UpdateService::snapshot` |
 | POST | `/api/update/check` | ported | `core_update_check` | `domain/updates.rs`: `UpdateService::check`, and `watch` in the background |
 | POST | `/api/update/dismiss` | ported | `core_update_dismiss` | `domain/updates.rs`: `UpdateService::dismiss` |
 | POST | `/api/update/install` | ported | `core_update_install` | `domain/update_install.rs`: download, SHA-256, AppImage swap and restart, Windows setup helper; refused while a game downloads |
