@@ -15,7 +15,7 @@ Play, what changed: it reopens its native handle when the layout config moves
 (`EmuLibraryService._sync_native`), and it drops what it remembers about
 emulators when `emulators-changed` in the data folder does.
 
-Summary: 179 routes, 134 ported, 45 in progress, 0 stays in Python, 0 dropped.
+Summary: 181 routes, 143 ported, 38 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -206,8 +206,8 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/kiosk/lock` | ported | `core_lock_relock` | `domain/lock.rs`: `OperatorLock::relock` |
 | POST | `/api/kiosk/pin` | ported | `core_lock_set_pin` | `domain/lock.rs`: `OperatorLock::set_pin` |
 | POST | `/api/kiosk/unlock` | ported | `core_lock_unlock` | `domain/lock.rs`: `OperatorLock::unlock` (shared attempt ladder, 401/429 fields) |
-| GET | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/library` | ported | `core_library` | `commands/platforms.rs`: `library_from` |
+| POST | `/api/library` | ported | `core_library_save` | `commands/platforms.rs`: `save_library_from` over native `layout.set` |
 | POST | `/api/library/refresh` | ported | `core_library_refresh` | `commands/shelf.rs`: `refresh_from`; refreshes the sidecar too while it keeps a library |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` |
 | GET | `/api/media/({id})/asset` | ported | `front/media.rs` | `asset`, served by the front server (the page loads it by URL) |
@@ -227,10 +227,12 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/music/tracks` | ported | `core_music_tracks` | `commands/music.rs`: `music_track_page_from` (fills the stream/cover index) |
 | GET | `/api/pad/edges` | ported | `front/mod.rs` | the Tauri shell has no pad bridge, so it answers `bridge: false` like the sidecar did |
 | GET | `/api/platform-icon/([A-Za-z0-9][A-Za-z0-9._-]{0,80})` | ported | `front/media.rs` | `platform_icon`, served by the front server (the page loads it by URL) |
-| GET | `/api/platform-logo/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| GET | `/api/platforms/([^/]+)/upload` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/platform-logo/({id})` | ported | `front/media.rs` | `platform_logo` / `front/logo.rs`: `tile` (backing cleared, 320x120), served by the front server |
+| GET | `/api/platforms` | ported | `core_platforms` | `commands/platforms.rs`: `platforms_from`; `?all=1` is `core_platforms_all`, behind the operator PIN |
+| POST | `/api/platforms` | ported | `core_platform_add` | `commands/platforms.rs`: `add_platform_from` |
+| GET | `/api/platforms/([^/]+)/upload` | ported | `core_upload_check` | `commands/uploads.rs`: `check_from` |
+| POST | `/api/platforms/([^/]+)/upload` | ported | `front/mod.rs` | `commands/uploads.rs`: `receive_rom`, the streamed body sent on to RomM in pieces |
+| POST | `/api/firmware/upload-stream` | ported | `front/mod.rs` | `commands/uploads.rs`: `receive_firmware` |
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` |
 | POST | `/api/play` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/play-next` | ported | `core_play_next` | `commands/core.rs`: `play_next_from` |
@@ -239,8 +241,8 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/player` | ported | `core_player_update` | `domain/player.rs`: `PlayerState::update`; `mpris.rs` publishes it on the session bus (Linux). Open while locked: it is sent every second and would keep an unlock alive |
 | GET | `/api/player/command` | ported | `core_player_command` | `domain/player.rs`: `PlayerState::take_command` |
 | GET | `/api/pulse` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/roms` | ported | `core_roms` | `commands/shelf.rs`: `roms_from`; the platform rows still come from the sidecar (EmuLibrary mapping) |
-| GET | `/api/roms/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/roms` | ported | `core_roms` | `commands/shelf.rs`: `roms_from` |
+| GET | `/api/roms/({id})` | ported | `core_rom` | `commands/platforms.rs`: `rom_from` |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` |
 | DELETE | `/api/roms/({id})/files/({id})` | ported | `core_rom_file_delete` | `commands/core.rs`: `delete_rom_file_from` (last ROM file removes the game, 400/403/404/409 sentences, drops the shelf cache) |

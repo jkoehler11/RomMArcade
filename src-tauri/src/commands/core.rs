@@ -84,6 +84,9 @@ pub struct CoreState {
     pub player: Arc<crate::domain::player::PlayerState>,
     /// The emulator update check, its jobs and the RetroAchievements account.
     pub emulation: super::emulation::EmulationState,
+    /// The active server's platforms as this computer plays them.
+    pub platforms: super::platforms::PlatformsState,
+    pub uploads: super::uploads::UploadState,
 }
 
 #[derive(Default)]
@@ -151,6 +154,8 @@ impl CoreState {
             sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::emulation::EmulationState::new(&data_dir),
+            platforms: Default::default(),
+            uploads: Default::default(),
         }
     }
 }
@@ -1762,7 +1767,7 @@ pub fn set_music_favorite_from(core: &CoreState, body: &Value) -> Result<Value, 
 const FIRMWARE_UPLOAD_LIMIT: usize = 2 * 1024 * 1024 * 1024;
 const FIRMWARE_DECODE_STEP: usize = 4 * 1024 * 1024;
 
-fn firmware_action_error(action: &str, error: RomMError) -> CommandError {
+pub(crate) fn firmware_action_error(action: &str, error: RomMError) -> CommandError {
     if error.status == 403 {
         return CommandError::new(
             400,
@@ -1815,7 +1820,10 @@ fn emulation_bios_root(native: &NativeService) -> String {
         .unwrap_or_default()
 }
 
-fn resolve_platform_row(client: &RomMClient, key: &str) -> Result<Option<Value>, CommandError> {
+pub(crate) fn resolve_platform_row(
+    client: &RomMClient,
+    key: &str,
+) -> Result<Option<Value>, CommandError> {
     let wanted = key.to_string();
     let wanted_lower = key.to_lowercase();
     let rows = client.platforms().map_err(CommandError::from_romm)?;
@@ -1835,7 +1843,7 @@ fn resolve_platform_row(client: &RomMClient, key: &str) -> Result<Option<Value>,
 
 /// `firmware(platform_id)`: RomM's firmware rows with the local target path,
 /// whether that file exists, and the platform's folder slug.
-fn firmware_list(
+pub(crate) fn firmware_list(
     core: &CoreState,
     client: &RomMClient,
     platform_id: i64,
@@ -4405,11 +4413,14 @@ pub fn core_emulation_layout_set(
     core: tauri::State<'_, Arc<CoreState>>,
     body: Option<Value>,
 ) -> Result<Value, CommandError> {
-    emulation_layout_set_from(
+    let layout = emulation_layout_set_from(
         &core.native,
         core.status.config(),
         &body.unwrap_or_else(|| json!({})),
-    )
+    )?;
+    // Every platform's folder may have moved.
+    core.emulation.changed();
+    Ok(layout)
 }
 
 #[tauri::command]
@@ -5547,6 +5558,8 @@ pub(crate) mod tests {
             sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::super::emulation::EmulationState::new(&dir),
+            platforms: Default::default(),
+            uploads: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5604,6 +5617,8 @@ pub(crate) mod tests {
             sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::super::emulation::EmulationState::new(&dir),
+            platforms: Default::default(),
+            uploads: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5724,6 +5739,8 @@ pub(crate) mod tests {
             sidecar_port: Default::default(),
             shelf: Default::default(),
             emulation: super::super::emulation::EmulationState::new(dir),
+            platforms: Default::default(),
+            uploads: Default::default(),
         }
     }
 

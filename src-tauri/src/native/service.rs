@@ -32,6 +32,10 @@ impl NativeService {
         }
     }
 
+    pub fn resource_dir(&self) -> Option<PathBuf> {
+        self.resource_dir.lock().ok()?.clone()
+    }
+
     pub fn emulibrary(&self) -> Result<Arc<EmuLibrary>, EmuLibraryError> {
         let resource = self.resource_dir.lock().ok().and_then(|slot| slot.clone());
         let opened = self.opened.get_or_init(|| {

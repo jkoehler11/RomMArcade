@@ -318,6 +318,53 @@ pub fn supported_games(resource_dir: Option<&Path>) -> BTreeSet<String> {
     names
 }
 
+/// The MAME machine name of a game: its file name without the extension, which
+/// the score files are named after.  Nothing when scores are switched off.
+pub fn game_name(rom: &Value, config: &Value) -> String {
+    if config.pointer("/highscores/enabled") == Some(&Value::Bool(false)) {
+        return String::new();
+    }
+    let text = |value: &Value| value.as_str().unwrap_or("").trim().to_string();
+    let files = rom["files"].as_array().into_iter().flatten();
+    let files = files
+        .filter(|file| matches!(text(&file["category"]).to_lowercase().as_str(), "" | "game"))
+        .map(|file| text(&file["file_name"]));
+    let named = ["target_name", "file_name", "fs_name"].map(|key| text(&rom[key]));
+    let is_set_name = |stem: &str| {
+        stem.len() <= 64
+            && stem.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && stem
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    };
+    files
+        .chain(named)
+        .map(|name| {
+            let name = name.rsplit('/').next().unwrap_or("").to_string();
+            let stem = name
+                .rsplit_once('.')
+                .map_or(name.as_str(), |(stem, _)| stem);
+            stem.trim().to_lowercase()
+        })
+        .find(|stem| is_set_name(stem))
+        .unwrap_or_default()
+}
+
+/// Whether hi2txt can read this machine's scores: by the installed tool's own
+/// definitions, or by the bundled list when there is no tool.
+pub fn is_supported(name: &str, config: &Value, resource_dir: Option<&Path>) -> bool {
+    let section = config.get("highscores").filter(|value| value.is_object());
+    match find_decoder(section, &crate::domain::paths::data_dir()) {
+        Some(decoder) if !decoder.definitions.is_empty() => {
+            let folder = Path::new(&decoder.definitions);
+            [name.to_string(), name.to_uppercase()]
+                .iter()
+                .any(|name| folder.join(format!("{name}.xml")).is_file())
+        }
+        _ => supported_games(resource_dir).contains(name),
+    }
+}
+
 /// `GET /api/highscores/status`: what this machine would decode with.
 pub fn status_payload(config: &ConfigStore, resource_dir: Option<&Path>) -> Value {
     let current = config.get();

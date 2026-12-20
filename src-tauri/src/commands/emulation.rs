@@ -56,7 +56,12 @@ impl EmulationState {
         }
     }
 
-    fn changed(&self) {
+    /// Moves with every change to the emulators, whoever made it.
+    pub fn generation(&self) -> String {
+        std::fs::read_to_string(&self.marker).unwrap_or_default()
+    }
+
+    pub fn changed(&self) {
         self.updates.invalidate();
         if let Some(parent) = self.marker.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -94,7 +99,7 @@ fn flag(body: &Value, key: &str, default: bool) -> bool {
 
 /// EmuLibrary's refusal with a status the page knows, its cause code and its
 /// advice.  `doing` introduces an error that names no cause of its own.
-fn refusal(error: EmuLibraryError, doing: &str) -> CommandError {
+pub(crate) fn refusal(error: EmuLibraryError, doing: &str) -> CommandError {
     let Some(code) = error.code else {
         return CommandError::new(
             502,
@@ -107,6 +112,7 @@ fn refusal(error: EmuLibraryError, doing: &str) -> CommandError {
         "CHEEVOS_FIELD_EMPTY" | "CHEEVOS_FIELD_INVALID" | "CORE_NAME_INVALID" => 400,
         "CORE_NOT_INSTALLED" => 404,
         code if code.ends_with("_NOT_FOUND") => 404,
+        code if code.starts_with("LAYOUT_") => 400,
         _ => 409,
     };
     let mut out = CommandError::new(status, error.message);
@@ -645,7 +651,7 @@ pub fn cheevos_logout_from(core: &CoreState, body: &Value) -> Result<Value, Comm
 
 /// These look at the disk, run programs or wait for a server: never on the
 /// window's own thread.
-async fn away<T: Send + 'static>(
+pub(crate) async fn away<T: Send + 'static>(
     core: tauri::State<'_, Arc<CoreState>>,
     work: impl FnOnce(&Arc<CoreState>) -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError> {

@@ -835,6 +835,99 @@ impl RomMClient {
         Ok(if data.is_object() { data } else { json!({}) })
     }
 
+    // -- chunked uploads ----------------------------------------------------
+    /// Open an upload and answer its id.  The header only holds Latin-1, so
+    /// any other name goes in the body, which RomM prefers.
+    pub fn upload_start(
+        &self,
+        platform_id: i64,
+        name: &str,
+        size: u64,
+        chunks: u64,
+    ) -> Result<String, RomMError> {
+        let ascii = |ch: char| {
+            if ch.is_ascii() && !ch.is_control() {
+                ch
+            } else {
+                '_'
+            }
+        };
+        let header = |key: &str, value: String| (key.to_string(), value);
+        let headers = [
+            header("x-upload-platform", platform_id.to_string()),
+            header("x-upload-filename", name.chars().map(ascii).collect()),
+            header("x-upload-total-size", size.to_string()),
+            header("x-upload-total-chunks", chunks.to_string()),
+        ];
+        let body = (!name.is_ascii()).then(|| json!({"filename": name}));
+        let answer: Value = self
+            .send(
+                reqwest::Method::POST,
+                "/api/roms/upload/start",
+                &[],
+                body.as_ref(),
+                Some(Duration::from_secs(60)),
+                &headers,
+            )?
+            .json()
+            .unwrap_or_default();
+        match answer["upload_id"].as_str() {
+            Some(id) if !id.is_empty() => Ok(id.to_string()),
+            _ => Err(RomMError::new(
+                "RomM did not return an upload id.",
+                502,
+                Value::Null,
+                "",
+            )),
+        }
+    }
+
+    pub fn upload_chunk(&self, id: &str, index: u64, data: Vec<u8>) -> Result<(), RomMError> {
+        let mut request = self
+            .client
+            .put(self.url(&format!("/api/roms/upload/{id}"), &[]))
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .header("x-chunk-index", index)
+            .timeout(Duration::from_secs(600))
+            .body(data);
+        for (name, value) in &self.headers {
+            if name.eq_ignore_ascii_case("authorization") {
+                request = request.header(name.as_str(), value.as_str());
+            }
+        }
+        let response = request
+            .send()
+            .map_err(|error| self.map_transport_error(error))?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let detail: Value = response.json().unwrap_or_default();
+        let message = describe_http_error(status, &detail, &reason_for(status));
+        Err(RomMError::new(message, status.as_u16(), detail, ""))
+    }
+
+    /// RomM joins the pieces before it answers: 13 GB took over seven minutes.
+    pub fn upload_complete(&self, id: &str) -> Result<(), RomMError> {
+        let path = format!("/api/roms/upload/{id}/complete");
+        let hours = Some(Duration::from_secs(7200));
+        self.json("POST", &path, &[], None, hours).map(|_| ())
+    }
+
+    /// An upload that cannot be cancelled is left for RomM to expire.
+    pub fn upload_cancel(&self, id: &str) {
+        let path = format!("/api/roms/upload/{id}/cancel");
+        let _ = self.json("POST", &path, &[], None, Some(Duration::from_secs(30)));
+    }
+
+    /// `POST /api/tasks/scan` narrowed to one platform.
+    pub fn scan_platform(&self, platform_id: i64) -> Result<Value, RomMError> {
+        let body = json!({"type": "quick", "platforms": [platform_id]});
+        let minute = Some(Duration::from_secs(60));
+        self.json("POST", "/api/tasks/scan", &[], Some(&body), minute)
+    }
+
     /// `POST /api/tasks/scan` narrowed to one game: a quick scan of that ROM.
     pub fn scan_rom(&self, rom_id: i64) -> Result<Value, RomMError> {
         let body = json!({"type": "quick", "roms_ids": [rom_id]});

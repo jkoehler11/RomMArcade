@@ -60,6 +60,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_highscores_status",
     "core_history",
     "core_installs",
+    "core_library",
     "core_lock_status",
     "core_log_tail",
     "core_music_facets",
@@ -69,12 +70,14 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_music_playlist_tracks",
     "core_music_playlists",
     "core_music_tracks",
+    "core_platforms",
     "core_play_next",
     "core_player_command",
     "core_player_get",
     // Sent every second while a track plays: as a write it would keep an
     // unlocked session open for as long as the music lasts.
     "core_player_update",
+    "core_rom",
     "core_rom_achievements",
     "core_rom_by_igdb",
     "core_rom_media",
@@ -89,6 +92,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_update_get",
     "core_virtual_collection_roms",
     "core_virtual_collections",
+    "core_upload_check",
 ];
 
 impl From<LockError> for CommandError {
@@ -262,11 +266,14 @@ mod tests {
             "core_firmware_delete",
             "core_firmware_upload",
             "core_installs_repair",
+            "core_library_save",
             "core_lock_enable",
             "core_lock_set_pin",
             "core_music_favorite",
             "core_pair_poll",
             "core_pair_start",
+            "core_platform_add",
+            "core_platforms_all",
             "core_rom_doc_delete",
             "core_rom_doc_upload",
             "core_rom_file_delete",
