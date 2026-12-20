@@ -322,22 +322,36 @@ fn play_intent(
     // RetroArch opens its own menu, saying nothing, when the core is missing.
     let package = or_empty(plan.get("package"));
     let core_name = or_empty(plan["core"].get("name"));
-    if let Some(module) = crate::android::missing_retroarch_core(&package, &core_name) {
-        let mut error = CommandError::new(
-            409,
-            format!(
-                "{title} does not have the {module} core yet. Open {title}, go to Online \
-                 Updater → Core Downloader, download {module}, then press Play again."
-            ),
-        );
-        error.extra.insert("rom_id".into(), json!(game.id));
-        error.extra.insert("missing_core".into(), json!(module));
-        error.extra.insert("open_app".into(), json!(package));
-        error.extra.insert("open_app_name".into(), json!(title));
-        return Err(error);
+    let mut intent = plan["intent"].clone();
+    match crate::android::retroarch_core(&package, &core_name) {
+        crate::android::RetroArchCore::Missing(module) => {
+            let mut error = CommandError::new(
+                409,
+                format!(
+                    "{title} does not have the {module} core yet. Open {title}, go to Online \
+                     Updater → Core Downloader, download {module}, then press Play again."
+                ),
+            );
+            error.extra.insert("rom_id".into(), json!(game.id));
+            error.extra.insert("missing_core".into(), json!(module));
+            error.extra.insert("open_app".into(), json!(package));
+            error.extra.insert("open_app_name".into(), json!(title));
+            return Err(error);
+        }
+        // The installed build of the core may have its own name: load that.
+        crate::android::RetroArchCore::Installed(found) if found != core_name => {
+            let path = format!("/data/data/{package}/cores/{found}_libretro_android.so");
+            log(format!(
+                "play rom {}: core {core_name} is {found} here",
+                game.id
+            ));
+            intent["extras"]["LIBRETRO"] = json!(path);
+            answer["core"] = json!({"name": found, "verified": true});
+        }
+        _ => {}
     }
     let synced = game.before_play()?;
-    crate::android::start_intent(&plan["intent"]).map_err(|error| {
+    crate::android::start_intent(&intent).map_err(|error| {
         let mut refused = CommandError::new(409, format!("{title} could not be started: {error}"));
         refused.extra.insert("rom_id".into(), json!(game.id));
         refused

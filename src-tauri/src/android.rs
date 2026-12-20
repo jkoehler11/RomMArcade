@@ -41,21 +41,50 @@ pub fn start_intent(intent: &Value) -> Result<(), String> {
     call("startIntent", intent.clone()).map(|_| ())
 }
 
-/// A core RetroArch's Play Store build lacks, by its own module list; None
-/// when it has the core, or when this is not that build (the website builds
-/// keep cores where no other app can look).
-pub fn missing_retroarch_core(package: &str, core: &str) -> Option<String> {
+/// What RetroArch's Play Store build has of a core.
+pub enum RetroArchCore {
+    /// Not that build, or its modules could not be read: launch as planned.
+    Unknown,
+    /// Installed, under this core name (the core itself, or a build of it such
+    /// as `mupen64plus_next_gles3` for `mupen64plus_next`).
+    Installed(String),
+    /// Not installed; the name to download.
+    Missing(String),
+}
+
+/// The Play Store build installs each core as an add-on module named
+/// `core_<core>`, which Android shows other apps.  The website builds keep
+/// cores where no other app can look, so for them the answer is Unknown.
+pub fn retroarch_core(package: &str, core: &str) -> RetroArchCore {
     if package != "com.retroarch" || core.is_empty() {
-        return None;
+        return RetroArchCore::Unknown;
     }
-    let answer = call("installedModules", json!({"package": package})).ok()?;
-    let modules: Vec<&str> = answer["modules"]
-        .as_array()?
+    let Ok(answer) = call("installedModules", json!({"package": package})) else {
+        return RetroArchCore::Unknown;
+    };
+    let Some(modules) = answer["modules"].as_array() else {
+        return RetroArchCore::Unknown;
+    };
+    let cores: Vec<&str> = modules
         .iter()
         .filter_map(Value::as_str)
+        .filter(|name| !name.contains(".config."))
+        .filter_map(|name| name.strip_prefix("core_"))
         .collect();
-    let module = core.replace('-', "_");
-    (!modules.contains(&module.as_str())).then_some(module)
+    pick_core(&cores, &core.replace('-', "_"))
+}
+
+/// The installed core for `wanted`: itself, else a build of it named
+/// `<wanted>_<variant>` (RetroArch's Play build ships `mupen64plus_next_gles3`).
+fn pick_core(installed: &[&str], wanted: &str) -> RetroArchCore {
+    if installed.contains(&wanted) {
+        return RetroArchCore::Installed(wanted.to_string());
+    }
+    let prefix = format!("{wanted}_");
+    match installed.iter().find(|name| name.starts_with(&prefix)) {
+        Some(variant) => RetroArchCore::Installed((*variant).to_string()),
+        None => RetroArchCore::Missing(wanted.to_string()),
+    }
 }
 
 /// Open another app at its own start screen.
