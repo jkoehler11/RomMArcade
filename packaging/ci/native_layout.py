@@ -84,10 +84,11 @@ def main(argv=None) -> int:
                 continue
             path = os.path.join(dirpath, name)
             relative = os.path.relpath(path, args.root).replace(os.sep, "/")
-            # Only the bundle's own `rommarcade/native` tree: the rest of a
+            # Only the bundle's own `native` tree, under `rommarcade` in the
+            # Python build and `RomMArcade` in the Tauri one: the rest of a
             # PyInstaller payload is one machine by construction, and listing
             # seventy CPython extensions buries the two files this is about.
-            if "rommarcade/native/" not in relative:
+            if "rommarcade/native/" not in relative.lower():
                 continue
             machine = elf_machine(path)
             if machine is None:
