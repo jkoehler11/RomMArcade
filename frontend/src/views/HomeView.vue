@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { usePlatformsQuery, useInstallsQuery, useGenreShelvesQuery, useRomListQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import type { Platform, Rom } from '@/api/types'
 import { plural } from '@/lib/format'
 import { randomIndex } from '@/lib/random'
+import { artUnderBar } from '@/lib/heroBar'
 import { pseudoRomFromInstall, withInstallJob, platformForSlug } from '@/lib/rom'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -182,6 +184,48 @@ const showSkeleton = computed(() => loading.value && !shownFailure.value.failed.
 const showHero = computed(() => Boolean(featured.value))
 
 /**
+ * A phone swipes between up to five featured games, like RecompLauncher's
+ * home banner; the desktop keeps its one.  The others are rolled once from
+ * the first page of the library, so a refresh does not reshuffle them.
+ */
+const phone = useMediaQuery('(max-width: 699px)')
+const extraPicks = ref<number[] | null>(null)
+watch(
+  () => recent.value.length,
+  (count) => {
+    if (extraPicks.value || count < 2) return
+    const picks: number[] = []
+    while (picks.length < Math.min(5, count)) {
+      const index = randomIndex(count)
+      if (!picks.includes(index)) picks.push(index)
+    }
+    extraPicks.value = picks
+  },
+  { immediate: true },
+)
+const heroRoms = computed<Rom[]>(() => {
+  const first = featured.value
+  if (!first) return []
+  if (!phone.value) return [first]
+  const others = (extraPicks.value || [])
+    .map((index) => recent.value[index])
+    .filter((rom): rom is Rom => rom !== undefined && rom.id !== first.id)
+  return [first, ...others].slice(0, 5)
+})
+const heroTrack = ref<HTMLElement | null>(null)
+const heroAt = ref(0)
+function onHeroScroll(): void {
+  const track = heroTrack.value
+  if (track && track.clientWidth) heroAt.value = Math.round(track.scrollLeft / track.clientWidth)
+}
+function showHeroAt(index: number): void {
+  const track = heroTrack.value
+  if (track) track.scrollTo({ left: index * track.clientWidth, behavior: 'smooth' })
+}
+watchEffect(() => { artUnderBar.value = phone.value && showHero.value })
+onBeforeUnmount(() => { artUnderBar.value = false })
+
+/**
  * The failed read in the same words every other place uses for that cause.
  * A refused connection read as "answered with an error" here while the sidebar
  * and the chip said otherwise (#251): one row, one sentence.
@@ -235,7 +279,23 @@ function retryFailed(): void {
         </template>
       </Banner>
     </div>
-    <HeroBanner v-if="showHero" :rom="featured" :local-count="installs.length" />
+    <div v-if="showHero" class="hero-carousel">
+      <div ref="heroTrack" class="hero-track" @scroll.passive="onHeroScroll">
+        <HeroBanner v-for="rom in heroRoms" :key="rom.id" :rom="rom" :local-count="installs.length" />
+      </div>
+      <div v-if="heroRoms.length > 1" class="hero-dots" role="tablist" aria-label="Featured games">
+        <button
+          v-for="(rom, index) in heroRoms"
+          :key="rom.id"
+          type="button"
+          role="tab"
+          :class="{ on: index === heroAt }"
+          :aria-selected="index === heroAt"
+          :aria-label="rom.name"
+          @click="showHeroAt(index)"
+        />
+      </div>
+    </div>
 
     <SectionRail
       v-if="continueEntries.length"

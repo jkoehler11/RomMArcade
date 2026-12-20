@@ -25,6 +25,7 @@ import WindowControls from '@/components/layout/WindowControls.vue'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
 import { isAndroidShell, isTauri } from '@/lib/tauri'
 import { scrollPageByKey, setPageScroller } from '@/lib/pageScroll'
+import { artUnderBar } from '@/lib/heroBar'
 
 export interface NavItem {
   key: string
@@ -66,6 +67,11 @@ const status = useStatusStore()
 // shell move focus here when something above the page unmounts under the
 // person's hands (#343), and keeps it out of the Tab order everywhere else.
 const viewEl = ref<HTMLElement | null>(null)
+// On a phone's home page the bar lies over the banner art, clear until the
+// art has scrolled away, then solid again.
+const overArt = computed(() => artUnderBar.value && !wide.value)
+const pastArt = ref(false)
+useEventListener(viewEl, 'scroll', () => { pastArt.value = (viewEl.value?.scrollTop ?? 0) > 380 }, { passive: true })
 watchEffect(() => setPageScroller(viewEl.value), { flush: 'post' })
 useEventListener(document, 'keydown', scrollPageByKey)
 defineExpose({ focusView: () => viewEl.value?.focus({ preventScroll: true }) })
@@ -268,10 +274,10 @@ onBeforeUnmount(() => {
       </p>
     </aside>
 
-    <div class="pane">
+    <div class="pane" :class="{ 'over-art': overArt }">
       <header
         class="topbar"
-        :class="{ frameless }"
+        :class="{ frameless, 'past-art': overArt && pastArt }"
         :data-drag-region="frameless ? '' : undefined"
         @pointerdown="onBarPointerDown"
         @dblclick="onBarDoubleClick"
@@ -370,7 +376,16 @@ onBeforeUnmount(() => {
 }
 .side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
 .side-status.bad i { background: #ff6b6b; }
-.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.pane.over-art .topbar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 30;
+  background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s;
+}
+.pane.over-art .topbar.past-art { background: var(--bg, #070c14); border-bottom-color: var(--line, #22303d); }
+.pane.over-art .topbar :is(.menu-btn, .search-trigger) {
+  background: rgb(11 18 32 / .45); border-color: rgb(244 248 252 / .16);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
 /* A column flex item's default min-width is its content's min-content width, so
    without this the view is as wide as the widest thing inside it and the page
    scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
