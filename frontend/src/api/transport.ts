@@ -55,6 +55,17 @@ function musicQuery(url: URL): Record<string, unknown> {
   return out
 }
 
+/** Emulation writes that hand their body to one command. */
+const EMULATION_WRITES: Record<string, string> = {
+  '/api/emulation/cores/install': 'core_emulation_core_install',
+  '/api/emulation/cores/uninstall': 'core_emulation_core_uninstall',
+  '/api/emulation/install': 'core_emulation_install',
+  '/api/emulation/uninstall': 'core_emulation_uninstall',
+  '/api/emulation/update': 'core_emulation_update',
+  '/api/emulation/cheevos/login': 'core_emulation_cheevos_login',
+  '/api/emulation/cheevos/logout': 'core_emulation_cheevos_logout',
+}
+
 /**
  * Map a request to its Rust command, or `null` to leave it on HTTP.
  * Exported for the transport contract test.
@@ -489,6 +500,50 @@ export function routeToCommand(
     }
     return invocation('core_emulation_configs', { args })
   }
+  const configRoute = path.match(/^\/api\/emulation\/configs\/([^/]+)$/)
+  if (upper === 'GET' && configRoute) {
+    return invocation('core_emulation_config', { slug: decodeURIComponent(configRoute[1] ?? '') })
+  }
+  const emulatorRoute = path.match(/^\/api\/emulation\/platform\/([^/]+)\/emulator$/)
+  if (upper === 'POST' && emulatorRoute) {
+    return invocation('core_emulation_choose_emulator', {
+      platform: decodeURIComponent(emulatorRoute[1] ?? ''),
+      body: body ?? {},
+    })
+  }
+  const emulationPlatformRoute = path.match(/^\/api\/emulation\/platform\/([^/]+)$/)
+  if (upper === 'GET' && emulationPlatformRoute) {
+    return invocation('core_emulation_platform', {
+      platform: decodeURIComponent(emulationPlatformRoute[1] ?? ''),
+    })
+  }
+  if (upper === 'GET' && path === '/api/emulation/cores') {
+    return invocation('core_emulation_cores', {
+      platform: url.searchParams.get('platform') ?? '',
+      emulator: url.searchParams.get('emulator') ?? '',
+    })
+  }
+  if (upper === 'GET' && path === '/api/emulation/jobs') {
+    return invocation('core_emulation_jobs', {
+      limit: Number.parseInt(url.searchParams.get('limit') ?? '', 10) || 25,
+    })
+  }
+  const jobRoute = path.match(/^\/api\/emulation\/jobs\/([A-Za-z0-9_-]+)$/)
+  if (upper === 'GET' && jobRoute) {
+    return invocation('core_emulation_job', { id: jobRoute[1] ?? '' })
+  }
+  if (upper === 'GET' && path === '/api/emulation/updates') {
+    const force = (url.searchParams.get('force') ?? '').toLowerCase()
+    return invocation('core_emulation_updates', { force: ['1', 'true', 'yes'].includes(force) })
+  }
+  if (upper === 'GET' && path === '/api/emulation/cheevos') {
+    return invocation('core_emulation_cheevos', {})
+  }
+  if (upper === 'POST' && path === '/api/emulation/updates/check') {
+    return invocation('core_emulation_updates_check', {})
+  }
+  const emulationWrite = upper === 'POST' ? EMULATION_WRITES[path] : undefined
+  if (emulationWrite) return invocation(emulationWrite, { body: body ?? {} })
   return null
 }
 

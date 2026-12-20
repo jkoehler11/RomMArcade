@@ -1,5 +1,6 @@
 """Emulator update inventory: what is behind its upstream release, and by how much."""
 import hashlib
+import json
 import tempfile
 import unittest
 import urllib.error
@@ -322,6 +323,21 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(forced["count"], 1)
         self.assertEqual(self.calls, 2, "the unforced second call must reuse the answer")
         self.assertTrue(self.updates.summary()["checked"])
+
+    def test_a_newer_check_from_the_desktop_shell_is_adopted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            updates = EmulatorUpdates(None, lambda _line: None, data_dir=folder)
+            shared = Path(folder) / "emulator-updates.json"
+            shared.write_text(json.dumps({
+                "count": 1, "checked_at": "now", "updates": [{"emulator": "cemu"}],
+            }), encoding="utf-8")
+            self.assertEqual(updates.summary()["count"], 1)
+            row = updates.for_emulator("cemu", allow_check=False)
+            self.assertEqual(row, {"emulator": "cemu"})
+            # The shell removes the file when an install changes the answer.
+            shared.unlink()
+            updates.invalidate()
+            self.assertIsNone(updates.for_emulator("cemu", allow_check=False))
 
     def test_a_play_press_never_waits_for_a_cold_check(self):
         self.assertIsNone(self.updates.for_emulator("retroarch", allow_check=False))

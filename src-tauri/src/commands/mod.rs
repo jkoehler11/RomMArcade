@@ -1,4 +1,5 @@
 pub mod core;
+pub mod emulation;
 pub mod lock;
 pub mod music;
 pub mod shelf;

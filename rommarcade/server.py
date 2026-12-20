@@ -71,7 +71,7 @@ from . import controllers
 from . import hardware
 from .cheevos import AccountStore
 from .emulator_updates import AlreadyCurrent, EmulatorUpdates
-from .emulibrary import EmuLibraryService, EmuLibraryUnavailable
+from .emulibrary import EmuLibraryService, EmuLibraryUnavailable, _file_stamp
 from .highscores import HighScores, game_name as highscore_game_name, is_supported as highscore_supported
 from . import inputs
 from . import media
@@ -321,6 +321,8 @@ class App:
         # Emulator install jobs that have reached a terminal state and already
         # dropped the cached mapping answers; see `_note_emulation_job`.
         self._emulation_done_seen: set[str] = set()
+        self._emulators_marker = os.path.join(data_dir(), "emulators-changed")
+        self._emulators_stamp = _file_stamp(self._emulators_marker)
         self.started = _now()
         self._pairings: dict[str, dict[str, Any]] = {}
         self._device_identifier = self._load_device_identifier()
@@ -475,6 +477,13 @@ class App:
         a Rust `layout.set` rewrites behind the service's native handle.
         """
         layout_changed = self.emulibrary.sync_external_config()
+        # The Rust core installed, updated or removed an emulator or a core.
+        stamp = _file_stamp(self._emulators_marker)
+        if stamp != self._emulators_stamp:
+            self._emulators_stamp = stamp
+            self.emulibrary.refresh()
+            self.emulator_updates.invalidate()
+            self._cache_forget_mappings()
         config_changed = self.config._disk_stamp() != self._config_stamp_seen
         if config_changed:
             self.config._sync()

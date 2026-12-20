@@ -344,7 +344,7 @@ watch(() => props.visible, (open) => {
                     {{ row.installed ? 'Installed' : 'Not installed' }}
                     <template v-if="row.installs?.[0]?.kind"> · {{ row.installs[0].kind }}<template v-if="row.installs[0].scope"> ({{ row.installs[0].scope }})</template></template>
                   </div>
-                  <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled'].includes(jobs[row.id]!.state)" class="update-progress">
+                  <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled', 'cancelled'].includes(jobs[row.id]!.state)" class="update-progress">
                     <i :style="{ width: `${Math.max(4, Number(jobs[row.id]!.progress || 0))}%` }" />
                   </div>
                   <Banner

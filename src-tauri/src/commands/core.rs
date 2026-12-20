@@ -82,6 +82,8 @@ pub struct CoreState {
     pub shelf: super::shelf::ShelfState,
     /// What the page plays, and the desktop's media keys for it.
     pub player: Arc<crate::domain::player::PlayerState>,
+    /// The emulator update check, its jobs and the RetroAchievements account.
+    pub emulation: super::emulation::EmulationState,
 }
 
 #[derive(Default)]
@@ -148,6 +150,7 @@ impl CoreState {
             player: Default::default(),
             sidecar_port: Default::default(),
             shelf: Default::default(),
+            emulation: super::emulation::EmulationState::new(&data_dir),
         }
     }
 }
@@ -603,6 +606,18 @@ pub fn update_dismiss_payload(state: &CoreState, version: &str) -> Value {
 
 // -- emulation -----------------------------------------------------------
 
+/// The switch in Settings.  The code tells the page it is ours, not RomM's.
+fn emulation_off() -> CommandError {
+    let mut error = CommandError::new(
+        409,
+        "Emulator management is turned off. Turn it back on in Settings, Emulators.",
+    );
+    error
+        .extra
+        .insert("code".to_string(), json!("emulation_off"));
+    error
+}
+
 fn emulation_enabled(config: &ConfigStore) -> bool {
     config
         .get()
@@ -658,15 +673,12 @@ pub fn emulation_status_from(native: &NativeService, config: &ConfigStore) -> Va
     emulation_status_payload(config, &library)
 }
 
-fn require_emulation_core(
+pub(crate) fn require_emulation_core(
     core: &CoreState,
 ) -> Result<Arc<crate::native::emulibrary::EmuLibrary>, CommandError> {
     let config = core.status.config();
     if !emulation_enabled(config) {
-        return Err(CommandError::new(
-            409,
-            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
-        ));
+        return Err(emulation_off());
     }
     let library = core
         .native
@@ -868,10 +880,7 @@ pub fn emulation_layout_from(
     config: &ConfigStore,
 ) -> Result<Value, CommandError> {
     if !emulation_enabled(config) {
-        return Err(CommandError::new(
-            409,
-            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
-        ));
+        return Err(emulation_off());
     }
     let core = native
         .emulibrary()
@@ -904,7 +913,11 @@ fn platform_id_for(native: &NativeService, platform: &str) -> String {
 /// The emulator this installation remembers for one platform
 /// (`emulation.platform_emulators`, keyed by the native platform id or the
 /// lowercase slug).  Empty means the library picks.
-fn emulator_choice(config: &ConfigStore, native: &NativeService, platform: &str) -> String {
+pub(crate) fn emulator_choice(
+    config: &ConfigStore,
+    native: &NativeService,
+    platform: &str,
+) -> String {
     let cfg = config.get();
     let Some(table) = cfg
         .get("emulation")
@@ -913,6 +926,9 @@ fn emulator_choice(config: &ConfigStore, native: &NativeService, platform: &str)
     else {
         return String::new();
     };
+    if table.is_empty() {
+        return String::new();
+    }
     let candidates = [
         platform_id_for(native, platform),
         platform.trim().to_lowercase(),
@@ -972,10 +988,7 @@ pub fn emulation_launch_plan_from(
         ));
     }
     if !emulation_enabled(config) {
-        return Err(CommandError::new(
-            409,
-            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
-        ));
+        return Err(emulation_off());
     }
     let core = native
         .emulibrary()
@@ -1029,10 +1042,7 @@ pub fn emulation_layout_set_from(
     body: &Value,
 ) -> Result<Value, CommandError> {
     if !emulation_enabled(config) {
-        return Err(CommandError::new(
-            409,
-            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
-        ));
+        return Err(emulation_off());
     }
     let core = native
         .emulibrary()
@@ -1052,15 +1062,12 @@ pub fn emulation_layout_set_from(
         })
 }
 
-fn emulation_core(
+pub(crate) fn emulation_core(
     native: &NativeService,
     config: &ConfigStore,
 ) -> Result<std::sync::Arc<crate::native::emulibrary::EmuLibrary>, CommandError> {
     if !emulation_enabled(config) {
-        return Err(CommandError::new(
-            409,
-            "Emulator management is turned off. Turn it back on in Settings, Emulators.",
-        ));
+        return Err(emulation_off());
     }
     native
         .emulibrary()
@@ -5267,6 +5274,7 @@ pub(crate) mod tests {
         let error = launch_plan_error(EmuLibraryError {
             message: "unknown platform nope".to_string(),
             code: Some("PLATFORM_NOT_FOUND".to_string()),
+            remediation: None,
         });
         assert_eq!(error.status, 404);
         assert_eq!(error.error, "unknown platform nope");
@@ -5538,6 +5546,7 @@ pub(crate) mod tests {
             player: Default::default(),
             sidecar_port: Default::default(),
             shelf: Default::default(),
+            emulation: super::super::emulation::EmulationState::new(&dir),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5594,6 +5603,7 @@ pub(crate) mod tests {
             player: Default::default(),
             sidecar_port: Default::default(),
             shelf: Default::default(),
+            emulation: super::super::emulation::EmulationState::new(&dir),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5713,6 +5723,7 @@ pub(crate) mod tests {
             player: Default::default(),
             sidecar_port: Default::default(),
             shelf: Default::default(),
+            emulation: super::super::emulation::EmulationState::new(dir),
         }
     }
 

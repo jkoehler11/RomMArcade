@@ -159,7 +159,23 @@ pub fn run() {
             commands::core::core_emulation_emulators,
             commands::core::core_emulation_bios,
             commands::core::core_emulation_saves,
-            commands::core::core_emulation_configs
+            commands::core::core_emulation_configs,
+            commands::emulation::core_emulation_platform,
+            commands::emulation::core_emulation_choose_emulator,
+            commands::emulation::core_emulation_config,
+            commands::emulation::core_emulation_cores,
+            commands::emulation::core_emulation_core_install,
+            commands::emulation::core_emulation_core_uninstall,
+            commands::emulation::core_emulation_install,
+            commands::emulation::core_emulation_uninstall,
+            commands::emulation::core_emulation_jobs,
+            commands::emulation::core_emulation_job,
+            commands::emulation::core_emulation_updates,
+            commands::emulation::core_emulation_updates_check,
+            commands::emulation::core_emulation_update,
+            commands::emulation::core_emulation_cheevos,
+            commands::emulation::core_emulation_cheevos_login,
+            commands::emulation::core_emulation_cheevos_logout
         ]);
     let app = tauri::Builder::default()
         .manage(window_state::WindowState::default())

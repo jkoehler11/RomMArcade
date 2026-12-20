@@ -461,6 +461,26 @@ class EmulatorUpdates:
         with self._lock:
             self._at = 0.0
 
+    def _adopt(self) -> None:
+        """Take over a newer check the desktop shell wrote.
+
+        The Tauri build checks for updates in Rust; this service still runs Play
+        there, and Play only ever reads the last answer.
+        """
+        if self._data_dir is None:
+            return
+        path = Path(self._data_dir) / "emulator-updates.json"
+        try:
+            at = path.stat().st_mtime
+            if at <= self._at:
+                return
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict):
+            with self._lock:
+                self._at, self._data = at, data
+
     def running(self, emulator: str) -> str:
         """The id of an update job this check started that has not finished."""
         with self._lock:
@@ -505,6 +525,7 @@ class EmulatorUpdates:
 
     def summary(self) -> dict[str, Any]:
         """What the status snapshot may say without running a command."""
+        self._adopt()
         with self._lock:
             if not self._data:
                 return {"checked": False, "count": 0, "checked_at": ""}
@@ -526,6 +547,7 @@ class EmulatorUpdates:
         name = str(emulator or "").strip().lower()
         if not name:
             return None
+        self._adopt()
         with self._lock:
             fresh = self._data and time.time() - self._at < max_age
             cached = dict(self._data) if fresh else {}

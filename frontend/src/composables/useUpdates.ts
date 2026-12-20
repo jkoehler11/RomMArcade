@@ -10,7 +10,7 @@ const ACTIVE = ['downloading', 'installing', 'restarting']
 const RESTARTS = ['appimage', 'bundle', 'windows']
 
 export function isTerminalJob(job: EmulationJob | null | undefined): boolean {
-  return !job || ['succeeded', 'failed', 'canceled'].includes(job.state)
+  return !job || ['succeeded', 'failed', 'canceled', 'cancelled'].includes(job.state)
 }
 
 export async function watchEmulationJob(
