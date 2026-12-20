@@ -167,6 +167,10 @@ pub fn run() {
             commands::platforms::core_library_save,
             commands::platforms::core_rom,
             commands::uploads::core_upload_check,
+            commands::installs::core_bios_fetch,
+            commands::installs::core_install,
+            commands::installs::core_pulse,
+            commands::installs::core_uninstall,
             commands::bios::core_bios_local,
             commands::bios::core_bios_local_upload,
             commands::bios::core_bios_local_delete,
@@ -294,6 +298,9 @@ pub fn run() {
                 eprintln!("rommarcade: no tray icon: {error}");
             }
             core_setup.updates.watch();
+            // What was still coming in when the app last closed.
+            let resuming = core_setup.clone();
+            std::thread::spawn(move || commands::installs::resume(&resuming));
             // Off the window's thread: a session bus that does not answer must
             // not hold up the start.
             #[cfg(target_os = "linux")]

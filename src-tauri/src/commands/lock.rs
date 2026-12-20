@@ -95,6 +95,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_upload_check",
     "core_bios_local",
     "core_search",
+    "core_pulse",
 ];
 
 impl From<LockError> for CommandError {
@@ -271,6 +272,9 @@ mod tests {
             "core_bios_local_upload",
             "core_bios_repair",
             "core_config_save",
+            "core_bios_fetch",
+            "core_install",
+            "core_uninstall",
             "core_installs_repair",
             "core_library_save",
             "core_lock_enable",

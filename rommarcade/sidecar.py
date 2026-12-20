@@ -120,7 +120,8 @@ def run(port: int = 0, ready_file: str = "", watch_stdin: bool = True) -> int:
             pass
 
     cfg = ConfigStore()
-    app = App(cfg)
+    # The Tauri shell installs games itself, and reads the same queue file.
+    app = App(cfg, owns_downloads=False)
     # The Tauri shell draws its page in WebKitGTK, which plays through the
     # host's GStreamer plugins; arm the gate the pywebview desktop sets so a
     # Linux host without them keeps Play disabled (#520).

@@ -200,6 +200,29 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/highscores/status') {
     return invocation('core_highscores_status', {})
   }
+  if (upper === 'GET' && path === '/api/pulse') {
+    return invocation('core_pulse', {})
+  }
+  if (upper === 'GET' && path === '/api/downloads') {
+    return invocation('core_downloads_list', {})
+  }
+  if (upper === 'POST' && path === '/api/downloads/clear') {
+    return invocation('core_downloads_clear', {})
+  }
+  const cancelRoute = path.match(/^\/api\/downloads\/([A-Za-z0-9_-]+)\/cancel$/)
+  if (upper === 'POST' && cancelRoute) {
+    return invocation('core_downloads_cancel', { jobId: cancelRoute[1] ?? '' })
+  }
+  if (upper === 'POST' && path === '/api/install') {
+    return invocation('core_install', { body: body ?? {} })
+  }
+  const uninstallRoute = path.match(/^\/api\/installs\/(\d+)\/uninstall$/)
+  if (upper === 'POST' && uninstallRoute) {
+    return invocation('core_uninstall', { rom: Number(uninstallRoute[1] ?? '') })
+  }
+  if (upper === 'POST' && path === '/api/bios') {
+    return invocation('core_bios_fetch', { body: body ?? {} })
+  }
   if (upper === 'PUT' && path === '/api/config') {
     return invocation('core_config_save', { body: body ?? {} })
   }

@@ -260,7 +260,7 @@ def _both_names(status: dict[str, Any]) -> dict[str, Any]:
 
 
 class App:
-    def __init__(self, config: ConfigStore | None = None):
+    def __init__(self, config: ConfigStore | None = None, *, owns_downloads: bool = True):
         ensure_dirs()
         self.config = config or ConfigStore()
         self.state = StateStore()
@@ -388,7 +388,8 @@ class App:
         self._warm_platforms()
         # Installs this machine left unfinished when it last quit go back on the
         # queue; a closed window must not silently drop a half-downloaded game.
-        self._resume_transfers()
+        if owns_downloads:
+            self._resume_transfers()
 
     # -- helpers ----------------------------------------------------------
     def log(self, message: str) -> None:
