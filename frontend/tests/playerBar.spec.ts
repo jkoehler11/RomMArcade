@@ -161,10 +161,11 @@ describe('PlayerBar (#526)', () => {
     expect(pillRule).not.toMatch(/\bleft:/)
     const shell = readFileSync(path.resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
     const shellRule = shell.match(/\.shell\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(shellRule).toMatch(/min-height:\s*100vh/)
-    expect(shellRule).not.toMatch(/(^|[;\s])height:\s*100vh/)
-    const viewRule = shell.match(/\.view\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(viewRule).not.toMatch(/overflow-y:\s*auto/)
+    // Only the page scrolls: a bar pinned over a scrolling window jumps.
+    expect(shellRule).toMatch(/(^|[;\s])height:\s*100vh/)
+    expect(shell).not.toMatch(/position:\s*sticky/)
+    const viewRule = shell.match(/\.page-scroll\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(viewRule).toMatch(/overflow:\s*hidden auto/)
     expect(shell).not.toContain('<slot name="player"')
   })
 

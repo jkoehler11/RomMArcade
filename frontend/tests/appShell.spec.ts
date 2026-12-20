@@ -6,6 +6,7 @@ import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AppShell from '@/components/layout/AppShell.vue'
 import { useStatusStore } from '@/composables/useStatus'
+import { pageScroll, scrollPageTo } from '@/lib/pageScroll'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
@@ -240,31 +241,43 @@ describe('AppShell', () => {
   it('makes the page behind an open drawer inert', async () => {
     setWide(false)
     const { wrapper } = mountShell()
-    expect(wrapper.get('.view').attributes('inert')).toBeUndefined()
+    expect(wrapper.get('.page-scroll').attributes('inert')).toBeUndefined()
     await wrapper.get('.menu-btn').trigger('click')
-    expect(wrapper.get('.view').attributes('inert')).toBeDefined()
+    expect(wrapper.get('.page-scroll').attributes('inert')).toBeDefined()
     expect(wrapper.get('.sidebar').attributes('inert')).toBeUndefined()
   })
 
-  it('locks scrolling on the elements that actually scroll', async () => {
+  it('scrolls only the page, and locks it while the drawer is open', async () => {
     setWide(false)
     const { wrapper } = mountShell()
+    const view = wrapper.get('.page-scroll').element as HTMLElement
+    scrollPageTo(120)
+    expect(view.scrollTop).toBe(120)
+    expect(pageScroll()).toBe(120)
     await wrapper.get('.menu-btn').trigger('click')
-    expect(document.documentElement.classList.contains('drawer-open')).toBe(true)
-    expect(document.body.classList.contains('drawer-open')).toBe(true)
-    // `overflow: hidden` alone leaves the root scroller live; a fixed body has
-    // no scroll range at all, which is what the row measures.
-    expect(document.body.style.position).toBe('fixed')
+    expect(wrapper.get('.page-scroll').classes()).toContain('locked')
     await wrapper.get('.drawer-close').trigger('click')
-    expect(document.documentElement.classList.contains('drawer-open')).toBe(false)
-    expect(document.body.classList.contains('drawer-open')).toBe(false)
-    expect(document.body.style.position).toBe('')
+    expect(wrapper.get('.page-scroll').classes()).not.toContain('locked')
+    expect(pageScroll()).toBe(120)
   })
 
-  it('has a rule for every class it toggles - a lock with no rule locks nothing', () => {
-    const css = readFileSync(path.resolve(process.cwd(), 'src/assets/arcade.css'), 'utf8')
-    expect(css).toMatch(/html\.drawer-open[^{]*\{[^}]*overflow:\s*hidden/)
-    expect(css).toMatch(/body\.drawer-open[^{]*\{[^}]*overflow:\s*hidden/)
+  it('passes scroll keys from the sidebar and the bar to the page, but not from a field', () => {
+    const { wrapper } = mountShell()
+    const key = (target: Element, name: string) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
+    document.body.append(wrapper.element)
+    scrollPageTo(0)
+    key(wrapper.get('.side-nav a').element, 'ArrowDown')
+    expect(pageScroll()).toBe(40)
+    key(document.body, 'ArrowDown')
+    expect(pageScroll()).toBe(80)
+    const field = document.createElement('input')
+    wrapper.get('.topbar').element.append(field)
+    key(field, 'ArrowDown')
+    expect(pageScroll()).toBe(80)
+    key(wrapper.get('.side-nav a').element, 'Home')
+    expect(pageScroll()).toBe(0)
+    wrapper.unmount()
   })
 
   it('reads the footer from the table, not from a boolean', async () => {
@@ -308,10 +321,8 @@ describe('AppShell', () => {
     const { wrapper } = mountShell()
     await wrapper.get('.menu-btn').trigger('click')
     expect(wrapper.get('.sidebar').classes()).toContain('open')
-    expect(document.body.classList.contains('drawer-open')).toBe(true)
     await wrapper.get('.drawer-close').trigger('click')
     expect(wrapper.get('.sidebar').classes()).not.toContain('open')
-    expect(document.body.classList.contains('drawer-open')).toBe(false)
   })
 
   it('closes on Escape and on a scrim click', async () => {
@@ -337,7 +348,6 @@ describe('AppShell', () => {
     await wrapper.vm.$nextTick()
     expect(modalClosed).toBe(1)
     expect(wrapper.get('.sidebar').classes()).toContain('open')
-    expect(document.body.style.position).toBe('fixed')
 
     // With the layer above gone, the drawer answers again.
     dropModal()
@@ -354,6 +364,5 @@ describe('AppShell', () => {
     await router.push('/jukebox')
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.sidebar').classes()).not.toContain('open')
-    expect(document.body.classList.contains('drawer-open')).toBe(false)
   })
 })

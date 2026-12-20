@@ -140,6 +140,11 @@ const bootSlow = ref(false)
 let slowTimer: number | undefined
 let stopTrayNav: (() => void) | undefined
 let disposed = false
+// The page is what scrolls, so the keys that scroll need it focused.
+watch(booted, (done) => {
+  if (done && document.activeElement === document.body) shell.value?.focusView()
+}, { immediate: true, flush: 'post' })
+
 watch(booted, (done) => {
   if (!done) return
   if (slowTimer !== undefined) window.clearTimeout(slowTimer)
