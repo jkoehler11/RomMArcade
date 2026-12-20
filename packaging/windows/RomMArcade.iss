@@ -50,6 +50,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 ; lookup: that is the user PATH entry in [Code].
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#MyAppExeName}"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName}"; Flags: uninsdeletekey
 
+[InstallDelete]
+; The Python runtime of 0.21 and older, which this setup installs over.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "..\..\dist\RomMArcade\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 

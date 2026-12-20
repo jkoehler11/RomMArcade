@@ -18,9 +18,9 @@ and answers only the app's own window.
 - The main window is frameless (`decorations: false`) with a drag strip
   (`TitleBar`), eight invisible resize edges (`TauriResizeEdges`), F11 fullscreen
   through the shell, single-instance focus and `rommarcade://` deep links.
-- `src-tauri/tauri.conf.json` ships `rommarcade/native/libemulibrary.so`,
-  `emulibrary.dll` and `libemulibrary.dylib` as resources under `native/`.
-  `cargo test` checks those source files are present.
+- `src-tauri/tauri.conf.json` ships EmuLibrary's catalogue files, and
+  `tauri.<platform>.conf.json` the library for that platform. An ARM build adds
+  `--config src-tauri/tauri.aarch64.conf.json`.
 
 ## Command line
 
@@ -93,7 +93,7 @@ npm ci                          # Tauri CLI
 (cd frontend && npm ci)         # Vue build dependencies
 python packaging/stamp_build.py # optional: stamp the commit into the shell
 npx tauri build --bundles appimage   # Linux
-npx tauri build --bundles nsis       # Windows
+npx tauri build --no-bundle          # Windows, then the installer step in desktop.yml
 ```
 
 The bundle links the committed `rommarcade/web` output; rebuild the UI first with
@@ -102,7 +102,10 @@ The bundle links the committed `rommarcade/web` output; rebuild the UI first wit
 Artifacts:
 
 - Linux: `src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage`
-- Windows: `src-tauri/target/release/bundle/nsis/RomMArcade_*-setup.exe`
+- Windows: `src-tauri/target/release/rommarcade-tauri.exe`, which
+  `packaging/windows/RomMArcade.iss` puts in a setup as `RomMArcade.exe`. It stays an
+  Inno Setup installer because the Python releases update themselves by running it
+  with Inno's flags and reopening the same file.
 
 Run the Linux build:
 
@@ -113,18 +116,20 @@ chmod +x src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
 
 ## CI
 
-`.github/workflows/desktop.yml` has a `tauri` job (matrix `Tauri Linux x86_64` and
-`Tauri Windows x64`) that runs on pull requests, `main`, release branches and tags:
+`.github/workflows/desktop.yml` has a `tauri` job (matrix `Tauri Linux x86_64`,
+`Tauri Linux aarch64` and `Tauri Windows x64`) that runs on pull requests, `main`, release branches and tags:
 
 - `npm ci`, `npm test` and `npm run typecheck` in `frontend/`
 - `npm ci` at the root for the Tauri CLI
 - `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
 - `cargo test --manifest-path src-tauri/Cargo.toml`
-- `python packaging/stamp_build.py`, then `npx tauri build --bundles <appimage|nsis>`
-- on Linux, that the AppImage holds no Python and answers `--version` and `status`
+- `python packaging/stamp_build.py`, then the AppImage or the Windows setup
+- on Linux, that the AppImage holds no Python, needs no glibc newer than 2.35, answers
+  `--version` and `status`, and opens its window
+- on Windows, that the setup upgrades an installed 0.21.27 and the app opens its window
 
-Each leg uploads its installer as `tauri-linux-x86_64` or
+Each leg uploads its installer as `tauri-linux-x86_64`, `tauri-linux-aarch64` or
 `tauri-windows-x64`. The existing PyInstaller `build` and `release` jobs are
 unchanged and still produce the default release assets; the release job only
 downloads `RomMArcade-*` artifacts so the Tauri installers never attach to a

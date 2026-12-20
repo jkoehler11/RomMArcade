@@ -306,5 +306,5 @@ an existing cache is used.
 
 | Route | State | Notes |
 |---|---|---|
-| `GET /`, `GET /index.html` and the other `rommarcade/web` assets | in progress | The Tauri window serves the bundled `frontend/` tree in Phase 1; the Python service still serves the same files for the browser and headless `serve` mode until Phase 7 removes it. |
+| `GET /`, `GET /index.html` and the other `rommarcade/web` assets | ported | `front/mod.rs` serves the bundle inside the app |
 | `GET /assets/romm/*` | dropped | It is the RomM asset pass-through the browser used before covers were proxied through `/api/*`; the proxy routes stay and are listed above. |

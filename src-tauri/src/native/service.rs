@@ -135,7 +135,7 @@ pub fn resolve_native(resource_dir: Option<&Path>) -> Result<(PathBuf, PathBuf),
                 folder
                     .join("..")
                     .join("lib")
-                    .join("rommarcade")
+                    .join("RomMArcade")
                     .join("native"),
             );
             directories.push(folder.join("..").join("native"));
