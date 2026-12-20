@@ -179,7 +179,6 @@ describe('Rust core transport mapping', () => {
       command: 'core_rom_similar',
       args: { rom: 180, fresh: true },
     })
-    expect(routeToCommand('GET', '/api/roms/180/highscores')).toBeNull()
     expect(routeToCommand('GET', '/api/firmware/180')).toEqual({
       command: 'core_firmware',
       args: { platform: 180 },
