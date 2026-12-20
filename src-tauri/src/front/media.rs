@@ -13,9 +13,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::commands::core::{
-    active_client, active_server_id, cached_library, fetch_detail_rom, int_of, or_empty,
-    rom_achievements_from, rom_media_from, visibility_sets, CommandError, CoreState, VIRTUAL_KINDS,
+    active_client, active_server_id, fetch_detail_rom, int_of, or_empty, rom_achievements_from,
+    rom_media_from, visibility_sets, CommandError, CoreState, VIRTUAL_KINDS,
 };
+use crate::commands::shelf::cached_rom;
 use crate::domain::library::rom_platform_visible;
 use crate::domain::romm::{quote_segment, RomMClient, USER_AGENT};
 
@@ -247,7 +248,7 @@ fn replace(path: &Path, data: &[u8]) -> std::io::Result<()> {
 /// The game's row: from the shelf already in memory, else from RomM.
 fn rom_row(core: &CoreState, rom_id: i64) -> Result<Value, CommandError> {
     let config = core.status.config();
-    if let Some(row) = cached_library(core, |rom| int_of(rom.get("id")) == rom_id) {
+    if let Some(row) = cached_rom(core, rom_id) {
         let (hidden, allow) = visibility_sets(config);
         if rom_platform_visible(&row, &hidden, &allow) {
             return Ok(row);

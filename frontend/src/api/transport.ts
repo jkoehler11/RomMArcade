@@ -40,6 +40,11 @@ function invocation(command: string, args: Record<string, unknown>): CommandRout
   return { command, args }
 }
 
+/** Query parameters as they came: a key may repeat. */
+function pairs(url: URL): string[][] {
+  return Array.from(url.searchParams)
+}
+
 /** Query parameters as an object, repeated `platform_ids` kept as a list. */
 function musicQuery(url: URL): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -259,9 +264,15 @@ export function routeToCommand(
       kind: url.searchParams.get('type') ?? '',
     })
   }
+  if (upper === 'GET' && path === '/api/collections/virtual/roms') {
+    return invocation('core_virtual_collection_roms', { query: pairs(url) })
+  }
   const collectionRomsRoute = path.match(/^\/api\/collections\/(\d+)\/roms$/)
   if (collectionRomsRoute) {
     const id = Number(collectionRomsRoute[1] ?? '')
+    if (upper === 'GET') {
+      return invocation('core_collection_roms', { id, query: pairs(url) })
+    }
     if (upper === 'POST') {
       return invocation('core_collection_roms_add', { id, body: body ?? {} })
     }
@@ -392,6 +403,15 @@ export function routeToCommand(
     if (!playtimeRoute[2] && upper === 'GET') {
       return invocation('core_rom_playtime', { rom })
     }
+  }
+  if (upper === 'GET' && path === '/api/roms') {
+    return invocation('core_roms', { query: pairs(url) })
+  }
+  if (upper === 'GET' && path === '/api/genre-shelves') {
+    return invocation('core_genre_shelves', { query: pairs(url) })
+  }
+  if (upper === 'POST' && path === '/api/library/refresh') {
+    return invocation('core_library_refresh', {})
   }
   if (upper === 'GET' && path === '/api/genres') {
     return invocation('core_genres', { platform: url.searchParams.get('platform') ?? '' })

@@ -8,6 +8,7 @@
 //! Phase 6; these helpers carry the transport-independent facts it builds on.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use regex::Regex;
@@ -276,16 +277,18 @@ fn format_score(extension: &str) -> i64 {
         .unwrap_or(3)
 }
 
+/// Region and dump tags: `(USA)`, `[!]`.
+static BRACKETS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\([^)]*\)|\[[^\]]*\]").unwrap());
+
 pub fn rom_name_key(rom: &Value) -> String {
-    let mut name = if let Some(value) = rom.get("name").and_then(Value::as_str) {
-        value.to_string()
-    } else if let Some(value) = rom.get("fs_name_no_ext").and_then(Value::as_str) {
-        value.to_string()
-    } else {
-        text(rom.get("fs_name"))
-    };
-    let brackets = Regex::new(r"\([^)]*\)|\[[^\]]*\]").unwrap();
-    name = brackets.replace_all(&name, " ").to_string();
+    // An entry RomM could not name has an empty one: its file name tells it
+    // apart from the other unnamed entries.
+    let name = ["name", "fs_name_no_ext", "fs_name"]
+        .iter()
+        .map(|key| text(rom.get(*key)))
+        .find(|name| !name.is_empty())
+        .unwrap_or_default();
+    let name = BRACKETS.replace_all(&name, " ");
     let lowered = name.to_lowercase();
     let mut out = String::new();
     let mut pending_space = false;
@@ -336,8 +339,7 @@ fn file_stem(rom: &Value) -> String {
     };
     let name = text(first.get("file_name"));
     let stem = splitext(basename(&name)).0;
-    let brackets = Regex::new(r"\([^)]*\)|\[[^\]]*\]").unwrap();
-    brackets.replace_all(&stem, " ").trim().to_string()
+    BRACKETS.replace_all(&stem, " ").trim().to_string()
 }
 
 fn stems_compatible(left: &Value, right: &Value) -> bool {
@@ -556,6 +558,8 @@ pub fn shelf_roms(
 pub struct FetchReport {
     pub requests: usize,
     pub total: usize,
+    /// Every entry RomM counts, games or not.
+    pub server_total: usize,
     pub items: Vec<Value>,
     pub elapsed: Duration,
 }
@@ -635,6 +639,7 @@ pub fn fetch_library(
     Ok(FetchReport {
         requests,
         total: items.len(),
+        server_total: total,
         items,
         elapsed,
     })
@@ -708,7 +713,7 @@ fn platform_name(rom: &Value) -> String {
     text(rom.get("platform_name")).trim().to_string()
 }
 
-fn positive_float(value: Option<&Value>) -> Option<f64> {
+pub fn positive_float(value: Option<&Value>) -> Option<f64> {
     match value {
         Some(Value::Bool(_)) | None => None,
         Some(Value::Number(number)) => number.as_f64().filter(|n| *n > 0.0),
@@ -717,7 +722,7 @@ fn positive_float(value: Option<&Value>) -> Option<f64> {
     }
 }
 
-fn release_timestamp_ms(value: Option<&Value>) -> Option<i64> {
+pub fn release_timestamp_ms(value: Option<&Value>) -> Option<i64> {
     match value {
         Some(Value::Bool(_)) | None => None,
         Some(Value::Number(number)) => number.as_f64().and_then(|n| {
@@ -1283,5 +1288,19 @@ mod tests {
         let allow: HashSet<String> = ["nes".to_string()].into_iter().collect();
         assert!(rom_platform_visible(&items[0], &hidden, &allow));
         assert!(!rom_platform_visible(&items[1], &hidden, &allow));
+    }
+
+    #[test]
+    fn unnamed_entries_are_told_apart_by_their_files() {
+        let rom = |id: i64, file: &str| {
+            json!({"id": id, "name": "", "fs_name": file, "sibling_roms": [{"id": 1}, {"id": 2}],
+                   "files": [{"file_name": file, "is_top_level": true}]})
+        };
+        let mut items = vec![rom(1, "Mario (USA).chd"), rom(2, "Mario 2 (USA).a26")];
+        collapse_sibling_roms(&mut items);
+        assert!(items.iter().all(|rom| rom.get("version_count").is_none()));
+        let mut items = vec![rom(1, "Mario (USA).nes"), rom(2, "Mario (Japan).nes")];
+        collapse_sibling_roms(&mut items);
+        assert_eq!(items[0]["version_count"], 2);
     }
 }

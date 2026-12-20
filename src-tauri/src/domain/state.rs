@@ -161,6 +161,24 @@ impl StateStore {
         Some(entry)
     }
 
+    /// The live install and whether there is play time, for each id in turn:
+    /// `install_for` and `has_playtime` for a whole page in one read.
+    pub fn marks(&self, ids: &[i64]) -> Vec<(Option<Value>, bool)> {
+        let _guard = self.lock.lock().unwrap();
+        let data = self.load();
+        ids.iter()
+            .map(|id| {
+                let id = id.to_string();
+                let installed = data["installs"].get(&id).filter(|entry| {
+                    let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
+                    std::path::Path::new(path).exists()
+                });
+                let played = data["playtime"][&id].get("played_secs").and_then(as_int);
+                (installed.cloned(), played.unwrap_or(0) > 0)
+            })
+            .collect()
+    }
+
     pub fn installs(&self) -> Vec<Value> {
         let _guard = self.lock.lock().unwrap();
         let data = self.load();

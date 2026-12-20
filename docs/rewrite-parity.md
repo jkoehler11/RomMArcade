@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 113 ported, 66 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 118 ported, 61 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -144,11 +144,11 @@ keeps Python's file names, so both halves share one cache.
 | PUT | `/api/collections/({id})` | ported | `core_collection_update` | `commands/core.rs`: `collection_update_from` |
 | GET | `/api/collections/({id})/cover(?:/({id}))?` | ported | `front/media.rs` | `collection_cover`, served by the front server (the page loads it by URL) |
 | DELETE | `/api/collections/({id})/roms` | ported | `core_collection_roms_remove` | `commands/core.rs`: `collection_membership_from` |
-| GET | `/api/collections/({id})/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/collections/({id})/roms` | ported | `core_collection_roms` | `commands/shelf.rs`: `collection_roms_from` |
 | POST | `/api/collections/({id})/roms` | ported | `core_collection_roms_add` | `commands/core.rs`: `collection_membership_from` |
 | GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` |
 | GET | `/api/collections/virtual/cover` | ported | `front/media.rs` | `virtual_cover`, served by the front server (the page loads it by URL) |
-| GET | `/api/collections/virtual/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/collections/virtual/roms` | ported | `core_virtual_collection_roms` | `commands/shelf.rs`: `virtual_collection_roms_from` |
 | PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
 | POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` |
 | POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
@@ -192,7 +192,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/firmware/({id})/delete` | ported | `core_firmware_delete` | `commands/core.rs`: `delete_firmware_from` (RomM `/api/firmware/delete`, firmware.write 403 sentence) |
 | POST | `/api/firmware/upload` | ported | `core_firmware_upload` | `commands/core.rs`: `upload_firmware_from` / `RomMClient::upload_firmware_file` (4 MB strict base64 chunks, 2 GB cap, spool, streamed multipart with Content-Length) |
 | GET | `/api/game-session` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/genre-shelves` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/genre-shelves` | ported | `core_genre_shelves` | `commands/shelf.rs`: `genre_shelves_from` |
 | GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` |
 | GET | `/api/hero/({id})` | ported | `front/media.rs` | `hero`, served by the front server (the page loads it by URL) |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` |
@@ -209,7 +209,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/kiosk/unlock` | ported | `core_lock_unlock` | `domain/lock.rs`: `OperatorLock::unlock` (shared attempt ladder, 401/429 fields) |
 | GET | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | POST | `/api/library` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
-| POST | `/api/library/refresh` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| POST | `/api/library/refresh` | ported | `core_library_refresh` | `commands/shelf.rs`: `refresh_from`; refreshes the sidecar too while it keeps a library |
 | GET | `/api/log` | ported | `core_log_tail` | `commands/core.rs`: `log_tail_payload` |
 | GET | `/api/media/({id})/asset` | ported | `front/media.rs` | `asset`, served by the front server (the page loads it by URL) |
 | GET | `/api/media/({id})/doc/({id})` | ported | `front/media.rs` | `document`, served by the front server (the page loads it by URL) |
@@ -240,7 +240,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/player` | ported | `core_player_update` | `domain/player.rs`: `PlayerState::update`; `mpris.rs` publishes it on the session bus (Linux). Open while locked: it is sent every second and would keep an unlock alive |
 | GET | `/api/player/command` | ported | `core_player_command` | `domain/player.rs`: `PlayerState::take_command` |
 | GET | `/api/pulse` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/roms` | ported | `core_roms` | `commands/shelf.rs`: `roms_from`; the platform rows still come from the sidecar (EmuLibrary mapping) |
 | GET | `/api/roms/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` |

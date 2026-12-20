@@ -78,6 +78,8 @@ pub struct CoreState {
     pub music: super::music::MusicState,
     /// Where the Python sidecar answers; zero until it is ready.
     pub sidecar_port: std::sync::atomic::AtomicU16,
+    /// The active server's games.
+    pub shelf: super::shelf::ShelfState,
     /// What the page plays, and the desktop's media keys for it.
     pub player: Arc<crate::domain::player::PlayerState>,
 }
@@ -88,7 +90,6 @@ pub struct NotesState {
     me: HashMap<String, (Instant, Value)>,
     writable: HashMap<String, bool>,
     achievements: HashMap<String, (Instant, Value)>,
-    library: Option<(Instant, Vec<Value>)>,
 }
 
 fn now() -> f64 {
@@ -146,6 +147,7 @@ impl CoreState {
             music: Default::default(),
             player: Default::default(),
             sidecar_port: Default::default(),
+            shelf: Default::default(),
         }
     }
 }
@@ -547,24 +549,33 @@ pub fn update_check_payload(state: &CoreState, body: &Value) -> Value {
 }
 
 /// One JSON answer from the sidecar, for what it still owns.
-pub(crate) fn sidecar_json(core: &CoreState, path: &str) -> Option<Value> {
+pub(crate) fn sidecar_call(core: &CoreState, path: &str) -> Result<Value, CommandError> {
+    let unreachable = || CommandError::new(502, "The RomMArcade service is not answering.");
     let port = core.sidecar_port.load(std::sync::atomic::Ordering::Relaxed);
     if port == 0 {
-        return None;
+        return Err(unreachable());
     }
-    reqwest::blocking::Client::builder()
+    let response = reqwest::blocking::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(30))
+        // The first platform list waits for RomM and for EmuLibrary.
+        .timeout(Duration::from_secs(90))
         .build()
         .and_then(|client| client.get(format!("http://127.0.0.1:{port}{path}")).send())
-        .and_then(|response| response.error_for_status())
-        .and_then(|response| response.json())
-        .ok()
+        .map_err(|_| unreachable())?;
+    let status = response.status();
+    let body: Value = response.json().map_err(|_| unreachable())?;
+    if status.is_success() {
+        return Ok(body);
+    }
+    Err(CommandError::new(
+        status.as_u16(),
+        or_empty(body.get("error")),
+    ))
 }
 
 /// Whether a game is still coming in: an update would cut it off.
 fn downloads_busy(core: &CoreState) -> bool {
-    let sidecar = sidecar_json(core, "/api/downloads").unwrap_or(Value::Null);
+    let sidecar = sidecar_call(core, "/api/downloads").unwrap_or(Value::Null);
     let jobs = sidecar["downloads"].as_array().into_iter().flatten();
     core.downloads.active()
         || jobs.into_iter().any(|job| {
@@ -1375,7 +1386,7 @@ pub fn emulation_configs_from(
 
 // -- library-backed reads ----------------------------------------------------
 
-const LIBRARY_CACHE_TTL: Duration = Duration::from_secs(600);
+const IGDB_TTL: Duration = Duration::from_secs(600);
 
 pub(crate) fn visibility_sets(
     config: &ConfigStore,
@@ -1416,54 +1427,8 @@ pub(crate) fn visibility_sets(
     (hidden, allow)
 }
 
-/// A row of the shelf already in memory; never asks RomM.
-pub(crate) fn cached_library(core: &CoreState, found: impl Fn(&Value) -> bool) -> Option<Value> {
-    let state = core
-        .notes
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (at, items) = state.library.as_ref()?;
-    if at.elapsed() >= LIBRARY_CACHE_TTL {
-        return None;
-    }
-    items.iter().find(|item| found(item)).cloned()
-}
-
-fn library_items(core: &CoreState) -> Result<Vec<Value>, CommandError> {
-    let config = core.status.config();
-    let previous = {
-        let state = core
-            .notes
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((at, items)) = &state.library {
-            if at.elapsed() < LIBRARY_CACHE_TTL {
-                return Ok(items.clone());
-            }
-            Some(items.clone())
-        } else {
-            None
-        }
-    };
-    let client = active_client(config)?;
-    let report = match crate::domain::library::fetch_library(
-        &client,
-        crate::domain::library::MAX_LIBRARY,
-        None,
-    ) {
-        Ok(report) => report,
-        Err(error) => {
-            if let Some(previous) = previous {
-                return Ok(previous);
-            }
-            return Err(CommandError::new(502, error.message));
-        }
-    };
-    core.notes
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .library = Some((Instant::now(), report.items.clone()));
-    Ok(report.items)
+pub(crate) fn library_items(core: &CoreState) -> Result<Arc<Vec<Value>>, CommandError> {
+    super::shelf::library(core).map(|library| library.items)
 }
 
 const SIMILAR_TTL: Duration = Duration::from_secs(300);
@@ -2626,10 +2591,7 @@ pub fn delete_rom_file_from(
     }
     // The shelf and the platform counts mention this file; a removed game
     // also leaves the library short an entry.
-    core.notes
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .library = None;
+    core.shelf.forget();
     let category = {
         let raw = or_empty(target.get("category"));
         if raw.is_empty() {
@@ -2677,18 +2639,7 @@ pub fn genres_from(core: &CoreState, platform_key: &str) -> Result<Value, Comman
                 "No such platform in this RomM library.",
             ));
         };
-        let platform_id = int_of(platform.get("id"));
-        let slugs: std::collections::HashSet<String> = [
-            or_empty(platform.get("slug")).to_lowercase(),
-            or_empty(platform.get("fs_slug")).to_lowercase(),
-        ]
-        .into_iter()
-        .collect();
-        items.retain(|rom| {
-            int_of(rom.get("platform_id")) == platform_id
-                || slugs.contains(&or_empty(rom.get("platform_slug")).to_lowercase())
-                || slugs.contains(&or_empty(rom.get("platform_fs_slug")).to_lowercase())
-        });
+        items.retain(|rom| super::shelf::on_platform(rom, platform));
     }
     Ok(crate::domain::library::genres_payload(&items))
 }
@@ -2748,7 +2699,7 @@ pub fn installs_payload(core: &CoreState) -> Result<Value, CommandError> {
         .filter(|entry| platform_entry_visible(entry, &hidden, &allow))
         .collect();
     let mut genres: HashMap<i64, Vec<String>> = HashMap::new();
-    for rom in &items {
+    for rom in items.iter() {
         if let Some(id) = rom.get("id") {
             genres.insert(int_of(Some(id)), crate::domain::library::rom_genres(rom));
         }
@@ -3502,7 +3453,7 @@ pub fn rom_by_igdb_from(core: &CoreState, igdb_id: i64) -> Result<Value, Command
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some((at, value)) = state.achievements.get(&key) {
-            if at.elapsed() < LIBRARY_CACHE_TTL {
+            if at.elapsed() < IGDB_TTL {
                 return Ok(value.clone());
             }
         }
@@ -4042,11 +3993,9 @@ pub fn achievements_overview_from(core: &CoreState, fresh: bool) -> Result<Value
         }
     }
     let client = active_client(config)?;
-    let report =
-        crate::domain::library::fetch_library(&client, crate::domain::library::MAX_LIBRARY, None)
-            .map_err(|error| CommandError::new(502, error.message))?;
+    let library = library_items(core)?;
     let me = cached_me(core, &client, &server_id);
-    let payload = achievements_overview_payload(&report.items, &me);
+    let payload = achievements_overview_payload(&library, &me);
     core.notes
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -5588,6 +5537,7 @@ pub(crate) mod tests {
             music: Default::default(),
             player: Default::default(),
             sidecar_port: Default::default(),
+            shelf: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5643,6 +5593,7 @@ pub(crate) mod tests {
             music: Default::default(),
             player: Default::default(),
             sidecar_port: Default::default(),
+            shelf: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5761,6 +5712,7 @@ pub(crate) mod tests {
             music: Default::default(),
             player: Default::default(),
             sidecar_port: Default::default(),
+            shelf: Default::default(),
         }
     }
 
@@ -6806,7 +6758,7 @@ pub(crate) mod tests {
             ),
         ]);
         let core = core_for(&dir, &url);
-        core.notes.lock().unwrap().library = Some((Instant::now(), vec![json!({"id": 10})]));
+        core.shelf.put("srv1", vec![json!({"id": 10})]);
         let data = delete_rom_file_from(&core, 10, 31).unwrap();
         assert_eq!(data["ok"], json!(true));
         assert_eq!(data["game_removed"], json!(true));
@@ -6815,7 +6767,7 @@ pub(crate) mod tests {
             data["removed"],
             json!({"file_id": 31, "file_name": "Solo.sfc", "category": "game"})
         );
-        assert!(core.notes.lock().unwrap().library.is_none());
+        assert!(core.shelf.is_empty());
         assert!(log.lock().unwrap()[1].starts_with("POST /api/roms/delete "));
         assert!(log.lock().unwrap()[1].contains("\"roms\":[10]"));
 
