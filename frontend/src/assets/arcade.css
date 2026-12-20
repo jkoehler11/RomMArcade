@@ -1905,7 +1905,8 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
   }
   .game-hero .art { box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .75); }
   .game-title { text-shadow: 0 2px 20px rgba(0, 0, 0, .5); }
-  .breadcrumbs { position: relative; z-index: 2; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
+  /* Below the top bar, which now lies over the art, not tucked under it. */
+  .breadcrumbs { position: relative; z-index: 2; margin-top: 30px; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
   .breadcrumbs a, .breadcrumbs .crumb-name { color: rgba(244, 248, 252, .82); }
 
   /* Home: the featured game's wide art fills the whole card, darkened on the
