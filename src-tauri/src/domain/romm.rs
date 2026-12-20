@@ -617,6 +617,19 @@ impl RomMClient {
         Ok(if data.is_object() { data } else { json!({}) })
     }
 
+    /// Have RomM read this account's RetroAchievements again; it answers before
+    /// the work is done.
+    pub fn refresh_achievements(&self, user_id: i64) -> Result<Value, RomMError> {
+        let path = format!("/api/users/{user_id}/ra/refresh");
+        self.json(
+            "POST",
+            &path,
+            &[],
+            Some(&json!({"incremental": true})),
+            None,
+        )
+    }
+
     pub fn me(&self) -> Result<Value, RomMError> {
         let data = self.json("GET", "/api/users/me", &[], None, None)?;
         Ok(if data.is_object() { data } else { json!({}) })

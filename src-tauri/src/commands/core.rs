@@ -89,6 +89,7 @@ pub struct CoreState {
     pub uploads: super::uploads::UploadState,
     pub search: super::search::SearchState,
     pub saves: super::saves::SaveState,
+    pub play: super::play::PlayState,
 }
 
 #[derive(Default)]
@@ -165,6 +166,7 @@ impl CoreState {
             uploads: Default::default(),
             search: Default::default(),
             saves: super::saves::SaveState::new(&data_dir),
+            play: super::play::PlayState::new(&data_dir),
         }
     }
 }
@@ -4194,6 +4196,13 @@ fn cached_me(core: &CoreState, client: &RomMClient, server_id: &str) -> Value {
     me
 }
 
+/// The next look asks RomM for the account and its awards again.
+pub(super) fn forget_progress(core: &CoreState) {
+    let mut state = core.notes.lock().unwrap_or_else(|held| held.into_inner());
+    state.me.clear();
+    state.achievements.clear();
+}
+
 pub fn rom_notes_from(core: &CoreState, rom_id: i64, fresh: bool) -> Result<Value, CommandError> {
     let config = core.status.config();
     let server_id = active_server_id(config);
@@ -5559,6 +5568,7 @@ pub(crate) mod tests {
             uploads: Default::default(),
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
+            play: crate::commands::play::PlayState::new(&dir),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5620,6 +5630,7 @@ pub(crate) mod tests {
             uploads: Default::default(),
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
+            play: crate::commands::play::PlayState::new(&dir),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5744,6 +5755,7 @@ pub(crate) mod tests {
             uploads: Default::default(),
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(dir),
+            play: crate::commands::play::PlayState::new(dir),
         }
     }
 

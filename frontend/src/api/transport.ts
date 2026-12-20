@@ -117,6 +117,9 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/debug') {
     return invocation('core_debug', {})
   }
+  if (upper === 'GET' && path === '/api/game-session') return invocation('core_game_session', {})
+  if (upper === 'POST' && path === '/api/play') return invocation('core_play', { body: body ?? {} })
+  if (upper === 'POST' && path === '/api/play/stop') return invocation('core_play_stop', {})
   if (upper === 'GET' && path === '/api/displays') {
     return invocation('core_displays', {})
   }
@@ -255,9 +258,9 @@ export function routeToCommand(
     }
     if (command) return invocation(command, { rom: Number(rom), body: body ?? {} })
   }
-  const stateRoute = path.match(/^\/api\/roms\/(\d+)\/states\/(\d+)\/download$/)
+  const stateRoute = path.match(/^\/api\/roms\/(\d+)\/states\/(\d+)\/(download|play)$/)
   if (upper === 'POST' && stateRoute) {
-    return invocation('core_state_download', { rom: Number(stateRoute[1]), state: Number(stateRoute[2]) })
+    return invocation(`core_state_${stateRoute[3]}`, { rom: Number(stateRoute[1]), state: Number(stateRoute[2]) })
   }
   const assetsRoute = path.match(/^\/api\/(saves|states)\/delete$/)
   if (upper === 'POST' && assetsRoute) {
@@ -658,13 +661,11 @@ export function routeToCommand(
 
 /**
  * A write the sidecar serves slides the Rust operator session too, or a person
- * busy on those routes would be locked out mid-session.  Launching is what a
- * player does, so it does not count, exactly like the Python gate.
+ * busy on those routes would be locked out mid-session.
  */
 function slidesOperatorSession(method: string, pathWithQuery: string): boolean {
   if (method.toUpperCase() === 'GET') return false
-  const path = new URL(pathWithQuery, 'http://rommarcade.local').pathname
-  return path.startsWith('/api/') && path !== '/api/play' && path !== '/api/play/stop'
+  return new URL(pathWithQuery, 'http://rommarcade.local').pathname.startsWith('/api/')
 }
 
 export async function slideOperatorSession(method: string, pathWithQuery: string): Promise<void> {

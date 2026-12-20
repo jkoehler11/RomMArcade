@@ -15,6 +15,24 @@ const OWN_ENV: [&str; 6] = [
     "OWD",
 ];
 
+/// The variables that point into our AppImage, without those parts: GTK, GIO,
+/// Qt or Python found there would be the wrong build for another program.
+fn own_paths(
+    bundle: &str,
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Vec<(String, Option<String>)> {
+    let inside = |part: &str| !bundle.is_empty() && part.starts_with(bundle);
+    let vars = vars
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+    vars.filter(|(_, value)| value.split(':').any(inside))
+        .map(|(name, value)| {
+            let rest: Vec<_> = value.split(':').filter(|part| !inside(part)).collect();
+            let rest = rest.join(":");
+            (name, (!rest.is_empty()).then_some(rest))
+        })
+        .collect()
+}
+
 #[derive(Default)]
 pub struct Ran {
     /// Nothing when the program is missing, was killed or ran out of time.
@@ -32,6 +50,14 @@ impl Ran {
 /// A command without our packaging variables or, on Windows, a console window.
 pub fn command(program: &str) -> Command {
     let mut command = Command::new(program);
+    if let Ok(bundle) = std::env::var("APPDIR") {
+        for (name, value) in own_paths(&bundle, std::env::vars_os()) {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+    }
     for name in OWN_ENV {
         command.env_remove(name);
     }
@@ -101,6 +127,20 @@ pub fn run(argv: &[&str], timeout: Duration) -> Ran {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_program_is_not_pointed_into_our_bundle() {
+        let vars = [
+            ("GTK_PATH", "/tmp/.mount_a/usr/lib/gtk-3.0"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_a/usr/share:/usr/share"),
+            ("HOME", "/home/me"),
+        ];
+        let vars = vars.map(|(name, value)| (name.into(), value.into()));
+        let changed = own_paths("/tmp/.mount_a", vars.into_iter());
+        let wanted = [("GTK_PATH", None), ("XDG_DATA_DIRS", Some("/usr/share"))];
+        let wanted = wanted.map(|(name, value)| (name.to_string(), value.map(String::from)));
+        assert_eq!(changed, wanted);
+    }
 
     #[test]
     fn output_exit_codes_and_timeouts_are_told_apart() {

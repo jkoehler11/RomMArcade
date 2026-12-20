@@ -512,19 +512,13 @@ describe('Rust core transport mapping', () => {
     expect(routeToCommand('GET', '/api/kiosk/unlock')).toBeNull()
   })
 
-  it('slides the operator session for a sidecar write, not for a read or a launch', async () => {
+  it('slides the operator session for a sidecar write, not for a read', async () => {
     ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
     const invoke = vi.fn(async () => {
       throw new Error('the slide failed')
     })
     vi.doMock('@tauri-apps/api/core', () => ({ invoke }))
-    for (const [method, path] of [
-      ['GET', '/api/status'],
-      ['POST', '/api/play'],
-      ['POST', '/api/play/stop'],
-    ] as const) {
-      expect(await invokeRoute(method, path, {})).toEqual({ handled: false })
-    }
+    expect(await invokeRoute('GET', '/api/status', {})).toEqual({ handled: false })
     expect(invoke).not.toHaveBeenCalled()
     expect(await invokeRoute('POST', '/api/saves/apply', {})).toEqual({ handled: false })
     expect(invoke).toHaveBeenCalledExactlyOnceWith('core_lock_touch')
@@ -624,8 +618,7 @@ describe('Rust core transport mapping', () => {
     ] as const) {
       expect(routeToCommand(method, path, { slot: 'a' })).toEqual({ command, args })
     }
-    // Play starts an emulator, and a file download is the browser's own.
-    expect(routeToCommand('POST', '/api/roms/7/states/3/play')).toBeNull()
+    // A file download is the browser's own.
     expect(routeToCommand('GET', '/api/saves/4/download')).toBeNull()
   })
 
@@ -636,10 +629,18 @@ describe('Rust core transport mapping', () => {
       .toEqual({ command: 'core_rom_patch', args: { rom: 7, body: { file_id: 1 } } })
   })
 
+  it('routes playing a game', () => {
+    const body = { rom_id: 7, dry_run: false, allow_outdated: true, game_mode: true }
+    expect(routeToCommand('POST', '/api/play', body)).toEqual({ command: 'core_play', args: { body } })
+    expect(routeToCommand('POST', '/api/play/stop', {})).toEqual({ command: 'core_play_stop', args: {} })
+    expect(routeToCommand('GET', '/api/game-session')).toEqual({ command: 'core_game_session', args: {} })
+    expect(routeToCommand('POST', '/api/roms/7/states/3/play'))
+      .toEqual({ command: 'core_state_play', args: { rom: 7, state: 3 } })
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],
-      ['GET', '/api/game-session'],
       ['GET', '/api/servers/srv_1'],
       ['GET', '/api/cover/1'],
     ]) {

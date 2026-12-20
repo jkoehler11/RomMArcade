@@ -21,6 +21,8 @@ const OPEN_COMMANDS: &[&str] = &[
     "app_status",
     "backend_retry",
     // Allowed writes.
+    "core_play",
+    "core_play_stop",
     "core_deeplink_push",
     "core_window_fullscreen",
     "core_lock_disable",
@@ -100,6 +102,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_rom_highscores",
     "core_save_channels",
     "core_rom_states",
+    "core_game_session",
     "core_pulse",
 ];
 
@@ -290,6 +293,7 @@ mod tests {
             "core_save_snapshot",
             "core_save_upload",
             "core_state_download",
+            "core_state_play",
             "core_state_upload",
             "core_states_clear",
             "core_installs_repair",

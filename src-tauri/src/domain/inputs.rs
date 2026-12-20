@@ -617,6 +617,170 @@ fn ensure_azahar_pad_with(
     updated
 }
 
+// -- RPCS3 -----------------------------------------------------------------
+
+const RPCS3_PLAYER: &str = "Player 1 Input:";
+
+/// RPCS3's global pad file, flatpak first.
+fn rpcs3_config_path(home: &Path) -> PathBuf {
+    let file = Path::new("rpcs3/input_configs/global/Default.yml");
+    let flatpak = home.join(".var/app/net.rpcs3.RPCS3/config");
+    if flatpak.join("rpcs3").is_dir() {
+        return flatpak.join(file);
+    }
+    home.join(".config").join(file)
+}
+
+/// The lines below player 1: to a blank line, or a key that is not a pad's.
+fn rpcs3_player(lines: &[String]) -> Option<(usize, usize)> {
+    const KEYS: [&str; 5] = [
+        "Handler",
+        "Device",
+        "Config",
+        "Buddy Device",
+        "Saved Configurations",
+    ];
+    let start = lines
+        .iter()
+        .position(|line| line.trim_end() == RPCS3_PLAYER)?
+        + 1;
+    let inside = |line: &String| {
+        let nested = line.starts_with([' ', '\t']);
+        let key = line.split(':').next().unwrap_or("").trim();
+        !line.trim().is_empty() && (nested || KEYS.contains(&key))
+    };
+    let count = lines[start..]
+        .iter()
+        .take_while(|line| inside(line))
+        .count();
+    Some((start, start + count))
+}
+
+/// Bind the connected pad as RPCS3's first player.  RPCS3 never does this
+/// itself, so a fresh install plays with the keyboard.  Only an empty or
+/// keyboard binding, or one to a pad that is gone, is replaced.
+fn ensure_rpcs3_pad_with(target: &Path, data_root: &Path, pads_seen: &[Value]) -> Value {
+    let text = fs::read_to_string(target).unwrap_or_default();
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let player = rpcs3_player(&lines);
+    let value = |key: &str| {
+        let (start, end) = player?;
+        let mut rows = lines[start..end]
+            .iter()
+            .filter_map(|line| line.split_once(':'));
+        let (_, value) = rows.find(|(name, _)| name.trim() == key)?;
+        Some(value.trim().trim_matches(['"', '\'']).to_string())
+    };
+    let handler = value("Handler").unwrap_or_default();
+    let device = value("Device").unwrap_or_default();
+    let mut status = json!({
+        "config": target.to_string_lossy(), "changed": false, "handler": handler,
+        "device": device, "pads": pads_seen, "ready": handler == "SDL" && !device.is_empty(),
+    });
+    let mut stop = |reason: &str| {
+        status["reason"] = json!(reason);
+        status.clone()
+    };
+    let names: Vec<_> = pads_seen
+        .iter()
+        .filter_map(|pad| pad["name"].as_str())
+        .collect();
+    let Some(ours) = names.first().map(|name| format!("{name} 1")) else {
+        return stop("No controller is connected, so RPCS3 keeps its keyboard bindings.");
+    };
+    let mut state = read_state(Some(data_root));
+    let key = target.to_string_lossy().into_owned();
+    let connected = |device: &str| {
+        names
+            .iter()
+            .any(|name| device == *name || device.strip_suffix(" 1") == Some(name))
+    };
+    match handler.as_str() {
+        "SDL" if device.is_empty() || connected(&device) => return stop(""),
+        "SDL" => {}
+        // Bound by us before and back on the keyboard: somebody chose that.
+        "" | "null" | "Null" | "Keyboard" => {
+            if state.get(&key).is_some_and(|kept| kept["handler"] == "SDL") {
+                return stop(
+                    "RomMArcade bound this pad earlier; RPCS3 is back on the keyboard, so the \
+                     choice belongs to whoever changed it.",
+                );
+            }
+        }
+        other => {
+            let other = format!(
+                "RPCS3 player 1 uses the {other} handler. RomMArcade leaves a handler you chose \
+                 alone."
+            );
+            return stop(&other);
+        }
+    }
+    // A colon or quote in a pad's name would break the file.
+    let quoted = if ours.contains([':', '#', '"', '\'']) {
+        format!("'{}'", ours.replace('\'', "''"))
+    } else {
+        ours.clone()
+    };
+    let (start, end) = player.unwrap_or_else(|| {
+        if lines.last().is_some_and(|line| !line.trim().is_empty()) {
+            lines.push(String::new());
+        }
+        lines.push(RPCS3_PLAYER.into());
+        lines.push("  Buddy Device: \"\"".into());
+        (lines.len() - 1, lines.len())
+    });
+    let mut body = lines[start..end].to_vec();
+    for (at, (key, value)) in [("Handler", "SDL"), ("Device", &quoted)]
+        .into_iter()
+        .enumerate()
+    {
+        let is_key = |line: &&mut String| line.split(':').next().unwrap_or("").trim() == key;
+        match body.iter_mut().find(is_key) {
+            Some(line) => {
+                let indent = line.len() - line.trim_start().len();
+                *line = format!("{}{key}: {value}", &line[..indent]);
+            }
+            None => body.insert(at, format!("  {key}: {value}")),
+        }
+    }
+    lines.splice(start..end, body);
+    let write = || -> std::io::Result<()> {
+        let mut backup = target.as_os_str().to_owned();
+        backup.push(".rommarcade.bak");
+        if target.is_file() && !Path::new(&backup).exists() {
+            fs::copy(target, &backup)?;
+        }
+        super::saves::write_atomic(target, (lines.join("\n") + "\n").as_bytes())
+    };
+    if let Err(error) = write() {
+        return stop(&format!(
+            "The pad configuration could not be written: {error}"
+        ));
+    }
+    state.insert(
+        key,
+        json!({"handler": "SDL", "device": ours, "at": utc_iso()}),
+    );
+    write_state(data_root, &state);
+    status["changed"] = json!(true);
+    status["ready"] = json!(true);
+    status["handler"] = json!("SDL");
+    status["profile"] = json!(format!("SDL: {ours}"));
+    status["device"] = json!(ours);
+    status["reason"] = json!("");
+    status
+}
+
+/// Bind a connected pad before an emulator that does not do so itself starts.
+/// Null for every other emulator.
+pub fn prepare(emulator: &str, data_root: &Path) -> Value {
+    match emulator {
+        "azahar" => ensure_azahar_pad(None, false, Some(data_root)),
+        "rpcs3" => ensure_rpcs3_pad_with(&rpcs3_config_path(&home_dir()), data_root, &pads()),
+        _ => Value::Null,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -864,5 +1028,44 @@ mod tests {
     #[test]
     fn pads_fall_back_when_no_sdl_is_present() {
         let _ = pads();
+    }
+
+    #[test]
+    fn rpcs3_gets_the_pad_once_and_a_chosen_handler_stays() {
+        let dir = std::env::temp_dir().join(format!("rommarcade-rpcs3-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Default.yml");
+        let bind = |pad: &str| ensure_rpcs3_pad_with(&file, &dir, &[json!({"name": pad})]);
+        assert_eq!(bind("Pad A")["changed"], true);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "Player 1 Input:\n  Handler: SDL\n  Device: Pad A 1\n  Buddy Device: \"\"\n"
+        );
+        assert_eq!(bind("Pad A")["changed"], false);
+        // Another pad is connected now.
+        assert_eq!(bind("Pad: B")["changed"], true);
+        assert!(fs::read_to_string(&file)
+            .unwrap()
+            .contains("  Device: 'Pad: B 1'\n"));
+        let keyboard = "Player 1 Input:\n  Handler: Keyboard\n  Device: Keyboard\n  Config:\n    \
+                        A: 1\nPlayer 2 Input:\n  Handler: \"Null\"\n";
+        fs::write(&file, keyboard).unwrap();
+        assert_eq!(bind("Pad A")["changed"], false);
+        fs::remove_file(dir.join("input-profiles.json")).unwrap();
+        assert_eq!(bind("Pad A")["changed"], true);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            keyboard
+                .replacen("Keyboard", "SDL", 1)
+                .replacen("Keyboard", "Pad A 1", 1)
+        );
+        let chosen = keyboard.replacen("Keyboard", "DualSense", 1);
+        fs::write(&file, &chosen).unwrap();
+        assert!(bind("Pad A")["reason"]
+            .as_str()
+            .unwrap()
+            .contains("DualSense"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), chosen);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -26,12 +26,12 @@ use crate::domain::state::StateStore;
 /// A job in one of these states owns its destination.
 const ACTIVE: [&str; 4] = ["queued", "downloading", "verifying", "extracting"];
 /// What an emulator can open of a disc dump, most specific first.
-const DISC_ENTRIES: [&str; 9] = [
+pub(super) const DISC_ENTRIES: [&str; 9] = [
     ".m3u", ".cue", ".ccd", ".mds", ".gdi", ".toc", ".chd", ".iso", ".cso",
 ];
 const ARCHIVES: [&str; 3] = [".zip", ".7z", ".rar"];
 /// A folder with one of these in it is a disc itself and keeps its shape.
-const DISC_ROOTS: [&str; 1] = ["PS3_GAME"];
+pub(super) const DISC_ROOTS: [&str; 1] = ["PS3_GAME"];
 const PARTIALS: [&str; 6] = [
     ".part",
     ".download.zip",
@@ -75,14 +75,14 @@ fn gigabytes(bytes: u64) -> f64 {
     bytes as f64 / 1e9
 }
 
-fn suffix(name: &str) -> String {
+pub(super) fn suffix(name: &str) -> String {
     Path::new(name)
         .extension()
         .map(|ext| format!(".{}", ext.to_string_lossy().to_lowercase()))
         .unwrap_or_default()
 }
 
-fn is_archive(name: &str) -> bool {
+pub(super) fn is_archive(name: &str) -> bool {
     ARCHIVES.contains(&suffix(name).as_str())
 }
 
@@ -100,7 +100,7 @@ pub(crate) fn free_bytes(path: &str) -> Option<u64> {
     fs4::available_space(there).ok()
 }
 
-fn remove(path: &Path) {
+pub(super) fn remove(path: &Path) {
     if path.is_dir() && !path.is_symlink() {
         let _ = fs::remove_dir_all(path);
     } else {
@@ -176,7 +176,7 @@ fn run_tool(seven: &[&str], tar: &[&str], archive: &Path) -> Result<(bool, Strin
 }
 
 /// The files of an archive with their unpacked sizes; zero where unknown.
-fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
+pub(super) fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
     if suffix(&archive.to_string_lossy()) == ".zip" {
         let mut bundle = open_zip(archive)?;
         let mut out = Vec::new();
@@ -220,13 +220,13 @@ fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
 
 /// Whether the archive is a disc an emulator cannot open from inside it.  A
 /// set of loose ROM files is the game itself and stays an archive.
-fn holds_a_disc(members: &[(String, u64)]) -> bool {
+pub(super) fn holds_a_disc(members: &[(String, u64)]) -> bool {
     members
         .iter()
         .any(|(name, _)| DISC_ENTRIES.contains(&suffix(name).as_str()))
 }
 
-fn extract(archive: &Path, target: &Path, cancel: &AtomicBool) -> Result<(), Stop> {
+pub(super) fn extract(archive: &Path, target: &Path, cancel: &AtomicBool) -> Result<(), Stop> {
     let failed = |error: std::io::Error| Stop::Failed(error.to_string());
     fs::create_dir_all(target).map_err(failed)?;
     if suffix(&archive.to_string_lossy()) != ".zip" {
@@ -260,7 +260,7 @@ fn extract(archive: &Path, target: &Path, cancel: &AtomicBool) -> Result<(), Sto
 
 /// Archives wrap a game in a folder of its name, and the target is already
 /// that folder: take the one level out.
-fn unwrap_folder(folder: &Path) {
+pub(super) fn unwrap_folder(folder: &Path) {
     let Ok(entries) = fs::read_dir(folder) else {
         return;
     };
@@ -290,7 +290,7 @@ fn unwrap_folder(folder: &Path) {
 }
 
 /// Move an unpacked tree into the game's folder.
-fn settle(staging: &Path, dest: &Path) -> std::io::Result<()> {
+pub(super) fn settle(staging: &Path, dest: &Path) -> std::io::Result<()> {
     unwrap_folder(staging);
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(staging)? {
@@ -308,7 +308,7 @@ fn settle(staging: &Path, dest: &Path) -> std::io::Result<()> {
 // -- one transfer ---------------------------------------------------------------
 
 /// Why a job ended before its file was in place.
-enum Stop {
+pub(super) enum Stop {
     Canceled,
     Failed(String),
 }

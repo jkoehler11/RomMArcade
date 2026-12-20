@@ -16,7 +16,7 @@ Play, what changed: it reopens its native handle when the layout config moves
 emulators when `emulators-changed` in the data folder does. `save-sync.json` is
 read again for every use, because Play and the save panel both write it.
 
-Summary: 181 routes, 175 ported, 5 in progress, 0 stays in Python, 1 dropped.
+Summary: 181 routes, 179 ported, 1 in progress, 0 stays in Python, 1 dropped.
 
 ## Flipped namespaces
 
@@ -190,7 +190,7 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/firmware/({id})` | ported | `core_firmware` | `commands/core.rs`: `firmware_from` / `firmware_rows` (RomM firmware list plus bios target/installed/platform via native layout) |
 | POST | `/api/firmware/({id})/delete` | ported | `core_firmware_delete` | `commands/core.rs`: `delete_firmware_from` (RomM `/api/firmware/delete`, firmware.write 403 sentence) |
 | POST | `/api/firmware/upload` | ported | `core_firmware_upload` | `commands/core.rs`: `upload_firmware_from` / `RomMClient::upload_firmware_file` (4 MB strict base64 chunks, 2 GB cap, spool, streamed multipart with Content-Length) |
-| GET | `/api/game-session` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/game-session` | ported | `core_game_session` | `commands/play.rs`: `PlayState::session` |
 | GET | `/api/genre-shelves` | ported | `core_genre_shelves` | `commands/shelf.rs`: `genre_shelves_from` |
 | GET | `/api/genres` | ported | `core_genres` | `commands/core.rs`: `genres_from` |
 | GET | `/api/hero/({id})` | ported | `front/media.rs` | `hero`, served by the front server (the page loads it by URL) |
@@ -234,9 +234,9 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/platforms/([^/]+)/upload` | ported | `front/mod.rs` | `commands/uploads.rs`: `receive_rom`, the streamed body sent on to RomM in pieces |
 | POST | `/api/firmware/upload-stream` | ported | `front/mod.rs` | `commands/uploads.rs`: `receive_firmware` |
 | GET | `/api/platforms/supported` | ported | `core_supported_platforms` | `commands/core.rs`: `supported_platforms_from` |
-| POST | `/api/play` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/play` | ported | `core_play` | `commands/play.rs`: `play_from`; `commands/saves/sync.rs` syncs before and after, `domain/launching.rs` starts and ends the emulator, `domain/discs.rs` finds the file to open. Open while locked |
 | GET | `/api/play-next` | ported | `core_play_next` | `commands/core.rs`: `play_next_from` |
-| POST | `/api/play/stop` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/play/stop` | ported | `core_play_stop` | `commands/play.rs`: `PlayState::stop`. Open while locked |
 | GET | `/api/player` | ported | `core_player_get` | `domain/player.rs`: `PlayerState::snapshot` |
 | POST | `/api/player` | ported | `core_player_update` | `domain/player.rs`: `PlayerState::update`; `mpris.rs` publishes it on the session bus (Linux). Open while locked: it is sent every second and would keep an unlock alive |
 | GET | `/api/player/command` | ported | `core_player_command` | `domain/player.rs`: `PlayerState::take_command` |
@@ -283,7 +283,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/roms/({id})/soundtracks/retag` | ported | `core_rom_soundtracks_retag` | `commands/music.rs`: `retag_rom_soundtracks_from` (per-disc order, failures listed per file) |
 | GET | `/api/roms/({id})/states` | ported | `core_rom_states` | `commands/states.rs`: `states_from` |
 | POST | `/api/roms/({id})/states/({id})/download` | ported | `core_state_download` | `commands/states.rs`: `download_from` |
-| POST | `/api/roms/({id})/states/({id})/play` | in progress | Phase 6 (#271): save sync | starts an emulator, so it moves with `POST /api/play` |
+| POST | `/api/roms/({id})/states/({id})/play` | ported | `core_state_play` | `commands/play.rs` with `states::stage` |
 | POST | `/api/roms/({id})/states/clear` | ported | `core_states_clear` | `commands/states.rs`: `clear_from` |
 | POST | `/api/roms/({id})/states/upload` | ported | `core_state_upload` | `commands/states.rs`: `upload_from` |
 | GET | `/api/roms/({id})/troubleshoot` | ported | `core_rom_troubleshoot` | `commands/tools.rs`: `troubleshoot_from`; `domain/troubleshoot.rs` |

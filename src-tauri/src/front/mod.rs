@@ -267,9 +267,9 @@ impl Front {
     /// Without an answer, the relay reports what is wrong with the sidecar.
     fn status(&self, request: &Request) -> Option<Reply> {
         let mut status = sidecar_call(&self.core, &request.target).ok()?;
-        status
-            .as_object_mut()?
-            .insert("update".into(), self.core.updates.snapshot());
+        let sections = status.as_object_mut()?;
+        sections.insert("update".into(), self.core.updates.snapshot());
+        sections.insert("game_session".into(), self.core.play.session());
         Some(Reply::json(200, &status))
     }
 

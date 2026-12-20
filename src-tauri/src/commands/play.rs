@@ -1,0 +1,620 @@
+//! Playing a game: what has to be in place first, starting the emulator, and
+//! what follows once it has closed.
+
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::{json, Value};
+
+use super::core::{
+    controllers_payload, earned_achievements, emulation_launch_plan_from, forget_progress, int_of,
+    log_tail_payload, or_empty, require_emulation_core, CommandError, CoreState,
+};
+use super::emulation::away;
+use super::saves::{Game, Synced};
+use super::states;
+use crate::domain::config::truthy;
+use crate::domain::{discs, displays, inputs, launching, start_button};
+use crate::native::emulibrary::EmuLibrary;
+
+/// An emulator that ends sooner than this with an error never started.
+const SETTLE: Duration = Duration::from_millis(2500);
+/// How long an emulator may take to close after it is asked to.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// An emulator may still be writing its save as its process ends.
+const WRITING: Duration = Duration::from_secs(2);
+const TICK: Duration = Duration::from_millis(100);
+const AWARDS_EVERY: Duration = Duration::from_secs(5);
+const AWARDS_TRIES: usize = 24;
+/// The slot RetroArch is told to load a chosen state from.
+const ENTRY_SLOT: u8 = 9;
+/// Dolphin stops at a warning for each of these unless told not to.
+const NKIT: [&str; 3] = [".nkit.iso", ".nkit.gcz", ".nkit.rvz"];
+
+type Process = Arc<Mutex<Child>>;
+
+/// The game this app started, while it runs.
+pub struct PlayState {
+    running: Mutex<Option<(Value, Process)>>,
+    starting: AtomicBool,
+    data: PathBuf,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn log(line: String) {
+    println!("rommarcade: {line}");
+}
+
+/// The exit code once the process has ended; `None` while it runs.
+fn ended(process: &Process) -> Option<i32> {
+    match lock(process).try_wait() {
+        Ok(status) => status.map(|status| status.code().unwrap_or(-1)),
+        Err(_) => Some(-1),
+    }
+}
+
+impl PlayState {
+    pub fn new(data: &Path) -> Self {
+        PlayState {
+            running: Mutex::default(),
+            starting: AtomicBool::new(false),
+            data: data.to_path_buf(),
+        }
+    }
+
+    /// `GET /api/game-session`.
+    pub fn session(&self) -> Value {
+        let running = lock(&self.running);
+        let session = running.as_ref().map(|(session, _)| session.clone());
+        session.unwrap_or_else(|| json!({"active": false}))
+    }
+
+    fn begin(&self, session: Value, process: &Process) {
+        *lock(&self.running) = Some((session, process.clone()));
+    }
+
+    /// Forget this game, unless another has started since.
+    fn finish(&self, process: &Process) {
+        let mut running = lock(&self.running);
+        if running
+            .as_ref()
+            .is_some_and(|(_, held)| Arc::ptr_eq(held, process))
+        {
+            *running = None;
+        }
+    }
+
+    /// `POST /api/play/stop`.
+    pub fn stop(&self, why: &str) -> Value {
+        let running = lock(&self.running).clone();
+        let mut stopped = false;
+        if let Some((session, process)) = running {
+            // Ended processes are reaped here, so a signal cannot reach
+            // another program that was given the same id.
+            let ask = |force: bool| {
+                let mut child = lock(&process);
+                let alive = matches!(child.try_wait(), Ok(None));
+                if alive {
+                    launching::end(&mut child, force);
+                }
+                alive
+            };
+            stopped = ask(false);
+            if stopped {
+                log(format!("stopping rom {} ({why})", session["rom_id"]));
+                let until = Instant::now() + PATIENCE;
+                while ended(&process).is_none() {
+                    if Instant::now() >= until {
+                        ask(true);
+                        break;
+                    }
+                    std::thread::sleep(TICK);
+                }
+            }
+        }
+        let mut out = self.session();
+        out["stopped"] = json!(stopped);
+        out
+    }
+}
+
+/// One launch at a time: two clicks must not start two emulators.
+struct Starting<'a>(&'a AtomicBool);
+
+impl<'a> Starting<'a> {
+    fn new(flag: &'a AtomicBool) -> Result<Self, CommandError> {
+        if flag.swap(true, Ordering::SeqCst) {
+            return Err(CommandError::new(409, "A game is already starting."));
+        }
+        Ok(Starting(flag))
+    }
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+#[derive(Default)]
+struct Asked {
+    dry_run: bool,
+    allow_outdated: bool,
+    game_mode: bool,
+    /// A save state to start from.
+    state: Option<i64>,
+}
+
+/// The core that can read a state: the mapped one, or the one that wrote it.
+fn state_core(mapping: &Value, state: &Value) -> Result<String, CommandError> {
+    let mapped = or_empty(mapping.get("core")).trim().to_string();
+    let reported = [state.get("core"), state.get("emulator")].map(or_empty);
+    let reported = reported.into_iter().find(|name| !name.trim().is_empty());
+    let reported = reported.unwrap_or_default();
+    let reported = reported.trim();
+    let reported = reported.strip_suffix("_libretro").unwrap_or(reported);
+    let unknown = ["", "unknown", "retroarch"].contains(&reported.to_lowercase().as_str());
+    if unknown && mapped.is_empty() {
+        let message = "This state does not say which RetroArch core wrote it.";
+        return Err(CommandError::new(409, message));
+    }
+    if unknown || reported.eq_ignore_ascii_case(&mapped) {
+        return Ok(mapped);
+    }
+    Ok(reported.to_string())
+}
+
+/// Whether a launch plan's core file is this core.
+fn is_core(plan: &Value, core: &str) -> bool {
+    let file = or_empty(plan.get("core"));
+    let name = file.rsplit(['/', '\\']).next().unwrap_or("");
+    name.strip_prefix(core)
+        .is_some_and(|rest| rest.starts_with("_libretro."))
+}
+
+/// Give the emulator what it needs to reach the game and not its own setup.
+/// None of it may stop a launch.
+fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path) {
+    let tell = |doing: &str, method: &str, payload: Value| match library.call(method, &payload) {
+        Ok(answer) => Some(answer),
+        Err(error) => {
+            log(format!("play: {doing} for {emulator}: {}", error.message));
+            None
+        }
+    };
+    tell(
+        "first-run settings",
+        "config.first_run",
+        json!({"emulator": emulator, "dry_run": false}),
+    );
+    let name = file.to_string_lossy().to_lowercase();
+    if emulator == "dolphin" && NKIT.iter().any(|end| name.ends_with(end)) {
+        tell(
+            "the NKit warning",
+            "config.apply",
+            json!({
+                "emulator": "dolphin", "target": "dolphin-main", "dry_run": false,
+                "settings": {"Interface": {"SkipNKitWarning": "True"}},
+            }),
+        );
+    }
+    let bios = json!({"platform": platform, "emulator": emulator, "dry_run": false});
+    if let Some(done) = tell("BIOS files", "bios.repair", bios) {
+        for (key, doing) in [("copied", "copied"), ("failed", "could not copy")] {
+            for row in done[key].as_array().into_iter().flatten() {
+                let name = row["name"].as_str().or(row.as_str()).unwrap_or("a file");
+                log(format!("play: {doing} BIOS {name} for {emulator}"));
+            }
+        }
+    }
+}
+
+/// Start the game.  Everything that can refuse comes before the saves are
+/// synced, and nothing after that changes a file but the emulator.
+fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, CommandError> {
+    let library = require_emulation_core(core)?;
+    let _starting = Starting::new(&core.play.starting)?;
+    let game = Game::open(core, rom_id)?;
+    let refused = |message: String| {
+        let mut error = CommandError::new(409, message);
+        error.extra.insert("rom_id".into(), json!(rom_id));
+        error
+    };
+    let mapping = &game.mapping;
+    let platform = [mapping.get("platform"), game.rom.get("platform_fs_slug")].map(or_empty);
+    let platform = platform.into_iter().find(|name| !name.is_empty());
+    let platform = platform.unwrap_or_default();
+    let launcher = or_empty(mapping.get("launcher"));
+
+    let state = asked
+        .state
+        .map(|id| states::wanted(&game, id))
+        .transpose()?;
+    let wanted_core = match &state {
+        Some(_) if launcher != "retroarch" => {
+            let message = "Playing from a save state is only supported for RetroArch right now.";
+            return Err(refused(message.into()));
+        }
+        Some(state) => state_core(mapping, state)?,
+        None => or_empty(mapping.get("core")),
+    };
+
+    let Some(mut installed) = core.state.install_for(rom_id) else {
+        let name = or_empty(game.rom.get("name"));
+        let name = if name.is_empty() { "This game" } else { &name };
+        let mut error = refused(format!("{name} is not installed yet."));
+        error.extra.insert("needs_install".into(), json!(true));
+        return Err(error);
+    };
+    // A dry run only says what would be started, so it changes nothing.
+    let mut file = discs::playable(Path::new(&or_empty(installed.get("path"))), !asked.dry_run);
+    if !asked.dry_run && discs::is_romset(&platform) {
+        if let Some(archive) = discs::repack(&file) {
+            let size = ["fs_size_bytes", "size"].map(|key| int_of(game.rom.get(key)));
+            let size = size.into_iter().find(|size| *size > 0).unwrap_or(0);
+            let path = archive.to_string_lossy();
+            installed = core.state.record_install(&game.rom, &path, size, &platform);
+            file = archive;
+        }
+    }
+    if !asked.dry_run && !launcher.is_empty() {
+        make_ready(&library, &launcher, &platform, &file);
+    }
+
+    let named = |message: String| {
+        let name = or_empty(mapping.get("name"));
+        let name = if name.is_empty() { &platform } else { &name };
+        let mut error = refused(format!("{name}: {message}"));
+        error.extra.insert("provider".into(), json!("emulibrary"));
+        error
+    };
+    let request = json!({
+        "platform": platform, "rom_path": file, "emulator": launcher, "core": wanted_core,
+    });
+    let plan = emulation_launch_plan_from(&core.native, core.status.config(), &request)
+        .map_err(|error| named(error.error))?;
+    if !truthy(&plan["available"]) {
+        let message = or_empty(plan.get("message"));
+        return Err(named(if message.is_empty() {
+            "EmuLibrary could not build a launch plan.".into()
+        } else {
+            message
+        }));
+    }
+    // The mapped emulator may be gone, and another one used.
+    let emulator = or_empty(plan.get("emulator"));
+    if state.is_some() && !(emulator == "retroarch" && is_core(&plan, &wanted_core)) {
+        return Err(refused(format!(
+            "This state was saved with the {wanted_core} core, which is not installed. Install \
+             {wanted_core} in RetroArch or choose a state from another core."
+        )));
+    }
+    let parts = plan["command"].as_array().into_iter().flatten();
+    let mut command: Vec<String> = parts.map(|part| or_empty(Some(part))).collect();
+    if command.is_empty() {
+        return Err(named("EmuLibrary gave no command to run.".into()));
+    }
+    let env = plan["env"].as_object().into_iter().flatten();
+    let mut env = env
+        .map(|(name, value)| (name.clone(), or_empty(Some(value))))
+        .collect();
+    if state.is_some() {
+        let before_rom = command.len() - 1;
+        command.splice(
+            before_rom..before_rom,
+            ["-e".into(), ENTRY_SLOT.to_string()],
+        );
+    }
+    let config = core.status.config().get();
+    let launch = &config["launch"];
+    let fullscreen = launching::fullscreen_enabled(&launch["fullscreen"], &emulator);
+    if fullscreen {
+        launching::apply_fullscreen(&mut command, &emulator);
+    }
+    let display = or_empty(launch.get("display"));
+    if !display.trim().is_empty() {
+        let rows = displays::list_displays();
+        let mut rows = rows["displays"].as_array().into_iter().flatten();
+        if let Some(row) = rows.find(|row| row["name"] == display.trim()) {
+            let write = !asked.dry_run;
+            launching::apply_display(
+                &mut command,
+                &mut env,
+                row,
+                &emulator,
+                &core.play.data,
+                write,
+            );
+        }
+    }
+    if asked.dry_run {
+        return Ok(json!({
+            "dry_run": true, "command": command, "rom": rom_id, "path": installed["path"],
+            "play_path": file, "provider": "emulibrary", "launch": plan,
+        }));
+    }
+
+    // Asked before a save is synced: an update changes the program that reads it.
+    let skip = std::env::var("ROMMARCADE_SKIP_UPDATE_GATE").is_ok_and(|value| !value.is_empty());
+    let pending = core.emulation.updates.pending(&emulator);
+    let pending =
+        pending.filter(|row| !asked.allow_outdated && !skip && truthy(&row["can_update"]));
+    if let Some(update) = pending {
+        let text = |key: &str, other: &str| match or_empty(update.get(key)) {
+            text if text.is_empty() => other.to_string(),
+            text => text,
+        };
+        let mut error = refused(format!(
+            "{} {} can be updated to {}.",
+            text("name", &emulator),
+            text("current_version", ""),
+            text("latest_version", "a newer version")
+        ));
+        error.extra.insert("needs_emulator_update".into(), update);
+        return Err(error);
+    }
+    let title = or_empty(plan.get("emulator_name"));
+    let title = if title.is_empty() { &emulator } else { &title };
+    if !launching::exists(&command[0]) {
+        return Err(refused(format!("The {title} launcher is missing.")));
+    }
+    let pad = inputs::prepare(&emulator, &core.play.data);
+    if pad["changed"] == true {
+        log(format!("play rom {rom_id}: bound {}", pad["profile"]));
+    } else if pad["reason"].as_str().is_some_and(|why| !why.is_empty()) {
+        log(format!("play rom {rom_id}: controller: {}", pad["reason"]));
+    }
+    let synced = game.before_play()?;
+    let staged = match &state {
+        Some(state) => Some(states::stage(&game, state, ENTRY_SLOT)?),
+        None => None,
+    };
+
+    let output = core.play.data.join("launcher.log");
+    let started = SystemTime::now();
+    let cwd = or_empty(plan.get("cwd"));
+    let child = launching::spawn(&command, &env, &cwd, &output)
+        .map_err(|error| refused(format!("{title} could not be started: {error}")))?;
+    let pid = child.id();
+    let process: Process = Arc::new(Mutex::new(child));
+    let until = Instant::now() + SETTLE;
+    let mut early = ended(&process);
+    while early.is_none() && Instant::now() < until {
+        std::thread::sleep(TICK);
+        early = ended(&process);
+    }
+    if let Some(code) = early.filter(|code| *code != 0) {
+        let lines = log_tail_payload(&output, 6)["lines"].take();
+        let tail = lines.as_array().into_iter().flatten();
+        let tail: Vec<_> = tail.map(|line| or_empty(Some(line))).collect();
+        let tail = tail.join("\n").trim().to_string();
+        let hint = launching::failure_hint(&emulator, &tail);
+        let message = format!("{title} stopped right after starting (exit {code}). {tail} {hint}");
+        let mut error = refused(message.trim_end().into());
+        error.extra.insert("launch_log".into(), lines);
+        error.extra.insert("provider".into(), json!("emulibrary"));
+        return Err(error);
+    }
+
+    let slug = or_empty(game.rom.get("platform_fs_slug"));
+    let slug = if slug.is_empty() { &platform } else { &slug };
+    core.state.mark_played(&game.rom, slug);
+    let since = started.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let session = json!({
+        "active": true, "rom_id": rom_id, "name": or_empty(game.rom.get("name")),
+        "platform": slug, "emulator": emulator, "pid": pid,
+        "started_at": since.as_secs_f64(), "game_mode": asked.game_mode,
+    });
+    core.play.begin(session, &process);
+    let status = &synced.summary["status"];
+    log(format!(
+        "play rom {rom_id} with {} pid={pid}, saves {status}",
+        command[0]
+    ));
+    let mut answer = json!({
+        "launched": true, "pid": pid, "command": command, "path": installed["path"],
+        "play_path": file, "launcher": emulator,
+        "core": if plan["core"].is_null() { &mapping["core"] } else { &plan["core"] },
+        "provider": "emulibrary", "fullscreen": fullscreen, "launch": plan, "log": output,
+        "saves": synced.summary, "input": pad,
+    });
+    if let Some(staged) = staged {
+        answer["state"] = staged;
+    }
+    watch_start(core, &process);
+    let (core, parts) = (core.clone(), game.parts());
+    std::thread::spawn(move || {
+        while ended(&process).is_none() {
+            std::thread::sleep(TICK);
+        }
+        core.play.finish(&process);
+        after(&core, &Game::of_parts(&core, parts), &synced, since);
+    });
+    Ok(answer)
+}
+
+/// End the game at a press of Start, when the cabinet is set to.
+fn watch_start(core: &Arc<CoreState>, process: &Process) {
+    let encoder = |core: &CoreState| {
+        let profile = controllers_payload(&core.status, false)["profile"].take();
+        profile == "keyboard" || profile == "arcade"
+    };
+    if core.status.config().get()["controller"]["start_exits_game"] == false {
+        return;
+    }
+    let (process, asks, ends) = (process.clone(), core.clone(), core.clone());
+    let same = process.clone();
+    start_button::watch(
+        move || ended(&process).is_none(),
+        move || encoder(&asks),
+        move || {
+            let running = lock(&ends.play.running).clone();
+            // Another game may have been started since.
+            if running.is_some_and(|(_, held)| Arc::ptr_eq(&held, &same)) {
+                ends.play.stop("Start");
+            }
+        },
+    );
+}
+
+/// The emulator has closed: keep the time, send the save, fetch the awards.
+fn after(core: &CoreState, game: &Game, synced: &Synced, since: Duration) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.unwrap_or_default();
+    let played = now.saturating_sub(since).as_secs_f64();
+    let start = since.as_secs() as i64;
+    core.state
+        .record_playtime(&game.rom, start, played, Some(now.as_secs() as i64));
+    log(format!("rom {} closed after {played:.0}s", game.id));
+    std::thread::sleep(WRITING);
+    match game.after_play(synced) {
+        Ok(0) => {}
+        Ok(sent) => log(format!("save sync: sent {sent} save(s) of rom {}", game.id)),
+        Err(error) => log(format!(
+            "save sync: rom {} is not sent yet: {}",
+            game.id, error.error
+        )),
+    }
+    if let Err(error) = fetch_awards(game) {
+        log(format!("achievements: rom {}: {error}", game.id));
+    }
+    forget_progress(core);
+}
+
+/// RomM does not know this session happened, so ask it to read
+/// RetroAchievements again, and wait for the answer.
+fn fetch_awards(game: &Game) -> Result<(), String> {
+    let set = int_of(game.rom.get("ra_id"));
+    if set == 0 {
+        return Ok(());
+    }
+    let read = || game.client.me().map_err(|error| error.message);
+    let me = read()?;
+    let user = int_of(me.get("id"));
+    if user == 0 || or_empty(me.get("ra_username")).is_empty() {
+        return Ok(());
+    }
+    let earned = |me: &Value| earned_achievements(me.get("ra_progression"), set);
+    let before = earned(&me);
+    match game.client.refresh_achievements(user) {
+        Err(error) if matches!(error.status, 404 | 405) => return Ok(()),
+        result => result.map_err(|error| error.message)?,
+    };
+    for _ in 0..AWARDS_TRIES {
+        std::thread::sleep(AWARDS_EVERY);
+        if earned(&read()?) != before {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// `POST /api/play`.
+pub fn play_from(core: &Arc<CoreState>, body: &Value) -> Result<Value, CommandError> {
+    let rom_id = int_of(body.get("rom_id"));
+    if rom_id <= 0 {
+        return Err(CommandError::new(400, "A rom_id is required."));
+    }
+    let on = |key: &str| body.get(key).is_some_and(truthy);
+    let asked = Asked {
+        dry_run: on("dry_run"),
+        allow_outdated: on("allow_outdated"),
+        game_mode: on("game_mode"),
+        state: None,
+    };
+    play(core, rom_id, &asked)
+}
+
+type Core<'a> = tauri::State<'a, Arc<CoreState>>;
+type Answer = Result<Value, CommandError>;
+
+#[tauri::command]
+pub async fn core_play(core: Core<'_>, body: Value) -> Answer {
+    away(core, move |core| play_from(core, &body)).await
+}
+
+#[tauri::command]
+pub async fn core_play_stop(core: Core<'_>) -> Answer {
+    away(core, |core| Ok(core.play.stop("requested"))).await
+}
+
+#[tauri::command]
+pub fn core_game_session(core: Core<'_>) -> Value {
+    core.play.session()
+}
+
+#[tauri::command]
+pub async fn core_state_play(core: Core<'_>, rom: i64, state: i64) -> Answer {
+    let asked = Asked {
+        state: Some(state),
+        ..Default::default()
+    };
+    away(core, move |core| play(core, rom, &asked)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_goes_to_the_core_that_wrote_it() {
+        let core = |mapped: &str, reported: &str| {
+            state_core(
+                &json!({"core": mapped}),
+                &json!({"core": "", "emulator": reported}),
+            )
+        };
+        assert_eq!(core("snes9x", "Snes9x_libretro").unwrap(), "snes9x");
+        assert_eq!(core("snes9x", "retroarch").unwrap(), "snes9x");
+        assert_eq!(core("snes9x", "bsnes").unwrap(), "bsnes");
+        assert_eq!(core("", "").unwrap_err().status, 409);
+        let plan = json!({"core": "/cores/snes9x_libretro.so"});
+        assert!(is_core(&plan, "snes9x") && !is_core(&plan, "snes9"));
+        assert!(!is_core(&json!({"core": null}), "snes9x"));
+    }
+
+    #[test]
+    fn only_one_launch_runs_at_a_time() {
+        let flag = AtomicBool::new(false);
+        let first = Starting::new(&flag).unwrap();
+        assert!(Starting::new(&flag).is_err());
+        drop(first);
+        assert!(Starting::new(&flag).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_game_ends_its_session_and_only_its_own() {
+        let dir = super::super::core::tests::temp_dir("play-stop");
+        let play = PlayState::new(&dir);
+        assert_eq!(play.session(), json!({"active": false}));
+        assert_eq!(
+            play.stop("test"),
+            json!({"active": false, "stopped": false})
+        );
+        let start = || -> Process {
+            let command = ["sleep", "60"].map(String::from);
+            let log = dir.join("launcher.log");
+            let child = launching::spawn(&command, &Default::default(), "", &log).unwrap();
+            Arc::new(Mutex::new(child))
+        };
+        let (old, new) = (start(), start());
+        play.begin(json!({"active": true, "rom_id": 1}), &old);
+        play.begin(json!({"active": true, "rom_id": 2}), &new);
+        play.finish(&old);
+        assert_eq!(play.session()["rom_id"], 2);
+        assert_eq!(play.stop("test")["stopped"], true);
+        assert!(ended(&new).is_some() && ended(&old).is_none());
+        play.finish(&new);
+        assert_eq!(play.session(), json!({"active": false}));
+        launching::end(&mut lock(&old), true);
+        lock(&old).wait().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
