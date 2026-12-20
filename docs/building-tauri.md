@@ -56,7 +56,9 @@ inside 60 s is retried at most twice, and a reload that does not finish
 loading within 20 s counts as a failure of its own.  The third failure stops
 the loop: the shell shows a native message naming the reason and closes when
 it is dismissed.  Every termination, reload, completion and give-up prints a
-`rommarcade:` line on stdout or stderr.
+`rommarcade:` line on stdout or stderr.  On Windows the same rule hangs on
+WebView2's `ProcessFailed`; when the whole WebView2 browser process is gone
+there is nothing to reload, and the app says so and closes.
 
 The hook is Linux-only today: WebView2 and WKWebView renderer-failure events
 are not wired yet, so Windows and macOS keep the previous behaviour.

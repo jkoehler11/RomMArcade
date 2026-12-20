@@ -45,6 +45,12 @@ webkit2gtk = { version = "3", features = ["v2_20"] }
 # The desktop's media widget and media keys (MPRIS); Tauri already carries it.
 zbus = "5"
 
+# WebView2's `ProcessFailed` event, for webview_guard (#549).  The versions
+# are the ones Tauri already carries.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [profile.release]
 codegen-units = 1
 lto = true

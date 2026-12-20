@@ -9,8 +9,7 @@
 //! with a sentence and lets the shell close the window.
 //!
 //! The decision logic (`Guard`) is platform-independent and unit tested on
-//! every OS.  Only the GTK signal wiring is Linux-specific: that is where
-//! Tauri exposes the platform webview's termination signal.
+//! every OS.  Linux and Windows each have their own wiring to it.
 
 use std::time::{Duration, Instant};
 
@@ -353,9 +352,193 @@ fn apply_action(
     }
 }
 
-/// WebView2 and WKWebView hooks are not wired yet; the shell keeps its
-/// previous behaviour there rather than claiming a recovery it cannot do.
-#[cfg(not(target_os = "linux"))]
+/// The same guard on WebView2, through `ProcessFailed`.  Every handler runs on
+/// the window's thread.
+#[cfg(windows)]
+pub fn install(app: &tauri::AppHandle) {
+    use std::sync::{Arc, Mutex};
+    use tauri::Manager;
+
+    let Some(window) = app.get_webview_window("main") else {
+        eprintln!("rommarcade: web process guard skipped: no main window");
+        return;
+    };
+    let fallback = window
+        .url()
+        .map(|url| url.to_string())
+        .unwrap_or_else(|_| "http://tauri.localhost/".to_string());
+    let app = app.clone();
+    let guard = Arc::new(Mutex::new(Guard::new()));
+    let wired = window.with_webview(move |platform| {
+        match windows_hooks::arm(&platform, &app, &guard, &fallback) {
+            Ok(()) => println!("rommarcade: web process guard armed (fallback {fallback})"),
+            Err(error) => eprintln!("rommarcade: could not arm the web process guard: {error}"),
+        }
+    });
+    if let Err(error) = wired {
+        eprintln!("rommarcade: could not arm the web process guard: {error}");
+    }
+}
+
+#[cfg(windows)]
+mod windows_hooks {
+    use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+    use std::time::Instant;
+
+    use tauri::webview::PlatformWebview;
+    use tauri::{AppHandle, Manager};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2, COREWEBVIEW2_PROCESS_FAILED_KIND,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    };
+    use webview2_com::{
+        take_pwstr, NavigationCompletedEventHandler, ProcessFailedEventHandler,
+        SourceChangedEventHandler,
+    };
+    use windows::core::{Result, HSTRING, PWSTR};
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    use super::{Action, Guard, RELOAD_DEADLINE};
+
+    type Shared = Arc<Mutex<Guard>>;
+
+    fn lock(guard: &Shared) -> MutexGuard<'_, Guard> {
+        guard.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The live route, hash included.
+    fn source(view: &ICoreWebView2) -> Option<String> {
+        let mut uri = PWSTR::null();
+        unsafe { view.Source(&mut uri) }.ok()?;
+        Some(take_pwstr(uri))
+    }
+
+    pub fn arm(
+        platform: &PlatformWebview,
+        app: &AppHandle,
+        guard: &Shared,
+        fallback: &str,
+    ) -> Result<()> {
+        let view = unsafe { platform.controller().CoreWebView2() }?;
+        let mut token = 0;
+        if let Some(uri) = source(&view) {
+            lock(guard).remember_route(&uri);
+        }
+
+        let routes = guard.clone();
+        let changed = SourceChangedEventHandler::create(Box::new(move |view, _| {
+            if let Some(uri) = view.as_ref().and_then(source) {
+                lock(&routes).remember_route(&uri);
+            }
+            Ok(())
+        }));
+        unsafe { view.add_SourceChanged(&changed, &mut token) }?;
+
+        // A dead renderer is replaced by one with an error page, which is a
+        // navigation that did not succeed.
+        let loads = guard.clone();
+        let loaded = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+            let mut worked = Default::default();
+            if let Some(args) = args {
+                unsafe { args.IsSuccess(&mut worked) }?;
+            }
+            if worked.as_bool() {
+                if let Some(took) = lock(&loads).load_finished(Instant::now()) {
+                    println!(
+                        "rommarcade: web process reload finished in {}ms",
+                        took.as_millis()
+                    );
+                }
+            }
+            Ok(())
+        }));
+        unsafe { view.add_NavigationCompleted(&loaded, &mut token) }?;
+
+        let (app, guard, fallback) = (app.clone(), guard.clone(), fallback.to_string());
+        let failed = ProcessFailedEventHandler::create(Box::new(move |view, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(args) = args {
+                unsafe { args.ProcessFailedKind(&mut kind) }?;
+            }
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                // The webview is gone with it, so there is nothing to reload.
+                give_up(
+                    &app,
+                    "RomMArcade closed because WebView2 stopped. Reopen RomMArcade to continue."
+                        .to_string(),
+                );
+                return Ok(());
+            }
+            if kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                // WebView2 starts its helpers again by itself.
+                println!("rommarcade: web process failure kind={}", kind.0);
+                return Ok(());
+            }
+            let current = view.as_ref().and_then(source);
+            let action =
+                lock(&guard).terminated(Instant::now(), "crashed", current.as_deref(), &fallback);
+            println!(
+                "rommarcade: web process terminated reason=crashed uri={} terminations={}",
+                current.as_deref().unwrap_or("-"),
+                lock(&guard).terminations()
+            );
+            apply(action, &app, &guard, &fallback);
+            Ok(())
+        }));
+        unsafe { view.add_ProcessFailed(&failed, &mut token) }
+    }
+
+    fn apply(action: Action, app: &AppHandle, guard: &Shared, fallback: &str) {
+        let (url, attempt) = match action {
+            Action::Reload { url, attempt } => (url, attempt),
+            Action::GiveUp { sentence } => return give_up(app, sentence),
+        };
+        println!("rommarcade: reloading webview attempt={attempt} url={url}");
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.with_webview(move |platform| {
+                let load = || -> Result<()> {
+                    let view = unsafe { platform.controller().CoreWebView2() }?;
+                    // To the address it is at, a navigation could only move
+                    // to the hash.
+                    if source(&view).as_deref() == Some(url.as_str()) {
+                        unsafe { view.Reload() }
+                    } else {
+                        unsafe { view.Navigate(&HSTRING::from(url.as_str())) }
+                    }
+                };
+                if let Err(error) = load() {
+                    eprintln!("rommarcade: the webview did not reload: {error}");
+                }
+            });
+        }
+        let generation = lock(guard).reload_generation();
+        let (app, guard, fallback) = (app.clone(), guard.clone(), fallback.to_string());
+        std::thread::spawn(move || {
+            std::thread::sleep(RELOAD_DEADLINE);
+            let next = lock(&guard).check_reload_timeout(generation, Instant::now(), &fallback);
+            if let Some(next) = next {
+                println!("rommarcade: web process reload did not finish loading");
+                apply(next, &app, &guard, &fallback);
+            }
+        });
+    }
+
+    /// Say why, then close.  On a thread of its own: the handler that asks
+    /// for this must return first.
+    fn give_up(app: &AppHandle, sentence: String) {
+        eprintln!("rommarcade: {sentence}");
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let (text, title) = (HSTRING::from(sentence), HSTRING::from("RomMArcade"));
+            unsafe { MessageBoxW(None, &text, &title, MB_OK | MB_ICONERROR) };
+            app.exit(0);
+        });
+    }
+}
+
+/// WKWebView's hook is not wired.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn install(_app: &tauri::AppHandle) {}
 
 #[cfg(test)]

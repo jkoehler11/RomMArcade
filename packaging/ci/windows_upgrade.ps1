@@ -40,7 +40,9 @@ $status = Ask 'status'
 Write-Output $status
 if ($status -notmatch 'EmuLibrary \d') { throw 'EmuLibrary did not load' }
 
-$window = Start-Process $exe -PassThru
+$said = Join-Path $env:RUNNER_TEMP 'window.out'
+$wrong = Join-Path $env:RUNNER_TEMP 'window.err'
+$window = Start-Process $exe -PassThru -RedirectStandardOutput $said -RedirectStandardError $wrong
 $ready = $false
 foreach ($second in 1..40) {
   Start-Sleep 1
@@ -53,4 +55,43 @@ if (-not $ready) { throw 'no window and loopback port within 40 s' }
 $page = Invoke-WebRequest "http://127.0.0.1:$(@($port)[0].LocalPort)/" -UseBasicParsing
 if ($page.Content -notmatch 'RomMArcade') { throw 'the app did not serve its page' }
 Write-Output "window $($window.MainWindowHandle), page on port $(@($port)[0].LocalPort)"
-Stop-Process -Id $window.Id -Force
+
+# #549: the page's renderer dies twice and comes back, and the third time the
+# app says why it closes.
+function Renderer {
+  $all = Get-CimInstance Win32_Process
+  $mine = @($window.Id)
+  do {
+    $before = $mine.Count
+    $mine = @($all | Where-Object { $mine -contains $_.ParentProcessId -or $mine -contains $_.ProcessId } |
+      ForEach-Object ProcessId)
+  } while ($mine.Count -ne $before)
+  $all | Where-Object { $mine -contains $_.ProcessId -and $_.CommandLine -match '--type=renderer' }
+}
+function WaitFor([string]$what, [scriptblock]$test) {
+  foreach ($try in 1..60) {
+    if (& $test) { return }
+    Start-Sleep -Milliseconds 500
+  }
+  $window.Refresh()
+  Write-Output "app exited: $($window.HasExited)"
+  Get-Content $said, $wrong
+  throw "no $what within 30 s"
+}
+try {
+  WaitFor 'armed guard' { Select-String 'web process guard armed' $said }
+  WaitFor 'renderer' { Renderer }
+  foreach ($kill in 1..3) {
+    $old = @(Renderer | ForEach-Object ProcessId)
+    $old | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    if ($kill -eq 3) { break }
+    WaitFor "reload $kill" { @(Select-String 'web process reload finished' $said).Count -ge $kill }
+    $new = @(Renderer | ForEach-Object ProcessId)
+    if (-not $new -or ($new | Where-Object { $old -contains $_ })) { throw 'no new renderer' }
+    Write-Output "renderer $old -> $new"
+  }
+  WaitFor 'closing message' { Select-String 'page renderer stopped 3 times' $wrong }
+  Get-Content $said, $wrong | Select-String 'web process|reloading|closed because'
+} finally {
+  Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue
+}
