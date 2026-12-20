@@ -12,7 +12,7 @@ use crate::commands::core::{
 use crate::commands::emulation::away;
 use crate::deeplink::DeeplinkStatus;
 use crate::domain::config::ConfigStore;
-use crate::domain::{audio, hardware};
+use crate::domain::{audio, hardware, pads};
 
 /// The files the bundle carries as Tauri resources, relative to the resource
 /// directory.  The Python app names the same three libraries in
@@ -169,6 +169,8 @@ pub fn status_from(core: &CoreState, fresh: bool, window: Value, deeplink: Value
     if let Some(rows) = controller.as_object_mut() {
         rows.remove("controllers");
     }
+    let pad = &config["web"]["pad"];
+    let pad = pads::status(pad["bridge"] != false, pad["device"].as_str().unwrap_or(""));
     let supported = emulation["provider"] == "emulibrary";
     let saves = &config["save_sync"];
     let mut sync = json!({
@@ -193,8 +195,7 @@ pub fn status_from(core: &CoreState, fresh: bool, window: Value, deeplink: Value
     for (key, value) in [
         ("window", window),
         ("deeplink", deeplink),
-        // The page reads the pads itself in this shell.
-        ("pad", json!({"bridge": false, "pads": 0})),
+        ("pad", pad),
         ("controller", controller),
         ("game_session", core.play.session()),
         ("jukebox", audio::check(fresh)),

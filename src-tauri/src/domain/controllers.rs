@@ -320,6 +320,44 @@ pub fn linux_controllers_at(root: &Path) -> Vec<Value> {
     found
 }
 
+/// An input device that can drive the cabinet.
+pub struct Pad {
+    pub path: String,
+    pub name: String,
+    pub kind: String,
+}
+
+/// The devices under `root` with a controller button and an absolute axis, or,
+/// when the settings name one, only that device whatever it has.  Buttons
+/// alone are not enough: a virtual keyboard announces every one of them.
+pub fn pads_at(root: &Path, wanted: &str) -> Vec<Pad> {
+    let wanted = lower(wanted);
+    let entries = fs::read_dir(root).into_iter().flatten().flatten();
+    let mut nodes: Vec<String> = entries
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| name.starts_with("event"))
+        .collect();
+    nodes.sort();
+    let mut pads = Vec::new();
+    for node in nodes {
+        let dir = root.join(&node);
+        let path = format!("/dev/input/{node}");
+        let name = read_text(&dir.join("device").join("name"));
+        let abs = bitmap_at(&dir, "abs");
+        let fits = if wanted.is_empty() {
+            let key = bitmap_at(&dir, "key");
+            !abs.is_zero() && GAMEPAD_BUTTON_CODES.iter().any(|code| key.bit(*code))
+        } else {
+            path == wanted || lower(&name).contains(&wanted)
+        };
+        if fits {
+            let kind = classify(&name, "", false, abs.bit(ABS_HAT0X));
+            pads.push(Pad { path, name, kind });
+        }
+    }
+    pads
+}
+
 // -- SDL -------------------------------------------------------------------
 
 #[repr(C)]
@@ -691,6 +729,33 @@ mod tests {
             encoder["capabilities"],
             json!(["analog stick", "keyboard encoder"])
         );
+    }
+
+    #[test]
+    fn the_cabinet_reads_pads_and_the_device_the_settings_name() {
+        let root = temp_dir("pads");
+        // #370: direction buttons and a stick, no hat.
+        let buttons = [0x130, 0x131, 0x220, 0x221, 0x222, 0x223];
+        write_input_node(&root, "event0", "USB Gamepad", &buttons, &[0, 1]);
+        write_input_node(&root, "event1", "RustDesk UInput Keyboard", &[0x130], &[]);
+        // What a DualSense has beside the pad itself.
+        write_input_node(
+            &root,
+            "event2",
+            "DualSense Touchpad",
+            &[0x110, 0x14a],
+            &[0, 1],
+        );
+        write_input_node(&root, "event3", "DualSense Motion Sensors", &[], &[0, 1]);
+        let found = |wanted: &str| -> Vec<String> {
+            let pads = pads_at(&root, wanted).into_iter();
+            pads.map(|pad| pad.path).collect()
+        };
+        assert_eq!(found(""), ["/dev/input/event0"]);
+        assert_eq!(found("rustdesk"), ["/dev/input/event1"]);
+        assert_eq!(found("/dev/input/event3"), ["/dev/input/event3"]);
+        assert!(found("another").is_empty());
+        assert!(pads_at(&root.join("none"), "").is_empty());
     }
 
     #[test]

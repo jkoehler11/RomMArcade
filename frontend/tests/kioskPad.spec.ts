@@ -337,6 +337,32 @@ describe('pad state on a two-pad cabinet (#375)', () => {
 })
 
 describe('presence, not the latch (#375)', () => {
+  it('plays with the button a Nintendo pad calls A', async () => {
+    state.status = ref({
+      configured: true,
+      controller: { profile: 'nintendo', controllers: [{ name: 'Pro Controller', kind: 'nintendo' }] },
+      lock: { enabled: true, platforms: [], has_pin: true },
+    })
+    const wrapper = mountCabinet()
+    await flushPromises()
+    const tile = document.createElement('button')
+    const clicked = vi.fn()
+    tile.addEventListener('click', clicked)
+    document.body.append(tile)
+    tile.focus()
+    state.pressed.add(0)
+    pump()
+    state.pressed.clear()
+    pump()
+    expect(clicked, 'the button it calls B played').not.toHaveBeenCalled()
+    tile.focus()
+    state.pressed.add(1)
+    pump()
+    expect(clicked).toHaveBeenCalledTimes(1)
+    tile.remove()
+    wrapper.unmount()
+  })
+
   it('goes back to the keyboard form when the engine pad leaves', async () => {
     const wrapper = mountCabinet()
     await new Promise((resolve) => setTimeout(resolve, 60))

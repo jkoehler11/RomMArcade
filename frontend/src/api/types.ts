@@ -30,19 +30,14 @@ export interface ServerStatus {
 }
 
 export interface PadStatus {
-  /** Whether the shell reads the pad below the engine and pushes edges in. */
+  /** Whether the page asks the app for presses: Linux, where the engine does
+   *  not know every controller's d-pad (#370). */
   bridge?: boolean
-  /** How many controllers the shell's reader can see; 0 is the state that
-   *  looks healthy and reads nothing (#366). */
+  /** How many controllers the app can open, and what they are called. */
   pads?: number
-  /** How many of those are open and reading: counting is not opening. */
-  readers?: number
-  /** Edges that reached the page, and edges that did not. */
-  delivered?: number
-  dropped?: number
-  /** The first delivery failure, verbatim: the packaged app reported pads and
-   *  delivered nothing, and a swallowed exception is why it was invisible. */
-  last_error?: string
+  names?: string[]
+  /** Set when the device named in the settings is not connected. */
+  note?: string
 }
 
 export interface ControllerRow {

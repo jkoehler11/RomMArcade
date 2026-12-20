@@ -112,7 +112,7 @@ pub fn default_config() -> Value {
         "version": CONFIG_VERSION,
         "active_server": "",
         "servers": [],
-        "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true}},
+        "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true, "device": ""}},
         "emulation": {"enabled": true, "platform_emulators": {}},
         "library": {"mode": "", "root": "", "bios_root": ""},
         "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": ""},
@@ -401,7 +401,11 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
         "web" => {
             if let Some(Value::Object(pad)) = clean.get("pad").cloned() {
                 let bridge = pad.get("bridge").map(truthy).unwrap_or(true);
-                clean.insert("pad".to_string(), json!({"bridge": bridge}));
+                let device = pad.get("device").and_then(Value::as_str).unwrap_or("");
+                clean.insert(
+                    "pad".to_string(),
+                    json!({"bridge": bridge, "device": device.trim()}),
+                );
             }
             if let Some(Value::Object(window)) = clean.get("window").cloned() {
                 let mut kept = Map::new();
