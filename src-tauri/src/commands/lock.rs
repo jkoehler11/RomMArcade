@@ -30,6 +30,7 @@ const OPEN_COMMANDS: &[&str] = &[
     // Reads.
     "core_achievements",
     "core_collection_get",
+    "core_collection_roms",
     "core_collections",
     "core_config_get",
     "core_controllers",
@@ -47,6 +48,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_emulation_status",
     "core_favorites",
     "core_firmware",
+    "core_genre_shelves",
     "core_genres",
     "core_highscores_status",
     "core_history",
@@ -73,10 +75,12 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_rom_playtime",
     "core_rom_similar",
     "core_rom_soundtracks",
+    "core_roms",
     "core_servers_list",
     "core_supported_platforms",
     "core_task",
     "core_update_get",
+    "core_virtual_collection_roms",
     "core_virtual_collections",
 ];
 
@@ -271,6 +275,7 @@ mod tests {
             "core_update_check",
             "core_update_dismiss",
             "core_update_install",
+            "core_library_refresh",
             "core_window_action",
         ]
         .into_iter()

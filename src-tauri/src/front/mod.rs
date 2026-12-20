@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::commands::core::{sidecar_json, CommandError, CoreState};
+use crate::commands::core::{sidecar_call, CommandError, CoreState};
 
 const HEAD_LIMIT: u64 = 64 * 1024;
 /// An idle keep-alive connection gives its thread back after this long.
@@ -225,7 +225,7 @@ impl Front {
     /// The sidecar's status with the sections Rust owns in place of its own.
     /// Without an answer, the relay reports what is wrong with the sidecar.
     fn status(&self, request: &Request) -> Option<Reply> {
-        let mut status = sidecar_json(&self.core, &request.target)?;
+        let mut status = sidecar_call(&self.core, &request.target).ok()?;
         status
             .as_object_mut()?
             .insert("update".into(), self.core.updates.snapshot());

@@ -128,6 +128,26 @@ describe('Rust core transport mapping', () => {
       command: 'core_rom_soundtracks_retag',
       args: { rom: 10, body: { rename: true } },
     })
+    expect(routeToCommand('GET', '/api/roms?genre=RPG&genre=Puzzle&limit=10')).toEqual({
+      command: 'core_roms',
+      args: { query: [['genre', 'RPG'], ['genre', 'Puzzle'], ['limit', '10']] },
+    })
+    expect(routeToCommand('GET', '/api/genre-shelves?limit=6')).toEqual({
+      command: 'core_genre_shelves',
+      args: { query: [['limit', '6']] },
+    })
+    expect(routeToCommand('GET', '/api/collections/7/roms?sort=added&smart=1')).toEqual({
+      command: 'core_collection_roms',
+      args: { id: 7, query: [['sort', 'added'], ['smart', '1']] },
+    })
+    expect(routeToCommand('GET', '/api/collections/virtual/roms?id=abc&type=genre')).toEqual({
+      command: 'core_virtual_collection_roms',
+      args: { query: [['id', 'abc'], ['type', 'genre']] },
+    })
+    expect(routeToCommand('POST', '/api/library/refresh')).toEqual({
+      command: 'core_library_refresh',
+      args: {},
+    })
     expect(routeToCommand('GET', '/api/update')).toEqual({ command: 'core_update_get', args: {} })
     expect(routeToCommand('POST', '/api/update/check', { force: false })).toEqual({
       command: 'core_update_check',
@@ -491,7 +511,6 @@ describe('Rust core transport mapping', () => {
       ['GET', '/api/emulation/cores?platform=nes'],
       ['GET', '/api/emulation/configs/retroarch-steamdeck'],
       ['GET', '/api/downloads'],
-      ['GET', '/api/roms?limit=10'],
       ['GET', '/api/cover/1'],
     ]) {
       expect(routeToCommand(method, path)).toBeNull()
