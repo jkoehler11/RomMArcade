@@ -43,9 +43,6 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../rommarcade/native/libemulibrary.so": "native/libemulibrary.so",
-      "../rommarcade/native/emulibrary.dll": "native/emulibrary.dll",
-      "../rommarcade/native/libemulibrary.dylib": "native/libemulibrary.dylib",
       "../rommarcade/native/bios.json": "native/bios.json",
       "../rommarcade/native/catalog.json": "native/catalog.json",
       "../rommarcade/native/configs.json": "native/configs.json",

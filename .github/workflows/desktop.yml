@@ -139,16 +139,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          # 22.04 for both Linux legs: an AppImage needs at least the glibc it
+          # was built on, and Raspberry Pi OS Bookworm has 2.36.
+          - os: ubuntu-22.04
             label: Linux x86_64
             artifact: tauri-linux-x86_64
-            bundles: appimage
-            bundle_glob: src-tauri/target/release/bundle/appimage/*.AppImage
+            elfarch: x86_64
+          - os: ubuntu-22.04-arm
+            label: Linux aarch64
+            artifact: tauri-linux-aarch64
+            elfarch: aarch64
           - os: windows-2022
             label: Windows x64
             artifact: tauri-windows-x64
-            bundles: nsis
-            bundle_glob: src-tauri/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -164,6 +167,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+          # C code in the cache is tied to the glibc it was compiled against.
+          key: ${{ matrix.os }}
 
       - name: Linux webkit dependencies
         if: runner.os == 'Linux'
@@ -204,6 +209,7 @@ jobs:
         run: python packaging/stamp_build.py
 
       - name: Build Tauri bundle
+        if: runner.os == 'Linux'
         shell: bash
         env:
           # linuxdeploy deploys libwebkit2gtk's dependencies, GStreamer and
@@ -219,17 +225,61 @@ jobs:
           # prepends packaging/ci/bin/pkgconf to hide their libdir from the
           # plugin.  linuxdeploy reads this semicolon-separated fnmatch list
           # itself, and nested plugin runs inherit it.
-          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*"
+          # The rest is what the host's glib loads: its libmount wants the
+          # host's libsystemd, and its TLS module the host's GnuTLS.  With
+          # 22.04's copies bundled the app does not start on Arch.
+          LINUXDEPLOY_EXCLUDED_LIBRARIES: "libgstreamer-1.0.so*;libgst*-1.0.so*;libglib-2.0.so*;libgobject-2.0.so*;libgio-2.0.so*;libgmodule-2.0.so*;libpcre2-8.so*;libmount.so*;libblkid.so*;libselinux.so*;libsystemd.so*;libudev.so*;libgnutls.so*;libnettle.so*;libhogweed.so*;libp11-kit.so*;libtasn1.so*"
         run: |
           export PATH="$PWD/packaging/ci/bin:$PATH"
-          npx tauri build --bundles ${{ matrix.bundles }}
+          config=()
+          if [ "${{ matrix.elfarch }}" = aarch64 ]; then
+            config=(--config src-tauri/tauri.aarch64.conf.json)
+          fi
+          npx tauri build --bundles appimage "${config[@]}"
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir -p dist
+          mv src-tauri/target/release/bundle/appimage/*.AppImage \
+            "dist/RomMArcade-$version-linux-${{ matrix.elfarch }}.AppImage"
+
+      # Inno Setup, not Tauri's own installer: the released app updates itself
+      # by running this setup with Inno's flags and then reopening RomMArcade.exe
+      # in the same folder.
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npx tauri build --no-bundle
+          New-Item -ItemType Directory -Force dist/RomMArcade | Out-Null
+          Copy-Item src-tauri/target/release/rommarcade-tauri.exe dist/RomMArcade/RomMArcade.exe
+          Copy-Item -Recurse src-tauri/target/release/native, src-tauri/target/release/data dist/RomMArcade
+          Get-ChildItem -Recurse dist/RomMArcade | Select-Object FullName, Length | Format-Table -AutoSize
+          choco install innosetup --no-progress -y
+          $version = node -p "require('./src-tauri/tauri.conf.json').version"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" "packaging\windows\RomMArcade.iss"
+
+      - name: The setup upgrades the released app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The last release built from Python.
+          gh release download v0.21.27 --pattern '*-setup.exe' --dir old
+          # The app falls back to the source tree it was built in, which no user has.
+          Move-Item rommarcade/native native.away
+          $version = node -p "require('./src-tauri/tauri.conf.json').version"
+          ./packaging/ci/windows_upgrade.ps1 -Version $version `
+            -Old (Get-Item old/*.exe).FullName -New (Get-Item dist/*-setup.exe).FullName
 
       - name: The AppImage has no Python, and runs
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -1)
+          appimage=$(ls dist/*.AppImage | head -1)
           "$appimage" --appimage-extract > /dev/null
           # #506: no bundled GStreamer library or plugin directory — WebKitGTK
           # must load the host's.
@@ -243,10 +293,10 @@ jobs:
           # #506 follow-up: glib stays on the host so WebKitGTK, the host's
           # GStreamer and the host's glib agree on symbols (0.21.18's bundled
           # glib 2.80 lacked g_sort_array for Arch glib 2.90).
-          host_abi=$(find squashfs-root \( -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o -name 'libpcre2-8.so*' -o -name 'libmount.so*' \) -print -quit)
+          host_abi=$(find squashfs-root \( -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o -name 'libblkid.so*' -o -name 'libselinux.so*' -o -name 'libsystemd.so*' -o -name 'libudev.so*' -o -name 'libgnutls.so*' -o -name 'libnettle.so*' -o -name 'libhogweed.so*' -o -name 'libp11-kit.so*' -o -name 'libtasn1.so*' \) -print -quit)
           if [ -n "$host_abi" ]; then
             echo "the AppImage still bundles glib or a host-ABI partner (must resolve the host's):" >&2
-            find squashfs-root \( -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o -name 'libpcre2-8.so*' -o -name 'libmount.so*' \) >&2
+            find squashfs-root \( -name 'libglib-2.0.so*' -o -name 'libgobject-2.0.so*' -o -name 'libgio-2.0.so*' -o -name 'libgmodule-2.0.so*' -o -name 'libpcre2-8.so*' -o -name 'libmount.so*' -o -name 'libblkid.so*' -o -name 'libselinux.so*' -o -name 'libsystemd.so*' -o -name 'libudev.so*' -o -name 'libgnutls.so*' -o -name 'libnettle.so*' -o -name 'libhogweed.so*' -o -name 'libp11-kit.so*' -o -name 'libtasn1.so*' \) >&2
             exit 1
           fi
           python=$(find squashfs-root \( -iname '*python*' -o -name '*.py' -o -name '*.pyc' \) -print -quit)
@@ -258,15 +308,55 @@ jobs:
           said=$("$appimage" --appimage-extract-and-run --version)
           echo "$said"
           case "$said" in "RomMArcade $version ("*) ;; *) echo "expected version $version with its commit" >&2; exit 1 ;; esac
+          # The app falls back to the source tree it was built in, which no user has.
+          mv rommarcade/native native.away
           home=$(mktemp -d)
           ROMARCADE_HOME="$home" "$appimage" --appimage-extract-and-run status | tee "$home/status"
-          grep -q "EmuLibrary" "$home/status"
+          grep -q "EmuLibrary [0-9]" "$home/status"
+          python3 packaging/ci/elf_floor.py squashfs-root --arch "${{ matrix.elfarch }}" --max-above 2.35
+          python3 packaging/ci/native_layout.py squashfs-root --arch "${{ matrix.elfarch }}"
+
+      - name: The AppImage opens its window
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb xdotool dbus-x11
+          export ROMARCADE_HOME=$(mktemp -d) APP=$(ls "$PWD"/dist/*.AppImage)
+          xvfb-run -a dbus-run-session -- bash -c '
+            "$APP" --appimage-extract-and-run > app.log 2>&1 &
+            for _ in $(seq 40); do
+              sleep 1
+              page=$(sed -n "s/.*(fallback \(http[^)]*\)).*/\1/p" app.log | head -1)
+              if [ -n "$page" ] && xdotool search --name "^RomMArcade$" > /dev/null && pgrep -f WebKitWebProcess > /dev/null; then
+                curl -fsS "$page" | grep -q RomMArcade && echo "window open, page at $page" && exit 0
+              fi
+            done
+            cat app.log; exit 1'
+
+      # The runner is the system it was built on. A rolling distribution shows
+      # whether the bundled libraries work beside newer ones.
+      - name: The AppImage runs on Arch
+        if: matrix.elfarch == 'x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/dist:ro" archlinux:latest bash -c '
+            set -e
+            pacman -Syu --noconfirm --needed gtk3 gst-plugins-base-libs gst-plugins-bad-libs \
+              mesa libsystemd gnutls > /tmp/pacman.log 2>&1 || { tail -30 /tmp/pacman.log; exit 1; }
+            cd /tmp && /dist/*.AppImage --appimage-extract > /dev/null
+            squashfs-root/AppRun --version
+            squashfs-root/AppRun status | tee status
+            grep -q "EmuLibrary [0-9]" status'
 
       - name: Upload Tauri installer
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.bundle_glob }}
+          path: |
+            dist/*.AppImage
+            dist/*-setup.exe
           if-no-files-found: error
 
   build:

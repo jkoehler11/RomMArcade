@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../rommarcade/native/libemulibrary.so": null,
+      "../rommarcade/native/linux-aarch64/libemulibrary.so": "native/linux-aarch64/libemulibrary.so"
+    }
+  }
+}

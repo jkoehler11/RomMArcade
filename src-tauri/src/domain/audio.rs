@@ -223,7 +223,7 @@ pub fn check(fresh: bool) -> Value {
     let answer = inspect();
     let told = keep.as_ref().map(|(_, answer)| answer);
     if answer["ready"] == false && told != Some(&answer) {
-        println!(
+        eprintln!(
             "rommarcade: jukebox: missing {}; install {}",
             answer["missing_elements"], answer["missing_packages"]
         );
