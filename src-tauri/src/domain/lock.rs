@@ -684,7 +684,7 @@ mod tests {
         assert!(!lock.authorized(&config));
     }
 
-    /// Names to type words, the form `generate_lock_routes.py` records.
+    /// Names to type words, the form the fixture records.
     fn shape(value: &Value) -> Value {
         match value {
             Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), shape(v))).collect(),
@@ -696,9 +696,9 @@ mod tests {
         }
     }
 
-    /// `tests/fixtures/lock_routes.json` comes from the live Python routes.
+    /// The page's half of `lock_routes.json` is `routeParity.spec.ts`.
     #[test]
-    fn every_answer_has_the_shape_the_python_route_sent() {
+    fn every_answer_has_the_shape_the_fixture_records() {
         let fixture: Value =
             serde_json::from_str(include_str!("../../tests/fixtures/lock_routes.json")).unwrap();
         let (config, lock) = enabled("fixture");
@@ -715,6 +715,22 @@ mod tests {
         answered("lock.kiosk.status", &lock.status(&config));
         answered("lock.unlock", &lock.unlock(&config, &json!(PIN)).unwrap());
         answered("lock.lock", &lock.relock(&config));
+        let pin = json!(PIN);
+        // These two also send the masked config, which is not the lock's.
+        let lock_only = |mut body: Value| {
+            assert!(body.as_object_mut().unwrap().remove("config").is_some());
+            body
+        };
+        answered(
+            "lock.enable",
+            &lock_only(lock.enable(&config, &pin).unwrap()),
+        );
+        answered("lock.pin", &lock.set_pin(&config, &pin, &pin).unwrap());
+        answered(
+            "lock.disable",
+            &lock_only(lock.disable(&config, &pin).unwrap()),
+        );
+        lock.enable(&config, &pin).unwrap();
         refused("lock.enable.gate", LockError::locked());
         refused("lock.pin.gate", LockError::locked());
         let wrong = json!("9999");

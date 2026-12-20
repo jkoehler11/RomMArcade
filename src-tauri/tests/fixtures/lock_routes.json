@@ -35,6 +35,31 @@
     "path": "/api/config",
     "status": 403
   },
+  "lock.disable": {
+    "body": {
+      "kiosk": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "POST",
+    "path": "/api/kiosk/disable",
+    "status": 200
+  },
   "lock.disable.wrong": {
     "body": {
       "attempts": "number",
@@ -45,6 +70,31 @@
     "method": "POST",
     "path": "/api/kiosk/disable",
     "status": 401
+  },
+  "lock.enable": {
+    "body": {
+      "kiosk": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "POST",
+    "path": "/api/kiosk/enable",
+    "status": 200
   },
   "lock.enable.gate": {
     "body": {
@@ -106,6 +156,31 @@
     },
     "method": "POST",
     "path": "/api/kiosk/lock",
+    "status": 200
+  },
+  "lock.pin": {
+    "body": {
+      "kiosk": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      },
+      "lock": {
+        "enabled": "bool",
+        "forced": "bool",
+        "has_pin": "bool",
+        "idle_seconds": "number",
+        "locked_until": "number",
+        "platforms": [],
+        "unlock_minutes": "number"
+      }
+    },
+    "method": "POST",
+    "path": "/api/kiosk/pin",
     "status": 200
   },
   "lock.pin.gate": {

@@ -16,6 +16,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 const state = vi.hoisted(() => ({
   kiosk: null as unknown as () => Promise<unknown>,
   toasts: [] as string[],
+  cabinet: false,
 }))
 
 const saveConfig = vi.fn()
@@ -55,10 +56,14 @@ vi.mock('@/composables/useToasts', () => ({
 }))
 
 vi.mock('@/composables/useStatus', () => ({
-  useStatusStore: () => ({ refreshStatus: async () => {} }),
+  useStatusStore: () => ({
+    refreshStatus: async () => {},
+    get kioskCabinet() { return { value: state.cabinet } },
+  }),
 }))
 
 import LockTimingCard from '@/components/settings/LockTimingCard.vue'
+import { takeMessage } from '@/lib/handoff'
 
 function lock(over: Record<string, unknown> = {}) {
   return { enabled: true, has_pin: true, unlock_minutes: 10, idle_seconds: 120, ...over }
@@ -110,6 +115,8 @@ beforeEach(() => {
   saveConfig.mockReset()
   kioskUnlock.mockReset()
   state.toasts = []
+  state.cabinet = false
+  sessionStorage.clear()
 })
 
 describe('Lock timing card', () => {
@@ -229,6 +236,44 @@ describe('Lock timing card', () => {
     expect((wrapper.get('#lockIdleSeconds').element as HTMLInputElement).readOnly).toBe(false)
     expect((wrapper.get('#lockUnlockMinutes').element as HTMLInputElement).value).toBe('3')
     expect(saveButton(wrapper)).toBeTruthy()
+  })
+
+  it('leaves its confirmation to the cabinet that replaces the page, once (#501)', async () => {
+    const wrapper = mountCard(async () => kioskAnswer())
+    await flushPromises()
+    saveConfig.mockResolvedValue(saveResponse({ unlock_minutes: 3 }, false))
+    state.cabinet = true
+    await wrapper.get('#lockUnlockMinutes').setValue('3')
+    await saveButton(wrapper).trigger('click')
+    await flushPromises()
+    expect(state.toasts).toEqual([])
+    expect(takeMessage()).toBe('Cabinet timing saved')
+    expect(takeMessage()).toBe('')
+  })
+
+  it('locks by itself when the unlock runs out, and keeps the draft (#500)', async () => {
+    vi.useFakeTimers()
+    try {
+      let authorized = true
+      const asked = vi.fn(async () => kioskAnswer({}, authorized))
+      const wrapper = mountCard(asked)
+      await vi.advanceTimersByTimeAsync(10)
+      await wrapper.get('#lockIdleSeconds').setValue('45')
+      authorized = false
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(wrapper.text()).toContain('Big Picture is locked')
+      const idle = wrapper.get('#lockIdleSeconds').element as HTMLInputElement
+      expect(idle.readOnly).toBe(true)
+      expect(idle.value).toBe('45')
+      expect(saveConfig).not.toHaveBeenCalled()
+      // Nothing left to watch for.
+      const calls = asked.mock.calls.length
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(asked).toHaveBeenCalledTimes(calls)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps a non-gate refusal inline and echoes the stored value', async () => {

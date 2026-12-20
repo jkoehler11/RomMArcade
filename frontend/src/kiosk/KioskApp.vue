@@ -15,6 +15,7 @@ import ToastStack from '@/components/layout/ToastStack.vue'
 import type { PadName } from '@/lib/padIntent'
 import { HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
 import { shelfHints, labelsForProfile } from '@/lib/controllerProfile'
+import { takeMessage } from '@/lib/handoff'
 import InputHint from '@/components/ui/InputHint.vue'
 
 const status = useStatusStore()
@@ -1215,6 +1216,8 @@ onMounted(async () => {
     window.location.replace('/')
     return
   }
+  const message = takeMessage()
+  if (message) toasts.toast(message, 'good')
   // The cabinet owns the screen from its first paint; the interval puts it
   // back if the compositor or a shortcut drops it.
   void setKioskFullscreen(true)
