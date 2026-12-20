@@ -1,0 +1,65 @@
+name: android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # A debug APK on every change, so a phone can try the branch (#625).
+  # Release signing comes later, with a key made once and kept as a secret.
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # Gradle 9.9 runs on Java up to 26.
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-linux-android, x86_64-linux-android, armv7-linux-androideabi, i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: android
+
+      - name: Android SDK parts the Gradle plugin asks for
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-37"
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+      - name: Clippy for Android
+        run: |
+          L="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$L/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$L/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$L/aarch64-linux-android26-clang"
+          cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android -- -D warnings
+
+      - name: Build the APK
+        run: |
+          npm ci --no-audit --no-fund
+          npx tauri android build --debug --apk --target aarch64 --target x86_64
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          mkdir dist
+          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
+            "dist/RomMArcade-${version}-android-debug.apk"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rommarcade-android-debug
+          path: dist/*.apk
+          if-no-files-found: error

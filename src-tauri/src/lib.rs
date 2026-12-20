@@ -13,11 +13,13 @@ pub mod gst_env;
 #[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod native;
+// No tray on Android: closing the app is the system's job there.
+#[cfg(desktop)]
 pub mod tray;
 pub mod webview_guard;
 pub mod window_state;
 
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
 /// The release and, in a stamped build, the commit: `RomMArcade 1.2 (abc1234)`.
@@ -30,7 +32,50 @@ fn version_line(build: &str) -> String {
     }
 }
 
+/// Closing the main window backgrounds RomMArcade to the tray so downloads,
+/// installs and uploads keep going; only Quit (or a shell without a tray) ends
+/// the app.
+#[cfg(desktop)]
+fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    use tauri::Emitter;
+    if window.label() != "main" {
+        return;
+    }
+    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+        let app = window.app_handle();
+        api.prevent_close();
+        if app.tray_by_id(tray::TRAY_ID).is_some() && window.hide().is_ok() {
+            let _ = app.emit("tray-hidden", ());
+            return;
+        }
+        app.exit(0);
+    }
+}
+
+/// Android closes and restores the app itself.
+#[cfg(mobile)]
+fn on_window_event(_window: &tauri::Window, _event: &tauri::WindowEvent) {}
+
+/// An Android app can write only in its own storage, and `HOME` points
+/// nowhere it may write.  Config, state and caches go where Android's
+/// `getFilesDir()` would put them: the app's folder for the running user.
+#[cfg(target_os = "android")]
+fn use_app_storage(identifier: &str) {
+    if std::env::var_os("ROMARCADE_HOME").is_some() {
+        return;
+    }
+    // Android gives each user a range of 100,000 app ids.
+    let user = unsafe { libc::getuid() } / 100_000;
+    let files = format!("/data/user/{user}/{identifier}/files");
+    std::env::set_var("ROMARCADE_HOME", &files);
+    std::env::set_var("HOME", &files);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    #[cfg(target_os = "android")]
+    use_app_storage(&context.config().identifier);
     // The updater runs a new AppImage with `--version` before it replaces the
     // old one, so the command line is answered before anything else starts.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -212,26 +257,25 @@ pub fn run() {
             commands::emulation::core_emulation_cheevos_login,
             commands::emulation::core_emulation_cheevos_logout
         ]);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(window_state::WindowState::default())
         .manage(core)
-        .manage(core_status)
-        // The single-instance plugin has to be first, and its deep-link
-        // feature forwards a URL passed to the second launch to the plugin.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            println!("rommarcade: second launch focused the running window");
-            let args = args.get(1..).unwrap_or_default();
-            if let cli::Action::Cabinet(platforms) = cli::parse(args) {
-                let core = app.state::<std::sync::Arc<commands::core::CoreState>>();
-                cli::force_cabinet(core.status.config(), &platforms);
-                backend::show_cabinet(app);
-            }
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
+        .manage(core_status);
+    // The single-instance plugin has to be first, and its deep-link feature
+    // forwards a URL passed to the second launch to the plugin.  Android runs
+    // one copy of an app by itself.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        println!("rommarcade: second launch focused the running window");
+        let args = args.get(1..).unwrap_or_default();
+        if let cli::Action::Cabinet(platforms) = cli::parse(args) {
+            let core = app.state::<std::sync::Arc<commands::core::CoreState>>();
+            cli::force_cabinet(core.status.config(), &platforms);
+            backend::show_cabinet(app);
+        }
+        commands::core::focus_main_window(app);
+    }));
+    builder
         .plugin(tauri_plugin_deep_link::init())
         // One gate for every command, before it runs: a ported write asks for
         // the operator exactly like the Python route it replaced.
@@ -256,23 +300,7 @@ pub fn run() {
                 }
             }
         })
-        .on_window_event(|window, event| {
-            // Closing the main window backgrounds RomMArcade to the tray so
-            // downloads, installs and uploads keep going; only Quit (or a
-            // shell without a tray) ends the app.
-            if window.label() != "main" {
-                return;
-            }
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let app = window.app_handle();
-                api.prevent_close();
-                if app.tray_by_id(tray::TRAY_ID).is_some() && window.hide().is_ok() {
-                    let _ = app.emit("tray-hidden", ());
-                    return;
-                }
-                app.exit(0);
-            }
-        })
+        .on_window_event(on_window_event)
         .setup(move |app| {
             // Where the AppImage / installer put the bundled native library and
             // catalogue JSONs.  The core opens on the first emulation read.
@@ -298,15 +326,12 @@ pub fn run() {
                         Err(message) => println!("rommarcade: deep link {raw}: {message}"),
                     }
                 }
-                if let Some(window) = link_app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
+                commands::core::focus_main_window(&link_app);
             });
             // A URL that started this process (Linux/Windows) arrives on argv
             // rather than through a second instance; hand it to the same
             // listener so the log records either route.
+            #[cfg(desktop)]
             app.deep_link().handle_cli_arguments(std::env::args());
             core_setup.facts.ran(core_setup.status.config());
             let service = backend::Service::default();
@@ -319,6 +344,7 @@ pub fn run() {
             // Linux, a post-map read elsewhere, both published to the webview.
             window_state::watch_main_window(app.handle());
             webview_guard::install(app.handle());
+            #[cfg(desktop)]
             if let Err(error) = tray::start(app.handle()) {
                 eprintln!("rommarcade: no tray icon: {error}");
             }
@@ -347,6 +373,6 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running RomMArcade");
 }
