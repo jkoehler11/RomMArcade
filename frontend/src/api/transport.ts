@@ -200,6 +200,25 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/highscores/status') {
     return invocation('core_highscores_status', {})
   }
+  if (upper === 'PUT' && path === '/api/config') {
+    return invocation('core_config_save', { body: body ?? {} })
+  }
+  if (upper === 'GET' && path === '/api/search') {
+    return invocation('core_search', { query: [...url.searchParams.entries()] })
+  }
+  const localBiosRoute = path.match(/^\/api\/bios\/local\/(\d+)$/)
+  if (upper === 'GET' && localBiosRoute) {
+    return invocation('core_bios_local', { platform: Number(localBiosRoute[1] ?? '') })
+  }
+  if (upper === 'POST' && path === '/api/bios/local/upload') {
+    return invocation('core_bios_local_upload', { body: body ?? {} })
+  }
+  if (upper === 'POST' && path === '/api/bios/local/delete') {
+    return invocation('core_bios_local_delete', { body: body ?? {} })
+  }
+  if (upper === 'POST' && path === '/api/bios/repair') {
+    return invocation('core_bios_repair', { body: body ?? {} })
+  }
   if (upper === 'POST' && path === '/api/firmware/upload') {
     return invocation('core_firmware_upload', { body: body ?? {} })
   }

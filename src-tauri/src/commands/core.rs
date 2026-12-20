@@ -87,6 +87,7 @@ pub struct CoreState {
     /// The active server's platforms as this computer plays them.
     pub platforms: super::platforms::PlatformsState,
     pub uploads: super::uploads::UploadState,
+    pub search: super::search::SearchState,
 }
 
 #[derive(Default)]
@@ -156,6 +157,7 @@ impl CoreState {
             emulation: super::emulation::EmulationState::new(&data_dir),
             platforms: Default::default(),
             uploads: Default::default(),
+            search: Default::default(),
         }
     }
 }
@@ -1806,7 +1808,7 @@ fn firmware_rows(platform_row: &Value, items: Vec<Value>, bios_root: &str) -> Ve
     out
 }
 
-fn emulation_bios_root(native: &NativeService) -> String {
+pub(crate) fn emulation_bios_root(native: &NativeService) -> String {
     native
         .emulibrary()
         .ok()
@@ -2607,6 +2609,7 @@ pub fn delete_rom_file_from(
     // The shelf and the platform counts mention this file; a removed game
     // also leaves the library short an entry.
     core.shelf.forget();
+    core.search.forget();
     let category = {
         let raw = or_empty(target.get("category"));
         if raw.is_empty() {
@@ -5560,6 +5563,7 @@ pub(crate) mod tests {
             emulation: super::super::emulation::EmulationState::new(&dir),
             platforms: Default::default(),
             uploads: Default::default(),
+            search: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5619,6 +5623,7 @@ pub(crate) mod tests {
             emulation: super::super::emulation::EmulationState::new(&dir),
             platforms: Default::default(),
             uploads: Default::default(),
+            search: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5741,6 +5746,7 @@ pub(crate) mod tests {
             emulation: super::super::emulation::EmulationState::new(dir),
             platforms: Default::default(),
             uploads: Default::default(),
+            search: Default::default(),
         }
     }
 

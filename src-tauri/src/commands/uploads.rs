@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -154,9 +155,10 @@ fn watch(core: &Arc<CoreState>, platform: i64, task: &str) {
     }
 }
 
-fn forget_lists(core: &CoreState) {
+pub(super) fn forget_lists(core: &CoreState) {
     core.shelf.forget();
     core.platforms.forget();
+    core.search.forget();
 }
 
 /// `GET /api/platforms/{x}/upload`: whether RomM already holds this name,
@@ -328,15 +330,33 @@ pub fn receive_firmware(
         if copied < length {
             return Err(cut_short());
         }
-        let client = active_client(core.status.config())?;
-        let uploaded = client
-            .upload_firmware_file(platform, name, &spool)
-            .map_err(|error| firmware_action_error("upload", error))?;
-        let firmware = firmware_list(core, &client, platform)?;
-        Ok(json!({"uploaded": uploaded, "firmware": firmware}))
+        send_firmware(core, platform, name, &spool)
     })();
     let _ = std::fs::remove_file(&spool);
     answer
+}
+
+/// A BIOS file on this disk into RomM, and RomM's list after it.
+pub fn send_firmware(
+    core: &CoreState,
+    platform: i64,
+    name: &str,
+    path: &Path,
+) -> Result<Value, CommandError> {
+    let size = std::fs::metadata(path).map(|meta| meta.len());
+    let refuse = |message: &str| Err(CommandError::new(400, message));
+    match size {
+        Err(_) => return refuse("That BIOS file could not be read."),
+        Ok(0) => return refuse("That BIOS file is empty."),
+        Ok(size) if size > FIRMWARE_LIMIT => return refuse("That BIOS file is larger than 2 GB."),
+        Ok(_) => {}
+    }
+    let client = active_client(core.status.config())?;
+    let uploaded = client
+        .upload_firmware_file(platform, name, path)
+        .map_err(|error| firmware_action_error("upload", error))?;
+    let firmware = firmware_list(core, &client, platform)?;
+    Ok(json!({"uploaded": uploaded, "firmware": firmware}))
 }
 
 #[tauri::command]

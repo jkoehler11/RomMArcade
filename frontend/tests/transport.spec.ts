@@ -527,7 +527,7 @@ describe('Rust core transport mapping', () => {
       expect(await invokeRoute(method, path, {})).toEqual({ handled: false })
     }
     expect(invoke).not.toHaveBeenCalled()
-    expect(await invokeRoute('PUT', '/api/config', {})).toEqual({ handled: false })
+    expect(await invokeRoute('POST', '/api/install', {})).toEqual({ handled: false })
     expect(invoke).toHaveBeenCalledExactlyOnceWith('core_lock_touch')
 
     // A binary upload never asks for a command, and still counts as activity.
@@ -567,10 +567,30 @@ describe('Rust core transport mapping', () => {
     expect(routeToCommand('POST', '/api/platforms/nes/upload?name=a.nes')).toBeNull()
   })
 
+  it('maps search, the settings save and the local BIOS files onto Rust', () => {
+    expect(routeToCommand('GET', '/api/search?q=a%20b&types=game&types=save')).toEqual({
+      command: 'core_search',
+      args: { query: [['q', 'a b'], ['types', 'game'], ['types', 'save']] },
+    })
+    expect(routeToCommand('GET', '/api/bios/local/4')).toEqual({
+      command: 'core_bios_local',
+      args: { platform: 4 },
+    })
+    const body = { platform_id: 4, name: 'a.bin' }
+    for (const [method, path, command] of [
+      ['PUT', '/api/config', 'core_config_save'],
+      ['POST', '/api/bios/local/upload', 'core_bios_local_upload'],
+      ['POST', '/api/bios/local/delete', 'core_bios_local_delete'],
+      ['POST', '/api/bios/repair', 'core_bios_repair'],
+    ] as const) {
+      expect(routeToCommand(method, path, body)).toEqual({ command, args: { body } })
+    }
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],
-      ['PUT', '/api/config'],
+      ['POST', '/api/install'],
       ['GET', '/api/servers/srv_1'],
       ['GET', '/api/downloads'],
       ['GET', '/api/cover/1'],

@@ -31,7 +31,7 @@ const PROBE_INTERVAL: Duration = Duration::from_secs(30);
 /// Query parameters as the page sent them: keys repeat.
 pub type Query = Vec<(String, String)>;
 
-fn first<'a>(query: &'a Query, key: &str) -> &'a str {
+pub(super) fn first<'a>(query: &'a Query, key: &str) -> &'a str {
     query
         .iter()
         .find(|(name, _)| name == key)
@@ -39,7 +39,7 @@ fn first<'a>(query: &'a Query, key: &str) -> &'a str {
 }
 
 /// Every value of a repeated key; one value may also hold several by comma.
-fn all(query: &Query, key: &str) -> Vec<String> {
+pub(super) fn all(query: &Query, key: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, value) in query.iter().filter(|(name, _)| name == key) {
         for part in value.split(',').map(str::trim) {
@@ -51,12 +51,12 @@ fn all(query: &Query, key: &str) -> Vec<String> {
     out
 }
 
-fn number(query: &Query, key: &str, default: i64, low: i64, high: i64) -> usize {
+pub(super) fn number(query: &Query, key: &str, default: i64, low: i64, high: i64) -> usize {
     let value = first(query, key).parse::<i64>().unwrap_or(default);
     value.clamp(low, high) as usize
 }
 
-fn flag(query: &Query, key: &str) -> bool {
+pub(super) fn flag(query: &Query, key: &str) -> bool {
     matches!(
         first(query, key).to_lowercase().as_str(),
         "1" | "true" | "yes"
@@ -188,6 +188,13 @@ fn restore(core: &CoreState, server: &str) -> Option<Copy> {
         total,
         items: Arc::new(items),
     })
+}
+
+/// Drop the library of an earlier run: the profile now points elsewhere.
+pub fn discard_saved(core: &CoreState, server: &str) {
+    if let Some(path) = snapshot_path(core, server) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn save(core: &CoreState, copy: &Copy) {
@@ -330,6 +337,7 @@ pub(crate) fn cached_rom(core: &CoreState, rom_id: i64) -> Option<Value> {
 /// the game counts.
 fn reload(core: &CoreState) -> Result<Library, CommandError> {
     core.shelf.forget();
+    core.search.forget();
     std::thread::scope(|scope| {
         scope.spawn(|| {
             if let Err(error) = sidecar_call(core, "/api/roms?fresh=1&limit=1") {
@@ -539,7 +547,7 @@ pub(crate) fn on_platform(rom: &Value, platform: &Value) -> bool {
 
 // -- lists ------------------------------------------------------------------
 
-fn visible(core: &CoreState, library: &Library) -> Vec<Value> {
+pub(super) fn visible(core: &CoreState, library: &Library) -> Vec<Value> {
     let (hidden, allow) = visibility_sets(core.status.config());
     shelf_roms(&library.items, &hidden, &allow)
 }
