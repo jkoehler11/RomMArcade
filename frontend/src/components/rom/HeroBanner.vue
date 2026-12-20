@@ -44,8 +44,8 @@ function go(): void {
     <div v-if="rom.cover" class="hero-aura" aria-hidden="true">
       <img :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
     </div>
-    <!-- Phones only (arcade.css): full-width art behind the text, like
-         RecompLauncher's home banner. Lazy, so a desktop never fetches it. -->
+    <!-- The game's wide art behind the text, like RecompLauncher's home
+         banner (arcade.css lays it out per screen size). -->
     <div v-if="wideSrc" class="hero-wide" aria-hidden="true">
       <img :src="wideSrc" alt="" loading="lazy" @error="wideFailed = true">
     </div>

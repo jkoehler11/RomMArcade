@@ -67,9 +67,9 @@ const status = useStatusStore()
 // shell move focus here when something above the page unmounts under the
 // person's hands (#343), and keeps it out of the Tab order everywhere else.
 const viewEl = ref<HTMLElement | null>(null)
-// On a phone's home page the bar lies over the banner art, clear until the
-// art has scrolled away, then solid again.
-const overArt = computed(() => artUnderBar.value && !wide.value)
+// Over a page's banner art (a phone's home, any game page) the bar lies
+// clear until the art has scrolled away, then solid again.
+const overArt = computed(() => artUnderBar.value)
 const pastArt = ref(false)
 useEventListener(viewEl, 'scroll', () => { pastArt.value = (viewEl.value?.scrollTop ?? 0) > 380 }, { passive: true })
 watchEffect(() => setPageScroller(viewEl.value), { flush: 'post' })
@@ -393,7 +393,7 @@ onBeforeUnmount(() => {
    that behaviour rather than teaching every view a new rule. */
 .view { width: 100%; min-width: 0; }
 /* The gutter keeps columns from reflowing when a page outgrows the window. */
-.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
+.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; container-type: inline-size; }
 .page-scroll.locked { overflow: hidden; }
 /* Programmatic focus only: a ring around the whole page reads as a broken
    layout, and the landmark's own name is what announces the move. */

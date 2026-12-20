@@ -1878,3 +1878,48 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
   .game-hero-actions .btn.primary { flex: 1 1 auto; min-width: 0; justify-content: center; }
   .game-hero-actions .btn.hero-more { width: 50px; flex: none; }
 }
+
+/* ---------- the desktop's game page and home banner, after RecompLauncher's ----------
+   The game page's banner (or its cover, blurred) runs the full width of the
+   scrolling area from its very top, under the top bar, and fades into the
+   page; the cover, title and buttons sit over its lower part.  It is laid
+   against the page column (.view), not the hero, so it can reach past the
+   column's padding and width: 100cqw is the scroller's width. */
+@media (min-width: 700px) {
+  .game-hero, .game-hero.has-banner {
+    position: static; overflow: visible; border: 0; border-radius: 0; background: transparent;
+    padding: 0; align-items: end;
+    min-height: calc(clamp(440px, 44vw, 640px) - clamp(22px, 3.2vw, 44px) - 120px);
+    padding-top: clamp(150px, 18vw, 300px);
+  }
+  .game-hero > .hero-aura {
+    z-index: -1; top: 0; bottom: auto; left: calc(50% - 50cqw); right: auto;
+    width: 100cqw; height: clamp(440px, 44vw, 640px);
+  }
+  .game-hero > .hero-aura img { object-position: 50% 30%; }
+  .game-hero > .hero-aura::after,
+  .game-hero .hero-aura.hero-banner::after {
+    background:
+      linear-gradient(180deg, rgba(8, 12, 22, .5) 0%, rgba(8, 12, 22, 0) 18%, rgba(8, 12, 22, 0) 42%, rgba(8, 12, 22, .78) 78%, var(--bg) 100%),
+      linear-gradient(90deg, rgba(8, 12, 22, .55) 0%, rgba(8, 12, 22, 0) 45%);
+  }
+  .game-hero .art { box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .75); }
+  .game-title { text-shadow: 0 2px 20px rgba(0, 0, 0, .5); }
+  .breadcrumbs { position: relative; z-index: 2; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
+  .breadcrumbs a, .breadcrumbs .crumb-name { color: rgba(244, 248, 252, .82); }
+
+  /* Home: the featured game's wide art fills the whole card, darkened on the
+     left where the words are; its cover moves to the right. */
+  .hero { min-height: clamp(340px, 34vw, 480px); grid-template-columns: minmax(0, 1fr) minmax(140px, 200px); align-items: end; padding: clamp(24px, 3vw, 44px); }
+  .hero > .hero-aura { display: none; }
+  .hero > .hero-wide { display: block; position: absolute; inset: 0; z-index: 0; }
+  .hero > .hero-wide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+  .hero > .hero-wide::after {
+    content: ""; position: absolute; inset: 0;
+    background:
+      linear-gradient(90deg, rgba(11, 18, 32, .92) 0%, rgba(11, 18, 32, .7) 34%, rgba(11, 18, 32, .1) 70%, rgba(11, 18, 32, .25) 100%),
+      linear-gradient(180deg, rgba(11, 18, 32, 0) 55%, rgba(11, 18, 32, .6) 100%);
+  }
+  .hero > .hero-art { order: 2; align-self: end; box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .75); }
+  .hero-title { font-size: clamp(30px, 3.6vw, 52px); text-shadow: 0 2px 20px rgba(0, 0, 0, .5); }
+}
