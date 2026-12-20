@@ -23,7 +23,7 @@ interface RouteEntry {
 }
 
 const fixture = JSON.parse(
-  readFileSync(resolve(__dirname, '../../tests/fixtures/lock_routes.json'), 'utf8'),
+  readFileSync(resolve(__dirname, '../../src-tauri/tests/fixtures/lock_routes.json'), 'utf8'),
 ) as Record<string, RouteEntry>
 
 /** Every route in the family, so a new one without a fixture entry fails here. */

@@ -25,8 +25,7 @@ beside it, so the transfer can be stopped without leaving the page.
 
 The hero's background is the game's wide banner art when RomM has any: a `hero` artwork slot once
 the server provides one, otherwise ScreenScraper's `fanart`, otherwise the first screenshot. The
-service proxies and caches the picked image at `/api/hero/<rom_id>`; the detail payload carries
-`hero` and `hero_source`. With no wide art, the cover is blurred into the aura instead, and a
+app caches the picked image. With no wide art, the cover is blurred into the aura instead, and a
 banner that fails to load falls back to that same cover aura.
 
 ## The rail

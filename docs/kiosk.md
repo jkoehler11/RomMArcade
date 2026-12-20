@@ -50,16 +50,15 @@ What follows from that:
   (`RetroArch stopped right after starting (exit 127).`). The argv and the child
   output are in `<data>/launcher.log`, where an operator can read them.
 
-The service is still the gate. The page is the surface; `/api/config`,
-`/api/install` and the rest answer 403 to a cabinet with no operator cookie,
-whatever the page looks like.
+The app behind the page is the gate, not the page. It refuses settings, installs
+and the rest until the PIN is entered, whatever the page looks like.
 
 ## Turning it on and off
 
 **From the app:** Settings, Kiosk.
 
 1. **Set a 4-digit PIN.** Nothing is stored but a scrypt hash and a salt; the PIN
-   never leaves the service and is never logged.
+   never leaves this computer and is never logged.
 2. **Turn on kiosk mode.** It asks for the PIN again, then opens the cabinet view
    fullscreen.
 
@@ -91,23 +90,19 @@ that long with no input — keyboard, pointer or gamepad. Any input cancels it.
 
 ## Deep links on a cabinet
 
-RomM's Play button on a phone posts to `/api/deeplink`, and that write is allowed
-while kiosk mode is on, because it is how a game starts from another device. On a
+A `rommarcade://` link opened on the cabinet is allowed while kiosk mode is on. On a
 cabinet the link is taken as an instruction: an installed game launches, a game
 that is not installed (or sits on a platform this cabinet does not show) is
 refused with a message instead of opening a page that does not exist here.
 
 ## Fullscreen
 
-**F11** toggles the window, in the app and on the cabinet page. It goes through the
-service (`POST /api/window/fullscreen`) because in the desktop app the webview
-window owns the screen, not the document — a page-level fullscreen would leave the
+**F11** toggles the window, in the app and on the cabinet page. It is
+the window that goes fullscreen, because the window owns the screen, not the document — a page-level fullscreen would leave the
 title bar behind on some backends. A kiosk launch starts fullscreen, and on a
 cabinet F11 is allowed while kiosk is on: it changes no setting.
 
-In a browser tab the service answers 409 ("the browser owns fullscreen") and the
-key is left alone, which is what Chrome and Firefox do with F11 anyway. Settings,
-Display has the same button, with F11 as its title.
+Settings, Display has the same button, with F11 as its title.
 
 ## Driving it without a keyboard
 
@@ -194,49 +189,30 @@ indistinguishable from a missing library.
 | `desktop` | everything the active provider supports |
 
 These are *emulator* limits, not RomMArcade limits, and they move with RetroArch
-cores and overclocks. The table ships in `rommarcade/hardware.py`; the tier is
+cores and overclocks. The tier is
 detected from `/proc/device-tree/model` and stored as a setting only when you
 override it.
 
 ## Starting it at boot
 
-A cabinet should boot into the wall with no desktop in the way. Two pieces, and
-both ship in `packaging/`: `rommarcade.service` runs the service, `rommarcade-kiosk.service`
-puts `cage` in front of `rommarcade kiosk` so the window is the whole screen.
+A cabinet should boot into the wall with no desktop in the way.
+`packaging/rommarcade-kiosk.service` puts `cage` in front of `rommarcade kiosk`, so the window is the
+whole screen. Put the AppImage, or a link to it, at `~/.local/bin/rommarcade`, then:
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp packaging/rommarcade.service packaging/rommarcade-kiosk.service ~/.config/systemd/user/
+cp packaging/rommarcade-kiosk.service ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now rommarcade.service rommarcade-kiosk.service
+systemctl --user enable --now rommarcade-kiosk.service
+loginctl enable-linger "$USER"     # start at boot, without a login
 ```
 
-They are separate on purpose: a renderer crash costs the screen, not the library,
-and the PIN is checked by the service. `cage` needs the display devices, so on a Pi
-that means `video` and `render` groups for the account that runs it.
+`cage` needs the display devices, so on a Pi that means the `video` and `render` groups for the
+account that runs it.
 
-A browser on top of `cage` also works, and is what the older note below describes.
-With `cage` and Chromium (WebKitGTK is the slowest renderer available on a Pi):
-
-```ini
-# ~/.config/systemd/user/rommarcade-kiosk.service
-[Unit]
-Description=RomMArcade kiosk
-After=graphical-session.target
-
-[Service]
-ExecStart=/usr/bin/cage -- /usr/bin/chromium --kiosk --app=http://127.0.0.1:8790/ \
-  --noerrdialogs --disable-pinch --overscroll-history-navigation=0
-Restart=always
-
-[Install]
-WantedBy=graphical-session.target
-```
-
-Run the service separately (`rommarcade serve --host 127.0.0.1` as its own unit)
-so a Chromium crash does not take the library with it. The browser kiosk keeps
-the PIN working: the dialog is drawn by the page, and the unlock is checked by
-the service.
+A cabinet set up before 0.22 also has `rommarcade.service`, or a browser pointed at port 8790. Both
+used the background service that ended with 0.21.27: run
+`systemctl --user disable --now rommarcade.service` and use the unit above.
 
 ## Troubleshooting
 

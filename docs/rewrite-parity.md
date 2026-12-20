@@ -1,5 +1,8 @@
 # Python route parity
 
+History: the Python service is gone from this repository, and its last version is 0.21.27. This
+table records where each of its routes went.
+
 Every route the Python API answers has one row below. State is one of `ported`
 (the Rust command is the only implementation and the Vue transport calls it),
 `in progress` (planned or partly written, still served by Python),

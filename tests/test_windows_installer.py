@@ -75,8 +75,7 @@ class DispatchJob(unittest.TestCase):
             "docs/updating.md tells people to run `rommarcade --version`; the job "
             "has to run the same thing or it tests a path nobody uses",
         )
-        self.assertIn("-FilePath 'RomMArcade'", JOB)
-        self.assertNotIn("-FilePath $app", JOB)
+        self.assertIn("(& RomMArcade status", JOB)
 
     def test_the_job_fails_when_the_name_does_not_resolve(self):
         self.assertIn("RomMArcade does not resolve by name in a fresh environment", JOB)

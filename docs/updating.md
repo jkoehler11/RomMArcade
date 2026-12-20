@@ -68,21 +68,6 @@ What it does depends on how this copy was installed:
 Progress is a real job: downloading with byte counts, then installing, then
 restarting. If the window has to close for the swap, the app reopens by itself.
 
-### A headless service is updated, but it is not restarted for you
-
-`rommarcade serve` has no window to close and nothing to start the new copy, so
-an update replaces the file and stops there: the job ends with
-"The update is installed. Restart the RomMArcade service to run it." The running
-process keeps serving the old code until you restart it, and the file on disk is
-already the new build. If a service manager supervises the process, restart it
-after an update (or let its restart policy do it); nothing is lost by waiting,
-because the swap is already complete.
-
-The same ending is used wherever this process cannot come back by itself: a macOS
-install that finishes in the installer, and the browser fallback the desktop uses
-when no window appears. The card drops its **Reload** button in those cases, since
-a page reload would only reload the old build, and says to start RomMArcade again
-the same way it was started.
 
 ## When it cannot install
 
@@ -177,6 +162,17 @@ A full 40-character commit and the 7-character stamp `--version` prints are the 
 comparison cuts both to seven characters before comparing them, so a published sha cannot make
 every up-to-date copy look like a rebuild of itself.
 
+## Moving from 0.21.27 or older
+
+Versions up to 0.21.27 were written in Python. Later ones are the same app rebuilt in Rust, and the
+update button installs them the usual way. Servers, settings, installed games, saves and play
+history stay where they are.
+
+- `rommarcade serve` (a browser, or a service without a window) is gone. See
+  [Browser and headless use](configuration.md#browser-and-headless-use) before updating such a setup.
+- To go back, install [0.21.27](https://github.com/jkoehler11/RomMArcade/releases/tag/v0.21.27) over
+  the new version. It stays downloadable.
+
 ## Checking without the app
 
 ```bash
@@ -185,14 +181,4 @@ curl -s https://api.github.com/repos/jkoehler11/RomMArcade/releases/latest \
 rommarcade --version
 ```
 
-The running app exposes the same state it shows in the button:
-
-```bash
-curl -s http://127.0.0.1:8790/api/update | python3 -m json.tool
-curl -s -X POST http://127.0.0.1:8790/api/update/check -d '{"force": true}' \
-  -H 'Content-Type: application/json'
-```
-
-`checked_at`, `latest`, `available`, `error` and the job's status are all in there;
-the job also carries `restart_required` when the process that installed the update
-cannot reopen itself.
+`rommarcade status` prints the version, the RomM server and EmuLibrary.
