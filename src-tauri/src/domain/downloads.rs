@@ -1589,12 +1589,15 @@ mod tests {
             .add_rom(&rom, &mapping_of(&dir), client_of(&stub))
             .unwrap();
         wait_for(|| status_of(&first, &job["id"]) == "downloading");
-        let next = manager_at(&dir, 1);
+        // The next run finds the file as this one left it.
+        let later = temp_dir("queue-later");
+        fs::copy(dir.join("transfers.json"), later.join("transfers.json")).unwrap();
+        let next = manager_at(&later, 1);
         let left = next.left();
         assert_eq!(left[0]["rom_id"], 5);
         assert!(left[0].get("received").is_none());
         next.settle_left(left[0]["id"].as_str().unwrap());
-        assert!(manager_at(&dir, 1).left().is_empty());
+        assert!(manager_at(&later, 1).left().is_empty());
         first.cancel(job["id"].as_str().unwrap()).unwrap();
     }
 
