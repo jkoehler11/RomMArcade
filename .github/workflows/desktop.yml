@@ -167,6 +167,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
+          # C code in the cache is tied to the glibc it was compiled against.
+          key: ${{ matrix.os }}
 
       - name: Linux webkit dependencies
         if: runner.os == 'Linux'
