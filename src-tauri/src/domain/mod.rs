@@ -11,6 +11,7 @@ pub mod deeplink;
 pub mod displays;
 pub mod downloads;
 pub mod emulator_updates;
+pub mod hardware;
 pub mod highscores;
 pub mod inputs;
 pub mod launching;

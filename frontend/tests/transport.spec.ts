@@ -539,6 +539,34 @@ describe('Rust core transport mapping', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
+  it('routes platforms, the library layout and a game page', () => {
+    for (const [method, path, command, args] of [
+      ['GET', '/api/platforms', 'core_platforms', {}],
+      ['GET', '/api/platforms?all=1', 'core_platforms_all', {}],
+      ['GET', '/api/library', 'core_library', {}],
+      ['GET', '/api/roms/7', 'core_rom', { rom: 7 }],
+      [
+        'GET',
+        '/api/platforms/my%20nes/upload?name=A%20%26%20B.nes&size=12',
+        'core_upload_check',
+        { platform: 'my nes', name: 'A & B.nes', size: 12 },
+      ],
+    ] as const) {
+      expect(routeToCommand(method, path)).toEqual({ command, args })
+    }
+    const body = { fs_slug: 'nes' }
+    expect(routeToCommand('POST', '/api/platforms', body)).toEqual({
+      command: 'core_platform_add',
+      args: { body },
+    })
+    expect(routeToCommand('POST', '/api/library', body)).toEqual({
+      command: 'core_library_save',
+      args: { body },
+    })
+    // The bytes themselves go by plain HTTP.
+    expect(routeToCommand('POST', '/api/platforms/nes/upload?name=a.nes')).toBeNull()
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],

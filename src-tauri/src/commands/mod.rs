@@ -2,6 +2,8 @@ pub mod core;
 pub mod emulation;
 pub mod lock;
 pub mod music;
+pub mod platforms;
 pub mod shelf;
 pub mod status;
+pub mod uploads;
 pub mod window;

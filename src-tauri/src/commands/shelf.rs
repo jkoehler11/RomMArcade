@@ -15,6 +15,7 @@ use super::core::{
     play_next_from, sidecar_call, virtual_collections_from, visibility_sets, CommandError,
     CoreState, VIRTUAL_KINDS,
 };
+use super::platforms::platforms;
 use crate::domain::config::truthy;
 use crate::domain::library::{
     self, page_library, positive_float, release_timestamp_ms, rom_genres, shelf_roms, sort_roms,
@@ -106,6 +107,26 @@ impl ShelfState {
         lock(&self.copy)
             .clone()
             .filter(|copy| copy.server == server)
+    }
+
+    /// Games per platform folder, once the library was read in this run.
+    pub fn counts(&self, server: &str) -> Option<HashMap<String, i64>> {
+        let copy = self.copy_of(server)?;
+        let mut out = HashMap::new();
+        for rom in copy
+            .items
+            .iter()
+            .filter(|rom| !truthy(&rom["hidden_sibling"]))
+        {
+            let slug = or_empty(rom.get("platform_fs_slug"));
+            let slug = if slug.is_empty() {
+                or_empty(rom.get("platform_slug"))
+            } else {
+                slug
+            };
+            *out.entry(slug).or_default() += 1;
+        }
+        Some(out)
     }
 
     /// The next reader builds the library again.
@@ -342,14 +363,8 @@ fn id_set(answer: Result<Value, CommandError>) -> HashSet<i64> {
 }
 
 impl Shelf {
-    /// The platform rows, with the folder and emulator of each, come from the
-    /// sidecar until EmuLibrary's mapping can be read without Python.
     fn open(core: &CoreState) -> Result<Self, CommandError> {
-        let mut answer = sidecar_call(core, "/api/platforms")?;
-        let platforms = match answer["platforms"].take() {
-            Value::Array(platforms) => platforms,
-            _ => Vec::new(),
-        };
+        let platforms = platforms(core)?;
         let mut by_key = HashMap::new();
         for (index, platform) in platforms.iter().enumerate() {
             for key in ["id", "slug", "fs_slug"] {
@@ -439,6 +454,11 @@ impl Shelf {
             "genres": rom_genres(rom),
         })
     }
+}
+
+/// Shelf rows for games from any source.
+pub(crate) fn rows_for(core: &CoreState, roms: &[&Value]) -> Result<Vec<Value>, CommandError> {
+    Ok(Shelf::open(core)?.rows(core, roms))
 }
 
 /// `_public_mapping`: what the page may rely on, whatever the platform row has.
@@ -782,6 +802,7 @@ pub fn core_library_refresh(core: tauri::State<'_, Arc<CoreState>>) -> Result<Va
 mod tests {
     use super::*;
     use crate::commands::core::tests::{core_for, stub_log};
+    use crate::commands::platforms::copy_key;
 
     fn game(id: i64, name: &str, genres: &[&str]) -> Value {
         json!({
@@ -802,22 +823,20 @@ mod tests {
         dir
     }
 
-    /// A core whose sidecar answers one platform, and whose RomM answers
+    /// A core that knows one platform, and whose RomM answers
     /// `answers` in turn.
     fn core(name: &str, answers: Vec<(u16, Value)>) -> (CoreState, Arc<Mutex<Vec<String>>>) {
         let (url, log) = stub_log(answers);
         let dir = temp(name);
         let mut core = core_for(&dir, &url);
         core.cache_dir = dir;
-        let platforms = json!({"platforms": [{
-            "id": 1, "slug": "nes", "fs_slug": "nes", "family_name": "Nintendo",
-            "local": {"platform": "nes", "path": "/games/nes", "launcher": "mesen",
-                      "exists": true, "ready": true, "installed_count": 4},
-        }]});
-        let (sidecar, _) = stub_log(vec![(200, platforms); 8]);
-        let port = sidecar.rsplit(':').next().unwrap().parse().unwrap();
-        core.sidecar_port
-            .store(port, std::sync::atomic::Ordering::Relaxed);
+        core.platforms.put(
+            copy_key(&core),
+            vec![json!({
+                "id": 1, "slug": "nes", "fs_slug": "nes", "family_name": "Nintendo",
+                "local": {"platform": "nes", "path": "/games/nes", "launcher": "mesen"},
+            })],
+        );
         (core, log)
     }
 

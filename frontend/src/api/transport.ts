@@ -399,6 +399,29 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/platforms/supported') {
     return invocation('core_supported_platforms', {})
   }
+  if (path === '/api/platforms') {
+    if (upper === 'GET') {
+      const all = ['1', 'true', 'yes'].includes((url.searchParams.get('all') ?? '').toLowerCase())
+      return invocation(all ? 'core_platforms_all' : 'core_platforms', {})
+    }
+    if (upper === 'POST') return invocation('core_platform_add', { body: body ?? {} })
+  }
+  const uploadCheckRoute = path.match(/^\/api\/platforms\/([^/]+)\/upload$/)
+  if (upper === 'GET' && uploadCheckRoute) {
+    return invocation('core_upload_check', {
+      platform: decodeURIComponent(uploadCheckRoute[1] ?? ''),
+      name: url.searchParams.get('name') ?? '',
+      size: Number(url.searchParams.get('size')) || 0,
+    })
+  }
+  if (path === '/api/library') {
+    if (upper === 'GET') return invocation('core_library', {})
+    if (upper === 'POST') return invocation('core_library_save', { body: body ?? {} })
+  }
+  const romRoute = path.match(/^\/api\/roms\/(\d+)$/)
+  if (upper === 'GET' && romRoute) {
+    return invocation('core_rom', { rom: Number(romRoute[1] ?? '') })
+  }
   if (upper === 'GET' && path === '/api/installs') {
     return invocation('core_installs', {})
   }

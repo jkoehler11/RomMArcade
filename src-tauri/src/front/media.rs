@@ -16,6 +16,7 @@ use crate::commands::core::{
     active_client, active_server_id, fetch_detail_rom, int_of, or_empty, rom_achievements_from,
     rom_media_from, visibility_sets, CommandError, CoreState, VIRTUAL_KINDS,
 };
+use crate::commands::platforms::platforms;
 use crate::commands::shelf::cached_rom;
 use crate::domain::library::rom_platform_visible;
 use crate::domain::romm::{quote_segment, RomMClient, USER_AGENT};
@@ -27,6 +28,7 @@ const COVER_LIMIT: u64 = 12 * MB;
 const HERO_LIMIT: u64 = 12 * MB;
 const BADGE_LIMIT: u64 = MB;
 const ICON_LIMIT: u64 = 2 * MB;
+const LOGO_LIMIT: u64 = 2 * MB;
 const SCREENSHOT_LIMIT: u64 = 4 * MB;
 const MEDIA_LIMIT: u64 = 64 * MB;
 
@@ -47,6 +49,7 @@ pub fn route(core: &CoreState, request: &Request) -> Option<Answer> {
         ["hero", rom] => hero(core, id(rom)?),
         ["badge", rom, badge] => self::badge(core, id(rom)?, id(badge)?, request.flag("lock")),
         ["screenshot" | "state-screenshot", shot] => screenshot(core, id(shot)?),
+        ["platform-logo", platform] => platform_logo(core, id(platform)?),
         ["platform-icon", key] if icon_name(key) => {
             platform_icon(core, &key.to_lowercase(), request.query("alt"))
         }
@@ -378,7 +381,7 @@ fn music_stream(core: &CoreState, file_id: i64, range: &str) -> Answer {
 }
 
 /// Wide artwork for a game's banner, best first (`_hero_candidates`).
-fn hero_candidates(rom: &Value) -> Vec<(&'static str, String)> {
+pub(crate) fn hero_candidates(rom: &Value) -> Vec<(&'static str, String)> {
     let mut out: Vec<(&'static str, String)> = Vec::new();
     let mut add = |source: &'static str, reference: String| {
         let reference = reference.trim();
@@ -447,6 +450,44 @@ fn hero_candidates(rom: &Value) -> Vec<(&'static str, String)> {
         add("screenshot", format!("/api/screenshots/{id}/content"));
     }
     out
+}
+
+fn platform_logo(core: &CoreState, platform_id: i64) -> Answer {
+    const CACHE: &str = "max-age=604800";
+    let server = server_id(core)?;
+    let file = CacheFile::new(core, "logos", &server, &platform_id.to_string());
+    if let Some(reply) = file.read("image/png", CACHE) {
+        return Ok(reply);
+    }
+    let reference = platforms(core)?
+        .iter()
+        .find(|platform| int_of(platform.get("id")) == platform_id)
+        .map(|platform| or_empty(platform.get("url_logo")))
+        .filter(|reference| !reference.is_empty())
+        .ok_or_else(|| CommandError::new(404, "This platform has no logo."))?;
+    let (declared, data) = if is_absolute(&reference) {
+        fetch_absolute(&reference, LOGO_LIMIT)?
+    } else {
+        fetch(
+            &active_client(core.status.config())?,
+            &reference,
+            20,
+            LOGO_LIMIT,
+        )?
+    };
+    let content_type = image_type(&data, &declared);
+    if data.len() as u64 > LOGO_LIMIT || !content_type.starts_with("image/") {
+        return Err(CommandError::new(
+            502,
+            "That platform logo is not a picture.",
+        ));
+    }
+    let (content_type, data) = match super::logo::tile(&data) {
+        Some(tile) => ("image/png".to_string(), tile),
+        None => (content_type, data),
+    };
+    file.write(&data, &json!({"type": content_type}));
+    Ok(Reply::bytes(&content_type, CACHE, data))
 }
 
 fn hero(core: &CoreState, rom_id: i64) -> Answer {
@@ -1173,7 +1214,6 @@ mod tests {
             "/api/platform-icon/..",
             "/api/collections/3",
             "/api/roms/7",
-            "/api/platform-logo/1",
         ] {
             let request = Request {
                 method: "GET".to_string(),

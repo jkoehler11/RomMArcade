@@ -9,6 +9,7 @@
 //! It speaks just enough HTTP/1.1 for one browser on the same machine: one
 //! thread per connection, bodies by `Content-Length` only.
 
+mod logo;
 pub mod media;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -20,6 +21,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::commands::core::{sidecar_call, CommandError, CoreState};
+use crate::commands::uploads;
+use crate::domain::lock::LockError;
 
 const HEAD_LIMIT: u64 = 64 * 1024;
 /// An idle keep-alive connection gives its thread back after this long.
@@ -187,6 +190,13 @@ impl Front {
                 )
             } else if let Some(reply) = self.answer(&request) {
                 reply
+            } else if let Some(reply) = self.upload(&request, &mut reader) {
+                let _ = write_reply(&mut writer, reply, head, false);
+                // Closing on bytes the browser still sends would lose the
+                // answer, so read what is left of them.
+                let _ = writer.shutdown(Shutdown::Write);
+                let _ = std::io::copy(&mut reader, &mut std::io::sink());
+                return;
             } else {
                 match self.relay(&request, &mut reader, &mut writer) {
                     Ok(()) => return,
@@ -220,6 +230,37 @@ impl Front {
                 .map(|result| result.unwrap_or_else(Reply::from));
         }
         Some(self.asset(&request.path))
+    }
+
+    /// The two uploads whose body is the file itself.
+    fn upload(&self, request: &Request, reader: &mut dyn Read) -> Option<Reply> {
+        if request.method != "POST" {
+            return None;
+        }
+        let parts: Vec<&str> = request.path.split('/').collect();
+        let platform = match parts.as_slice() {
+            ["", "api", "platforms", platform, "upload"] => Some(percent_decode(platform, false)),
+            ["", "api", "firmware", "upload-stream"] => None,
+            _ => return None,
+        };
+        if !self.core.operator.writes_allowed(self.core.status.config()) {
+            return Some(Reply::from(CommandError::from(LockError::locked())));
+        }
+        let (name, length) = (request.query("name"), request.content_length());
+        let answer = match platform {
+            Some(platform) => {
+                let folder = request.query("folder");
+                uploads::receive_rom(&self.core, &platform, name, folder, length, reader)
+            }
+            None => {
+                let platform = request.query("platform_id").parse().unwrap_or(0);
+                uploads::receive_firmware(&self.core, platform, name, length, reader)
+            }
+        };
+        Some(match answer {
+            Ok(answer) => Reply::json(200, &answer),
+            Err(error) => Reply::from(error),
+        })
     }
 
     /// The sidecar's status with the sections Rust owns in place of its own.
@@ -498,6 +539,30 @@ pub(crate) mod tests {
             front.port,
             &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
         )
+    }
+
+    #[test]
+    fn a_refused_upload_still_gets_its_answer() {
+        let front = front();
+        let body = "x".repeat(3 * 1024 * 1024);
+        for (target, sentence) in [
+            (
+                "/api/platforms/nes/upload",
+                "A file name (?name=) is required.",
+            ),
+            ("/api/firmware/upload-stream?name=a", "are required."),
+        ] {
+            let answer = send(
+                front.port,
+                &format!(
+                    "POST {target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\
+                     Content-Length: {}\r\n\r\n{body}",
+                    body.len()
+                ),
+            );
+            assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+            assert!(answer.contains(sentence), "{answer}");
+        }
     }
 
     /// A sidecar that records each request and answers with a fixed body.
