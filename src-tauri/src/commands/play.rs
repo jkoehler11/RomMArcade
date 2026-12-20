@@ -230,6 +230,100 @@ fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path)
     }
 }
 
+/// Android keeps games in shared storage, where emulators can read them: a
+/// game downloaded to the app's own folder moves there before it is played.
+#[cfg(target_os = "android")]
+fn on_shared_storage(
+    core: &CoreState,
+    library: &EmuLibrary,
+    game: &Game,
+    installed: &mut Value,
+    platform: &str,
+) -> Result<(), CommandError> {
+    let path = PathBuf::from(or_empty(installed.get("path")));
+    if path.starts_with(crate::android::shared_storage()) {
+        return Ok(());
+    }
+    if !crate::android::storage_granted() {
+        crate::android::ask_storage();
+        let mut error = CommandError::new(
+            409,
+            "Turn on \"Allow access to manage all files\" for RomMArcade on the page that just \
+             opened, then press Play again. Emulators can only open games kept in shared storage."
+                .to_string(),
+        );
+        error
+            .extra
+            .insert("needs_storage_access".into(), json!(true));
+        return Err(error);
+    }
+    let layout = library.call("layout", &json!({})).unwrap_or_default();
+    let roms = PathBuf::from(or_empty(layout.get("roms_root")));
+    let roms = if roms.as_os_str().is_empty() {
+        crate::android::library_root().join("roms")
+    } else {
+        roms
+    };
+    let moved = crate::android::into_shared(&path, &roms).map_err(|error| {
+        CommandError::new(
+            409,
+            format!("Could not move the game to {}: {error}", roms.display()),
+        )
+    })?;
+    let size = ["size", "size_bytes"].map(|key| int_of(installed.get(key)));
+    let size = size.into_iter().find(|size| *size > 0).unwrap_or(0);
+    log(format!(
+        "play rom {}: moved to {}",
+        game.id,
+        moved.display()
+    ));
+    *installed = core
+        .state
+        .record_install(&game.rom, &moved.to_string_lossy(), size, platform);
+    Ok(())
+}
+
+/// Start an Android emulator with the intent EmuLibrary planned.  Android
+/// gives no process to wait on, so saves are synced before the game starts
+/// and not sent back when it closes.
+#[cfg(target_os = "android")]
+fn play_intent(
+    core: &Arc<CoreState>,
+    game: &Game,
+    plan: &Value,
+    emulator: &str,
+    file: &Path,
+    installed: &Value,
+    dry_run: bool,
+) -> Result<Value, CommandError> {
+    let mut answer = json!({
+        "command": plan["command"], "path": installed["path"], "play_path": file,
+        "launcher": emulator, "core": plan["core"], "provider": "emulibrary", "launch": plan,
+    });
+    if dry_run {
+        answer["dry_run"] = json!(true);
+        return Ok(answer);
+    }
+    let synced = game.before_play()?;
+    let title = or_empty(plan.get("emulator_name"));
+    let title = if title.is_empty() {
+        emulator.to_string()
+    } else {
+        title
+    };
+    crate::android::start_intent(&plan["intent"]).map_err(|error| {
+        let mut refused = CommandError::new(409, format!("{title} could not be started: {error}"));
+        refused.extra.insert("rom_id".into(), json!(game.id));
+        refused
+    })?;
+    let slug = or_empty(game.rom.get("platform_fs_slug"));
+    core.state.mark_played(&game.rom, &slug);
+    log(format!("play rom {} with {title} (intent)", game.id));
+    answer["launched"] = json!(true);
+    answer["saves"] = synced.summary.clone();
+    Ok(answer)
+}
+
 /// Start the game.  Everything that can refuse comes before the saves are
 /// synced, and nothing after that changes a file but the emulator.
 fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, CommandError> {
@@ -269,6 +363,10 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         error.extra.insert("needs_install".into(), json!(true));
         return Err(error);
     };
+    #[cfg(target_os = "android")]
+    if !asked.dry_run {
+        on_shared_storage(core, &library, &game, &mut installed, &platform)?;
+    }
     // A dry run only says what would be started, so it changes nothing.
     let mut file = discs::playable(Path::new(&or_empty(installed.get("path"))), !asked.dry_run);
     if !asked.dry_run && discs::is_romset(&platform) {
@@ -292,9 +390,16 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         error.extra.insert("provider".into(), json!("emulibrary"));
         error
     };
-    let request = json!({
+    #[allow(unused_mut)]
+    let mut request = json!({
         "platform": platform, "rom_path": file, "emulator": launcher, "core": wanted_core,
     });
+    // Every emulator but RetroArch opens a game on Android by a content://
+    // link, which RomMArcade grants for the launch.
+    #[cfg(target_os = "android")]
+    if let Some(uri) = crate::android::content_uri(&file) {
+        request["rom_uri"] = json!(uri);
+    }
     let plan = emulation_launch_plan_from(&core.native, core.status.config(), &request)
         .map_err(|error| named(error.error))?;
     if !truthy(&plan["available"]) {
@@ -314,6 +419,18 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         )));
     }
     phases.mark("plan");
+    #[cfg(target_os = "android")]
+    if plan["launch"] == "android_intent" {
+        return play_intent(
+            core,
+            &game,
+            &plan,
+            &emulator,
+            &file,
+            &installed,
+            asked.dry_run,
+        );
+    }
     let parts = plan["command"].as_array().into_iter().flatten();
     let mut command: Vec<String> = parts.map(|part| or_empty(Some(part))).collect();
     if command.is_empty() {

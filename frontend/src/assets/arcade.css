@@ -1193,7 +1193,7 @@ body.has-player .view { padding-bottom: var(--player-bar-h, 0px); }
 .bios-banner > .icon { color: var(--amber); }
 /* A banner that carries buttons gives the words a floor: at a narrow width the
    buttons drop below the message instead of squeezing it into a column. */
-.bios-banner .txt { flex: 1; min-width: 220px; font-size: 14.5px; color: #e8d9b4; line-height: 1.45; }
+.bios-banner .txt { flex: 1; min-width: min(220px, 100%); font-size: 14.5px; color: #e8d9b4; line-height: 1.45; overflow-wrap: anywhere; }
 .bios-banner .txt b { color: var(--amber); }
 /* The same banner when the news is a failure rather than a to-do. */
 .bios-banner.bad { border-color: rgba(255, 122, 122, .34); background: rgba(255, 122, 122, .07); }
@@ -1412,7 +1412,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .toast .icon { color: var(--cyan); }
 .toast.good .icon { color: var(--green); }
 .toast.bad .icon { color: var(--red); }
-.toast .msg { flex: 1; line-height: 1.4; }
+/* A launch error can carry a long path with no spaces: it wraps anywhere
+   rather than pushing the toast off a phone's screen. */
+.toast .msg { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .toast .close { border: 0; background: none; color: var(--muted-2); cursor: pointer; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 

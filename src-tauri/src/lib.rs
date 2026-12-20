@@ -3,6 +3,8 @@
 //! The page asks for its data through the commands registered here, and loads
 //! itself, pictures and music from the loopback server in `front`.
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod backend;
 pub mod cli;
 pub mod commands;
@@ -275,6 +277,8 @@ pub fn run() {
         }
         commands::core::focus_main_window(app);
     }));
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::plugin());
     builder
         .plugin(tauri_plugin_deep_link::init())
         // One gate for every command, before it runs: a ported write asks for

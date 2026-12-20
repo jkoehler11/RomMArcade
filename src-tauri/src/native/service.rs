@@ -65,7 +65,33 @@ impl NativeService {
             "config_file": home.join(".config").join("emulibrary").join("config.json").to_string_lossy(),
             "state_dir": state_dir.to_string_lossy(),
         });
-        EmuLibrary::load(&library, &config)
+        let core = EmuLibrary::load(&library, &config)?;
+        #[cfg(target_os = "android")]
+        phone_library(&core, &home);
+        Ok(core)
+    }
+}
+
+/// On a phone the library defaults to shared storage, where emulators can
+/// read the games, not to the app's private folder under `home`.  A root the
+/// player chose elsewhere is left alone.
+#[cfg(target_os = "android")]
+fn phone_library(core: &EmuLibrary, home: &Path) {
+    let Ok(layout) = core.call("layout", &json!({})) else {
+        return;
+    };
+    let root = layout["root"].as_str().unwrap_or_default();
+    if !root.is_empty() && !Path::new(root).starts_with(home) {
+        return;
+    }
+    let root = crate::android::library_root();
+    let request = json!({"preset": "custom", "root": root.to_string_lossy(), "create": false});
+    if let Err(error) = core.call("layout.set", &request) {
+        eprintln!(
+            "rommarcade: could not move the library to {}: {}",
+            root.display(),
+            error.message
+        );
     }
 }
 

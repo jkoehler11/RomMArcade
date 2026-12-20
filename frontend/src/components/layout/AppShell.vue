@@ -380,6 +380,7 @@ onBeforeUnmount(() => {
 .pane.over-art .topbar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 30;
   background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 .pane.over-art .topbar.past-art { background: var(--bg, #070c14); border-bottom-color: var(--line, #22303d); }
 .pane.over-art .topbar :is(.menu-btn, .search-trigger) {

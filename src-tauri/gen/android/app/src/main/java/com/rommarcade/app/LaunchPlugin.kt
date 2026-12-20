@@ -1,0 +1,106 @@
+package com.rommarcade.app
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import app.tauri.annotation.Command
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+
+/**
+ * What the Rust core cannot do from its own process on Android: start another
+ * app's activity, and send the player to the "All files access" setting that
+ * lets the games folder sit where emulators can read it.
+ */
+@TauriPlugin
+class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
+
+    /** Starts the intent EmuLibrary's launch plan describes. */
+    @Command
+    fun startIntent(invoke: Invoke) {
+        val spec = invoke.getArgs()
+        try {
+            val intent = Intent()
+            val component = spec.optString("component")
+            if (component.isNotEmpty()) ComponentName.unflattenFromString(component)?.let { intent.component = it }
+            else intent.setPackage(spec.optString("package"))
+            spec.optString("action").takeIf { it.isNotEmpty() && it != "null" }?.let { intent.action = it }
+            val uris = mutableListOf<Uri>()
+            spec.optString("data").takeIf { it.isNotEmpty() && it != "null" }?.let {
+                val uri = Uri.parse(it)
+                intent.data = uri
+                if (uri.scheme == "content") uris.add(uri)
+            }
+            spec.optJSONArray("categories")?.let { list ->
+                for (i in 0 until list.length()) intent.addCategory(list.getString(i))
+            }
+            spec.optJSONObject("extras")?.let { extras ->
+                for (key in extras.keys()) {
+                    val value = extras.getString(key)
+                    intent.putExtra(key, value)
+                    if (value.startsWith("content://")) uris.add(Uri.parse(value))
+                }
+            }
+            spec.optJSONObject("extras_bool")?.let { extras ->
+                for (key in extras.keys()) intent.putExtra(key, extras.getBoolean(key))
+            }
+            var flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            spec.optJSONArray("flags")?.let { list ->
+                for (i in 0 until list.length()) {
+                    flags = flags or when (list.getString(i)) {
+                        "ACTIVITY_CLEAR_TASK" -> Intent.FLAG_ACTIVITY_CLEAR_TASK
+                        "ACTIVITY_CLEAR_TOP" -> Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        "ACTIVITY_NO_HISTORY" -> Intent.FLAG_ACTIVITY_NO_HISTORY
+                        else -> 0
+                    }
+                }
+            }
+            // A game handed over as a content:// link is ours to share: the
+            // emulator may read (and, for its saves beside it, write) it.
+            if (uris.isNotEmpty()) {
+                flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                val clip = ClipData.newRawUri("game", uris[0])
+                for (uri in uris.drop(1)) clip.addItem(ClipData.Item(uri))
+                intent.clipData = clip
+            }
+            intent.flags = flags
+            activity.startActivity(intent)
+            invoke.resolve()
+        } catch (error: ActivityNotFoundException) {
+            invoke.reject("The emulator is not installed, or it has no ${spec.optString("component")} screen.")
+        } catch (error: Exception) {
+            invoke.reject(error.message ?: error.toString())
+        }
+    }
+
+    /** Whether RomMArcade may use shared storage outside its own folders. */
+    @Command
+    fun storageAccess(invoke: Invoke) {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        invoke.resolve(JSObject().put("granted", granted))
+    }
+
+    /** Opens the system page where the player turns on "All files access". */
+    @Command
+    fun askStorageAccess(invoke: Invoke) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${activity.packageName}"),
+            )
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+        } catch (error: Exception) {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        invoke.resolve()
+    }
+}
