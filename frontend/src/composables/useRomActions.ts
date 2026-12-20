@@ -124,7 +124,8 @@ export const useRomActions = createGlobalState(() => {
 
   async function restoreAndPlay(romId: number, saveId: number): Promise<void> {
     try {
-      await api.restoreSave(romId, saveId, true)
+      await api.restoreSave(romId, saveId)
+      await api.play(romId)
       void queryClient.invalidateQueries({ queryKey: keys.romSaves(romId) })
     } catch (error) {
       const payload = error instanceof ApiError ? error.payload : {}

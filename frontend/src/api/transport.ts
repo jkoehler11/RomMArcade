@@ -66,6 +66,21 @@ const EMULATION_WRITES: Record<string, string> = {
   '/api/emulation/cheevos/logout': 'core_emulation_cheevos_logout',
 }
 
+/** One game's saves and states, by method and the path after its id. */
+const GAME_SAVES: Record<string, string> = {
+  'GET saves': 'core_rom_saves',
+  'GET saves/channels': 'core_save_channels',
+  'POST saves/bind': 'core_save_bind',
+  'POST saves/restore': 'core_save_restore',
+  'POST saves/slot': 'core_save_slot',
+  'POST saves/slots': 'core_save_slot_create',
+  'POST saves/snapshots': 'core_save_snapshot',
+  'POST saves/upload': 'core_save_upload',
+  'GET states': 'core_rom_states',
+  'POST states/clear': 'core_states_clear',
+  'POST states/upload': 'core_state_upload',
+}
+
 /**
  * Map a request to its Rust command, or `null` to leave it on HTTP.
  * Exported for the transport contract test.
@@ -222,6 +237,30 @@ export function routeToCommand(
   }
   if (upper === 'POST' && path === '/api/bios') {
     return invocation('core_bios_fetch', { body: body ?? {} })
+  }
+  const savesRoute = path.match(/^\/api\/roms\/(\d+)\/(saves|states)(?:\/([a-z]+))?$/)
+  if (savesRoute) {
+    const [, rom, kind, action = ''] = savesRoute
+    const command = GAME_SAVES[`${upper} ${kind}${action && `/${action}`}`]
+    if (command === 'core_save_channels') {
+      return invocation(command, { rom: Number(rom), query: [...url.searchParams.entries()] })
+    }
+    if (command && (upper === 'GET' || command === 'core_states_clear')) {
+      return invocation(command, { rom: Number(rom) })
+    }
+    if (command) return invocation(command, { rom: Number(rom), body: body ?? {} })
+  }
+  const stateRoute = path.match(/^\/api\/roms\/(\d+)\/states\/(\d+)\/download$/)
+  if (upper === 'POST' && stateRoute) {
+    return invocation('core_state_download', { rom: Number(stateRoute[1]), state: Number(stateRoute[2]) })
+  }
+  const assetsRoute = path.match(/^\/api\/(saves|states)\/delete$/)
+  if (upper === 'POST' && assetsRoute) {
+    return invocation('core_assets_delete', { kind: assetsRoute[1], body: body ?? {} })
+  }
+  const saveRoute = path.match(/^\/api\/saves\/(\d+)\/(favorite|rename|visibility|delete|labels)$/)
+  if (upper === 'POST' && saveRoute) {
+    return invocation('core_save_change', { save: Number(saveRoute[1]), action: saveRoute[2], body: body ?? {} })
   }
   if (upper === 'PUT' && path === '/api/config') {
     return invocation('core_config_save', { body: body ?? {} })

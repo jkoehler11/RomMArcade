@@ -128,7 +128,7 @@ fn move_to(source: &Path, target: &Path) -> std::io::Result<()> {
 // -- archives -------------------------------------------------------------------
 
 /// Where a member goes below the target, refused when that would be outside.
-fn safe_member(name: &str) -> Result<PathBuf, String> {
+pub(crate) fn safe_member(name: &str) -> Result<PathBuf, String> {
     let name = name.replace('\\', "/");
     let refuse = || Err("The archive contains a path outside the install folder.".to_string());
     if name.starts_with('/') {

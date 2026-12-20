@@ -529,6 +529,19 @@ impl RomMClient {
         body.extend_from_slice(head.as_bytes());
         body.extend_from_slice(content);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        self.post_form(path, params, &boundary, body, file_name, timeout)
+    }
+
+    /// One finished multipart body.
+    fn post_form(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        boundary: &str,
+        body: Vec<u8>,
+        file_name: &str,
+        timeout: Duration,
+    ) -> Result<Value, RomMError> {
         let url = self.url(path, params);
         let mut request = self
             .client
@@ -539,9 +552,12 @@ impl RomMClient {
                 reqwest::header::CONTENT_TYPE,
                 format!("multipart/form-data; boundary={boundary}"),
             )
-            .header("X-Upload-Filename", file_name)
             .body(body)
             .timeout(timeout);
+        // A header cannot carry every name; the part itself always does.
+        if let Ok(name) = reqwest::header::HeaderValue::from_str(file_name) {
+            request = request.header("X-Upload-Filename", name);
+        }
         for (name, value) in &self.headers {
             if name.eq_ignore_ascii_case("authorization") {
                 request = request.header(name.as_str(), value.as_str());
@@ -790,6 +806,176 @@ impl RomMClient {
             file_name,
             content,
             Duration::from_secs(600),
+        )
+    }
+
+    // -- saves, channels and states --------------------------------------------
+
+    /// A list route that answers with rows or with a page of them.
+    fn rows(&self, path: &str, params: &[(&str, String)]) -> Result<Vec<Value>, RomMError> {
+        let params: Vec<_> = params
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect();
+        let mut data = self.json("GET", path, &params, None, None)?;
+        if data.is_object() {
+            let key = path.rsplit('/').next().unwrap_or("");
+            let key = if data["items"].is_array() {
+                "items"
+            } else {
+                key
+            };
+            data = data[key].take();
+        }
+        Ok(match data {
+            Value::Array(rows) => rows.into_iter().filter(Value::is_object).collect(),
+            _ => Vec::new(),
+        })
+    }
+
+    fn write(&self, method: &str, path: &str, body: &Value) -> Result<Value, RomMError> {
+        self.json(method, path, &[], Some(body), None)
+    }
+
+    pub fn saves(&self, rom_id: i64) -> Result<Vec<Value>, RomMError> {
+        self.rows("/api/saves", &[("rom_id", rom_id.to_string())])
+    }
+
+    pub fn save(&self, save_id: i64) -> Result<Value, RomMError> {
+        self.json("GET", &format!("/api/saves/{save_id}"), &[], None, None)
+    }
+
+    /// A save's bytes; with `core`, converted for the emulator that reads it.
+    pub fn open_save(
+        &self,
+        save_id: i64,
+        device_id: &str,
+        core: &str,
+    ) -> Result<Response, RomMError> {
+        let mut params = vec![("optimistic".to_string(), "false".to_string())];
+        for (key, value) in [("device_id", device_id), ("core", core)] {
+            if !value.is_empty() {
+                params.push((key.to_string(), value.to_string()));
+            }
+        }
+        let path = format!("/api/saves/{save_id}/content");
+        self.open(&path, &params, Some(Duration::from_secs(120)), &[])
+    }
+
+    pub fn confirm_save(&self, save_id: i64, device_id: &str, hash: &str) -> Result<(), RomMError> {
+        let hash = (!hash.is_empty()).then_some(hash);
+        let body = json!({"device_id": device_id, "content_hash": hash});
+        let path = format!("/api/saves/{save_id}/downloaded");
+        self.write("POST", &path, &body).map(|_| ())
+    }
+
+    /// One save or state file; parameters without a value are left out.
+    pub fn upload_asset(
+        &self,
+        kind: &str,
+        params: &[(&str, String)],
+        file_name: &str,
+        content: &[u8],
+    ) -> Result<Value, RomMError> {
+        let params: Vec<_> = params
+            .iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(key, value)| (key.to_string(), value.clone()))
+            .collect();
+        self.send_multipart_file(
+            &format!("/api/{kind}s"),
+            &params,
+            &format!("{kind}File"),
+            file_name,
+            content,
+            Duration::from_secs(180),
+        )
+    }
+
+    pub fn delete_assets(&self, kind: &str, ids: &[i64]) -> Result<Value, RomMError> {
+        self.write("POST", &format!("/api/{kind}/delete"), &json!({kind: ids}))
+    }
+
+    pub fn change_save(&self, save_id: i64, what: &str, body: &Value) -> Result<Value, RomMError> {
+        self.write("PUT", &format!("/api/saves/{save_id}/{what}"), body)
+    }
+
+    pub fn states(&self, rom_id: i64) -> Result<Vec<Value>, RomMError> {
+        self.rows("/api/states", &[("rom_id", rom_id.to_string())])
+    }
+
+    pub fn state(&self, state_id: i64) -> Result<Value, RomMError> {
+        self.json("GET", &format!("/api/states/{state_id}"), &[], None, None)
+    }
+
+    pub fn open_state(&self, state_id: i64) -> Result<Response, RomMError> {
+        let path = format!("/api/states/{state_id}/content");
+        self.open(&path, &[], Some(Duration::from_secs(180)), &[])
+    }
+
+    pub fn register_device(&self, payload: &Value) -> Result<Value, RomMError> {
+        self.write("POST", "/api/devices", payload)
+    }
+
+    pub fn sync_negotiate(&self, payload: &Value) -> Result<Value, RomMError> {
+        self.write("POST", "/api/sync/negotiate", payload)
+    }
+
+    /// The channels of one ROM file, or the one named.
+    pub fn channels(&self, key: &str, value: &str) -> Result<Vec<Value>, RomMError> {
+        self.rows("/api/channels", &[(key, value.to_string())])
+    }
+
+    /// A channel's history, newest first.
+    pub fn snapshots(
+        &self,
+        channel: &str,
+        limit: usize,
+        cursor: &str,
+    ) -> Result<Vec<Value>, RomMError> {
+        let mut params = vec![
+            ("channel_id", channel.to_string()),
+            ("limit", limit.to_string()),
+        ];
+        if !cursor.is_empty() {
+            params.push(("cursor", cursor.to_string()));
+        }
+        self.rows("/api/snapshots", &params)
+    }
+
+    pub fn snapshot(&self, snapshot_id: i64) -> Result<Value, RomMError> {
+        self.json(
+            "GET",
+            &format!("/api/snapshots/{snapshot_id}"),
+            &[],
+            None,
+            None,
+        )
+    }
+
+    pub fn pin_snapshot(&self, snapshot_id: i64, pinned: bool) -> Result<Value, RomMError> {
+        let path = format!("/api/snapshots/{snapshot_id}");
+        self.write("PATCH", &path, &json!({"is_pinned": pinned}))
+    }
+
+    /// File a snapshot by manifest.  No bytes travel: it names a save or a
+    /// snapshot the server already holds.
+    pub fn push_snapshot(&self, manifest: &Value, device_id: &str) -> Result<Value, RomMError> {
+        let boundary = format!("----rommarcade{}", uuid::Uuid::new_v4().simple());
+        let body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"manifest\"\r\nContent-Type: application/json\r\n\r\n{manifest}\r\n--{boundary}--\r\n"
+        );
+        let mut params = Vec::new();
+        if !device_id.is_empty() {
+            params.push(("device_id".to_string(), device_id.to_string()));
+        }
+        self.post_form(
+            "/api/snapshots",
+            &params,
+            &boundary,
+            body.into_bytes(),
+            "",
+            Duration::from_secs(120),
         )
     }
 

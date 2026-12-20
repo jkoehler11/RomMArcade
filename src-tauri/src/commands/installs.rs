@@ -24,7 +24,10 @@ fn refused(error: InstallError) -> CommandError {
 }
 
 /// The first platform row one of these keys names.
-fn platform_of(core: &CoreState, keys: &[String]) -> Result<Option<Value>, CommandError> {
+pub(super) fn platform_of(
+    core: &CoreState,
+    keys: &[String],
+) -> Result<Option<Value>, CommandError> {
     let rows = platforms(core)?;
     let named = |row: &Value, key: &str| {
         ["id", "fs_slug", "slug"]

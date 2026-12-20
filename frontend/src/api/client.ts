@@ -631,10 +631,10 @@ export const api = {
       timeout: 3_600_000,
     }),
 
-  restoreSave: (romId: number, saveId: number, play = false) =>
+  restoreSave: (romId: number, saveId: number) =>
     request<Record<string, unknown>>(`/api/roms/${Number(romId)}/saves/restore`, {
       method: 'POST',
-      body: { save_id: Number(saveId), play: Boolean(play) },
+      body: { save_id: Number(saveId) },
       timeout: 180_000,
     }),
   uploadLocalSave: (romId: number, name: string) =>

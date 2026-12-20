@@ -608,6 +608,28 @@ describe('Rust core transport mapping', () => {
     })
   })
 
+  it('routes the save and state panels', () => {
+    for (const [method, path, command, args] of [
+      ['GET', '/api/roms/7/saves', 'core_rom_saves', { rom: 7 }],
+      [
+        'GET',
+        '/api/roms/7/saves/channels?channel=c1&cursor=9',
+        'core_save_channels',
+        { rom: 7, query: [['channel', 'c1'], ['cursor', '9']] },
+      ],
+      ['POST', '/api/roms/7/saves/slots', 'core_save_slot_create', { rom: 7, body: { slot: 'a' } }],
+      ['POST', '/api/roms/7/states/clear', 'core_states_clear', { rom: 7 }],
+      ['POST', '/api/roms/7/states/3/download', 'core_state_download', { rom: 7, state: 3 }],
+      ['POST', '/api/saves/4/labels', 'core_save_change', { save: 4, action: 'labels', body: { slot: 'a' } }],
+      ['POST', '/api/states/delete', 'core_assets_delete', { kind: 'states', body: { slot: 'a' } }],
+    ] as const) {
+      expect(routeToCommand(method, path, { slot: 'a' })).toEqual({ command, args })
+    }
+    // Play starts an emulator, and a file download is the browser's own.
+    expect(routeToCommand('POST', '/api/roms/7/states/3/play')).toBeNull()
+    expect(routeToCommand('GET', '/api/saves/4/download')).toBeNull()
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],

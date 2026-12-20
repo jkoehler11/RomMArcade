@@ -24,6 +24,7 @@ pub mod paths;
 pub mod player;
 pub mod program;
 pub mod romm;
+pub mod saves;
 pub mod state;
 pub mod status;
 pub mod update_install;

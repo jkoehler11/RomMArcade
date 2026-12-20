@@ -13,9 +13,10 @@ lazily from `native/service.rs` with the resource directory Tauri publishes. All
 `/api/emulation/*` routes are on it. Two files tell the sidecar, which still runs
 Play, what changed: it reopens its native handle when the layout config moves
 (`EmuLibraryService._sync_native`), and it drops what it remembers about
-emulators when `emulators-changed` in the data folder does.
+emulators when `emulators-changed` in the data folder does. `save-sync.json` is
+read again for every use, because Play and the save panel both write it.
 
-Summary: 181 routes, 156 ported, 24 in progress, 0 stays in Python, 1 dropped.
+Summary: 181 routes, 172 ported, 8 in progress, 0 stays in Python, 1 dropped.
 
 ## Flipped namespaces
 
@@ -267,29 +268,29 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/favorites` | ported | `core_favorites` | `commands/core.rs`: `favorites_from` / `favorite_selection` (40 s cache; owner match, single-row fallback) |
 | POST | `/api/roms/{id}/favorite` | ported | `core_set_favorite` | `commands/core.rs`: `set_favorite_from` (creates Favorites via multipart when absent, add/remove ROM, 403/409 sentences) |
 | POST | `/api/roms/({id})/rescan` | ported | `core_rom_rescan` | `commands/core.rs`: `rescan_rom_from` (POST `/api/tasks/scan` quick, `roms_ids`, 400 scope / 409 / 502) |
-| GET | `/api/roms/({id})/saves` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/saves/bind` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| GET | `/api/roms/({id})/saves/channels` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/saves/restore` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/saves/slot` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/saves/slots` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/saves/snapshots` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/saves/upload` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
+| GET | `/api/roms/({id})/saves` | ported | `core_rom_saves` | `commands/saves.rs`: `saves_from`, `domain/saves.rs` |
+| POST | `/api/roms/({id})/saves/bind` | ported | `core_save_bind` | `commands/saves.rs`: `bind_from` |
+| GET | `/api/roms/({id})/saves/channels` | ported | `core_save_channels` | `commands/saves.rs`: `channels_from` |
+| POST | `/api/roms/({id})/saves/restore` | ported | `core_save_restore` | `commands/saves.rs`: `restore_from`; restore and play is two calls from the page, `domain/saves.rs` |
+| POST | `/api/roms/({id})/saves/slot` | ported | `core_save_slot` | `commands/saves.rs`: `set_slot_from` |
+| POST | `/api/roms/({id})/saves/slots` | ported | `core_save_slot_create` | `commands/saves.rs`: `create_slot_from` |
+| POST | `/api/roms/({id})/saves/snapshots` | ported | `core_save_snapshot` | `commands/saves.rs`: `snapshot_from` |
+| POST | `/api/roms/({id})/saves/upload` | ported | `core_save_upload` | `commands/saves.rs`: `upload_from` |
 | GET | `/api/roms/({id})/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (`similar_payload` / `playable_similar`, 300 s cache, unsupported on 404/405) |
 | GET | `/api/roms/({id})/soundtracks` | ported | `core_rom_soundtracks` | `commands/music.rs`: `rom_soundtracks_from` |
 | POST | `/api/roms/({id})/soundtracks` | ported | `core_rom_soundtrack_upload` | `commands/music.rs`: `upload_rom_soundtrack_from` (tag merge, clean name, scan) |
 | DELETE | `/api/roms/({id})/soundtracks/({id})` | ported | `core_rom_soundtrack_delete` | `commands/music.rs`: `delete_rom_soundtrack_from` |
 | POST | `/api/roms/({id})/soundtracks/retag` | ported | `core_rom_soundtracks_retag` | `commands/music.rs`: `retag_rom_soundtracks_from` (per-disc order, failures listed per file) |
-| GET | `/api/roms/({id})/states` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/states/({id})/download` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/states/({id})/play` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/states/clear` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/roms/({id})/states/upload` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
+| GET | `/api/roms/({id})/states` | ported | `core_rom_states` | `commands/states.rs`: `states_from` |
+| POST | `/api/roms/({id})/states/({id})/download` | ported | `core_state_download` | `commands/states.rs`: `download_from` |
+| POST | `/api/roms/({id})/states/({id})/play` | in progress | Phase 6 (#271): save sync | starts an emulator, so it moves with `POST /api/play` |
+| POST | `/api/roms/({id})/states/clear` | ported | `core_states_clear` | `commands/states.rs`: `clear_from` |
+| POST | `/api/roms/({id})/states/upload` | ported | `core_state_upload` | `commands/states.rs`: `upload_from` |
 | GET | `/api/roms/({id})/troubleshoot` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
 | GET | `/api/roms/by-igdb/{id}` | ported | `core_rom_by_igdb` | `commands/core.rs`: `rom_by_igdb_from` |
-| POST | `/api/saves/({id})/(favorite|rename|visibility|delete|labels)` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| GET | `/api/saves/({id})/download` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
-| POST | `/api/saves/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
+| POST | `/api/saves/({id})/(favorite|rename|visibility|delete|labels)` | ported | `core_save_change` | `commands/saves.rs`: `change_from` |
+| GET | `/api/saves/({id})/download` | ported | `front/media.rs` | `front/media.rs`: `save_file` |
+| POST | `/api/saves/delete` | ported | `core_assets_delete` | `commands/saves.rs`: `delete_from` |
 | GET | `/api/screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
 | GET | `/api/search` | ported | `core_search` | `commands/search.rs`: one pool, kept five minutes |
 | POST | `/api/servers` | ported | `core_servers_add` | `commands/core.rs`: `servers_add_payload` |
@@ -297,7 +298,7 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` |
 | POST | `/api/soundtracks/inspect` | ported | `core_soundtrack_inspect` | `commands/core.rs`: `inspect_soundtrack_payload` / `domain/audiotags.rs` (body validation, base64, ID3/FLAC tag read, rewritable) |
 | GET | `/api/state-screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
-| POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
+| POST | `/api/states/delete` | ported | `core_assets_delete` | `commands/saves.rs`: `delete_from` |
 | GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |
 | POST | `/api/storage/download` | dropped | none | it only ever answered "not implemented", and no page calls it |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` (also `/api/tasks/scan`) |
