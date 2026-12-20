@@ -86,7 +86,7 @@ fn is_archive(name: &str) -> bool {
     ARCHIVES.contains(&suffix(name).as_str())
 }
 
-fn looks_like_html(head: &[u8]) -> bool {
+pub(crate) fn looks_like_html(head: &[u8]) -> bool {
     let text = String::from_utf8_lossy(head).to_lowercase();
     let text = text.trim_start();
     text.starts_with("<!doctype")
@@ -95,7 +95,7 @@ fn looks_like_html(head: &[u8]) -> bool {
 }
 
 /// Free space where a path will be, even before its folder exists.
-fn free_bytes(path: &str) -> Option<u64> {
+pub(crate) fn free_bytes(path: &str) -> Option<u64> {
     let there = Path::new(path).ancestors().skip(1).find(|at| at.exists())?;
     fs4::available_space(there).ok()
 }

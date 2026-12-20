@@ -14,7 +14,7 @@ fn xdg(env_name: &str, fallback: &str) -> String {
     }
 }
 
-fn home_dir() -> PathBuf {
+pub(crate) fn home_dir() -> PathBuf {
     match std::env::var("HOME") {
         Ok(value) if !value.is_empty() => PathBuf::from(value),
         _ => PathBuf::from("."),

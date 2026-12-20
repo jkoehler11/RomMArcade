@@ -10,7 +10,8 @@ use std::fs::File;
 use std::io::{Cursor, Read};
 use std::time::Duration;
 
-use reqwest::blocking::{Body, Client, Response};
+pub use reqwest::blocking::Response;
+use reqwest::blocking::{Body, Client};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 
@@ -532,16 +533,16 @@ impl RomMClient {
         self.post_form(path, params, &boundary, body, file_name, timeout)
     }
 
-    /// One finished multipart body.
-    fn post_form(
+    /// Send one finished multipart body; the answer is still to be read.
+    fn send_form(
         &self,
         path: &str,
         params: &[(String, String)],
         boundary: &str,
         body: Vec<u8>,
-        file_name: &str,
-        timeout: Duration,
-    ) -> Result<Value, RomMError> {
+        file_name: Option<&str>,
+        timeout: Option<Duration>,
+    ) -> Result<Response, RomMError> {
         let url = self.url(path, params);
         let mut request = self
             .client
@@ -552,10 +553,12 @@ impl RomMClient {
                 reqwest::header::CONTENT_TYPE,
                 format!("multipart/form-data; boundary={boundary}"),
             )
-            .body(body)
-            .timeout(timeout);
+            .body(body);
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
         // A header cannot carry every name; the part itself always does.
-        if let Ok(name) = reqwest::header::HeaderValue::from_str(file_name) {
+        if let Some(Ok(name)) = file_name.map(reqwest::header::HeaderValue::from_str) {
             request = request.header("X-Upload-Filename", name);
         }
         for (name, value) in &self.headers {
@@ -578,6 +581,20 @@ impl RomMClient {
             let message = describe_http_error(status, &detail, &reason);
             return Err(RomMError::new(message, status.as_u16(), detail, ""));
         }
+        Ok(response)
+    }
+
+    fn post_form(
+        &self,
+        path: &str,
+        params: &[(String, String)],
+        boundary: &str,
+        body: Vec<u8>,
+        file_name: &str,
+        timeout: Duration,
+    ) -> Result<Value, RomMError> {
+        let response =
+            self.send_form(path, params, boundary, body, Some(file_name), Some(timeout))?;
         let raw = response
             .bytes()
             .map_err(|error| self.map_transport_error(error))?;
@@ -679,6 +696,40 @@ impl RomMClient {
             data.as_array().cloned().unwrap_or_default()
         };
         Ok(items)
+    }
+
+    /// Have RomM patch one game file; the answer is the patched file.  It works
+    /// for minutes on a big disc before the first byte comes.
+    pub fn patch_rom(
+        &self,
+        file_id: i64,
+        fields: &[(&str, String)],
+        patch: Option<(&str, &[u8])>,
+    ) -> Result<Response, RomMError> {
+        let boundary = format!("RomMArcade{}", uuid::Uuid::new_v4().simple());
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            let part = format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            );
+            body.extend_from_slice(part.as_bytes());
+        }
+        if let Some((name, content)) = patch {
+            let safe = name.replace(['"', '\r', '\n'], "_");
+            let part = format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"patch_file\"; filename=\"{safe}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            );
+            body.extend_from_slice(part.as_bytes());
+            body.extend_from_slice(content);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let path = format!("/api/roms/{file_id}/patch");
+        let patient = RomMClient {
+            client: build_client(Duration::from_secs(3600), self.tls_verify)?,
+            ..self.clone()
+        };
+        patient.send_form(&path, &[], &boundary, body, None, None)
     }
 
     /// `POST /api/firmware`: one BIOS file as the multipart `files` part,

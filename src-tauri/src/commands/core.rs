@@ -1970,7 +1970,7 @@ fn media_action_error(action: &str, scope: &str, error: RomMError) -> CommandErr
 }
 
 /// `_upload_body`: a base64 media upload with its name, size and cap checked.
-fn media_upload_body(
+pub(super) fn media_upload_body(
     body: &Value,
     limit: usize,
     noun: &str,
