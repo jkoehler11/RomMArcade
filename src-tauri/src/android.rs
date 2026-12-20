@@ -58,6 +58,11 @@ pub fn missing_retroarch_core(package: &str, core: &str) -> Option<String> {
     (!modules.contains(&module.as_str())).then_some(module)
 }
 
+/// Open another app at its own start screen.
+pub fn open_app(package: &str) -> Result<(), String> {
+    call("openApp", json!({"package": package})).map(|_| ())
+}
+
 /// Whether the app may write to shared storage outside its own folders.
 pub fn storage_granted() -> bool {
     call("storageAccess", json!({}))

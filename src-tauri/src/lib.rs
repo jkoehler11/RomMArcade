@@ -150,6 +150,7 @@ pub fn run() {
             commands::music::core_player_update,
             commands::music::core_player_command,
             commands::window::core_window_action,
+            commands::window::core_android_open_app,
             commands::window::core_window_fullscreen,
             commands::lock::core_lock_status,
             commands::lock::core_lock_relock,

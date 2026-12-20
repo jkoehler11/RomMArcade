@@ -332,6 +332,8 @@ fn play_intent(
         );
         error.extra.insert("rom_id".into(), json!(game.id));
         error.extra.insert("missing_core".into(), json!(module));
+        error.extra.insert("open_app".into(), json!(package));
+        error.extra.insert("open_app_name".into(), json!(title));
         return Err(error);
     }
     let synced = game.before_play()?;

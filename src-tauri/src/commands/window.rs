@@ -133,3 +133,22 @@ mod tests {
         );
     }
 }
+
+/// Open another Android app at its own start screen: RetroArch, so the player
+/// can download a missing core.  There is no other app to open on a desktop.
+#[tauri::command]
+pub fn core_android_open_app(package: String) -> Result<Value, CommandError> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::open_app(&package).map_err(|error| CommandError::new(409, error))?;
+        Ok(json!({"opened": package}))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = package;
+        Err(CommandError::new(
+            409,
+            "Only the Android app opens other apps.",
+        ))
+    }
+}

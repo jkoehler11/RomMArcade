@@ -101,6 +101,20 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(out)
     }
 
+    /** Opens another app at its own start screen. */
+    @Command
+    fun openApp(invoke: Invoke) {
+        val name = invoke.getArgs().optString("package")
+        val intent = activity.packageManager.getLaunchIntentForPackage(name)
+        if (intent == null) {
+            invoke.reject("$name is not installed.")
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(intent)
+        invoke.resolve()
+    }
+
     /** Whether RomMArcade may use shared storage outside its own folders. */
     @Command
     fun storageAccess(invoke: Invoke) {
