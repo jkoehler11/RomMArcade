@@ -242,10 +242,12 @@ fn beside(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Replace the running AppImage, keeping exactly one copy to go back to.
-pub fn install_appimage(target: &Path, downloaded: &Path) -> Result<(), String> {
+/// Replace the running AppImage, keeping exactly one copy to go back to.  The
+/// file keeps its name, even one with a version in it: menu entries and
+/// shortcuts this app cannot find point at it.
+pub fn install_appimage(target: &Path, downloaded: &Path, current: &str) -> Result<(), String> {
     let staged = beside(target, &format!(".new-{}", std::process::id()));
-    let result = stage_appimage(&staged, downloaded).and_then(|()| swap(target, &staged));
+    let result = stage_appimage(&staged, downloaded).and_then(|()| swap(target, &staged, current));
     let _ = fs::remove_file(&staged);
     result
 }
@@ -263,12 +265,12 @@ fn stage_appimage(staged: &Path, downloaded: &Path) -> Result<(), String> {
     verify_runs(staged)
 }
 
-fn swap(target: &Path, staged: &Path) -> Result<(), String> {
+fn swap(target: &Path, staged: &Path, current: &str) -> Result<(), String> {
     let failed = |error: std::io::Error| {
         format!("The AppImage could not be replaced, so RomMArcade was left unchanged: {error}")
     };
     let stamp = super::deeplink::local_stamp().replace([' ', ':'], "-");
-    let backup = beside(target, &format!(".old-{stamp}"));
+    let backup = beside(target, &format!(".old-{current}-{stamp}"));
     let old = previous_copies(target);
     fs::rename(target, &backup).map_err(failed)?;
     if let Err(error) = fs::rename(staged, target) {
@@ -405,16 +407,27 @@ pub fn prune_setups(folder: &Path, keep: Option<&Path>) {
     }
 }
 
-/// The helper: let this process go, run the setup, note how it ended, and
-/// open RomMArcade again whatever it answered.
-fn setup_script(setup: &Path, exe: &Path, from: &str, to: &str, folder: &Path) -> String {
+/// The helper: wait until this process is gone and its files are free, run the
+/// setup, note how it ended, and open RomMArcade again whatever it answered.
+/// After half a minute the setup starts anyway, and closes the app itself.
+fn setup_script(pid: u32, setup: &Path, exe: &Path, from: &str, to: &str, folder: &Path) -> String {
     let quote = |path: &Path| format!("\"{}\"", path.to_string_lossy().replace('%', "%%"));
     let versions = json!({"from": from, "to": to}).to_string();
     [
         "@echo off".to_string(),
         "rem Written by RomMArcade: finish the silent update, then reopen the app.".to_string(),
+        // Full paths: another `find` can come first in PATH.
+        "set \"sys=%SystemRoot%\\System32\"".to_string(),
+        "set tries=0".to_string(),
+        ":wait".to_string(),
+        format!("\"%sys%\\tasklist.exe\" /FI \"PID eq {pid}\" /NH /FO CSV 2>nul | \"%sys%\\find.exe\" \"{pid}\" >nul || goto gone"),
+        "set /a tries+=1".to_string(),
+        "if %tries% geq 30 goto gone".to_string(),
+        "\"%sys%\\ping.exe\" -n 2 127.0.0.1 >nul".to_string(),
+        "goto wait".to_string(),
+        ":gone".to_string(),
+        // For the paths below.  Not above: cmd can lose its place in a loop.
         "chcp 65001 >nul".to_string(),
-        "ping -n 5 127.0.0.1 >nul".to_string(),
         format!(
             "{} {SETUP_FLAGS} /LOG={}",
             quote(setup),
@@ -437,17 +450,23 @@ pub fn install_windows(setup: &Path, from: &str, to: &str) -> Result<(), String>
     let failed = |error: std::io::Error| format!("The setup program could not be started: {error}");
     let folder = std::env::temp_dir();
     let exe = std::env::current_exe().map_err(failed)?;
-    let script = folder.join(format!("rommarcade-update-{}.cmd", std::process::id()));
-    fs::write(&script, setup_script(setup, &exe, from, to, &folder)).map_err(failed)?;
+    let pid = std::process::id();
+    let script = folder.join(format!("rommarcade-update-{pid}.cmd"));
+    let text = setup_script(pid, setup, &exe, from, to, &folder);
+    fs::write(&script, text).map_err(failed)?;
+    run_script(&script).map(|_| ()).map_err(failed)
+}
+
+fn run_script(script: &Path) -> std::io::Result<std::process::Child> {
     let mut command = Command::new("cmd");
-    command.arg("/c").arg(&script);
+    command.arg("/c").arg(script);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    command.spawn().map(|_| ()).map_err(failed)
+    command.spawn()
 }
 
 pub fn install_macos(package: &Path) -> Result<(), String> {
@@ -489,11 +508,11 @@ mod tests {
         let script =
             "#!/bin/sh\n[ -n \"$APPIMAGE_EXTRACT_AND_RUN\" ] && echo \"RomMArcade 9.9 $1\"\n";
         fs::write(&new, script).unwrap();
-        install_appimage(&target, &new).unwrap();
+        install_appimage(&target, &new, "9.8").unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), script);
         let left = names(&dir);
         assert_eq!(left.len(), 3, "{left:?}");
-        let backup = left.iter().find(|name| name.contains(".old-")).unwrap();
+        let backup = left.iter().find(|name| name.contains(".old-9.8-")).unwrap();
         assert_eq!(fs::read_to_string(dir.join(backup)).unwrap(), "old");
     }
 
@@ -513,7 +532,7 @@ mod tests {
         for (bytes, reason) in cases {
             fs::write(&target, "old").unwrap();
             fs::write(&new, bytes).unwrap();
-            let error = install_appimage(&target, &new).unwrap_err();
+            let error = install_appimage(&target, &new, "9.8").unwrap_err();
             assert!(error.contains(reason), "{error}");
             assert!(error.contains("left unchanged"), "{error}");
             assert_eq!(names(&dir), ["RomMArcade.AppImage", "download"]);
@@ -553,18 +572,40 @@ mod tests {
 
     #[test]
     fn the_windows_helper_waits_records_the_exit_code_and_reopens() {
-        let dir = Path::new("T");
-        let text = setup_script(Path::new("a 100%.exe"), Path::new("R.exe"), "1", "2", dir);
-        let lines: Vec<&str> = text.split("\r\n").collect();
-        assert!(
-            lines[4].starts_with("\"a 100%%.exe\" /VERYSILENT"),
-            "{text}"
-        );
-        assert!(
-            lines[6].ends_with(r#"echo {"from":"1","to":"2","exit":%rc%}"#),
-            "{text}"
-        );
-        assert_eq!(lines[7], "start \"\" \"R.exe\"");
+        let (setup, exe) = (Path::new("a 100%.exe"), Path::new("R.exe"));
+        let text = setup_script(4711, setup, exe, "1", "2", Path::new("T"));
+        let at = |part: &str| text.find(part).unwrap_or_else(|| panic!("{part}: {text}"));
+        let wait = at("/FI \"PID eq 4711\"");
+        let setup = at("\r\n\"a 100%%.exe\" /VERYSILENT");
+        let note = at(r#"echo {"from":"1","to":"2","exit":%rc%}"#);
+        assert!(wait < setup && setup < note && note < at("start \"\" \"R.exe\""));
+    }
+
+    /// The helper as Windows runs it, with a program that lasts some seconds
+    /// as the app and one that ends at once as the setup.
+    #[cfg(windows)]
+    #[test]
+    fn the_setup_starts_after_the_app_is_gone() {
+        let dir = temp("helper");
+        let mut app = Command::new("ping")
+            .args(["-n", "6", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let program = Path::new(r"C:\Windows\System32\whoami.exe");
+        let script = dir.join("helper.cmd");
+        let text = setup_script(app.id(), program, program, "1", "2", &dir);
+        fs::write(&script, text).unwrap();
+        let started = Instant::now();
+        let mut helper = run_script(&script).unwrap();
+        while !dir.join(RESULT_NAME).exists() {
+            assert!(started.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(app.try_wait().unwrap().is_some(), "the app still ran");
+        let waited = started.elapsed();
+        assert!(waited < Duration::from_secs(20), "{waited:?}");
+        helper.wait().unwrap();
     }
 
     #[test]

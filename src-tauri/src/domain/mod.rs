@@ -22,6 +22,7 @@ pub mod lock;
 pub mod media;
 pub mod music;
 pub mod naming;
+pub mod pads;
 pub mod paths;
 pub mod player;
 pub mod program;

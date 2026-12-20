@@ -994,13 +994,8 @@ function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
 
 /**
  * One pad edge, whatever produced it: the page's own `getGamepads()` poll, or
- * the shell pushing an edge in from below the engine (#366).
- *
- * WebKitGTK never reports a pad that was attached before the page loaded - a
- * reload, a second WebView and a fresh page in the same process all stay at
- * zero pads - so the shipped window reads the kernel instead and calls
- * `window.__rommarcadePad(name)`.  Both sources speak this function, so there
- * is one router and one set of rules rather than two that agree by accident.
+ * the app's reader on Linux, where the engine does not know every pad (#370).
+ * Both speak this function, so there is one router and one set of rules.
  */
 function applyPadEvent(name: string, ageMs = 0): void {
   padSeen.value = true
@@ -1060,6 +1055,7 @@ function applyPadEvent(name: string, ageMs = 0): void {
 // stopped answering.
 let bridgeStopped = false
 let bridgeCursor = 0
+const bridgePads = ref<number | null>(null)
 let bridgeTimer: ReturnType<typeof setTimeout> | undefined
 const bridgeClient = `kiosk-${Math.random().toString(36).slice(2)}-${Date.now()}`
 
@@ -1085,7 +1081,9 @@ async function pollBridgePad(): Promise<void> {
     if (response.ok) {
       const data = await response.json() as {
         edges?: Array<{ seq?: number; name?: string; age_ms?: number }>
+        pads?: number
       }
+      if (typeof data?.pads === 'number') bridgePads.value = data.pads
       for (const edge of data?.edges || []) {
         if (typeof edge.name === 'string') applyPadEvent(edge.name, Number(edge.age_ms) || 0)
         if (typeof edge.seq === 'number' && edge.seq > bridgeCursor) bridgeCursor = edge.seq
@@ -1114,7 +1112,8 @@ async function pollBridgePad(): Promise<void> {
  */
 const padBridgeLive = computed(() => {
   const pad = status.status.value?.pad
-  return Boolean(pad?.bridge) && Number(pad?.pads || 0) > 0
+  // The poll knows of a pad plugged in since the status was read.
+  return Boolean(pad?.bridge) && Number(bridgePads.value ?? pad?.pads ?? 0) > 0
 })
 
 /**
@@ -1172,7 +1171,7 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
       present.add(padStateKey(pad))
       if (Array.from(pad.axes).some((axis) => Math.abs(axis) > 0.2)
         || Array.from(pad.buttons).some((button) => button.pressed)) touch()
-      for (const name of padEdges(pad, padStateFor(pad))) applyPadEvent(name)
+      for (const name of padEdges(pad, padStateFor(pad), activeProfile.value)) applyPadEvent(name)
     }
     enginePadInHand.value = present.size > 0
   }
