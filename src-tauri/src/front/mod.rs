@@ -13,12 +13,13 @@ pub mod media;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::commands::core::{CommandError, CoreState};
+use crate::commands::core::{sidecar_json, CommandError, CoreState};
 
 const HEAD_LIMIT: u64 = 64 * 1024;
 /// An idle keep-alive connection gives its thread back after this long.
@@ -121,7 +122,6 @@ impl From<CommandError> for Reply {
 pub struct Front {
     core: Arc<CoreState>,
     assets: Assets,
-    sidecar: Mutex<Option<u16>>,
     port: u16,
 }
 
@@ -132,7 +132,6 @@ impl Front {
         let front = Arc::new(Front {
             core,
             assets,
-            sidecar: Mutex::new(None),
             port: listener.local_addr()?.port(),
         });
         let server = front.clone();
@@ -160,10 +159,7 @@ impl Front {
 
     /// Where requests without a Rust owner go.
     pub fn set_sidecar(&self, port: u16) {
-        *self
-            .sidecar
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(port);
+        self.core.sidecar_port.store(port, Ordering::Relaxed);
     }
 
     fn serve(&self, stream: TcpStream) {
@@ -216,11 +212,24 @@ impl Front {
             let none = json!({"edges": [], "cursor": 0, "wait_ms": 0, "bridge": false});
             return Some(Reply::json(200, &none));
         }
+        if request.path == "/api/status" {
+            return self.status(request);
+        }
         if request.path.starts_with("/api/") {
             return media::route(&self.core, request)
                 .map(|result| result.unwrap_or_else(Reply::from));
         }
         Some(self.asset(&request.path))
+    }
+
+    /// The sidecar's status with the sections Rust owns in place of its own.
+    /// Without an answer, the relay reports what is wrong with the sidecar.
+    fn status(&self, request: &Request) -> Option<Reply> {
+        let mut status = sidecar_json(&self.core, &request.target)?;
+        status
+            .as_object_mut()?
+            .insert("update".into(), self.core.updates.snapshot());
+        Some(Reply::json(200, &status))
     }
 
     /// The web bundle, with the Python service's page names and SPA fallback.
@@ -278,11 +287,11 @@ impl Front {
                 "The upload must be sent with a Content-Length.",
             )));
         }
-        let port = *self
-            .sidecar
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let address = SocketAddr::from(([127, 0, 0, 1], port.ok_or_else(unreachable)?));
+        let port = self.core.sidecar_port.load(Ordering::Relaxed);
+        if port == 0 {
+            return Err(unreachable());
+        }
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
         let mut upstream =
             TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|_| unreachable())?;
         let _ = upstream.set_nodelay(true);
@@ -452,6 +461,7 @@ fn write_reply(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     /// One request as a stub server sees it: its first line and its body.
     pub(crate) fn read_whole(reader: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
@@ -628,5 +638,28 @@ pub(crate) mod tests {
     fn the_pad_route_says_there_is_no_bridge() {
         let answer = get(&front(), "/api/pad/edges?since=0&wait=250");
         assert!(answer.contains("\"bridge\":false"), "{answer}");
+    }
+
+    #[test]
+    fn the_status_names_the_rust_updater() {
+        let front = front();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        front.set_sidecar(listener.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (head, _) = read_whole(&mut reader).unwrap();
+                assert_eq!(head, "GET /api/status?fresh=1");
+                let body = r#"{"product":"RomMArcade","update":{"current":"python"}}"#;
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                stream
+                    .write_all(&[head.as_bytes(), body.as_bytes()].concat())
+                    .unwrap();
+            }
+        });
+        let answer = get(&front, "/api/status?fresh=1");
+        assert!(answer.contains(r#""product":"RomMArcade""#), "{answer}");
+        assert!(answer.contains(r#""failed_update""#), "{answer}");
+        assert!(!answer.contains("python"), "{answer}");
     }
 }

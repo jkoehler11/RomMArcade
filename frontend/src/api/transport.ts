@@ -151,6 +151,17 @@ export function routeToCommand(
       file: Number(soundtrackRoute[2]),
     })
   }
+  if (upper === 'GET' && path === '/api/update') return invocation('core_update_get', {})
+  if (upper === 'POST' && path === '/api/update/check') {
+    return invocation('core_update_check', { body: body ?? {} })
+  }
+  if (upper === 'POST' && path === '/api/update/install') {
+    return invocation('core_update_install', {})
+  }
+  if (upper === 'POST' && path === '/api/update/dismiss') {
+    const version = (body as { version?: unknown } | undefined)?.version
+    return invocation('core_update_dismiss', { version: String(version ?? '') })
+  }
   if (path === '/api/player') {
     if (upper === 'GET') return invocation('core_player_get', {})
     if (upper === 'POST') return invocation('core_player_update', { body: body ?? {} })

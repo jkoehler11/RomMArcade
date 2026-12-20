@@ -137,7 +137,6 @@ def run(port: int = 0, ready_file: str = "", watch_stdin: bool = True) -> int:
         return 1
 
     actual = int(httpd.server_address[1])
-    app.updates.start()
     thread = threading.Thread(target=httpd.serve_forever, daemon=True, name="rommarcade-sidecar-http")
     thread.start()
     app.log(f"sidecar: {PRODUCT} {__version__} listening on http://{SIDECAR_HOST}:{actual}")

@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 109 ported, 70 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 113 ported, 66 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -302,10 +302,10 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/storage/download` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` (also `/api/tasks/scan`) |
 | GET | `/api/tasks/scan` | ported | `core_task` | `commands/core.rs`: `task_from` (`scan` matches the id pattern) |
-| GET | `/api/update` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
-| POST | `/api/update/check` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
-| POST | `/api/update/dismiss` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
-| POST | `/api/update/install` | in progress | `domain/updates.rs`, `commands/core.rs` (`core_update_get/check/dismiss`) | commands exist, transport not mapped while the sidecar shares `update-state.json`; `POST /api/update/install` is not ported |
+| GET | `/api/update` | ported | `core_update_get` | `domain/updates.rs`: `UpdateService::snapshot`; the front server puts the same block in `/api/status` |
+| POST | `/api/update/check` | ported | `core_update_check` | `domain/updates.rs`: `UpdateService::check`, and `watch` in the background |
+| POST | `/api/update/dismiss` | ported | `core_update_dismiss` | `domain/updates.rs`: `UpdateService::dismiss` |
+| POST | `/api/update/install` | ported | `core_update_install` | `domain/update_install.rs`: download, SHA-256, AppImage swap and restart, Windows setup helper; refused while a game downloads |
 | POST | `/api/window/close` | ported | `core_window_action` | `commands/window.rs`: `core_window_action` (close; Tauri `WebviewWindow::close`) |
 | POST | `/api/window/drag` | ported | `core_window_action` | `commands/window.rs`: `core_window_action` (drag via `start_dragging`) |
 | POST | `/api/window/fullscreen` | ported | `core_window_fullscreen` | `commands/window.rs`: `core_window_fullscreen` (`fullscreen_wanted` toggle/true/false) |

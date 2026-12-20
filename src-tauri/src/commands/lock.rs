@@ -270,6 +270,7 @@ mod tests {
             "core_soundtrack_inspect",
             "core_update_check",
             "core_update_dismiss",
+            "core_update_install",
             "core_window_action",
         ]
         .into_iter()

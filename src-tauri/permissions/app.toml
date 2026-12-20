@@ -98,6 +98,7 @@ commands.allow = [
   "core_update_get",
   "core_update_check",
   "core_update_dismiss",
+  "core_update_install",
   "core_emulation_status",
   "core_emulation_input",
   "core_emulation_prepare_input",

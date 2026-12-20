@@ -20,7 +20,23 @@ pub mod window_state;
 use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
+/// The release and, in a stamped build, the commit: `RomMArcade 1.2 (abc1234)`.
+fn version_line(build: &str) -> String {
+    let version = env!("ROMMARCADE_VERSION");
+    if build.is_empty() {
+        format!("RomMArcade {version}")
+    } else {
+        format!("RomMArcade {version} ({build})")
+    }
+}
+
 pub fn run() {
+    // The updater runs a new AppImage this way before it replaces the old one,
+    // so this answers before anything else starts.
+    if std::env::args().any(|arg| arg == "--version") {
+        println!("{}", version_line(env!("ROMMARCADE_BUILD")));
+        return;
+    }
     // AppRun's GStreamer search path names a plugin directory this AppImage
     // no longer carries; clean it before the webview and sidecar spawn (#506).
     gst_env::clear_apprun_gstreamer_paths();
@@ -128,6 +144,7 @@ pub fn run() {
             commands::core::core_update_get,
             commands::core::core_update_check,
             commands::core::core_update_dismiss,
+            commands::core::core_update_install,
             commands::core::core_emulation_status,
             commands::core::core_emulation_input,
             commands::core::core_emulation_prepare_input,
@@ -242,6 +259,7 @@ pub fn run() {
             if let Err(error) = tray::start(app.handle()) {
                 eprintln!("rommarcade: no tray icon: {error}");
             }
+            core_setup.updates.watch();
             // Off the window's thread: a session bus that does not answer must
             // not hold up the start.
             #[cfg(target_os = "linux")]
