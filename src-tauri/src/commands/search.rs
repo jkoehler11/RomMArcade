@@ -4,7 +4,7 @@
 //! The pool is read once and kept for a few minutes; a search never waits for
 //! RomM after that.  Each hit carries what its row and its detail pane need.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -28,6 +28,7 @@ const TYPES: [&str; 6] = ["game", "soundtrack", "save", "state", "bios", "instal
 const LOCAL: [&str; 3] = ["bios", "save", "state"];
 const TTL: Duration = Duration::from_secs(300);
 const TRACK_LIMIT: i64 = 1000;
+const TRACK_PAGES: i64 = 50;
 /// How deep below an emulator's state folder its files are looked for.
 const STATE_DEPTH: usize = 3;
 
@@ -442,12 +443,46 @@ fn state_files(folder: &Path, depth: usize, out: &mut Vec<(String, String, u64)>
     }
 }
 
+/// A file's hit, the id of its game (0 when it belongs to none) and its path.
+type Found = (Value, i64, String);
+
+/// RetroArch keeps the saves of every platform in one folder, so each platform
+/// finds all of them.  A file is the save of the platforms that have its game;
+/// one with no game is listed once, and under a platform only when no other
+/// has it too.
+fn once_each(found: Vec<Found>) -> Vec<Value> {
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut owned = HashSet::new();
+    for (_, rom, path) in found.iter().filter(|row| !row.2.is_empty()) {
+        *places.entry(path.clone()).or_default() += 1;
+        if *rom != 0 {
+            owned.insert(path.clone());
+        }
+    }
+    let mut listed = HashSet::new();
+    found
+        .into_iter()
+        .filter_map(|(mut row, rom, path)| {
+            let shared = places.get(&path).is_some_and(|places| *places > 1);
+            if rom == 0 && shared {
+                if owned.contains(&path) || !listed.insert(path) {
+                    return None;
+                }
+                row["platform"] = json!("");
+                row["fields"][0] = field("Platform", "");
+            }
+            Some(row)
+        })
+        .collect()
+}
+
+/// The hits of one type on one platform.
 fn local_rows(
     core: &CoreState,
     kind: &str,
     place: &Place,
     names: &Names,
-) -> Result<Vec<Value>, CommandError> {
+) -> Result<Vec<Found>, CommandError> {
     let config = core.status.config();
     let nobody = Value::Null;
     let game = |key: &str| names.game(key).unwrap_or(&nobody);
@@ -458,14 +493,18 @@ fn local_rows(
             list(&scan["groups"])
                 .iter()
                 .flat_map(|group| list(&group["files"]))
-                .map(|file| bios_row(&file, place))
+                .map(|file| (bios_row(&file, place), 0, String::new()))
                 .collect()
         }
         "save" => {
             let scan = emulation_saves_from(&core.native, config, &place.slug, "", false, false)?;
             list(&scan["saves"])
                 .iter()
-                .map(|save| save_row(save, game(&text(save, &["rom_key"])), place))
+                .map(|save| {
+                    let rom = game(&text(save, &["rom_key"]));
+                    let path = text(save, &["path"]);
+                    (save_row(save, rom, place), int_of(rom.get("id")), path)
+                })
                 .collect()
         }
         _ => {
@@ -476,7 +515,9 @@ fn local_rows(
             files
                 .iter()
                 .map(|(name, path, size)| {
-                    state_row(name, path, *size, game(&splitext(name).0), place)
+                    let rom = game(&splitext(name).0);
+                    let row = state_row(name, path, *size, rom, place);
+                    (row, int_of(rom.get("id")), path.clone())
                 })
                 .collect()
         }
@@ -522,7 +563,33 @@ fn local_blocker(core: &CoreState) -> Option<Cause> {
         .emulibrary()
         .and_then(|native| native.call("layout", &json!({})))
         .ok()?;
-    (!truthy(&layout["configured"])).then_some("emulation_not_configured")
+    // Chosen in the app, or EmuDeck's own folder found without asking.
+    let there = truthy(&layout["configured"]) || truthy(&layout["detected"]);
+    (!there).then_some("emulation_not_configured")
+}
+
+/// Every soundtrack file RomM has, one page after another.
+fn tracks(core: &CoreState) -> Result<Vec<Value>, CommandError> {
+    let client = active_client(core.status.config())?;
+    let mut out: Vec<Value> = Vec::new();
+    for _ in 0..TRACK_PAGES {
+        // A server may give fewer than asked for.
+        let params = json!({"limit": TRACK_LIMIT, "offset": out.len()});
+        let answer = client
+            .music_track_page("tracks", &music::music_params(&params))
+            .map_err(CommandError::from_romm)?;
+        let (mut answer, _) = music::track_page(&answer);
+        let total = int_of(answer.get("total"));
+        let Value::Array(rows) = answer["items"].take() else {
+            break;
+        };
+        let last = rows.is_empty();
+        out.extend(rows);
+        if last || out.len() as i64 >= total {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Read every source once.  One that fails is recorded and costs only itself.
@@ -560,18 +627,10 @@ fn build(core: &CoreState) -> Pool {
     });
     pool.rows.insert("install", installs.collect());
 
-    let params = music::music_params(&json!({"limit": TRACK_LIMIT}));
-    let tracks = active_client(core.status.config()).and_then(|client| {
-        client
-            .music_track_page("tracks", &params)
-            .map_err(CommandError::from_romm)
-    });
-    match tracks {
-        Ok(page) => {
-            let (page, _) = music::track_page(&page);
-            let rows = page["items"].as_array().into_iter().flatten();
+    match tracks(core) {
+        Ok(tracks) => {
             pool.rows
-                .insert("soundtrack", rows.map(track_row).collect());
+                .insert("soundtrack", tracks.iter().map(track_row).collect());
         }
         Err(error) => {
             pool.unavailable.insert("soundtrack", cause_of(&error));
@@ -621,7 +680,7 @@ fn build(core: &CoreState) -> Pool {
             };
             list.insert(kind, cause);
         }
-        pool.rows.insert(kind, rows);
+        pool.rows.insert(kind, once_each(rows));
     }
     pool
 }
@@ -801,6 +860,44 @@ mod tests {
                 .status,
             400
         );
+    }
+
+    #[test]
+    fn every_page_of_tracks_is_read() {
+        let page = |id: i64| {
+            (
+                200,
+                json!({"items": [{"id": id, "title": "T"}], "total": 2}),
+            )
+        };
+        let (url, log) = stub_log(vec![page(1), page(2), page(3)]);
+        let core = core_for(&temp_dir("search-tracks"), &url);
+        assert_eq!(tracks(&core).unwrap().len(), 2);
+        assert!(log.lock().unwrap()[1].contains("offset=1"));
+    }
+
+    #[test]
+    fn a_folder_platforms_share_lists_each_file_once() {
+        let found = |platform: &str, rom: i64, path: &str| {
+            let row = json!({"platform": platform, "fields": [field("Platform", platform)]});
+            (row, rom, path.to_string())
+        };
+        let rows = once_each(vec![
+            found("SNES", 0, "banjo.srm"),
+            found("N64", 7, "banjo.srm"),
+            found("GBA", 0, "banjo.srm"),
+            found("SNES", 0, "lost.srm"),
+            found("N64", 0, "lost.srm"),
+            found("PS2", 0, "card.ps2"),
+            found("PS2", 0, ""),
+            found("PS1", 0, ""),
+        ]);
+        let said: Vec<_> = rows
+            .iter()
+            .map(|row| row["platform"].as_str().unwrap())
+            .collect();
+        assert_eq!(said, ["N64", "", "PS2", "PS2", "PS1"]);
+        assert_eq!(rows[1]["fields"][0]["state"], "none");
     }
 
     #[test]
