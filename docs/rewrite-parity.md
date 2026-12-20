@@ -15,7 +15,7 @@ Play, what changed: it reopens its native handle when the layout config moves
 (`EmuLibraryService._sync_native`), and it drops what it remembers about
 emulators when `emulators-changed` in the data folder does.
 
-Summary: 181 routes, 149 ported, 31 in progress, 0 stays in Python, 1 dropped.
+Summary: 181 routes, 156 ported, 24 in progress, 0 stays in Python, 1 dropped.
 
 ## Flipped namespaces
 
@@ -108,8 +108,9 @@ the sidecar has made. The sidecar's `ConfigStore` and `StateStore` reload when
 another writer replaces the file (`tests/test_external_state_bridge.py`), and the
 server reloads the config and clears its caches (`_sync_external_config`) on the
 next request after an external change, so a Rust server-profile write or a pairing
-approval is visible to Python without a restart. Downloads and launches stay on
-HTTP until they have Rust owners.
+approval is visible to Python without a restart. Launches stay on HTTP until they have
+a Rust owner. The sidecar starts without its transfer queue: the Rust one reads the
+same `transfers.json` and resumes it.
 
 Every command passes one operator gate (`commands/lock.rs`: `gate`) before it
 runs. A command that is not on its open list is refused with the Python 403 while
@@ -129,7 +130,7 @@ keeps Python's file names, so both halves share one cache.
 |---|---|---|---|---|
 | GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_payload` |
 | GET | `/api/badge/({id})/({id})` | ported | `front/media.rs` | `badge`, served by the front server (the page loads it by URL) |
-| POST | `/api/bios` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/bios` | ported | `core_bios_fetch` | `commands/installs.rs`, `domain/downloads.rs` |
 | GET | `/api/bios/local/({id})` | ported | `core_bios_local` | `commands/bios.rs` |
 | POST | `/api/bios/local/delete` | ported | `core_bios_local_delete` | `commands/bios.rs` |
 | POST | `/api/bios/local/upload` | ported | `core_bios_local_upload` | `commands/bios.rs` |
@@ -155,9 +156,9 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/deeplink` | ported | `core_deeplink_get` | `commands/core.rs`: `deeplink_take_payload` (takes the pending target once, focuses the window) |
 | POST | `/api/deeplink` | ported | `core_deeplink_push` | `commands/core.rs`: `deeplink_push_payload` / `domain/deeplink.rs` (url or rom body, server switch) |
 | GET | `/api/displays` | ported | `core_displays` | `commands/core.rs`: `displays_payload` / `domain/displays.rs` |
-| GET | `/api/downloads` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
-| POST | `/api/downloads/([A-Za-z0-9_-]+)/cancel` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
-| POST | `/api/downloads/clear` | in progress | `domain/downloads.rs`, `commands/core.rs` (`core_downloads_list/cancel/clear`) | commands exist; transport stays on HTTP while the sidecar still runs installs and owns the live job list |
+| GET | `/api/downloads` | ported | `core_downloads_list` | `commands/core.rs`, `domain/downloads.rs` |
+| POST | `/api/downloads/([A-Za-z0-9_-]+)/cancel` | ported | `core_downloads_cancel` | `commands/core.rs`, `domain/downloads.rs` |
+| POST | `/api/downloads/clear` | ported | `core_downloads_clear` | `commands/core.rs`, `domain/downloads.rs` |
 | GET | `/api/emulation` | ported | `core_emulation_status` | `commands/core.rs`: `emulation_status_from` |
 | GET | `/api/emulation/bios` | ported | `core_emulation_bios` | `commands/core.rs`: `emulation_bios_from` |
 | GET | `/api/emulation/cheevos` | ported | `core_emulation_cheevos` | `commands/emulation.rs`: `cheevos_from`; `domain/cheevos.rs` |
@@ -194,9 +195,9 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/hero/({id})` | ported | `front/media.rs` | `hero`, served by the front server (the page loads it by URL) |
 | GET | `/api/highscores/status` | ported | `core_highscores_status` | `commands/core.rs`: `highscores_status_payload` / `domain/highscores.rs` |
 | GET | `/api/history` | ported | `core_history` | `commands/core.rs`: `game_history_from` |
-| POST | `/api/install` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/install` | ported | `core_install` | `commands/installs.rs`, `domain/downloads.rs` |
 | GET | `/api/installs` | ported | `core_installs` | `commands/core.rs`: `installs_payload` |
-| POST | `/api/installs/({id})/uninstall` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/installs/({id})/uninstall` | ported | `core_uninstall` | `commands/installs.rs`, `domain/downloads.rs` |
 | POST | `/api/installs/repair` | ported | `core_installs_repair` | `commands/core.rs`: `installs_repair_payload` |
 | GET | `/api/kiosk` | ported | `core_lock_status` | `domain/lock.rs`: `OperatorLock::status` |
 | POST | `/api/kiosk/disable` | ported | `core_lock_disable` | `domain/lock.rs`: `OperatorLock::disable` |
@@ -238,7 +239,7 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/player` | ported | `core_player_get` | `domain/player.rs`: `PlayerState::snapshot` |
 | POST | `/api/player` | ported | `core_player_update` | `domain/player.rs`: `PlayerState::update`; `mpris.rs` publishes it on the session bus (Linux). Open while locked: it is sent every second and would keep an unlock alive |
 | GET | `/api/player/command` | ported | `core_player_command` | `domain/player.rs`: `PlayerState::take_command` |
-| GET | `/api/pulse` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/pulse` | ported | `core_pulse` | `commands/installs.rs`, `domain/downloads.rs` |
 | GET | `/api/roms` | ported | `core_roms` | `commands/shelf.rs`: `roms_from` |
 | GET | `/api/roms/({id})` | ported | `core_rom` | `commands/platforms.rs`: `rom_from` |
 | GET | `/api/roms/{id}/achievements` | ported | `core_rom_achievements` | `commands/core.rs`: `rom_achievements_payload` |

@@ -26,7 +26,7 @@ fn now_seconds() -> i64 {
 }
 
 /// Python `time.strftime("%Y-%m-%dT%H:%M:%S%z")` in UTC (`+0000` suffix).
-fn now_stamp() -> String {
+pub(crate) fn now_stamp() -> String {
     format_utc_iso(now_seconds()).replace("+00:00", "+0000")
 }
 

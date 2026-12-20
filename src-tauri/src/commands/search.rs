@@ -641,6 +641,12 @@ fn pool(core: &CoreState, fresh: bool) -> Arc<Pool> {
             .into_iter()
             .collect::<BTreeSet<_>>(),
         core.emulation.generation(),
+        core.downloads.bios_done(),
+        core.state
+            .installs()
+            .iter()
+            .map(|entry| entry["rom_id"].clone())
+            .collect::<Vec<_>>(),
     ])
     .to_string();
     let asked = Instant::now();

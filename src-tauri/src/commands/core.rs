@@ -119,7 +119,12 @@ impl CoreState {
         let status = Arc::new(StatusService::new(config));
         let data_dir = crate::domain::paths::data_dir();
         let state = Arc::new(StateStore::new(None));
-        let downloads = DownloadManager::new(state.clone(), Some(crate::domain::paths::log_path()));
+        let downloads = DownloadManager::new(
+            state.clone(),
+            Some(crate::domain::paths::log_path()),
+            Some(data_dir.join("transfers.json")),
+            int_of(status.config().get().pointer("/downloads/concurrency")).clamp(0, 16) as usize,
+        );
         let version = env!("ROMMARCADE_VERSION");
         let build = env!("ROMMARCADE_BUILD");
         let appimage = std::env::var("APPIMAGE").unwrap_or_default();
@@ -540,7 +545,7 @@ pub fn downloads_cancel_payload(state: &CoreState, job_id: &str) -> Result<Value
 pub fn downloads_clear_payload(state: &CoreState) -> Value {
     let removed = state.downloads.clear_finished();
     let mut payload = downloads_list_payload(state);
-    payload["cleared"] = json!(removed.len());
+    payload["cleared"] = json!(removed);
     payload
 }
 
@@ -583,26 +588,13 @@ pub(crate) fn sidecar_call(core: &CoreState, path: &str) -> Result<Value, Comman
     ))
 }
 
-/// Whether a game is still coming in: an update would cut it off.
-fn downloads_busy(core: &CoreState) -> bool {
-    let sidecar = sidecar_call(core, "/api/downloads").unwrap_or(Value::Null);
-    let jobs = sidecar["downloads"].as_array().into_iter().flatten();
-    core.downloads.active()
-        || jobs.into_iter().any(|job| {
-            matches!(
-                job["status"].as_str(),
-                Some("queued" | "downloading" | "extracting")
-            )
-        })
-}
-
 /// `POST /api/update/install`.
 pub fn update_install_payload(
     core: &CoreState,
     exit: impl FnOnce() + Send + 'static,
 ) -> Result<Value, CommandError> {
     core.updates
-        .install(downloads_busy(core), exit)
+        .install(core.downloads.active(), exit)
         .map(|update| json!({"update": update}))
         .map_err(|message| CommandError::new(409, message))
 }
@@ -4783,7 +4775,7 @@ pub fn core_music_favorite(
     set_music_favorite_from(&core, &body.unwrap_or_else(|| json!({})))
 }
 
-fn focus_main_window(app: &tauri::AppHandle) {
+pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -5539,7 +5531,7 @@ pub(crate) mod tests {
                 dir.join("config.json"),
             )))),
             state: state.clone(),
-            downloads: DownloadManager::new(state.clone(), None),
+            downloads: DownloadManager::new(state.clone(), None, None, 2),
             updates: Arc::new(UpdateService::new(
                 None,
                 "0.21.26",
@@ -5591,7 +5583,7 @@ pub(crate) mod tests {
     fn downloads_payloads_wrap_jobs_and_report_missing_cancel() {
         let dir = temp_dir("downloads");
         let state = Arc::new(StateStore::new(Some(dir.join("state.json"))));
-        let manager = DownloadManager::new(state, None);
+        let manager = DownloadManager::new(state, None, None, 2);
         let status = Arc::new(StatusService::new(ConfigStore::new(Some(
             dir.join("config.json"),
         ))));
@@ -5722,7 +5714,7 @@ pub(crate) mod tests {
         CoreState {
             status: Arc::new(StatusService::new(store)),
             state: state.clone(),
-            downloads: DownloadManager::new(state.clone(), None),
+            downloads: DownloadManager::new(state.clone(), None, None, 2),
             updates: Arc::new(UpdateService::new(
                 None,
                 "0.21.26",

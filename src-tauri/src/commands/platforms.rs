@@ -53,6 +53,7 @@ pub(super) fn copy_key(core: &CoreState) -> String {
         url,
         config.get()["emulation"],
         core.emulation.generation(),
+        core.downloads.bios_done(),
     ])
     .to_string()
 }

@@ -527,7 +527,7 @@ describe('Rust core transport mapping', () => {
       expect(await invokeRoute(method, path, {})).toEqual({ handled: false })
     }
     expect(invoke).not.toHaveBeenCalled()
-    expect(await invokeRoute('POST', '/api/install', {})).toEqual({ handled: false })
+    expect(await invokeRoute('POST', '/api/saves/apply', {})).toEqual({ handled: false })
     expect(invoke).toHaveBeenCalledExactlyOnceWith('core_lock_touch')
 
     // A binary upload never asks for a command, and still counts as activity.
@@ -587,12 +587,32 @@ describe('Rust core transport mapping', () => {
     }
   })
 
+  it('maps installs and downloads onto Rust', () => {
+    for (const [method, path, command, args] of [
+      ['GET', '/api/pulse', 'core_pulse', {}],
+      ['GET', '/api/downloads', 'core_downloads_list', {}],
+      ['POST', '/api/downloads/clear', 'core_downloads_clear', {}],
+      ['POST', '/api/downloads/j-0a1/cancel', 'core_downloads_cancel', { jobId: 'j-0a1' }],
+      ['POST', '/api/installs/7/uninstall', 'core_uninstall', { rom: 7 }],
+    ] as const) {
+      expect(routeToCommand(method, path)).toEqual({ command, args })
+    }
+    const body = { rom_id: 7 }
+    expect(routeToCommand('POST', '/api/install', body)).toEqual({
+      command: 'core_install',
+      args: { body },
+    })
+    expect(routeToCommand('POST', '/api/bios', body)).toEqual({
+      command: 'core_bios_fetch',
+      args: { body },
+    })
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],
-      ['POST', '/api/install'],
+      ['GET', '/api/game-session'],
       ['GET', '/api/servers/srv_1'],
-      ['GET', '/api/downloads'],
       ['GET', '/api/cover/1'],
     ]) {
       expect(routeToCommand(method, path)).toBeNull()
