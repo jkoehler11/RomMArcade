@@ -188,6 +188,15 @@ fn describe_http_error(status: StatusCode, detail: &Value, raw_reason: &str) -> 
     }
 }
 
+/// `timeout` bounds each wait for the server, not the whole transfer.
+fn build_client(timeout: Duration, tls_verify: bool) -> Result<Client, ConfigError> {
+    Client::builder()
+        .timeout(timeout)
+        .danger_accept_invalid_certs(!tls_verify)
+        .build()
+        .map_err(|error| ConfigError(format!("Could not build the HTTP client: {error}")))
+}
+
 #[derive(Clone)]
 pub struct RomMClient {
     pub base_url: String,
@@ -195,6 +204,7 @@ pub struct RomMClient {
     pub timeout: Duration,
     client: Client,
     headers: Vec<(String, String)>,
+    tls_verify: bool,
 }
 
 impl RomMClient {
@@ -206,14 +216,10 @@ impl RomMClient {
     ) -> Result<RomMClient, ConfigError> {
         let base_url = normalize_url(base_url)?;
         let auth = auth.unwrap_or_else(|| json!({"mode": "none"}));
-        let mut builder = Client::builder()
-            .timeout(timeout.unwrap_or_else(|| Duration::from_secs(DEFAULT_TIMEOUT_SECS)));
-        if !tls_verify {
-            builder = builder.danger_accept_invalid_certs(true);
-        }
-        let client = builder
-            .build()
-            .map_err(|error| ConfigError(format!("Could not build the HTTP client: {error}")))?;
+        let client = build_client(
+            timeout.unwrap_or_else(|| Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
+            tls_verify,
+        )?;
         let mut headers = vec![
             ("Accept".to_string(), "application/json".to_string()),
             ("User-Agent".to_string(), USER_AGENT.to_string()),
@@ -225,6 +231,7 @@ impl RomMClient {
             timeout: timeout.unwrap_or_else(|| Duration::from_secs(DEFAULT_TIMEOUT_SECS)),
             client,
             headers,
+            tls_verify,
         })
     }
 
@@ -437,6 +444,22 @@ impl RomMClient {
         self.send(reqwest::Method::GET, path, params, None, timeout, headers)
     }
 
+    /// Open a transfer of any length: `idle` is the longest silence allowed.
+    /// A timeout set on the request itself would end the whole transfer.
+    pub fn open_stream(
+        &self,
+        path: &str,
+        idle: Duration,
+        headers: &[(String, String)],
+    ) -> Result<Response, RomMError> {
+        let client = build_client(idle, self.tls_verify)?;
+        RomMClient {
+            client,
+            ..self.clone()
+        }
+        .open(path, &[], None, headers)
+    }
+
     // -- content streams --------------------------------------------------
     pub fn content_path(rom_id: i64, file_name: &str) -> String {
         format!("/api/roms/{rom_id}/content/{}", quote_segment(file_name))
@@ -463,12 +486,12 @@ impl RomMClient {
             Vec::new()
         };
         let path = Self::content_path(rom_id, file_name);
-        self.open(&path, &[], Some(Duration::from_secs(90)), &headers)
+        self.open_stream(&path, Duration::from_secs(90), &headers)
     }
 
     pub fn open_firmware(&self, firmware_id: i64, file_name: &str) -> Result<Response, RomMError> {
         let path = Self::firmware_path(firmware_id, file_name);
-        self.open(&path, &[], Some(Duration::from_secs(90)), &[])
+        self.open_stream(&path, Duration::from_secs(90), &[])
     }
 
     /// `_multipart_upload`: one file part with the `X-Upload-Filename`
@@ -732,6 +755,48 @@ impl RomMClient {
     pub fn music_stats(&self) -> Result<Value, RomMError> {
         let data = self.json("GET", "/api/music/stats", &[], None, None)?;
         Ok(or_empty_object(data))
+    }
+
+    /// `GET /api/music/{tracks|favorites|playlists/N/tracks}`: one page of tracks.
+    pub fn music_track_page(
+        &self,
+        source: &str,
+        params: &[(String, String)],
+    ) -> Result<Value, RomMError> {
+        let data = self.json("GET", &format!("/api/music/{source}"), params, None, None)?;
+        Ok(or_empty_object(data))
+    }
+
+    /// `GET /api/roms/{id}/soundtracks/metadata`: one game's soundtrack files.
+    pub fn rom_soundtracks(&self, rom_id: i64) -> Result<Vec<Value>, RomMError> {
+        let path = format!("/api/roms/{rom_id}/soundtracks/metadata");
+        let data = self.json("GET", &path, &[], None, None)?;
+        let rows = data.as_array().cloned().unwrap_or_default();
+        Ok(rows.into_iter().filter(|row| row.is_object()).collect())
+    }
+
+    /// `POST /api/roms/{id}/soundtracks`: one file into the game's
+    /// `soundtrack/` folder, replacing a file of the same name.
+    pub fn upload_rom_soundtrack(
+        &self,
+        rom_id: i64,
+        file_name: &str,
+        content: &[u8],
+    ) -> Result<Value, RomMError> {
+        self.send_multipart_file(
+            &format!("/api/roms/{rom_id}/soundtracks"),
+            &[],
+            file_name,
+            file_name,
+            content,
+            Duration::from_secs(600),
+        )
+    }
+
+    /// `DELETE /api/roms/{id}/soundtracks/{file_id}`.
+    pub fn delete_rom_soundtrack(&self, rom_id: i64, file_id: i64) -> Result<Value, RomMError> {
+        let path = format!("/api/roms/{rom_id}/soundtracks/{file_id}");
+        self.json("DELETE", &path, &[], None, None)
     }
 
     /// `GET /api/music/{kind}`: games, albums, artists, genres, platforms, years.
@@ -1574,5 +1639,42 @@ mod tests {
         assert_eq!(seen[3].target, "/api/collections/4");
         assert_eq!(seen[4].method, "GET");
         assert_eq!(seen[4].target, "/api/collections/virtual?type=genre");
+    }
+
+    #[test]
+    fn a_stream_may_last_longer_than_its_idle_limit_but_not_stall() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                thread::spawn(move || {
+                    let mut request = [0u8; 4096];
+                    let read = stream.read(&mut request).unwrap();
+                    let stalls = request[..read].starts_with(b"GET /stall");
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\n")
+                        .unwrap();
+                    for _ in 0..6 {
+                        if stalls {
+                            thread::sleep(Duration::from_secs(5));
+                        }
+                        thread::sleep(Duration::from_millis(250));
+                        let _ = stream.write_all(b"x");
+                    }
+                });
+            }
+        });
+        let client = RomMClient::new(&base, None, true, None).unwrap();
+        let idle = Duration::from_millis(1000);
+        let mut body = Vec::new();
+        let read = |path: &str, body: &mut Vec<u8>| {
+            client
+                .open_stream(path, idle, &[])
+                .unwrap()
+                .read_to_end(body)
+        };
+        read("/slow", &mut body).unwrap();
+        assert_eq!(body, b"xxxxxx");
+        assert!(read("/stall", &mut body).is_err());
     }
 }

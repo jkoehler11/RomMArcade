@@ -82,8 +82,18 @@ describe('Rust core transport mapping', () => {
       command: 'core_music_favorite',
       args: { body: { rom_file_ids: [5], favorite: true } },
     })
-    expect(routeToCommand('GET', '/api/music/tracks?limit=5')).toBeNull()
-    expect(routeToCommand('GET', '/api/music/favorites?limit=5')).toBeNull()
+    expect(routeToCommand('GET', '/api/music/tracks?limit=5&platform_ids=1&platform_ids=2')).toEqual({
+      command: 'core_music_tracks',
+      args: { params: { limit: '5', platform_ids: ['1', '2'] } },
+    })
+    expect(routeToCommand('GET', '/api/music/favorites?limit=5')).toEqual({
+      command: 'core_music_favorites',
+      args: { params: { limit: '5' } },
+    })
+    expect(routeToCommand('GET', '/api/music/playlists/3/tracks?')).toEqual({
+      command: 'core_music_playlist_tracks',
+      args: { playlist: 3, params: {} },
+    })
     expect(routeToCommand('GET', '/api/deeplink')).toEqual({
       command: 'core_deeplink_get',
       args: {},
@@ -102,7 +112,31 @@ describe('Rust core transport mapping', () => {
       command: 'core_soundtrack_inspect',
       args: { body: { file_name: 'a.mp3', content: 'YQ==' } },
     })
-    expect(routeToCommand('POST', '/api/roms/10/soundtracks', {})).toBeNull()
+    expect(routeToCommand('GET', '/api/roms/10/soundtracks?fresh=1')).toEqual({
+      command: 'core_rom_soundtracks',
+      args: { rom: 10 },
+    })
+    expect(routeToCommand('POST', '/api/roms/10/soundtracks', { file_name: 'a.mp3' })).toEqual({
+      command: 'core_rom_soundtrack_upload',
+      args: { rom: 10, body: { file_name: 'a.mp3' } },
+    })
+    expect(routeToCommand('DELETE', '/api/roms/10/soundtracks/4')).toEqual({
+      command: 'core_rom_soundtrack_delete',
+      args: { rom: 10, file: 4 },
+    })
+    expect(routeToCommand('POST', '/api/roms/10/soundtracks/retag', { rename: true })).toEqual({
+      command: 'core_rom_soundtracks_retag',
+      args: { rom: 10, body: { rename: true } },
+    })
+    expect(routeToCommand('GET', '/api/player')).toEqual({ command: 'core_player_get', args: {} })
+    expect(routeToCommand('POST', '/api/player', { playing: true })).toEqual({
+      command: 'core_player_update',
+      args: { body: { playing: true } },
+    })
+    expect(routeToCommand('GET', '/api/player/command')).toEqual({
+      command: 'core_player_command',
+      args: {},
+    })
     expect(routeToCommand('GET', '/api/music/stream/5')).toBeNull()
     expect(routeToCommand('GET', '/api/roms/180/similar')).toEqual({
       command: 'core_rom_similar',

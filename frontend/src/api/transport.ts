@@ -121,6 +121,43 @@ export function routeToCommand(
       params: musicQuery(url),
     })
   }
+  if (upper === 'GET' && path === '/api/music/tracks') {
+    return invocation('core_music_tracks', { params: musicQuery(url) })
+  }
+  if (upper === 'GET' && path === '/api/music/favorites') {
+    return invocation('core_music_favorites', { params: musicQuery(url) })
+  }
+  const playlistTracksRoute = path.match(/^\/api\/music\/playlists\/(\d+)\/tracks$/)
+  if (upper === 'GET' && playlistTracksRoute) {
+    return invocation('core_music_playlist_tracks', {
+      playlist: Number(playlistTracksRoute[1]),
+      params: musicQuery(url),
+    })
+  }
+  const soundtracksRoute = path.match(/^\/api\/roms\/(\d+)\/soundtracks$/)
+  if (soundtracksRoute) {
+    const rom = Number(soundtracksRoute[1])
+    if (upper === 'GET') return invocation('core_rom_soundtracks', { rom })
+    if (upper === 'POST') return invocation('core_rom_soundtrack_upload', { rom, body: body ?? {} })
+  }
+  const retagRoute = path.match(/^\/api\/roms\/(\d+)\/soundtracks\/retag$/)
+  if (upper === 'POST' && retagRoute) {
+    return invocation('core_rom_soundtracks_retag', { rom: Number(retagRoute[1]), body: body ?? {} })
+  }
+  const soundtrackRoute = path.match(/^\/api\/roms\/(\d+)\/soundtracks\/(\d+)$/)
+  if (upper === 'DELETE' && soundtrackRoute) {
+    return invocation('core_rom_soundtrack_delete', {
+      rom: Number(soundtrackRoute[1]),
+      file: Number(soundtrackRoute[2]),
+    })
+  }
+  if (path === '/api/player') {
+    if (upper === 'GET') return invocation('core_player_get', {})
+    if (upper === 'POST') return invocation('core_player_update', { body: body ?? {} })
+  }
+  if (upper === 'GET' && path === '/api/player/command') {
+    return invocation('core_player_command', {})
+  }
   if (upper === 'GET' && path === '/api/music/playlists') {
     return invocation('core_music_playlists', {})
   }

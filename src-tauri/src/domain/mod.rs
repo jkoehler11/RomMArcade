@@ -17,6 +17,7 @@ pub mod media;
 pub mod music;
 pub mod naming;
 pub mod paths;
+pub mod player;
 pub mod romm;
 pub mod state;
 pub mod status;

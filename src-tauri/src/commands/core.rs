@@ -74,6 +74,10 @@ pub struct CoreState {
     pub operator: OperatorLock,
     /// Where fetched artwork is kept between runs.
     pub cache_dir: PathBuf,
+    /// Where RomM keeps each listed track, for the stream and cover routes.
+    pub music: super::music::MusicState,
+    /// What the page plays, and the desktop's media keys for it.
+    pub player: Arc<crate::domain::player::PlayerState>,
 }
 
 #[derive(Default)]
@@ -137,6 +141,8 @@ impl CoreState {
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
             cache_dir: crate::domain::paths::cache_dir(),
+            music: Default::default(),
+            player: Default::default(),
         }
     }
 }
@@ -2133,17 +2139,7 @@ pub fn delete_rom_screenshot_from(
     media_refresh(core, rom_id, Some(result))
 }
 
-const SOUNDTRACK_LIMIT: usize = 200 * 1024 * 1024;
-
-fn is_audio_file_name(name: &str) -> bool {
-    let lowered = name.trim().to_lowercase();
-    [
-        ".mp3", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".flac", ".spc", ".vgm", ".vgz",
-        ".gym",
-    ]
-    .iter()
-    .any(|extension| lowered.ends_with(extension))
-}
+pub(crate) const SOUNDTRACK_LIMIT: usize = 200 * 1024 * 1024;
 
 /// `base64.b64decode(text, validate=True)`: strict alphabet and padding.
 fn decode_base64_strict(text: &str) -> Option<Vec<u8>> {
@@ -2194,9 +2190,8 @@ fn decode_base64_strict(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// `POST /api/soundtracks/inspect`: validate an upload body like
-/// `_soundtrack_body` and answer with what the file says about itself.
-pub fn inspect_soundtrack_payload(body: &Value) -> Result<Value, CommandError> {
+/// `_soundtrack_body`: the file name and bytes of an upload, validated.
+pub(crate) fn soundtrack_body(body: &Value) -> Result<(String, Vec<u8>), CommandError> {
     let data = body.as_object();
     let text_field = |key: &str| -> String {
         data.and_then(|map| map.get(key))
@@ -2216,7 +2211,7 @@ pub fn inspect_soundtrack_payload(body: &Value) -> Result<Value, CommandError> {
             "That file name cannot be stored on the server.",
         ));
     }
-    if !is_audio_file_name(&file_name) {
+    if !crate::domain::music::is_audio_name(&file_name) {
         return Err(CommandError::new(
             400,
             "RomM plays mp3, ogg, opus, m4a, aac, wav, flac, spc, vgm and gym.",
@@ -2237,6 +2232,13 @@ pub fn inspect_soundtrack_payload(body: &Value) -> Result<Value, CommandError> {
             "Soundtrack files are limited to 200 MB each.",
         ));
     }
+    Ok((file_name, content))
+}
+
+/// `POST /api/soundtracks/inspect`: what a file says about itself before it is
+/// uploaded.
+pub fn inspect_soundtrack_payload(body: &Value) -> Result<Value, CommandError> {
+    let (file_name, content) = soundtrack_body(body)?;
     let format = crate::domain::audiotags::format_of(&file_name);
     let tags = crate::domain::audiotags::read_tags(&file_name, &content);
     let rewritable = crate::domain::audiotags::looks_like(&file_name, &content);
@@ -5532,6 +5534,8 @@ pub(crate) mod tests {
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
             cache_dir: dir.join("cache"),
+            music: Default::default(),
+            player: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5584,6 +5588,8 @@ pub(crate) mod tests {
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
             cache_dir: dir.join("cache"),
+            music: Default::default(),
+            player: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5597,7 +5603,7 @@ pub(crate) mod tests {
 
     /// Like `stub`, but records each request as `METHOD target body` so a test
     /// can assert what was sent, not only how many calls happened.
-    fn stub_log(responses: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    pub(crate) fn stub_log(responses: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -5699,6 +5705,8 @@ pub(crate) mod tests {
             deeplinks: Mutex::new(None),
             operator: OperatorLock::new(),
             cache_dir: dir.join("cache"),
+            music: Default::default(),
+            player: Default::default(),
         }
     }
 

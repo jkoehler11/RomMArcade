@@ -16,7 +16,7 @@ handle when that config file changes (`EmuLibraryService._sync_native`), so
 its Python-library routes see the new layout. The other `/api/emulation/*`
 rows move to `ported` as their commands land.
 
-Summary: 179 routes, 95 ported, 84 in progress, 0 stays in Python, 0 dropped.
+Summary: 179 routes, 109 ported, 70 in progress, 0 stays in Python, 0 dropped.
 
 ## Flipped namespaces
 
@@ -216,17 +216,17 @@ keeps Python's file names, so both halves share one cache.
 | DELETE | `/api/media/({id})/manual` | ported | `core_rom_manual_delete` | `commands/core.rs`: `delete_scraped_manual_from` (DELETE `/api/roms/{id}/manuals`, media refresh) |
 | GET | `/api/media/({id})/manual` | ported | `front/media.rs` | `manual`, served by the front server (the page loads it by URL) |
 | GET | `/api/music` | ported | `core_music_home` | `commands/core.rs`: `music_home_from` (stats, games facet, playlists; 45 s cache dropped; stream routes stay sidecar) |
-| GET | `/api/music/cover/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/music/cover/({id})` | ported | `front/media.rs` | `music_cover`, served by the front server (the page loads it by URL); needs a listing first, like Python |
 | GET | `/api/music/facets/([a-z-]+)` | ported | `core_music_facets` | `commands/core.rs`: `music_facets_from` / `domain/music.rs` (`music_params`, `facet_page`, `platform_facet`; 404 for unknown list) |
 | POST | `/api/music/favorite` | ported | `core_music_favorite` | `commands/core.rs`: `set_music_favorite_from` (POST/DELETE `/api/music/favorites`, 403 roms.user.write sentence) |
-| GET | `/api/music/favorites` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/music/favorites` | ported | `core_music_favorites` | `commands/music.rs`: `music_track_page_from` |
 | GET | `/api/music/games` | ported | `core_music_games` | `commands/core.rs`: `music_games_from` / `game_page` (RomM 502 sentence) |
 | GET | `/api/music/playlists` | ported | `core_music_playlists` | `commands/core.rs`: `music_playlists_from` / `domain/music.rs` `playlist` |
-| GET | `/api/music/playlists/({id})/tracks` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/music/stream/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| HEAD | `/api/music/stream/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/music/tracks` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/pad/edges` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/music/playlists/({id})/tracks` | ported | `core_music_playlist_tracks` | `commands/music.rs`: `music_track_page_from` |
+| GET | `/api/music/stream/({id})` | ported | `front/media.rs` | `music_stream`, served by the front server (the page loads it by URL); `Range` forwarded, streamed, no limit on the total time |
+| HEAD | `/api/music/stream/({id})` | ported | `front/media.rs` | `music_stream`, headers only |
+| GET | `/api/music/tracks` | ported | `core_music_tracks` | `commands/music.rs`: `music_track_page_from` (fills the stream/cover index) |
+| GET | `/api/pad/edges` | ported | `front/mod.rs` | the Tauri shell has no pad bridge, so it answers `bridge: false` like the sidecar did |
 | GET | `/api/platform-icon/([A-Za-z0-9][A-Za-z0-9._-]{0,80})` | ported | `front/media.rs` | `platform_icon`, served by the front server (the page loads it by URL) |
 | GET | `/api/platform-logo/({id})` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/platforms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
@@ -236,9 +236,9 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/play` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
 | GET | `/api/play-next` | ported | `core_play_next` | `commands/core.rs`: `play_next_from` |
 | POST | `/api/play/stop` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/player` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| POST | `/api/player` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
-| GET | `/api/player/command` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
+| GET | `/api/player` | ported | `core_player_get` | `domain/player.rs`: `PlayerState::snapshot` |
+| POST | `/api/player` | ported | `core_player_update` | `domain/player.rs`: `PlayerState::update`; `mpris.rs` publishes it on the session bus (Linux). Open while locked: it is sent every second and would keep an unlock alive |
+| GET | `/api/player/command` | ported | `core_player_command` | `domain/player.rs`: `PlayerState::take_command` |
 | GET | `/api/pulse` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
 | GET | `/api/roms` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
 | GET | `/api/roms/({id})` | in progress | no Rust module yet (Phase 6/7, #271/#272) | Python route still serves the browser and the sidecar |
@@ -276,10 +276,10 @@ keeps Python's file names, so both halves share one cache.
 | POST | `/api/roms/({id})/saves/snapshots` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/saves/upload` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/roms/({id})/similar` | ported | `core_rom_similar` | `commands/core.rs`: `similar_roms_from` (`similar_payload` / `playable_similar`, 300 s cache, unsupported on 404/405) |
-| GET | `/api/roms/({id})/soundtracks` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/soundtracks` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| DELETE | `/api/roms/({id})/soundtracks/({id})` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
-| POST | `/api/roms/({id})/soundtracks/retag` | in progress | Phase 5/6 | route depends on a RomM write or a subsystem with no Rust command yet |
+| GET | `/api/roms/({id})/soundtracks` | ported | `core_rom_soundtracks` | `commands/music.rs`: `rom_soundtracks_from` |
+| POST | `/api/roms/({id})/soundtracks` | ported | `core_rom_soundtrack_upload` | `commands/music.rs`: `upload_rom_soundtrack_from` (tag merge, clean name, scan) |
+| DELETE | `/api/roms/({id})/soundtracks/({id})` | ported | `core_rom_soundtrack_delete` | `commands/music.rs`: `delete_rom_soundtrack_from` |
+| POST | `/api/roms/({id})/soundtracks/retag` | ported | `core_rom_soundtracks_retag` | `commands/music.rs`: `retag_rom_soundtracks_from` (per-disc order, failures listed per file) |
 | GET | `/api/roms/({id})/states` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/states/({id})/download` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/roms/({id})/states/({id})/play` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |

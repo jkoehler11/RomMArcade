@@ -767,6 +767,21 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// `_release_year`: the year of `first_release_date`, whatever shape it has.
+pub fn release_year(rom: &Value) -> Option<i64> {
+    let released = rom.pointer("/metadatum/first_release_date");
+    if let Some(text) = released.and_then(Value::as_str) {
+        return text.trim_start().get(..4)?.parse().ok();
+    }
+    let stamp = release_timestamp_ms(released)?;
+    let days = stamp.div_euclid(86_400_000);
+    // Off by at most one, so settle it on the calendar itself.
+    let guess = 1970 + days.div_euclid(365);
+    (guess - 60..=guess + 1)
+        .rev()
+        .find(|year| days_from_civil(*year, 1, 1) <= days)
+}
+
 fn rom_sort_number(rom: &Value, key: &str) -> Option<f64> {
     match key {
         "released" => rom
