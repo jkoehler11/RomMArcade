@@ -15,11 +15,12 @@ use super::core::{
     play_next_from, virtual_collections_from, visibility_sets, CommandError, CoreState,
     VIRTUAL_KINDS,
 };
+use super::facets::{tags_of, Filters, Tags};
 use super::platforms::platforms;
 use crate::domain::config::truthy;
 use crate::domain::library::{
-    self, page_library, positive_float, release_timestamp_ms, rom_genres, shelf_roms, sort_roms,
-    PageOptions,
+    self, matches_term, page_library, positive_float, release_timestamp_ms, rom_genres, shelf_roms,
+    sort_roms, PageOptions,
 };
 use crate::domain::naming::{install_path, rom_file};
 use crate::domain::romm::RomsQuery;
@@ -355,7 +356,7 @@ struct Shelf {
     play_next: HashSet<i64>,
 }
 
-fn id_set(answer: Result<Value, CommandError>) -> HashSet<i64> {
+pub(super) fn id_set(answer: Result<Value, CommandError>) -> HashSet<i64> {
     // A shelf still paints when collections cannot be read; the stars wait.
     let answer = answer.unwrap_or(Value::Null);
     let ids = answer["ids"].as_array().into_iter().flatten();
@@ -507,7 +508,7 @@ fn public_mapping(mapping: &Value) -> Value {
 }
 
 /// `_text_list`: labels from whichever shape RomM sent, once each.
-fn text_list(value: &Value) -> Vec<String> {
+pub(super) fn text_list(value: &Value) -> Vec<String> {
     let entries = match value {
         Value::String(_) => std::slice::from_ref(value),
         Value::Array(entries) => entries,
@@ -557,27 +558,71 @@ pub fn roms_from(core: &CoreState, query: &Query) -> Result<Value, CommandError>
     };
     let shelf = Shelf::open(core)?;
     let mut items = visible(core, &library);
-    let key = either("platform", "platform_id");
-    if !matches!(key, "" | "all" | "*") {
-        let platform = shelf
+    let mut filters = Filters::parse(query, None)?;
+    let mut named = all(query, "platform");
+    if named.is_empty() {
+        named = all(query, "platform_id");
+    }
+    named.retain(|key| !matches!(key.as_str(), "all" | "*"));
+    let found = named.iter().map(|key| {
+        shelf
             .platform(key)
-            .ok_or_else(|| CommandError::new(404, "No such platform in this RomM library."))?;
-        items.retain(|rom| on_platform(rom, platform));
+            .ok_or_else(|| CommandError::new(404, "No such platform in this RomM library."))
+    });
+    let found = found.collect::<Result<Vec<_>, _>>()?;
+    // A game is on a platform by its id or either slug, and is counted under
+    // its folder: the folders of the games found are what the filter takes.
+    let mut slugs: Vec<String> = found
+        .iter()
+        .flat_map(|platform| ["fs_slug", "slug"].map(|key| or_empty(platform.get(key))))
+        .collect();
+    slugs.extend(
+        items
+            .iter()
+            .filter(|rom| found.iter().any(|platform| on_platform(rom, platform)))
+            .map(|rom| or_empty(rom.get("platform_fs_slug"))),
+    );
+    slugs.retain(|slug| !slug.is_empty());
+    filters.platforms(&slugs);
+    let search = either("search", "search_term").to_string();
+    let mut facets = None;
+    if !filters.idle() {
+        let ids: Vec<i64> = items.iter().map(|rom| int_of(rom.get("id"))).collect();
+        let marks = core.state.marks(&ids);
+        let tags: Vec<Tags> = items
+            .iter()
+            .zip(&ids)
+            .zip(&marks)
+            .map(|((rom, id), (installed, _))| {
+                tags_of(rom, installed.is_some(), shelf.favorites.contains(id))
+            })
+            .collect();
+        let mut counter = filters.counter();
+        let rows = items.iter().zip(&tags);
+        let keep: Vec<bool> = rows
+            .map(|(rom, tags)| counter.keep(tags, matches_term(rom, &search)))
+            .collect();
+        facets = Some(counter.facets(false));
+        let mut keep = keep.into_iter();
+        items.retain(|_| keep.next() == Some(true));
     }
     let mut page = page_library(
         &items,
         &PageOptions {
-            search: either("search", "search_term").to_string(),
+            search,
             limit: number(query, "limit", 60, 1, 500),
             offset: number(query, "offset", 0, 0, 10_000_000),
             sort: sort_of(query).to_string(),
-            genres: all(query, "genre"),
             stale: library.stale,
+            ..PageOptions::default()
         },
     );
     let found: Vec<&Value> = page["items"].as_array().into_iter().flatten().collect();
     let rows = shelf.rows(core, &found);
     page["items"] = json!(rows);
+    if let Some(facets) = facets {
+        page["facets"] = facets;
+    }
     Ok(page)
 }
 
@@ -927,6 +972,12 @@ mod tests {
         assert_eq!((names(&some), &some["limit"]), (vec!["Beta"], &json!(60)));
         let none = roms_from(&core, &query("platform=snes")).unwrap_err();
         assert_eq!(none.status, 404);
+        assert!(all.get("facets").is_none());
+        let some = roms_from(&core, &query("search=bet&platform=nes&facets=genre")).unwrap();
+        assert_eq!(some["facets"]["genre"]["values"][0]["value"], "rpg");
+        assert_eq!(some["facets"]["genre"]["values"][0]["count"], 1);
+        let none = roms_from(&core, &query("genre_logic=none&genre=rpg")).unwrap();
+        assert_eq!((names(&none), &none["total"]), (vec!["alpha"], &json!(1)));
     }
 
     #[test]

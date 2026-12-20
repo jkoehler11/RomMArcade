@@ -630,6 +630,8 @@ export interface RomList {
   name?: string
   /** These rows are the last copy RomM sent; its rom list could not be re-read. */
   stale?: boolean
+  /** Only the ones asked for with `facets=`. */
+  facets?: import('@/lib/facets').Facets
 }
 
 export interface RomDetail extends Rom {

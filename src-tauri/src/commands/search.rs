@@ -4,7 +4,7 @@
 //! The pool is read once and kept for a few minutes; a search never waits for
 //! RomM after that.  Each hit carries what its row and its detail pane need.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -13,11 +13,13 @@ use serde_json::{json, Value};
 
 use super::core::{
     active_client, active_server_id, emulation_bios_from, emulation_saves_from,
-    emulation_status_from, int_of, or_empty, visibility_sets, CommandError, CoreState,
+    emulation_status_from, favorites_from, int_of, or_empty, visibility_sets, CommandError,
+    CoreState,
 };
 use super::emulation::away;
+use super::facets::{platform_tag, tags_of, Filters, Tags};
 use super::platforms::platforms;
-use super::shelf::{all, first, flag, library, number, visible, Query};
+use super::shelf::{all, first, flag, id_set, library, number, visible, Query};
 use crate::domain::config::truthy;
 use crate::domain::library::{platform_keys_visible, rom_platform_visible, splitext};
 use crate::domain::{music, naming::rom_target_name};
@@ -28,15 +30,19 @@ const TYPES: [&str; 6] = ["game", "soundtrack", "save", "state", "bios", "instal
 const LOCAL: [&str; 3] = ["bios", "save", "state"];
 const TTL: Duration = Duration::from_secs(300);
 const TRACK_LIMIT: i64 = 1000;
+const TRACK_PAGES: i64 = 50;
 /// How deep below an emulator's state folder its files are looked for.
 const STATE_DEPTH: usize = 3;
 
 /// Why a type could not be read, in the codes the page has sentences for.
 type Cause = &'static str;
+/// The causes that mean there is nothing to read, not that reading failed.
+const NOTHING_HERE: [Cause; 3] = ["unavailable", "emulation_off", "emulation_not_configured"];
 
 #[derive(Default)]
 struct Pool {
-    rows: HashMap<&'static str, Vec<Value>>,
+    /// Each hit, with what it can be filtered by.
+    rows: HashMap<&'static str, Vec<(Value, Tags)>>,
     /// Types with no row to stand behind.
     unavailable: BTreeMap<&'static str, Cause>,
     /// Types some platforms did not answer for: their count is a floor.
@@ -442,12 +448,46 @@ fn state_files(folder: &Path, depth: usize, out: &mut Vec<(String, String, u64)>
     }
 }
 
+/// A file's hit, the id of its game (0 when it belongs to none) and its path.
+type Found = (Value, i64, String);
+
+/// RetroArch keeps the saves of every platform in one folder, so each platform
+/// finds all of them.  A file is the save of the platforms that have its game;
+/// one with no game is listed once, and under a platform only when no other
+/// has it too.
+fn once_each(found: Vec<Found>) -> Vec<(Value, i64)> {
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut owned = HashSet::new();
+    for (_, rom, path) in found.iter().filter(|row| !row.2.is_empty()) {
+        *places.entry(path.clone()).or_default() += 1;
+        if *rom != 0 {
+            owned.insert(path.clone());
+        }
+    }
+    let mut listed = HashSet::new();
+    found
+        .into_iter()
+        .filter_map(|(mut row, rom, path)| {
+            let shared = places.get(&path).is_some_and(|places| *places > 1);
+            if rom == 0 && shared {
+                if owned.contains(&path) || !listed.insert(path) {
+                    return None;
+                }
+                row["platform"] = json!("");
+                row["fields"][0] = field("Platform", "");
+            }
+            Some((row, rom))
+        })
+        .collect()
+}
+
+/// The hits of one type on one platform.
 fn local_rows(
     core: &CoreState,
     kind: &str,
     place: &Place,
     names: &Names,
-) -> Result<Vec<Value>, CommandError> {
+) -> Result<Vec<Found>, CommandError> {
     let config = core.status.config();
     let nobody = Value::Null;
     let game = |key: &str| names.game(key).unwrap_or(&nobody);
@@ -458,14 +498,21 @@ fn local_rows(
             list(&scan["groups"])
                 .iter()
                 .flat_map(|group| list(&group["files"]))
-                .map(|file| bios_row(&file, place))
+                .map(|file| (bios_row(&file, place), 0, String::new()))
                 .collect()
         }
         "save" => {
             let scan = emulation_saves_from(&core.native, config, &place.slug, "", false, false)?;
             list(&scan["saves"])
                 .iter()
-                .map(|save| save_row(save, game(&text(save, &["rom_key"])), place))
+                .map(|save| {
+                    let rom = game(&text(save, &["rom_key"]));
+                    (
+                        save_row(save, rom, place),
+                        int_of(rom.get("id")),
+                        text(save, &["path"]),
+                    )
+                })
                 .collect()
         }
         _ => {
@@ -476,7 +523,12 @@ fn local_rows(
             files
                 .iter()
                 .map(|(name, path, size)| {
-                    state_row(name, path, *size, game(&splitext(name).0), place)
+                    let rom = game(&splitext(name).0);
+                    (
+                        state_row(name, path, *size, rom, place),
+                        int_of(rom.get("id")),
+                        path.clone(),
+                    )
                 })
                 .collect()
         }
@@ -522,7 +574,33 @@ fn local_blocker(core: &CoreState) -> Option<Cause> {
         .emulibrary()
         .and_then(|native| native.call("layout", &json!({})))
         .ok()?;
-    (!truthy(&layout["configured"])).then_some("emulation_not_configured")
+    // Chosen in the app, or EmuDeck's own folder found without asking.
+    let there = truthy(&layout["configured"]) || truthy(&layout["detected"]);
+    (!there).then_some("emulation_not_configured")
+}
+
+/// Every soundtrack file RomM has, one page after another.
+fn tracks(core: &CoreState) -> Result<Vec<Value>, CommandError> {
+    let client = active_client(core.status.config())?;
+    let mut out: Vec<Value> = Vec::new();
+    for _ in 0..TRACK_PAGES {
+        // A server may give fewer than asked for.
+        let params = json!({"limit": TRACK_LIMIT, "offset": out.len()});
+        let answer = client
+            .music_track_page("tracks", &music::music_params(&params))
+            .map_err(CommandError::from_romm)?;
+        let (mut answer, _) = music::track_page(&answer);
+        let total = int_of(answer.get("total"));
+        let Value::Array(rows) = answer["items"].take() else {
+            break;
+        };
+        let last = rows.is_empty();
+        out.extend(rows);
+        if last || out.len() as i64 >= total {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Read every source once.  One that fails is recorded and costs only itself.
@@ -543,35 +621,54 @@ fn build(core: &CoreState) -> Pool {
         }
     };
     let games = games.as_slice();
-    pool.rows
-        .insert("game", games.iter().map(game_row).collect());
 
     // Another version of a game is not on the shelf, but can be installed.
     let (hidden, allow) = visibility_sets(core.status.config());
-    let by_id: HashMap<i64, &Value> = everything
+    let installs = core.state.installs();
+    let installed: HashSet<i64> = installs
+        .iter()
+        .map(|entry| int_of(entry.get("rom_id")))
+        .collect();
+    let favorites = id_set(favorites_from(core, false));
+    let by_id: HashMap<i64, (&Value, Tags)> = everything
         .iter()
         .filter(|rom| rom_platform_visible(rom, &hidden, &allow))
-        .map(|rom| (int_of(rom.get("id")), rom))
+        .map(|rom| {
+            let id = int_of(rom.get("id"));
+            let tags = tags_of(rom, installed.contains(&id), favorites.contains(&id));
+            (id, (rom, tags))
+        })
         .collect();
-    let installs = core.state.installs();
-    let installs = installs.iter().filter_map(|entry| {
-        let rom = by_id.get(&int_of(entry.get("rom_id")))?;
-        Some(install_row(entry, rom))
+    // A file or a track can be filtered by what is known of its game; one
+    // that belongs to none, by its platform.
+    let with_tags = |row: Value, rom: i64| {
+        let tags = match by_id.get(&rom) {
+            Some((_, tags)) => tags.clone(),
+            None => {
+                let mut tags = Tags::default();
+                tags[0] = platform_tag(&text(&row, &["platform_slug"]), &text(&row, &["platform"]));
+                tags
+            }
+        };
+        (row, tags)
+    };
+    let rows = games
+        .iter()
+        .map(|rom| with_tags(game_row(rom), int_of(rom.get("id"))));
+    pool.rows.insert("game", rows.collect());
+    let rows = installs.iter().filter_map(|entry| {
+        let id = int_of(entry.get("rom_id"));
+        let (rom, _) = by_id.get(&id)?;
+        Some(with_tags(install_row(entry, rom), id))
     });
-    pool.rows.insert("install", installs.collect());
+    pool.rows.insert("install", rows.collect());
 
-    let params = music::music_params(&json!({"limit": TRACK_LIMIT}));
-    let tracks = active_client(core.status.config()).and_then(|client| {
-        client
-            .music_track_page("tracks", &params)
-            .map_err(CommandError::from_romm)
-    });
-    match tracks {
-        Ok(page) => {
-            let (page, _) = music::track_page(&page);
-            let rows = page["items"].as_array().into_iter().flatten();
-            pool.rows
-                .insert("soundtrack", rows.map(track_row).collect());
+    match tracks(core) {
+        Ok(tracks) => {
+            let rows = tracks
+                .iter()
+                .map(|row| with_tags(track_row(row), int_of(row.get("rom_id"))));
+            pool.rows.insert("soundtrack", rows.collect());
         }
         Err(error) => {
             pool.unavailable.insert("soundtrack", cause_of(&error));
@@ -621,7 +718,9 @@ fn build(core: &CoreState) -> Pool {
             };
             list.insert(kind, cause);
         }
-        pool.rows.insert(kind, rows);
+        let rows = once_each(rows).into_iter();
+        let rows = rows.map(|(row, rom)| with_tags(row, rom));
+        pool.rows.insert(kind, rows.collect());
     }
     pool
 }
@@ -684,6 +783,7 @@ pub fn search_from(core: &CoreState, query: &Query) -> Result<Value, CommandErro
         return Err(CommandError::new(400, message));
     }
     let selected = |kind: &str| wanted.is_empty() || wanted.iter().any(|want| want == kind);
+    let filters = Filters::parse(query, Some(&["q", "types", "limit", "fresh", "facets"]))?;
     let limit = number(query, "limit", 20, 1, 100);
     let asked = first(query, "q");
     let term = fold(asked);
@@ -702,12 +802,18 @@ pub fn search_from(core: &CoreState, query: &Query) -> Result<Value, CommandErro
     let pool = pool(core, flag(query, "fresh"));
     let mut total = Some(0);
     let mut groups = Vec::new();
+    let mut counter = filters.counter();
+    let mut floor = false;
     for kind in kinds {
         let rows = pool.rows.get(kind).map(Vec::as_slice).unwrap_or_default();
         let mut hits: Vec<(i64, String, String, Value)> = rows
             .iter()
-            .filter_map(|row| {
-                let (score, matched) = rank(&term, row)?;
+            .filter_map(|(row, tags)| {
+                let ranked = rank(&term, row);
+                if !counter.keep(tags, ranked.is_some()) {
+                    return None;
+                }
+                let (score, matched) = ranked?;
                 let mut hit = row.clone();
                 hit["score"] = json!(score);
                 hit["matched_field"] = json!(matched);
@@ -727,6 +833,8 @@ pub fn search_from(core: &CoreState, query: &Query) -> Result<Value, CommandErro
             (&pool.partial, "partial"),
         ] {
             if let Some(cause) = list.get(kind) {
+                // A type there is none of here hides no rows.
+                floor |= !NOTHING_HERE.contains(cause);
                 out[name][kind] = json!(cause);
             }
         }
@@ -737,6 +845,9 @@ pub fn search_from(core: &CoreState, query: &Query) -> Result<Value, CommandErro
     }
     out["total"] = json!(total);
     out["groups"] = json!(groups);
+    if !filters.idle() {
+        out["facets"] = counter.facets(floor);
+    }
     Ok(out)
 }
 
@@ -801,6 +912,116 @@ mod tests {
                 .status,
             400
         );
+    }
+
+    /// A core whose library is these games, with no emulators and no music.
+    fn searching(name: &str, games: Vec<Value>) -> (CoreState, Arc<Mutex<Vec<String>>>) {
+        let (url, log) = stub_log(vec![(404, json!({"detail": "no"})); 4]);
+        let mut core = core_for(&temp_dir(name), &url);
+        core.cache_dir = temp_dir(&format!("{name}-cache"));
+        core.shelf
+            .put(&active_server_id(core.status.config()), games);
+        let off = json!({"emulation": {"enabled": false}});
+        core.status.config().update(&off).unwrap();
+        (core, log)
+    }
+
+    #[test]
+    fn a_filter_narrows_the_hits_and_reads_nothing_again() {
+        let game = |id: i64, slug: &str, genre: &str| {
+            json!({"id": id, "name": format!("Beta {id}"), "platform_fs_slug": slug,
+                   "metadatum": {"genres": [genre]}})
+        };
+        let games = vec![
+            game(1, "nes", "RPG"),
+            game(2, "nes", "Puzzle"),
+            game(3, "snes", "RPG"),
+        ];
+        let (core, log) = searching("search-filters", games);
+        assert_eq!(
+            search_from(&core, &query("q=beta")).unwrap()["counts"]["game"],
+            3
+        );
+        assert!(search_from(&core, &query("q=beta"))
+            .unwrap()
+            .get("facets")
+            .is_none());
+        let before = log.lock().unwrap().len();
+        let text = "q=beta&platform=nes&genre=rpg&facets=platform,genre";
+        let answer = search_from(&core, &query(text)).unwrap();
+        assert_eq!(answer["counts"]["game"], 1);
+        assert_eq!(answer["groups"][0]["items"][0]["id"], 1);
+        let platforms = &answer["facets"]["platform"];
+        // No music and no emulator manager: nothing is hidden by that.
+        assert_eq!(platforms["partial"], false);
+        assert_eq!(platforms["values"][0]["count"], 1);
+        assert_eq!(platforms["values"].as_array().unwrap().len(), 2);
+        assert_eq!(log.lock().unwrap().len(), before);
+        let error = search_from(&core, &query("q=beta&platfrom=nes")).unwrap_err();
+        assert_eq!(error.status, 400);
+    }
+
+    /// `cargo test --release -- --ignored --nocapture facets_over`
+    #[test]
+    #[ignore = "a measurement"]
+    fn facets_over_ten_thousand_games() {
+        let games = (0..10_000).map(|id| {
+            json!({"id": id, "name": format!("Game of number {id}"),
+                   "platform_fs_slug": format!("p{}", id % 40), "regions": ["USA"],
+                   "metadatum": {"genres": [format!("G{}", id % 25)], "companies": [format!("C{}", id % 900)]}})
+        });
+        let (core, _) = searching("search-scale", games.collect());
+        let text = "q=game&platform=p1,p2&facets=platform,genre,region,company,installed";
+        search_from(&core, &query(text)).unwrap();
+        let mut took: Vec<_> = (0..100)
+            .map(|_| {
+                let at = Instant::now();
+                search_from(&core, &query(text)).unwrap();
+                at.elapsed()
+            })
+            .collect();
+        took.sort();
+        println!("p50 {:?}, p95 {:?}", took[50], took[95]);
+        assert!(took[95] < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn every_page_of_tracks_is_read() {
+        let page = |id: i64| {
+            (
+                200,
+                json!({"items": [{"id": id, "title": "T"}], "total": 2}),
+            )
+        };
+        let (url, log) = stub_log(vec![page(1), page(2), page(3)]);
+        let core = core_for(&temp_dir("search-tracks"), &url);
+        assert_eq!(tracks(&core).unwrap().len(), 2);
+        assert!(log.lock().unwrap()[1].contains("offset=1"));
+    }
+
+    #[test]
+    fn a_folder_platforms_share_lists_each_file_once() {
+        let found = |platform: &str, rom: i64, path: &str| {
+            let row = json!({"platform": platform, "fields": [field("Platform", platform)]});
+            (row, rom, path.to_string())
+        };
+        let rows = once_each(vec![
+            found("SNES", 0, "banjo.srm"),
+            found("N64", 7, "banjo.srm"),
+            found("GBA", 0, "banjo.srm"),
+            found("SNES", 0, "lost.srm"),
+            found("N64", 0, "lost.srm"),
+            found("PS2", 0, "card.ps2"),
+            found("PS2", 0, ""),
+            found("PS1", 0, ""),
+        ]);
+        let said: Vec<_> = rows
+            .iter()
+            .map(|(row, rom)| (row["platform"].as_str().unwrap(), *rom))
+            .collect();
+        let expected = [("N64", 7), ("", 0), ("PS2", 0), ("PS2", 0), ("PS1", 0)];
+        assert_eq!(said, expected);
+        assert_eq!(rows[1].0["fields"][0]["state"], "none");
     }
 
     #[test]

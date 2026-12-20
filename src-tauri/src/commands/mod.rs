@@ -1,6 +1,7 @@
 pub mod bios;
 pub mod core;
 pub mod emulation;
+pub mod facets;
 pub mod installs;
 pub mod lock;
 pub mod music;

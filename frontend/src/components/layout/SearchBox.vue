@@ -15,18 +15,24 @@ watch(() => route.fullPath, () => {
   text.value = route.name === 'search' ? String(route.params.query || '') : ''
 }, { immediate: true })
 
+/** Another term keeps the filters of the search it replaces. */
+function show(query: string): void {
+  const filters = route.name === 'search' ? route.query : {}
+  void router.replace({ name: 'search', params: { query }, query: filters })
+}
+
 const go = useDebounceFn(() => {
   const query = text.value.trim()
   if (!query) {
     if (route.name === 'search') void router.push('/')
     return
   }
-  void router.replace({ name: 'search', params: { query } })
+  show(query)
 }, 320)
 
 function submit(): void {
   const query = text.value.trim()
-  if (query) void router.replace({ name: 'search', params: { query } })
+  if (query) show(query)
 }
 
 useEventListener(document, 'keydown', (event: KeyboardEvent) => {

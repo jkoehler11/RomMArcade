@@ -2919,6 +2919,8 @@ pub fn set_favorite_from(
         ));
     }
     forget_cache_key(core, &format!("collections:{server_id}"));
+    // Its rows say which games are favorites.
+    core.search.forget();
     let after = if int_of(current.get("id")) == collection_id {
         let after = with_member(current, rom_id, favorite);
         cache_payload(core, &format!("favorites:{server_id}"), &after);

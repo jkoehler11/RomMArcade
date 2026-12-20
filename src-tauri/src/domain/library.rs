@@ -16,7 +16,9 @@ use serde_json::{json, Map, Value};
 
 use crate::domain::romm::{RomMClient, RomMError, RomsQuery};
 
-pub const MAX_LIBRARY: usize = 5000;
+/// Only a server that never stops counting should meet this: games past it
+/// would be missing from every shelf without a word.
+pub const MAX_LIBRARY: usize = 50_000;
 pub const LIBRARY_TTL: Duration = Duration::from_secs(600);
 pub const LIBRARY_PAGE: u32 = 500;
 
@@ -949,6 +951,20 @@ impl Default for PageOptions {
     }
 }
 
+/// Whether a search term is in a game's name, file name or platform.
+pub fn matches_term(rom: &Value, term: &str) -> bool {
+    let term = term.trim().to_lowercase();
+    term.is_empty()
+        || [
+            "name",
+            "fs_name",
+            "platform_display_name",
+            "platform_fs_slug",
+        ]
+        .iter()
+        .any(|key| text(rom.get(*key)).to_lowercase().contains(&term))
+}
+
 /// Filter, sort and slice one shelf page (raw trimmed rows, pre-enrichment).
 pub fn page_library(items: &[Value], options: &PageOptions) -> Value {
     let mut rows: Vec<Value> = items.to_vec();
@@ -965,20 +981,7 @@ pub fn page_library(items: &[Value], options: &PageOptions) -> Value {
                 .any(|genre| wanted.contains(&genre.to_lowercase()))
         });
     }
-    let term = options.search.trim().to_lowercase();
-    if !term.is_empty() {
-        rows.retain(|rom| {
-            let haystack = [
-                text(rom.get("name")),
-                text(rom.get("fs_name")),
-                text(rom.get("platform_display_name")),
-                text(rom.get("platform_fs_slug")),
-            ]
-            .iter()
-            .any(|value| value.to_lowercase().contains(&term));
-            haystack
-        });
-    }
+    rows.retain(|rom| matches_term(rom, &options.search));
     sort_roms(&mut rows, &options.sort);
     let total = rows.len();
     let limit = options.limit.max(1);
