@@ -7,20 +7,22 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::commands::core::{
-    active_client, active_server_id, fetch_detail_rom, int_of, or_empty, rom_achievements_from,
-    rom_media_from, visibility_sets, CommandError, CoreState, VIRTUAL_KINDS,
+    active_client, active_server_id, art_key, fetch_detail_rom, int_of, or_empty, remember_art,
+    remembered_art, rom_achievements_from, rom_media_from, visibility_sets, CommandError,
+    CoreState, VIRTUAL_KINDS,
 };
 use crate::commands::platforms::platforms;
 use crate::commands::saves;
 use crate::commands::shelf::cached_rom;
 use crate::domain::library::rom_platform_visible;
-use crate::domain::romm::{quote_segment, RomMClient, USER_AGENT};
+use crate::domain::romm::{quote_segment, RomMClient, RomMError, USER_AGENT};
 
 use super::{Body, Reply, Request};
 
@@ -708,20 +710,19 @@ fn collection_cover(
 ) -> Answer {
     let part = index.map_or("own".to_string(), |index| index.to_string());
     let kind = if smart { "smart" } else { "plain" };
+    let name = format!("{collection_id}-{part}-{kind}");
     cached_collection_cover(
         core,
-        &format!("{collection_id}-{part}-{kind}"),
+        &name,
         index,
+        kind,
+        &collection_id.to_string(),
         |client| {
-            let rows = if smart {
+            if smart {
                 client.smart_collections()
             } else {
                 client.collections()
-            };
-            Ok(rows
-                .map_err(CommandError::from_romm)?
-                .into_iter()
-                .find(|row| int_of(row.get("id")) == collection_id))
+            }
         },
     )
 }
@@ -733,26 +734,28 @@ fn virtual_cover(core: &CoreState, ident: &str, index: Option<usize>, kind: &str
         kind
     };
     let part = index.map_or("own".to_string(), |index| index.to_string());
-    cached_collection_cover(core, &format!("virtual-{ident}-{part}"), index, |client| {
-        Ok([kind, "all"]
-            .into_iter()
-            .filter_map(|kind| client.virtual_collections(kind).ok())
-            .flatten()
-            .find(|row| or_empty(row.get("id")) == ident))
+    let name = format!("virtual-{ident}-{part}");
+    cached_collection_cover(core, &name, index, "virtual", ident, |client| {
+        client.virtual_collections(kind)
     })
 }
 
+/// A collection's picture.  The page's list said where it is; only a picture
+/// asked for without one makes `list` read it, once for all that wait.
 fn cached_collection_cover(
     core: &CoreState,
-    key: &str,
+    name: &str,
     index: Option<usize>,
-    row_of: impl FnOnce(&RomMClient) -> Result<Option<Value>, CommandError>,
+    kind: &str,
+    ident: &str,
+    list: impl FnOnce(&RomMClient) -> Result<Vec<Value>, RomMError>,
 ) -> Answer {
     const CACHE: &str = "max-age=86400";
+    static LISTING: Mutex<()> = Mutex::new(());
     let server = server_id(core)?;
     // A virtual collection's id is long base64: hashed, it is a plain file name.
     // (Python used SHA-1 here; its old files are simply not found again.)
-    let name: String = Sha256::digest(key.as_bytes())[..20]
+    let name: String = Sha256::digest(name.as_bytes())[..20]
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
@@ -761,7 +764,18 @@ fn cached_collection_cover(
         return Ok(reply);
     }
     let client = active_client(core.status.config())?;
-    let row = row_of(&client)?.ok_or_else(|| CommandError::new(404, "No such collection."))?;
+    let key = art_key(&server, kind, ident);
+    let mut art = remembered_art(core, &key);
+    if art.is_none() {
+        let _one = LISTING.lock().unwrap_or_else(PoisonError::into_inner);
+        art = remembered_art(core, &key);
+        if art.is_none() {
+            let rows = list(&client).map_err(CommandError::from_romm)?;
+            remember_art(core, &server, kind, &rows);
+            art = remembered_art(core, &key);
+        }
+    }
+    let row = art.ok_or_else(|| CommandError::new(404, "No such collection."))?;
     let relative = match index {
         None => first_text(&row, &["path_cover_small", "path_cover_large", "url_cover"]),
         Some(index) => row
@@ -1179,7 +1193,7 @@ mod tests {
             {"id": 3, "path_covers_small": ["/c/0.png", "/c/1.png"], "path_cover_small": ""}
         ]);
         let virtuals = json!([{"id": "YWJj==", "path_covers_small": ["/c/1.png"]}]);
-        let (url, _) = romm(&[
+        let (url, seen) = romm(&[
             (
                 "/api/roms/7",
                 "application/json",
@@ -1223,6 +1237,12 @@ mod tests {
         assert_eq!(get(&core, "/api/collections/8/cover").status, 404);
         let cover = "/api/collections/virtual/cover?id=YWJj%3D%3D&index=0&type=genre";
         assert_eq!(get(&core, cover).body, PNG);
+        // The list is read once, however many of its pictures are asked for.
+        let again = "/api/collections/virtual/cover?id=YWJj%3D%3D&index=1&type=genre";
+        assert_eq!(get(&core, again).status, 404);
+        let seen = seen.lock().unwrap();
+        let listed = seen.iter().filter(|path| path.contains("/virtual?"));
+        assert_eq!(listed.count(), 1);
     }
 
     #[test]

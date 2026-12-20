@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Rom } from '@/api/types'
+import { vArtLoading } from '@/lib/artLoading'
 
 const props = withDefaults(defineProps<{
   rom: Rom
@@ -19,6 +20,7 @@ const plate = computed(() => String(props.rom.platform_fs_slug || props.rom.plat
   <div class="cover" :class="className">
     <img
       v-if="rom.cover && !failed"
+      v-art-loading
       :src="`/api/cover/${rom.id}?size=${size}`"
       alt=""
       :loading="loading"

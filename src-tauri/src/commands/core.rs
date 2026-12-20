@@ -97,6 +97,8 @@ pub struct NotesState {
     me: HashMap<String, (Instant, Value)>,
     writable: HashMap<String, bool>,
     achievements: HashMap<String, (Instant, Value)>,
+    /// Where RomM keeps each listed collection's pictures.
+    collection_art: HashMap<String, Value>,
 }
 
 fn now() -> f64 {
@@ -2818,6 +2820,39 @@ fn forget_cache_key(core: &CoreState, key: &str) {
         .remove(key);
 }
 
+/// A collection's payload after one game moved in or out of it, so the write
+/// is not followed by reading every collection again.
+fn with_member(mut collection: Value, rom_id: i64, member: bool) -> Value {
+    let mut ids: Vec<i64> = collection["ids"]
+        .as_array()
+        .map(|ids| ids.iter().map(|id| int_of(Some(id))).collect())
+        .unwrap_or_default();
+    let before = ids.len() as i64;
+    ids.retain(|id| *id != rom_id);
+    if member {
+        ids.push(rom_id);
+    }
+    let count = int_of(collection.get("count")) + ids.len() as i64 - before;
+    collection["count"] = json!(count.max(0));
+    collection["ids"] = json!(ids);
+    collection
+}
+
+/// The collection a write goes to: the copy we have when it names one, and
+/// RomM's own answer otherwise.
+fn writable_target(
+    core: &CoreState,
+    key: &str,
+    read: fn(&CoreState, bool) -> Result<Value, CommandError>,
+) -> Result<Value, CommandError> {
+    match cached_payload(core, key, COLLECTIONS_CACHE_TTL) {
+        Some(known) if int_of(known.get("id")) != 0 && value_truthy(known.get("can_write")) => {
+            Ok(known)
+        }
+        _ => read(core, true),
+    }
+}
+
 /// `POST /api/roms/{id}/favorite`: star or unstar a game by moving it in or out
 /// of the caller's Favorites collection.
 pub fn set_favorite_from(
@@ -2828,7 +2863,7 @@ pub fn set_favorite_from(
     let config = core.status.config();
     let server_id = active_server_id(config);
     let client = active_client(config)?;
-    let current = favorites_from(core, true)?;
+    let current = writable_target(core, &format!("favorites:{server_id}"), favorites_from)?;
     if !value_truthy(current.get("can_write")) {
         return Err(CommandError::new(
             403,
@@ -2866,6 +2901,9 @@ pub fn set_favorite_from(
         client.remove_collection_roms(collection_id, &[rom_id])
     };
     if let Err(error) = outcome {
+        // The collection may be gone from RomM: the next try looks again.
+        forget_cache_key(core, &format!("favorites:{server_id}"));
+        forget_cache_key(core, &format!("collections:{server_id}"));
         if error.status == 403 {
             return Err(CommandError::new(
                 403,
@@ -2877,9 +2915,14 @@ pub fn set_favorite_from(
             error.message,
         ));
     }
-    forget_cache_key(core, &format!("favorites:{server_id}"));
     forget_cache_key(core, &format!("collections:{server_id}"));
-    let after = favorites_from(core, true)?;
+    let after = if int_of(current.get("id")) == collection_id {
+        let after = with_member(current, rom_id, favorite);
+        cache_payload(core, &format!("favorites:{server_id}"), &after);
+        after
+    } else {
+        favorites_from(core, true)?
+    };
     Ok(json!({"rom_id": rom_id, "favorite": favorite, "favorites": after}))
 }
 
@@ -2916,6 +2959,37 @@ fn cache_payload(core: &CoreState, key: &str, value: &Value) {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .achievements
         .insert(key.to_string(), (Instant::now(), value.clone()));
+}
+
+/// The key `collection_art` keeps a collection's pictures under.
+pub(crate) fn art_key(server: &str, kind: &str, id: &str) -> String {
+    format!("{server}:{kind}:{id}")
+}
+
+/// Remember where the pictures of these rows are: a page of collections asks
+/// for hundreds, and the list that names them is RomM's slowest answer.
+pub(crate) fn remember_art(core: &CoreState, server: &str, kind: &str, rows: &[Value]) {
+    let mut state = core.notes.lock().unwrap_or_else(|held| held.into_inner());
+    for row in rows {
+        let art: serde_json::Map<String, Value> = [
+            "path_cover_small",
+            "path_cover_large",
+            "url_cover",
+            "path_covers_small",
+        ]
+        .iter()
+        .filter_map(|key| Some((key.to_string(), row.get(*key)?.clone())))
+        .collect();
+        state.collection_art.insert(
+            art_key(server, kind, &or_empty(row.get("id"))),
+            Value::Object(art),
+        );
+    }
+}
+
+pub(crate) fn remembered_art(core: &CoreState, key: &str) -> Option<Value> {
+    let state = core.notes.lock().unwrap_or_else(|held| held.into_inner());
+    state.collection_art.get(key).cloned()
 }
 
 /// `App._collection_row`: one RomM collection row in the shape the Vue pages
@@ -3036,12 +3110,14 @@ pub fn collections_from(core: &CoreState, fresh: bool) -> Result<Value, CommandE
         Err(error) if error.status == 403 => (Vec::new(), false),
         Err(error) => return Err(CommandError::new(502, error.message)),
     };
+    remember_art(core, &server_id, "plain", &rows);
     let mut items: Vec<Value> = rows
         .iter()
         .map(|row| collection_row(row, false, false))
         .collect();
     if writable {
         if let Ok(smart) = client.smart_collections() {
+            remember_art(core, &server_id, "smart", &smart);
             items.extend(smart.iter().map(|row| collection_row(row, true, false)));
         }
     }
@@ -3250,6 +3326,7 @@ pub fn virtual_collections_from(core: &CoreState, kind: &str) -> Result<Value, C
         Err(error) if error.status == 404 || error.status == 422 => Vec::new(),
         Err(error) => return Err(CommandError::new(502, error.message)),
     };
+    remember_art(core, &server_id, "virtual", &rows);
     let items: Vec<Value> = rows
         .iter()
         .map(|row| collection_row(row, false, true))
@@ -3350,7 +3427,7 @@ pub fn set_play_next_from(
     let config = core.status.config();
     let server_id = active_server_id(config);
     let client = active_client(config)?;
-    let current = play_next_from(core, true)?;
+    let current = writable_target(core, &format!("playnext:{server_id}"), play_next_from)?;
     if !field_truthy(&current, "can_write") {
         return Err(CommandError::new(
             403,
@@ -3408,6 +3485,9 @@ pub fn set_play_next_from(
         client.remove_collection_roms(collection_id, &[rom_id])
     };
     if let Err(error) = outcome {
+        // The collection may be gone from RomM: the next try looks again.
+        forget_cache_key(core, &format!("playnext:{server_id}"));
+        forget_cache_key(core, &format!("collections:{server_id}"));
         if error.status == 403 {
             return Err(CommandError::new(
                 403,
@@ -3419,9 +3499,14 @@ pub fn set_play_next_from(
             error.message,
         ));
     }
-    forget_cache_key(core, &format!("playnext:{server_id}"));
     forget_cache_key(core, &format!("collections:{server_id}"));
-    let after = play_next_from(core, true)?;
+    let after = if int_of(current.get("id")) == collection_id {
+        let after = with_member(current, rom_id, queued);
+        cache_payload(core, &format!("playnext:{server_id}"), &after);
+        after
+    } else {
+        play_next_from(core, true)?
+    };
     Ok(json!({
         "rom_id": rom_id,
         "queued": queued,
@@ -6181,22 +6266,21 @@ pub(crate) mod tests {
     fn play_next_reuses_an_existing_queue_and_unqueues_without_creating_one() {
         let me = json!({"id": 7, "username": "james"});
         let queue = play_next_row(12, "james", 7, &[404]);
-        let after = play_next_row(12, "james", 7, &[404, 409]);
         let (url, seen) = stub_log(vec![
             (200, json!([queue])),
             (200, json!([])),
             (200, me.clone()),
             (200, json!({})),
-            (200, json!([after])),
-            (200, json!([])),
         ]);
         let core = core_for(&temp_dir("play-next-reuse"), &url);
         let out = set_play_next_from(&core, 409, true).unwrap();
         assert_eq!(out["created"], json!(false));
         assert_eq!(out["play_next"]["ids"], json!([404, 409]));
+        assert_eq!(out["play_next"]["count"], json!(2));
+        assert_eq!(play_next_from(&core, false).unwrap(), out["play_next"]);
         {
             let seen = seen.lock().unwrap();
-            assert_eq!(seen.len(), 6);
+            assert_eq!(seen.len(), 4, "nothing is read after the write");
             assert!(
                 seen[3].starts_with("POST /api/collections/12/roms "),
                 "{}",

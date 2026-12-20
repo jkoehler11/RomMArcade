@@ -3,7 +3,7 @@ import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-rou
 /**
  * Hash routing is deliberate: the service serves static files from a single
  * directory and the desktop webview may be pointed at a file-ish URL.  A hash
- * keeps `/kiosk` and `/api` free for the Python service and makes every shelf
+ * keeps `/kiosk` and `/api` free for the app's own server and makes every shelf
  * link work from a bookmark without a rewrite rule.
  */
 const routes: RouteRecordRaw[] = [
@@ -49,5 +49,18 @@ router.afterEach((to) => {
   document.title = 'RomMArcade'
   void to
 })
+
+/**
+ * Fetch every page's code while the app is idle.  It comes over the same few
+ * connections as cover art, so a page first opened while a shelf of covers
+ * loads would otherwise wait for them.
+ */
+export function preloadPages(): void {
+  for (const route of routes) {
+    if (typeof route.component === 'function') {
+      void (route.component as () => Promise<unknown>)().catch(() => undefined)
+    }
+  }
+}
 
 export default router
