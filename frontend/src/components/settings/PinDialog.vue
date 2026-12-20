@@ -157,7 +157,9 @@ function onDigit(event: KeyboardEvent): void {
         <p v-else-if="refusal" class="refusal" role="alert">{{ refusal }}</p>
       </div>
     </template>
-    <div class="pin-sheet" tabindex="0" @keydown="onDigit">
+    <!-- The dialog opens with focus here, so a PIN can be typed at once. On the
+         close button, digits went nowhere and Enter cancelled. -->
+    <div class="pin-sheet" tabindex="0" autofocus @keydown="onDigit">
       <p v-if="note" class="note">{{ note }}</p>
       <div class="pin-display" aria-hidden="true">
         <span v-for="n in 4" :key="n" class="pin-dot" aria-hidden="true" :class="{ on: pin.length >= n }" />
