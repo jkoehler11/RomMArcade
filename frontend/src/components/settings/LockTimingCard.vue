@@ -26,6 +26,7 @@ import { useFormDraft } from '@/composables/useFormDraft'
 import { usePinWait } from '@/composables/usePinWait'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { leaveMessage } from '@/lib/handoff'
 import AppIcon from '../ui/AppIcon.vue'
 import PinDialog from './PinDialog.vue'
 
@@ -57,6 +58,7 @@ function stateFromSave(response: ConfigSaveResponse): LockTimingState {
   }
 }
 
+const LAPSE_POLL_MS = 10_000
 const LOCKED_SENTENCE = 'Big Picture is locked. Enter the PIN to change these settings.'
 
 const status = useStatusStore()
@@ -67,6 +69,12 @@ const kioskQuery = useQuery({
   queryKey: keys.kiosk,
   queryFn: async () => stateFromKiosk(await api.kiosk()),
   staleTime: 10_000,
+  // The unlock runs out on the server, and nothing else here would notice
+  // (#500).  Asking does not extend it.
+  refetchInterval: (query) => {
+    const held = query.state.data
+    return held?.enabled && held.authorized ? LAPSE_POLL_MS : false
+  },
 })
 
 const lock = computed<LockTimingState | undefined>(() => kioskQuery.data.value)
@@ -156,7 +164,9 @@ async function save(): Promise<void> {
     draft.reseed()
     refusal.value = null
     await status.refreshStatus()
-    toasts.toast('Cabinet timing saved', 'good')
+    // A lowered window ends this unlock, and the cabinet replaces this page.
+    if (status.kioskCabinet?.value) leaveMessage('Cabinet timing saved')
+    else toasts.toast('Cabinet timing saved', 'good')
   } catch (error) {
     if (error instanceof ApiError && error.status === 403 && error.kiosk) {
       // The write gate refused: the operator window lapsed while the form was
