@@ -232,10 +232,13 @@ pub async fn core_status(
     core: tauri::State<'_, Arc<CoreState>>,
     fresh: bool,
 ) -> Result<Value, CommandError> {
+    // The page draws its own title bar and window buttons only where the app
+    // owns a window.  On Android the system owns it.
+    let desktop = cfg!(desktop);
     let shell = json!({
-        "frameless": true,
-        "movable": true,
-        "controls": true,
+        "frameless": desktop,
+        "movable": desktop,
+        "controls": desktop,
         "maximized": crate::window_state::status_value(&window, &maximized).unwrap_or(false),
         "fullscreen": window.is_fullscreen().unwrap_or(false),
     });
