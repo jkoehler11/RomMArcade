@@ -93,6 +93,8 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_virtual_collection_roms",
     "core_virtual_collections",
     "core_upload_check",
+    "core_bios_local",
+    "core_search",
 ];
 
 impl From<LockError> for CommandError {
@@ -265,6 +267,10 @@ mod tests {
             "core_emulation_updates_check",
             "core_firmware_delete",
             "core_firmware_upload",
+            "core_bios_local_delete",
+            "core_bios_local_upload",
+            "core_bios_repair",
+            "core_config_save",
             "core_installs_repair",
             "core_library_save",
             "core_lock_enable",

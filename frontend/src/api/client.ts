@@ -428,11 +428,6 @@ export const api = {
     }),
   repairBios: (platformId: number) =>
     request<Record<string, unknown>>('/api/bios/repair', { method: 'POST', body: { platform_id: Number(platformId) } }),
-  downloadStorage: (platformId: number, kind = 'hdd') =>
-    request<Record<string, unknown>>('/api/storage/download', {
-      method: 'POST',
-      body: { platform_id: Number(platformId), kind },
-    }),
 
   emulation: () => request<import('./types').EmulationStatus>('/api/emulation', { timeout: 60_000 }),
   emulationEmulators: (platform = '') =>

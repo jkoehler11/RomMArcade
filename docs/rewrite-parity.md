@@ -15,7 +15,7 @@ Play, what changed: it reopens its native handle when the layout config moves
 (`EmuLibraryService._sync_native`), and it drops what it remembers about
 emulators when `emulators-changed` in the data folder does.
 
-Summary: 181 routes, 143 ported, 38 in progress, 0 stays in Python, 0 dropped.
+Summary: 181 routes, 149 ported, 31 in progress, 0 stays in Python, 1 dropped.
 
 ## Flipped namespaces
 
@@ -108,10 +108,8 @@ the sidecar has made. The sidecar's `ConfigStore` and `StateStore` reload when
 another writer replaces the file (`tests/test_external_state_bridge.py`), and the
 server reloads the config and clears its caches (`_sync_external_config`) on the
 next request after an external change, so a Rust server-profile write or a pairing
-approval is visible to Python without a restart. `PUT /api/config`, downloads,
-updates and the library still stay on HTTP until the remaining payload sections
-(`emulation_status`, the lock answer) have Rust owners and the other shared
-caches follow the same file.
+approval is visible to Python without a restart. Downloads and launches stay on
+HTTP until they have Rust owners.
 
 Every command passes one operator gate (`commands/lock.rs`: `gate`) before it
 runs. A command that is not on its open list is refused with the Python 403 while
@@ -132,10 +130,10 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/achievements` | ported | `core_achievements` | `commands/core.rs`: `achievements_overview_payload` |
 | GET | `/api/badge/({id})/({id})` | ported | `front/media.rs` | `badge`, served by the front server (the page loads it by URL) |
 | POST | `/api/bios` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| GET | `/api/bios/local/({id})` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/bios/local/delete` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/bios/local/upload` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
-| POST | `/api/bios/repair` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| GET | `/api/bios/local/({id})` | ported | `core_bios_local` | `commands/bios.rs` |
+| POST | `/api/bios/local/delete` | ported | `core_bios_local_delete` | `commands/bios.rs` |
+| POST | `/api/bios/local/upload` | ported | `core_bios_local_upload` | `commands/bios.rs` |
+| POST | `/api/bios/repair` | ported | `core_bios_repair` | `commands/bios.rs`: EmuLibrary `bios.repair` |
 | GET | `/api/collections` | ported | `core_collections` | `commands/core.rs`: `collections_from` |
 | POST | `/api/collections` | ported | `core_collection_create` | `commands/core.rs`: `collection_create_from` |
 | DELETE | `/api/collections/({id})` | ported | `core_collection_delete` | `commands/core.rs`: `collection_delete_from` |
@@ -148,7 +146,7 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/collections/virtual` | ported | `core_virtual_collections` | `commands/core.rs`: `virtual_collections_from` |
 | GET | `/api/collections/virtual/cover` | ported | `front/media.rs` | `virtual_cover`, served by the front server (the page loads it by URL) |
 | GET | `/api/collections/virtual/roms` | ported | `core_virtual_collection_roms` | `commands/shelf.rs`: `virtual_collection_roms_from` |
-| PUT | `/api/config` | in progress | `domain/config.rs`, `commands/core.rs` | the file bridge lets Python see a Rust write, but the sidecar's in-memory caches still need clearing on an external change |
+| PUT | `/api/config` | ported | `core_config_save` | `commands/settings.rs`: a changed server drops every cached read |
 | POST | `/api/config/pair/poll` | ported | `core_pair_poll` | `commands/core.rs`: `pair_poll_payload` |
 | POST | `/api/config/pair/start` | ported | `core_pair_start` | `commands/core.rs`: `pair_start_payload` |
 | GET | `/api/controllers` | ported | `core_controllers` | `commands/core.rs`: `controllers_payload` / `domain/controllers.rs` (sysfs + SDL detection, 2 s Python probe cache dropped, profile override/start_exits_game from config) |
@@ -292,7 +290,7 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/saves/({id})/download` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | POST | `/api/saves/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
-| GET | `/api/search` | in progress | `domain/library.rs`, `domain/media.rs`, `domain/naming.rs` | Rust fetch/page/genre/media primitives and tests exist; the command layer and transport are not wired yet (media URLs are fetched by the page directly, so they need a blob route) |
+| GET | `/api/search` | ported | `core_search` | `commands/search.rs`: one pool, kept five minutes |
 | POST | `/api/servers` | ported | `core_servers_add` | `commands/core.rs`: `servers_add_payload` |
 | DELETE | `/api/servers/{id}` | ported | `core_servers_remove` | `commands/core.rs`: `servers_remove_payload` |
 | POST | `/api/servers/{id}/activate` | ported | `core_servers_activate` | `commands/core.rs`: `servers_activate_payload` |
@@ -300,7 +298,7 @@ keeps Python's file names, so both halves share one cache.
 | GET | `/api/state-screenshot/({id})` | ported | `front/media.rs` | `screenshot`, served by the front server (the page loads it by URL) |
 | POST | `/api/states/delete` | in progress | Phase 6 (#271): save sync | `rommarcade/saves.py` and `states.py` stay in the sidecar until the ABI call map is ported |
 | GET | `/api/status` | in progress | `domain/status.rs` (`status_base`, `config_payload`) | payload still carries emulation, kiosk and jukebox sections owned by Phase 6 |
-| POST | `/api/storage/download` | in progress | Phase 6 (#271): EmuLibrary C ABI | `src-tauri/src/native/emulibrary.rs` does not exist yet |
+| POST | `/api/storage/download` | dropped | none | it only ever answered "not implemented", and no page calls it |
 | GET | `/api/tasks/{id}` | ported | `core_task` | `commands/core.rs`: `task_from` (also `/api/tasks/scan`) |
 | GET | `/api/tasks/scan` | ported | `core_task` | `commands/core.rs`: `task_from` (`scan` matches the id pattern) |
 | GET | `/api/update` | ported | `core_update_get` | `domain/updates.rs`: `UpdateService::snapshot`; the front server puts the same block in `/api/status` |

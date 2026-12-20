@@ -400,6 +400,11 @@ impl OperatorLock {
         ))
     }
 
+    /// The state under both names, each saying whether this window may write.
+    pub fn both_states(&self, config: &ConfigStore) -> Map<String, Value> {
+        status_with_authorized(config, self.authorized(config))
+    }
+
     /// `GET /api/kiosk`
     pub fn status(&self, config: &ConfigStore) -> Value {
         let mut out = both_names(LockConfig::read(config).status());
