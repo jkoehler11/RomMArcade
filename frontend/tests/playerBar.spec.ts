@@ -162,7 +162,8 @@ describe('PlayerBar (#526)', () => {
     const shell = readFileSync(path.resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
     const shellRule = shell.match(/\.shell\s*\{([^}]*)\}/)?.[1] ?? ''
     // Only the page scrolls: a bar pinned over a scrolling window jumps.
-    expect(shellRule).toMatch(/(^|[;\s])height:\s*100vh/)
+    // The screen's height, less a phone's status and gesture bars.
+    expect(shellRule).toMatch(/(^|[;\s])height:\s*var\(--app-height\)/)
     expect(shell).not.toMatch(/position:\s*sticky/)
     const viewRule = shell.match(/\.page-scroll\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(viewRule).toMatch(/overflow:\s*hidden auto/)

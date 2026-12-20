@@ -11,6 +11,14 @@ export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
+/**
+ * The Android app: the system owns the window there, so there is no title
+ * bar to draw, nothing to drag, and no window to minimise or close.
+ */
+export function isAndroidShell(): boolean {
+  return isTauri() && /\bAndroid\b/.test(navigator.userAgent)
+}
+
 export type ResizeDirection =
   | 'East'
   | 'North'

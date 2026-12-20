@@ -3,7 +3,7 @@
 
 .kiosk-view {
   position: relative;
-  min-height: 100vh;
+  min-height: var(--app-height);
   display: flex;
   flex-direction: column;
   gap: 18px;

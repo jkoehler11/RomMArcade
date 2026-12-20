@@ -23,6 +23,7 @@ const shell = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/tauri', () => ({
   isTauri: () => shell.isTauri,
+  isAndroidShell: () => false,
   tauriAppStatus: (...args: unknown[]) => shell.status(...args),
   tauriBackendRetry: (...args: unknown[]) => shell.retry(...args),
   tauriWindowAction: (...args: unknown[]) => shell.windowAction(...args),

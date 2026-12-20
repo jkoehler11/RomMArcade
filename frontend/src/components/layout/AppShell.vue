@@ -23,7 +23,7 @@ import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
 import WindowControls from '@/components/layout/WindowControls.vue'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
-import { isTauri } from '@/lib/tauri'
+import { isAndroidShell, isTauri } from '@/lib/tauri'
 import { scrollPageByKey, setPageScroller } from '@/lib/pageScroll'
 
 export interface NavItem {
@@ -92,7 +92,7 @@ const settingsActive = computed(() => route.path.startsWith('/settings') || rout
 // The desktop strip is drawn by App.vue when the shell created a frameless
 // window; the sidebar's brand row gives way to it.  The Tauri shell (Phase 0
 // of #264) always creates a frameless window and owns its own controls.
-const tauriShell = isTauri()
+const tauriShell = isTauri() && !isAndroidShell()
 const frameless = computed(() => tauriShell || status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
 // Normal mode hides the titlebar controls while the window is fullscreen
 // (#532); Big Picture never mounts this shell with a nav, so it has none.
@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
 /* The shell is exactly the window, and only the page inside it scrolls.  The
    bar and the sidebar stay put because nothing moves them: pinning them over a
    scrolling window made them jump on Linux (see lib/pageScroll). */
-.shell { display: flex; height: 100vh; overflow: hidden; }
+.shell { display: flex; height: var(--app-height); overflow: hidden; }
 .sidebar {
   flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
   padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
