@@ -37,9 +37,12 @@ watch(() => player.queue.value, () => {
 // the page's own bottom padding have to clear its real height: publish it as
 // --player-bar-h rather than a guessed 88 px, or a wrapped bar at <=900 px is
 // taller than the offsets (#553).
+// The pill publishes its own: Activities sits above it, and nothing else moves.
 function measureBar(): void {
   const height = barEl.value ? Math.round(barEl.value.getBoundingClientRect().height) : 0
-  document.documentElement.style.setProperty('--player-bar-h', `${height}px`)
+  const root = document.documentElement.style
+  root.setProperty('--player-bar-h', `${height}px`)
+  if (pillBtn.value) root.setProperty('--player-pill-h', `${Math.round(pillBtn.value.getBoundingClientRect().height)}px`)
 }
 
 // The bar is on every page, so it is the one place that can tell the service
@@ -56,6 +59,7 @@ onBeforeUnmount(() => {
   barObserver?.disconnect()
   barObserver = undefined
   document.documentElement.style.removeProperty('--player-bar-h')
+  document.documentElement.style.removeProperty('--player-pill-h')
 })
 
 watch(barEl, (el) => {
@@ -78,6 +82,7 @@ function clock(seconds: number): string {
 
 watchEffect(() => {
   document.body.classList.toggle('has-player', player.hasQueue.value && !minimized.value)
+  document.body.classList.toggle('has-player-pill', player.hasQueue.value && minimized.value)
 })
 </script>
 

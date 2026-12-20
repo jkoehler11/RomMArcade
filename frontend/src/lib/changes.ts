@@ -197,11 +197,15 @@ export const CHANGES: Record<string, Change[]> = {
   // never opens; only someone playing a PS2 game saw it, and the fix is in the
   // release notes rather than a card.
   '0.21.27': [],
-  // TODO(#272 cutover): when the Tauri shell ships to every desktop, add these
-  // two lines to that release's entry (not before — on the pywebview artifact
-  // they describe chrome no default home can see):
-  //   { text: 'The window controls now live in the top bar with the brand at the top of the sidebar, and the bar stays put while the page scrolls instead of scrolling away with it.' },
-  //   { text: 'On narrow windows the close-confirm wraps inside the bar, the search box keeps text selection, and Maximize shows a Restore state after it maximizes.' },
+  // The app rebuilt in Rust (#264).  The last line is for anyone who pointed a
+  // browser at it: that copy has nothing to open after this update.
+  '0.22.0': [
+    { text: 'RomMArcade is rebuilt and no longer needs Python. Your servers, games, saves and settings are where they were.' },
+    { text: 'The window controls now live in the top bar, which stays put while the page scrolls.' },
+    { text: 'Collections load much faster, and covers show a placeholder until they arrive.' },
+    { text: 'The minimized Jukebox sits in the bottom-right corner, with Activities above it.' },
+    { text: 'RomMArcade now runs only in its own window. Opening it in a browser with rommarcade serve ended with 0.21.27.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

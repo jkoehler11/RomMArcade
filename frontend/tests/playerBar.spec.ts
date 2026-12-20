@@ -1,6 +1,6 @@
 /**
  * #526: the Jukebox bar owns a row below the page scroll area and can be
- * minimised to a bottom-left pill that restores with focus, like Activities.
+ * minimised to a bottom-right pill that restores with focus, like Activities.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -70,6 +70,7 @@ describe('PlayerBar (#526)', () => {
     await nextTick()
     expect(wrapper.find('.jukebox-bar').exists()).toBe(false)
     expect(document.body.classList.contains('has-player')).toBe(false)
+    expect(document.body.classList.contains('has-player-pill')).toBe(true)
     const pill = wrapper.get('.jukebox-pill')
     expect(pill.attributes('aria-label')).toBe('Show the player')
     expect(document.activeElement).toBe(pill.element)
@@ -78,6 +79,7 @@ describe('PlayerBar (#526)', () => {
     await nextTick()
     expect(wrapper.find('.jukebox-bar').exists()).toBe(true)
     expect(document.body.classList.contains('has-player')).toBe(true)
+    expect(document.body.classList.contains('has-player-pill')).toBe(false)
     expect(document.activeElement).toBe(wrapper.get('[aria-label="Minimize the player"]').element)
     wrapper.unmount()
   })
@@ -149,12 +151,14 @@ describe('PlayerBar (#526)', () => {
     expect(css).not.toMatch(/bottom:\s*96px/)
     expect(css).toMatch(/body\.has-player \.tray\s*\{[^}]*var\(--player-bar-h/)
     expect(css).toMatch(/body\.has-player \.tray-pill\s*\{[^}]*var\(--player-bar-h/)
+    // Minimized, it holds the right corner and Activities clears the pill.
+    expect(css).toMatch(/body\.has-player-pill :is\(\.tray, \.tray-pill\)\s*\{[^}]*var\(--player-pill-h/)
     expect(css).toMatch(/body\.has-player \.toasts\s*\{[^}]*var\(--player-bar-h/)
     expect(css).toMatch(/body\.has-player \.view\s*\{[^}]*padding-bottom:\s*var\(--player-bar-h/)
     const pillRule = css.match(/\.jukebox-pill\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(pillRule).toMatch(/position:\s*fixed/)
-    expect(pillRule).toMatch(/left:\s*clamp\(/)
-    expect(pillRule).not.toMatch(/\bright:/)
+    expect(pillRule).toMatch(/right:\s*clamp\(/)
+    expect(pillRule).not.toMatch(/\bleft:/)
     const shell = readFileSync(path.resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
     const shellRule = shell.match(/\.shell\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(shellRule).toMatch(/min-height:\s*100vh/)
@@ -175,6 +179,7 @@ describe('PlayerBar (#526)', () => {
     await nextTick()
     await nextTick()
     expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('0px')
+    expect(document.documentElement.style.getPropertyValue('--player-pill-h')).toBe('132px')
     wrapper.unmount()
     expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('')
     rect.mockRestore()
