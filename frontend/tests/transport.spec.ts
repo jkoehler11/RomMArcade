@@ -388,6 +388,54 @@ describe('Rust core transport mapping', () => {
     })
   })
 
+  it('routes the lock family under both names', () => {
+    for (const family of ['/api/kiosk', '/api/lock']) {
+      expect(routeToCommand('GET', family)).toEqual({ command: 'core_lock_status', args: {} })
+      expect(routeToCommand('POST', `${family}/lock`, {})).toEqual({
+        command: 'core_lock_relock',
+        args: {},
+      })
+      for (const action of ['unlock', 'enable', 'disable']) {
+        expect(routeToCommand('POST', `${family}/${action}`, { pin: '4821' })).toEqual({
+          command: `core_lock_${action}`,
+          args: { body: { pin: '4821' } },
+        })
+      }
+      expect(routeToCommand('POST', `${family}/pin`, { current: '1', pin: '2' })).toEqual({
+        command: 'core_lock_set_pin',
+        args: { body: { current: '1', pin: '2' } },
+      })
+    }
+    expect(routeToCommand('GET', '/api/locks')).toBeNull()
+    expect(routeToCommand('GET', '/api/kiosk/unlock')).toBeNull()
+  })
+
+  it('slides the operator session for a sidecar write, not for a read or a launch', async () => {
+    ;(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {}
+    const invoke = vi.fn(async () => {
+      throw new Error('the slide failed')
+    })
+    vi.doMock('@tauri-apps/api/core', () => ({ invoke }))
+    for (const [method, path] of [
+      ['GET', '/api/status'],
+      ['POST', '/api/play'],
+      ['POST', '/api/play/stop'],
+    ] as const) {
+      expect(await invokeRoute(method, path, {})).toEqual({ handled: false })
+    }
+    expect(invoke).not.toHaveBeenCalled()
+    expect(await invokeRoute('PUT', '/api/config', {})).toEqual({ handled: false })
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('core_lock_touch')
+
+    // A binary upload never asks for a command, and still counts as activity.
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { request } = await import('@/api/client')
+    await request('/api/upload/chunk', { method: 'PUT', body: new Blob(['x']), binary: true })
+    expect(invoke).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('leaves every not-yet-flipped route on HTTP', () => {
     for (const [method, path] of [
       ['GET', '/api/status'],

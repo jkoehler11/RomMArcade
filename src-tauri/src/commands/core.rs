@@ -15,6 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::domain::config::{ConfigError, ConfigStore};
 use crate::domain::downloads::DownloadManager;
+use crate::domain::lock::OperatorLock;
 use crate::domain::romm::{RomMClient, RomMError, CLIENT_ID, REQUESTED_SCOPES};
 use crate::domain::state::StateStore;
 use crate::domain::status::StatusService;
@@ -69,6 +70,8 @@ pub struct CoreState {
     pub notes: Mutex<NotesState>,
     /// The pending deep-link target: the last URL opened while the page loads.
     pub deeplinks: Mutex<Option<Value>>,
+    /// The Big Picture unlock every mutating command asks about.
+    pub operator: OperatorLock,
 }
 
 #[derive(Default)]
@@ -130,6 +133,7 @@ impl CoreState {
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
+            operator: OperatorLock::new(),
         }
     }
 }
@@ -5510,6 +5514,7 @@ mod tests {
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
+            operator: OperatorLock::new(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5560,6 +5565,7 @@ mod tests {
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
+            operator: OperatorLock::new(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5673,7 +5679,28 @@ mod tests {
             native: NativeService::new(),
             notes: Mutex::new(NotesState::default()),
             deeplinks: Mutex::new(None),
+            operator: OperatorLock::new(),
         }
+    }
+
+    #[test]
+    fn a_locked_cabinet_refuses_writes_and_still_reads_and_plays() {
+        let dir = temp_dir("operator-gate");
+        let core = core_for(&dir, "http://127.0.0.1:1");
+        let gate = crate::commands::lock::gate;
+        assert!(gate(&core, "core_servers_remove").is_ok());
+        let pin = json!("4821");
+        core.operator.enable(core.status.config(), &pin).unwrap();
+        for write in ["core_servers_remove", "core_rom_file_delete", "core_new"] {
+            assert_eq!(gate(&core, write).unwrap_err().status, 403, "{write}");
+        }
+        for open in ["core_installs", "core_deeplink_push", "core_lock_unlock"] {
+            assert!(gate(&core, open).is_ok(), "{open}");
+        }
+        core.operator.unlock(core.status.config(), &pin).unwrap();
+        assert!(gate(&core, "core_servers_remove").is_ok());
+        core.operator.relock(core.status.config());
+        assert!(gate(&core, "core_servers_remove").is_err());
     }
 
     #[test]

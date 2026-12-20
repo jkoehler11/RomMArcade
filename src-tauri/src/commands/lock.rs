@@ -1,0 +1,276 @@
+//! The `/api/kiosk/*` commands, and the operator gate in front of every command.
+//!
+//! The Python service asks for the operator before any mutating route.  A
+//! ported route never reaches that check, so `gate` asks the same question
+//! for every invoke, before the command runs.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use crate::commands::core::{CommandError, CoreState};
+use crate::domain::lock::LockError;
+
+/// Commands a locked cabinet may run: the reads, plus the writes the Python
+/// gate lets through (`KIOSK_ALLOWED_WRITES` and the lock's own routes).
+///
+/// Anything not named here is treated as a write, so a new command is locked
+/// until somebody decides otherwise.
+const OPEN_COMMANDS: &[&str] = &[
+    // The shell's own state and recovery, not API routes.
+    "app_status",
+    "backend_retry",
+    // Allowed writes.
+    "core_deeplink_push",
+    "core_window_fullscreen",
+    "core_lock_disable",
+    "core_lock_relock",
+    "core_lock_touch",
+    "core_lock_unlock",
+    // Reads.
+    "core_achievements",
+    "core_collection_get",
+    "core_collections",
+    "core_config_get",
+    "core_controllers",
+    "core_debug",
+    "core_deeplink_get",
+    "core_displays",
+    "core_downloads_list",
+    "core_emulation_bios",
+    "core_emulation_configs",
+    "core_emulation_emulators",
+    "core_emulation_input",
+    "core_emulation_launch_plan",
+    "core_emulation_layout",
+    "core_emulation_saves",
+    "core_emulation_status",
+    "core_favorites",
+    "core_firmware",
+    "core_genres",
+    "core_highscores_status",
+    "core_history",
+    "core_installs",
+    "core_lock_status",
+    "core_log_tail",
+    "core_music_facets",
+    "core_music_games",
+    "core_music_home",
+    "core_music_playlists",
+    "core_play_next",
+    "core_rom_achievements",
+    "core_rom_by_igdb",
+    "core_rom_media",
+    "core_rom_notes",
+    "core_rom_playtime",
+    "core_rom_similar",
+    "core_servers_list",
+    "core_supported_platforms",
+    "core_task",
+    "core_update_get",
+    "core_virtual_collections",
+];
+
+impl From<LockError> for CommandError {
+    fn from(error: LockError) -> Self {
+        let mut out = CommandError::new(error.status, error.message);
+        out.extra = error.extra;
+        out
+    }
+}
+
+/// Refuse a mutating command while Big Picture is locked.
+pub fn gate(core: &CoreState, command: &str) -> Result<(), CommandError> {
+    if OPEN_COMMANDS.contains(&command) || core.operator.writes_allowed(core.status.config()) {
+        return Ok(());
+    }
+    Err(LockError::locked().into())
+}
+
+fn field(body: &Option<Value>, key: &str) -> Value {
+    body.as_ref()
+        .and_then(|body| body.get(key))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Run a PIN check off the UI thread: scrypt is slow on purpose.
+async fn blocking(
+    core: &Arc<CoreState>,
+    work: impl FnOnce(&CoreState) -> Result<Value, LockError> + Send + 'static,
+) -> Result<Value, CommandError> {
+    let core = core.clone();
+    tauri::async_runtime::spawn_blocking(move || work(&core))
+        .await
+        .map_err(|error| CommandError::new(500, error.to_string()))?
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub fn core_lock_status(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    core.operator.status(core.status.config())
+}
+
+/// Slide the session for a write the Python sidecar is about to serve.
+#[tauri::command]
+pub fn core_lock_touch(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    json!({"allowed": core.operator.writes_allowed(core.status.config())})
+}
+
+#[tauri::command]
+pub fn core_lock_relock(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    core.operator.relock(core.status.config())
+}
+
+#[tauri::command]
+pub async fn core_lock_unlock(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let pin = field(&body, "pin");
+    blocking(&core, move |core| {
+        core.operator.unlock(core.status.config(), &pin)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn core_lock_enable(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let pin = field(&body, "pin");
+    blocking(&core, move |core| {
+        core.operator.enable(core.status.config(), &pin)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn core_lock_disable(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let pin = field(&body, "pin");
+    blocking(&core, move |core| {
+        core.operator.disable(core.status.config(), &pin)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn core_lock_set_pin(
+    core: tauri::State<'_, Arc<CoreState>>,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    let current = field(&body, "current");
+    let pin = field(&body, "pin");
+    blocking(&core, move |core| {
+        core.operator.set_pin(core.status.config(), &current, &pin)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Every command name between `generate_handler![` and its closing bracket.
+    fn registered() -> BTreeSet<String> {
+        let source = include_str!("../lib.rs");
+        let list = source
+            .split_once("generate_handler![")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .map(|(list, _)| list)
+            .expect("lib.rs registers its commands");
+        list.split(',')
+            .filter_map(|path| path.trim().rsplit("::").next())
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn every_open_command_exists() {
+        let registered = registered();
+        assert!(registered.len() > 80, "the parser still reads lib.rs");
+        for name in OPEN_COMMANDS {
+            assert!(registered.contains(*name), "{name} is not registered");
+        }
+    }
+
+    #[test]
+    fn the_page_may_call_every_registered_command() {
+        let permissions = include_str!("../../permissions/app.toml");
+        for name in registered() {
+            assert!(
+                permissions.contains(&format!("\"{name}\"")),
+                "{name} is missing from permissions/app.toml"
+            );
+        }
+    }
+
+    /// The locked set, spelled out: moving a command into `OPEN_COMMANDS`
+    /// must also remove it here.
+    #[test]
+    fn the_mutating_commands_stay_behind_the_pin() {
+        let locked: BTreeSet<String> = registered()
+            .into_iter()
+            .filter(|name| !OPEN_COMMANDS.contains(&name.as_str()))
+            .collect();
+        let expected: BTreeSet<String> = [
+            "core_collection_create",
+            "core_collection_delete",
+            "core_collection_roms_add",
+            "core_collection_roms_remove",
+            "core_collection_update",
+            "core_config_test",
+            "core_downloads_cancel",
+            "core_downloads_clear",
+            "core_emulation_layout_set",
+            "core_emulation_prepare_input",
+            "core_firmware_delete",
+            "core_firmware_upload",
+            "core_installs_repair",
+            "core_lock_enable",
+            "core_lock_set_pin",
+            "core_music_favorite",
+            "core_pair_poll",
+            "core_pair_start",
+            "core_rom_doc_delete",
+            "core_rom_doc_upload",
+            "core_rom_file_delete",
+            "core_rom_gamefaqs",
+            "core_rom_manual_delete",
+            "core_rom_manual_redownload",
+            "core_rom_note_delete",
+            "core_rom_note_save",
+            "core_rom_playtime_reset",
+            "core_rom_rescan",
+            "core_rom_screenshot_delete",
+            "core_rom_screenshot_upload",
+            "core_servers_activate",
+            "core_servers_add",
+            "core_servers_remove",
+            "core_set_favorite",
+            "core_set_play_next",
+            "core_soundtrack_inspect",
+            "core_update_check",
+            "core_update_dismiss",
+            "core_window_action",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        assert_eq!(locked, expected);
+    }
+
+    #[test]
+    fn a_refusal_carries_the_fields_the_page_reads() {
+        let error = serde_json::to_value(CommandError::from(LockError::locked())).unwrap();
+        assert_eq!(error["status"], json!(403));
+        assert_eq!(error["kiosk"], json!(true));
+        assert!(error["error"].as_str().unwrap().contains("Enter the PIN"));
+    }
+}

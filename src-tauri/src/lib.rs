@@ -34,22 +34,9 @@ pub fn run() {
     let core = std::sync::Arc::new(commands::core::CoreState::new());
     let core_status = core.status.clone();
     let core_setup = core.clone();
-    let app = tauri::Builder::default()
-        .manage(window_state::WindowState::default())
-        .manage(core)
-        .manage(core_status)
-        // The single-instance plugin has to be first, and its deep-link
-        // feature forwards a URL passed to the second launch to the plugin.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            println!("rommarcade: second launch focused the running window");
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-        }))
-        .plugin(tauri_plugin_deep_link::init())
-        .invoke_handler(tauri::generate_handler![
+    let core_gate = core.clone();
+    let handler: Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + Sync> =
+        Box::new(tauri::generate_handler![
             commands::status::app_status,
             commands::status::backend_retry,
             commands::core::core_log_tail,
@@ -90,6 +77,13 @@ pub fn run() {
             commands::core::core_music_favorite,
             commands::window::core_window_action,
             commands::window::core_window_fullscreen,
+            commands::lock::core_lock_status,
+            commands::lock::core_lock_touch,
+            commands::lock::core_lock_relock,
+            commands::lock::core_lock_unlock,
+            commands::lock::core_lock_enable,
+            commands::lock::core_lock_disable,
+            commands::lock::core_lock_set_pin,
             commands::core::core_deeplink_get,
             commands::core::core_deeplink_push,
             commands::core::core_rom_similar,
@@ -131,7 +125,33 @@ pub fn run() {
             commands::core::core_emulation_bios,
             commands::core::core_emulation_saves,
             commands::core::core_emulation_configs
-        ])
+        ]);
+    let app = tauri::Builder::default()
+        .manage(window_state::WindowState::default())
+        .manage(core)
+        .manage(core_status)
+        // The single-instance plugin has to be first, and its deep-link
+        // feature forwards a URL passed to the second launch to the plugin.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            println!("rommarcade: second launch focused the running window");
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        // One gate for every command, before it runs: a ported write asks for
+        // the operator exactly like the Python route it replaced.
+        .invoke_handler(move |invoke| {
+            match commands::lock::gate(&core_gate, invoke.message.command()) {
+                Ok(()) => handler(invoke),
+                Err(refusal) => {
+                    invoke.resolver.reject(refusal);
+                    true
+                }
+            }
+        })
         .on_window_event(|window, event| {
             // Closing the main window backgrounds RomMArcade to the tray so
             // downloads, installs and uploads keep going; only Quit (or a
@@ -200,6 +220,10 @@ pub fn run() {
             // Spawn the bundled sidecar, if this build carries it, and report
             // its state on `app_status`.
             let supervisor = backend::start(app.handle());
+            let session_sink = supervisor.clone();
+            core_setup
+                .operator
+                .set_listener(move |left| session_sink.share_operator(left));
             app.manage(supervisor);
             Ok(())
         })

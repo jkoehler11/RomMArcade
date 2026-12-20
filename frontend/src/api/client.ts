@@ -1,5 +1,5 @@
 import { endLoading, beginLoading } from '@/lib/loading'
-import { invokeRoute, TransportError } from './transport'
+import { invokeRoute, slideOperatorSession, TransportError } from './transport'
 
 export class ApiError extends Error {
   readonly status: number
@@ -56,7 +56,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const timer = setTimeout(() => controller.abort(), options.timeout ?? 30_000)
   if (options.loading) beginLoading()
   try {
-    if (!options.binary) {
+    if (options.binary) {
+      await slideOperatorSession(options.method ?? 'GET', path)
+    } else {
       try {
         const routed = await invokeRoute(options.method ?? 'GET', path, options.body)
         if (routed.handled) return routed.payload as T

@@ -18,10 +18,12 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.request
 from unittest import mock
 
-from rommarcade import PRODUCT, __version__, sidecar
+from rommarcade import PRODUCT, __version__, kiosk, sidecar
+from rommarcade.config import ConfigStore
 from rommarcade.sidecar import write_ready_file
 
 
@@ -112,6 +114,53 @@ class SidecarTests(unittest.TestCase):
         assert proc.stdin is not None
         proc.stdin.close()
         self.assertEqual(proc.wait(timeout=20), 0)
+
+    def test_the_shell_session_opens_and_closes_the_write_gate(self):
+        """The Rust core owns the unlock; the routes here must follow it."""
+        os.makedirs(self.home, exist_ok=True)
+        with mock.patch.dict(os.environ, {"ROMARCADE_HOME": self.home}):
+            store = ConfigStore()
+            secret = kiosk.hash_pin("4821")
+            store.set_kiosk_secret(secret["pin_salt"], secret["pin_hash"])
+            store.update({"lock": {"enabled": True}})
+        proc = _start_sidecar(self.home, self.ready)
+        self.addCleanup(self._stop, proc)
+        port = _wait_ready(self.ready, proc)["port"]
+
+        def write() -> int:
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/config", method="PUT",
+                data=b'{"ui": {"view": "list"}}',
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    return response.status
+            except urllib.error.HTTPError as exc:
+                exc.close()
+                return exc.code
+
+        def settles_at(line: str, expected: int) -> None:
+            proc.stdin.write(line)
+            proc.stdin.flush()
+            deadline = time.time() + 10
+            while (got := write()) != expected and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(got, expected, line)
+
+        self.assertEqual(write(), 403)
+        settles_at("operator 600.000\n", 200)
+        settles_at("operator 0.000\n", 403)
+
+    def test_unreadable_shell_lines_leave_the_gate_alone(self):
+        session = kiosk.OperatorSession(10)
+        for line in (b"", b"operator", b"operator soon", b"operator inf", b"operator nan", b"other 600"):
+            sidecar.shell_line(line, session)
+            self.assertFalse(session.valid(None), line)
+        sidecar.shell_line(b"operator 600.000", session)
+        self.assertTrue(session.valid(None))
+        session.revoke_all()
+        self.assertFalse(session.valid(None))
 
     def test_port_zero_still_gets_a_port_when_8790_is_taken(self):
         holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

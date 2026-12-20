@@ -13,6 +13,13 @@ identifier = "allow-core-api"
 description = "Allows the page to read config, servers, downloads and updates from the Rust core, and to change server profiles and pair a server."
 commands.allow = [
   "core_log_tail",
+  "core_lock_status",
+  "core_lock_touch",
+  "core_lock_relock",
+  "core_lock_unlock",
+  "core_lock_enable",
+  "core_lock_disable",
+  "core_lock_set_pin",
   "core_favorites",
   "core_set_favorite",
   "core_collections",

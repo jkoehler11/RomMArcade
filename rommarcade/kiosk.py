@@ -122,6 +122,8 @@ class OperatorSession:
 
     def __init__(self, unlock_minutes: int = 10):
         self._tokens: dict[str, float] = {}
+        # The Tauri shell's own session, on the monotonic clock (0 is none).
+        self._shell_until = 0.0
         self._window = max(1, int(unlock_minutes or 10)) * 60
 
     def set_window(self, unlock_minutes: int) -> None:
@@ -137,7 +139,20 @@ class OperatorSession:
         self._prune()
         return token
 
+    def share_shell(self, seconds: float) -> None:
+        """The Tauri shell unlocked (or, with 0, locked) its window.
+
+        Only the parent process can write to this service's stdin, and its
+        window is the one client, so the session needs no token here.
+        """
+        self._shell_until = time.monotonic() + seconds if seconds > 0 else 0.0
+
+    def _shell_live(self) -> bool:
+        return self._shell_until > time.monotonic()
+
     def valid(self, token: str | None) -> bool:
+        if self._shell_live():
+            return True
         if not token:
             return False
         expiry = self._tokens.get(token)
@@ -150,6 +165,8 @@ class OperatorSession:
 
     def touch(self, token: str | None) -> None:
         """Slide the idle window on every allowed write."""
+        if self._shell_live():
+            self._shell_until = time.monotonic() + self._window
         if token and token in self._tokens:
             self._tokens[token] = time.time() + self._window
 
@@ -159,6 +176,7 @@ class OperatorSession:
 
     def revoke_all(self) -> None:
         self._tokens.clear()
+        self._shell_until = 0.0
 
     def expires_at(self, token: str | None) -> float:
         return self._tokens.get(token or "", 0.0)
