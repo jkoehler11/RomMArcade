@@ -1264,6 +1264,7 @@ mod tests {
             "published_at": "2026-12-01T00:00:00Z",
             "assets": [
                 {"name": "RomMArcade-linux-x86_64.AppImage", "size": 123, "browser_download_url": "https://x/app.AppImage", "digest": "sha256:abc"},
+                {"name": "RomMArcade-linux-aarch64.AppImage", "size": 123, "browser_download_url": "https://x/arm.AppImage", "digest": "sha256:abc"},
                 {"name": "RomMArcade-0.22.0-windows-x64-setup.exe", "size": 456, "browser_download_url": "https://x/setup.exe", "digest": "sha256:def"},
                 {"name": "BUILD", "size": 8, "browser_download_url": format!("http://127.0.0.1:{port}/build")}
             ]
@@ -1309,6 +1310,8 @@ mod tests {
         assert_eq!(first["notes"], json!("New\n\u{2022} Big thing"));
         let expected_asset = if cfg!(target_os = "windows") {
             "RomMArcade-0.22.0-windows-x64-setup.exe"
+        } else if cfg!(target_arch = "aarch64") {
+            "RomMArcade-linux-aarch64.AppImage"
         } else {
             "RomMArcade-linux-x86_64.AppImage"
         };
