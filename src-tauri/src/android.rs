@@ -41,6 +41,23 @@ pub fn start_intent(intent: &Value) -> Result<(), String> {
     call("startIntent", intent.clone()).map(|_| ())
 }
 
+/// A core RetroArch's Play Store build lacks, by its own module list; None
+/// when it has the core, or when this is not that build (the website builds
+/// keep cores where no other app can look).
+pub fn missing_retroarch_core(package: &str, core: &str) -> Option<String> {
+    if package != "com.retroarch" || core.is_empty() {
+        return None;
+    }
+    let answer = call("installedModules", json!({"package": package})).ok()?;
+    let modules: Vec<&str> = answer["modules"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let module = core.replace('-', "_");
+    (!modules.contains(&module.as_str())).then_some(module)
+}
+
 /// Whether the app may write to shared storage outside its own folders.
 pub fn storage_granted() -> bool {
     call("storageAccess", json!({}))

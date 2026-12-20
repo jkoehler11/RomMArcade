@@ -81,6 +81,26 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /**
+     * The add-on modules another app has installed. RetroArch's Play Store
+     * build installs each core as one, named after the core.
+     */
+    @Command
+    fun installedModules(invoke: Invoke) {
+        val name = invoke.getArgs().optString("package")
+        val out = JSObject()
+        try {
+            val info = activity.packageManager.getApplicationInfo(name, 0)
+            val modules = app.tauri.plugin.JSArray()
+            info.splitNames?.forEach { modules.put(it) }
+            out.put("installed", true)
+            out.put("modules", modules)
+        } catch (error: Exception) {
+            out.put("installed", false)
+        }
+        invoke.resolve(out)
+    }
+
     /** Whether RomMArcade may use shared storage outside its own folders. */
     @Command
     fun storageAccess(invoke: Invoke) {

@@ -313,13 +313,28 @@ fn play_intent(
         answer["dry_run"] = json!(true);
         return Ok(answer);
     }
-    let synced = game.before_play()?;
     let title = or_empty(plan.get("emulator_name"));
     let title = if title.is_empty() {
         emulator.to_string()
     } else {
         title
     };
+    // RetroArch opens its own menu, saying nothing, when the core is missing.
+    let package = or_empty(plan.get("package"));
+    let core_name = or_empty(plan["core"].get("name"));
+    if let Some(module) = crate::android::missing_retroarch_core(&package, &core_name) {
+        let mut error = CommandError::new(
+            409,
+            format!(
+                "{title} does not have the {module} core yet. Open {title}, go to Online \
+                 Updater → Core Downloader, download {module}, then press Play again."
+            ),
+        );
+        error.extra.insert("rom_id".into(), json!(game.id));
+        error.extra.insert("missing_core".into(), json!(module));
+        return Err(error);
+    }
+    let synced = game.before_play()?;
     crate::android::start_intent(&plan["intent"]).map_err(|error| {
         let mut refused = CommandError::new(409, format!("{title} could not be started: {error}"));
         refused.extra.insert("rom_id".into(), json!(game.id));
