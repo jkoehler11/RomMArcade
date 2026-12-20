@@ -34,10 +34,11 @@ jobs:
           workspaces: "src-tauri -> target"
           key: android
 
-      - name: Android SDK parts the Gradle plugin asks for
+      # With the licences accepted, Gradle fetches the platform and
+      # build-tools versions its plugin asks for by itself.
+      - name: Android SDK licences
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" "platforms;android-37"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
 
       - name: Clippy for Android
