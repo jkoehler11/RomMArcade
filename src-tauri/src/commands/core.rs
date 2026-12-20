@@ -76,6 +76,8 @@ pub struct CoreState {
     pub cache_dir: PathBuf,
     /// Where RomM keeps each listed track, for the stream and cover routes.
     pub music: super::music::MusicState,
+    /// Where the Python sidecar answers; zero until it is ready.
+    pub sidecar_port: std::sync::atomic::AtomicU16,
     /// What the page plays, and the desktop's media keys for it.
     pub player: Arc<crate::domain::player::PlayerState>,
 }
@@ -143,6 +145,7 @@ impl CoreState {
             cache_dir: crate::domain::paths::cache_dir(),
             music: Default::default(),
             player: Default::default(),
+            sidecar_port: Default::default(),
         }
     }
 }
@@ -541,6 +544,46 @@ pub fn update_check_payload(state: &CoreState, body: &Value) -> Value {
         .map(crate::domain::config::truthy)
         .unwrap_or(true);
     json!({"update": state.updates.check(force)})
+}
+
+/// One JSON answer from the sidecar, for what it still owns.
+pub(crate) fn sidecar_json(core: &CoreState, path: &str) -> Option<Value> {
+    let port = core.sidecar_port.load(std::sync::atomic::Ordering::Relaxed);
+    if port == 0 {
+        return None;
+    }
+    reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .and_then(|client| client.get(format!("http://127.0.0.1:{port}{path}")).send())
+        .and_then(|response| response.error_for_status())
+        .and_then(|response| response.json())
+        .ok()
+}
+
+/// Whether a game is still coming in: an update would cut it off.
+fn downloads_busy(core: &CoreState) -> bool {
+    let sidecar = sidecar_json(core, "/api/downloads").unwrap_or(Value::Null);
+    let jobs = sidecar["downloads"].as_array().into_iter().flatten();
+    core.downloads.active()
+        || jobs.into_iter().any(|job| {
+            matches!(
+                job["status"].as_str(),
+                Some("queued" | "downloading" | "extracting")
+            )
+        })
+}
+
+/// `POST /api/update/install`.
+pub fn update_install_payload(
+    core: &CoreState,
+    exit: impl FnOnce() + Send + 'static,
+) -> Result<Value, CommandError> {
+    core.updates
+        .install(downloads_busy(core), exit)
+        .map(|update| json!({"update": update}))
+        .map_err(|message| CommandError::new(409, message))
 }
 
 pub fn update_dismiss_payload(state: &CoreState, version: &str) -> Value {
@@ -5029,6 +5072,14 @@ pub async fn core_update_check(
 }
 
 #[tauri::command]
+pub fn core_update_install(
+    app: tauri::AppHandle,
+    core: tauri::State<'_, Arc<CoreState>>,
+) -> Result<Value, CommandError> {
+    update_install_payload(&core, move || app.exit(0))
+}
+
+#[tauri::command]
 pub fn core_update_dismiss(core: tauri::State<'_, Arc<CoreState>>, version: String) -> Value {
     update_dismiss_payload(&core, &version)
 }
@@ -5536,6 +5587,7 @@ pub(crate) mod tests {
             cache_dir: dir.join("cache"),
             music: Default::default(),
             player: Default::default(),
+            sidecar_port: Default::default(),
         };
         let empty = rom_playtime_payload(&core, 404);
         assert_eq!(empty["playtime"]["rom_id"], json!(404));
@@ -5590,6 +5642,7 @@ pub(crate) mod tests {
             cache_dir: dir.join("cache"),
             music: Default::default(),
             player: Default::default(),
+            sidecar_port: Default::default(),
         };
         assert_eq!(downloads_list_payload(&core), json!({"downloads": []}));
         let missing = downloads_cancel_payload(&core, "nope").unwrap_err();
@@ -5707,6 +5760,7 @@ pub(crate) mod tests {
             cache_dir: dir.join("cache"),
             music: Default::default(),
             player: Default::default(),
+            sidecar_port: Default::default(),
         }
     }
 

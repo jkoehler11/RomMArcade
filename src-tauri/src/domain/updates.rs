@@ -1,16 +1,17 @@
 //! GitHub release check, asset selection and install-kind rules, ported from
-//! `rommarcade/updates.py`.  The installer execution paths stay in Python for
-//! Phase 5; this module owns the release comparison, the cached answer and the
-//! verification primitives the cutover phase reuses.
+//! `rommarcade/updates.py`, plus the one install job at a time.  What an install
+//! does to the files is in `update_install.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+
+use super::update_install;
 
 pub const REPO: &str = "jkoehler11/RomMArcade";
 pub const DEFAULT_API: &str = "https://api.github.com/repos/jkoehler11/RomMArcade/releases/latest";
@@ -32,6 +33,10 @@ const ASSET_WORDS: [(&str, &[&str]); 3] = [
     ("darwin", &["macos", "darwin", "osx"]),
     ("win32", &["windows", "win"]),
 ];
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn now() -> f64 {
     SystemTime::now()
@@ -316,6 +321,14 @@ pub fn install_plan(kind: &str, target: &str, exe: &str) -> Value {
                 "note": "This copy does not run from an AppImage, so it has no file to replace.",
             });
         }
+        if !folder_writable(Path::new(path)) {
+            return json!({
+                "kind": kind,
+                "target": path,
+                "can_install": false,
+                "note": "The AppImage's folder is not writable; move it to somewhere you own.",
+            });
+        }
         return json!({
             "kind": kind,
             "target": path,
@@ -493,8 +506,41 @@ fn empty_state() -> Value {
     })
 }
 
+/// Whether a file in this path's folder may be replaced.
+fn folder_writable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let folder = path.parent().unwrap_or(Path::new("."));
+        std::ffi::CString::new(folder.as_os_str().as_bytes()).is_ok_and(|folder| {
+            // SAFETY: a valid NUL-terminated string that outlives the call.
+            unsafe { libc::access(folder.as_ptr(), libc::W_OK) == 0 }
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+/// How long until the next try, as the card says it.
+fn retry_text(seconds: f64) -> String {
+    let minutes = (seconds / 60.0).round() as i64;
+    let hours = (seconds / 3600.0).round() as i64;
+    if seconds < 90.0 {
+        "in less than two minutes".to_string()
+    } else if minutes < 60 {
+        format!("in about {minutes} minutes")
+    } else if hours <= 1 {
+        "in about 1 hour".to_string()
+    } else {
+        format!("in about {hours} hours")
+    }
+}
+
 /// Cached GitHub release poll, same snapshot fields and install wording as the
-/// Python `UpdateService`.  Installation execution is not part of this module.
+/// Python `UpdateService`, plus one install job at a time.
 pub struct UpdateService {
     api: String,
     current: String,
@@ -504,6 +550,11 @@ pub struct UpdateService {
     exe: String,
     state_path: PathBuf,
     lock: Mutex<Value>,
+    download_dir: PathBuf,
+    /// The running or last install, as the card shows it.
+    job: Mutex<Value>,
+    /// A Windows setup that did not land, found at this start.
+    failed_update: Value,
 }
 
 impl UpdateService {
@@ -534,7 +585,12 @@ impl UpdateService {
                     .filter(|value| !value.trim().is_empty())
             })
             .unwrap_or_else(|| DEFAULT_API.to_string());
+        let download_dir = state_path.with_file_name("updates");
+        update_install::prune_setups(&download_dir, None);
         UpdateService {
+            download_dir,
+            job: Mutex::new(Value::Null),
+            failed_update: update_install::take_failed_update(&std::env::temp_dir(), current),
             api,
             current: current.to_string(),
             build: build.to_string(),
@@ -697,8 +753,8 @@ impl UpdateService {
             "can_install": can_install,
             "install_note": note,
             "state_note": state_note,
-            "job": Value::Null,
-            "failed_update": Value::Null,
+            "job": lock(&self.job).clone(),
+            "failed_update": self.failed_update,
         })
     }
 
@@ -720,12 +776,21 @@ impl UpdateService {
             .lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A saved answer about another build says nothing about this one; an
+        // answer about this build is still the last good one.
+        if !self.answer_matches(&state) {
+            state["release"] = Value::Null;
+            state["checked_at"] = json!(0.0);
+            state["checked_version"] = json!(self.current);
+            state["checked_build"] = json!(self.build);
+        }
         let failures = state.get("failures").and_then(Value::as_u64).unwrap_or(0) + 1;
-        state["release"] = Value::Null;
-        state["error"] = json!(error);
         state["error_detail"] = json!(detail);
         state["failed_at"] = json!(now());
         state["failures"] = json!(failures);
+        let retry = retry_text(self.retry_wait(&state));
+        state["error"] = json!(format!("{error} It tries again {retry}."));
+        println!("rommarcade: update check failed (attempt {failures}, next {retry}): {detail}");
         let copy = state.clone();
         self.save(&copy);
     }
@@ -880,6 +945,140 @@ impl UpdateService {
             self.save(&copy);
         }
         self.snapshot()
+    }
+
+    /// Check shortly after the start, then once in a while.
+    pub fn watch(self: &Arc<Self>) {
+        let service = self.clone();
+        let delay = std::env::var("ROMMARCADE_UPDATE_DELAY")
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(12);
+        let spawned = std::thread::Builder::new()
+            .name("updates".to_string())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_secs(delay));
+                loop {
+                    service.check(false);
+                    std::thread::sleep(Duration::from_secs(1800));
+                }
+            });
+        if let Err(error) = spawned {
+            println!("rommarcade: no background update check: {error}");
+        }
+    }
+
+    /// Download and install the release the card offers.  `exit` closes this
+    /// process once the new copy is ready to take over.
+    pub fn install(
+        self: &Arc<Self>,
+        busy: bool,
+        exit: impl FnOnce() + Send + 'static,
+    ) -> Result<Value, String> {
+        let snapshot = self.snapshot();
+        let text = |key: &str| snapshot[key].as_str().unwrap_or("").to_string();
+        if snapshot["available"] != json!(true) {
+            return Err("This copy is already on the latest release.".into());
+        }
+        if snapshot["asset"].is_null() {
+            return Err(text("state_note"));
+        }
+        if snapshot["can_install"] != json!(true) {
+            return Err(text("install_note"));
+        }
+        if busy {
+            return Err(
+                "A game download is still running. Finish or cancel it, then install the update."
+                    .into(),
+            );
+        }
+        // The stored row: the card's copy has no checksum.
+        let asset = lock(&self.lock)["release"]["asset"].clone();
+        let version = text("latest");
+        {
+            let mut job = lock(&self.job);
+            if matches!(
+                job["status"].as_str(),
+                Some("downloading" | "installing" | "restarting")
+            ) {
+                return Err("An update is already running.".into());
+            }
+            *job = json!({
+                "status": "downloading",
+                "version": version,
+                "progress": 0.0,
+                "received": 0,
+                "total": asset["size"],
+                "message": format!("Downloading {}", asset["name"].as_str().unwrap_or("the update")),
+                "error": "",
+                "started_at": now(),
+                "finished_at": 0.0,
+                // macOS finishes in its own installer; the others come back.
+                "restart_required": self.kind == "macos",
+            });
+        }
+        let service = self.clone();
+        std::thread::spawn(move || match service.run(&asset, &version) {
+            Ok((status, message)) => {
+                println!("rommarcade: update to {version}: {message}");
+                service.job_update(json!({
+                    "status": status, "message": message, "finished_at": now(),
+                }));
+                if status == "restarting" {
+                    // Long enough for the page to show the sentence.
+                    std::thread::sleep(Duration::from_millis(2500));
+                    exit();
+                }
+            }
+            Err(message) => {
+                println!("rommarcade: update to {version} failed: {message}");
+                service.job_update(json!({
+                    "status": "error", "error": message, "message": message, "finished_at": now(),
+                }));
+            }
+        });
+        Ok(self.snapshot())
+    }
+
+    fn job_update(&self, fields: Value) {
+        let mut job = lock(&self.job);
+        for (key, value) in fields.as_object().into_iter().flatten() {
+            job[key] = value.clone();
+        }
+    }
+
+    /// The install itself: the job's last status and its sentence.
+    fn run(&self, asset: &Value, version: &str) -> Result<(&'static str, String), String> {
+        let file = update_install::download(asset, &self.download_dir, |received, total| {
+            let progress = (received as f64 / total.max(1) as f64).min(0.99);
+            self.job_update(json!({"received": received, "total": total, "progress": progress}));
+        })?;
+        self.job_update(json!({
+            "status": "installing", "progress": 1.0, "message": format!("Installing {version}"),
+        }));
+        match self.kind.as_str() {
+            "appimage" => {
+                let target = Path::new(&self.target);
+                let result = update_install::install_appimage(target, &file);
+                let _ = fs::remove_file(&file);
+                result?;
+                update_install::relaunch_after_exit(target)?;
+                Ok(("restarting", "RomMArcade is restarting\u{2026}".into()))
+            }
+            "windows" => {
+                update_install::prune_setups(&self.download_dir, Some(&file));
+                update_install::install_windows(&file, &self.current, version)?;
+                Ok(("restarting", format!("Updating to {version}. The window closes while Setup installs it, and RomMArcade reopens by itself when Setup finishes.")))
+            }
+            "macos" => {
+                update_install::install_macos(&file)?;
+                Ok((
+                    "done",
+                    "The installer is open. Finish it there, then reopen RomMArcade.".into(),
+                ))
+            }
+            _ => Err("This copy cannot update itself.".into()),
+        }
     }
 
     fn published_build(client: &reqwest::blocking::Client, assets: &[Value]) -> String {
@@ -1123,5 +1322,115 @@ mod tests {
             "a fresh answer from this build must not ask GitHub again"
         );
         assert!(dir.join("update-state.json").exists());
+    }
+
+    #[test]
+    fn a_failed_check_keeps_the_last_answer_and_says_when_it_retries() {
+        let dir = temp_dir("failed-check");
+        let service = UpdateService::new(
+            Some("http://127.0.0.1:1/latest".into()),
+            "1.0",
+            "",
+            "source",
+            "",
+            "",
+            dir.join("update-state.json"),
+        );
+        let first = service.check(true);
+        assert_eq!(
+            first["error"],
+            "GitHub couldn't be reached. It tries again in about 15 minutes."
+        );
+        assert_eq!(first["checked_at"], "");
+        {
+            let mut state = lock(&service.lock);
+            state["release"] = json!({"version": "1.1"});
+            state["checked_at"] = json!(now());
+        }
+        let second = service.check(true);
+        assert_eq!(second["latest"], "1.1");
+        assert!(second["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("in about 30 minutes."));
+        lock(&service.lock)["checked_version"] = json!("0.9");
+        assert_eq!(service.check(true)["latest"], "");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_install_refuses_verifies_and_replaces() {
+        let script = b"#!/bin/sh\necho RomMArcade 2.0\n";
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/app", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0u8; 4096]);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    script.len()
+                );
+                let _ = stream.write_all(&[head.as_bytes(), script].concat());
+            }
+        });
+        let dir = temp_dir("install");
+        let target = dir.join("RomMArcade.AppImage");
+        fs::write(&target, "old").unwrap();
+        let service = Arc::new(UpdateService::new(
+            None,
+            "1.0",
+            "",
+            "appimage",
+            &target.to_string_lossy(),
+            "",
+            dir.join("update-state.json"),
+        ));
+        let offer = |digest: &str| {
+            let mut state = lock(&service.lock);
+            state["checked_version"] = json!("1.0");
+            state["checked_at"] = json!(now());
+            state["release"] = json!({"version": "2.0", "asset": {
+                "name": "RomMArcade-2.0-linux-x86_64.AppImage", "size": script.len(),
+                "url": url, "digest": format!("sha256:{digest}"),
+            }});
+        };
+        let finished = || loop {
+            let job = service.snapshot()["job"].clone();
+            if job["finished_at"] != json!(0.0) {
+                return job;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert!(service
+            .install(false, || ())
+            .unwrap_err()
+            .contains("already on"));
+        offer(&"0".repeat(64));
+        assert!(service
+            .install(true, || ())
+            .unwrap_err()
+            .contains("still running"));
+        service
+            .install(false, || panic!("nothing was installed"))
+            .unwrap();
+        let job = finished();
+        assert_eq!(job["status"], "error");
+        assert!(job["error"].as_str().unwrap().contains("checksum"), "{job}");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "old");
+
+        offer(&sha256_hex(script));
+        // Not run to its end: that would start the script when the test exits.
+        let file = update_install::download(
+            &lock(&service.lock)["release"]["asset"].clone(),
+            &service.download_dir,
+            |_, _| (),
+        )
+        .unwrap();
+        update_install::install_appimage(&target, &file).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), script);
+        assert!(!service
+            .download_dir
+            .join("RomMArcade-2.0-linux-x86_64.AppImage.part")
+            .exists());
     }
 }

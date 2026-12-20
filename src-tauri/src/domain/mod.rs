@@ -21,4 +21,5 @@ pub mod player;
 pub mod romm;
 pub mod state;
 pub mod status;
+pub mod update_install;
 pub mod updates;

@@ -128,6 +128,19 @@ describe('Rust core transport mapping', () => {
       command: 'core_rom_soundtracks_retag',
       args: { rom: 10, body: { rename: true } },
     })
+    expect(routeToCommand('GET', '/api/update')).toEqual({ command: 'core_update_get', args: {} })
+    expect(routeToCommand('POST', '/api/update/check', { force: false })).toEqual({
+      command: 'core_update_check',
+      args: { body: { force: false } },
+    })
+    expect(routeToCommand('POST', '/api/update/install', {})).toEqual({
+      command: 'core_update_install',
+      args: {},
+    })
+    expect(routeToCommand('POST', '/api/update/dismiss', { version: '1.2' })).toEqual({
+      command: 'core_update_dismiss',
+      args: { version: '1.2' },
+    })
     expect(routeToCommand('GET', '/api/player')).toEqual({ command: 'core_player_get', args: {} })
     expect(routeToCommand('POST', '/api/player', { playing: true })).toEqual({
       command: 'core_player_update',
@@ -478,8 +491,6 @@ describe('Rust core transport mapping', () => {
       ['GET', '/api/emulation/cores?platform=nes'],
       ['GET', '/api/emulation/configs/retroarch-steamdeck'],
       ['GET', '/api/downloads'],
-      ['GET', '/api/update'],
-      ['POST', '/api/update/check'],
       ['GET', '/api/roms?limit=10'],
       ['GET', '/api/cover/1'],
     ]) {

@@ -27,6 +27,9 @@ uuid = { version = "1", features = ["v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 libloading = "0.9"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # Linux only: the main window's maximised state is read from GTK's
 # window-state-event, the one signal that cannot race the window manager.
 [target.'cfg(target_os = "linux")'.dependencies]
