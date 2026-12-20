@@ -898,7 +898,8 @@ mod tests {
         let all = roms_from(&core, &query("")).unwrap();
         assert_eq!(names(&all), ["alpha", "Beta"]);
         let row = &all["items"][1];
-        assert_eq!(row["target"], "/games/nes/Beta.nes");
+        let target = std::path::Path::new("/games/nes").join("Beta.nes");
+        assert_eq!(row["target"], *target.to_string_lossy());
         assert_eq!(row["platform_company"], "Nintendo");
         assert_eq!(row["mapping"]["launcher"], "mesen");
         assert_eq!(row["mapping"]["core_ready"], true);
