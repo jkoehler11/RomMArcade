@@ -6,6 +6,8 @@
 //! so on Linux the page pulls presses from here (`/api/pad/edges`).  WebView2
 //! needs no help.  Devices are only read while a page asks.
 
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
