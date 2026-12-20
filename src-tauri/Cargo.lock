@@ -3030,6 +3030,8 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "webkit2gtk",
+ "webview2-com",
+ "windows",
  "zbus",
  "zip",
 ]

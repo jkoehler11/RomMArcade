@@ -142,6 +142,21 @@ impl Drop for Starting<'_> {
     }
 }
 
+/// Where the wait before an emulator starts goes (#439).
+struct Phases(Instant, Vec<String>);
+
+impl Phases {
+    fn new() -> Self {
+        Phases(Instant::now(), Vec::new())
+    }
+
+    /// The work since the last mark was this.
+    fn mark(&mut self, name: &str) {
+        let took = std::mem::replace(&mut self.0, Instant::now()).elapsed();
+        self.1.push(format!("{name} {} ms", took.as_millis()));
+    }
+}
+
 #[derive(Default)]
 struct Asked {
     dry_run: bool,
@@ -220,12 +235,14 @@ fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path)
 fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, CommandError> {
     let library = require_emulation_core(core)?;
     let _starting = Starting::new(&core.play.starting)?;
+    let mut phases = Phases::new();
     let game = Game::open(core, rom_id)?;
     let refused = |message: String| {
         let mut error = CommandError::new(409, message);
         error.extra.insert("rom_id".into(), json!(rom_id));
         error
     };
+    phases.mark("game");
     let mapping = &game.mapping;
     let platform = [mapping.get("platform"), game.rom.get("platform_fs_slug")].map(or_empty);
     let platform = platform.into_iter().find(|name| !name.is_empty());
@@ -266,6 +283,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     if !asked.dry_run && !launcher.is_empty() {
         make_ready(&library, &launcher, &platform, &file);
     }
+    phases.mark("setup");
 
     let named = |message: String| {
         let name = or_empty(mapping.get("name"));
@@ -295,6 +313,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
              {wanted_core} in RetroArch or choose a state from another core."
         )));
     }
+    phases.mark("plan");
     let parts = plan["command"].as_array().into_iter().flatten();
     let mut command: Vec<String> = parts.map(|part| or_empty(Some(part))).collect();
     if command.is_empty() {
@@ -370,11 +389,17 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     } else if pad["reason"].as_str().is_some_and(|why| !why.is_empty()) {
         log(format!("play rom {rom_id}: controller: {}", pad["reason"]));
     }
+    phases.mark("checks");
     let synced = game.before_play()?;
+    phases.mark("saves");
     let staged = match &state {
         Some(state) => Some(states::stage(&game, state, ENTRY_SLOT)?),
         None => None,
     };
+    phases.mark("state");
+    // In the app's log, not only on a console nobody has open.
+    let told = format!("play rom {rom_id}: {}", phases.1.join(", "));
+    core.downloads.log(&told);
 
     let output = core.play.data.join("launcher.log");
     let started = SystemTime::now();
