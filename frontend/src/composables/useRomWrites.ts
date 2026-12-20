@@ -15,6 +15,7 @@ export interface PlayNextWrite {
  * The two small collection writes every surface shares: the star on the game
  * page, the card menu, the rail.  Each flips only after RomM answers, so a
  * failed write never leaves the UI claiming a state the server does not have.
+ * The lists behind them refresh on their own time: the control is free at once.
  */
 export const useRomWrites = createGlobalState(() => {
   const queryClient = useQueryClient()
@@ -24,9 +25,9 @@ export const useRomWrites = createGlobalState(() => {
     try {
       await api.setFavorite(rom.id, next)
       toasts.toast(next ? `${rom.name} added to Favorites` : `${rom.name} removed from Favorites`, 'good', 3500)
-      await queryClient.invalidateQueries({ queryKey: keys.rom(rom.id) })
-      await queryClient.invalidateQueries({ queryKey: keys.collections })
-      await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+      void queryClient.invalidateQueries({ queryKey: keys.rom(rom.id) })
+      void queryClient.invalidateQueries({ queryKey: keys.collections })
+      void queryClient.invalidateQueries({ queryKey: keys.romsRoot })
       return true
     } catch (error) {
       toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)
@@ -48,9 +49,9 @@ export const useRomWrites = createGlobalState(() => {
       } else {
         toasts.toast(`${rom.name} removed from Play Next`, 'good', 3500)
       }
-      await queryClient.invalidateQueries({ queryKey: keys.rom(rom.id) })
-      await queryClient.invalidateQueries({ queryKey: keys.collections })
-      await queryClient.invalidateQueries({ queryKey: keys.romsRoot })
+      void queryClient.invalidateQueries({ queryKey: keys.rom(rom.id) })
+      void queryClient.invalidateQueries({ queryKey: keys.collections })
+      void queryClient.invalidateQueries({ queryKey: keys.romsRoot })
       return { ok: true, queued: Boolean(result.queued), created: Boolean(result.created) }
     } catch (error) {
       toasts.toast(error instanceof Error ? error.message : String(error), 'bad', 7000)

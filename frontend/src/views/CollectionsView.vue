@@ -12,7 +12,6 @@ import CollectionCard from '@/components/collection/CollectionCard.vue'
 import CollectionDialog from '@/components/collection/CollectionDialog.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
-import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 
 const collectionsQuery = useCollectionsQuery()
 const dialogOpen = ref(false)
@@ -64,7 +63,10 @@ const canWrite = computed(() => collectionsQuery.data.value?.can_write !== false
     </template>
   </PageHeader>
 
-  <PageSkeleton v-if="collectionsQuery.isPending.value" :cards="8" />
+  <div v-if="collectionsQuery.isPending.value" class="collection-grid" aria-busy="true">
+    <div v-for="n in 12" :key="n" class="skel collection" />
+    <span class="visually-hidden">Loading from RomM</span>
+  </div>
 
   <template v-else>
     <Banner
@@ -104,7 +106,7 @@ const canWrite = computed(() => collectionsQuery.data.value?.can_write !== false
         </button>
       </div>
       <div v-if="virtual.isPending.value" class="collection-grid">
-        <div v-for="n in 3" :key="n" class="skel card" />
+        <div v-for="n in 12" :key="n" class="skel collection" />
       </div>
       <p v-else-if="virtual.isError.value" class="note">RomM didn't list these groupings. Pick another kind, or reload the page to try again.</p>
       <div v-else-if="virtualRows.length" class="collection-grid">

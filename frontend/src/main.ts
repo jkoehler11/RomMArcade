@@ -5,7 +5,7 @@ import ToastService from 'primevue/toastservice'
 import Tooltip from 'primevue/tooltip'
 import { createApp } from 'vue'
 import App from './App.vue'
-import router from './router'
+import router, { preloadPages } from './router'
 import { createQueryClient } from './api/queryClient'
 import { RomMArcadePreset } from './theme'
 import './styles/main.css'
@@ -37,3 +37,5 @@ app.use(ConfirmationService)
 app.use(ToastService)
 app.directive('tooltip', Tooltip)
 app.mount('#app')
+
+void router.isReady().then(() => setTimeout(preloadPages, 1500))

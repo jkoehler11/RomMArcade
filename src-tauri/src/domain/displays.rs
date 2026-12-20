@@ -339,12 +339,12 @@ pub fn merge_positions(rows: &mut [Value], source: &[Value]) {
 /// empty string.
 fn probe(command: &[&str], timeout: Duration) -> String {
     use std::io::Read;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     let Some((program, args)) = command.split_first() else {
         return String::new();
     };
-    let child = Command::new(program)
+    let child = super::program::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

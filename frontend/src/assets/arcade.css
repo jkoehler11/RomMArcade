@@ -1444,6 +1444,9 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .skeleton-rows { display: grid; gap: 8px; }
 .skel.row { height: 64px; border-radius: 10px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.art-loading { background: linear-gradient(100deg, #0f1829 30%, #141f33 50%, #0f1829 70%); background-size: 200% 100%; animation: skel 1.3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .art-loading, .skel { animation: none; } }
+.skel.collection { height: auto; aspect-ratio: 4 / 3; border-radius: 12px; }
 @keyframes skel { to { background-position: -200% 0; } }
 .skel.card { height: 280px; }
 

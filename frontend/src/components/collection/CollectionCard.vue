@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Collection } from '@/api/types'
+import { vArtLoading } from '@/lib/artLoading'
 import { plural } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
 
@@ -25,9 +26,9 @@ const to = computed(() => {
 <template>
   <RouterLink class="collection-card" :to="to" :title="item.description || item.name">
     <div class="collection-art-wrap">
-      <img v-if="item.cover" class="collection-art" :src="String(item.cover)" alt="" loading="lazy">
+      <img v-if="item.cover" v-art-loading class="collection-art" :src="String(item.cover)" alt="" loading="lazy" decoding="async">
       <div v-else-if="collage.length" class="collection-collage" :class="`n${collage.length}`">
-        <img v-for="src in collage" :key="src" :src="src" alt="" loading="lazy">
+        <img v-for="src in collage" :key="src" :src="src" v-art-loading alt="" loading="lazy" decoding="async">
       </div>
       <div v-else class="collection-art empty"><AppIcon name="grid" :size="26" /></div>
       <span class="collection-count">{{ plural(count, 'game') }}</span>
