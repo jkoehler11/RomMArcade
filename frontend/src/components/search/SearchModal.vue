@@ -17,6 +17,7 @@ import { settingsTarget } from '@/lib/searchCopy'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { hitKey, rowId } from '@/lib/searchSelection'
 import SearchResults from '@/components/search/SearchResults.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 /**
  * The shell: one input, one request, one panel.
@@ -272,6 +273,8 @@ onBeforeUnmount(() => {
   >
     <div class="search-shell">
       <div class="search-head">
+        <span class="search-field">
+        <AppIcon name="search" :size="18" class="search-glyph" aria-hidden="true" />
         <input
           ref="input"
           v-model="text"
@@ -286,6 +289,7 @@ onBeforeUnmount(() => {
           :aria-activedescendant="activeId"
           @keydown="onKeydown"
         >
+        </span>
         <button
           type="button"
           class="search-close"
@@ -311,6 +315,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .search-shell { display: flex; flex-direction: column; gap: 0.5rem; min-height: 120px; min-width: 0; }
 .search-head { display: flex; align-items: center; gap: 0.5rem; }
+.search-field { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+/* The magnifier is the phone sheet's; the desktop dialog keeps its plain field. */
+.search-glyph { display: none; }
 .search-close {
   flex: 0 0 44px; width: 44px; height: 44px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--line, #22303d); background: transparent; color: inherit;
@@ -324,24 +331,56 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* The sheet is full-bleed on a phone-sized window: a centred desktop dialog
-   measured 390 px wide at x = -15 on a 360 px screen, which is a panel wider
-   than the thing it sits on.  Unscoped because PrimeVue teleports the dialog
+/* A phone-sized window gets a full-screen search sheet: it starts below the
+   status bar and ends above the gesture bar, with the field at the top and the
+   results scrolling under it.  The centred desktop dialog floated mid-screen
+   there, over a dimmed page.  Unscoped because PrimeVue teleports the dialog
    to <body>, outside this component's scope id. */
-@media (max-width: 400px) {
+@media (max-width: 699px) {
   .p-dialog.search-modal {
     position: fixed;
-    inset: 0;
+    inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0;
     margin: 0;
     width: 100vw;
     max-width: 100vw;
-    max-height: 100dvh;
+    height: var(--app-height);
+    max-height: var(--app-height);
+    border: 0;
     border-radius: 0;
+    box-shadow: none;
+    background: var(--bg, #0b1220);
   }
   .p-dialog.search-modal .p-dialog-content {
+    height: 100%;
+    max-height: none;
+    padding: 12px 16px 16px;
     border-radius: 0;
-    max-height: 100dvh;
     overflow-y: auto;
+    background: transparent;
   }
+  .p-dialog-mask:has(.search-modal) { background: var(--bg, #0b1220); }
+  .search-modal .search-shell { gap: 14px; }
+  .search-modal .search-head {
+    position: sticky; top: -12px; z-index: 1;
+    margin: -12px -16px 0; padding: 12px 16px;
+    background: var(--bg, #0b1220);
+    border-bottom: 1px solid var(--line, rgba(244, 248, 252, .10));
+  }
+  .search-modal .search-glyph {
+    display: block; position: absolute; left: 14px; top: 50%;
+    transform: translateY(-50%); color: var(--muted, #a9b4c4); pointer-events: none;
+  }
+  .search-modal .search-input {
+    height: 46px; padding: 0 14px 0 42px; border-radius: 12px; font-size: 16px;
+    border: 1px solid var(--line-strong, rgba(244, 248, 252, .16));
+    background: var(--panel, #0f1829);
+  }
+  .search-modal .search-input:focus { outline: none; border-color: var(--cyan, #34f2e8); box-shadow: 0 0 0 3px rgba(52, 242, 232, .14); }
+  .search-modal .search-close {
+    flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 12px;
+    background: var(--panel-2, #141f33); color: var(--muted, #a9b4c4); font-size: 18px;
+  }
+  .search-modal .search-skeleton,
+  .search-modal .search-hint { padding: 4px 2px; font-size: 14px; color: var(--muted, #a9b4c4); }
 }
 </style>
