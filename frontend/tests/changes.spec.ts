@@ -2,6 +2,8 @@
  * #325: the card's bullet set is data, and this is the rule the data obeys —
  * what changed since the version this person was last on.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CHANGES, MIGRATED_SEEN_VERSION, changesSince, compareVersions } from '@/lib/changes'
 
@@ -33,10 +35,11 @@ describe('changesSince', () => {
   })
 
   it('treats the migrated sentinel as the version it stores', () => {
-    // `rommarcade/config.py` writes MIGRATED_SEEN_VERSION for a config that
-    // predates the field; if the two drift, a migrating home reads the wrong
-    // bullets silently.
-    expect(MIGRATED_SEEN_VERSION).toBe('0.20.5')
+    // The app writes the sentinel for a config that predates the field; if the
+    // two drift, a migrating home reads the wrong bullets silently (#349).
+    const source = readFileSync(resolve(__dirname, '../../src-tauri/src/domain/config.rs'), 'utf8')
+    const written = /const MIGRATED_SEEN_VERSION: &str = "([^"]+)"/.exec(source)?.[1]
+    expect(MIGRATED_SEEN_VERSION).toBe(written)
     expect(texts(MIGRATED_SEEN_VERSION, '0.20.6')).toEqual(texts('0.20.5', '0.20.6'))
   })
 

@@ -333,6 +333,42 @@ mod tests {
         assert_eq!(locked, expected);
     }
 
+    /// A lock command added without an entry in the fixture fails here (#303).
+    #[test]
+    fn every_lock_command_has_its_answers_in_the_fixture() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/lock_routes.json")).unwrap();
+        let has = |path: &str, refusal: bool| {
+            fixture.as_object().unwrap().values().any(|row| {
+                row["path"] == path && (row["status"].as_u64().unwrap() >= 400) == refusal
+            })
+        };
+        let missing = |commands: &BTreeSet<String>| -> Vec<String> {
+            let names = commands
+                .iter()
+                .filter_map(|name| name.strip_prefix("core_lock_"));
+            names
+                .filter(|name| {
+                    // The route of each, as `transport.ts` maps them.
+                    let path = match *name {
+                        "status" => "/api/kiosk".to_string(),
+                        "relock" => "/api/kiosk/lock".to_string(),
+                        "set_pin" => "/api/kiosk/pin".to_string(),
+                        name => format!("/api/kiosk/{name}"),
+                    };
+                    let refuses = !["status", "relock"].contains(name);
+                    !has(&path, false) || (refuses && !has(&path, true))
+                })
+                .map(str::to_string)
+                .collect()
+        };
+        let mut commands = registered();
+        assert!(commands.contains("core_lock_unlock"));
+        assert_eq!(missing(&commands), Vec::<String>::new());
+        commands.insert("core_lock_extend".to_string());
+        assert_eq!(missing(&commands), ["extend"]);
+    }
+
     #[test]
     fn a_refusal_carries_the_fields_the_page_reads() {
         let error = serde_json::to_value(CommandError::from(LockError::locked())).unwrap();

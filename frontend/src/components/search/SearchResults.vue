@@ -294,8 +294,10 @@ function activate(hit: SearchHit): void {
 .search-banner {
   display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
   border-radius: 6px; padding: 0.5rem 0.75rem;
-  background: color-mix(in srgb, var(--danger, #ff7a59) 12%, var(--panel, #0b1220));
   color: var(--text, #e8f1f8); font-size: 0.85rem;
+}
+.search-banner.is-all, .search-banner.is-some {
+  background: color-mix(in srgb, var(--danger, #ff7a59) 12%, var(--panel, #0b1220));
 }
 .search-banner.is-partial {
   background: color-mix(in srgb, var(--warn, #ffc857) 14%, var(--panel, #0b1220));

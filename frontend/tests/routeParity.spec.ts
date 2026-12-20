@@ -1,10 +1,10 @@
 /**
  * #297: the fixture's consumer half.
  *
- * `tests/fixtures/lock_routes.json` is generated from a live dispatch
- * (`tests/fixtures/generate_lock_routes.py`) and asserted there; this file reads
- * the same fixture and checks the **field each caller reads** exists at the
- * level it is sent.
+ * `src-tauri/tests/fixtures/lock_routes.json` holds the shape of each answer.
+ * The Rust tests check that the app sends those shapes and that no lock command
+ * is missing (`domain/lock.rs`, `commands/lock.rs`); this file checks that the
+ * **field each caller reads** exists at the level it is sent.
  *
  * The defect this exists for: #294's route answered `lock.authorized`, the type
  * said `authorized?`, and `relock()` read top-level — every test passed and the
@@ -26,34 +26,10 @@ const fixture = JSON.parse(
   readFileSync(resolve(__dirname, '../../src-tauri/tests/fixtures/lock_routes.json'), 'utf8'),
 ) as Record<string, RouteEntry>
 
-/** Every route in the family, so a new one without a fixture entry fails here. */
-const ROUTES = [
-  'lock.status',
-  'lock.kiosk.status',
-  'lock.unlock',
-  'lock.lock',
-  'lock.refusal.1',
-  'lock.refusal.2',
-  'lock.refusal.3',
-  'lock.refusal.locked',
-  'lock.enable.gate',
-  'lock.pin.gate',
-  'lock.disable.wrong',
-  'gate.config',
-  'config.save',
-]
-
 /** The nested object the cabinet reads a session fact from. */
 const lockBody = (entry: RouteEntry) => entry.body.lock as Record<string, unknown> | undefined
 
 describe('lock route fixture: the caller reads what the route sends', () => {
-  it('has an entry for every route in the family', () => {
-    for (const name of ROUTES) {
-      expect(fixture[name], `no fixture entry for ${name}`).toBeTruthy()
-    }
-    expect(Object.keys(fixture).sort()).toEqual([...ROUTES].sort())
-  })
-
   it('sends the session fact where relock() reads it', () => {
     // `relock()`: result.lock.authorized ?? result.kiosk.authorized
     for (const name of ['lock.unlock', 'lock.lock', 'lock.status']) {

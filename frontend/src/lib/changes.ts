@@ -225,10 +225,8 @@ export const CHANGES: Record<string, Change[]> = {
 }
 
 /**
- * The value `rommarcade/config.py` writes when it upgrades a config that
- * predates `ui.last_seen_version`.  Kept in step with `MIGRATED_SEEN_VERSION`
- * by a row in `tests/whatsNew.spec.ts`, since two memories that agree with each
- * other are not a test.
+ * The value the app writes (`domain/config.rs`) when it upgrades a config that
+ * predates `ui.last_seen_version`.  `tests/changes.spec.ts` reads both files.
  */
 export const MIGRATED_SEEN_VERSION = '0.20.5'
 
