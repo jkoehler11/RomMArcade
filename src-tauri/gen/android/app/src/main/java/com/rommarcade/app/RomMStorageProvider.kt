@@ -65,7 +65,7 @@ class RomMStorageProvider : DocumentsProvider() {
     private fun enforceRead(documentId: String) {
         if (Binder.getCallingUid() == Process.myUid()) return
         val uri = DocumentsContract.buildDocumentUri(AUTHORITY, documentId)
-        if (checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (context?.checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             != PackageManager.PERMISSION_GRANTED
         ) {
             throw SecurityException("No grant to read $uri")
