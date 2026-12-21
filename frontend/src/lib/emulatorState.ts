@@ -16,3 +16,18 @@ export function invalidateEmulatorState(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: keys.platforms })
   void queryClient.invalidateQueries({ queryKey: keys.emulation })
 }
+
+/**
+ * Whether this machine has any way to install the emulator: an install method
+ * EmuLibrary says applies here.  Standalone PCSX2 on Android has none (every
+ * method is OS_NOT_SUPPORTED), so its row says so instead of offering an
+ * Install button that can only fail.
+ */
+export function installable(row: { install_methods?: Array<{ applicable?: boolean }> | null }): boolean {
+  return (row.install_methods || []).some((method) => method.applicable)
+}
+
+/** The row's line when nothing can install it here. */
+export function notInstallableLine(android: boolean): string {
+  return android ? 'No Android version' : 'Not available for this system'
+}

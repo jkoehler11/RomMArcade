@@ -16,7 +16,8 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { invalidateEmulatorState } from '@/lib/emulatorState'
+import { installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
+import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -374,6 +375,7 @@ async function checkUpdates(): Promise<void> {
 // Keep the editable layout and account in step with the answers the service gave.
 watch(layout, hydrateLayout, { immediate: true })
 watch(accounts, hydrateCheevos, { immediate: true })
+const android = isAndroidShell()
 </script>
 
 <template>
@@ -510,6 +512,7 @@ watch(accounts, hydrateCheevos, { immediate: true })
             <div class="row">
               <button v-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
               <button v-if="row.installed && ['flatpak', 'appimage'].includes(String(row.installs?.[0]?.kind || ''))" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
+              <span v-else-if="!row.installed && !installable(row)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
               <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> Install</button>
             </div>
           </div>
