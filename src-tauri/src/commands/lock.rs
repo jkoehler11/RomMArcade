@@ -28,6 +28,9 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_android_open_app",
     "core_lock_disable",
     "core_lock_relock",
+    // Reading or closing the phone-link screen changes nothing.
+    "core_link_status",
+    "core_link_close",
     "core_lock_unlock",
     // Reads.
     "core_achievements",
@@ -297,6 +300,7 @@ mod tests {
             "core_lock_enable",
             "core_lock_set_pin",
             "core_music_favorite",
+            "core_link_open",
             "core_pair_poll",
             "core_pair_start",
             "core_platform_add",

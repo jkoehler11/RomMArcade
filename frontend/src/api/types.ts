@@ -1488,6 +1488,27 @@ export interface PairStart {
   [key: string]: unknown
 }
 
+/** Where the phone-link screen stands (#624). */
+export interface LinkStatus {
+  phase: 'waiting' | 'pairing' | 'linked' | 'denied' | 'expired' | 'failed' | 'closed'
+  server?: string | null
+  user_code?: string | null
+  user?: string | null
+  error?: string | null
+  expires_in?: number
+}
+
+/** The phone-link screen's QR code and the address it points at (#624). */
+export interface LinkOpen {
+  url: string
+  qr_svg: string
+  address: string
+  port: number
+  name: string
+  expires_in: number
+  state: LinkStatus
+}
+
 export interface PairPoll {
   status?: 'approved' | 'denied' | 'expired' | 'pending' | string
   user?: { username?: string; [key: string]: unknown }

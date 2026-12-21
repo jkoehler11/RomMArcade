@@ -12,6 +12,7 @@ pub mod deeplink;
 pub mod domain;
 pub mod front;
 pub mod gst_env;
+pub mod link;
 #[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod native;
@@ -183,6 +184,9 @@ pub fn run() {
             commands::core::core_servers_activate,
             commands::core::core_pair_start,
             commands::core::core_pair_poll,
+            link::core_link_open,
+            link::core_link_status,
+            link::core_link_close,
             commands::core::core_downloads_list,
             commands::core::core_downloads_cancel,
             commands::core::core_downloads_clear,
@@ -263,6 +267,7 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .manage(window_state::WindowState::default())
         .manage(core)
+        .manage(std::sync::Arc::new(link::LinkService::default()))
         .manage(core_status);
     // The single-instance plugin has to be first, and its deep-link feature
     // forwards a URL passed to the second launch to the plugin.  Android runs

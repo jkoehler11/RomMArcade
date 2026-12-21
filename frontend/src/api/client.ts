@@ -157,6 +157,9 @@ export const api = {
     request<import('./types').PairStart>('/api/config/pair/start', { method: 'POST', body, timeout: 40_000 }),
   pairPoll: (body: unknown) =>
     request<import('./types').PairPoll>('/api/config/pair/poll', { method: 'POST', body, timeout: 40_000 }),
+  linkOpen: () => request<import('./types').LinkOpen>('/api/link/open', { method: 'POST', body: {} }),
+  linkStatus: () => request<import('./types').LinkStatus>('/api/link'),
+  linkClose: () => request<{ ok: boolean }>('/api/link/close', { method: 'POST', body: {} }),
   servers: () => request<{ servers: import('./types').ServerProfile[] }>('/api/servers'),
   addServer: (body: unknown) => request<{ servers: import('./types').ServerProfile[] }>('/api/servers', { method: 'POST', body }),
   activateServer: (id: string) =>

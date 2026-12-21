@@ -323,6 +323,15 @@ export function routeToCommand(
   if (upper === 'POST' && path === '/api/config/pair/poll') {
     return invocation('core_pair_poll', { body: body ?? {} })
   }
+  if (upper === 'POST' && path === '/api/link/open') {
+    return invocation('core_link_open', {})
+  }
+  if (upper === 'GET' && path === '/api/link') {
+    return invocation('core_link_status', {})
+  }
+  if (upper === 'POST' && path === '/api/link/close') {
+    return invocation('core_link_close', {})
+  }
   if (upper === 'GET' && path === '/api/emulation') {
     return invocation('core_emulation_status', {})
   }
