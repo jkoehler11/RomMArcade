@@ -362,15 +362,41 @@ function downloadHref(snapshot: SaveSnapshot): string {
   <div class="saves-section">
     <p v-if="savesQuery.isPending.value" class="note">Reading saves…</p>
 
-    <div v-else-if="!supported" class="bios-banner">
-      <AppIcon name="info" />
-      <div class="txt">
-        <b>Save sync is not available for this game</b>
-        <div>{{ data?.reason || 'This platform has no save folder EmuLibrary can name.' }}</div>
-      </div>
-    </div>
-
     <template v-else>
+      <div v-if="dolphin" class="bios-banner dolphin-banner" :class="{ ok: dolphinConnected }">
+        <AppIcon :name="dolphinConnected ? 'check' : 'info'" />
+        <div class="txt">
+          <b>{{ dolphinConnected ? 'Dolphin saves are connected' : 'Dolphin keeps its saves in a private folder' }}</b>
+          <div v-if="!dolphinConnected">
+            Android hides Dolphin's Android/data folder from other apps. Connect it once: open the picker's
+            menu (☰), choose <b>Dolphin Emulator</b>, then <b>Use this folder</b>. RomMArcade will then read new
+            saves and push restored ones back before Play.
+          </div>
+          <div v-else>
+            RomMArcade mirrors Dolphin's saves folder. New saves from Dolphin show here after you return, and a
+            restored save is pushed into Dolphin before Play.
+          </div>
+        </div>
+        <button
+          class="btn small"
+          :class="{ primary: !dolphinConnected }"
+          type="button"
+          :disabled="dolphinBusy"
+          @click="connectDolphin"
+        >
+          {{ dolphinBusy ? 'Waiting for picker…' : dolphinConnected ? 'Reconnect' : 'Connect Dolphin saves' }}
+        </button>
+      </div>
+
+      <div v-if="!supported" class="bios-banner">
+        <AppIcon name="info" />
+        <div class="txt">
+          <b>Save sync is not available for this game</b>
+          <div>{{ data?.reason || 'This platform has no save folder EmuLibrary can name.' }}</div>
+        </div>
+      </div>
+
+      <template v-if="supported">
       <div class="saves-head">
         <div class="grow">
           <div class="saves-title">
@@ -398,31 +424,6 @@ function downloadHref(snapshot: SaveSnapshot): string {
           />
           <button class="btn small" type="button" @click="openSlot"><AppIcon name="plus" /> New slot</button>
         </div>
-      </div>
-
-      <div v-if="dolphin" class="bios-banner dolphin-banner" :class="{ ok: dolphinConnected }">
-        <AppIcon :name="dolphinConnected ? 'check' : 'info'" />
-        <div class="txt">
-          <b>{{ dolphinConnected ? 'Dolphin saves are connected' : 'Dolphin keeps its saves in a private folder' }}</b>
-          <div v-if="!dolphinConnected">
-            Android hides Dolphin's Android/data folder from other apps. Connect it once: open the picker's
-            menu (☰), choose <b>Dolphin Emulator</b>, then <b>Use this folder</b>. RomMArcade will then read new
-            saves and push restored ones back before Play.
-          </div>
-          <div v-else>
-            RomMArcade mirrors Dolphin's saves folder. New saves from Dolphin show here after you return, and a
-            restored save is pushed into Dolphin before Play.
-          </div>
-        </div>
-        <button
-          class="btn small"
-          :class="{ primary: !dolphinConnected }"
-          type="button"
-          :disabled="dolphinBusy"
-          @click="connectDolphin"
-        >
-          {{ dolphinBusy ? 'Waiting for picker…' : dolphinConnected ? 'Reconnect' : 'Connect Dolphin saves' }}
-        </button>
       </div>
 
       <template v-if="channelsSupported">
@@ -637,6 +638,7 @@ function downloadHref(snapshot: SaveSnapshot): string {
         Use &amp; play restores a version here, promotes it to this game's sync slot and starts the game.
         Deleting a version removes only RomM's copy; the file on this machine stays.
       </p>
+      </template>
     </template>
 
     <Dialog
