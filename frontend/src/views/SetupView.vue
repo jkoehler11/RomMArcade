@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
@@ -11,6 +11,15 @@ import { useToasts } from '@/composables/useToasts'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { focusStep, usePadInput } from '@/composables/usePadInput'
 import type { PadEvent } from '@/lib/padIntent'
+import FirstRunFrame from '@/components/setup/FirstRunFrame.vue'
+
+const props = withDefaults(defineProps<{
+  /** The first run: setup is the whole window, in its own frame. */
+  firstRun?: boolean
+}>(), { firstRun: false })
+
+// Setup from Settings (another server) sits in the app's shell as a page.
+const Plain: FunctionalComponent = (_props, { slots }) => slots.default?.()
 
 const router = useRouter()
 const route = useRoute()
@@ -40,6 +49,14 @@ let pairStarted = 0
 type Machine = 'arcade' | 'desktop'
 const machine = ref<Machine | ''>('')
 const machineOffered = !isAndroidShell()
+// Where the setup is, for the first-run window's dots: how this machine is
+// played, the server (or the phone, which stands in for it), signing in and
+// game folders.
+const dotCount = computed(() => (machineOffered ? 4 : 3))
+const dotIndex = computed(() => {
+  const at = step.value === -1 ? 0 : step.value === 0 ? 1 : step.value
+  return machineOffered ? at : at - 1
+})
 const wizard = ref<HTMLElement | null>(null)
 const choosing = ref(false)
 
@@ -374,9 +391,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="wizard" class="setup-wizard">
+  <component :is="props.firstRun ? FirstRunFrame : Plain" v-bind="props.firstRun ? { steps: dotCount, current: dotIndex } : {}">
+  <div ref="wizard" class="setup-wizard" :class="{ 'first-run-wizard': props.firstRun }">
     <header class="setup-head">
-      <div class="boot-mark"><span>RomM</span><span>Arcade</span></div>
+      <div v-if="!props.firstRun" class="boot-mark"><span>RomM</span><span>Arcade</span></div>
       <h1 class="page-title">{{ step === -1 ? 'How will you play?' : 'Let\'s connect your library' }}</h1>
       <p v-if="step === -1" class="page-sub">Pick one with the mouse, the keyboard or a controller. You can change it later in Settings.</p>
       <p v-else class="page-sub">Three steps: the RomM address, how RomMArcade signs in, and where games live on this machine.</p>
@@ -396,7 +414,7 @@ onBeforeUnmount(() => {
         :disabled="choosing"
         @click="chooseMachine('arcade')"
       >
-        <span class="machine-glyph"><AppIcon name="bigpicture" :size="40" /></span>
+        <span class="machine-glyph"><AppIcon name="bigpicture" :size="64" /></span>
         <span class="machine-name">Arcade</span>
         <span class="machine-line">A cabinet or a TV, played with a controller or an arcade stick. RomMArcade opens in Big Picture every time.</span>
       </button>
@@ -408,7 +426,7 @@ onBeforeUnmount(() => {
         :disabled="choosing"
         @click="chooseMachine('desktop')"
       >
-        <span class="machine-glyph"><AppIcon name="grid" :size="40" /></span>
+        <span class="machine-glyph"><AppIcon name="grid" :size="64" /></span>
         <span class="machine-name">Desktop</span>
         <span class="machine-line">A window, with a mouse and keyboard. Big Picture is one click away.</span>
       </button>
@@ -546,10 +564,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
+  </component>
 </template>
 
 <style scoped>
 .setup-wizard { max-width: 760px; margin: 0 auto; display: grid; gap: 22px; }
+.first-run-wizard { width: min(760px, 100%); margin: auto; padding-bottom: 8px; align-content: start; }
+.first-run-wizard .setup-head { padding-top: 0; }
 .setup-head { text-align: center; display: grid; gap: 10px; justify-items: center; padding-top: 24px; }
 .setup-head .boot-mark { font-size: 30px; }
 .setup-steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 6px 0 0; }
@@ -563,7 +584,7 @@ onBeforeUnmount(() => {
 .pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
 .machine-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; padding: 0; background: none; border: 0; box-shadow: none; }
 .machine-card {
-  display: grid; gap: 10px; justify-items: center; text-align: center; padding: 28px 22px;
+  display: grid; gap: 12px; justify-items: center; align-content: start; text-align: center; padding: 34px 24px 30px;
   border: 2px solid var(--line); border-radius: 16px; background: rgba(10,13,24,.55); color: inherit; font: inherit; cursor: pointer;
   transition: border-color .12s, transform .12s, box-shadow .12s;
 }
@@ -571,9 +592,9 @@ onBeforeUnmount(() => {
   outline: none; border-color: var(--cyan); transform: translateY(-2px); box-shadow: 0 0 0 4px rgba(57,230,255,.18);
 }
 .machine-card.chosen { border-color: rgba(57,230,255,.5); }
-.machine-glyph { color: var(--cyan); display: grid; place-items: center; width: 72px; height: 72px; border-radius: 18px; background: rgba(57,230,255,.08); }
-.machine-glyph :deep(.icon) { width: 40px; height: 40px; }
-.machine-name { font-size: 24px; font-weight: 700; }
+.machine-glyph { color: var(--cyan); display: grid; place-items: center; width: 112px; height: 112px; border-radius: 26px; background: rgba(57,230,255,.08); }
+.machine-glyph :deep(.icon) { width: 64px; height: 64px; }
+.machine-name { font-size: 26px; font-weight: 700; }
 .machine-line { color: var(--muted); font-size: 14px; line-height: 1.45; max-width: 300px; }
 .machine-hint { grid-column: 1 / -1; text-align: center; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); margin: 0; }
 .phone-card { display: grid; justify-items: center; text-align: center; gap: 6px; }

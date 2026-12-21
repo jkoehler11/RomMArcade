@@ -32,6 +32,7 @@ vi.mock('@/composables/useStatus', () => ({
     server: ref({ url: '', name: '' }),
     config,
     load: vi.fn(),
+    windowPreview: ref(false),
   }),
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
@@ -52,8 +53,9 @@ vi.mock('@/composables/usePadInput', async (importOriginal) => {
 
 import SetupView from '@/views/SetupView.vue'
 
-function render() {
+function render(props: Record<string, unknown> = {}) {
   return mount(SetupView, {
+    props,
     attachTo: document.body,
     global: { stubs: { InputText: true, Select: true, AppIcon: true } },
   })
@@ -169,5 +171,26 @@ describe('SetupView, how will you play?', () => {
     render()
     await flushPromises()
     expect(focused()).toBe('desktop')
+  })
+
+  it('the first run is its own window: the frame, its brand and dots, no second brand', async () => {
+    const wrapper = render({ firstRun: true })
+    await flushPromises()
+    expect(wrapper.find('[data-test="first-run"]').exists()).toBe(true)
+    expect(wrapper.findAll('.boot-mark')).toHaveLength(1)
+    const dots = () => wrapper.findAll('[data-test="first-run-dots"] i')
+    expect(dots()).toHaveLength(4)
+    expect(dots()[0].classes()).toContain('on')
+    await wrapper.get('[data-machine="desktop"]').trigger('click')
+    await flushPromises()
+    expect(dots()[1].classes()).toContain('on')
+    expect(dots()[0].classes()).toContain('past')
+  })
+
+  it('setup opened from the app is a page in it, without the first-run frame', async () => {
+    const wrapper = render()
+    await flushPromises()
+    expect(wrapper.find('[data-test="first-run"]').exists()).toBe(false)
+    expect(wrapper.find('.boot-mark').exists()).toBe(true)
   })
 })

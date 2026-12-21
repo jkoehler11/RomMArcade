@@ -50,16 +50,23 @@ impl Service {
     /// screen.
     pub fn open(&self, app: &AppHandle, cabinet: bool) -> tauri::Result<()> {
         let mut config = app.config().app.windows[0].clone();
-        let big_picture = !cabinet && starts_in_big_picture(app);
+        let start = start_of(cabinet, first_run(app), starts_in_big_picture(app));
         if let Some(url) = self.start(app) {
-            let page = start_page(cabinet, big_picture);
-            let page = format!("{url}{page}").parse();
+            let page = format!("{url}{}", start.page()).parse();
             config.url = WebviewUrl::External(page.map_err(tauri::Error::InvalidUrl)?);
+        }
+        // First run is its own window, sized for the setup and never full
+        // screen, whatever Big Picture setting it starts with; Big Picture
+        // takes the screen once setup is done.
+        if start == Start::FirstRun {
+            (config.width, config.height) = FIRST_RUN_SIZE;
+            config.center = true;
+            config.maximized = false;
         }
         let window = WebviewWindowBuilder::from_config(app, &config)?;
         // An Android app always fills the screen.
         #[cfg(desktop)]
-        let window = window.fullscreen(cabinet || big_picture);
+        let window = window.fullscreen(matches!(start, Start::Cabinet | Start::BigPicture));
         window.build()?;
         Ok(())
     }
@@ -85,15 +92,52 @@ fn starts_in_big_picture(app: &AppHandle) -> bool {
     core.status.config().start_big_picture()
 }
 
-/// The page the window opens on.  Big Picture opens as a view (`free=1`), so
-/// leaving it lands in the app rather than asking for a PIN that was never set.
-fn start_page(cabinet: bool, big_picture: bool) -> &'static str {
+/// The first-run window: room for the setup's two cards and its QR code.
+const FIRST_RUN_SIZE: (f64, f64) = (1100.0, 780.0);
+
+/// No server yet on a computer: the window opens on the first-run setup.  The
+/// phone app has its own first screen inside the app.
+fn first_run(app: &AppHandle) -> bool {
+    if cfg!(mobile) {
+        return false;
+    }
+    let core = app.state::<Arc<CoreState>>();
+    core.status.config().active_server().is_none()
+}
+
+/// What the window opens as.
+#[derive(Debug, PartialEq, Eq)]
+enum Start {
+    /// A PIN-locked cabinet: it says so itself when it has no server.
+    Cabinet,
+    FirstRun,
+    BigPicture,
+    Library,
+}
+
+fn start_of(cabinet: bool, first_run: bool, big_picture: bool) -> Start {
     if cabinet {
-        "kiosk"
+        Start::Cabinet
+    } else if first_run {
+        Start::FirstRun
     } else if big_picture {
-        "bigpicture?free=1"
+        Start::BigPicture
     } else {
-        ""
+        Start::Library
+    }
+}
+
+impl Start {
+    /// The page the window opens on.  Big Picture opens as a view (`free=1`),
+    /// so leaving it lands in the app rather than asking for a PIN that was
+    /// never set.
+    fn page(&self) -> &'static str {
+        match self {
+            Start::Cabinet => "kiosk",
+            Start::FirstRun => "setup",
+            Start::BigPicture => "bigpicture?free=1",
+            Start::Library => "",
+        }
     }
 }
 
@@ -122,12 +166,19 @@ pub fn show_cabinet(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::start_page;
+    use super::{start_of, Start};
 
     #[test]
-    fn the_window_opens_on_the_cabinet_big_picture_or_the_library() {
-        assert_eq!(start_page(true, true), "kiosk");
-        assert_eq!(start_page(false, true), "bigpicture?free=1");
-        assert_eq!(start_page(false, false), "");
+    fn the_window_opens_on_the_cabinet_first_run_big_picture_or_the_library() {
+        assert_eq!(start_of(true, true, true), Start::Cabinet);
+        // Set to open in Big Picture with no server yet: the first-run window.
+        assert_eq!(start_of(false, true, true), Start::FirstRun);
+        assert_eq!(start_of(false, true, false), Start::FirstRun);
+        assert_eq!(start_of(false, false, true), Start::BigPicture);
+        assert_eq!(start_of(false, false, false), Start::Library);
+        assert_eq!(Start::Cabinet.page(), "kiosk");
+        assert_eq!(Start::FirstRun.page(), "setup");
+        assert_eq!(Start::BigPicture.page(), "bigpicture?free=1");
+        assert_eq!(Start::Library.page(), "");
     }
 }
