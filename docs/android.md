@@ -64,6 +64,19 @@ the list refreshes when you come back to RomMArcade.
 - Some cores have a different name in the Play Store build (the N64 core is
   `mupen64plus_next_gles3`). RomMArcade matches the variant that is installed.
 
+### Flycast
+
+- **Saves.** Flycast keeps its VMU cards in `Android/data/com.flycast.emulator/files/data`, its
+  own private folder. Android 11 and later hide another app's `Android/data` from every other
+  app — All files access does not change that — so RomMArcade cannot read or sync those saves.
+  The Saves tab names Flycast's folder and says so instead of listing another emulator's.
+- **To sync Dreamcast saves.** Pick **RetroArch** in the game's **Play with** menu and install
+  RetroArch's Flycast core (**Online Updater → Core Downloader → Flycast**). RetroArch keeps
+  saves in the shared folder RomMArcade reads, so they sync and show up in the Saves tab.
+- **To move saves by hand.** Flycast's **Settings → Home Folder → Export** copies its home
+  folder (VMUs included) to a folder you pick, such as `RomMArcade/flycast-home`; **Import**
+  copies one back. Export before switching emulator or before uninstalling Flycast.
+
 ## What is not there yet
 
 - **Arcade setup by QR code** (#623, #624, #626) and **companion mode** (#627), where the phone

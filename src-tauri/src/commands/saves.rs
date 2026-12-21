@@ -111,8 +111,10 @@ fn log(line: String) {
 
 /// EmuLibrary's saves for this platform.  Its ids carry the platform's
 /// name, so it is always asked by the catalogue's own: a binding must mean
-/// the same file whatever RomM calls the folder.
-pub(super) fn inventory_of(core: &CoreState, rom: &Value) -> Inventory {
+/// the same file whatever RomM calls the folder.  With `emulator` filled the
+/// inventory is that emulator's folders only: the one Play is about to start,
+/// not every emulator's saves for the platform.
+pub(super) fn inventory_of(core: &CoreState, rom: &Value, emulator: &str) -> Inventory {
     #[cfg(target_os = "android")]
     if let Err(error) = crate::android::pull_dolphin_saves() {
         log(format!("Dolphin saves pull failed: {error}"));
@@ -121,6 +123,7 @@ pub(super) fn inventory_of(core: &CoreState, rom: &Value) -> Inventory {
     let Some(slug) = slugs.into_iter().find(|slug| !slug.is_empty()) else {
         return Inventory::default();
     };
+    let emulator = emulator.trim();
     let ask = || -> Result<Inventory, String> {
         let library = emulation_core(&core.native, core.status.config()).map_err(|e| e.error)?;
         let call = |method: &str, payload: Value| {
@@ -130,16 +133,37 @@ pub(super) fn inventory_of(core: &CoreState, rom: &Value) -> Inventory {
         };
         let mapping = call("platform_mapping", json!({"platform": slug.to_lowercase()}))?;
         let platform = or_empty(mapping.get("platform"));
-        let mut saves = call(
-            "saves",
-            json!({"platform": platform, "include_locations": true}),
-        )?;
+        let mut payload = json!({"platform": platform, "include_locations": true});
+        if !emulator.is_empty() {
+            payload["emulator"] = json!(emulator);
+        }
+        let mut saves = call("saves", payload)?;
+        let groups = saves["by_emulator"].as_array().cloned().unwrap_or_default();
         let mut locations = Vec::new();
-        for group in saves["by_emulator"].as_array().into_iter().flatten() {
+        let mut emulator_name = String::new();
+        for group in &groups {
             locations.extend(group["locations"].as_array().into_iter().flatten().cloned());
+            let name = or_empty(group.get("emulator_name"));
+            if !name.is_empty()
+                && (emulator.is_empty() || or_empty(group.get("emulator")) == emulator)
+            {
+                emulator_name = name;
+            }
         }
         let emulators = call("emulators", json!({"platform": platform}))?;
         let emulators = emulators["emulators"].as_array().cloned();
+        let platform_emulators: HashSet<String> = emulators
+            .iter()
+            .flatten()
+            .map(|row| {
+                let lists = row["platforms"].as_array().is_some_and(|platforms| {
+                    platforms.iter().any(|entry| entry == platform.as_str())
+                });
+                (lists, or_empty(row.get("id")))
+            })
+            .filter(|(lists, id)| *lists && !id.is_empty())
+            .map(|(_, id)| id)
+            .collect();
         let offering = emulators.filter(|rows| !rows.is_empty()).map(|rows| {
             rows.iter()
                 .filter(|row| row["platforms"][0] == platform.as_str())
@@ -153,6 +177,8 @@ pub(super) fn inventory_of(core: &CoreState, rom: &Value) -> Inventory {
             },
             locations,
             offering,
+            emulator_name,
+            platform_emulators,
         })
     };
     ask().unwrap_or_else(|error| {
@@ -215,7 +241,11 @@ impl<'a> Game<'a> {
     }
 
     fn inventory(&self) -> Inventory {
-        inventory_of(self.core, &self.rom)
+        // Only the emulator Play starts (Play with, else the library's pick)
+        // has a say in this game's saves; another emulator's folder is not
+        // where this playthrough lives.
+        let emulator = or_empty(self.mapping.get("launcher"));
+        inventory_of(self.core, &self.rom, &emulator)
     }
 
     fn claims(&self, server_names: HashSet<String>) -> Claims {
