@@ -53,7 +53,7 @@ const installed = computed(() => Boolean(props.rom.installed))
 // from other apps. Its own DocumentsProvider lets the player grant the folder
 // once; RomMArcade then mirrors it somewhere EmuLibrary can read.
 const android = isAndroidShell()
-const dolphin = computed(() => android && String(data.value?.emulator || '').toLowerCase() === 'dolphin')
+const dolphin = computed(() => android && String(data.value?.emulator || '').toLowerCase().includes('dolphin'))
 const dolphinConnected = ref(false)
 const dolphinBusy = ref(false)
 

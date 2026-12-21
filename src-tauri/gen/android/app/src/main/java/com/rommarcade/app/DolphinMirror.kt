@@ -102,7 +102,7 @@ object DolphinMirror {
         val saved = prefs(context).getString(KEY_TREE, null) ?: return null
         val uri = Uri.parse(saved)
         val held = context.contentResolver.persistedUriPermissions.any {
-            it.uri == uri && it.isReadPermission && it.isWritePermission
+            it.uri == uri && it.isReadPermission
         }
         return if (held) uri else null
     }
