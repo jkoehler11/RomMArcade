@@ -77,11 +77,39 @@ the list refreshes when you come back to RomMArcade.
   folder (VMUs included) to a folder you pick, such as `RomMArcade/flycast-home`; **Import**
   copies one back. Export before switching emulator or before uninstalling Flycast.
 
+## Setting up an arcade from the phone
+
+A phone that is signed in to RomM can approve a new arcade machine, so the arcade gets its own
+RomM token without anyone typing a password on it.
+
+1. On the arcade, open setup. The first-run wizard's **Arcade** choice goes straight to the phone
+   screen; later it is the **Set up with your phone** button on the server step (Settings →
+   **Run setup again**). Press **Show the code**.
+2. The arcade shows a QR code, its name and its address, then a pairing code. On Windows, allow
+   RomMArcade on private networks when the firewall asks. The code works for ten minutes and the
+   arcade stops listening when the screen closes.
+3. On the phone, open RomMArcade (signed in to the same RomM server) and press **Scan an arcade**
+   in the sidebar, then **Scan the code**. Scanning the code with the system camera works too: the
+   `rommarcade://link` link opens the app on the same screen. The phone and the arcade need to be
+   on the same Wi-Fi.
+4. Confirm **Set up this arcade?**, name it if you like, and press **Set up**. A phone that signed
+   in by device pairing cannot approve a new device in RomM, so the app asks for the RomM username
+   and password for this step; they are used for the approval only and never saved. Scopes your
+   RomM account cannot grant are listed, and **Set it up with the rest** has to be ticked before
+   **Set up** turns on.
+5. The arcade shows `Linked to <server> as <user>` and goes on to game folders. The
+   phone's machine picker (top of the app) now lists **This phone** and the linked arcade by the
+   name it was given. Picking the arcade opens its page: name, server, linked date, last seen
+   address, and **Forget this arcade**, which drops it from the phone and leaves RomM alone.
+6. A declined or expired code gets **New code** on the arcade. **Set up without a phone** returns
+   to the server step.
+
+A linked arcade currently has only that info page on the phone. Managing it from the phone
+(companion mode, #627) is not built yet.
+
 ## What is not there yet
 
-- **Arcade setup by QR code** (#623, #624, #626) and **companion mode** (#627), where the phone
-  approves an arcade machine and then manages it. The phone app will list **This phone** first and
-  each linked arcade by the name it was given.
+- **Companion mode** (#627), where the phone manages a linked arcade and browses its library.
 - Kiosk mode, the tray, window controls and the Windows/Linux updater are desktop features and
   are left out.
 
