@@ -7,11 +7,11 @@
 import { ref } from 'vue'
 import WindowControls from '@/components/layout/WindowControls.vue'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
-import { isTauri } from '@/lib/tauri'
+import { isAndroidShell, isTauri } from '@/lib/tauri'
 
 defineProps<{ labelledBy: string }>()
 const chrome = ref<InstanceType<typeof WindowControls> | null>(null)
-const tauriShell = isTauri()
+const tauriShell = isTauri() && !isAndroidShell()
 
 function dragFrom(event: PointerEvent): void {
   chrome.value?.dragFrom(event)
@@ -40,7 +40,7 @@ function maximizeFrom(event: MouseEvent): void {
 </template>
 
 <style scoped>
-.no-backend-frame { min-height: 100vh; display: flex; flex-direction: column; }
+.no-backend-frame { min-height: var(--app-height); display: flex; flex-direction: column; }
 /* The same 44 px band AppShell draws when frameless: controls right, the rest
    of the bar is the drag region. */
 .bar {

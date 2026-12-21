@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::commands::core::CommandError;
 
+#[cfg(desktop)]
 fn window_error(error: tauri::Error) -> CommandError {
     CommandError::new(500, error.to_string())
 }
@@ -20,6 +21,7 @@ fn fullscreen_wanted(body: Option<&Value>) -> Option<bool> {
     }
 }
 
+#[cfg(desktop)]
 fn set_fullscreen(
     window: &tauri::WebviewWindow,
     wanted: Option<bool>,
@@ -32,6 +34,31 @@ fn set_fullscreen(
     Ok(json!({"supported": true, "fullscreen": target}))
 }
 
+/// A phone's window is the screen: there is nothing to size, move or close,
+/// and the page hides those controls when it reads `supported: false`.
+#[cfg(mobile)]
+fn set_fullscreen(
+    _window: &tauri::WebviewWindow,
+    _wanted: Option<bool>,
+) -> Result<Value, CommandError> {
+    Ok(json!({"supported": false, "fullscreen": true}))
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+pub fn core_window_action(
+    window: tauri::WebviewWindow,
+    action: String,
+    body: Option<Value>,
+) -> Result<Value, CommandError> {
+    match action.as_str() {
+        "minimize" | "maximize" | "restore" | "close" | "drag" => Ok(json!({"supported": false})),
+        "fullscreen" => set_fullscreen(&window, fullscreen_wanted(body.as_ref())),
+        _ => Err(CommandError::new(400, "Unknown window action.")),
+    }
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 pub fn core_window_action(
     window: tauri::WebviewWindow,
@@ -104,5 +131,24 @@ mod tests {
             fullscreen_wanted(Some(&json!({"fullscreen": 0}))),
             Some(false)
         );
+    }
+}
+
+/// Open another Android app at its own start screen: RetroArch, so the player
+/// can download a missing core.  There is no other app to open on a desktop.
+#[tauri::command]
+pub fn core_android_open_app(package: String) -> Result<Value, CommandError> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::open_app(&package).map_err(|error| CommandError::new(409, error))?;
+        Ok(json!({"opened": package}))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = package;
+        Err(CommandError::new(
+            409,
+            "Only the Android app opens other apps.",
+        ))
     }
 }

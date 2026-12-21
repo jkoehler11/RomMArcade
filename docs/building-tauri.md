@@ -132,6 +132,24 @@ chmod +x src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
 Each leg uploads its installer as `RomMArcade-linux-x86_64`, `RomMArcade-linux-aarch64` or
 `RomMArcade-windows-x64`.
 
+`.github/workflows/android.yml` runs clippy for `aarch64-linux-android` and builds a universal
+debug APK (aarch64 and x86-64), uploaded as `rommarcade-android-debug`.
+
+## Android
+
+The Android project lives in `src-tauri/gen/android/`. Building it needs the Android SDK with its
+licences accepted, the NDK (`NDK_HOME`), Java 21 and the Rust Android targets:
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+npm ci
+npx tauri android build --debug --apk --target aarch64 --target x86_64
+```
+
+The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Debug builds are
+signed with the debug key kept in the project, so each one installs over the last. A release key
+comes later, as a CI secret. [Android](android.md) covers what the app does on a phone.
+
 ## Releasing
 
 Set the same version in `src-tauri/Cargo.toml` (and its lock), `src-tauri/tauri.conf.json`, and both
@@ -139,7 +157,9 @@ Set the same version in `src-tauri/Cargo.toml` (and its lock), `src-tauri/tauri.
 the release's lines to `frontend/src/lib/changes.ts`.
 
 A `v*` tag then builds all three installers and publishes them as a **prerelease** with `SHA256SUMS`
-and `BUILD`. Installed copies are offered it once it is made the latest release by hand.
+and `BUILD`. Installed copies are offered it once it is made the latest release by hand. The same tag
+builds the Android APK (`android.yml`, called from `desktop.yml`) and attaches it, listed in
+`SHA256SUMS` with the rest.
 
 ## Testing the Rust side alone
 

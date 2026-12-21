@@ -25,6 +25,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_play_stop",
     "core_deeplink_push",
     "core_window_fullscreen",
+    "core_android_open_app",
     "core_lock_disable",
     "core_lock_relock",
     "core_lock_unlock",

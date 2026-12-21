@@ -16,7 +16,7 @@ track, disc and duration, plus the embedded cover. RomMArcade shows what RomM
 knows, and can fix the tags before RomM ever sees them.
 
 <p align="center">
-  <img src="images/readme-jukebox.png" alt="The Jukebox with a track playing and the player bar open" width="100%">
+  <img src="images/readme-jukebox.webp" alt="The Jukebox with a soundtrack open, ready to play" width="100%">
 </p>
 
 ## Browsing
@@ -83,7 +83,7 @@ set.
 </p>
 
 <p align="center">
-  <img src="images/readme-soundtrack.png" alt="The soundtrack tab, with the upload and retag actions" width="100%">
+  <img src="images/readme-soundtrack.webp" alt="The soundtrack tab, with the upload and retag actions" width="100%">
 </p>
 
 What it does with what you typed:

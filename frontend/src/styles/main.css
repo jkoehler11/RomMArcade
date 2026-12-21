@@ -1,3 +1,11 @@
+/* A phone draws the app under its status bar and gesture bar (Android's
+   edge-to-edge). The page keeps clear of both; on a desktop the insets are 0
+   and nothing moves. --app-height is the height left between them. */
+:root { --app-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
 @import "tailwindcss";
 @import "tailwindcss-primeui";
 @import "../assets/arcade.css";

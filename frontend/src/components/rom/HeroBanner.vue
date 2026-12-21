@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Rom } from '@/api/types'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
@@ -21,6 +21,15 @@ const playHint = computed(() => {
 })
 const playable = computed(() => status.emulationReady.value)
 const busy = computed(() => (props.rom ? actions.isBusy(props.rom.id) : false))
+// The phone banner's picture: the game's wide art (hero, fanart or a
+// screenshot), or its cover when RomM has none of those.
+const wideFailed = ref(false)
+watch(() => props.rom?.id, () => { wideFailed.value = false })
+const wideSrc = computed(() => {
+  if (!props.rom) return ''
+  if (!wideFailed.value) return `/api/hero/${props.rom.id}`
+  return props.rom.cover ? `/api/cover/${props.rom.id}?size=large` : ''
+})
 
 function go(): void {
   if (!props.rom) return
@@ -34,6 +43,11 @@ function go(): void {
   <section v-if="rom" class="hero" :data-rom="rom.id">
     <div v-if="rom.cover" class="hero-aura" aria-hidden="true">
       <img :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
+    </div>
+    <!-- The game's wide art behind the text, like RecompLauncher's home
+         banner (arcade.css lays it out per screen size). -->
+    <div v-if="wideSrc" class="hero-wide" aria-hidden="true">
+      <img :src="wideSrc" alt="" loading="lazy" @error="wideFailed = true">
     </div>
     <div class="hero-art">
       <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">

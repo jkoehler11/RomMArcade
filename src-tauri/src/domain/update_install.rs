@@ -81,7 +81,7 @@ fn fetch(
     progress: impl Fn(u64, u64),
 ) -> Result<(u64, u64), String> {
     // A blocking client's own timeout bounds each wait, not the download.
-    let mut response = reqwest::blocking::Client::builder()
+    let mut response = crate::domain::tls::roots(reqwest::blocking::Client::builder())
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(60))
         .build()

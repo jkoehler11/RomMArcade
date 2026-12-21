@@ -234,6 +234,56 @@ a { color: inherit; text-decoration: none; }
 .hero-meta { display: flex; flex-wrap: wrap; gap: 7px 16px; color: var(--muted); font-size: 14.5px; }
 .hero-meta b { color: var(--text); font-weight: 600; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.hero-wide { display: none; }
+/* The desktop shows one banner: its carousel wrappers take no part in layout. */
+.hero-carousel, .hero-track { display: contents; }
+.hero-dots { display: none; }
+/* A phone's home banner, after RecompLauncher's: the game's art across the
+   whole width and most of the screen, fading into the page at the foot, with
+   the title and buttons over its lower part.  The tint keeps the text and the
+   top bar readable over any picture. */
+@media (max-width: 699px) {
+  /* A phone scrolls by touch and shows no scrollbar; the desktop's 9 px bar
+     only narrowed the page, leaving a strip beside full-width art. */
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { width: 0; height: 0; }
+  /* Several banners side by side, one screen wide each; a swipe snaps to the
+     next, and the dots below say which one is showing. */
+  .hero-carousel { display: block; position: relative; margin: -22px -16px 22px; }
+  .hero-track {
+    display: flex; overflow-x: auto; overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none;
+  }
+  .hero-dots { display: flex; justify-content: center; gap: 0; margin-top: -38px; position: relative; z-index: 2; }
+  /* Each dot is a 24 px touch target around the small mark it draws. */
+  .hero-dots button { display: grid; place-items: center; height: 24px; padding: 0 3px; border: 0; background: none; cursor: pointer; }
+  .hero-dots button::before {
+    content: ""; width: 6px; height: 6px; border-radius: 9px;
+    background: rgba(244, 248, 252, .25); transition: width 380ms ease, background 250ms;
+  }
+  .hero-dots button.on::before { width: 20px; background: var(--cyan); }
+  .hero {
+    display: block; flex: none; width: 100%; height: 494px; padding: 0; gap: 0; scroll-snap-align: center;
+    margin: 0; border: 0; border-radius: 0; background: var(--bg);
+  }
+  .hero > .hero-aura, .hero > .hero-art { display: none; }
+  .hero > .hero-wide { display: block; position: absolute; inset: 0; z-index: 0; }
+  .hero-wide img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%;
+    -webkit-mask-image: linear-gradient(#000 46%, transparent 97%); mask-image: linear-gradient(#000 46%, transparent 97%);
+  }
+  .hero-wide::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(11, 18, 32, .97) 0%, rgba(11, 18, 32, .85) 9%, rgba(11, 18, 32, .6) 19%,
+      rgba(11, 18, 32, .3) 31%, rgba(11, 18, 32, 0) 47%, rgba(11, 18, 32, 0) 50%, rgba(11, 18, 32, .82) 86%, var(--bg) 100%);
+  }
+  .hero > .hero-body { position: absolute; left: 16px; right: 16px; bottom: 56px; z-index: 1; gap: 10px; align-items: flex-start; }
+  .hero-title { font-size: 27px; line-height: 1.05; text-shadow: 0 2px 18px rgba(0, 0, 0, .55); }
+  .hero-kicker { font-size: 11px; }
+  .hero-meta { font-size: 13.5px; gap: 4px 12px; }
+  .hero-actions { gap: 10px; margin-top: 2px; }
+  .hero-actions .btn { height: 46px; padding: 0 20px; border-radius: 999px; font-size: 15px; }
+}
 .hero-empty { grid-column: 1 / -1; min-height: 300px; display: grid; place-content: center; text-align: center; gap: 12px; padding: 30px; }
 
 /* ---------- rails and platform cards ---------- */
@@ -957,7 +1007,7 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .soundtrack-status:empty { display: none; }
 
 /* the player bar: fixed, so it outlives every route change */
-.jukebox-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; align-items: center; gap: 16px; padding: 10px 22px; border-top: 1px solid var(--line); background: rgba(9, 11, 22, .96); backdrop-filter: blur(12px); }
+.jukebox-bar { position: fixed; left: 0; right: 0; bottom: env(safe-area-inset-bottom); z-index: 40; display: flex; align-items: center; gap: 16px; padding: 10px 22px; border-top: 1px solid var(--line); background: rgba(9, 11, 22, .96); backdrop-filter: blur(12px); }
 body.has-player .tray { bottom: calc(clamp(12px, 3vw, 30px) + var(--player-bar-h, 0px)); }
 body.has-player .tray-pill { bottom: calc(clamp(12px, 3vw, 30px) + var(--player-bar-h, 0px)); }
 /* Minimized, the player keeps the corner and Activities sits above it. */
@@ -987,7 +1037,7 @@ body.has-player .view { padding-bottom: var(--player-bar-h, 0px); }
 /* Minimized player: a pill in the bottom-right corner.  It stays there while
    Activities comes, grows and goes above it. */
 .jukebox-pill {
-  position: fixed; right: clamp(12px, 3vw, 30px); bottom: clamp(12px, 3vw, 30px); z-index: 60;
+  position: fixed; right: clamp(12px, 3vw, 30px); bottom: calc(clamp(12px, 3vw, 30px) + env(safe-area-inset-bottom)); z-index: 60;
   display: flex; align-items: center; gap: 8px; padding: 9px 13px; cursor: pointer;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   backdrop-filter: var(--panel-blur);
@@ -1143,7 +1193,7 @@ body.has-player .view { padding-bottom: var(--player-bar-h, 0px); }
 .bios-banner > .icon { color: var(--amber); }
 /* A banner that carries buttons gives the words a floor: at a narrow width the
    buttons drop below the message instead of squeezing it into a column. */
-.bios-banner .txt { flex: 1; min-width: 220px; font-size: 14.5px; color: #e8d9b4; line-height: 1.45; }
+.bios-banner .txt { flex: 1; min-width: min(220px, 100%); font-size: 14.5px; color: #e8d9b4; line-height: 1.45; overflow-wrap: anywhere; }
 .bios-banner .txt b { color: var(--amber); }
 /* The same banner when the news is a failure rather than a to-do. */
 .bios-banner.bad { border-color: rgba(255, 122, 122, .34); background: rgba(255, 122, 122, .07); }
@@ -1303,7 +1353,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 
 /* ---------- download tray ---------- */
 .tray {
-  position: fixed; right: clamp(12px, 3vw, 30px); bottom: clamp(12px, 3vw, 30px); z-index: 60;
+  position: fixed; right: clamp(12px, 3vw, 30px); bottom: calc(clamp(12px, 3vw, 30px) + env(safe-area-inset-bottom)); z-index: 60;
   width: min(390px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 14px;
   background: rgba(12, 16, 30, .96); box-shadow: var(--shadow); backdrop-filter: var(--panel-blur);
   overflow: hidden;
@@ -1345,7 +1395,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 /* The minimized tray: a chip in the tray's corner that still says how much is
    moving, so "close" during a transfer puts it away without hiding it. */
 .tray-pill {
-  position: fixed; right: clamp(12px, 3vw, 30px); bottom: clamp(12px, 3vw, 30px); z-index: 60;
+  position: fixed; right: clamp(12px, 3vw, 30px); bottom: calc(clamp(12px, 3vw, 30px) + env(safe-area-inset-bottom)); z-index: 60;
   display: flex; align-items: center; gap: 8px; padding: 9px 13px; cursor: pointer;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   backdrop-filter: var(--panel-blur);
@@ -1357,12 +1407,14 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .tray-pill .pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); }
 
 /* ---------- toasts ---------- */
-.toasts { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 80; display: grid; gap: 8px; width: min(520px, calc(100vw - 30px)); pointer-events: none; }
+.toasts { position: fixed; left: 50%; bottom: calc(26px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 80; display: grid; gap: 8px; width: min(520px, calc(100vw - 30px)); pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); font-size: 14px; animation: toast-in .22s ease; pointer-events: auto; }
 .toast .icon { color: var(--cyan); }
 .toast.good .icon { color: var(--green); }
 .toast.bad .icon { color: var(--red); }
-.toast .msg { flex: 1; line-height: 1.4; }
+/* A launch error can carry a long path with no spaces: it wraps anywhere
+   rather than pushing the toast off a phone's screen. */
+.toast .msg { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .toast .close { border: 0; background: none; color: var(--muted-2); cursor: pointer; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
@@ -1797,3 +1849,81 @@ html[data-density="ten-foot"] .topnav a { font-size: 16px; }
 .plat-toggle > input { width: 18px; height: 18px; accent-color: var(--cyan); }
 .plat-toggle .p-toggleswitch,
 .plat-toggle .p-toggleswitch-input { cursor: pointer; }
+/* ---------- a phone's game page, after RecompLauncher's ----------
+   The game's banner (or its cover, blurred) fills the width and the top of
+   the screen under the top bar, fading into the page; the cover and title sit
+   over its lower part, and the buttons run the full width below them. */
+@media (max-width: 699px) {
+  .breadcrumbs { display: none; }
+  .game-hero, .game-hero.has-banner {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: end;
+    min-height: 0; margin: -22px -16px 0; padding: 250px 16px 0;
+    border: 0; border-radius: 0; background: transparent; overflow: visible;
+  }
+  .game-hero > .hero-aura { inset: 0 0 auto 0; height: 400px; }
+  .game-hero > .hero-aura img { object-position: 50% 30%; }
+  .game-hero > .hero-aura::after,
+  .game-hero .hero-aura.hero-banner::after {
+    background: linear-gradient(180deg, rgba(11, 18, 32, .55) 0%, rgba(11, 18, 32, 0) 26%, rgba(11, 18, 32, 0) 38%,
+      rgba(11, 18, 32, .75) 72%, var(--bg) 94%);
+  }
+  .game-hero .art { width: 104px; border-radius: 16px; box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .7); }
+  /* With the body unboxed its children must paint over the art themselves:
+     an unpositioned block draws beneath the absolutely placed banner. */
+  .game-hero-body { display: contents; }
+  .game-hero-info, .game-hero-actions { position: relative; z-index: 1; }
+  .game-hero-info { align-self: end; }
+  .game-hero .eyebrow { margin-bottom: 4px; }
+  .game-title { font-size: 23px; line-height: 1.12; margin: 4px 0 0; }
+  .game-hero-info .game-hero-summary { display: none; }
+  .game-hero-actions { grid-column: 1 / -1; justify-content: stretch; flex-wrap: nowrap; gap: 10px; padding: 4px 0 0; }
+  .game-hero-actions .btn { height: 50px; border-radius: 999px; font-size: 15.5px; }
+  .game-hero-actions .btn.primary { flex: 1 1 auto; min-width: 0; justify-content: center; }
+  .game-hero-actions .btn.hero-more { width: 50px; flex: none; }
+}
+
+/* ---------- the desktop's game page and home banner, after RecompLauncher's ----------
+   The game page's banner (or its cover, blurred) runs the full width of the
+   scrolling area from its very top, under the top bar, and fades into the
+   page; the cover, title and buttons sit over its lower part.  It is laid
+   against the page column (.view), not the hero, so it can reach past the
+   column's padding and width: 100cqw is the scroller's width. */
+@media (min-width: 700px) {
+  .game-hero, .game-hero.has-banner {
+    position: static; overflow: visible; border: 0; border-radius: 0; background: transparent;
+    padding: 0; align-items: end;
+    min-height: calc(clamp(440px, 44vw, 640px) - clamp(22px, 3.2vw, 44px) - 120px);
+    padding-top: clamp(150px, 18vw, 300px);
+  }
+  .game-hero > .hero-aura {
+    z-index: -1; top: 0; bottom: auto; left: calc(50% - 50cqw); right: auto;
+    width: 100cqw; height: clamp(440px, 44vw, 640px);
+  }
+  .game-hero > .hero-aura img { object-position: 50% 30%; }
+  .game-hero > .hero-aura::after,
+  .game-hero .hero-aura.hero-banner::after {
+    background:
+      linear-gradient(180deg, rgba(8, 12, 22, .5) 0%, rgba(8, 12, 22, 0) 18%, rgba(8, 12, 22, 0) 42%, rgba(8, 12, 22, .78) 78%, var(--bg) 100%),
+      linear-gradient(90deg, rgba(8, 12, 22, .55) 0%, rgba(8, 12, 22, 0) 45%);
+  }
+  .game-hero .art { box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .75); }
+  .game-title { text-shadow: 0 2px 20px rgba(0, 0, 0, .5); }
+  /* Below the top bar, which now lies over the art, not tucked under it. */
+  .breadcrumbs { position: relative; z-index: 2; margin-top: 30px; text-shadow: 0 1px 10px rgba(0, 0, 0, .7); }
+  .breadcrumbs a, .breadcrumbs .crumb-name { color: rgba(244, 248, 252, .82); }
+
+  /* Home: the featured game's wide art fills the whole card, darkened on the
+     left where the words are; its cover moves to the right. */
+  .hero { min-height: clamp(340px, 34vw, 480px); grid-template-columns: minmax(0, 1fr) minmax(140px, 200px); align-items: end; padding: clamp(24px, 3vw, 44px); }
+  .hero > .hero-aura { display: none; }
+  .hero > .hero-wide { display: block; position: absolute; inset: 0; z-index: 0; }
+  .hero > .hero-wide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; }
+  .hero > .hero-wide::after {
+    content: ""; position: absolute; inset: 0;
+    background:
+      linear-gradient(90deg, rgba(11, 18, 32, .92) 0%, rgba(11, 18, 32, .7) 34%, rgba(11, 18, 32, .1) 70%, rgba(11, 18, 32, .25) 100%),
+      linear-gradient(180deg, rgba(11, 18, 32, 0) 55%, rgba(11, 18, 32, .6) 100%);
+  }
+  .hero > .hero-art { order: 2; align-self: end; box-shadow: 0 18px 40px -14px rgba(0, 0, 0, .75); }
+  .hero-title { font-size: clamp(30px, 3.6vw, 52px); text-shadow: 0 2px 20px rgba(0, 0, 0, .5); }
+}

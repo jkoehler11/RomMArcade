@@ -164,7 +164,7 @@ fn fetch_absolute(url: &str, limit: u64) -> Result<(String, Vec<u8>), CommandErr
         // Without the URL: see above.
         CommandError::new(502, error.without_url().to_string())
     };
-    let response = reqwest::blocking::Client::builder()
+    let response = crate::domain::tls::roots(reqwest::blocking::Client::builder())
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(25))
         .build()

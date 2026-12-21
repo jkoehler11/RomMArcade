@@ -88,6 +88,7 @@ fn short_error(message: &str) -> String {
 /// report the outcome.  The full error stays in the log; the payload carries a
 /// cause-shaped reason.
 pub fn register(app: &tauri::App) -> DeeplinkStatus {
+    #[cfg(any(target_os = "linux", windows))]
     use tauri_plugin_deep_link::DeepLinkExt;
 
     #[cfg(target_os = "linux")]

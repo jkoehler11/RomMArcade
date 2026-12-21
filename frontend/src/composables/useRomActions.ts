@@ -12,6 +12,9 @@ export interface PlayError {
   romId: number
   message: string
   at: number
+  /** An Android app to open to fix it: RetroArch, when a core is missing. */
+  openApp?: string
+  openAppName?: string
 }
 
 export interface UpdatePrompt {
@@ -115,6 +118,10 @@ export const useRomActions = createGlobalState(() => {
       } else {
         const message = error instanceof Error ? error.message : String(error)
         playError.value = { romId: Number(romId), message, at: Date.now() }
+        if (typeof payload.open_app === 'string' && payload.open_app) {
+          playError.value.openApp = payload.open_app
+          playError.value.openAppName = typeof payload.open_app_name === 'string' ? payload.open_app_name : 'the emulator'
+        }
         toast(message, 'bad', 7000)
       }
     } finally {

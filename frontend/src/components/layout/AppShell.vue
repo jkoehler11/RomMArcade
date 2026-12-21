@@ -23,8 +23,9 @@ import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
 import WindowControls from '@/components/layout/WindowControls.vue'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
-import { isTauri } from '@/lib/tauri'
+import { isAndroidShell, isTauri } from '@/lib/tauri'
 import { scrollPageByKey, setPageScroller } from '@/lib/pageScroll'
+import { artUnderBar } from '@/lib/heroBar'
 
 export interface NavItem {
   key: string
@@ -66,6 +67,11 @@ const status = useStatusStore()
 // shell move focus here when something above the page unmounts under the
 // person's hands (#343), and keeps it out of the Tab order everywhere else.
 const viewEl = ref<HTMLElement | null>(null)
+// Over a page's banner art (a phone's home, any game page) the bar lies
+// clear until the art has scrolled away, then solid again.
+const overArt = computed(() => artUnderBar.value)
+const pastArt = ref(false)
+useEventListener(viewEl, 'scroll', () => { pastArt.value = (viewEl.value?.scrollTop ?? 0) > 380 }, { passive: true })
 watchEffect(() => setPageScroller(viewEl.value), { flush: 'post' })
 useEventListener(document, 'keydown', scrollPageByKey)
 defineExpose({ focusView: () => viewEl.value?.focus({ preventScroll: true }) })
@@ -92,7 +98,7 @@ const settingsActive = computed(() => route.path.startsWith('/settings') || rout
 // The desktop strip is drawn by App.vue when the shell created a frameless
 // window; the sidebar's brand row gives way to it.  The Tauri shell (Phase 0
 // of #264) always creates a frameless window and owns its own controls.
-const tauriShell = isTauri()
+const tauriShell = isTauri() && !isAndroidShell()
 const frameless = computed(() => tauriShell || status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
 // Normal mode hides the titlebar controls while the window is fullscreen
 // (#532); Big Picture never mounts this shell with a nav, so it has none.
@@ -268,10 +274,10 @@ onBeforeUnmount(() => {
       </p>
     </aside>
 
-    <div class="pane">
+    <div class="pane" :class="{ 'over-art': overArt }">
       <header
         class="topbar"
-        :class="{ frameless }"
+        :class="{ frameless, 'past-art': overArt && pastArt }"
         :data-drag-region="frameless ? '' : undefined"
         @pointerdown="onBarPointerDown"
         @dblclick="onBarDoubleClick"
@@ -325,7 +331,7 @@ onBeforeUnmount(() => {
 /* The shell is exactly the window, and only the page inside it scrolls.  The
    bar and the sidebar stay put because nothing moves them: pinning them over a
    scrolling window made them jump on Linux (see lib/pageScroll). */
-.shell { display: flex; height: 100vh; overflow: hidden; }
+.shell { display: flex; height: var(--app-height); overflow: hidden; }
 .sidebar {
   flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
   padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
@@ -370,14 +376,24 @@ onBeforeUnmount(() => {
 }
 .side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
 .side-status.bad i { background: #ff6b6b; }
-.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.pane.over-art .topbar {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 30;
+  background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.pane.over-art .topbar.past-art { background: var(--bg, #070c14); border-bottom-color: var(--line, #22303d); }
+.pane.over-art .topbar :is(.menu-btn, .search-trigger) {
+  background: rgb(11 18 32 / .45); border-color: rgb(244 248 252 / .16);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
 /* A column flex item's default min-width is its content's min-content width, so
    without this the view is as wide as the widest thing inside it and the page
    scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
    that behaviour rather than teaching every view a new rule. */
 .view { width: 100%; min-width: 0; }
 /* The gutter keeps columns from reflowing when a page outgrows the window. */
-.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; }
+.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; container-type: inline-size; }
 .page-scroll.locked { overflow: hidden; }
 /* Programmatic focus only: a ring around the whole page reads as a broken
    layout, and the landmark's own name is what announces the move. */
@@ -411,7 +427,9 @@ onBeforeUnmount(() => {
 
 @media (max-width: 699px) {
   .sidebar {
-    position: fixed; inset: 0 auto 0 0; width: 236px; z-index: 50;
+    /* Between a phone's status and gesture bars, like the page itself. */
+    position: fixed; inset: env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left);
+    width: 236px; z-index: 50;
     transform: translateX(-100%); transition: transform .18s ease;
   }
   .sidebar.open { transform: none; }

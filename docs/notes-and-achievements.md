@@ -4,7 +4,7 @@ Two game tabs read straight from RomM: **Notes**, which are RomM's own per-game 
 and **Achievements**, which are the RetroAchievements that RomM has matched to the game.
 
 <p align="center">
-  <img src="images/readme-achievements.png" alt="The achievements tab with filters and earned state" width="100%">
+  <img src="images/readme-achievements.webp" alt="The achievements tab with filters and earned state" width="100%">
 </p>
 
 ## Notes

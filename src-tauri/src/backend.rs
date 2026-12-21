@@ -55,9 +55,11 @@ impl Service {
             let page = format!("{url}{page}").parse();
             config.url = WebviewUrl::External(page.map_err(tauri::Error::InvalidUrl)?);
         }
-        WebviewWindowBuilder::from_config(app, &config)?
-            .fullscreen(cabinet)
-            .build()?;
+        let window = WebviewWindowBuilder::from_config(app, &config)?;
+        // An Android app always fills the screen.
+        #[cfg(desktop)]
+        let window = window.fullscreen(cabinet);
+        window.build()?;
         Ok(())
     }
 
@@ -91,5 +93,6 @@ pub fn show_cabinet(app: &AppHandle) {
         url.set_fragment(None);
         show(app, url.as_str());
     }
+    #[cfg(desktop)]
     let _ = window.set_fullscreen(true);
 }

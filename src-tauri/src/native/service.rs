@@ -65,7 +65,34 @@ impl NativeService {
             "config_file": home.join(".config").join("emulibrary").join("config.json").to_string_lossy(),
             "state_dir": state_dir.to_string_lossy(),
         });
-        EmuLibrary::load(&library, &config)
+        let core = EmuLibrary::load(&library, &config)?;
+        #[cfg(target_os = "android")]
+        phone_library(&core, &home);
+        Ok(core)
+    }
+}
+
+/// On a phone the library defaults to shared storage, where emulators can
+/// read the games, not to the app's private folder under `home`.  A root the
+/// player chose elsewhere is left alone.
+#[cfg(target_os = "android")]
+fn phone_library(core: &EmuLibrary, home: &Path) {
+    let Ok(layout) = core.call("layout", &json!({})) else {
+        return;
+    };
+    let _ = home;
+    let root = layout["root"].as_str().unwrap_or_default();
+    if !root.is_empty() && crate::android::is_shared(Path::new(root)) {
+        return;
+    }
+    let root = crate::android::library_root();
+    let request = json!({"preset": "custom", "root": root.to_string_lossy(), "create": false});
+    if let Err(error) = core.call("layout.set", &request) {
+        eprintln!(
+            "rommarcade: could not move the library to {}: {}",
+            root.display(),
+            error.message
+        );
     }
 }
 
@@ -77,6 +104,7 @@ pub fn home_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+#[cfg(not(target_os = "android"))]
 fn library_name() -> &'static str {
     if cfg!(target_os = "windows") {
         "emulibrary.dll"
@@ -87,6 +115,7 @@ fn library_name() -> &'static str {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn arch_subdir() -> Option<&'static str> {
     if cfg!(target_os = "linux") && cfg!(target_arch = "aarch64") {
         Some("linux-aarch64")
@@ -102,6 +131,69 @@ fn arch_subdir() -> Option<&'static str> {
 /// is tried first, then folders beside the executable, then the source tree
 /// for a development run.
 pub fn resolve_native(resource_dir: Option<&Path>) -> Result<(PathBuf, PathBuf), EmuLibraryError> {
+    #[cfg(target_os = "android")]
+    let found = {
+        let _ = resource_dir;
+        android::native()
+    };
+    #[cfg(not(target_os = "android"))]
+    let found = resolve_desktop(resource_dir);
+    found
+}
+
+/// The Android app carries EmuLibrary in the APK's own library folder, where
+/// the system loader finds it by name, and its catalogue inside this build:
+/// files packed in an APK cannot be opened as files, so they are written to
+/// the app's storage the first time a version runs.
+#[cfg(target_os = "android")]
+mod android {
+    use super::EmuLibraryError;
+    use crate::domain::paths;
+    use std::path::PathBuf;
+
+    macro_rules! data {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../rommarcade/native/",
+                    $name
+                ))
+                .as_slice(),
+            )
+        };
+    }
+
+    const DATA: [(&str, &[u8]); 6] = [
+        data!("bios.json"),
+        data!("catalog.json"),
+        data!("configs.json"),
+        data!("devices.json"),
+        data!("launch.json"),
+        data!("os.json"),
+    ];
+
+    pub(super) fn native() -> Result<(PathBuf, PathBuf), EmuLibraryError> {
+        let folder = paths::data_dir().join("native");
+        std::fs::create_dir_all(&folder).map_err(|error| {
+            EmuLibraryError::new(format!("could not create {}: {error}", folder.display()))
+        })?;
+        for (name, bytes) in DATA {
+            let path = folder.join(name);
+            if std::fs::read(&path).ok().as_deref() == Some(bytes) {
+                continue;
+            }
+            std::fs::write(&path, bytes).map_err(|error| {
+                EmuLibraryError::new(format!("could not write {}: {error}", path.display()))
+            })?;
+        }
+        Ok((PathBuf::from("libemulibrary.so"), folder))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn resolve_desktop(resource_dir: Option<&Path>) -> Result<(PathBuf, PathBuf), EmuLibraryError> {
     let name = library_name();
     if let Some(explicit) = std::env::var_os("EMULIBRARY_NATIVE_LIB")
         .filter(|value| !value.is_empty())

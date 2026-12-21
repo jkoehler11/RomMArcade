@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { artUnderBar } from '@/lib/heroBar'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
@@ -134,6 +135,14 @@ const missingCore = computed(() => mapping.value.enabled !== false
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
 const platformName = computed(() => rom.value?.platform_name || platformSlug.value || 'this platform')
+// The game's art runs under the top bar, like RecompLauncher's game page.
+watchEffect(() => { artUnderBar.value = Boolean(rom.value) })
+onBeforeUnmount(() => { artUnderBar.value = false })
+
+async function openApp(name: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  await invoke('core_android_open_app', { package: name }).catch(() => undefined)
+}
 const playError = computed(() => (actions.playError.value && Number(actions.playError.value.romId) === id.value
   ? actions.playError.value
   : null))
@@ -193,7 +202,13 @@ watch(id, () => {
         tone="bad"
         title="The game did not start"
         :text="playError.message"
-      />
+      >
+        <template v-if="playError.openApp" #action>
+          <button class="btn small" type="button" @click="openApp(playError.openApp)">
+            Open {{ playError.openAppName }}
+          </button>
+        </template>
+      </Banner>
       <Banner
         v-if="missingEmulator"
         tone="warn"

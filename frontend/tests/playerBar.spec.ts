@@ -145,7 +145,8 @@ describe('PlayerBar (#526)', () => {
     expect(barRule).toMatch(/position:\s*fixed/)
     expect(barRule).toMatch(/left:\s*0/)
     expect(barRule).toMatch(/right:\s*0/)
-    expect(barRule).toMatch(/bottom:\s*0/)
+    // On the bottom edge, above a phone's gesture bar.
+    expect(barRule).toMatch(/bottom:\s*env\(safe-area-inset-bottom\)/)
     expect(barRule).toMatch(/z-index:\s*40/)
     expect(css).not.toMatch(/\+\s*88px/)
     expect(css).not.toMatch(/bottom:\s*96px/)
@@ -162,7 +163,8 @@ describe('PlayerBar (#526)', () => {
     const shell = readFileSync(path.resolve(process.cwd(), 'src/components/layout/AppShell.vue'), 'utf8')
     const shellRule = shell.match(/\.shell\s*\{([^}]*)\}/)?.[1] ?? ''
     // Only the page scrolls: a bar pinned over a scrolling window jumps.
-    expect(shellRule).toMatch(/(^|[;\s])height:\s*100vh/)
+    // The screen's height, less a phone's status and gesture bars.
+    expect(shellRule).toMatch(/(^|[;\s])height:\s*var\(--app-height\)/)
     expect(shell).not.toMatch(/position:\s*sticky/)
     const viewRule = shell.match(/\.page-scroll\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(viewRule).toMatch(/overflow:\s*hidden auto/)

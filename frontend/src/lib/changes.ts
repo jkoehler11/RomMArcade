@@ -211,6 +211,12 @@ export const CHANGES: Record<string, Change[]> = {
   '0.22.1': [
     { text: 'The top bar and sidebar no longer jump while a page scrolls.' },
   ],
+  '0.23.0': [
+    { text: 'Game pages open with the game\'s art across the whole top of the window.' },
+    { text: 'The featured game on Home shows its wide art across the banner.' },
+    { text: 'A game library past 5,000 games now shows every game.' },
+    { text: 'The PIN sheet takes typed digits as soon as it opens.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
