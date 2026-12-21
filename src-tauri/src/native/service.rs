@@ -1,10 +1,11 @@
 //! Lazy, shared handle to the bundled EmuLibrary native core (Phase 6 of #264).
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::emulibrary::{EmuLibrary, EmuLibraryError};
 use crate::domain::paths;
@@ -16,6 +17,8 @@ use crate::domain::paths;
 #[derive(Default)]
 pub struct NativeService {
     resource_dir: Mutex<Option<PathBuf>>,
+    data_dir: Mutex<Option<PathBuf>>,
+    regions: OnceLock<Arc<HashMap<String, String>>>,
     opened: OnceLock<Result<Arc<EmuLibrary>, String>>,
 }
 
@@ -36,6 +39,50 @@ impl NativeService {
         self.resource_dir.lock().ok()?.clone()
     }
 
+    /// Where the bundled EmuLibrary catalogue data lives, once the library has
+    /// been resolved.
+    pub fn data_dir(&self) -> Option<PathBuf> {
+        self.data_dir.lock().ok()?.clone()
+    }
+
+    /// The BIOS catalogue's regions, keyed `platform/file name` in lowercase.
+    /// The native scan does not carry a region yet, so the app reads the same
+    /// `bios.json` the catalogue came from.
+    pub fn bios_regions(&self) -> Arc<HashMap<String, String>> {
+        if let Some(cache) = self.regions.get() {
+            return cache.clone();
+        }
+        if self.data_dir().is_none() {
+            let _ = self.emulibrary();
+        }
+        let loaded = self
+            .data_dir()
+            .map(|dir| bios_regions_from(&dir.join("bios.json")))
+            .unwrap_or_default();
+        self.regions.get_or_init(|| Arc::new(loaded)).clone()
+    }
+
+    pub fn bios_region(&self, platform: &str, name: &str) -> Option<String> {
+        let key = format!(
+            "{}/{}",
+            platform.trim().to_lowercase(),
+            name.trim().to_lowercase()
+        );
+        self.bios_regions().get(&key).cloned()
+    }
+
+    /// Every catalogue file of one platform, lowercased, with its region.
+    pub fn platform_bios_regions(&self, platform: &str) -> HashMap<String, String> {
+        let prefix = format!("{}/", platform.trim().to_lowercase());
+        self.bios_regions()
+            .iter()
+            .filter_map(|(key, region)| {
+                key.strip_prefix(&prefix)
+                    .map(|name| (name.to_string(), region.clone()))
+            })
+            .collect()
+    }
+
     pub fn emulibrary(&self) -> Result<Arc<EmuLibrary>, EmuLibraryError> {
         let resource = self.resource_dir.lock().ok().and_then(|slot| slot.clone());
         let opened = self.opened.get_or_init(|| {
@@ -51,6 +98,11 @@ impl NativeService {
 
     fn open_once(&self, resource_dir: Option<&Path>) -> Result<EmuLibrary, EmuLibraryError> {
         let (library, data_dir) = resolve_native(resource_dir)?;
+        if let Ok(mut slot) = self.data_dir.lock() {
+            if slot.is_none() {
+                *slot = Some(data_dir.clone());
+            }
+        }
         let home = home_dir();
         let state_dir = paths::data_dir().join("emulibrary");
         fs::create_dir_all(&state_dir).map_err(|error| {
@@ -94,6 +146,56 @@ fn phone_library(core: &EmuLibrary, home: &Path) {
             error.message
         );
     }
+}
+
+/// Read the region of every BIOS file in the bundled catalogue.  Names and
+/// aliases both resolve, so a file matched under either spelling gets its
+/// region.
+fn bios_regions_from(path: &Path) -> HashMap<String, String> {
+    let mut regions = HashMap::new();
+    let Ok(text) = fs::read_to_string(path) else {
+        return regions;
+    };
+    let Ok(data) = serde_json::from_str::<Value>(&text) else {
+        return regions;
+    };
+    let groups = data.get("groups").and_then(Value::as_array);
+    for group in groups.into_iter().flatten() {
+        let platform = group
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        if platform.is_empty() {
+            continue;
+        }
+        let files = group.get("files").and_then(Value::as_array);
+        for file in files.into_iter().flatten() {
+            let Some(region) = file
+                .get("region")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|region| !region.is_empty())
+            else {
+                continue;
+            };
+            let names = file.get("name").and_then(Value::as_str).into_iter();
+            let aliases = file
+                .get("aliases")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str);
+            for entry in names.chain(aliases) {
+                let entry = entry.trim().to_lowercase();
+                if !entry.is_empty() {
+                    regions.insert(format!("{platform}/{entry}"), region.to_string());
+                }
+            }
+        }
+    }
+    regions
 }
 
 pub fn home_dir() -> PathBuf {
@@ -263,4 +365,24 @@ fn resolve_desktop(resource_dir: Option<&Path>) -> Result<(PathBuf, PathBuf), Em
     Err(EmuLibraryError::new(format!(
         "native EmuLibrary library was not found ({name})"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bundled_catalogue_names_each_region() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rommarcade/native/bios.json");
+        let regions = bios_regions_from(&path);
+        assert_eq!(
+            regions.get("psx/scph5501.bin").map(String::as_str),
+            Some("US")
+        );
+        assert_eq!(
+            regions.get("psx/scph5500.bin").map(String::as_str),
+            Some("JP")
+        );
+        assert_eq!(regions.get("psx/not-a-bios.bin"), None);
+    }
 }

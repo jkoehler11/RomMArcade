@@ -137,6 +137,15 @@ const missingCore = computed(() => mapping.value.enabled !== false
   && Boolean(mapping.value.launcher) && mapping.value.launcher_ready !== false
   && mapping.value.core_ready === false)
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
+const missingBiosNames = computed(() => {
+  const regions = new Map((mapping.value.bios_status || []).map((row) => [row.name, row.region]))
+  return (mapping.value.bios_missing || [])
+    .map((name) => {
+      const region = regions.get(name)
+      return region ? `${name} (${region === 'region-free' ? 'Region free' : region})` : name
+    })
+    .join(' and ')
+})
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
 const platformName = computed(() => rom.value?.platform_name || platformSlug.value || 'this platform')
 // The game's art runs under the top bar, like RecompLauncher's game page.
@@ -343,7 +352,7 @@ watch(id, () => {
         v-if="(mapping.bios_missing || []).length"
         tone="warn"
         :title="`${launcherName} needs BIOS files`"
-        :text="`Missing ${(mapping.bios_missing || []).join(' and ')} in ${mapping.bios_folder || 'the provider BIOS folder'}. The emulator opens but cannot boot a game until these are present.`"
+        :text="`Missing ${missingBiosNames} in ${mapping.bios_folder || 'the provider BIOS folder'}. The emulator opens but cannot boot a game until these are present.`"
       >
         <template #action>
           <RouterLink class="btn small" :to="`/platform/${platformSlug}`">Open the platform</RouterLink>
