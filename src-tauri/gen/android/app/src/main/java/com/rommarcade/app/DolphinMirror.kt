@@ -28,14 +28,6 @@ object DolphinMirror {
     private const val KEY_TREE = "tree_uri"
     private const val MIME_DIR = DocumentsContract.Document.MIME_TYPE_DIR
 
-    private val COLUMNS = arrayOf(
-        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-        DocumentsContract.Document.COLUMN_MIME_TYPE,
-        DocumentsContract.Document.COLUMN_SIZE,
-        DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-    )
-
     private class Stats {
         var pulled = 0
         var pushed = 0
@@ -56,7 +48,7 @@ object DolphinMirror {
 
         private fun scan(ctx: Context, tree: Uri, docId: String, path: String) {
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-            val cursor = ctx.contentResolver.query(children, COLUMNS, null, null, null)
+            val cursor = ctx.contentResolver.query(children, null, null, null, null)
                 ?: throw IOException("Dolphin did not list its save folder.")
             cursor.use {
                 val idAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
@@ -142,7 +134,7 @@ object DolphinMirror {
         stats: Stats,
     ) {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
-        val cursor = ctx.contentResolver.query(children, COLUMNS, null, null, null)
+        val cursor = ctx.contentResolver.query(children, null, null, null, null)
             ?: throw IOException("Dolphin did not list its save folder.")
         cursor.use {
             val idAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
@@ -234,15 +226,15 @@ object DolphinMirror {
 
     private fun documentStamp(ctx: Context, tree: Uri, docId: String): Pair<Long, Long>? {
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, docId)
-        val cols = arrayOf(
-            DocumentsContract.Document.COLUMN_SIZE,
-            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
-        )
-        val cursor = ctx.contentResolver.query(uri, cols, null, null, null) ?: return null
+        // No projection: Dolphin's provider always adds its default columns
+        // (document id, name, mime type, size, last modified, flags).
+        val cursor = ctx.contentResolver.query(uri, null, null, null, null) ?: return null
         cursor.use {
             if (!it.moveToFirst()) return null
-            val size = if (it.isNull(0)) 0L else it.getLong(0)
-            val mtime = if (it.isNull(1)) 0L else it.getLong(1)
+            val sizeAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+            val timeAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            val size = if (it.isNull(sizeAt)) 0L else it.getLong(sizeAt)
+            val mtime = if (it.isNull(timeAt)) 0L else it.getLong(timeAt)
             return Pair(size, mtime)
         }
     }
