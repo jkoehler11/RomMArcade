@@ -13,8 +13,8 @@
  * its ✕, Esc, a scrim click and a route change — because the fourth is the one
  * that leaves a panel open over the page it just navigated to.
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/components/ui/icons'
@@ -22,6 +22,8 @@ import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
 import WindowControls from '@/components/layout/WindowControls.vue'
+import MachinePicker from '@/components/layout/MachinePicker.vue'
+import { useArcades } from '@/composables/useArcades'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
 import { isAndroidShell, isTauri } from '@/lib/tauri'
 import { scrollPageByKey, setPageScroller } from '@/lib/pageScroll'
@@ -99,6 +101,18 @@ const settingsActive = computed(() => route.path.startsWith('/settings') || rout
 // window; the sidebar's brand row gives way to it.  The Tauri shell (Phase 0
 // of #264) always creates a frameless window and owns its own controls.
 const tauriShell = isTauri() && !isAndroidShell()
+// A phone links arcades (#626): the picker in the header and "Scan an arcade"
+// in the drawer.  A phone that chose an arcade last time opens on it.
+const phone = isAndroidShell()
+const router = useRouter()
+const machines = useArcades()
+onMounted(async () => {
+  if (!phone) return
+  await machines.load()
+  if (machines.current.value && route.path === '/') {
+    await router.replace(`/arcade/${encodeURIComponent(machines.current.value.id)}`)
+  }
+})
 const frameless = computed(() => tauriShell || status.windowPreview.value || Boolean(status.status.value?.window?.frameless))
 // Normal mode hides the titlebar controls while the window is fullscreen
 // (#532); Big Picture never mounts this shell with a nav, so it has none.
@@ -237,6 +251,15 @@ onBeforeUnmount(() => {
       </nav>
       <slot name="pinned" />
       <nav class="side-util" aria-label="Workspace">
+        <RouterLink
+          v-if="phone"
+          to="/link"
+          :class="{ active: route.path === '/link' }"
+          data-test="scan-arcade"
+        >
+          <AppIcon name="bigpicture" :size="16" />
+          <span class="nav-label">Scan an arcade</span>
+        </RouterLink>
         <a
           class="side-bigpicture"
           href="/bigpicture?free=1"
@@ -304,6 +327,7 @@ onBeforeUnmount(() => {
         >
           <AppIcon name="search" :size="16" />
         </button>
+        <MachinePicker v-if="phone" />
         <slot name="header" />
         <WindowControls
           v-if="frameless && !fullscreen"

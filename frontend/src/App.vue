@@ -152,6 +152,10 @@ watch(booted, (done) => {
 })
 
 async function handleDeeplink(target: DeeplinkTarget): Promise<void> {
+  if (target.link) {
+    await router.push({ path: '/link', query: { url: target.link } })
+    return
+  }
   if (target.rom) {
     try {
       const { rom } = await api.rom(target.rom)

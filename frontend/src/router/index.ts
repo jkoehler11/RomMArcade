@@ -26,6 +26,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/emulators', name: 'emulators', component: () => import('@/views/EmulatorsView.vue'), meta: { nav: 'emulators' } },
   { path: '/achievements', name: 'achievements', component: () => import('@/views/AchievementsView.vue'), meta: { nav: 'achievements' } },
   { path: '/settings/:tab?', name: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { nav: '' } },
+  { path: '/link', name: 'link', component: () => import('@/views/LinkArcadeView.vue'), meta: { nav: '' } },
+  { path: '/arcade/:id', name: 'arcade', component: () => import('@/views/ArcadeView.vue'), meta: { nav: '' } },
   { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { nav: '' } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { nav: '' } },
 ]

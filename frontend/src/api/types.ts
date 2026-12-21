@@ -770,6 +770,8 @@ export interface DeeplinkTarget {
   play?: boolean
   server?: string
   at?: string
+  /** An arcade's setup code (`rommarcade://link?…`, #626). */
+  link?: string
 }
 
 /* ----------------------------------------------------------- collections -- */
@@ -1486,6 +1488,44 @@ export interface PairStart {
   interval?: number
   expires_in?: number
   [key: string]: unknown
+}
+
+/** An arcade this phone linked (#626): an entry of the machine picker. */
+export interface LinkedArcade {
+  id: string
+  name: string
+  device_id?: string | null
+  server: string
+  host: string
+  linked_at: string
+}
+
+export interface ArcadeList {
+  arcades: LinkedArcade[]
+  /** "" for this phone, else the chosen arcade's id. */
+  selected: string
+}
+
+export interface ArcadeSent {
+  user_code: string
+  server: string
+  target: { host: string; name: string; id: string }
+}
+
+export interface ArcadeScope {
+  scope: string
+  words: string
+}
+
+/** The waiting arcade as RomM shows it to the approving user. */
+export interface ArcadePending {
+  server: string
+  user: string
+  name?: string | null
+  platform?: string | null
+  requested: ArcadeScope[]
+  allowed: ArcadeScope[]
+  missing: ArcadeScope[]
 }
 
 /** Where the phone-link screen stands (#624). */

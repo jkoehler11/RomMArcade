@@ -36,6 +36,10 @@ pub fn parse_deeplink(raw: &str) -> Result<Value, String> {
         return Err(format!("A RomMArcade link starts with {SCHEME}://"));
     };
     let action = action.to_lowercase();
+    // An arcade's setup code (#626): the page opens the link screen with it.
+    if action == "link" {
+        return Ok(json!({"link": text, "at": local_stamp()}));
+    }
     if action != "open" && action != "play" {
         return Err(format!(
             "Unknown RomMArcade action: {}",
@@ -271,6 +275,14 @@ mod tests {
 
         let target = parse_deeplink("rommarcade://open?rom=180").unwrap();
         assert_eq!(target["play"], json!(false));
+    }
+
+    #[test]
+    fn arcade_setup_links_are_handed_to_the_page_whole() {
+        let raw = "rommarcade://link?v=1&host=192.168.1.5%3A4000&key=k&name=Cab&id=x";
+        let target = parse_deeplink(raw).unwrap();
+        assert_eq!(target["link"], json!(raw));
+        assert!(target.get("rom").is_none());
     }
 
     #[test]
