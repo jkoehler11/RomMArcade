@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::bios::add_bios_regions;
 use super::core::{
     emulation_core, emulation_status_from, emulator_choice, require_emulation_core, CommandError,
     CoreState,
@@ -161,6 +162,15 @@ pub fn platform_mapping(
             mapping["exists"] = json!(path.is_dir());
             mapping["path"] = json!(path.to_string_lossy());
         }
+    }
+    let platform_key = mapping
+        .get("platform")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(id)
+        .to_lowercase();
+    if let Some(rows) = mapping.get_mut("bios_status").and_then(Value::as_array_mut) {
+        add_bios_regions(native, &platform_key, rows);
     }
     Ok(Some(mapping))
 }
@@ -708,6 +718,32 @@ mod tests {
 
     fn core(name: &str) -> Arc<CoreState> {
         Arc::new(core_for(&temp_dir(name), "http://127.0.0.1:1"))
+    }
+
+    #[test]
+    fn bios_rows_name_the_catalogue_region() {
+        let core = core("bios-region");
+        let config = core.status.config();
+        let mapping = platform_mapping(&core.native, config, "psx", None)
+            .unwrap()
+            .unwrap();
+        let statuses = mapping["bios_status"].as_array().unwrap();
+        let row = statuses
+            .iter()
+            .find(|row| row["name"] == "scph5501.bin")
+            .unwrap_or_else(|| panic!("scph5501.bin missing from {statuses:?}"));
+        assert_eq!(row["region"], json!("US"));
+
+        let bios =
+            super::super::core::emulation_bios_from(&core.native, config, "psx", "").unwrap();
+        let file = bios["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["files"].as_array().into_iter().flatten())
+            .find(|file| file["name"] == "scph5501.bin")
+            .expect("scph5501.bin in the BIOS scan");
+        assert_eq!(file["region"], json!("US"));
     }
 
     #[test]

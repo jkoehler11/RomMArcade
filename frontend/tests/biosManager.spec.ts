@@ -12,14 +12,14 @@ const { PLATFORM, DATA } = vi.hoisted(() => ({
     fs_slug: 'gba',
     display_name: 'Game Boy Advance',
     local: {
-      bios_status: [{ name: 'gba_bios.bin', status: 'present' }],
+      bios_status: [{ name: 'gba_bios.bin', status: 'present', region: 'EU' }],
       bios_folder: '/home/james/Emulation/bios/gba',
     },
   },
   DATA: {
     // The one required file is already in RomM, which is the state both empty
     // sections describe.
-    firmware: { firmware: [{ id: 5, file_name: 'gba_bios.bin', file_size_bytes: 16384 }] },
+    firmware: { firmware: [{ id: 5, file_name: 'gba_bios.bin', file_size_bytes: 16384, region: 'EU' }] },
     'bios-local': { files: [], folder: '/home/james/Emulation/bios/gba' },
   } as Record<string, unknown>,
 }))
@@ -98,5 +98,12 @@ describe('the BIOS manager dialog', () => {
     expect(wrapper.find('.bios-legend').exists()).toBe(true)
     // The legend is a hover now; nothing left of it is printed under the list.
     expect(wrapper.text()).not.toContain('firmware.write')
+  })
+
+  it('shows each BIOS file region beside its name', () => {
+    const wrapper = mountDialog()
+    const names: string[] = []
+    for (const node of wrapper.findAll('.bios-name')) names.push(node.text())
+    expect(names).toEqual(['gba_bios.bin EU', 'gba_bios.bin EU'])
   })
 })

@@ -338,6 +338,14 @@ fn state_row(name: &str, path: &str, size: u64, rom: &Value, place: &Place) -> V
 
 fn bios_row(file: &Value, place: &Place) -> Value {
     let name = text(file, &["name"]);
+    let region = text(file, &["region"]);
+    let label = if region.is_empty() {
+        name.clone()
+    } else if region.eq_ignore_ascii_case("region-free") {
+        format!("{name} (Region free)")
+    } else {
+        format!("{name} ({region})")
+    };
     let path = text(&file["found"], &["path"]);
     let there = !path.is_empty()
         || matches!(
@@ -351,7 +359,7 @@ fn bios_row(file: &Value, place: &Place) -> Value {
         } else {
             path
         }),
-        title: &name,
+        title: &label,
         subtitle: &format!("BIOS for {}", place.name),
         platform: &place.name,
         slug: &place.slug,

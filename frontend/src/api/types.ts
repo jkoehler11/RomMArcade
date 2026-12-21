@@ -403,6 +403,7 @@ export interface BiosEntry {
   status?: string
   path?: string
   hash_status?: string
+  region?: string
 }
 
 export interface PlatformMapping {

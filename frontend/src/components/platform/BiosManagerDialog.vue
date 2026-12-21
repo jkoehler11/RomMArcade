@@ -19,11 +19,13 @@ interface Firmware {
   file_name: string
   file_size_bytes?: number
   installed?: boolean
+  region?: string
 }
 
 interface LocalBiosFile {
   name: string
   size?: number
+  region?: string
 }
 
 interface LocalBios {
@@ -43,6 +45,7 @@ interface BiosStatus {
   found?: string
   aliases?: string[]
   can_repair?: boolean
+  region?: string
 }
 
 const props = defineProps<{ visible: boolean; platform: Platform }>()
@@ -96,6 +99,10 @@ const localFolder = computed(() => (localQuery.data.value as LocalBios)?.folder 
 
 const STATUS_LABEL: Record<string, string> = {
   present: 'Present', invalid: 'Wrong size', alias: 'Wrong name', misplaced: 'Wrong folder', missing: 'Missing',
+}
+
+function regionLabel(region: string): string {
+  return region.toLowerCase() === 'region-free' ? 'Region free' : region
 }
 
 function matches(name: string | undefined): boolean {
@@ -283,7 +290,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         <h3>Required BIOS</h3>
         <div v-for="entry in statuses" :key="entry.name" class="bios-row">
           <div class="grow">
-            <div class="bios-name">{{ entry.name }}</div>
+            <div class="bios-name">{{ entry.name }} <span v-if="entry.region" class="bios-region">{{ regionLabel(entry.region) }}</span></div>
             <div v-if="entry.status === 'invalid'" class="note">{{ entry.actual_size || 0 }} bytes, expected {{ entry.size || 0 }}</div>
             <div v-else-if="(entry.status === 'alias' || entry.status === 'misplaced') && entry.found" class="note">Found {{ entry.found }}</div>
           </div>
@@ -316,7 +323,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         <p v-else-if="!rommRows.length" class="note">{{ firmware.length ? 'No BIOS file matches that filter.' : 'RomM has no BIOS files for this platform yet.' }}</p>
         <div v-for="file in rommRows.slice(0, LIMIT)" :key="file.id" class="bios-row">
           <div class="grow">
-            <div class="bios-name">{{ file.file_name }}</div>
+            <div class="bios-name">{{ file.file_name }} <span v-if="file.region" class="bios-region">{{ regionLabel(file.region) }}</span></div>
             <div class="note">{{ fmtBytes(Number(file.file_size_bytes) || 0) }} · RomM</div>
           </div>
           <div class="row">
@@ -335,7 +342,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         <Banner v-if="!missingRows.length" tone="ok" compact text="Every required BIOS file is in RomM." />
         <div v-for="entry in missingRows" :key="entry.name" class="bios-row">
           <div class="grow">
-            <div class="bios-name">{{ entry.name }}</div>
+            <div class="bios-name">{{ entry.name }} <span v-if="entry.region" class="bios-region">{{ regionLabel(entry.region) }}</span></div>
             <div class="note">
               {{ ['present', 'alias', 'misplaced'].includes(entry.status)
                 ? 'On this machine. Upload it so RomM has a copy.'
@@ -365,7 +372,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
         />
         <div v-for="file in localRows.slice(0, LIMIT)" :key="file.name" class="bios-row">
           <div class="grow">
-            <div class="bios-name">{{ file.name }}</div>
+            <div class="bios-name">{{ file.name }} <span v-if="file.region" class="bios-region">{{ regionLabel(file.region) }}</span></div>
             <div class="note">{{ fmtBytes(Number(file.size) || 0) }} · this machine</div>
           </div>
           <div class="row">
@@ -386,6 +393,7 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
 .bios-manager h3 { margin: 0; font-size: 13px; font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
 .bios-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.06); }
 .bios-name { font-weight: 600; overflow-wrap: anywhere; }
+.bios-region { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line-soft); border-radius: 4px; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .04em; vertical-align: 1px; white-space: nowrap; }
 .bios-manager h3 + .bios-banner { margin-top: 7px; }
 /* The legend is the trailing paragraph, moved into a hover: the icon is the
    only thing left on the row, so it sits hard right of the actions. */

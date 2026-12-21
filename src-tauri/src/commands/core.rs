@@ -23,6 +23,8 @@ use crate::domain::updates::UpdateService;
 use crate::native::emulibrary::EmuLibraryError;
 use crate::native::service::NativeService;
 
+use super::bios::add_bios_regions;
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CommandError {
     pub status: u16,
@@ -1235,7 +1237,16 @@ pub fn emulation_bios_from(
         payload["emulator"] = json!(chosen);
     }
     match core.call("bios", &payload) {
-        Ok(value) => Ok(value),
+        Ok(mut value) => {
+            if let Some(groups) = value.get_mut("groups").and_then(Value::as_array_mut) {
+                for group in groups {
+                    if let Some(files) = group.get_mut("files").and_then(Value::as_array_mut) {
+                        add_bios_regions(native, platform, files);
+                    }
+                }
+            }
+            Ok(value)
+        }
         Err(error) if error.code.as_deref() == Some("PLATFORM_NOT_FOUND") => Ok(json!({
             "platform": platform,
             "platform_known": false,
@@ -1831,7 +1842,26 @@ pub(crate) fn firmware_list(
         .unwrap_or_else(|| json!({"id": platform_id, "fs_slug": "", "name": ""}));
     let items = client.firmware(platform_id).unwrap_or_default();
     let bios_root = emulation_bios_root(&core.native);
-    Ok(firmware_rows(&platform_row, items, &bios_root))
+    let mut rows = firmware_rows(&platform_row, items, &bios_root);
+    for row in &mut rows {
+        let Some(entry) = row.as_object_mut() else {
+            continue;
+        };
+        let slug = entry
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let name = entry
+            .get("file_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if let Some(region) = core.native.bios_region(&slug, &name) {
+            entry.insert("region".into(), json!(region));
+        }
+    }
+    Ok(rows)
 }
 
 /// `GET /api/firmware/{id}`: firmware files RomM holds for one platform.

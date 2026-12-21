@@ -12,6 +12,7 @@ use super::core::{
 use super::emulation::{away, refusal};
 use super::platforms::platforms;
 use super::uploads::send_firmware;
+use crate::native::service::NativeService;
 
 /// What a platform's BIOS panel is about.
 struct Place {
@@ -23,6 +24,8 @@ struct Place {
     files: Vec<Value>,
     required: Vec<String>,
     missing: Vec<String>,
+    /// Catalogue regions for this platform, keyed by lowercased file name.
+    regions: std::collections::HashMap<String, String>,
 }
 
 impl Place {
@@ -46,6 +49,7 @@ impl Place {
             files: Vec::new(),
             required: Vec::new(),
             missing: Vec::new(),
+            regions: core.native.platform_bios_regions(&slug),
             slug,
             root,
         };
@@ -75,12 +79,17 @@ impl Place {
                     place.missing.push(name.clone());
                 }
             }
-            place.files.push(json!({
+            let region = place.regions.get(&name.trim().to_lowercase()).cloned();
+            let mut entry = json!({
                 "name": name,
                 "status": status,
                 "path": or_empty(file["found"].get("path")),
                 "hash_status": file["status"],
-            }));
+            });
+            if let Some(region) = region {
+                entry["region"] = json!(region);
+            }
+            place.files.push(entry);
         }
         Ok(place)
     }
@@ -89,7 +98,13 @@ impl Place {
         let row = |path: &Path| {
             let size = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
             let name = path.file_name()?.to_string_lossy().into_owned();
-            Some(json!({"name": name, "path": path.to_string_lossy(), "size": size.len()}))
+            let region = self.regions.get(&name.to_lowercase()).cloned();
+            let mut file =
+                json!({"name": name, "path": path.to_string_lossy(), "size": size.len()});
+            if let Some(region) = region {
+                file["region"] = json!(region);
+            }
+            Some(file)
         };
         let mut paths: Vec<PathBuf> = Vec::new();
         if !self.folder.is_empty() {
@@ -135,6 +150,29 @@ impl Place {
             return Err(gone());
         }
         Ok(path)
+    }
+}
+
+/// Attach the catalogue's region to each BIOS file row that names a known
+/// file.  Rows that already carry one are left alone.
+pub(crate) fn add_bios_regions(native: &NativeService, platform: &str, rows: &mut [Value]) {
+    for row in rows {
+        let Some(entry) = row.as_object_mut() else {
+            continue;
+        };
+        if entry.contains_key("region") {
+            continue;
+        }
+        let Some(name) = entry
+            .get("file_name")
+            .and_then(Value::as_str)
+            .or_else(|| entry.get("name").and_then(Value::as_str))
+        else {
+            continue;
+        };
+        if let Some(region) = native.bios_region(platform, name) {
+            entry.insert("region".into(), json!(region));
+        }
     }
 }
 
@@ -269,6 +307,9 @@ mod tests {
             files: Vec::new(),
             required: vec!["shared.bin".into(), "gone.bin".into()],
             missing: vec!["gone.bin".into()],
+            regions: [("a.bin".to_string(), "US".to_string())]
+                .into_iter()
+                .collect(),
         };
         let answer = place.answer();
         let names: Vec<&str> = answer["files"]
@@ -278,6 +319,8 @@ mod tests {
             .map(|file| file["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["a.bin", "shared.bin"]);
+        assert_eq!(answer["files"][0]["region"], json!("US"));
+        assert!(answer["files"][1].get("region").is_none());
         assert!(place.file("a.bin").is_ok());
         assert_eq!(place.file("gone.bin").unwrap_err().status, 404);
         assert_eq!(place.file("../../x").unwrap_err().status, 404);
