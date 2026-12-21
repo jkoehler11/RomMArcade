@@ -286,7 +286,7 @@ impl Game<'_> {
         };
         let inventory = self.inventory();
         out.before = Some(seen(&inventory));
-        let names = names_of(&rows);
+        let names = names_of(&rows, &rom_stem(&self.rom));
         let find = || context(&self.rom, &inventory, &slot, &self.claims(names.clone()));
         let mut here = find();
         if !here.reason.is_empty() {
@@ -490,7 +490,7 @@ impl Game<'_> {
         if let Some(before) = &synced.before {
             self.learn(&inventory, before)?;
         }
-        let claims = self.claims(names_of(&rows));
+        let claims = self.claims(names_of(&rows, &rom_stem(&self.rom)));
         let here = context(&self.rom, &inventory, &self.slot(), &claims);
         // Only a game that started in step has the newest save for certain.
         // Otherwise the next launch asks which copy to keep.

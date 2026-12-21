@@ -25,9 +25,9 @@ use crate::domain::config::{truthy, ConfigStore};
 use crate::domain::naming::game_files;
 use crate::domain::romm::{RomMClient, RomMError, RomsQuery, CLIENT_ID};
 use crate::domain::saves::{
-    archived_name, back_up, base_name, clean_slot, context, is_zip, matches_stem, md5_hex,
-    restore_folder, restored_name, set_time, tidy_old_backups, write_atomic, zip_folder, Claims,
-    Context, Inventory, LocalSave, SyncRecord, MAX_UPLOAD,
+    archived_name, back_up, base_name, clean_slot, context, emulator_name, is_zip, matches_stem,
+    md5_hex, restore_folder, restored_name, rom_stem, set_time, tidy_old_backups, write_atomic,
+    zip_folder, Claims, Context, Inventory, LocalSave, SyncRecord, MAX_UPLOAD, SLOT,
 };
 
 mod sync;
@@ -259,7 +259,7 @@ impl<'a> Game<'a> {
 
     /// This game's saves here, given what RomM calls the ones it holds.
     fn context(&self, slot: &str, rows: &[Value]) -> Result<Context, CommandError> {
-        let claims = self.claims(names_of(rows));
+        let claims = self.claims(names_of(rows, &rom_stem(&self.rom)));
         let found = context(&self.rom, &self.inventory(), slot, &claims);
         if found.reason.is_empty() {
             Ok(found)
@@ -360,11 +360,21 @@ impl<'a> Game<'a> {
     }
 }
 
-/// What RomM calls these saves, and the folder behind an archive's name.
-fn names_of(rows: &[Value]) -> HashSet<String> {
+/// The names a local save may carry for these server rows: the file's own,
+/// RomM's archived name (the folder behind an archive's name), and the name the
+/// emulator writes for it — RomM tags a server copy with a version stamp
+/// (`MK-51035_vmu_save_A1 [2026-12-01_…].bin`) while the card on disk is
+/// `MK-51035_vmu_save_A1.bin`.
+fn names_of(rows: &[Value], stem: &str) -> HashSet<String> {
     let names = rows.iter().map(|row| or_empty(row.get("file_name")));
     names
-        .flat_map(|name| [archived_name(&name).to_string(), name])
+        .flat_map(|name| {
+            [
+                archived_name(&name).to_string(),
+                emulator_name(&name, stem, SLOT),
+                name,
+            ]
+        })
         .filter(|name| !name.is_empty())
         .collect()
 }
@@ -707,7 +717,7 @@ fn panel(game: &Game) -> Result<Value, CommandError> {
             Err(error) => return Err(romm_said(error)),
         }
     }
-    let names = names_of(&rows);
+    let names = names_of(&rows, &rom_stem(&game.rom));
     let inventory = game.inventory();
     let find = || context(&game.rom, &inventory, &slot, &game.claims(names.clone()));
     let mut here = find();
@@ -751,10 +761,6 @@ fn panel(game: &Game) -> Result<Value, CommandError> {
     });
     if let Some(device) = &device {
         out["device"] = json!(if device.is_empty() { "token" } else { device });
-    }
-    if !here.reason.is_empty() {
-        out["reason"] = json!(here.reason);
-        return Ok(out);
     }
     let local = here.saves.iter().enumerate().map(|(at, save)| {
         json!({
@@ -801,6 +807,11 @@ fn panel(game: &Game) -> Result<Value, CommandError> {
         out.extend(channels);
     }
     out["limits"] = limits(&game.client);
+    // A local folder this app cannot read does not hide the saves RomM holds:
+    // they can still be listed, downloaded and managed.
+    if !here.reason.is_empty() {
+        out["reason"] = json!(here.reason);
+    }
     Ok(out)
 }
 
@@ -1563,6 +1574,18 @@ pub async fn core_assets_delete(core: Core<'_>, kind: String, body: Value) -> An
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tagged_server_card_names_the_local_file() {
+        let rows = vec![
+            json!({"file_name": "MK-51035_vmu_save_A1 [2026-12-01_13-07-19-025].bin", "slot": null}),
+            json!({"file_name": "Zelda [2026-11-26_12-00].srm", "slot": "autosave"}),
+        ];
+        let names = names_of(&rows, "Zelda");
+        // The card's own name, without RomM's version tag, is what is on disk.
+        assert!(names.contains("MK-51035_vmu_save_A1.bin"));
+        assert!(names.contains("Zelda.srm"));
+    }
 
     #[test]
     fn a_card_is_claimed_only_when_one_game_can_own_its_name() {
