@@ -978,18 +978,13 @@ pub fn emulation_launch_plan_from(
     let core = native
         .emulibrary()
         .map_err(|error| CommandError::new(409, error.message))?;
-    let mut payload = json!({"platform": platform, "rom_path": rom_path});
     let mut emulator = text("emulator");
     if emulator.trim().is_empty() {
         emulator = emulator_choice(config, native, &platform);
     }
-    if !emulator.trim().is_empty() {
-        payload["emulator"] = json!(emulator);
-    }
     let requested_core = text("core");
-    if !requested_core.trim().is_empty() {
-        payload["core"] = json!(requested_core);
-    }
+    let rom_uri = text("rom_uri");
+    let payload = launch_plan_payload(&platform, &rom_path, &emulator, &requested_core, &rom_uri);
     let first = core
         .call("launch_plan", &payload)
         .map_err(launch_plan_error)?;
@@ -1002,10 +997,7 @@ pub fn emulation_launch_plan_from(
     }
     let reason = first.get("reason").and_then(Value::as_str).unwrap_or("");
     if reason == "EMULATOR_NOT_INSTALLED" || reason == "CORE_REQUIRED" {
-        if let Ok(alternative) = core.call(
-            "launch_plan",
-            &json!({"platform": payload["platform"], "rom_path": payload["rom_path"]}),
-        ) {
+        if let Ok(alternative) = core.call("launch_plan", &launch_plan_fallback(&payload)) {
             if alternative
                 .get("available")
                 .map(crate::domain::config::truthy)
@@ -1016,6 +1008,43 @@ pub fn emulation_launch_plan_from(
         }
     }
     Ok(first)
+}
+
+/// The request EmuLibrary's `launch_plan` reads.  On Android the front end
+/// passes `rom_uri`, the `content://` link it grants for the launch; an
+/// emulator that reads games through the Storage Access Framework will not
+/// start without it.
+fn launch_plan_payload(
+    platform: &str,
+    rom_path: &str,
+    emulator: &str,
+    core: &str,
+    rom_uri: &str,
+) -> Value {
+    let mut payload = json!({"platform": platform, "rom_path": rom_path});
+    if !emulator.trim().is_empty() {
+        payload["emulator"] = json!(emulator);
+    }
+    if !core.trim().is_empty() {
+        payload["core"] = json!(core);
+    }
+    if !rom_uri.trim().is_empty() {
+        payload["rom_uri"] = json!(rom_uri);
+    }
+    payload
+}
+
+/// Retry with the default emulator: drop the chosen emulator and core, keep
+/// every other field the launch needs, including the Android content URI.
+fn launch_plan_fallback(payload: &Value) -> Value {
+    let mut out = json!({
+        "platform": payload["platform"],
+        "rom_path": payload["rom_path"],
+    });
+    if let Some(uri) = payload.get("rom_uri") {
+        out["rom_uri"] = uri.clone();
+    }
+    out
 }
 
 /// `PUT /api/emulation/layout`: native `layout.set` with Python's `create`
@@ -5378,6 +5407,25 @@ pub(crate) mod tests {
             off.error,
             "Emulator management is turned off. Turn it back on in Settings, Emulators."
         );
+    }
+
+    #[test]
+    fn a_launch_plan_keeps_the_android_content_uri() {
+        let uri = "content://com.rommarcade.app.fileprovider/my_images/RomMArcade/roms/gc/game.iso";
+        let payload = launch_plan_payload("gc", "/storage/emulated/0/game.iso", "dolphin", "", uri);
+        assert_eq!(payload["rom_uri"], json!(uri));
+        assert_eq!(payload["emulator"], json!("dolphin"));
+        assert!(payload.get("core").is_none());
+
+        let fallback = launch_plan_fallback(&payload);
+        assert_eq!(fallback["rom_uri"], json!(uri));
+        assert_eq!(fallback["platform"], json!("gc"));
+        assert_eq!(fallback["rom_path"], json!("/storage/emulated/0/game.iso"));
+        assert!(fallback.get("emulator").is_none());
+
+        let desktop = launch_plan_payload("gc", "/home/james/game.iso", "", "", "");
+        assert!(desktop.get("rom_uri").is_none());
+        assert!(desktop.get("emulator").is_none());
     }
 
     #[test]

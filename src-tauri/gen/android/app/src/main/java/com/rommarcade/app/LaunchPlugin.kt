@@ -115,11 +115,65 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve()
     }
 
+    /** Open a web page or store listing in the browser/Play Store. */
+    @Command
+    fun openUrl(invoke: Invoke) {
+        val web = invoke.getArgs().optString("url")
+        if (!web.startsWith("https://") && !web.startsWith("http://")) {
+            invoke.reject("Only web links can be opened.")
+            return
+        }
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(web))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+            invoke.resolve()
+        } catch (error: ActivityNotFoundException) {
+            invoke.reject("No browser or store is installed to open $web.")
+        }
+    }
+
     /** Whether RomMArcade may use shared storage outside its own folders. */
     @Command
     fun storageAccess(invoke: Invoke) {
         val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
         invoke.resolve(JSObject().put("granted", granted))
+    }
+
+    /** Whether Dolphin's save folder has been connected through the picker. */
+    @Command
+    fun dolphinStatus(invoke: Invoke) {
+        invoke.resolve(DolphinMirror.status(activity))
+    }
+
+    /** Opens the system picker so the player can grant Dolphin's save folder. */
+    @Command
+    fun connectDolphin(invoke: Invoke) {
+        DolphinMirror.connect(activity, invoke)
+    }
+
+    /** Copies Dolphin's saves into the mirror EmuLibrary scans. */
+    @Command
+    fun dolphinPull(invoke: Invoke) {
+        DolphinMirror.pull(activity, invoke)
+    }
+
+    /** Copies RomMArcade changed saves back into Dolphin's folder. */
+    @Command
+    fun dolphinPush(invoke: Invoke) {
+        DolphinMirror.push(activity, invoke)
+    }
+
+    /** Reads Dolphin's Config/Dolphin.ini through the connected folder. */
+    @Command
+    fun dolphinConfigRead(invoke: Invoke) {
+        DolphinMirror.readConfig(activity, invoke)
+    }
+
+    /** Writes Dolphin's Config/Dolphin.ini through the connected folder. */
+    @Command
+    fun dolphinConfigWrite(invoke: Invoke) {
+        DolphinMirror.writeConfig(activity, invoke)
     }
 
     /** Opens the system page where the player turns on "All files access". */

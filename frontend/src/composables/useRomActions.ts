@@ -15,6 +15,10 @@ export interface PlayError {
   /** An Android app to open to fix it: RetroArch, when a core is missing. */
   openApp?: string
   openAppName?: string
+  /** Android needs "All files access" before the game can move to shared storage. */
+  needsStorageAccess?: boolean
+  /** The emulator's own folder must be connected first (Dolphin on Android). */
+  emulatorFiles?: { emulator: string; name: string }
 }
 
 export interface UpdatePrompt {
@@ -121,6 +125,15 @@ export const useRomActions = createGlobalState(() => {
         if (typeof payload.open_app === 'string' && payload.open_app) {
           playError.value.openApp = payload.open_app
           playError.value.openAppName = typeof payload.open_app_name === 'string' ? payload.open_app_name : 'the emulator'
+        }
+        if (payload.needs_storage_access) {
+          playError.value.needsStorageAccess = true
+        }
+        if (typeof payload.needs_emulator_files === 'string' && payload.needs_emulator_files) {
+          const name = typeof payload.emulator_name === 'string' && payload.emulator_name
+            ? payload.emulator_name
+            : 'The emulator'
+          playError.value.emulatorFiles = { emulator: payload.needs_emulator_files, name }
         }
         toast(message, 'bad', 7000)
       }

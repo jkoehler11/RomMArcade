@@ -270,6 +270,6 @@ non-JSON reply is an error rather than a panic.
 
 `cargo test` opens the bundled library at
 `rommarcade/native/libemulibrary.so` (`.dll` on Windows, `.dylib` on macOS) and
-asserts `emulibrary_version` (1.8.1), `emulibrary_abi_version` (1), the
+asserts `emulibrary_version` (1.9.1), `emulibrary_abi_version` (1), the
 `status`, `platform_mapping` and `layout` replies, and that an unknown method
 answers with a typed error.  It runs in CI on Linux x86_64 and Windows x64.
