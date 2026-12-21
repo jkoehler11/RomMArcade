@@ -226,6 +226,14 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'On Android, PlayStation 2 games play in ARMSX2, or NetherSX2 if that is what you have.' },
     { text: 'An emulator that has no version for this system says so instead of offering an Install button that fails.' },
   ],
+  '0.25.0': [
+    { text: 'On Android, games for Dolphin, Flycast, DuckStation, PPSSPP, melonDS, Azahar and Eden now open from Play in the emulator you picked.' },
+    { text: 'On Android, Dolphin saves sync: connect Dolphin\'s folder once and saves are restored before Play and uploaded when you return.' },
+    { text: 'On Android, an emulator that installs from the Play Store or its own page says so and opens it, and Play asks for any permission it needs in a dialog and tries again.' },
+    { text: 'The Saves tab follows the emulator you picked: on Android it names a save folder Android hides (like Flycast\'s) and still lists the copies in RomM.' },
+    { text: 'Saves made in RetroArch\'s Flycast core, and cards RomM has named with a date tag, now show under their game.' },
+    { text: 'In the BIOS manager each BIOS file shows its region beside its name, and a missing one can be downloaded from RomM right there.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
