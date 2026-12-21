@@ -339,7 +339,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 
 ## Tech stack
 
-| | |
+| Layer | Built with |
 | --- | --- |
 | **Shell** | [Tauri 2](https://v2.tauri.app/): a frameless native window (WebKitGTK on Linux, WebView2 on Windows, the system WebView on Android) |
 | **Core** | Rust: RomM over `reqwest` + rustls, downloads, save sync, the kiosk lock, a loopback server for covers, audio and uploads |
