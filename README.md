@@ -85,7 +85,7 @@ so the setup you have is the setup that plays.
 The same app runs on Android, built from the same Rust core and page. Featured games swipe across
 the top of the home page, game pages fill the screen with their art, and search opens as a full
 sheet. Games install to shared storage and start in RetroArch, Dolphin, PPSSPP and the other
-Android emulators EmuLibrary knows. It is a **preview**: CI builds a debug APK on every change.
+Android emulators EmuLibrary knows. It is a **preview**: each release carries an APK.
 [Read what works and what doesn't yet](docs/android.md).
 
 Coming next: setting up an arcade machine by scanning a QR code with the phone, then managing it
@@ -254,8 +254,8 @@ is installed twice and nothing is configured twice.
 
 Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page.
 Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
-Silicon, and no macOS build ships with a release. The Android app is a [preview](docs/android.md):
-CI builds a debug APK on every change.
+Silicon, and no macOS build ships with a release. Android ships as a
+[preview](docs/android.md) APK.
 
 <details>
 <summary>Linux notes: glibc, FUSE and Raspberry Pi</summary>
@@ -283,7 +283,7 @@ ARM build machine, and nobody has reported running this version on a Pi yet.
 | **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian) for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
-| **Android (preview)** | Download the `rommarcade-android-debug` APK from the latest **android** workflow run and install it. See [Android](docs/android.md). |
+| **Android (preview)** | Install the `-android-debug.apk`. See [Android](docs/android.md). |
 | **macOS** | No macOS build ships with a release. It can be built from source, which nobody has checked recently. |
 
 On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the

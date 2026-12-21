@@ -157,8 +157,9 @@ Set the same version in `src-tauri/Cargo.toml` (and its lock), `src-tauri/tauri.
 the release's lines to `frontend/src/lib/changes.ts`.
 
 A `v*` tag then builds all three installers and publishes them as a **prerelease** with `SHA256SUMS`
-and `BUILD`. Installed copies are offered it once it is made the latest release by hand. Android
-APKs are not part of a release yet.
+and `BUILD`. Installed copies are offered it once it is made the latest release by hand. The same tag
+builds the Android APK (`android.yml`, called from `desktop.yml`) and attaches it, listed in
+`SHA256SUMS` with the rest.
 
 ## Testing the Rust side alone
 

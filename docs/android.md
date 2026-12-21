@@ -2,7 +2,7 @@
 
 RomMArcade runs on Android phones and tablets from the same code as the desktop app: the same Rust
 core, the same page and the same EmuLibrary library, built for Android with Tauri's mobile target.
-It is a preview. CI builds a debug APK on every change, and no release carries one yet.
+It is a preview: every release carries an APK, and CI builds one on every change.
 
 <p align="center">
   <img src="images/readme-android.webp" alt="RomMArcade on a phone: the home banner, a game page and the search sheet" width="100%">
@@ -10,13 +10,16 @@ It is a preview. CI builds a debug APK on every change, and no release carries o
 
 ## Install
 
-1. Open the latest run of the **android** workflow on GitHub Actions and download the
-   `rommarcade-android-debug` artifact. It holds `RomMArcade-<version>-android-debug.apk`.
-2. Copy the APK to the phone and open it, or install it from a computer with
-   `adb install -r RomMArcade-*-android-debug.apk`.
+1. Download `RomMArcade-<version>-android-debug.apk` from the
+   [Releases](https://github.com/jkoehler11/RomMArcade/releases) page. For the newest code, the
+   latest run of the **android** workflow on GitHub Actions has the same file as the
+   `rommarcade-android-debug` artifact.
+2. Open it on the phone (Android asks to allow installs from your browser or file manager), or
+   install it from a computer with `adb install -r RomMArcade-*-android-debug.apk`.
 
-Every CI build is signed with the same debug key, so a newer APK installs over the old one and
-keeps your settings and pinned games.
+Every APK, released or from CI, is signed with the same debug key, so a newer one installs over
+the old one and keeps your settings and pinned games. Android does not update it by itself:
+install the next release the same way.
 
 ## First run
 

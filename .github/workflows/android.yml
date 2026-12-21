@@ -1,6 +1,8 @@
 name: android
 
 on:
+  # desktop.yml calls this on a v* tag, so a release carries the APK.
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]

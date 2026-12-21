@@ -368,10 +368,16 @@ jobs:
             dist/*-setup.exe
           if-no-files-found: error
 
+  # The Android APK, built by android.yml inside this run so the release job
+  # can attach it with the desktop installers.
+  android:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/android.yml
+
   release:
     name: Publish executables
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [checks, tauri]
+    needs: [checks, tauri, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -381,6 +387,11 @@ jobs:
           path: release
           # The checks job uploads an artifact too, which is not an installer.
           pattern: "RomMArcade-*"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          name: rommarcade-android-debug
 
       - name: Attach executables to the release
         env:
@@ -393,7 +404,7 @@ jobs:
           # naive sha256sum would write "release/<dir>/<file>" into the sums and
           # every line would fail on the release page, where files are flat.
           # Bare names, stable order (sort -z), and generated before the upload.
-          files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' \) -print)"
+          files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.apk' \) -print)"
           if [ -z "$files" ]; then
             echo "No installer artifacts found" >&2
             exit 1
@@ -409,7 +420,7 @@ jobs:
           # would name a commit that does not exist.
           short="${GITHUB_SHA:0:7}"
           printf '%s\n' "$short" > BUILD
-          find release -type f \( -name '*.AppImage' -o -name '*.exe' \) -print0 \
+          find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.apk' \) -print0 \
             | sort -z | xargs -0 sha256sum \
             | sed -E 's#^([0-9a-f]{64})  .*/([^/]+)$#\1  \2#' > SHA256SUMS
           test -s SHA256SUMS
