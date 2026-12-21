@@ -12,11 +12,14 @@
          the emulators EmuLibrary's catalogue knows (android_packages in
          rommarcade/native/catalog.json); a test keeps the two lists equal. -->
     <queries>
+        <package android:name="com.armsx2" />
+        <package android:name="com.armsx2.nightly" />
         <package android:name="com.flycast.emulator" />
         <package android:name="com.github.stenzek.duckstation" />
         <package android:name="com.retroarch" />
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch.ra32" />
+        <package android:name="come.nanodata.armsx2" />
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="io.github.lime3ds.android" />
         <package android:name="me.magnum.melonds" />
@@ -24,6 +27,7 @@
         <package android:name="org.dolphinemu.dolphinemu" />
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="xyz.aethersx2.android" />
     </queries>
 
     <!-- AndroidTV support -->
