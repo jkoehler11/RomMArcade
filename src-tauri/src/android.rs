@@ -168,6 +168,32 @@ fn encode(text: &str) -> String {
     out
 }
 
+/// Whether and where Dolphin's save folder is mirrored, and whether Dolphin is
+/// installed at all.
+pub fn dolphin_status() -> Value {
+    call("dolphinStatus", json!({})).unwrap_or_else(|error| {
+        json!({"supported": false, "connected": false, "error": error})
+    })
+}
+
+/// Opens Android's folder picker for Dolphin's DocumentsProvider and pulls its
+/// saves into the mirror once the player picks the root.
+pub fn connect_dolphin() -> Result<Value, String> {
+    call("connectDolphin", json!({}))
+}
+
+/// Copies Dolphin's saves into the mirror that EmuLibrary scans.  A no-op when
+/// the player has not connected Dolphin's folder.
+pub fn pull_dolphin_saves() -> Result<Value, String> {
+    call("dolphinPull", json!({}))
+}
+
+/// Copies saves RomMArcade wrote into the mirror back to Dolphin's folder, so
+/// a restored save is what the game opens.
+pub fn push_dolphin_saves() -> Result<Value, String> {
+    call("dolphinPush", json!({}))
+}
+
 /// Whether `path` is in shared storage, where other apps can read it.  The
 /// app's own folder has two names (`/data/data/<id>` and `/data/user/0/<id>`),
 /// so the test is for shared storage, never for one of those.

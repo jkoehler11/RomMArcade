@@ -122,6 +122,30 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject().put("granted", granted))
     }
 
+    /** Whether Dolphin's save folder has been connected through the picker. */
+    @Command
+    fun dolphinStatus(invoke: Invoke) {
+        invoke.resolve(DolphinMirror.status(activity))
+    }
+
+    /** Opens the system picker so the player can grant Dolphin's save folder. */
+    @Command
+    fun connectDolphin(invoke: Invoke) {
+        DolphinMirror.connect(activity, invoke)
+    }
+
+    /** Copies Dolphin's saves into the mirror EmuLibrary scans. */
+    @Command
+    fun dolphinPull(invoke: Invoke) {
+        DolphinMirror.pull(activity, invoke)
+    }
+
+    /** Copies saves RomMArcade changed back into Dolphin's folder. */
+    @Command
+    fun dolphinPush(invoke: Invoke) {
+        DolphinMirror.push(activity, invoke)
+    }
+
     /** Opens the system page where the player turns on "All files access". */
     @Command
     fun askStorageAccess(invoke: Invoke) {

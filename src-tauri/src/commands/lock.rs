@@ -26,6 +26,10 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_deeplink_push",
     "core_window_fullscreen",
     "core_android_open_app",
+    // Only reads and connects the emulator's own folder; it changes no config.
+    "core_dolphin_status",
+    "core_dolphin_connect",
+    "core_play_returned",
     "core_lock_disable",
     "core_lock_relock",
     // Reading or closing the phone-link screen changes nothing.

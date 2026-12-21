@@ -11,6 +11,7 @@ import { usePlatformsQuery, useRomQuery } from '@/composables/queries'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
 import { shortDate } from '@/lib/format'
+import { isAndroidShell } from '@/lib/tauri'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -163,9 +164,21 @@ function refreshAfterReturn(): void {
   const now = Date.now()
   if (now - lastReturnRefresh < 1500) return
   lastReturnRefresh = now
-  void romQuery.refetch()
-  void savesQuery.refetch()
-  void queryClient.invalidateQueries({ queryKey: keys.romPlaytime(id.value) })
+  void (async () => {
+    if (isAndroidShell()) {
+      // Android starts emulators by intent; this is the first sign the
+      // emulator has closed, so let the core read and upload its save.
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        await invoke('core_play_returned')
+      } catch {
+        // The page still refreshes below; a failed upload shows in the log.
+      }
+    }
+    void romQuery.refetch()
+    void savesQuery.refetch()
+    void queryClient.invalidateQueries({ queryKey: keys.romPlaytime(id.value) })
+  })()
 }
 onMounted(() => {
   window.addEventListener('focus', refreshAfterReturn)

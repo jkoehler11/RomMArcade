@@ -41,6 +41,16 @@ pub struct PlayState {
     running: Mutex<Option<(Value, Process)>>,
     starting: AtomicBool,
     data: PathBuf,
+    /// On Android the launch returns before the game ends; what after_play
+    /// needs is kept here until the page comes back to the foreground.
+    #[cfg(target_os = "android")]
+    after: Mutex<Option<PendingAfter>>,
+}
+
+#[cfg(target_os = "android")]
+struct PendingAfter {
+    parts: (crate::domain::romm::RomMClient, String, Value, Value),
+    synced: Synced,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -65,7 +75,25 @@ impl PlayState {
             running: Mutex::default(),
             starting: AtomicBool::new(false),
             data: data.to_path_buf(),
+            #[cfg(target_os = "android")]
+            after: Mutex::default(),
         }
+    }
+
+    /// Android starts an emulator by intent and does not wait for it to close.
+    /// Keep what `after_play` needs on the launch that just started.
+    #[cfg(target_os = "android")]
+    fn remember_after(
+        &self,
+        parts: (crate::domain::romm::RomMClient, String, Value, Value),
+        synced: Synced,
+    ) {
+        *lock(&self.after) = Some(PendingAfter { parts, synced });
+    }
+
+    #[cfg(target_os = "android")]
+    fn take_after(&self) -> Option<PendingAfter> {
+        lock(&self.after).take()
     }
 
     /// `GET /api/game-session`.
@@ -391,6 +419,14 @@ fn play_intent(
         }
     }
     let synced = game.before_play()?;
+    crate::android::push_dolphin_saves().map_err(|error| {
+        let mut refused = CommandError::new(
+            409,
+            format!("Dolphin's saves could not be updated before starting: {error}"),
+        );
+        refused.extra.insert("rom_id".into(), json!(game.id));
+        refused
+    })?;
     crate::android::start_intent(&intent).map_err(|error| {
         let mut refused = CommandError::new(409, format!("{title} could not be started: {error}"));
         refused.extra.insert("rom_id".into(), json!(game.id));
@@ -401,7 +437,37 @@ fn play_intent(
     log(format!("play rom {} with {title} (intent)", game.id));
     answer["launched"] = json!(true);
     answer["saves"] = synced.summary.clone();
+    core.play.remember_after(game.parts(), synced);
     Ok(answer)
+}
+
+/// Called when the page comes back after an Android launch: the emulator has
+/// closed (or the player left it), so read what Dolphin wrote and upload it.
+pub fn finish_pending(core: &CoreState) -> Value {
+    #[cfg(target_os = "android")]
+    {
+        let Some(pending) = core.play.take_after() else {
+            return json!({"handled": false});
+        };
+        let game = Game::of_parts(core, pending.parts);
+        match game.after_play(&pending.synced) {
+            Ok(sent) => {
+                if sent > 0 {
+                    log(format!("save sync: sent {sent} save(s) after Dolphin closed"));
+                }
+                json!({"handled": true, "uploaded": sent})
+            }
+            Err(error) => {
+                log(format!("save sync: after Dolphin: {}", error.error));
+                json!({"handled": true, "uploaded": 0, "error": error.error})
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = core;
+        json!({"handled": false})
+    }
 }
 
 /// Start the game.  Everything that can refuse comes before the saves are

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useConfirm } from 'primevue/useconfirm'
 import Dialog from 'primevue/dialog'
@@ -19,6 +19,7 @@ import type {
 import { useRomActions } from '@/composables/useRomActions'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes, shortDate } from '@/lib/format'
+import { isAndroidShell } from '@/lib/tauri'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import AppIcon from '../ui/AppIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
@@ -47,6 +48,50 @@ const local = computed(() => data.value?.local || [])
 const slots = computed<SaveSlot[]>(() => data.value?.slots || [])
 const supported = computed(() => data.value?.supported !== false)
 const installed = computed(() => Boolean(props.rom.installed))
+
+// Dolphin on Android keeps its saves in Android/data, which Android 11+ hides
+// from other apps. Its own DocumentsProvider lets the player grant the folder
+// once; RomMArcade then mirrors it somewhere EmuLibrary can read.
+const android = isAndroidShell()
+const dolphin = computed(() => android && String(data.value?.emulator || '').toLowerCase() === 'dolphin')
+const dolphinConnected = ref(false)
+const dolphinBusy = ref(false)
+
+async function dolphinInvoke<T>(name: string): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<T>(name)
+}
+
+async function loadDolphin(): Promise<void> {
+  if (!dolphin.value) return
+  try {
+    const status = await dolphinInvoke<{ connected?: boolean }>('core_dolphin_status')
+    dolphinConnected.value = Boolean(status?.connected)
+  } catch {
+    dolphinConnected.value = false
+  }
+}
+
+async function connectDolphin(): Promise<void> {
+  if (dolphinBusy.value) return
+  dolphinBusy.value = true
+  try {
+    const out = await dolphinInvoke<{ connected?: boolean; cancelled?: boolean }>('core_dolphin_connect')
+    if (out?.cancelled) return
+    dolphinConnected.value = Boolean(out?.connected)
+    if (dolphinConnected.value) {
+      toasts.toast('Dolphin saves connected', 'good')
+      await refresh()
+    }
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    dolphinBusy.value = false
+  }
+}
+
+onMounted(() => { void loadDolphin() })
+watch(dolphin, (on) => { if (on) void loadDolphin() })
 
 // RomM 5.5 files each playthrough as a channel holding a current save plus a
 // snapshot history. The channels are listed here; a channel's history is read
@@ -355,6 +400,31 @@ function downloadHref(snapshot: SaveSnapshot): string {
         </div>
       </div>
 
+      <div v-if="dolphin" class="bios-banner dolphin-banner" :class="{ ok: dolphinConnected }">
+        <AppIcon :name="dolphinConnected ? 'check' : 'info'" />
+        <div class="txt">
+          <b>{{ dolphinConnected ? 'Dolphin saves are connected' : 'Dolphin keeps its saves in a private folder' }}</b>
+          <div v-if="!dolphinConnected">
+            Android hides Dolphin's Android/data folder from other apps. Connect it once: open the picker's
+            menu (☰), choose <b>Dolphin Emulator</b>, then <b>Use this folder</b>. RomMArcade will then read new
+            saves and push restored ones back before Play.
+          </div>
+          <div v-else>
+            RomMArcade mirrors Dolphin's saves folder. New saves from Dolphin show here after you return, and a
+            restored save is pushed into Dolphin before Play.
+          </div>
+        </div>
+        <button
+          class="btn small"
+          :class="{ primary: !dolphinConnected }"
+          type="button"
+          :disabled="dolphinBusy"
+          @click="connectDolphin"
+        >
+          {{ dolphinBusy ? 'Waiting for picker…' : dolphinConnected ? 'Reconnect' : 'Connect Dolphin saves' }}
+        </button>
+      </div>
+
       <template v-if="channelsSupported">
         <div class="save-list-head">
           <h3>Save channels · {{ channels.length }}</h3>
@@ -644,4 +714,5 @@ function downloadHref(snapshot: SaveSnapshot): string {
 .hist { display: grid; gap: 6px; padding: 4px 12px 12px 40px; }
 .snap-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: rgba(6,8,16,.5); }
 .snap-row.current { border-color: rgba(57,230,255,.3); }
+.dolphin-banner .txt b { display: block; margin-bottom: 2px; }
 </style>

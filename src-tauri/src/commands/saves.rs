@@ -113,6 +113,10 @@ fn log(line: String) {
 /// name, so it is always asked by the catalogue's own: a binding must mean
 /// the same file whatever RomM calls the folder.
 pub(super) fn inventory_of(core: &CoreState, rom: &Value) -> Inventory {
+    #[cfg(target_os = "android")]
+    if let Err(error) = crate::android::pull_dolphin_saves() {
+        log(format!("Dolphin saves pull failed: {error}"));
+    }
     let slugs = ["platform_fs_slug", "platform_slug"].map(|key| or_empty(rom.get(key)));
     let Some(slug) = slugs.into_iter().find(|slug| !slug.is_empty()) else {
         return Inventory::default();
@@ -1413,6 +1417,49 @@ type Answer = Result<Value, CommandError>;
 #[tauri::command]
 pub async fn core_rom_saves(core: Core<'_>, rom: i64) -> Answer {
     away(core, move |core| saves_from(core, rom)).await
+}
+
+/// Whether Dolphin's folder is connected on Android and where its saves are
+/// mirrored for EmuLibrary to scan.
+#[tauri::command]
+pub fn core_dolphin_status() -> Value {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::dolphin_status()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        json!({"supported": false, "connected": false})
+    }
+}
+
+/// Opens Android's folder picker for Dolphin's DocumentsProvider.  The picker
+/// answers after the player chooses the root, and the first pull runs then.
+#[tauri::command]
+pub async fn core_dolphin_connect() -> Answer {
+    #[cfg(target_os = "android")]
+    {
+        tauri::async_runtime::spawn_blocking(crate::android::connect_dolphin)
+            .await
+            .map_err(|error| {
+                CommandError::new(500, format!("The Dolphin folder picker stopped: {error}"))
+            })?
+            .map_err(|error| CommandError::new(409, error))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err(CommandError::new(
+            400,
+            "Dolphin's save folder can only be connected in the Android app.",
+        ))
+    }
+}
+
+/// The Android app is back in the foreground after an emulator was started:
+/// the emulator has closed, so read its save and upload it if it changed.
+#[tauri::command]
+pub async fn core_play_returned(core: Core<'_>) -> Answer {
+    away(core, move |core| Ok(super::play::finish_pending(core))).await
 }
 
 #[tauri::command]
