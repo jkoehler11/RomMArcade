@@ -26,6 +26,7 @@ pub mod pads;
 pub mod paths;
 pub mod player;
 pub mod program;
+pub mod readable;
 pub mod romm;
 pub mod saves;
 pub mod scores;

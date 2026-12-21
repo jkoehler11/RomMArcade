@@ -143,6 +143,9 @@ pub fn uninstall_from(core: &CoreState, rom_id: i64) -> Result<Value, CommandErr
     removed.map_err(|error| {
         CommandError::new(500, format!("The game could not be removed: {error}"))
     })?;
+    // The copies an emulator was given in its own folder go with the game.
+    #[cfg(target_os = "android")]
+    crate::domain::readable::forget_copies(&crate::android::shared_storage(), target);
     core.state.forget(rom_id);
     let log = format!("uninstalled rom {rom_id} -> {path} (saves removed: 0)");
     core.downloads.log(&log);

@@ -217,6 +217,15 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'A game library past 5,000 games now shows every game.' },
     { text: 'The PIN sheet takes typed digits as soon as it opens.' },
   ],
+  '0.24.0': [
+    { text: 'Set up an arcade with your phone: scan the code it shows with the RomMArcade app and approve it there.' },
+    { text: 'The phone app lists your linked arcades and scans an arcade\'s code from its menu.' },
+    { text: 'A new install asks how you will play, Arcade or Desktop, in its own setup window. A controller works from the first screen.' },
+    { text: 'Arcade opens in Big Picture every time RomMArcade starts. Change it in Settings → Kiosk.' },
+    { text: 'On Android, games open in RetroArch from the Play Store instead of a black screen: RomMArcade gives RetroArch its own copy of the game.' },
+    { text: 'On Android, PlayStation 2 games play in ARMSX2, or NetherSX2 if that is what you have.' },
+    { text: 'An emulator that has no version for this system says so instead of offering an Install button that fails.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

@@ -350,6 +350,46 @@ fn play_intent(
         }
         _ => {}
     }
+    // An emulator that opens the game by path (RetroArch) gets a copy in its
+    // own media folder: the Play Store build cannot read RomMArcade's.
+    let played = file.to_string_lossy().to_string();
+    if let Some(extras) = intent["extras"].as_object_mut() {
+        if extras
+            .values()
+            .any(|value| value.as_str() == Some(played.as_str()))
+        {
+            let media =
+                crate::domain::readable::media_folder(&crate::android::shared_storage(), &package);
+            let installed_path = PathBuf::from(or_empty(installed.get("path")));
+            let source = if installed_path.is_dir() && file.starts_with(&installed_path) {
+                installed_path
+            } else {
+                file.to_path_buf()
+            };
+            let copy =
+                crate::domain::readable::copy_for(&source, file, &media).map_err(|error| {
+                    let mut refused = CommandError::new(
+                        409,
+                        format!(
+                        "{title} can only open games in its own folder, and the game could not be \
+                         copied to {}: {error}. Open {title} once so it makes that folder, then \
+                         press Play again.",
+                        media.display()
+                    ),
+                    );
+                    refused.extra.insert("rom_id".into(), json!(game.id));
+                    refused
+                })?;
+            let copy_text = copy.to_string_lossy().to_string();
+            for value in extras.values_mut() {
+                if value.as_str() == Some(played.as_str()) {
+                    *value = json!(copy_text);
+                }
+            }
+            log(format!("play rom {}: {title} opens {copy_text}", game.id));
+            answer["play_path"] = json!(copy_text);
+        }
+    }
     let synced = game.before_play()?;
     crate::android::start_intent(&intent).map_err(|error| {
         let mut refused = CommandError::new(409, format!("{title} could not be started: {error}"));
