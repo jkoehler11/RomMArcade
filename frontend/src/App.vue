@@ -48,6 +48,8 @@ const searchOpen = ref(false)
 // last step when the server becomes configured; leaving setup ends it.
 const firstRunStarted = ref(false)
 const firstRun = computed(() => firstRunStarted.value && route.name === 'setup')
+// Big Picture (#267) is the whole screen too: no sidebar, no tray, no shell.
+const bareView = computed(() => firstRun.value || route.name === 'bigpicture')
 // Remembered per announced version in localStorage, not in a ref: a reloaded
 // window (or a webprocess restart) mounted a fresh App with the dismissal
 // forgotten, so the card came back every few minutes.  A newer version has a
@@ -285,9 +287,9 @@ onBeforeUnmount(() => {
       <p v-if="bootSlow" class="boot-note">Still connecting to your RomM server…</p>
     </div>
 
-    <RouterView v-if="firstRun" v-slot="{ Component }">
+    <RouterView v-if="bareView" v-slot="{ Component }">
       <RouteError>
-        <component :is="Component" v-show="booted" first-run />
+        <component :is="Component" v-show="booted" :first-run="firstRun" />
       </RouteError>
     </RouterView>
     <AppShell v-else ref="shell" v-show="booted" :items="nav" :active="activeNav" :kiosk="status.kioskCabinet.value" @search="searchOpen = true">

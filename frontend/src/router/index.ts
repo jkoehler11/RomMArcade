@@ -29,6 +29,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/link', name: 'link', component: () => import('@/views/LinkArcadeView.vue'), meta: { nav: '' } },
   { path: '/arcade/:id', name: 'arcade', component: () => import('@/views/ArcadeView.vue'), meta: { nav: '' } },
   { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue'), meta: { nav: '' } },
+  // Big Picture is a mode of this app (#267), not a second bundle: one lazy
+  // route, rendered without the shell by App.vue.
+  { path: '/bigpicture', name: 'bigpicture', component: () => import('@/views/BigPictureView.vue'), meta: { nav: '' } },
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { nav: '' } },
 ]
 
