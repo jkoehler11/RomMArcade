@@ -121,13 +121,38 @@ pub fn library_root() -> PathBuf {
 /// The `content://` link the app's FileProvider gives `file`, which must be in
 /// shared storage (its `external-path` root, named `my_images`).
 pub fn content_uri(file: &Path) -> Option<String> {
-    let relative = file.strip_prefix(shared_storage()).ok()?;
+    let relative = shared_relative(file, &shared_storage())?;
+    Some(content_uri_for(&relative))
+}
+
+/// The file's path below shared storage, resolving Android's two names for
+/// the same folder: `EXTERNAL_STORAGE` is `/sdcard` (a symlink through
+/// `/storage/self/primary`), while FileProvider's root is `/storage/emulated/0`.
+/// A plain prefix check fails when the two are spelled differently.
+fn shared_relative(file: &Path, root: &Path) -> Option<PathBuf> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let canonical_file = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    if let Ok(relative) = canonical_file.strip_prefix(&canonical_root) {
+        return Some(relative.to_path_buf());
+    }
+    let aliases = [
+        root.to_path_buf(),
+        PathBuf::from("/sdcard"),
+        PathBuf::from("/storage/self/primary"),
+        PathBuf::from("/storage/emulated/0"),
+    ];
+    aliases
+        .iter()
+        .find_map(|alias| file.strip_prefix(alias).ok().map(Path::to_path_buf))
+}
+
+fn content_uri_for(relative: &Path) -> String {
     let mut uri = String::from("content://com.rommarcade.app.fileprovider/my_images");
     for part in relative.components() {
         uri.push('/');
         uri.push_str(&encode(&part.as_os_str().to_string_lossy()));
     }
-    Some(uri)
+    uri
 }
 
 /// Android's `Uri.encode`: everything but letters, digits and `_-!.~'()*`.
@@ -209,4 +234,29 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_content_uri_resolves_the_sdcard_alias_android_uses() {
+        let file = Path::new("/storage/emulated/0/RomMArcade/roms/ngc/Fire Emblem (USA).nkit.rvz");
+        let relative = shared_relative(file, Path::new("/sdcard")).unwrap();
+        assert_eq!(
+            relative,
+            Path::new("RomMArcade/roms/ngc/Fire Emblem (USA).nkit.rvz")
+        );
+        assert_eq!(
+            content_uri_for(&relative),
+            "content://com.rommarcade.app.fileprovider/my_images/RomMArcade/roms/ngc/Fire%20Emblem%20(USA).nkit.rvz"
+        );
+    }
+
+    #[test]
+    fn a_file_outside_shared_storage_has_no_content_uri() {
+        let file = Path::new("/data/data/com.rommarcade.app/files/EmuLibrary/roms/ngc/a.rvz");
+        assert_eq!(shared_relative(file, Path::new("/sdcard")), None);
+    }
 }
