@@ -530,6 +530,7 @@ function downloadHref(snapshot: SaveSnapshot): string {
         </div>
         <p v-else class="note">No save channels yet. The first sync of this game creates one.</p>
       </template>
+      </template>
 
       <div v-if="server.length" class="save-list-head">
         <h3>In RomM · {{ server.length }}</h3>
@@ -562,10 +563,10 @@ function downloadHref(snapshot: SaveSnapshot): string {
             </div>
           </div>
           <div class="acts">
-            <button class="btn small primary" type="button" :disabled="!installed || busy.startsWith('use')" :title="installed ? 'Restore this save here, make it the synced save, and launch the game' : 'Install the game first'" @click="useSave(save, true)">
+            <button v-if="supported" class="btn small primary" type="button" :disabled="!installed || busy.startsWith('use')" :title="installed ? 'Restore this save here, make it the synced save, and launch the game' : 'Install the game first'" @click="useSave(save, true)">
               <AppIcon name="play" :size="14" /> Use &amp; play
             </button>
-            <button class="btn small" type="button" :disabled="busy.startsWith('use')" title="Restore this save here and sync from it, without launching" @click="useSave(save, false)">
+            <button v-if="supported" class="btn small" type="button" :disabled="busy.startsWith('use')" title="Restore this save here and sync from it, without launching" @click="useSave(save, false)">
               <AppIcon name="download" :size="14" /> Use
             </button>
             <a class="icon-btn" :href="`/api/saves/${save.id}/download`" title="Download to this computer"><AppIcon name="download" :size="14" /></a>
@@ -581,8 +582,13 @@ function downloadHref(snapshot: SaveSnapshot): string {
           </div>
         </div>
       </div>
-      <p v-else class="note">RomM holds no save versions for this game yet.</p>
+      <p v-else-if="supported" class="note">RomM holds no save versions for this game yet.</p>
+      <p v-if="server.length && !supported" class="note">
+        These are RomM's copies: download one to keep it, or manage them here. Restoring one needs an
+        emulator folder RomMArcade can read.
+      </p>
 
+      <template v-if="supported">
       <template v-if="local.length">
         <div class="save-list-head"><h3>On this machine · {{ local.length }}</h3></div>
         <div class="save-list">

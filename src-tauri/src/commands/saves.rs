@@ -752,10 +752,6 @@ fn panel(game: &Game) -> Result<Value, CommandError> {
     if let Some(device) = &device {
         out["device"] = json!(if device.is_empty() { "token" } else { device });
     }
-    if !here.reason.is_empty() {
-        out["reason"] = json!(here.reason);
-        return Ok(out);
-    }
     let local = here.saves.iter().enumerate().map(|(at, save)| {
         json!({
             "name": save.name,
@@ -801,6 +797,11 @@ fn panel(game: &Game) -> Result<Value, CommandError> {
         out.extend(channels);
     }
     out["limits"] = limits(&game.client);
+    // A local folder this app cannot read does not hide the saves RomM holds:
+    // they can still be listed, downloaded and managed.
+    if !here.reason.is_empty() {
+        out["reason"] = json!(here.reason);
+    }
     Ok(out)
 }
 

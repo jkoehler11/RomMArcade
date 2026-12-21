@@ -5444,7 +5444,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5465,7 +5466,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5486,7 +5488,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5507,7 +5510,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5528,7 +5532,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5756,7 +5761,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5780,7 +5786,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5805,7 +5812,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
@@ -5830,7 +5838,8 @@
       "*.mcd",
       "*.mcr",
       "*.vmu",
-      "*.mpk"
+      "*.mpk",
+      "*vmu_save_*.bin"
      ],
      "depth": 2,
      "variants": [
