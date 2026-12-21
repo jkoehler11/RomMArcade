@@ -540,6 +540,31 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
             file = archive;
         }
     }
+    // Flycast reads an m3u's tracks through DocumentsContract, which cannot
+    // resolve a FileProvider parent on Android.  A one-image playlist can hand
+    // Flycast the disc image directly.
+    #[cfg(target_os = "android")]
+    if launcher == "flycast" {
+        if let Some(image) = discs::standalone_image(&file) {
+            file = image;
+        }
+    }
+    // Dolphin's private folder has to be connected before the first play:
+    // that is how RomMArcade answers its first-run prompts and syncs saves.
+    #[cfg(target_os = "android")]
+    if !asked.dry_run && launcher == "dolphin" {
+        let status = crate::android::dolphin_status();
+        if status["supported"] == true && status["connected"] != true {
+            let mut error = refused(
+                "Connect Dolphin's folder so RomMArcade can set Dolphin up and sync saves.".into(),
+            );
+            error
+                .extra
+                .insert("needs_emulator_files".into(), json!("dolphin"));
+            error.extra.insert("emulator_name".into(), json!("Dolphin"));
+            return Err(error);
+        }
+    }
     if !asked.dry_run && !launcher.is_empty() {
         make_ready(&library, &launcher, &platform, &file);
     }
@@ -557,10 +582,19 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         "platform": platform, "rom_path": file, "emulator": launcher, "core": wanted_core,
     });
     // Every emulator but RetroArch opens a game on Android by a content://
-    // link, which RomMArcade grants for the launch.
+    // link, which RomMArcade grants for the launch.  Flycast's file handling
+    // needs the system external-storage DocumentsProvider URI, not the app's
+    // FileProvider one.
     #[cfg(target_os = "android")]
-    if let Some(uri) = crate::android::content_uri(&file) {
-        request["rom_uri"] = json!(uri);
+    {
+        let uri = if launcher == "flycast" {
+            crate::android::document_uri(&file)
+        } else {
+            crate::android::content_uri(&file)
+        };
+        if let Some(uri) = uri {
+            request["rom_uri"] = json!(uri);
+        }
     }
     let plan = emulation_launch_plan_from(&core.native, core.status.config(), &request)
         .map_err(|error| named(error.error))?;

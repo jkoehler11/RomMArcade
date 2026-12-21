@@ -66,6 +66,7 @@ commands.allow = [
   "core_player_command",
   "core_window_action",
   "core_window_fullscreen",
+  "core_android_ask_storage",
   "core_android_open_url",
   "core_android_open_app",
   "core_deeplink_get",

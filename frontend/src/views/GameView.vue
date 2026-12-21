@@ -10,6 +10,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { usePlatformsQuery, useRomQuery } from '@/composables/queries'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
+import { useToasts } from '@/composables/useToasts'
 import { shortDate } from '@/lib/format'
 import { isAndroidShell } from '@/lib/tauri'
 import { withInstallJob } from '@/lib/rom'
@@ -27,6 +28,7 @@ import GameMediaTab from '@/components/game/GameMediaTab.vue'
 import GameNotesTab from '@/components/game/GameNotesTab.vue'
 import GamePatcherTab from '@/components/game/GamePatcherTab.vue'
 import GamePlayTimeCard from '@/components/game/GamePlayTimeCard.vue'
+import EmulatorFilesDialog from '@/components/game/EmulatorFilesDialog.vue'
 import GameSavesTab from '@/components/game/GameSavesTab.vue'
 import GameSoundtrackTab from '@/components/game/GameSoundtrackTab.vue'
 import GameStatesTab from '@/components/game/GameStatesTab.vue'
@@ -40,6 +42,7 @@ const queryClient = useQueryClient()
 const status = useStatusStore()
 const downloads = useDownloadsStore()
 const actions = useRomActions()
+const toasts = useToasts()
 const platformsQuery = usePlatformsQuery()
 const id = computed(() => Number(route.params.id || 0))
 const romQuery = useRomQuery(id)
@@ -148,6 +151,88 @@ const playError = computed(() => (actions.playError.value && Number(actions.play
   ? actions.playError.value
   : null))
 
+interface PermissionDialog {
+  kind: 'files' | 'storage'
+  emulator: string
+  title: string
+  message: string
+  primaryLabel: string
+  busyLabel?: string
+  secondaryLabel: string
+}
+const permissionBusy = ref(false)
+const permissionDialog = computed<PermissionDialog | null>(() => {
+  const error = playError.value
+  if (!error) return null
+  if (error.emulatorFiles) {
+    const name = error.emulatorFiles.name || 'the emulator'
+    return {
+      kind: 'files',
+      emulator: error.emulatorFiles.emulator,
+      title: `Connect ${name}'s files`,
+      message: error.message,
+      primaryLabel: error.emulatorFiles.emulator === 'dolphin' ? 'Connect Dolphin saves' : 'Connect files',
+      busyLabel: 'Waiting for picker…',
+      secondaryLabel: 'Not now',
+    }
+  }
+  if (error.needsStorageAccess) {
+    return {
+      kind: 'storage',
+      emulator: '',
+      title: 'Allow file access',
+      message: error.message,
+      primaryLabel: 'Open All files access',
+      busyLabel: 'Opening…',
+      secondaryLabel: 'Try again',
+    }
+  }
+  return null
+})
+const permissionOpen = computed({
+  get: () => Boolean(permissionDialog.value),
+  set: (value: boolean) => {
+    if (!value && !permissionBusy.value) actions.clearPlayError()
+  },
+})
+
+async function permissionPrimary(): Promise<void> {
+  const info = permissionDialog.value
+  if (!info || permissionBusy.value) return
+  if (info.kind === 'files') {
+    if (info.emulator !== 'dolphin') return
+    permissionBusy.value = true
+    try {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const result = await invoke<{ connected?: boolean }>('core_dolphin_connect')
+      if (result?.connected) {
+        actions.clearPlayError()
+        await actions.playRom(id.value)
+      }
+    } catch (error) {
+      toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    } finally {
+      permissionBusy.value = false
+    }
+    return
+  }
+  permissionBusy.value = true
+  try {
+    await api.androidAskStorage()
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    permissionBusy.value = false
+  }
+}
+
+function permissionSecondary(): void {
+  const info = permissionDialog.value
+  if (!info) return
+  actions.clearPlayError()
+  if (info.kind === 'storage') void actions.playRom(id.value)
+}
+
 function selectTab(tab: string): void {
   void router.replace(`/game/${id.value}/${tab}`)
 }
@@ -207,11 +292,23 @@ watch(id, () => {
   </EmptyState>
 
   <template v-else>
+    <EmulatorFilesDialog
+      v-if="permissionDialog"
+      v-model:visible="permissionOpen"
+      :title="permissionDialog.title"
+      :message="permissionDialog.message"
+      :primary-label="permissionDialog.primaryLabel"
+      :busy-label="permissionDialog.busyLabel"
+      :secondary-label="permissionDialog.secondaryLabel"
+      :busy="permissionBusy"
+      @primary="permissionPrimary"
+      @secondary="permissionSecondary"
+    />
     <GameHero :rom="rom" :platform-slug="platformSlug" />
 
     <div class="game-messages">
       <Banner
-        v-if="playError"
+        v-if="playError && !permissionDialog"
         tone="bad"
         title="The game did not start"
         :text="playError.message"

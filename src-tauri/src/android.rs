@@ -133,6 +133,20 @@ pub fn content_uri(file: &Path) -> Option<String> {
     Some(content_uri_for(&relative))
 }
 
+/// A shared-storage `DocumentsProvider` link for `file`: Flycast resolves
+/// game files through `DocumentsContract`, which does not understand a
+/// FileProvider URI.  The system external-storage provider does, and Flycast
+/// keeps SAF access through the launch's read grant.
+pub fn document_uri(file: &Path) -> Option<String> {
+    let relative = shared_relative(file, &shared_storage())?;
+    let relative = relative.to_string_lossy().replace('\\', "/");
+    let id = format!("primary:{relative}");
+    Some(format!(
+        "content://com.android.externalstorage.documents/document/{}",
+        encode(&id)
+    ))
+}
+
 /// The file's path below shared storage, resolving Android's two names for
 /// the same folder: `EXTERNAL_STORAGE` is `/sdcard` (a symlink through
 /// `/storage/self/primary`), while FileProvider's root is `/storage/emulated/0`.
