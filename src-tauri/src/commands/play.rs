@@ -236,6 +236,20 @@ fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path)
         "config.first_run",
         json!({"emulator": emulator, "dry_run": false}),
     );
+    // Android keeps Dolphin's Dolphin.ini in its private folder, where
+    // EmuLibrary's config paths cannot reach it.  The connected Dolphin
+    // DocumentsProvider tree can: write the same first-run answers there so
+    // the NKit warning and usage-statistics question never appear.
+    #[cfg(target_os = "android")]
+    if emulator == "dolphin" {
+        match crate::android::prepare_dolphin_first_run() {
+            Ok(answer) if answer["changed"] == true => {
+                log("play: wrote Dolphin first-run settings".into());
+            }
+            Ok(_) => {}
+            Err(error) => log(format!("play: Dolphin first-run settings: {error}")),
+        }
+    }
     let name = file.to_string_lossy().to_lowercase();
     if emulator == "dolphin" && NKIT.iter().any(|end| name.ends_with(end)) {
         tell(
@@ -453,7 +467,9 @@ pub fn finish_pending(core: &CoreState) -> Value {
         match game.after_play(&pending.synced) {
             Ok(sent) => {
                 if sent > 0 {
-                    log(format!("save sync: sent {sent} save(s) after Dolphin closed"));
+                    log(format!(
+                        "save sync: sent {sent} save(s) after Dolphin closed"
+                    ));
                 }
                 json!({"handled": true, "uploaded": sent})
             }

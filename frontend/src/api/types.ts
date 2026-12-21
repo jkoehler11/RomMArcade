@@ -1161,6 +1161,8 @@ export interface InstallMethod {
   applicable?: boolean
   available?: boolean
   reason?: string | null
+  /** The install page for a manual method (Play Store or the emulator's downloads). */
+  source?: string | null
   notes?: string[]
 }
 

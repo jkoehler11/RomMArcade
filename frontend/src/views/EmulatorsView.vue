@@ -16,7 +16,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
+import { installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -193,9 +193,37 @@ async function choose(row: Emulator): Promise<void> {
   }
 }
 
+let waitingForStore = false
+
+function refreshWhenBackFromStore(): void {
+  if (waitingForStore) return
+  waitingForStore = true
+  const onVisible = () => {
+    if (document.hidden) return
+    waitingForStore = false
+    document.removeEventListener('visibilitychange', onVisible)
+    void refreshAll()
+  }
+  document.addEventListener('visibilitychange', onVisible)
+}
+
 async function install(row: Emulator): Promise<void> {
   const method = (row.install_methods || []).find((entry) => entry.applicable && entry.available)
   if (!method) {
+    const source = installSource(row, android)
+    if (source) {
+      try {
+        await api.androidOpenUrl(source)
+        toasts.toast(
+          `Install ${row.name} from ${installLabel(row, android)}. The list refreshes when you come back.`,
+          'info',
+        )
+        refreshWhenBackFromStore()
+      } catch (error) {
+        toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+      }
+      return
+    }
     toasts.toast(`No install method is available for ${row.name} on this machine.`, 'bad')
     return
   }
@@ -512,8 +540,8 @@ const android = isAndroidShell()
             <div class="row">
               <button v-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
               <button v-if="row.installed && ['flatpak', 'appimage'].includes(String(row.installs?.[0]?.kind || ''))" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
-              <span v-else-if="!row.installed && !installable(row)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
-              <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> Install</button>
+              <span v-else-if="!row.installed && !installable(row, android)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
+              <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> {{ installLabel(row, android) }}</button>
             </div>
           </div>
         </div>

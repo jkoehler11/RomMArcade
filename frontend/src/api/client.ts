@@ -572,6 +572,10 @@ export const api = {
       body: { fullscreen },
     })
   },
+  androidOpenUrl: async (url: string) => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<Record<string, unknown>>('core_android_open_url', { url })
+  },
   windowAction: async (action: 'minimize' | 'maximize' | 'close' | 'drag', point?: { x: number; y: number }) => {
     return request<{ supported: boolean; maximized?: boolean | null }>(`/api/window/${action}`, { method: 'POST', body: point ?? {} })
   },

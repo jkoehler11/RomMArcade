@@ -92,6 +92,14 @@ pub fn open_app(package: &str) -> Result<(), String> {
     call("openApp", json!({"package": package})).map(|_| ())
 }
 
+/// Open a web page or store listing in the browser or Play Store.
+pub fn open_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only web links can be opened.".into());
+    }
+    call("openUrl", json!({"url": url})).map(|_| ())
+}
+
 /// Whether the app may write to shared storage outside its own folders.
 pub fn storage_granted() -> bool {
     call("storageAccess", json!({}))
@@ -171,9 +179,8 @@ fn encode(text: &str) -> String {
 /// Whether and where Dolphin's save folder is mirrored, and whether Dolphin is
 /// installed at all.
 pub fn dolphin_status() -> Value {
-    call("dolphinStatus", json!({})).unwrap_or_else(|error| {
-        json!({"supported": false, "connected": false, "error": error})
-    })
+    call("dolphinStatus", json!({}))
+        .unwrap_or_else(|error| json!({"supported": false, "connected": false, "error": error}))
 }
 
 /// Opens Android's folder picker for Dolphin's DocumentsProvider and pulls its
@@ -192,6 +199,27 @@ pub fn pull_dolphin_saves() -> Result<Value, String> {
 /// a restored save is what the game opens.
 pub fn push_dolphin_saves() -> Result<Value, String> {
     call("dolphinPush", json!({}))
+}
+
+/// Dolphin's first-run answers, applied to its own `Config/Dolphin.ini`
+/// through the connected DocumentsProvider tree.  On Android that folder is
+/// private, so the desktop command-line switches and EmuLibrary config files
+/// cannot reach it.  Without a connected tree this is a no-op.
+pub fn prepare_dolphin_first_run() -> Result<Value, String> {
+    let read = call("dolphinConfigRead", json!({}))?;
+    if read["connected"] != true {
+        return Ok(json!({"connected": false, "changed": false}));
+    }
+    let existing = read["text"].as_str().unwrap_or("");
+    let merged = crate::domain::launching::merge_dolphin_first_run(existing);
+    if merged == existing {
+        return Ok(json!({"connected": true, "changed": false}));
+    }
+    let written = call("dolphinConfigWrite", json!({"text": merged}))?;
+    if written["connected"] != true {
+        return Ok(json!({"connected": false, "changed": false}));
+    }
+    Ok(json!({"connected": true, "changed": true}))
 }
 
 /// Whether `path` is in shared storage, where other apps can read it.  The

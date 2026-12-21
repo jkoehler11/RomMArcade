@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { installable, notInstallableLine } from '@/lib/emulatorState'
+import { installLabel, installSource, installable, notInstallableLine } from '@/lib/emulatorState'
 
 describe('installable', () => {
   it('is true only when an install method applies to this machine', () => {
@@ -7,8 +7,52 @@ describe('installable', () => {
     expect(installable({ install_methods: [{ applicable: false }, { applicable: false }] })).toBe(false)
     expect(installable({ install_methods: [] })).toBe(false)
     expect(installable({})).toBe(false)
-    // RetroArch on Android: the Play Store method applies, even if done by hand.
-    expect(installable({ install_methods: [{ applicable: false }, { applicable: true }] })).toBe(true)
+    // RetroArch on Android: the Play Store method applies, even though it is
+    // done by hand and the app only opens the store page.
+    expect(installable({
+      install_methods: [{ applicable: true, available: true, type: 'flatpak' }],
+    })).toBe(true)
+  })
+
+  it('offers the Play Store for a manual Android method instead of an install job', () => {
+    const retroarch = {
+      install_methods: [{
+        id: 'android',
+        type: 'manual',
+        applicable: true,
+        available: false,
+        source: 'https://play.google.com/store/apps/details?id=com.retroarch',
+      }],
+    }
+    expect(installable(retroarch)).toBe(false)
+    expect(installable(retroarch, true)).toBe(true)
+    expect(installSource(retroarch, true)).toBe('https://play.google.com/store/apps/details?id=com.retroarch')
+    expect(installSource(retroarch, false)).toBeNull()
+    expect(installLabel(retroarch, true)).toBe('Play Store')
+  })
+
+  it('names a non-Play download page as an open page', () => {
+    const armsx2 = {
+      install_methods: [{
+        type: 'manual',
+        applicable: true,
+        available: false,
+        source: 'https://github.com/ARMSX2/ARMSX2/releases',
+      }],
+    }
+    expect(installLabel(armsx2, true)).toBe('Open page')
+    expect(installSource(armsx2, true)).toBe('https://github.com/ARMSX2/ARMSX2/releases')
+  })
+
+  it('keeps a download job ahead of the manual page on Android', () => {
+    const row = {
+      install_methods: [
+        { type: 'manual', applicable: true, available: false, source: 'https://example.test/app' },
+        { type: 'flatpak', applicable: true, available: true },
+      ],
+    }
+    expect(installSource(row, true)).toBeNull()
+    expect(installLabel(row, true)).toBe('Install')
   })
 
   it('names the phone when the phone has no build', () => {

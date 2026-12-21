@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 
@@ -8,6 +8,12 @@ const state = vi.hoisted(() => ({
   pending: [] as string[],
   data: {} as Record<string, unknown>,
   invalidated: [] as unknown[],
+  android: false,
+}))
+
+vi.mock('@/lib/tauri', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/tauri')>()),
+  isAndroidShell: () => state.android,
 }))
 
 vi.mock('@tanstack/vue-query', () => ({
@@ -41,9 +47,15 @@ vi.mock('@/composables/useUpdates', () => ({
 
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
-vi.mock('@/api/client', () => ({ api: { emulationCoreInstall: vi.fn(async () => ({})) } }))
+vi.mock('@/api/client', () => ({
+  api: {
+    emulationCoreInstall: vi.fn(async () => ({})),
+    androidOpenUrl: vi.fn(async (url: string) => ({ opened: url })),
+  },
+}))
 
 import PlatformEmulatorsDialog from '@/components/platform/PlatformEmulatorsDialog.vue'
+import { api } from '@/api/client'
 
 const PLATFORM = { id: 12, name: 'gba', slug: 'gba', fs_slug: 'gba', display_name: 'Game Boy Advance' }
 
@@ -172,5 +184,36 @@ describe('the platform emulator dialog', () => {
     // so installing the core here has to mark that entry stale too.
     expect(state.invalidated).toContainEqual(['rom'])
     expect(state.invalidated).toContainEqual(['platforms'])
+  })
+
+  it('opens the Play Store for an emulator Android has to install by hand', async () => {
+    state.android = true
+    const source = 'https://play.google.com/store/apps/details?id=com.retroarch'
+    const wrapper = mountDialog(baseData({
+      emulators: {
+        emulators: [{
+          id: 'retroarch',
+          name: 'RetroArch',
+          installed: false,
+          install_methods: [{
+            id: 'android',
+            type: 'manual',
+            applicable: true,
+            available: false,
+            source,
+          }],
+        }],
+      },
+    }))
+    expect(wrapper.find('[data-test="no-install"]').exists()).toBe(false)
+    const store = wrapper.findAll('button').find((button) => button.text().includes('Play Store'))
+    expect(store).toBeTruthy()
+    await store!.trigger('click')
+    await flushPromises()
+    expect(api.androidOpenUrl).toHaveBeenCalledWith(source)
+  })
+
+  afterEach(() => {
+    state.android = false
   })
 })

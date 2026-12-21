@@ -303,6 +303,92 @@ object DolphinMirror {
         return out
     }
 
+    /** A direct child of [parentId] with this display name, if Dolphin has it. */
+    private fun findChild(
+        ctx: Context,
+        tree: Uri,
+        parentId: String,
+        name: String,
+        directory: Boolean,
+    ): String? {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val cursor = ctx.contentResolver.query(children, null, null, null, null) ?: return null
+        cursor.use {
+            val idAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeAt = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (it.moveToNext()) {
+                val childId = it.getString(idAt) ?: continue
+                val childName = it.getString(nameAt) ?: continue
+                val mime = it.getString(mimeAt) ?: ""
+                if (childName == name && (mime == MIME_DIR) == directory) return childId
+            }
+        }
+        return null
+    }
+
+    /** Config/Dolphin.ini under Dolphin's user folder; created when [create]. */
+    private fun configDocument(ctx: Context, tree: Uri, create: Boolean): String? {
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        var configId = findChild(ctx, tree, root, "Config", true)
+        if (configId == null) {
+            if (!create) return null
+            val made = DocumentsContract.createDocument(
+                ctx.contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, root),
+                MIME_DIR,
+                "Config",
+            ) ?: throw IOException("Dolphin would not make its Config folder.")
+            configId = documentId(made)
+        }
+        var fileId = findChild(ctx, tree, configId, "Dolphin.ini", false)
+        if (fileId == null) {
+            if (!create) return null
+            val made = DocumentsContract.createDocument(
+                ctx.contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, configId),
+                "application/octet-stream",
+                "Dolphin.ini",
+            ) ?: throw IOException("Dolphin would not make Config/Dolphin.ini.")
+            fileId = documentId(made)
+        }
+        return fileId
+    }
+
+    /** Read Dolphin.ini so the Rust side can merge first-run settings. */
+    fun readConfig(activity: Activity, invoke: Invoke) {
+        runIo(activity, invoke) { ctx, tree ->
+            val out = JSObject()
+            val id = configDocument(ctx, tree, create = false)
+            if (id == null) {
+                out.put("exists", false)
+                out.put("text", "")
+                return@runIo out
+            }
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+            val text = ctx.contentResolver.openInputStream(uri)
+                ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?: throw IOException("Could not read Dolphin.ini from Dolphin.")
+            out.put("exists", true)
+            out.put("text", text)
+            return@runIo out
+        }
+    }
+
+    /** Replace Dolphin.ini with the merged first-run settings. */
+    fun writeConfig(activity: Activity, invoke: Invoke) {
+        val text = invoke.getArgs().optString("text")
+        runIo(activity, invoke) { ctx, tree ->
+            val id = configDocument(ctx, tree, create = true)
+                ?: throw IOException("Dolphin has no Config folder to write.")
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+            val output = ctx.contentResolver.openOutputStream(uri, "wt")
+                ?: throw IOException("Could not write Dolphin.ini in Dolphin.")
+            output.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            JSObject().put("written", true)
+        }
+    }
+
     private fun runIo(activity: Activity, invoke: Invoke, work: (Context, Uri) -> JSObject) {
         val uri = storedUri(activity)
         if (uri == null) {
