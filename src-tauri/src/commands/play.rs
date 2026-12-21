@@ -583,8 +583,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     });
     // Every emulator but RetroArch opens a game on Android by a content://
     // link, which RomMArcade grants for the launch.  Flycast's file handling
-    // needs the system external-storage DocumentsProvider URI, not the app's
-    // FileProvider one.
+    // needs RomMArcade's DocumentsProvider URI, not its FileProvider one.
     #[cfg(target_os = "android")]
     {
         let uri = if launcher == "flycast" {

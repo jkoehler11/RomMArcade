@@ -133,17 +133,16 @@ pub fn content_uri(file: &Path) -> Option<String> {
     Some(content_uri_for(&relative))
 }
 
-/// A shared-storage `DocumentsProvider` link for `file`: Flycast resolves
-/// game files through `DocumentsContract`, which does not understand a
-/// FileProvider URI.  The system external-storage provider does, and Flycast
-/// keeps SAF access through the launch's read grant.
+/// A document URI from RomMArcade's own read-only DocumentsProvider:
+/// Flycast resolves game files through `DocumentsContract`, which does not
+/// understand a FileProvider URI.  The provider exposes only the RomMArcade
+/// folder and checks the launch's read grant before opening a file.
 pub fn document_uri(file: &Path) -> Option<String> {
     let relative = shared_relative(file, &shared_storage())?;
     let relative = relative.to_string_lossy().replace('\\', "/");
-    let id = format!("primary:{relative}");
     Some(format!(
-        "content://com.android.externalstorage.documents/document/{}",
-        encode(&id)
+        "content://com.rommarcade.app.documents/document/{}",
+        encode(&relative)
     ))
 }
 
