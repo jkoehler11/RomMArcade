@@ -452,6 +452,9 @@ describe('Rust core transport mapping', () => {
       command: 'core_servers_activate',
       args: { id: 'srv-1' },
     })
+    expect(routeToCommand('POST', '/api/link/open')).toEqual({ command: 'core_link_open', args: {} })
+    expect(routeToCommand('GET', '/api/link')).toEqual({ command: 'core_link_status', args: {} })
+    expect(routeToCommand('POST', '/api/link/close')).toEqual({ command: 'core_link_close', args: {} })
     expect(routeToCommand('POST', '/api/config/pair/start', { url: 'http://x' })).toEqual({
       command: 'core_pair_start',
       args: { body: { url: 'http://x' } },

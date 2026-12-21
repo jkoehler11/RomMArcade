@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { api } from '@/api/client'
-import type { PairStart } from '@/api/types'
+import type { LinkOpen, LinkStatus, PairStart } from '@/api/types'
+import { isAndroidShell } from '@/lib/tauri'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 const router = useRouter()
+const route = useRoute()
 const status = useStatusStore()
 const toasts = useToasts()
 
@@ -29,6 +31,100 @@ const pair = ref<PairStart | null>(null)
 const pairState = ref('')
 let pairTimer: ReturnType<typeof setTimeout> | undefined
 let pairStarted = 0
+
+// Set up with your phone (#624): step 0 shows a QR code the phone app scans.
+// A phone does not link itself, so the Android app never offers it.
+const phoneOffered = !isAndroidShell()
+const onWindows = typeof navigator !== 'undefined' && /\bWindows\b/.test(navigator.userAgent)
+const link = ref<LinkOpen | null>(null)
+const linkState = ref<LinkStatus | null>(null)
+const linkError = ref('')
+const linkOpening = ref(false)
+let linkTimer: ReturnType<typeof setTimeout> | undefined
+
+const linkLine = computed(() => {
+  const state = linkState.value
+  switch (state?.phase) {
+    case 'pairing':
+      return `Your phone sent ${state.server || 'a RomM server'}. Approve the arcade on your phone.`
+    case 'linked':
+      return `Linked to ${state.server || 'RomM'}${state.user ? ` as ${state.user}` : ''}`
+    case 'denied':
+      return 'Your phone declined. Show a new code to try again.'
+    case 'expired':
+    case 'closed':
+      return 'This code expired. Show a new code to try again.'
+    case 'failed':
+      return state.error || 'Linking failed. Show a new code to try again.'
+    default:
+      return ''
+  }
+})
+const linkOver = computed(() => ['denied', 'expired', 'closed', 'failed'].includes(linkState.value?.phase || ''))
+const minutesLeft = computed(() => Math.max(1, Math.ceil((linkState.value?.expires_in ?? link.value?.expires_in ?? 600) / 60)))
+
+async function openLink(): Promise<void> {
+  linkOpening.value = true
+  linkError.value = ''
+  try {
+    link.value = await api.linkOpen()
+    linkState.value = link.value.state
+    scheduleLink()
+  } catch (error) {
+    link.value = null
+    linkError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    linkOpening.value = false
+  }
+}
+
+function scheduleLink(): void {
+  clearTimeout(linkTimer)
+  linkTimer = setTimeout(pollLink, 1000)
+}
+
+async function pollLink(): Promise<void> {
+  if (step.value !== 0 || !link.value) return
+  try {
+    linkState.value = await api.linkStatus()
+  } catch {
+    /* keep showing the last state */
+  }
+  if (linkState.value?.phase === 'linked') {
+    await status.load()
+    await loadLayout()
+    url.value = status.server.value.url || url.value
+    setTimeout(() => {
+      if (step.value === 0) step.value = 3
+    }, 1500)
+    return
+  }
+  if (!linkOver.value) scheduleLink()
+}
+
+async function closeLink(): Promise<void> {
+  clearTimeout(linkTimer)
+  if (!link.value) return
+  link.value = null
+  try {
+    await api.linkClose()
+  } catch {
+    /* the listener closes itself after ten minutes */
+  }
+}
+
+async function usePhone(): Promise<void> {
+  step.value = 0
+  linkState.value = null
+  // Windows Firewall asks the first time the app listens on the network, so
+  // the screen says why before it opens the port.
+  if (!onWindows) await openLink()
+}
+
+async function withoutPhone(): Promise<void> {
+  await closeLink()
+  step.value = 1
+}
 
 const layout = ref<Awaited<ReturnType<typeof api.emulationLayout>> | null>(null)
 const preset = ref('')
@@ -172,6 +268,10 @@ async function finish(): Promise<void> {
 }
 
 onMounted(async () => {
+  if (phoneOffered && route.query.phone === '1' && !status.status.value?.configured) {
+    await usePhone()
+    return
+  }
   if (status.status.value?.configured) {
     url.value = status.server.value.url || url.value
     name.value = status.server.value.name || name.value
@@ -180,7 +280,10 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(() => clearTimeout(pairTimer))
+onBeforeUnmount(() => {
+  clearTimeout(pairTimer)
+  void closeLink()
+})
 </script>
 
 <template>
@@ -190,13 +293,39 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
       <h1 class="page-title">Let's connect your library</h1>
       <p class="page-sub">Three steps: the RomM address, how RomMArcade signs in, and where games live on this machine.</p>
       <ol class="setup-steps">
-        <li :class="{ active: step === 1, done: step > 1 }">Server</li>
+        <li :class="{ active: step <= 1, done: step > 1 }">Server</li>
         <li :class="{ active: step === 2, done: step > 2 }">Sign in</li>
         <li :class="{ active: step === 3 }">Game folders</li>
       </ol>
     </header>
 
-    <div v-if="step === 1" class="card setup-card">
+    <div v-if="step === 0" class="card setup-card phone-card">
+      <h2>Set up with your phone</h2>
+      <template v-if="onWindows && !link && !linkOpening && !linkError">
+        <p class="sub">Your phone finds this machine on the local network. Windows will ask whether RomMArcade may use the network: allow it on private networks. The code works for ten minutes and the machine stops listening when this screen closes.</p>
+        <div class="row center" style="margin-top:16px">
+          <button class="btn primary" type="button" @click="openLink"><AppIcon name="arrow" /> Show the code</button>
+        </div>
+      </template>
+      <div v-else-if="linkOpening" class="phone-wait"><span class="spinner" /> Getting a code…</div>
+      <p v-else-if="linkError" class="hint bad">{{ linkError }}</p>
+      <template v-else-if="link">
+        <div v-if="!linkOver && linkState?.phase !== 'linked'" class="phone-qr" role="img" :aria-label="`QR code for ${link.name}`" v-html="link.qr_svg" />
+        <div class="phone-name">{{ link.name }}</div>
+        <p v-if="linkState?.phase === 'waiting'" class="sub">Scan this with the RomMArcade app on your phone.</p>
+        <p v-if="linkLine" class="hint" :class="{ good: linkState?.phase === 'linked', bad: linkOver }" data-test="link-line">
+          <span v-if="linkState?.phase === 'pairing'" class="spinner" /> {{ linkLine }}
+        </p>
+        <div v-if="linkState?.phase === 'pairing' && linkState.user_code" class="pair-code">{{ linkState.user_code }}</div>
+        <p v-if="linkState?.phase === 'waiting'" class="hint mono">This machine is at {{ link.address }} · the code works for {{ minutesLeft }} more min</p>
+      </template>
+      <div class="row center" style="margin-top:18px">
+        <button v-if="linkOver || linkError" class="btn" type="button" @click="openLink"><AppIcon name="refresh" /> New code</button>
+        <button class="btn ghost" type="button" data-test="without-phone" @click="withoutPhone">Set up without a phone</button>
+      </div>
+    </div>
+
+    <div v-else-if="step === 1" class="card setup-card">
       <h2>1 · The RomM server</h2>
       <p class="sub">The address you open RomM at in a browser. A hostname defaults to HTTPS; a LAN address can be http.</p>
       <div class="form-grid">
@@ -211,6 +340,9 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
       </div>
       <p v-if="testLine" class="hint" :class="testTone">{{ testLine }}</p>
       <div class="row end" style="margin-top:16px">
+        <button v-if="phoneOffered" class="btn ghost" type="button" data-test="use-phone" @click="usePhone">
+          <AppIcon name="arrow" /> Set up with your phone
+        </button>
         <button class="btn" type="button" :disabled="testing || !url.trim()" @click="test">
           <span v-if="testing" class="spinner" /><AppIcon v-else name="refresh" /> Test
         </button>
@@ -313,5 +445,11 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
 .pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(10,13,24,.4); }
 .pair-code { font-family: var(--mono); font-size: 30px; letter-spacing: .18em; color: var(--cyan); }
 .pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.phone-card { display: grid; justify-items: center; text-align: center; gap: 6px; }
+.phone-qr { width: min(300px, 70vw); aspect-ratio: 1; padding: 10px; background: #fff; border-radius: 12px; margin: 10px 0 4px; }
+.phone-qr :deep(svg) { width: 100%; height: 100%; display: block; }
+.phone-name { font-size: 18px; font-weight: 600; }
+.phone-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 24px; }
+.row.center { justify-content: center; }
 .pair-wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 </style>

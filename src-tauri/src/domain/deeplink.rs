@@ -107,7 +107,7 @@ fn split_fragment_query(rest: &str) -> (&str, &str) {
 
 /// `urllib.parse.parse_qs` with `keep_blank_values=False`: first non-empty
 /// value per key, percent-decoded with `+` as space.
-fn query_values(query: &str) -> std::collections::HashMap<String, String> {
+pub(crate) fn query_values(query: &str) -> std::collections::HashMap<String, String> {
     let mut values = std::collections::HashMap::new();
     for pair in query.split('&') {
         let Some((key, value)) = pair.split_once('=') else {
