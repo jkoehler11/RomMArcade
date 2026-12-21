@@ -17,7 +17,8 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { invalidateEmulatorState } from '@/lib/emulatorState'
+import { installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
+import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
@@ -265,6 +266,7 @@ watch(() => props.visible, (open) => {
   tab.value = props.initialTab || 'emulator'
   void Promise.all([infoQuery.refetch(), emulatorsQuery.refetch(), updatesQuery.refetch(), savesQuery.refetch(), inputQuery.refetch()])
 })
+const android = isAndroidShell()
 </script>
 
 <template>
@@ -368,7 +370,8 @@ watch(() => props.visible, (open) => {
                   <button v-if="row.installed && (row.installs?.[0]?.kind === 'flatpak' || row.installs?.[0]?.kind === 'appimage')" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">
                     Uninstall
                   </button>
-                  <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)">
+                  <span v-else-if="!row.installed && !installable(row)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
+              <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)">
                     <AppIcon name="download" /> Install
                   </button>
                 </div>

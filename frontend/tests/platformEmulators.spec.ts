@@ -131,6 +131,24 @@ describe('the platform emulator dialog', () => {
     expect(warnings).not.toContain('Install one below to make this platform playable.')
   })
 
+  it('says an emulator with no way to install here has no build, without an Install button', () => {
+    const wrapper = mountDialog(baseData({
+      emulators: {
+        emulators: [
+          { id: 'pcsx2', name: 'PCSX2', installed: false, install_methods: [{ id: 'flatpak', type: 'flatpak', applicable: false, available: false }] },
+          { id: 'mgba', name: 'mGBA', installed: false, install_methods: [{ id: 'flatpak', type: 'flatpak', applicable: true, available: true }] },
+          { id: 'retroarch', name: 'RetroArch', installed: true },
+        ],
+      },
+    }))
+    const text = wrapper.text()
+    expect(wrapper.findAll('[data-test="no-install"]')).toHaveLength(1)
+    expect(wrapper.get('[data-test="no-install"]').text()).toBe('Not available for this system')
+    // mGBA can be installed, PCSX2 cannot: one Install button.
+    expect(wrapper.findAll('button').filter((button) => button.text().includes('Install') && !button.text().includes('core'))).toHaveLength(1)
+    expect(text).toContain('PCSX2')
+  })
+
   it('shows the pad count in a green box and the reason in an amber one', () => {
     const connected = mountDialog(baseData({ input: { pads: [{ name: '8BitDo', connected: true }], supported: true } }))
     const okBox = connected.findAll('.bios-banner.ok').find((box) => box.text().includes('pad'))
