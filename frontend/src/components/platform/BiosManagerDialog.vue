@@ -123,6 +123,24 @@ const missingRows = computed(() => {
 })
 const canRepair = computed(() => statuses.value.some((entry) => entry.can_repair))
 
+/** The RomM firmware row that satisfies a catalogue entry, if RomM has one. */
+function rommFileFor(entry: BiosStatus): Firmware | undefined {
+  const names = new Set(
+    [entry.name, ...(entry.aliases || [])].map((name) => String(name || '').toLowerCase()),
+  )
+  return firmware.value.find((file) => names.has(String(file.file_name).toLowerCase()))
+}
+
+function downloadingEntry(entry: BiosStatus): boolean {
+  const file = rommFileFor(entry)
+  return Boolean(file && busyIds.value.has(file.id))
+}
+
+function downloadRequired(entry: BiosStatus): void {
+  const file = rommFileFor(entry)
+  if (file) void download(file)
+}
+
 watch(() => props.visible, (open) => {
   if (!open) return
   filter.value = ''
@@ -294,7 +312,16 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
             <div v-if="entry.status === 'invalid'" class="note">{{ entry.actual_size || 0 }} bytes, expected {{ entry.size || 0 }}</div>
             <div v-else-if="(entry.status === 'alias' || entry.status === 'misplaced') && entry.found" class="note">Found {{ entry.found }}</div>
           </div>
-          <span class="chip" :class="entry.status === 'present' ? 'ok' : ''">{{ STATUS_LABEL[entry.status] || entry.status }}</span>
+          <button
+            v-if="entry.status === 'missing' && rommFileFor(entry)"
+            class="btn small"
+            type="button"
+            :disabled="downloadingEntry(entry)"
+            @click="downloadRequired(entry)"
+          >
+            <AppIcon name="download" /> {{ downloadingEntry(entry) ? 'Downloading…' : 'Download' }}
+          </button>
+          <span v-else class="chip" :class="entry.status === 'present' ? 'ok' : ''">{{ STATUS_LABEL[entry.status] || entry.status }}</span>
         </div>
         <button v-if="canRepair" class="btn small" type="button" style="margin-top:8px" @click="repair">
           <AppIcon name="refresh" /> Fix placement

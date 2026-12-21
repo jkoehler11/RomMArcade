@@ -55,6 +55,7 @@ vi.mock('primevue/useconfirm', () => ({
   useConfirm: () => ({ require: vi.fn() }),
 }))
 
+import { api } from '@/api/client'
 import BiosManagerDialog from '@/components/platform/BiosManagerDialog.vue'
 
 const DialogStub = {
@@ -105,5 +106,25 @@ describe('the BIOS manager dialog', () => {
     const names: string[] = []
     for (const node of wrapper.findAll('.bios-name')) names.push(node.text())
     expect(names).toEqual(['gba_bios.bin EU', 'gba_bios.bin EU'])
+  })
+
+  it('replaces Missing with a download when RomM holds the file', async () => {
+    const previousStatus = PLATFORM.local.bios_status
+    const previousFirmware = DATA.firmware
+    try {
+      PLATFORM.local.bios_status = [{ name: 'gba_bios.bin', status: 'missing', region: 'EU' }] as typeof PLATFORM.local.bios_status
+      DATA.firmware = { firmware: [{ id: 5, file_name: 'gba_bios.bin', file_size_bytes: 16384, region: 'EU' }] }
+      const wrapper = mountDialog()
+      const required = wrapper.find('.bios-required')
+      expect(required.text()).not.toContain('Missing')
+      expect(required.find('.chip').exists()).toBe(false)
+      const button = required.find('button')
+      expect(button.text()).toContain('Download')
+      await button.trigger('click')
+      expect(api.bios).toHaveBeenCalledWith(12, 5)
+    } finally {
+      PLATFORM.local.bios_status = previousStatus
+      DATA.firmware = previousFirmware
+    }
   })
 })
