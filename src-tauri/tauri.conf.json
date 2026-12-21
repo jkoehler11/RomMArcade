@@ -56,7 +56,10 @@
     "deep-link": {
       "desktop": {
         "schemes": ["rommarcade"]
-      }
+      },
+      "mobile": [
+        { "scheme": ["rommarcade"], "host": "link", "appLink": false }
+      ]
     }
   }
 }

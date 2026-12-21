@@ -20,6 +20,7 @@
     "@primeuix/themes": "2.0.3",
     "@tanstack/vue-query": "^5.108.4",
     "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-barcode-scanner": "^2.5.3",
     "@vueuse/core": "^15.1.0",
     "pdfjs-dist": "^6.5.438",
     "primevue": "4.5.5",

@@ -157,6 +157,17 @@ export const api = {
     request<import('./types').PairStart>('/api/config/pair/start', { method: 'POST', body, timeout: 40_000 }),
   pairPoll: (body: unknown) =>
     request<import('./types').PairPoll>('/api/config/pair/poll', { method: 'POST', body, timeout: 40_000 }),
+  arcades: () => request<import('./types').ArcadeList>('/api/arcades'),
+  arcadeSend: (body: { url: string }) =>
+    request<import('./types').ArcadeSent>('/api/arcades/send', { method: 'POST', body, timeout: 40_000 }),
+  arcadePending: (body: Record<string, unknown>) =>
+    request<import('./types').ArcadePending>('/api/arcades/pending', { method: 'POST', body, timeout: 40_000 }),
+  arcadeApprove: (body: Record<string, unknown>) =>
+    request<{ arcade: import('./types').LinkedArcade }>('/api/arcades/approve', { method: 'POST', body, timeout: 40_000 }),
+  arcadeDeny: (body: Record<string, unknown>) =>
+    request<{ ok: boolean }>('/api/arcades/deny', { method: 'POST', body, timeout: 40_000 }),
+  arcadeSelect: (id: string) => request<import('./types').ArcadeList>('/api/arcades/select', { method: 'POST', body: { id } }),
+  arcadeForget: (id: string) => request<import('./types').ArcadeList>('/api/arcades/forget', { method: 'POST', body: { id } }),
   linkOpen: () => request<import('./types').LinkOpen>('/api/link/open', { method: 'POST', body: {} }),
   linkStatus: () => request<import('./types').LinkStatus>('/api/link'),
   linkClose: () => request<{ ok: boolean }>('/api/link/close', { method: 'POST', body: {} }),

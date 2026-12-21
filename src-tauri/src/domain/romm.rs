@@ -1578,6 +1578,31 @@ impl RomMClient {
         self.json("POST", "/api/auth/device/token", &[], Some(&body), None)
     }
 
+    /// A waiting device, as the signed-in user sees it before approving.
+    pub fn device_pending(&self, user_code: &str) -> Result<Value, RomMError> {
+        let path = format!("/api/auth/device/pending/{}", quote_plus(user_code));
+        self.json("GET", &path, &[], None, None)
+    }
+
+    /// Approve a waiting device with these scopes, under this name.
+    pub fn device_approve(
+        &self,
+        user_code: &str,
+        scopes: &[String],
+        name: &str,
+    ) -> Result<Value, RomMError> {
+        let mut body = json!({"user_code": user_code, "approved_scopes": scopes});
+        if !name.trim().is_empty() {
+            body["device_name"] = json!(name.trim());
+        }
+        self.json("POST", "/api/auth/device/approve", &[], Some(&body), None)
+    }
+
+    pub fn device_deny(&self, user_code: &str) -> Result<Value, RomMError> {
+        let body = json!({"user_code": user_code});
+        self.json("POST", "/api/auth/device/deny", &[], Some(&body), None)
+    }
+
     pub fn probe(&self) -> Result<Value, RomMError> {
         let heartbeat = self.heartbeat()?;
         let system = heartbeat

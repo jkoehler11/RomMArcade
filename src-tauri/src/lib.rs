@@ -5,6 +5,7 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+pub mod arcades;
 pub mod backend;
 pub mod cli;
 pub mod commands;
@@ -187,6 +188,13 @@ pub fn run() {
             link::core_link_open,
             link::core_link_status,
             link::core_link_close,
+            arcades::core_arcades,
+            arcades::core_arcade_send,
+            arcades::core_arcade_pending,
+            arcades::core_arcade_approve,
+            arcades::core_arcade_deny,
+            arcades::core_arcade_select,
+            arcades::core_arcade_forget,
             commands::core::core_downloads_list,
             commands::core::core_downloads_cancel,
             commands::core::core_downloads_clear,
@@ -285,6 +293,8 @@ pub fn run() {
     }));
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::plugin());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
         .plugin(tauri_plugin_deep_link::init())
         // One gate for every command, before it runs: a ported write asks for

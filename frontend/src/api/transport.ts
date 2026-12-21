@@ -326,6 +326,13 @@ export function routeToCommand(
   if (upper === 'POST' && path === '/api/link/open') {
     return invocation('core_link_open', {})
   }
+  if (upper === 'GET' && path === '/api/arcades') {
+    return invocation('core_arcades', {})
+  }
+  const arcadeRoute = path.match(/^\/api\/arcades\/(send|pending|approve|deny|select|forget)$/)
+  if (upper === 'POST' && arcadeRoute) {
+    return invocation(`core_arcade_${arcadeRoute[1]}`, { body: body ?? {} })
+  }
   if (upper === 'GET' && path === '/api/link') {
     return invocation('core_link_status', {})
   }
