@@ -336,6 +336,19 @@ pub fn run() {
             // the page takes once (`GET /api/deeplink`); the Rust queue is
             // the one the Tauri window polls.
             let link_core = core_setup.clone();
+            // A phone started by a link (#626, an arcade's QR code) hands
+            // that first URL to `get_current`, not to the listener below.
+            #[cfg(mobile)]
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for raw in urls {
+                    match crate::domain::deeplink::parse_deeplink(raw.as_str()) {
+                        Ok(target) => {
+                            commands::core::deeplink_accept(&link_core, target);
+                        }
+                        Err(message) => println!("rommarcade: deep link {raw}: {message}"),
+                    }
+                }
+            }
             let link_app = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for raw in event.urls() {

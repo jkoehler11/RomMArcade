@@ -17,6 +17,7 @@ import type { ArcadePending, ArcadeSent } from '@/api/types'
 import { useArcades } from '@/composables/useArcades'
 import { useStatusStore } from '@/composables/useStatus'
 import { isAndroidShell } from '@/lib/tauri'
+import { scrollPageTo } from '@/lib/pageScroll'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 type Stage = 'start' | 'scanning' | 'sending' | 'password' | 'confirm' | 'saving' | 'done' | 'cancelled' | 'error' | 'signin'
@@ -169,6 +170,8 @@ function takeQuery(): void {
 }
 
 watch(() => route.query.url, takeQuery)
+// Each step opens at its top: the confirm card is taller than a phone screen.
+watch(stage, () => scrollPageTo(0))
 onMounted(() => {
   username.value = status.server.value?.user?.username || ''
   takeQuery()
