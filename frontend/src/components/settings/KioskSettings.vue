@@ -12,6 +12,10 @@ import AppIcon from '../ui/AppIcon.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import PinDialog from './PinDialog.vue'
 import LockTimingCard from './LockTimingCard.vue'
+import MachineSettings from './MachineSettings.vue'
+import { isAndroidShell } from '@/lib/tauri'
+
+const phone = isAndroidShell()
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -191,6 +195,7 @@ async function savePlatforms(next: string[]): Promise<void> {
 
 <template>
   <div class="kiosk-settings">
+    <MachineSettings v-if="!phone" />
     <div class="card">
       <div class="card-head">
         <div class="grow">

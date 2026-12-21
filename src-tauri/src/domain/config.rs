@@ -18,7 +18,7 @@ use crate::domain::paths;
 pub const CONFIG_VERSION: i64 = 2;
 pub const DEFAULT_PORT: u16 = 8790;
 
-pub const CONFIG_SECTIONS: [&str; 12] = [
+pub const CONFIG_SECTIONS: [&str; 13] = [
     "web",
     "emulation",
     "library",
@@ -31,7 +31,11 @@ pub const CONFIG_SECTIONS: [&str; 12] = [
     "platforms",
     "hardware",
     "controller",
+    "setup",
 ];
+
+/// How a machine is played: the two cards of the first screen (#623).
+pub const MACHINES: [&str; 2] = ["arcade", "desktop"];
 
 pub const KIOSK_SECRET_FIELDS: [&str; 3] = ["pin_salt", "pin_hash", "pin_set_at"];
 pub const LOCK_FIELDS: [&str; 10] = [
@@ -115,7 +119,7 @@ pub fn default_config() -> Value {
         "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true, "device": ""}},
         "emulation": {"enabled": true, "platform_emulators": {}},
         "library": {"mode": "", "root": "", "bios_root": ""},
-        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": ""},
+        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false},
         "launch": {"detach": true, "keep_open": false, "display": "", "fullscreen": {}},
         "downloads": {"concurrency": 2},
         "save_sync": {
@@ -146,6 +150,8 @@ pub fn default_config() -> Value {
         "platforms": {"hidden": []},
         "hardware": {"tier": "auto"},
         "controller": {"profile": "auto", "start_exits_game": true},
+        // How this machine is played, picked on the first screen (#623).
+        "setup": {"machine": ""},
     })
 }
 
@@ -372,6 +378,23 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
                 "auto".to_string()
             };
             return json!({ "tier": tier });
+        }
+        // `machine` is "arcade", "desktop" or "" (not chosen yet, #623).
+        "setup" => {
+            let machine = py_string(clean.get("machine").unwrap_or(&Value::Null))
+                .trim()
+                .to_lowercase();
+            let machine = if MACHINES.contains(&machine.as_str()) {
+                machine
+            } else {
+                String::new()
+            };
+            return json!({"machine": machine});
+        }
+        "ui" => {
+            if let Some(raw) = clean.get("start_big_picture").cloned() {
+                clean.insert("start_big_picture".to_string(), Value::Bool(truthy(&raw)));
+            }
         }
         "controller" => {
             let profile = py_string(clean.get("profile").unwrap_or(&Value::Null))
@@ -834,6 +857,18 @@ impl ConfigStore {
     }
 
     /// The config as the browser may see it: secrets masked, PIN absent.
+    /// Whether the window opens on Big Picture: the setting is on and there
+    /// is a server to show (#623).  A machine still in setup opens the setup
+    /// screen, which is where the setting was going to lead anyway.
+    pub fn start_big_picture(&self) -> bool {
+        let data = self.get();
+        let on = data
+            .pointer("/ui/start_big_picture")
+            .map(truthy)
+            .unwrap_or(false);
+        on && self.active_server().is_some()
+    }
+
     pub fn masked(&self) -> Value {
         let raw = self.get();
         let mut data = raw.clone();
@@ -1262,6 +1297,34 @@ mod tests {
         assert_eq!(config["web"]["port"], json!(8790));
         assert_eq!(config["lock"]["unlock_minutes"], json!(10));
         assert_eq!(config["controller"]["profile"], json!("auto"));
+        assert_eq!(config["setup"]["machine"], json!(""));
+        assert_eq!(config["ui"]["start_big_picture"], json!(false));
+    }
+
+    #[test]
+    fn the_machine_choice_and_the_start_setting_are_saved_and_cleaned() {
+        let dir = scratch_dir("machine");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store
+            .update(&json!({"setup": {"machine": "Arcade"}, "ui": {"start_big_picture": 1}}))
+            .unwrap();
+        assert_eq!(store.get()["setup"]["machine"], json!("arcade"));
+        assert_eq!(store.get()["ui"]["start_big_picture"], json!(true));
+        assert_eq!(store.get()["ui"]["theme"], json!("arcade"));
+        // Not a server yet: setup comes first.
+        assert!(!store.start_big_picture());
+        store
+            .add_server("http://romm.local", None, "Home", true, None)
+            .unwrap();
+        assert!(store.start_big_picture());
+        store
+            .update(&json!({"setup": {"machine": "toaster"}}))
+            .unwrap();
+        assert_eq!(store.get()["setup"]["machine"], json!(""));
+        store
+            .update(&json!({"ui": {"start_big_picture": false}}))
+            .unwrap();
+        assert!(!store.start_big_picture());
     }
 
     #[test]

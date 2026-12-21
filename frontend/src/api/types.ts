@@ -334,7 +334,18 @@ export interface AppConfig {
   web?: { port?: number; bind?: string; window?: WindowConfig }
   emulation?: { enabled?: boolean; platform_emulators?: Record<string, string> }
   library?: { mode?: string; root?: string; bios_root?: string }
-  ui?: { theme?: string; sort?: Record<string, string>; view?: Record<string, string>; perf?: string; density?: string; tray_notice_seen?: boolean }
+  ui?: {
+    theme?: string
+    sort?: Record<string, string>
+    view?: Record<string, string>
+    perf?: string
+    density?: string
+    tray_notice_seen?: boolean
+    /** Open in Big Picture when RomMArcade starts (#623). */
+    start_big_picture?: boolean
+  }
+  /** How this machine is played, chosen on the first screen (#623). */
+  setup?: { machine?: 'arcade' | 'desktop' | '' }
   launch?: { detach?: boolean; keep_open?: boolean; display?: string; fullscreen?: Record<string, boolean> }
   downloads?: { concurrency?: number }
   save_sync?: { enabled?: boolean; play_gate?: boolean; conflicts?: string; states_enabled?: boolean; devices?: Record<string, unknown> }

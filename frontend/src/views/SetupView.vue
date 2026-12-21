@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
@@ -9,6 +9,8 @@ import { isAndroidShell } from '@/lib/tauri'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import { focusStep, usePadInput } from '@/composables/usePadInput'
+import type { PadEvent } from '@/lib/padIntent'
 
 const router = useRouter()
 const route = useRoute()
@@ -31,6 +33,80 @@ const pair = ref<PairStart | null>(null)
 const pairState = ref('')
 let pairTimer: ReturnType<typeof setTimeout> | undefined
 let pairStarted = 0
+
+// How will you play? (#623): the first screen of a new install.  Arcade opens
+// in Big Picture every time and goes on to the phone screen; Desktop goes on
+// to the server step.  A phone is always played as itself, so it skips this.
+type Machine = 'arcade' | 'desktop'
+const machine = ref<Machine | ''>('')
+const machineOffered = !isAndroidShell()
+const wizard = ref<HTMLElement | null>(null)
+const choosing = ref(false)
+
+async function chooseMachine(choice: Machine): Promise<void> {
+  if (choosing.value) return
+  choosing.value = true
+  try {
+    await api.saveConfig({ setup: { machine: choice }, ui: { start_big_picture: choice === 'arcade' } })
+    machine.value = choice
+    if (choice === 'arcade' && phoneOffered) await usePhone()
+    else step.value = 1
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    choosing.value = false
+  }
+}
+
+function focusMachine(choice: Machine): void {
+  wizard.value?.querySelector<HTMLElement>(`[data-machine="${choice}"]`)?.focus()
+}
+
+async function showMachine(): Promise<void> {
+  await closeLink()
+  step.value = -1
+  await nextTick()
+  focusMachine(machine.value || 'arcade')
+}
+
+/** One step back, as B on a pad does. */
+function back(): void {
+  if (step.value === 0) void withoutPhone()
+  else if (step.value === 1 && machineOffered && !status.status.value?.configured) void showMachine()
+  else if (step.value === 2) step.value = 1
+  else if (step.value === 3) step.value = 2
+}
+
+function onMachineKey(event: KeyboardEvent): void {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') focusMachine('arcade')
+  else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') focusMachine('desktop')
+  else return
+  event.preventDefault()
+}
+
+// A controller alone can finish setup: directions walk the card's controls,
+// A presses the focused one, B goes back a step.  On the first screen the
+// pad moves between the two cards and focus starts on one of them.
+function onPad(event: PadEvent): void {
+  const root = wizard.value?.querySelector<HTMLElement>('.setup-card') ?? null
+  const active = document.activeElement as HTMLElement | null
+  const inside = Boolean(active && root?.contains(active))
+  if (event === 'up' || event === 'left' || event === 'down' || event === 'right') {
+    const forward = event === 'down' || event === 'right'
+    if (step.value === -1) focusMachine(forward ? 'desktop' : 'arcade')
+    else focusStep(root, forward ? 1 : -1)
+    return
+  }
+  if (event === 'a') {
+    if (inside) active?.click()
+    else if (step.value === -1) focusMachine(machine.value || 'arcade')
+    else focusStep(root, 1)
+    return
+  }
+  if (event === 'b-release') back()
+}
+
+usePadInput(onPad)
 
 // Set up with your phone (#624): step 0 shows a QR code the phone app scans.
 // A phone does not link itself, so the Android app never offers it.
@@ -259,6 +335,11 @@ async function finish(): Promise<void> {
     }
     await status.load()
     toasts.toast('RomMArcade is ready', 'good')
+    // An arcade goes where it will open from now on.
+    if (machine.value === 'arcade') {
+      window.location.replace('/bigpicture?free=1')
+      return
+    }
     await router.replace('/')
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
@@ -268,6 +349,12 @@ async function finish(): Promise<void> {
 }
 
 onMounted(async () => {
+  const saved = status.config?.value?.setup?.machine
+  if (saved === 'arcade' || saved === 'desktop') machine.value = saved
+  if (machineOffered && !status.status.value?.configured && route.query.phone !== '1') {
+    await showMachine()
+    return
+  }
   if (phoneOffered && route.query.phone === '1' && !status.status.value?.configured) {
     await usePhone()
     return
@@ -287,19 +374,48 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="setup-wizard">
+  <div ref="wizard" class="setup-wizard">
     <header class="setup-head">
       <div class="boot-mark"><span>RomM</span><span>Arcade</span></div>
-      <h1 class="page-title">Let's connect your library</h1>
-      <p class="page-sub">Three steps: the RomM address, how RomMArcade signs in, and where games live on this machine.</p>
-      <ol class="setup-steps">
+      <h1 class="page-title">{{ step === -1 ? 'How will you play?' : 'Let\'s connect your library' }}</h1>
+      <p v-if="step === -1" class="page-sub">Pick one with the mouse, the keyboard or a controller. You can change it later in Settings.</p>
+      <p v-else class="page-sub">Three steps: the RomM address, how RomMArcade signs in, and where games live on this machine.</p>
+      <ol v-if="step !== -1" class="setup-steps">
         <li :class="{ active: step <= 1, done: step > 1 }">Server</li>
         <li :class="{ active: step === 2, done: step > 2 }">Sign in</li>
         <li :class="{ active: step === 3 }">Game folders</li>
       </ol>
     </header>
 
-    <div v-if="step === 0" class="card setup-card phone-card">
+    <div v-if="step === -1" class="setup-card machine-cards" role="group" aria-label="How will you play?" @keydown="onMachineKey">
+      <button
+        type="button"
+        class="machine-card"
+        data-machine="arcade"
+        :class="{ chosen: machine === 'arcade' }"
+        :disabled="choosing"
+        @click="chooseMachine('arcade')"
+      >
+        <span class="machine-glyph"><AppIcon name="bigpicture" :size="40" /></span>
+        <span class="machine-name">Arcade</span>
+        <span class="machine-line">A cabinet or a TV, played with a controller or an arcade stick. RomMArcade opens in Big Picture every time.</span>
+      </button>
+      <button
+        type="button"
+        class="machine-card"
+        data-machine="desktop"
+        :class="{ chosen: machine === 'desktop' }"
+        :disabled="choosing"
+        @click="chooseMachine('desktop')"
+      >
+        <span class="machine-glyph"><AppIcon name="grid" :size="40" /></span>
+        <span class="machine-name">Desktop</span>
+        <span class="machine-line">A window, with a mouse and keyboard. Big Picture is one click away.</span>
+      </button>
+      <p class="machine-hint">D-pad or stick to move · A to pick</p>
+    </div>
+
+    <div v-else-if="step === 0" class="card setup-card phone-card">
       <h2>Set up with your phone</h2>
       <template v-if="onWindows && !link && !linkOpening && !linkError">
         <p class="sub">Your phone finds this machine on the local network. Windows will ask whether RomMArcade may use the network: allow it on private networks. The code works for ten minutes and the machine stops listening when this screen closes.</p>
@@ -445,6 +561,21 @@ onBeforeUnmount(() => {
 .pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(10,13,24,.4); }
 .pair-code { font-family: var(--mono); font-size: 30px; letter-spacing: .18em; color: var(--cyan); }
 .pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.machine-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; padding: 0; background: none; border: 0; box-shadow: none; }
+.machine-card {
+  display: grid; gap: 10px; justify-items: center; text-align: center; padding: 28px 22px;
+  border: 2px solid var(--line); border-radius: 16px; background: rgba(10,13,24,.55); color: inherit; font: inherit; cursor: pointer;
+  transition: border-color .12s, transform .12s, box-shadow .12s;
+}
+.machine-card:hover, .machine-card:focus-visible, .machine-card:focus {
+  outline: none; border-color: var(--cyan); transform: translateY(-2px); box-shadow: 0 0 0 4px rgba(57,230,255,.18);
+}
+.machine-card.chosen { border-color: rgba(57,230,255,.5); }
+.machine-glyph { color: var(--cyan); display: grid; place-items: center; width: 72px; height: 72px; border-radius: 18px; background: rgba(57,230,255,.08); }
+.machine-glyph :deep(.icon) { width: 40px; height: 40px; }
+.machine-name { font-size: 24px; font-weight: 700; }
+.machine-line { color: var(--muted); font-size: 14px; line-height: 1.45; max-width: 300px; }
+.machine-hint { grid-column: 1 / -1; text-align: center; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); margin: 0; }
 .phone-card { display: grid; justify-items: center; text-align: center; gap: 6px; }
 .phone-qr { width: min(300px, 70vw); aspect-ratio: 1; padding: 10px; background: #fff; border-radius: 12px; margin: 10px 0 4px; }
 .phone-qr :deep(svg) { width: 100%; height: 100%; display: block; }

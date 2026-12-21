@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   linkStatus: vi.fn(),
   linkClose: vi.fn(),
   emulationLayout: vi.fn(),
+  saveConfig: vi.fn(),
 }))
 vi.mock('@/api/client', () => ({ api }))
 
@@ -56,6 +57,7 @@ describe('SetupView, set up with your phone', () => {
     api.linkOpen.mockResolvedValue(opened)
     api.linkClose.mockResolvedValue({ ok: true })
     api.emulationLayout.mockResolvedValue(null)
+    api.saveConfig.mockResolvedValue({ config: {} })
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -64,6 +66,8 @@ describe('SetupView, set up with your phone', () => {
 
   it('shows the QR code, the name and the address from the server step', async () => {
     const wrapper = render()
+    await flushPromises()
+    await wrapper.get('[data-machine="desktop"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="use-phone"]').trigger('click')
     await flushPromises()
