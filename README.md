@@ -1,8 +1,8 @@
-# RomMArcade
-
 <p align="center">
-  <img src="docs/images/hero.svg" alt="RomMArcade — your RomM library, in an arcade shell" width="100%">
+  <img src="docs/images/hero.svg" alt="RomMArcade: your RomM library, in an arcade shell" width="100%">
 </p>
+
+<h1 align="center">RomMArcade</h1>
 
 <p align="center">
   <b>Your RomM library, in an arcade shell.</b><br>
@@ -11,58 +11,96 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jkoehler11/RomMArcade/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/jkoehler11/RomMArcade?style=flat-square&color=55f2a4"></a>
-  <img alt="Linux, macOS and Windows" src="https://img.shields.io/badge/desktop-Linux%20%7C%20macOS%20%7C%20Windows-39e6ff?style=flat-square">
-  <img alt="RomM 5.x" src="https://img.shields.io/badge/RomM-5.x-ff4fd8?style=flat-square">
-  <img alt="EmuLibrary" src="https://img.shields.io/badge/EmuLibrary-ready-ffc857?style=flat-square">
-  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/jkoehler11/RomMArcade?style=flat-square"></a>
+  <a href="https://github.com/jkoehler11/RomMArcade/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/jkoehler11/RomMArcade?style=for-the-badge&color=55f2a4&labelColor=0b1220"></a>
+  <img alt="Linux and Windows" src="https://img.shields.io/badge/desktop-Linux%20%7C%20Windows-39e6ff?style=for-the-badge&labelColor=0b1220">
+  <img alt="Android preview" src="https://img.shields.io/badge/Android-preview-ffc857?style=for-the-badge&logo=android&logoColor=white&labelColor=0b1220">
+  <img alt="RomM 5.x" src="https://img.shields.io/badge/RomM-5.x-ff4fd8?style=for-the-badge&labelColor=0b1220">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/jkoehler11/RomMArcade?style=for-the-badge&labelColor=0b1220"></a>
+</p>
+
+<p align="center">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white">
+  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri%202-24C8D8?style=flat-square&logo=tauri&logoColor=white">
+  <img alt="Vue 3" src="https://img.shields.io/badge/Vue%203-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Vite" src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white">
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
   <a href="https://chat.koehlerkilleen.org/signup_user_complete/?id=8y5fzfzz9tdaxkw8ypo93f1ezo"><img alt="Join the Mattermost team" src="https://img.shields.io/badge/Mattermost-Join%20the%20team-0058CC?logo=mattermost&logoColor=white&style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#what-it-does">What it does</a> ·
   <a href="#a-look-around">Screens</a> ·
-  <a href="#saves">Saves</a> ·
+  <a href="#on-your-phone">Android</a> ·
+  <a href="#what-it-does">Features</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#tech-stack">Tech stack</a> ·
   <a href="#documentation">Documentation</a>
 </p>
 
-RomM is the library. **EmuLibrary** is the emulation provider. RomMArcade is the front door
-between them: a native desktop app that makes your RomM collection feel like a shelf instead of a
-server directory.
+<p align="center">
+  <img src="docs/images/readme-home.webp" alt="RomMArcade's home page: the featured game's art across the banner, then the games you were playing" width="100%">
+</p>
 
-EmuLibrary owns emulator management, game folders, BIOS, update checks and launching, so the setup
-you have is the setup that plays.
+RomM is the library. **EmuLibrary** is the emulation provider. RomMArcade is the front door
+between them: a native app that makes your RomM collection feel like a shelf instead of a server
+directory. EmuLibrary owns emulator management, game folders, BIOS, update checks and launching,
+so the setup you have is the setup that plays.
+
+## A look around
+
+<p align="center">
+  <img src="docs/images/readme-game.webp" alt="A game page: the game's art fills the top of the window, with the cover, title and Play button over it" width="100%">
+  <br>
+  <sub>Every game gets its own page, with its art across the top and everything RomM knows below.</sub>
+</p>
+
+| The whole catalog | Every platform, by maker |
+| --- | --- |
+| <img src="docs/images/readme-library.webp" alt="The library: one cover grid with platform and genre filters" width="100%"> | <img src="docs/images/readme-platforms.webp" alt="The Platforms page, grouped by company" width="100%"> |
+| One grid, with platform pills, a genre picker and sort. | Platform rails grouped by company, with local counts. |
+
+| Achievements, filtered like RomM | The soundtrack, one tap away |
+| --- | --- |
+| <img src="docs/images/readme-achievements.webp" alt="The Achievements tab: progress, points and the earned filter" width="100%"> | <img src="docs/images/readme-soundtrack.webp" alt="The Soundtrack tab with Play all and Shuffle" width="100%"> |
+| Signed in, progress, points and the earned and locked filters. | Play all, shuffle or star a track; the player follows you around. |
+
+| Collections from RomM | Big Picture for the couch |
+| --- | --- |
+| <img src="docs/images/readme-collections.webp" alt="Collections: your lists and RomM's generated ones" width="100%"> | <img src="docs/images/readme-bigpicture.webp" alt="Big Picture: large covers for a controller" width="100%"> |
+| Your lists, RomM's smart ones, and collages for both. | A controller-first view of what's installed, free or PIN-locked as a kiosk. |
+
+<p align="center">
+  <img src="docs/images/readme-jukebox.webp" alt="The Jukebox with a soundtrack open" width="100%">
+  <br>
+  <sub>The Jukebox: every soundtrack on the server, with OS media keys.</sub>
+</p>
+
+## On your phone
+
+<p align="center">
+  <img src="docs/images/readme-android.webp" alt="RomMArcade on Android: swipeable featured games, a game page and the search sheet" width="100%">
+</p>
+
+The same app runs on Android, built from the same Rust core and page. Featured games swipe across
+the top of the home page, game pages fill the screen with their art, and search opens as a full
+sheet. Games install to shared storage and start in RetroArch, Dolphin, PPSSPP and the other
+Android emulators EmuLibrary knows. It is a **preview**: CI builds a debug APK on every change.
+[Read what works and what doesn't yet](docs/android.md).
+
+Coming next: setting up an arcade machine by scanning a QR code with the phone, then managing it
+from the phone in companion mode.
 
 ## What it does
+
+Open a section to read the details.
+
+<details>
+<summary><b>Browsing the library</b></summary>
 
 - **A library built for the couch.** Platform rails, cover art, search, install state and a game
   page that tells you exactly what will open the game. Long lists switch between cover art and a
   compact row layout from the grid/list control on any full listing.
-- **One action menu everywhere.** Right-clicking a game card (or pressing its `…` button) and the
-  **More actions** button on a game page open the same list: Play/Install, Game page, Favorites,
-  Pin to sidebar, Play Next, Saves, Achievements, Open in RomM, Troubleshoot, Reset Play Time when
-  this machine has time for the game, and Uninstall — plus Update when a launch found an emulator
-  update pending.
-- **Pinned games in the sidebar.** **Pin to sidebar** (from the action menu or the game page's
-  rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
-  unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
-  profile.
-- **Downloads, in full.** The **Downloads** page shows the live install queue — active downloads
-  with progress, byte counts and speed, then recent completed, failed and cancelled jobs — with a
-  Cancel button and a link to each game. The **Downloads** sidebar entry carries a count of active
-  downloads and uploads, so the number disappears when nothing is moving. **Clear All**, on the page
-  and the Activities tray, removes completed and cancelled rows only; active work and failures stay.
-  Unfinished work still resumes after a restart.
-- **Updates, in the sidebar.** The **Updates** page holds RomMArcade and emulator updates,
-  including live install progress. Its sidebar entry carries a count badge of everything waiting
-  (the app release plus emulator updates) and clears when there is nothing to install. On launch,
-  an available RomMArcade release opens an update modal with its notes, install action and
-  progress; **Dismiss** closes it and the update stays available under Updates.
-- **A trophy case.** The **Achievements** page reads RetroAchievements across the whole library
-  through RomM: achievements and points earned, hardcore count, games started and completed, and
-  one progress row per game filtered by All / In progress / Completed / Not started. Each row opens
-  that game's Achievements tab.
 - **A catalog with the whole library in one grid.** **Home** is the shelf view — the featured game,
   continued plays, platform and genre rails. **Library** opens the whole catalog as one cover grid
   with a filter strip above it: platform pills, a genre picker with counts, and sort, remembered
@@ -72,6 +110,22 @@ you have is the setup that plays.
   launches, and topped up from the library when there is little history. Every list of games
   (a platform, search, a collection, installed) carries an **Add genre** filter whose picks show
   as pills. See [docs/genres.md](docs/genres.md).
+- **One action menu everywhere.** Right-clicking a game card (or pressing its `…` button) and the
+  **More actions** button on a game page open the same list: Play/Install, Game page, Favorites,
+  Pin to sidebar, Play Next, Saves, Achievements, Open in RomM, Troubleshoot, Reset Play Time when
+  this machine has time for the game, and Uninstall — plus Update when a launch found an emulator
+  update pending.
+- **Pinned games in the sidebar.** **Pin to sidebar** (from the action menu or the game page's
+  rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
+  unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
+  profile.
+- **Collections, from RomM.** Your lists, its smart collections, cover collages, and a picker on
+  every game to add or remove it. See [docs/collections.md](docs/collections.md).
+
+</details>
+<details>
+<summary><b>The game page</b></summary>
+
 - **Everything RomM knows, on the game page.** Notes you can write, RetroAchievements with the
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
   the manual, the walkthrough, the screenshots, every version and every file. Genres, developers,
@@ -95,6 +149,44 @@ you have is the setup that plays.
   file it came from. The tab appears only for machines hi2txt has a description for, and the tool
   is the user's own copy (GPL definitions are never bundled).
   See [docs/game-page.md](docs/game-page.md#highscores).
+- **The emulator you meant.** When a platform offers more than one, the game page's **Play with**
+  dropdown picks the one that runs it; the choice is remembered per platform and carries through
+  the launcher name, core, BIOS, save states and RetroAchievements messaging.
+
+</details>
+<details>
+<summary><b>Installing and playing</b></summary>
+
+- **One-click installs.** Games land in the active provider's folder. Multi-file games become one
+  folder. The Activities tray shows live progress, and a game can start playing when it finishes.
+  Closing the app mid-install is safe: the queue is on disk, so the next launch continues it —
+  including the part of the file that already arrived — and an upload that was interrupted waits in
+  the tray as a reminder.
+- **Emulators, handled.** EmuLibrary provides inventory, BIOS, saves, named configs, explicit
+  install plans, directory layout and launching. Nothing is installed behind your back — every
+  install is a visible job with typed status.
+- **Saves before and after play.** Pull the latest save before the emulator starts, push the new
+  one when it closes, and stop rather than choose a winner when both sides changed. EmuLibrary
+  exposes local saves on the Emulators page.
+- **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
+  emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.
+- **A library either way.** Mirror your server's folder layout or choose your own; EmuLibrary
+  needs no pre-existing emulator setup to start.
+- **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
+  Play menu with the companion plugin.
+- **One update button for the app and its emulators.** It checks on launch and when you click it,
+  lists which emulators EmuLibrary installed are behind their upstream release, installs the app in
+  place where that is possible, and offers an emulator update before a game starts.
+  See [docs/updating.md](docs/updating.md).
+
+</details>
+<details>
+<summary><b>Achievements and music</b></summary>
+
+- **A trophy case.** The **Achievements** page reads RetroAchievements across the whole library
+  through RomM: achievements and points earned, hardcore count, games started and completed, and
+  one progress row per game filtered by All / In progress / Completed / Not started. Each row opens
+  that game's Achievements tab.
 - **RetroAchievements signed in where it counts.** One account and password, exchanged once for a
   login token and written into each emulator's own settings — RetroArch, Dolphin, PCSX2, PPSSPP,
   Flycast and DuckStation — from the Emulators page. The
@@ -106,8 +198,11 @@ you have is the setup that plays.
   album, artist, platform, playlist or star, with a player bar, a queue and real OS media keys —
   MPRIS on Linux, Media Session on Windows and macOS. Rips can be tagged and renumbered before
   RomM ever reads them, including multi-disc sets. See [docs/jukebox.md](docs/jukebox.md).
-- **Collections, from RomM.** Your lists, its smart collections, cover collages, and a picker on
-  every game to add or remove it. See [docs/collections.md](docs/collections.md).
+
+</details>
+<details>
+<summary><b>Cabinets and big screens</b></summary>
+
 - **A cabinet mode.** Kiosk mode turns the window into a wall of platforms and Play, with every
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
   **Big Picture** in the lower-left sidebar opens the same cabinet view freely, with no PIN;
@@ -116,13 +211,22 @@ you have is the setup that plays.
   screen and returns when the emulator exits, Start ends a running game, and Settings,
   Controllers shows the detected hardware and its key bindings.
   See [docs/kiosk.md](docs/kiosk.md).
-- **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
-  emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.
-- **One-click installs.** Games land in the active provider's folder. Multi-file games become one
-  folder. The Activities tray shows live progress, and a game can start playing when it finishes.
-  Closing the app mid-install is safe: the queue is on disk, so the next launch continues it —
-  including the part of the file that already arrived — and an upload that was interrupted waits in
-  the tray as a reminder.
+
+</details>
+<details>
+<summary><b>Keeping the library in shape</b></summary>
+
+- **Downloads, in full.** The **Downloads** page shows the live install queue — active downloads
+  with progress, byte counts and speed, then recent completed, failed and cancelled jobs — with a
+  Cancel button and a link to each game. The **Downloads** sidebar entry carries a count of active
+  downloads and uploads, so the number disappears when nothing is moving. **Clear All**, on the page
+  and the Activities tray, removes completed and cancelled rows only; active work and failures stay.
+  Unfinished work still resumes after a restart.
+- **Updates, in the sidebar.** The **Updates** page holds RomMArcade and emulator updates,
+  including live install progress. Its sidebar entry carries a count badge of everything waiting
+  (the app release plus emulator updates) and clears when there is nothing to install. On launch,
+  an available RomMArcade release opens an update modal with its notes, install action and
+  progress; **Dismiss** closes it and the update stays available under Updates.
 - **Games in, without a browser.** Every platform page can **Upload game**: the file streams
   straight into RomM, RomM scans it, and the page waits for the game to appear. Nothing is
   buffered whole, so a full disc is fine, and closing the sheet leaves the upload running in the
@@ -131,46 +235,8 @@ you have is the setup that plays.
   A system RomM does not have yet is one **Add platform** away: pick a supported platform from
   RomM's own catalogue or name a custom folder, and the new platform opens ready for its first
   upload. See [docs/uploads.md](docs/uploads.md).
-- **Emulators, handled.** EmuLibrary provides inventory, BIOS, saves, named configs, explicit
-  install plans, directory layout and launching. Nothing is installed behind your back — every
-  install is a visible job with typed status.
-- **The emulator you meant.** When a platform offers more than one, the game page's **Play with**
-  dropdown picks the one that runs it; the choice is remembered per platform and carries through
-  the launcher name, core, BIOS, save states and RetroAchievements messaging.
-- **Saves before and after play.** Pull the latest save before the emulator starts, push the new
-  one when it closes, and stop rather than choose a winner when both sides changed. EmuLibrary
-  exposes local saves on the Emulators page.
-- **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
-  Play menu with the companion plugin.
-- **One update button for the app and its emulators.** It checks on launch and when you click it,
-  lists which emulators EmuLibrary installed are behind their upstream release, installs the app in
-  place where that is possible, and offers an emulator update before a game starts.
-  See [docs/updating.md](docs/updating.md).
-- **A library either way.** Mirror your server's folder layout or choose your own; EmuLibrary
-  needs no pre-existing emulator setup to start.
 
-## A look around
-
-<p align="center">
-  <img src="docs/images/readme-library.png" alt="RomMArcade library with featured game, platform rails and recently added games" width="100%">
-  <br>
-  <sub>The library: one shelf for every platform on your RomM server.</sub>
-</p>
-
-| A game, with everything visible | Saves, without the guesswork |
-| --- | --- |
-| <img src="docs/images/readme-game.png" alt="Game detail page" width="100%"> | <img src="docs/images/readme-saves.png" alt="Saves panel" width="100%"> |
-| Launcher, core, file, save state and collections in one place. | Pick any version; **Use & play** makes it the one this machine plays and syncs. |
-
-| Achievements, filtered like RomM | A rip, tagged before upload |
-| --- | --- |
-| <img src="docs/images/readme-achievements.png" alt="Achievements tab with progression and earned filters" width="100%"> | <img src="docs/images/readme-upload.png" alt="Soundtrack upload dialog with disc, track and title per file" width="100%"> |
-| Progression, missable, win condition, earned or locked. | Disc and track per file, written into the tags before RomM sees them. |
-
-| The Jukebox, playing | Collections from RomM |
-| --- | --- |
-| <img src="docs/images/readme-jukebox.png" alt="Jukebox with the player bar open" width="100%"> | <img src="docs/images/readme-collections.png" alt="Collections page with cover collages" width="100%"> |
-| Every soundtrack on the server, with OS media keys. | Your lists and RomM's smart ones. |
+</details>
 
 ## How it fits
 
@@ -188,7 +254,11 @@ is installed twice and nothing is configured twice.
 
 Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page.
 Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
-Silicon, and no macOS build ships with a release.
+Silicon, and no macOS build ships with a release. The Android app is a [preview](docs/android.md):
+CI builds a debug APK on every change.
+
+<details>
+<summary>Linux notes: glibc, FUSE and Raspberry Pi</summary>
 
 Both Linux AppImages are built on Ubuntu 22.04 and need **glibc 2.35 or newer** (Ubuntu 22.04,
 Debian 12). Every build measures its own files and stops above that number. On an older distribution
@@ -206,11 +276,14 @@ without a mount.
 **The desktop window on Raspberry Pi OS is unverified.** The aarch64 AppImage opens its window on an
 ARM build machine, and nobody has reported running this version on a Pi yet.
 
+</details>
+
 | Platform | Install |
 | --- | --- |
 | **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian) for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
+| **Android (preview)** | Download the `rommarcade-android-debug` APK from the latest **android** workflow run and install it. See [Android](docs/android.md). |
 | **macOS** | No macOS build ships with a release. It can be built from source, which nobody has checked recently. |
 
 On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the
@@ -264,6 +337,19 @@ name shows **Sync off** instead of touching the wrong one. The **States** tab is
 this machine, and lets you play from a state or upload one from the emulator's state folder. States stay
 manual because they are tied to a particular emulator/core version. [Read the details](docs/saves.md).
 
+## Tech stack
+
+| | |
+| --- | --- |
+| **Shell** | [Tauri 2](https://v2.tauri.app/): a frameless native window (WebKitGTK on Linux, WebView2 on Windows, the system WebView on Android) |
+| **Core** | Rust: RomM over `reqwest` + rustls, downloads, save sync, the kiosk lock, a loopback server for covers, audio and uploads |
+| **Page** | Vue 3, TypeScript, Vite, Vue Router, TanStack Query, PrimeVue 4, Tailwind CSS 4 |
+| **Emulation** | [EmuLibrary](docs/emulibrary.md), a C++ library loaded at run time for inventory, BIOS, saves, updates and launch plans |
+| **Android** | Tauri's mobile target and a small Kotlin plugin for intents, shared storage and RetroArch's cores |
+| **Quality** | `cargo test` and clippy, Vitest, `vue-tsc`, a copy linter for every user-facing string, Python release checks, all on GitHub Actions |
+
+[Development](docs/development.md#tech-stack) has the details.
+
 ## Documentation
 
 | Guide | What's inside |
@@ -276,9 +362,11 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |
 | [Genres](docs/genres.md) | Home rails from what you play, the pill filter on every game list |
 | [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements sign-in and the filter row |
-| [The game page](docs/game-page.md) | Overview metadata, similar games, and applying patches |
+| [The game page](docs/game-page.md) | Overview metadata, play time, troubleshooting, highscores and patches |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
+| [Android](docs/android.md) | The phone preview: installing the APK, storage, RetroArch cores, what is missing |
+| [Building the app](docs/building-tauri.md) | Packages, CI, Android builds and releasing |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |
 
 ## Development

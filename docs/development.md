@@ -2,7 +2,19 @@
 
 RomMArcade is a desktop app: Rust (Tauri 2) in `src-tauri/`, a Vue 3 + TypeScript page in
 `frontend/`, and [EmuLibrary](emulibrary.md) as a native library. There is no database and no
-separate service.
+separate service. The same code builds the desktop app and the [Android preview](android.md).
+
+## Tech stack
+
+| Layer | What it uses |
+| --- | --- |
+| Shell | [Tauri 2](https://v2.tauri.app/): a frameless WebKitGTK (Linux) or WebView2 (Windows) window, Android's WebView on phones; single instance, `rommarcade://` deep links, tray |
+| Core | Rust 2021: `reqwest` with rustls for RomM, `serde`, `zip`, `image`, `scrypt`/`sha2` for the kiosk PIN, `libloading` for EmuLibrary |
+| Page | Vue 3 + TypeScript, Vite, Vue Router, TanStack Query, VueUse, PrimeVue 4 and Tailwind CSS 4, pdf.js for manuals |
+| Emulation | [EmuLibrary](emulibrary.md), a C++ library loaded at run time: inventory, BIOS, folders, saves, update checks and launch plans |
+| Android | Tauri's mobile target with a small Kotlin plugin (`src-tauri/gen/android/app/src/main/java/com/rommarcade/app/LaunchPlugin.kt`) for intents, storage access and RetroArch's core modules; Gradle |
+| Tests | `cargo test` and clippy, Vitest with happy-dom and Vue Test Utils, `vue-tsc`, Python `unittest` for packaging and release checks |
+| CI | GitHub Actions: AppImages for Linux x86-64 and aarch64 and the Windows installer (`desktop.yml`), a debug APK (`android.yml`) |
 
 ## Run it
 
@@ -62,7 +74,9 @@ src-tauri/src/
 ├── commands/    # what the page can ask for
 ├── domain/      # config, RomM, downloads, saves, updates, kiosk lock
 ├── front/       # the loopback server for the page, covers, audio and uploads
-└── native/      # the EmuLibrary library
+├── native/      # the EmuLibrary library
+└── android.rs   # intents, shared storage and RetroArch cores on Android
+src-tauri/gen/android/  # the Android project: manifest, Kotlin plugin, icons
 
 frontend/        # the page: src/views, src/components, src/kiosk (the cabinet)
 rommarcade/      # what the packages carry: web/ (built page), native/, data/

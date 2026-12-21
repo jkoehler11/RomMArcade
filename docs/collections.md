@@ -6,7 +6,7 @@ which of them hold a given game. Nothing is stored locally — what you see is w
 RomM has.
 
 <p align="center">
-  <img src="images/readme-collections.png" alt="The Collections page" width="100%">
+  <img src="images/readme-collections.webp" alt="The Collections page" width="100%">
 </p>
 
 ## The Collections page

@@ -1,1 +1,0 @@
-import{A as e}from"./app-0oZi_W3A.js";function t(e){let t=new Set(e?.preferred||[]);return(e?.installed||[]).filter(e=>t.has(e.name))}function n(t){t.invalidateQueries({queryKey:e.romRoot}),t.invalidateQueries({queryKey:e.platforms}),t.invalidateQueries({queryKey:e.emulation})}export{t as n,n as t};
