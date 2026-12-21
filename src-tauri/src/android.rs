@@ -92,6 +92,14 @@ pub fn open_app(package: &str) -> Result<(), String> {
     call("openApp", json!({"package": package})).map(|_| ())
 }
 
+/// Open a web page or store listing in the browser or Play Store.
+pub fn open_url(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only web links can be opened.".into());
+    }
+    call("openUrl", json!({"url": url})).map(|_| ())
+}
+
 /// Whether the app may write to shared storage outside its own folders.
 pub fn storage_granted() -> bool {
     call("storageAccess", json!({}))
@@ -121,13 +129,51 @@ pub fn library_root() -> PathBuf {
 /// The `content://` link the app's FileProvider gives `file`, which must be in
 /// shared storage (its `external-path` root, named `my_images`).
 pub fn content_uri(file: &Path) -> Option<String> {
-    let relative = file.strip_prefix(shared_storage()).ok()?;
+    let relative = shared_relative(file, &shared_storage())?;
+    Some(content_uri_for(&relative))
+}
+
+/// A document URI from RomMArcade's own read-only DocumentsProvider:
+/// Flycast resolves game files through `DocumentsContract`, which does not
+/// understand a FileProvider URI.  The provider exposes only the RomMArcade
+/// folder and checks the launch's read grant before opening a file.
+pub fn document_uri(file: &Path) -> Option<String> {
+    let relative = shared_relative(file, &shared_storage())?;
+    let relative = relative.to_string_lossy().replace('\\', "/");
+    Some(format!(
+        "content://com.rommarcade.app.documents/document/{}",
+        encode(&relative)
+    ))
+}
+
+/// The file's path below shared storage, resolving Android's two names for
+/// the same folder: `EXTERNAL_STORAGE` is `/sdcard` (a symlink through
+/// `/storage/self/primary`), while FileProvider's root is `/storage/emulated/0`.
+/// A plain prefix check fails when the two are spelled differently.
+fn shared_relative(file: &Path, root: &Path) -> Option<PathBuf> {
+    let canonical_root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let canonical_file = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    if let Ok(relative) = canonical_file.strip_prefix(&canonical_root) {
+        return Some(relative.to_path_buf());
+    }
+    let aliases = [
+        root.to_path_buf(),
+        PathBuf::from("/sdcard"),
+        PathBuf::from("/storage/self/primary"),
+        PathBuf::from("/storage/emulated/0"),
+    ];
+    aliases
+        .iter()
+        .find_map(|alias| file.strip_prefix(alias).ok().map(Path::to_path_buf))
+}
+
+fn content_uri_for(relative: &Path) -> String {
     let mut uri = String::from("content://com.rommarcade.app.fileprovider/my_images");
     for part in relative.components() {
         uri.push('/');
         uri.push_str(&encode(&part.as_os_str().to_string_lossy()));
     }
-    Some(uri)
+    uri
 }
 
 /// Android's `Uri.encode`: everything but letters, digits and `_-!.~'()*`.
@@ -141,6 +187,52 @@ fn encode(text: &str) -> String {
         }
     }
     out
+}
+
+/// Whether and where Dolphin's save folder is mirrored, and whether Dolphin is
+/// installed at all.
+pub fn dolphin_status() -> Value {
+    call("dolphinStatus", json!({}))
+        .unwrap_or_else(|error| json!({"supported": false, "connected": false, "error": error}))
+}
+
+/// Opens Android's folder picker for Dolphin's DocumentsProvider and pulls its
+/// saves into the mirror once the player picks the root.
+pub fn connect_dolphin() -> Result<Value, String> {
+    call("connectDolphin", json!({}))
+}
+
+/// Copies Dolphin's saves into the mirror that EmuLibrary scans.  A no-op when
+/// the player has not connected Dolphin's folder.
+pub fn pull_dolphin_saves() -> Result<Value, String> {
+    call("dolphinPull", json!({}))
+}
+
+/// Copies saves RomMArcade wrote into the mirror back to Dolphin's folder, so
+/// a restored save is what the game opens.
+pub fn push_dolphin_saves() -> Result<Value, String> {
+    call("dolphinPush", json!({}))
+}
+
+/// Dolphin's first-run answers, applied to its own `Config/Dolphin.ini`
+/// through the connected DocumentsProvider tree.  On Android that folder is
+/// private, so the desktop command-line switches and EmuLibrary config files
+/// cannot reach it.  Without a connected tree this is a no-op.
+pub fn prepare_dolphin_first_run() -> Result<Value, String> {
+    let read = call("dolphinConfigRead", json!({}))?;
+    if read["connected"] != true {
+        return Ok(json!({"connected": false, "changed": false}));
+    }
+    let existing = read["text"].as_str().unwrap_or("");
+    let merged = crate::domain::launching::merge_dolphin_first_run(existing);
+    if merged == existing {
+        return Ok(json!({"connected": true, "changed": false}));
+    }
+    let written = call("dolphinConfigWrite", json!({"text": merged}))?;
+    if written["connected"] != true {
+        return Ok(json!({"connected": false, "changed": false}));
+    }
+    Ok(json!({"connected": true, "changed": true}))
 }
 
 /// Whether `path` is in shared storage, where other apps can read it.  The
@@ -209,4 +301,29 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_content_uri_resolves_the_sdcard_alias_android_uses() {
+        let file = Path::new("/storage/emulated/0/RomMArcade/roms/ngc/Fire Emblem (USA).nkit.rvz");
+        let relative = shared_relative(file, Path::new("/sdcard")).unwrap();
+        assert_eq!(
+            relative,
+            Path::new("RomMArcade/roms/ngc/Fire Emblem (USA).nkit.rvz")
+        );
+        assert_eq!(
+            content_uri_for(&relative),
+            "content://com.rommarcade.app.fileprovider/my_images/RomMArcade/roms/ngc/Fire%20Emblem%20(USA).nkit.rvz"
+        );
+    }
+
+    #[test]
+    fn a_file_outside_shared_storage_has_no_content_uri() {
+        let file = Path::new("/data/data/com.rommarcade.app/files/EmuLibrary/roms/ngc/a.rvz");
+        assert_eq!(shared_relative(file, Path::new("/sdcard")), None);
+    }
 }

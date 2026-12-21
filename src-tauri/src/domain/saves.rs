@@ -600,6 +600,12 @@ pub struct Inventory {
     /// the catalogue would not say.  Flycast keeps Dreamcast and arcade cards
     /// in one folder, and offering it under both lists one's under the other.
     pub offering: Option<HashSet<String>>,
+    /// The emulator these folders belong to, as EmuLibrary names it, when the
+    /// inventory was asked for one emulator rather than all of them.
+    pub emulator_name: String,
+    /// Every emulator the catalogue lists for this platform, whether or not it
+    /// comes first for it.
+    pub platform_emulators: HashSet<String>,
 }
 
 /// What is already known about who owns a save.
@@ -767,14 +773,47 @@ pub fn context(rom: &Value, inventory: &Inventory, slot: &str, claims: &Claims) 
         })
     });
     let bindable = bindable.collect();
-    let root = match saves.first() {
+    let readable = match saves.first() {
         Some(main) => folder_of(&main.path.to_string_lossy()),
         None => likely_folder(inventory, &usable),
     };
-    let reason = if usable.is_empty() && root.is_empty() {
-        "The catalogue knows no save folder for this platform."
+    // Another app's Android/data folder: EmuLibrary names it, but Android 11
+    // and later keep it to that app, so there is nothing here to list or sync.
+    // Naming the folder still tells the player where the saves are.
+    let private = if readable.is_empty() {
+        inventory
+            .locations
+            .iter()
+            .find(|row| text(row, "reason").starts_with("ANDROID_APP_PRIVATE"))
     } else {
-        ""
+        None
+    };
+    let root = match private {
+        Some(row) => text(row, "path"),
+        None => readable,
+    };
+    let reason = if let Some(row) = private {
+        let emulator = match inventory.emulator_name.as_str() {
+            "" => "This emulator".to_string(),
+            name => name.to_string(),
+        };
+        let offered = inventory.platform_emulators.contains("retroarch");
+        let way = if offered {
+            format!(
+                "play this platform in RetroArch to sync saves, or move them with {emulator}'s own export"
+            )
+        } else {
+            format!("move saves in and out with {emulator}'s own export")
+        };
+        format!(
+            "{emulator} keeps its saves in {}, which Android 11 and later hide from other apps, \
+             so RomMArcade cannot read or sync them. To sync, {way}.",
+            text(row, "path")
+        )
+    } else if usable.is_empty() && root.is_empty() {
+        "The catalogue knows no save folder for this platform.".to_string()
+    } else {
+        String::new()
     };
     let title_ids = chosen.iter().map(|item| text(item, "title_id"));
     Context {
@@ -1006,6 +1045,46 @@ mod tests {
         let nothing = Inventory::default();
         let found = context(&rom("Game.iso"), &nothing, SLOT, &Claims::default());
         assert!(!found.reason.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_private_android_folder_is_named_and_not_synced() {
+        let path = "/storage/emulated/0/Android/data/com.flycast.emulator/files/data";
+        let mut inventory = Inventory {
+            locations: vec![json!({
+                "path": path,
+                "exists": false,
+                "emulator": "flycast",
+                "reason": "ANDROID_APP_PRIVATE: Android 11 and later keep another app's Android/data folder private, even with All files access",
+            })],
+            emulator_name: "Flycast".to_string(),
+            platform_emulators: HashSet::from(["flycast".to_string(), "retroarch".to_string()]),
+            ..Default::default()
+        };
+        let found = context(
+            &rom("Crazy Taxi (USA).chd"),
+            &inventory,
+            SLOT,
+            &Claims::default(),
+        );
+        assert!(found.saves.is_empty());
+        assert_eq!(found.root, path);
+        assert!(found.reason.contains("Flycast"));
+        assert!(found.reason.contains(path));
+        assert!(found.reason.contains("RetroArch"));
+
+        // A folder that can be read still wins over the private one.
+        let root = folder("android-readable");
+        inventory
+            .locations
+            .push(json!({"path": root, "exists": true}));
+        inventory
+            .artifacts
+            .push(artifact(&root, "Sonic.vmu", "specific"));
+        let found = context(&rom("Sonic.chd"), &inventory, SLOT, &Claims::default());
+        assert_eq!(Path::new(&found.root), root);
+        assert!(found.reason.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 

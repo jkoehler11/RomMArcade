@@ -158,6 +158,31 @@ pub fn playable(path: &Path, unpack: bool) -> PathBuf {
     disc_in(&folder).unwrap_or_else(|| path.to_path_buf())
 }
 
+/// Flycast on Android resolves a playlist through `DocumentsContract`, which
+/// cannot see the relative track names in an m3u.  When the playlist names one
+/// standalone disc image, hand Flycast the image itself.  `.chd` and `.cdi`
+/// need no sibling files.
+pub fn standalone_image(path: &Path) -> Option<PathBuf> {
+    if !path.is_file() || end_of(path) != ".m3u" {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let [only] = lines.as_slice() else {
+        return None;
+    };
+    let lower = only.to_lowercase();
+    if !lower.ends_with(".chd") && !lower.ends_with(".cdi") {
+        return None;
+    }
+    let image = path.parent()?.join(only);
+    image.is_file().then_some(image)
+}
+
 /// Put back the archive an older version unpacked: an arcade core cannot boot
 /// a folder of loose ROM files.  Nothing for any other folder.
 pub fn repack(folder: &Path) -> Option<PathBuf> {
@@ -242,6 +267,25 @@ mod tests {
         assert_eq!(play("One"), dir.join("One/rom.sfc"));
         assert_eq!(play("Loose"), dir.join("Loose"));
         assert_eq!(play("One/rom.sfc"), dir.join("One/rom.sfc"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_one_image_playlist_yields_the_chd() {
+        let dir = temp(&[
+            "Crazy/Crazy.chd",
+            "Crazy/Crazy.chd.m3u",
+            "Multi/a.chd",
+            "Multi/b.chd",
+            "Multi/Multi.m3u",
+        ]);
+        let one = dir.join("Crazy/Crazy.chd.m3u");
+        fs::write(&one, "#EXTM3U\nCrazy.chd\n").unwrap();
+        assert_eq!(standalone_image(&one), Some(dir.join("Crazy/Crazy.chd")));
+        let multi = dir.join("Multi/Multi.m3u");
+        fs::write(&multi, "a.chd\nb.chd\n").unwrap();
+        assert_eq!(standalone_image(&multi), None);
+        assert_eq!(standalone_image(&dir.join("Crazy/Crazy.chd")), None);
         fs::remove_dir_all(dir).unwrap();
     }
 

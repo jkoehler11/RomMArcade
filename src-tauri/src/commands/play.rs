@@ -41,6 +41,16 @@ pub struct PlayState {
     running: Mutex<Option<(Value, Process)>>,
     starting: AtomicBool,
     data: PathBuf,
+    /// On Android the launch returns before the game ends; what after_play
+    /// needs is kept here until the page comes back to the foreground.
+    #[cfg(target_os = "android")]
+    after: Mutex<Option<PendingAfter>>,
+}
+
+#[cfg(target_os = "android")]
+struct PendingAfter {
+    parts: (crate::domain::romm::RomMClient, String, Value, Value),
+    synced: Synced,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -65,7 +75,25 @@ impl PlayState {
             running: Mutex::default(),
             starting: AtomicBool::new(false),
             data: data.to_path_buf(),
+            #[cfg(target_os = "android")]
+            after: Mutex::default(),
         }
+    }
+
+    /// Android starts an emulator by intent and does not wait for it to close.
+    /// Keep what `after_play` needs on the launch that just started.
+    #[cfg(target_os = "android")]
+    fn remember_after(
+        &self,
+        parts: (crate::domain::romm::RomMClient, String, Value, Value),
+        synced: Synced,
+    ) {
+        *lock(&self.after) = Some(PendingAfter { parts, synced });
+    }
+
+    #[cfg(target_os = "android")]
+    fn take_after(&self) -> Option<PendingAfter> {
+        lock(&self.after).take()
     }
 
     /// `GET /api/game-session`.
@@ -208,6 +236,20 @@ fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path)
         "config.first_run",
         json!({"emulator": emulator, "dry_run": false}),
     );
+    // Android keeps Dolphin's Dolphin.ini in its private folder, where
+    // EmuLibrary's config paths cannot reach it.  The connected Dolphin
+    // DocumentsProvider tree can: write the same first-run answers there so
+    // the NKit warning and usage-statistics question never appear.
+    #[cfg(target_os = "android")]
+    if emulator == "dolphin" {
+        match crate::android::prepare_dolphin_first_run() {
+            Ok(answer) if answer["changed"] == true => {
+                log("play: wrote Dolphin first-run settings".into());
+            }
+            Ok(_) => {}
+            Err(error) => log(format!("play: Dolphin first-run settings: {error}")),
+        }
+    }
     let name = file.to_string_lossy().to_lowercase();
     if emulator == "dolphin" && NKIT.iter().any(|end| name.ends_with(end)) {
         tell(
@@ -391,6 +433,14 @@ fn play_intent(
         }
     }
     let synced = game.before_play()?;
+    crate::android::push_dolphin_saves().map_err(|error| {
+        let mut refused = CommandError::new(
+            409,
+            format!("Dolphin's saves could not be updated before starting: {error}"),
+        );
+        refused.extra.insert("rom_id".into(), json!(game.id));
+        refused
+    })?;
     crate::android::start_intent(&intent).map_err(|error| {
         let mut refused = CommandError::new(409, format!("{title} could not be started: {error}"));
         refused.extra.insert("rom_id".into(), json!(game.id));
@@ -401,7 +451,39 @@ fn play_intent(
     log(format!("play rom {} with {title} (intent)", game.id));
     answer["launched"] = json!(true);
     answer["saves"] = synced.summary.clone();
+    core.play.remember_after(game.parts(), synced);
     Ok(answer)
+}
+
+/// Called when the page comes back after an Android launch: the emulator has
+/// closed (or the player left it), so read what Dolphin wrote and upload it.
+pub fn finish_pending(core: &CoreState) -> Value {
+    #[cfg(target_os = "android")]
+    {
+        let Some(pending) = core.play.take_after() else {
+            return json!({"handled": false});
+        };
+        let game = Game::of_parts(core, pending.parts);
+        match game.after_play(&pending.synced) {
+            Ok(sent) => {
+                if sent > 0 {
+                    log(format!(
+                        "save sync: sent {sent} save(s) after Dolphin closed"
+                    ));
+                }
+                json!({"handled": true, "uploaded": sent})
+            }
+            Err(error) => {
+                log(format!("save sync: after Dolphin: {}", error.error));
+                json!({"handled": true, "uploaded": 0, "error": error.error})
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = core;
+        json!({"handled": false})
+    }
 }
 
 /// Start the game.  Everything that can refuse comes before the saves are
@@ -458,6 +540,31 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
             file = archive;
         }
     }
+    // Flycast reads an m3u's tracks through DocumentsContract, which cannot
+    // resolve a FileProvider parent on Android.  A one-image playlist can hand
+    // Flycast the disc image directly.
+    #[cfg(target_os = "android")]
+    if launcher == "flycast" {
+        if let Some(image) = discs::standalone_image(&file) {
+            file = image;
+        }
+    }
+    // Dolphin's private folder has to be connected before the first play:
+    // that is how RomMArcade answers its first-run prompts and syncs saves.
+    #[cfg(target_os = "android")]
+    if !asked.dry_run && launcher == "dolphin" {
+        let status = crate::android::dolphin_status();
+        if status["supported"] == true && status["connected"] != true {
+            let mut error = refused(
+                "Connect Dolphin's folder so RomMArcade can set Dolphin up and sync saves.".into(),
+            );
+            error
+                .extra
+                .insert("needs_emulator_files".into(), json!("dolphin"));
+            error.extra.insert("emulator_name".into(), json!("Dolphin"));
+            return Err(error);
+        }
+    }
     if !asked.dry_run && !launcher.is_empty() {
         make_ready(&library, &launcher, &platform, &file);
     }
@@ -475,10 +582,18 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         "platform": platform, "rom_path": file, "emulator": launcher, "core": wanted_core,
     });
     // Every emulator but RetroArch opens a game on Android by a content://
-    // link, which RomMArcade grants for the launch.
+    // link, which RomMArcade grants for the launch.  Flycast's file handling
+    // needs RomMArcade's DocumentsProvider URI, not its FileProvider one.
     #[cfg(target_os = "android")]
-    if let Some(uri) = crate::android::content_uri(&file) {
-        request["rom_uri"] = json!(uri);
+    {
+        let uri = if launcher == "flycast" {
+            crate::android::document_uri(&file)
+        } else {
+            crate::android::content_uri(&file)
+        };
+        if let Some(uri) = uri {
+            request["rom_uri"] = json!(uri);
+        }
     }
     let plan = emulation_launch_plan_from(&core.native, core.status.config(), &request)
         .map_err(|error| named(error.error))?;

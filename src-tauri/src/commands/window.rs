@@ -134,6 +134,43 @@ mod tests {
     }
 }
 
+/// Open Android's "All files access" page for RomMArcade.  Emulators read
+/// games from shared storage; Play asks for it in a modal when it is missing.
+#[tauri::command]
+pub fn core_android_ask_storage() -> Result<Value, CommandError> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::ask_storage();
+        Ok(json!({"opened": true}))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err(CommandError::new(
+            409,
+            "Only the Android app asks for file access.",
+        ))
+    }
+}
+
+/// Open a store listing or download page for an emulator the phone has to
+/// install itself.  Android never lets an app install another emulator.
+#[tauri::command]
+pub fn core_android_open_url(url: String) -> Result<Value, CommandError> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::open_url(&url).map_err(|error| CommandError::new(409, error))?;
+        Ok(json!({"opened": url}))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = url;
+        Err(CommandError::new(
+            409,
+            "Only the Android app opens emulator install pages.",
+        ))
+    }
+}
+
 /// Open another Android app at its own start screen: RetroArch, so the player
 /// can download a missing core.  There is no other app to open on a desktop.
 #[tauri::command]

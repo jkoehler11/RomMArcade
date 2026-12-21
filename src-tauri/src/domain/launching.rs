@@ -345,9 +345,110 @@ pub fn end(child: &mut Child, force: bool) {
     let _ = child.kill();
 }
 
+/// The three answers Dolphin's first run and an NKit disc image would stop to
+/// ask about.  On Android the app writes them into Dolphin's own Dolphin.ini
+/// through its DocumentsProvider; desktop passes the same values as flags.
+pub fn merge_dolphin_first_run(text: &str) -> String {
+    let sections: [(&str, &[(&str, &str)]); 2] = [
+        ("Interface", &[("SkipNKitWarning", "True")]),
+        (
+            "Analytics",
+            &[("Enabled", "False"), ("PermissionAsked", "True")],
+        ),
+    ];
+    merge_ini(text, &sections)
+}
+
+/// Set `section/key = value` in an INI file, keeping every other line and
+/// section in place.  A missing section or key is added once.
+fn merge_ini(text: &str, sections: &[(&str, &[(&str, &str)])]) -> String {
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let body = text.trim_end_matches(['\r', '\n']);
+    let mut lines: Vec<String> = if body.is_empty() {
+        Vec::new()
+    } else {
+        body.split('\n')
+            .map(|line| line.trim_end_matches('\r').to_string())
+            .collect()
+    };
+    for (section, entries) in sections {
+        let header = format!("[{section}]");
+        let start = if let Some(at) = lines
+            .iter()
+            .position(|line| line.trim().eq_ignore_ascii_case(&header))
+        {
+            at
+        } else {
+            if !lines.is_empty() && !lines.last().is_some_and(|line| line.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push(header);
+            lines.len() - 1
+        };
+        let end = (start + 1..lines.len())
+            .find(|&at| {
+                let line = lines[at].trim();
+                line.starts_with('[') && line.ends_with(']')
+            })
+            .unwrap_or(lines.len());
+        let mut tail = end;
+        while tail > start + 1 && lines[tail - 1].trim().is_empty() {
+            tail -= 1;
+        }
+        for (key, value) in *entries {
+            let wanted = format!("{key} = {value}");
+            let found = (start + 1..tail).find(|&at| {
+                lines[at]
+                    .trim()
+                    .split_once('=')
+                    .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case(key))
+            });
+            match found {
+                Some(at) => {
+                    if lines[at] != wanted {
+                        lines[at] = wanted;
+                    }
+                }
+                None => {
+                    lines.insert(tail, wanted);
+                    tail += 1;
+                }
+            }
+        }
+    }
+    let mut out = lines.join(newline);
+    if !out.is_empty() {
+        out.push_str(newline);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_run_settings_fill_an_empty_dolphin_ini() {
+        assert_eq!(
+            merge_dolphin_first_run(""),
+            "[Interface]\nSkipNKitWarning = True\n\n[Analytics]\nEnabled = False\nPermissionAsked = True\n"
+        );
+    }
+
+    #[test]
+    fn first_run_settings_keep_the_rest_of_dolphin_ini() {
+        let before = "[Core]\nFastDiscSpeed = True\n\n[Interface]\nLanguage = 0\nSkipNKitWarning = False\n\n[Analytics]\nEnabled = True\nPermissionAsked = False\n";
+        let after = "[Core]\nFastDiscSpeed = True\n\n[Interface]\nLanguage = 0\nSkipNKitWarning = True\n\n[Analytics]\nEnabled = False\nPermissionAsked = True\n";
+        assert_eq!(merge_dolphin_first_run(before), after);
+        assert_eq!(merge_dolphin_first_run(after), after);
+    }
+
+    #[test]
+    fn first_run_settings_keep_crlf_ini_file_style() {
+        let before = "[Interface]\r\nLanguage = 0\r\n";
+        let after = "[Interface]\r\nLanguage = 0\r\nSkipNKitWarning = True\r\n\r\n[Analytics]\r\nEnabled = False\r\nPermissionAsked = True\r\n";
+        assert_eq!(merge_dolphin_first_run(before), after);
+    }
 
     #[test]
     fn an_emulator_is_known_by_its_id_its_file_or_a_fork_of_it() {

@@ -52,7 +52,10 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android -- -D warnings
 
       - name: Build the APK
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          export ROMMARCADE_BUILD="${HEAD_SHA:0:7}"
           npm ci --no-audit --no-fund
           npx tauri android build --debug --apk --target aarch64 --target x86_64
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")

@@ -6925,6 +6925,82 @@
      "confidence": "documented",
      "note": "Dolphin's user folder on Android; other apps cannot read it on Android 11 and later.",
      "android_access": "app_data"
+    },
+    {
+     "id": "dolphin-gc-memcards-android-mirror",
+     "kind": "memory_card",
+     "format": "gcmemcard",
+     "scope": "card",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.rommarcade.app/dolphin-emu",
+     "globs": [
+      "GC/*.raw"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Mirror of Dolphin's user folder, copied through Dolphin's own DocumentsProvider after the player connects it in RomMArcade.",
+     "android_access": "shared"
+    },
+    {
+     "id": "dolphin-gc-gci-android-mirror",
+     "kind": "save",
+     "format": "gci",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.rommarcade.app/dolphin-emu",
+     "globs": [
+      "GC/**/*.gci"
+     ],
+     "depth": 3,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "note": "Mirror of Dolphin's user folder, copied through Dolphin's own DocumentsProvider after the player connects it in RomMArcade.",
+     "android_access": "shared"
+    },
+    {
+     "id": "dolphin-states-android-mirror",
+     "kind": "state",
+     "format": "dolphin-state",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.rommarcade.app/dolphin-emu",
+     "globs": [
+      "StateSaves/**/*.sav"
+     ],
+     "depth": 2,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "basename",
+     "confidence": "documented",
+     "android_access": "shared",
+     "note": "Mirror of Dolphin's user folder, copied through Dolphin's own DocumentsProvider after the player connects it in RomMArcade."
+    },
+    {
+     "id": "dolphin-wii-saves-android-mirror",
+     "kind": "save",
+     "format": "wii-save",
+     "scope": "game",
+     "mode": "file",
+     "path": "{android_storage}/Android/media/com.rommarcade.app/dolphin-emu",
+     "globs": [
+      "Wii/title/**/*.bin"
+     ],
+     "depth": 6,
+     "variants": [
+      "android:org.dolphinemu.dolphinemu"
+     ],
+     "rom_key": "none",
+     "confidence": "documented",
+     "note": "Mirror of Dolphin's user folder, copied through Dolphin's own DocumentsProvider after the player connects it in RomMArcade.",
+     "android_access": "shared"
     }
    ],
    "bios_dirs": [

@@ -17,14 +17,55 @@ export function invalidateEmulatorState(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: keys.emulation })
 }
 
+export interface InstallMethodLike {
+  id?: string
+  type?: string
+  applicable?: boolean
+  available?: boolean
+  source?: string | null
+}
+
+type InstallableRow = { install_methods?: InstallMethodLike[] | null }
+
 /**
- * Whether this machine has any way to install the emulator: an install method
- * EmuLibrary says applies here.  Standalone PCSX2 on Android has none (every
- * method is OS_NOT_SUPPORTED), so its row says so instead of offering an
- * Install button that can only fail.
+ * The install method that can run here without the player leaving the app.
+ * A manual method (Android's only kind) has `applicable: true` but
+ * `available: false`, so it is not one of these.
  */
-export function installable(row: { install_methods?: Array<{ applicable?: boolean }> | null }): boolean {
-  return (row.install_methods || []).some((method) => method.applicable)
+export function installJobMethod(row: InstallableRow): InstallMethodLike | null {
+  return (row.install_methods || []).find((method) => method.applicable && method.available) ?? null
+}
+
+/** The emulator's own install page, when Android can only hand it to a browser/store. */
+export function installSource(row: InstallableRow, android: boolean): string | null {
+  if (!android || installJobMethod(row)) return null
+  const method = (row.install_methods || []).find((entry) =>
+    entry.applicable &&
+      entry.type === 'manual' &&
+      typeof entry.source === 'string' &&
+      /^https?:\/\//i.test(entry.source))
+  return method?.source ?? null
+}
+
+/**
+ * Whether this machine has any way to install the emulator.  On Android a
+ * manual method still counts when it points at the Play Store or the
+ * emulator's download page: the row opens that page instead of running an
+ * install job.
+ */
+export function installable(row: InstallableRow, android = false): boolean {
+  return Boolean(installJobMethod(row) || installSource(row, android))
+}
+
+/** The button's word: Install for a job, Play Store for Google Play, Open page otherwise. */
+export function installLabel(row: InstallableRow, android: boolean): string {
+  const source = installSource(row, android)
+  if (!source) return 'Install'
+  try {
+    return new URL(source).hostname === 'play.google.com' ? 'Play Store' : 'Open page'
+  } catch {
+    return 'Open page'
+  }
 }
 
 /** The row's line when nothing can install it here. */

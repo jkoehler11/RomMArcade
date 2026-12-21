@@ -1,5 +1,6 @@
 package com.rommarcade.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.system.Os
 import androidx.activity.enableEdgeToEdge
@@ -9,6 +10,11 @@ class MainActivity : TauriActivity() {
     tellEmuLibraryTheInstalledEmulators()
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+  }
+
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    DolphinMirror.onResult(this, requestCode, resultCode, data)
   }
 
   /**
