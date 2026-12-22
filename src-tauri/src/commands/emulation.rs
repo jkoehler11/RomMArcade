@@ -25,7 +25,7 @@ use crate::native::service::NativeService;
 
 /// RomM keeps these as platforms of their own; the catalogue has one entry for
 /// several of them.  The RomM slug says which emulator the family uses.
-const ARCADE_FAMILIES: &[(&str, &str, &str)] = &[
+pub(super) const ARCADE_FAMILIES: &[(&str, &str, &str)] = &[
     ("mame", "arcade", "mame"),
     ("mame-advmame", "arcade", "mame"),
     ("fbneo", "arcade", "retroarch"),

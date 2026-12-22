@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { useConfirm } from 'primevue/useconfirm'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
-import type { Platform } from '@/api/types'
+import type { InstallJob, Platform } from '@/api/types'
 import { usePlatformsQuery } from '@/composables/queries'
+import { useDownloadsStore } from '@/composables/useDownloads'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes } from '@/lib/format'
 import AppIcon from '../ui/AppIcon.vue'
@@ -54,6 +55,7 @@ const emit = defineEmits<{ 'update:visible': [visible: boolean] }>()
 const confirm = useConfirm()
 const queryClient = useQueryClient()
 const toasts = useToasts()
+const downloads = useDownloadsStore()
 const platformsQuery = usePlatformsQuery()
 const filter = ref('')
 const uploading = ref(false)
@@ -61,6 +63,10 @@ const uploadingNames = ref<Set<string>>(new Set())
 const busyIds = ref<Set<number>>(new Set())
 const picker = ref<HTMLInputElement | null>(null)
 const LIMIT = 6
+const JOB_POLL_MS = 400
+const JOB_ENDED = ['done', 'error', 'canceled']
+let gone = false
+onUnmounted(() => { gone = true })
 
 // One hover carries the legend: four lines of prose under the list competes
 // with the files the dialog is about.
@@ -164,12 +170,28 @@ function withBusy(id: number, value: boolean): void {
   busyIds.value = next
 }
 
+/**
+ * Wait until a queued download has ended. The request only queues it: the file
+ * lands later, and what this machine holds is unchanged until then. The
+ * downloads store says how it ended, in its own toast.
+ */
+async function settled(id: string): Promise<void> {
+  while (!gone) {
+    await downloads.refresh()
+    const job = downloads.jobs.value.find((entry) => entry.id === id)
+    if (!job || JOB_ENDED.includes(job.status)) return
+    await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS))
+  }
+}
+
 async function download(file: Firmware): Promise<void> {
   withBusy(file.id, true)
   try {
-    await api.bios(Number(props.platform.id), file.id)
-    toasts.toast(`${file.file_name} copied to this machine's BIOS folder`, 'good')
-    await refreshAll()
+    const answer = await api.bios(Number(props.platform.id), file.id)
+    const queued = (answer?.downloads as InstallJob[] | undefined) || []
+    if (!queued.length) toasts.toast(`${file.file_name} is already in this machine's BIOS folder`, 'info')
+    await Promise.all(queued.map((job) => settled(job.id)))
+    if (!gone) await refreshAll()
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   } finally {

@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -18,7 +19,7 @@ use super::core::{
     active_client, emulation_core, emulation_status_from, fetch_detail_rom, hostname, int_of,
     or_empty, CommandError, CoreState,
 };
-use super::emulation::away;
+use super::emulation::{away, ARCADE_FAMILIES};
 use super::installs::platform_of;
 use super::shelf::{first, Query};
 use crate::domain::config::{truthy, ConfigStore};
@@ -31,7 +32,7 @@ use crate::domain::saves::{
 };
 
 mod sync;
-pub(super) use sync::Synced;
+pub(super) use sync::{read_ahead, Ahead, Synced};
 
 const NAMES_TTL: Duration = Duration::from_secs(300);
 const HISTORY_PAGE: usize = 30;
@@ -50,6 +51,8 @@ pub struct SaveState {
     /// One change to a save at a time: two at once could each back up the
     /// other's half-written file.
     busy: Mutex<()>,
+    /// How many such changes have begun: what was read before one is old.
+    turns: AtomicU64,
     names: Mutex<NamesCache>,
 }
 
@@ -58,12 +61,25 @@ impl SaveState {
         SaveState {
             record: SyncRecord::new(data_dir.join("save-sync.json")),
             busy: Mutex::new(()),
+            turns: AtomicU64::new(0),
             names: Mutex::default(),
         }
     }
 
     fn one_at_a_time(&self) -> MutexGuard<'_, ()> {
-        self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+        let turn = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        self.turns.fetch_add(1, Ordering::SeqCst);
+        turn
+    }
+
+    /// The count of changes begun, when none is under way.
+    fn quiet(&self) -> Option<u64> {
+        let _turn = match self.busy.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
+        Some(self.turns.load(Ordering::SeqCst))
     }
 }
 
@@ -113,8 +129,14 @@ fn log(line: String) {
 /// name, so it is always asked by the catalogue's own: a binding must mean
 /// the same file whatever RomM calls the folder.  With `emulator` filled the
 /// inventory is that emulator's folders only: the one Play is about to start,
-/// not every emulator's saves for the platform.
-pub(super) fn inventory_of(core: &CoreState, rom: &Value, emulator: &str) -> Inventory {
+/// not every emulator's saves for the platform.  `known` is the catalogue's
+/// name when the caller has it: asking for it takes longer than the rest.
+pub(super) fn inventory_of(
+    core: &CoreState,
+    rom: &Value,
+    emulator: &str,
+    known: &str,
+) -> Inventory {
     #[cfg(target_os = "android")]
     if let Err(error) = crate::android::pull_dolphin_saves() {
         log(format!("Dolphin saves pull failed: {error}"));
@@ -131,8 +153,12 @@ pub(super) fn inventory_of(core: &CoreState, rom: &Value, emulator: &str) -> Inv
                 .call(method, &payload)
                 .map_err(|error| error.message)
         };
-        let mapping = call("platform_mapping", json!({"platform": slug.to_lowercase()}))?;
-        let platform = or_empty(mapping.get("platform"));
+        let platform = if known.is_empty() {
+            let asked = json!({"platform": slug.to_lowercase()});
+            or_empty(call("platform_mapping", asked)?.get("platform"))
+        } else {
+            known.to_string()
+        };
         let mut payload = json!({"platform": platform, "include_locations": true});
         if !emulator.is_empty() {
             payload["emulator"] = json!(emulator);
@@ -245,7 +271,17 @@ impl<'a> Game<'a> {
         // has a say in this game's saves; another emulator's folder is not
         // where this playthrough lives.
         let emulator = or_empty(self.mapping.get("launcher"));
-        inventory_of(self.core, &self.rom, &emulator)
+        // An arcade family is mapped as another platform, and its saves are
+        // bound under its own name.
+        let slugs = ["platform_fs_slug", "platform_slug"].map(|key| or_empty(self.rom.get(key)));
+        let slug = slugs.into_iter().find(|slug| !slug.is_empty());
+        let slug = slug.unwrap_or_default().trim().to_lowercase();
+        let known = if ARCADE_FAMILIES.iter().any(|row| row.0 == slug) {
+            String::new()
+        } else {
+            or_empty(self.mapping.get("platform"))
+        };
+        inventory_of(self.core, &self.rom, &emulator, &known)
     }
 
     fn claims(&self, server_names: HashSet<String>) -> Claims {
@@ -1003,7 +1039,7 @@ impl Game<'_> {
             "uploaded {name} ({}) for rom {}",
             save.slot, self.id
         ));
-        self.file_as_snapshot(&stored, device);
+        self.file_as_snapshot(&stored, device, "");
         Ok((stored["id"].clone(), data.len()))
     }
 
@@ -1023,9 +1059,10 @@ impl Game<'_> {
     /// "Older client".  Naming it makes it its channel's first snapshot; the
     /// server copies the bytes it has.  The save is stored either way, so
     /// nothing here fails the upload.
-    fn file_as_snapshot(&self, row: &Value, device: &str) {
+    /// `filed` names a channel already seen to have one.
+    fn file_as_snapshot(&self, row: &Value, device: &str, filed: &str) {
         let (save_id, channel_id) = (int_of(row.get("id")), or_empty(row.get("channel_id")));
-        if save_id == 0 || channel_id.is_empty() {
+        if save_id == 0 || channel_id.is_empty() || channel_id == filed {
             return;
         }
         let stays = |why: &str| log(format!("save {save_id} stays a legacy row: {why}"));
@@ -1103,7 +1140,7 @@ pub fn upload_from(core: &CoreState, rom_id: i64, name: &str) -> Result<Value, C
         head.filter(|row| !save.hash.is_empty() && row["content_hash"] == save.hash.as_str());
     if let Some(row) = held {
         game.agree(&save, &save.hash, &row["id"])?;
-        game.file_as_snapshot(row, &device);
+        game.file_as_snapshot(row, &device, "");
         return Ok(json!({
             "slot": save.slot,
             "file": save.name,
