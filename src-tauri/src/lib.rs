@@ -21,6 +21,7 @@ pub mod native;
 #[cfg(desktop)]
 pub mod tray;
 pub mod webview_guard;
+pub mod window_geometry;
 pub mod window_state;
 
 use tauri::Manager;
@@ -45,8 +46,20 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if window.label() != "main" {
         return;
     }
+    // The geometry saver (#643) follows every resize, move and scale change;
+    // Close-to-tray and Quit flush a pending write instead of waiting out the
+    // debounce.
+    match event {
+        tauri::WindowEvent::Resized(_)
+        | tauri::WindowEvent::Moved(_)
+        | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+            window_geometry::changed(window.app_handle());
+        }
+        _ => {}
+    }
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         let app = window.app_handle();
+        window_geometry::flush(app);
         api.prevent_close();
         if app.tray_by_id(tray::TRAY_ID).is_some() && window.hide().is_ok() {
             let _ = app.emit("tray-hidden", ());
@@ -372,6 +385,10 @@ pub fn run() {
             #[cfg(desktop)]
             app.deep_link().handle_cli_arguments(std::env::args());
             core_setup.facts.ran(core_setup.status.config());
+            // The geometry saver runs before the window exists so the first
+            // resize events have somewhere to land (#643).
+            #[cfg(desktop)]
+            app.manage(window_geometry::Saver::start(app.handle()));
             let service = backend::Service::default();
             service.open(app.handle(), cabinet)?;
             app.manage(service);

@@ -869,6 +869,67 @@ impl ConfigStore {
         on && self.active_server().is_some()
     }
 
+    /// The `web.window` object as stored (#643): what the window geometry
+    /// reader parses.  `{}` when the window has never been sized.
+    pub fn window_geometry(&self) -> Value {
+        self.get()
+            .pointer("/web/window")
+            .cloned()
+            .unwrap_or_else(|| json!({}))
+    }
+
+    /// Persist the main window's outer rect and maximised bit in `web.window`
+    /// (#643), keeping keys this does not own (`frameless`).
+    ///
+    /// A `None` key stays as stored: a maximised window writes only the bit, so
+    /// the restored rect survives, and a Wayland session has no position to
+    /// remember.
+    pub fn set_window_geometry(
+        &self,
+        x: Option<f64>,
+        y: Option<f64>,
+        width: Option<f64>,
+        height: Option<f64>,
+        maximized: bool,
+    ) -> Result<(), ConfigError> {
+        let rounded = |value: Option<f64>| -> Option<i64> {
+            value
+                .filter(|number| number.is_finite())
+                .map(|number| number.round() as i64)
+        };
+        let x = rounded(x);
+        let y = rounded(y);
+        let width = rounded(width);
+        let height = rounded(height);
+        self.with_data(|data| {
+            let Some(root) = data.as_object_mut() else {
+                return Ok(());
+            };
+            let web = root
+                .entry("web".to_string())
+                .or_insert_with(|| Value::Object(Map::new()));
+            let Some(web_map) = web.as_object_mut() else {
+                return Ok(());
+            };
+            let window = web_map
+                .entry("window".to_string())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !window.is_object() {
+                *window = Value::Object(Map::new());
+            }
+            let Some(map) = window.as_object_mut() else {
+                return Ok(());
+            };
+            for (key, value) in [("x", x), ("y", y), ("width", width), ("height", height)] {
+                if let Some(number) = value {
+                    map.insert(key.to_string(), json!(number));
+                }
+            }
+            map.insert("maximized".to_string(), Value::Bool(maximized));
+            Ok(())
+        })
+    }
+
     pub fn masked(&self) -> Value {
         let raw = self.get();
         let mut data = raw.clone();
@@ -1628,5 +1689,53 @@ mod tests {
         assert!(store.get()["emulation"]["platform_emulators"]
             .get("psx")
             .is_none());
+    }
+
+    #[test]
+    fn window_geometry_round_trips_and_keeps_other_window_keys() {
+        let dir = scratch_dir("window-geometry");
+        let path = dir.join("config.json");
+        let store = ConfigStore::new(Some(path.clone()));
+        // A UI save wrote frameless first; geometry must not clear it.
+        store
+            .update(&json!({"web": {"window": {"frameless": true}}}))
+            .unwrap();
+        store
+            .set_window_geometry(Some(120.4), Some(90.6), Some(1088.0), Some(640.0), false)
+            .unwrap();
+        let stored = store.window_geometry();
+        assert_eq!(
+            stored,
+            json!({"x": 120, "y": 91, "width": 1088, "height": 640, "maximized": false, "frameless": true})
+        );
+        // Maximised: only the bit changes, the restored rect stays.
+        store
+            .set_window_geometry(None, None, None, None, true)
+            .unwrap();
+        let stored = store.window_geometry();
+        assert_eq!(
+            stored,
+            json!({"x": 120, "y": 91, "width": 1088, "height": 640, "maximized": true, "frameless": true})
+        );
+        // Wayland: no position, size only.
+        store
+            .set_window_geometry(None, None, Some(900.0), Some(620.0), false)
+            .unwrap();
+        let stored = store.window_geometry();
+        assert_eq!(
+            stored,
+            json!({"x": 120, "y": 91, "width": 900, "height": 620, "maximized": false, "frameless": true})
+        );
+        // It is on disk, not only in memory: a fresh store reads it back.
+        let reread = ConfigStore::new(Some(path));
+        assert_eq!(reread.window_geometry()["width"], json!(900));
+        assert_eq!(reread.window_geometry()["x"], json!(120));
+    }
+
+    #[test]
+    fn window_geometry_is_empty_before_anything_is_saved() {
+        let dir = scratch_dir("window-geometry-empty");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        assert_eq!(store.window_geometry(), json!({}));
     }
 }
