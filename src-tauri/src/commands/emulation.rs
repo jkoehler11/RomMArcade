@@ -38,6 +38,17 @@ const ARCADE_FAMILIES: &[(&str, &str, &str)] = &[
     ("daphne", "daphne", "retroarch"),
 ];
 
+/// A family's emulator where this app runs.  Android has no MAME, and its
+/// Flycast keeps the board BIOS where no other app can write: RetroArch runs
+/// MAME's sets there, and the catalogue orders the emulators of Flycast's.
+fn family_emulator(emulator: &'static str, android: bool) -> &'static str {
+    match emulator {
+        "mame" if android => "retroarch",
+        "flycast" if android => "",
+        other => other,
+    }
+}
+
 pub struct EmulationState {
     pub updates: EmulatorUpdates,
     accounts: AccountStore,
@@ -138,7 +149,10 @@ pub fn platform_mapping(
         None => emulator_choice(config, native, requested),
     };
     if emulator.is_empty() {
-        emulator = family.map_or(String::new(), |row| row.2.to_string());
+        let android = cfg!(target_os = "android");
+        emulator = family
+            .map_or("", |row| family_emulator(row.2, android))
+            .to_string();
     }
     let mut payload = json!({"platform": id});
     if !emulator.is_empty() {
@@ -797,6 +811,16 @@ mod tests {
         assert_eq!(fbneo["launcher"], "retroarch");
         assert_eq!(mapped("mame")["launcher"], "mame");
         assert_eq!(public_mapping(&fbneo, true)["enabled"], true);
+        assert_eq!(mapped("naomi")["launcher"], "flycast");
+    }
+
+    #[test]
+    fn android_uses_its_own_emulators_for_arcade_families() {
+        assert_eq!(family_emulator("mame", false), "mame");
+        assert_eq!(family_emulator("flycast", false), "flycast");
+        assert_eq!(family_emulator("mame", true), "retroarch");
+        assert_eq!(family_emulator("flycast", true), "");
+        assert_eq!(family_emulator("dolphin", true), "dolphin");
     }
 
     #[test]
