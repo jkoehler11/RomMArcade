@@ -2,12 +2,11 @@
 import { computed } from 'vue'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { useQueryClient } from '@tanstack/vue-query'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { keys } from '@/api/keys'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
-import AppIcon from '../ui/AppIcon.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
@@ -21,6 +20,8 @@ const hidden = computed(() => new Set(config.value?.platforms?.hidden || []))
 const platforms = computed(() => platformsQuery.platforms.value.filter((platform) => platform.is_game_platform !== false))
 const heavy = computed(() => platformsQuery.platforms.value.filter((platform) => (platform as unknown as { too_heavy?: boolean }).too_heavy
   && !hidden.value.has(platform.fs_slug || platform.slug)))
+/** A cabinet refuses this list until the PIN; any other failure is not that. */
+const locked = computed(() => platformsQuery.error.value instanceof ApiError && platformsQuery.error.value.kiosk)
 const hardware = computed(() => status.status.value?.hardware || {})
 
 async function saveHidden(slugs: string[]): Promise<void> {
@@ -62,7 +63,7 @@ async function hideHeavy(): Promise<void> {
           </p>
         </div>
         <button v-if="heavy.length" class="btn small" type="button" @click="hideHeavy">
-          <AppIcon name="download" /> Hide {{ heavy.length }} that look too heavy
+          Hide {{ heavy.length }} that look too heavy
         </button>
       </div>
       <p class="hint">
@@ -73,7 +74,10 @@ async function hideHeavy(): Promise<void> {
         <div v-for="n in 6" :key="n" class="skel row" />
         <span class="visually-hidden">Loading platforms from RomM</span>
       </div>
-      <p v-else-if="platformsQuery.isError.value" class="note">Big Picture is on. Enter the PIN from the Big Picture tab to change what this screen shows.</p>
+      <p v-else-if="platformsQuery.isError.value" class="note">
+        <template v-if="locked">Kiosk mode is on. Enter the PIN on the Kiosk tab to change what this screen shows.</template>
+        <template v-else>The list of platforms didn't load. Check the RomM address on the Server tab, then open this tab again.</template>
+      </p>
       <div v-else class="plat-list" style="margin-top:14px">
         <div v-for="platform in platforms" :key="platform.id" class="plat-row" :class="{ 'hidden-now': hidden.has(platform.fs_slug || platform.slug) }">
           <div class="grow">

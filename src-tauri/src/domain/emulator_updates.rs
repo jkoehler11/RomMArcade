@@ -543,7 +543,7 @@ pub fn collect(inventory: &Value, files: &mut Files, from: &Sources) -> Value {
                     "reason": if windows {
                         "No winget update is pending for this install; RomMArcade will not replace an installer's files."
                     } else {
-                        "Installed by the system package manager or built here — those files are not RomMArcade's to replace."
+                        "Installed by the system package manager or built here. RomMArcade doesn't replace those files."
                     },
                 })),
                 _ => {}

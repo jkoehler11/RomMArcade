@@ -114,10 +114,10 @@ onMounted(async () => {
           <h3>Emulators</h3>
           <p class="sub">EmuLibrary owns emulator inventory, installs, BIOS, saves, game folders and launching.</p>
         </div>
-        <RouterLink class="btn small" to="/emulators"><AppIcon name="cart" /> Open Emulators</RouterLink>
+        <RouterLink class="btn small" to="/emulators"><AppIcon name="chip" /> Open Emulators</RouterLink>
       </div>
       <div v-if="library?.available" class="emu-status">
-        <div class="glyph"><AppIcon name="cart" :size="22" /></div>
+        <div class="glyph"><AppIcon name="chip" :size="22" /></div>
         <div class="txt">
           <div class="t">EmuLibrary {{ library.version }}</div>
           <div class="s">{{ library.layout?.preset ? `Layout ${library.layout.preset} · ` : '' }}{{ library.layout?.roms_root || 'No layout yet' }}</div>
@@ -127,7 +127,7 @@ onMounted(async () => {
       <p v-else class="hint">EmuLibrary is not installed. Set EMULIBRARY_PATH to a checkout, or install the package.</p>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div class="card">
       <div class="card-head">
         <div class="grow">
           <h3>Game display</h3>
@@ -145,7 +145,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div class="card">
       <div class="card-head">
         <div class="grow">
           <h3>Fullscreen</h3>
@@ -167,7 +167,7 @@ onMounted(async () => {
       <p v-else class="note">No launcher is mapped yet.</p>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div class="card">
       <div class="card-head">
         <div class="grow">
           <h3>Save states</h3>
@@ -180,9 +180,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.settings-emulators { display: grid; gap: 0; }
-.emu-status { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10,13,24,.35); }
-.emu-status .glyph { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(57,230,255,.08); color: var(--cyan); }
-.emu-status .t { font-weight: 650; }
-.emu-status .s { color: var(--muted); font-size: 13px; }
+.settings-emulators { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.emu-status { margin-bottom: 0; }
 </style>

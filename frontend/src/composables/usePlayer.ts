@@ -403,7 +403,7 @@ export const usePlayer = createGlobalState(() => {
     queue.value = queue.value.map((entry) => (entry.id === track.id ? updated : entry))
     try {
       await api.favoriteTracks([Number(track.rom_file_id || track.id)], next)
-      toast(next ? 'Added to favourites' : 'Removed from favourites', 'good', 2500)
+      toast(next ? 'Added to Favorites' : 'Removed from Favorites', 'good', 2500)
     } catch (error) {
       queue.value = queue.value.map((entry) => (entry.id === track.id ? track : entry))
       toast(error instanceof Error ? error.message : String(error), 'bad')

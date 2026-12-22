@@ -12,6 +12,7 @@ import { useTransferSummary } from '@/composables/useTransfers'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import type { DeeplinkTarget } from '@/api/types'
 import { copyText } from '@/lib/clipboard'
+import { pageKey } from '@/router'
 import { isAndroidShell, isTauri, tauriOnTrayNavigate } from '@/lib/tauri'
 import { STORAGE_KEYS } from '@/lib/storage'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -328,7 +329,7 @@ onBeforeUnmount(() => {
                and back; the screen itself re-seeds when its draft is clean, so a
                stale value is never presented as current. -->
           <KeepAlive :include="['SettingsView']">
-            <component :is="Component" :key="route.fullPath" />
+            <component :is="Component" :key="pageKey(route)" />
           </KeepAlive>
         </RouteError>
       </RouterView>

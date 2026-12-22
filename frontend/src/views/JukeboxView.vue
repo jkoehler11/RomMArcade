@@ -9,6 +9,7 @@ import { useToasts } from '@/composables/useToasts'
 import { fmtMinutes } from '@/lib/format'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import PageHeader from '@/components/ui/PageHeader.vue'
 import JukeboxAudioNotice from '@/components/jukebox/JukeboxAudioNotice.vue'
 import TrackList from '@/components/jukebox/TrackList.vue'
 
@@ -129,7 +130,8 @@ const homeFailure = computed(() => {
 
 const stats = computed(() => {
   const h = home.value
-  if (homeFailure.value) return 'The jukebox could not be read'
+  // The page below says what failed; the header does not say it twice.
+  if (homeFailure.value) return ''
   if (!h) return 'Reading the jukebox…'
   if (!h.tracks) return 'No soundtrack files found yet'
   const duration = h.duration ? ` · ${Math.round(h.duration / 60)} minutes of music` : ''
@@ -244,7 +246,8 @@ async function refresh(): Promise<void> {
 
     <EmptyState
       v-else-if="homeFailure"
-      glyph="music"
+      glyph="alert"
+      tone="bad"
       title="The jukebox could not be read"
       :body="homeFailure"
       data-testid="jukebox-error"

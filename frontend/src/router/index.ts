@@ -1,5 +1,5 @@
 import { pageScroll, scrollPageTo } from '@/lib/pageScroll'
-import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHashHistory, type RouteLocationNormalizedLoaded, type RouteRecordRaw } from 'vue-router'
 
 /**
  * Hash routing is deliberate: the service serves static files from a single
@@ -35,13 +35,23 @@ const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('@/views/NotFoundView.vue'), meta: { nav: '' } },
 ]
 
+/**
+ * What makes a page a new page.  A game's tabs are one page: keyed by the full
+ * path, every tab threw the whole page away and built it again from the top.
+ */
+export function pageKey(route: Pick<RouteLocationNormalizedLoaded, 'name' | 'params' | 'fullPath'>): string {
+  return route.name === 'game' ? `/game/${String(route.params.id)}` : route.fullPath
+}
+
 const scrollPositions = new Map<string, number>()
 
 export const router = createRouter({
   history: createWebHashHistory(),
   routes,
   // The page scrolls inside the shell, not the window the router knows about.
-  scrollBehavior(to) {
+  scrollBehavior(to, from) {
+    // The game page scrolls itself to its tab bar.
+    if (to.name === 'game' && pageKey(to) === pageKey(from)) return false
     scrollPageTo(scrollPositions.get(to.fullPath) ?? 0)
     return false
   },

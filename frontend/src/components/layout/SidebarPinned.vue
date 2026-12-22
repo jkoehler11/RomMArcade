@@ -63,7 +63,7 @@ function coverUrl(id: number): string {
    takes the free height between the nav and the footer, keeps its heading in
    place and scrolls its own rows when there are more than fit. */
 .side-pinned {
-  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column; flex: 1 1000 auto; min-height: 92px;
   min-width: 0; margin-top: .45rem; margin-bottom: .2rem;
 }
 .side-pinned-title {

@@ -24,7 +24,7 @@ const summary = computed(() => {
 
 <template>
   <PageHeader
-    eyebrow="Updates"
+    eyebrow="On this machine"
     title="Updates"
     :sub="summary"
   />

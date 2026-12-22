@@ -194,7 +194,7 @@ async function checkNow(): Promise<void> {
         :tone="manual.length ? 'info' : 'ok'"
         compact
         :text="manual.length
-          ? 'Nothing here can be updated from RomMArcade; the builds named below are its own business.'
+          ? 'Nothing here can be updated from RomMArcade. Update the builds named below the way you installed them.'
           : 'Every emulator EmuLibrary installed is on its latest release.'"
       />
       <Banner
@@ -252,12 +252,12 @@ async function checkNow(): Promise<void> {
         </button>
       </div>
 
-      <Banner v-if="manualGroups.length" tone="warn" compact title="Updated outside RomMArcade">
+      <Banner v-if="manualGroups.length" tone="info" compact title="Updated outside RomMArcade">
         <div v-for="group in manualGroups" :key="group.reason" class="s">
           {{ group.names.join(', ') }}: {{ group.reason }}
         </div>
       </Banner>
-      <Banner v-if="systemGroups.length" tone="warn" compact title="System installs">
+      <Banner v-if="systemGroups.length" tone="info" compact title="System installs">
         <div v-for="group in systemGroups" :key="group.reason" class="s">
           {{ group.names.join(', ') }}: {{ group.reason }}
         </div>

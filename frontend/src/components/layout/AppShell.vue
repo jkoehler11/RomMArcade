@@ -8,14 +8,14 @@
  * renders nothing at all rather than a narrow variant: the kiosk keeps its own
  * layout, and mounting this by accident must not put a nav on a cabinet.
  *
- * Below 700 px the sidebar becomes a drawer with its own close control, its
+ * Below 700 px wide or 500 px tall the sidebar becomes a drawer with its own close control, its
  * own tab order and its own scroll lock.  The drawer closes on four things —
  * its ✕, Esc, a scrim click and a route change — because the fourth is the one
  * that leaves a panel open over the page it just navigated to.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useEventListener, useLocalStorage } from '@vueuse/core'
+import { useEventListener, useLocalStorage, useElementSize } from '@vueuse/core'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useStatusStore } from '@/composables/useStatus'
@@ -44,7 +44,7 @@ const NAV_ICONS: Record<string, IconName> = {
   library: 'grid',
   platforms: 'cart',
   installed: 'check',
-  downloads: 'download',
+  activities: 'download',
   updates: 'refresh',
   collections: 'folder',
   jukebox: 'music',
@@ -73,7 +73,11 @@ const viewEl = ref<HTMLElement | null>(null)
 // clear until the art has scrolled away, then solid again.
 const overArt = computed(() => artUnderBar.value)
 const pastArt = ref(false)
-useEventListener(viewEl, 'scroll', () => { pastArt.value = (viewEl.value?.scrollTop ?? 0) > 380 }, { passive: true })
+// Over the art the bar covers the top of the page, so what sticks there has to
+// stick below it (--bar-h).
+const barEl = ref<HTMLElement | null>(null)
+const { height: barHeight } = useElementSize(barEl, undefined, { box: 'border-box' })
+useEventListener(viewEl, 'scroll', () => { pastArt.value = (viewEl.value?.scrollTop ?? 0) > Math.min(380, window.innerHeight * 0.4) }, { passive: true })
 watchEffect(() => setPageScroller(viewEl.value), { flush: 'post' })
 useEventListener(document, 'keydown', scrollPageByKey)
 defineExpose({ focusView: () => viewEl.value?.focus({ preventScroll: true }) })
@@ -145,7 +149,10 @@ function onBarDoubleClick(event: MouseEvent): void {
   chrome.value?.maximizeFrom(event)
 }
 
-const media = window.matchMedia('(min-width: 700px)')
+// Short counts as narrow: a phone on its side is wide enough for the sidebar
+// but shows half its destinations, so it gets the drawer too.  The same
+// condition is written out in this file's styles.
+const media = window.matchMedia('(min-width: 700px) and (min-height: 500px)')
 const onMedia = (event: MediaQueryListEvent): void => {
   wide.value = event.matches
   if (wide.value) closeDrawer(false)
@@ -280,6 +287,7 @@ onBeforeUnmount(() => {
           <span class="nav-label">Settings</span>
         </RouterLink>
         <button
+          v-if="wide"
           class="side-collapse"
           type="button"
           :aria-label="rail ? 'Expand navigation' : 'Collapse navigation'"
@@ -297,8 +305,9 @@ onBeforeUnmount(() => {
       </p>
     </aside>
 
-    <div class="pane" :class="{ 'over-art': overArt }">
+    <div class="pane" :class="{ 'over-art': overArt }" :style="{ '--bar-h': overArt ? `${barHeight}px` : '0px' }">
       <header
+        ref="barEl"
         class="topbar"
         :class="{ frameless, 'past-art': overArt && pastArt }"
         :data-drag-region="frameless ? '' : undefined"
@@ -366,7 +375,14 @@ onBeforeUnmount(() => {
      section when it outgrows the rail. */
   overflow: hidden;
 }
-.side-nav { flex: none; display: flex; flex-direction: column; gap: .25rem; }
+/* In a window too short for every destination the list scrolls; Settings and
+   the server's state stay on screen below it. */
+.side-nav {
+  flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none;
+  display: flex; flex-direction: column; gap: .25rem;
+}
+.side-nav::-webkit-scrollbar { display: none; }
+.side-nav a { flex: none; }
 .side-nav a, .side-util a, .side-util button {
   display: flex; align-items: center; gap: .6rem;
   padding: .55rem .75rem; border-radius: 8px; text-decoration: none;
@@ -416,15 +432,16 @@ onBeforeUnmount(() => {
    scrolls sideways.  The pre-shell layout was a block and shrank; this keeps
    that behaviour rather than teaching every view a new rule. */
 .view { width: 100%; min-width: 0; }
-/* The gutter keeps columns from reflowing when a page outgrows the window. */
-.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable; container-type: inline-size; }
+/* Always a scrollbar's width, so columns do not move when a page outgrows the
+   window (WebKitGTK has no scrollbar-gutter). */
+.page-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden scroll; container-type: inline-size; }
 .page-scroll.locked { overflow: hidden; }
 /* Programmatic focus only: a ring around the whole page reads as a broken
    layout, and the landmark's own name is what announces the move. */
 .page-scroll:focus { outline: none; }
 .topbar { position: relative; flex: none; display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
 .search-trigger { width: 44px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
-@media (max-width: 699px) {
+@media (max-width: 699px), (max-height: 499px) {
   /* The field gives way to the trigger; one search control, not two. */
   .topbar :deep(.searchbox) { display: none; }
 }
@@ -433,7 +450,7 @@ onBeforeUnmount(() => {
    It sits above the page rather than over it. */
 .topbar.frameless {
   z-index: 30;
-  height: 44px; padding: 4px 8px; gap: .5rem; flex-wrap: nowrap;
+  height: 44px; padding: 4px 8px 4px var(--view-x); gap: .5rem; flex-wrap: nowrap;
   background: var(--bg, #070c14); backdrop-filter: none;
   border-bottom: 1px solid var(--line, #22303d);
   -webkit-app-region: drag; cursor: default; user-select: none;
@@ -447,14 +464,21 @@ onBeforeUnmount(() => {
    has the brand in the rail, and the global 1280px rule hid it there too. */
 .sidebar .brand-text { display: flex; }
 .menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
+/* A finger needs more than a pointer does; the bar gives up its padding, not
+   the page its height. */
+@media (pointer: coarse) {
+  .topbar:not(.frameless) { padding-block: .4rem; }
+  .menu-btn, .search-trigger { width: 44px; height: 44px; }
+}
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .55); z-index: 40; }
 
-@media (max-width: 699px) {
+@media (max-width: 699px), (max-height: 499px) {
   .sidebar {
     /* Between a phone's status and gesture bars, like the page itself. */
     position: fixed; inset: env(safe-area-inset-top) auto env(safe-area-inset-bottom) env(safe-area-inset-left);
-    width: 236px; z-index: 50;
-    transform: translateX(-100%); transition: transform .18s ease;
+    width: min(272px, 84vw); z-index: 50;
+    /* All the way out, past the camera cutout's inset on a phone's side. */
+    transform: translateX(calc(-100% - env(safe-area-inset-left))); transition: transform .18s ease;
   }
   .sidebar.open { transform: none; }
   .drawer-close {
@@ -465,6 +489,14 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 700px) and (max-width: 1023px) {
   .sidebar { flex-basis: 212px; }
+}
+
+/* The smallest window (640 px tall) still shows the whole sidebar. */
+@media (max-height: 760px) {
+  .sidebar { gap: .6rem; padding-block: .8rem; }
+  .side-nav, .side-util { gap: .1rem; }
+  .side-nav a, .side-util a, .side-util button { padding-block: .4rem; }
+  .side-util { padding-top: .5rem; }
 }
 
 /* The folded rail: icons only, labels hidden, badges tucked onto the icon's

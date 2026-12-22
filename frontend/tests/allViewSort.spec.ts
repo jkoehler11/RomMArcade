@@ -138,6 +138,6 @@ describe('Recently added with a platform sort', () => {
     state.total = ref(1204)
     const wrapper = mountView()
     await nextTick()
-    expect(wrapper.text()).toContain('Showing the newest 4 of 1204 games.')
+    expect(wrapper.text()).toContain('Showing the first 4 of 1204 games.')
   })
 })

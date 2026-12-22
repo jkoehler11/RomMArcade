@@ -30,6 +30,7 @@ vi.mock('@/api/client', () => ({ api: { repairInstalls: async () => ({ removed: 
 
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
+import { LETTERS_FROM } from '@/lib/letters'
 import InstalledView from '@/views/InstalledView.vue'
 
 function mountView() {
@@ -70,7 +71,27 @@ describe('InstalledView', () => {
     ])
   })
 
-  it('sections the A–Z order under letters, # last', async () => {
+  it('keeps a short A–Z list in one grid', async () => {
+    const wrapper = mountView()
+    await nextTick()
+    expect(wrapper.findAll('.letter-head')).toHaveLength(0)
+    expect(wrapper.findAll('.game-card')).toHaveLength(3)
+  })
+
+  it('opens a recently played game, and names its platform', async () => {
+    state.history = ref([{ rom_id: 3, name: '1080 Snowboarding', platform: 'n64', played_at: '2026-12-09T10:00:00Z' }])
+    const wrapper = mountView()
+    await nextTick()
+    const row = wrapper.get('a.file-row')
+    expect(row.attributes('href')).toBe('/game/3')
+    expect(row.text()).toContain('Nintendo 64')
+  })
+
+  it('sections a long A–Z order under letters, # last', async () => {
+    state.installs = ref([
+      ...state.installs.value,
+      ...Array.from({ length: LETTERS_FROM }, (_, n) => ({ rom_id: 100 + n, name: `Zed ${n}`, platform: 'arcade', installed_at: '2026-12-01T10:00:00Z' })),
+    ])
     const wrapper = mountView()
     await nextTick()
     expect(wrapper.findAll('.letter-head .letter-mark').map((head) => head.text())).toEqual(['A', 'Z', '#'])

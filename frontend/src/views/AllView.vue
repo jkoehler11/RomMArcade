@@ -189,8 +189,9 @@ const sub = computed(() => {
       :options="genreFacet.options.value"
       @update:model-value="setGenres"
     />
-    <p v-if="truncated" class="hint">
-      Showing the newest {{ roms.length }} of {{ plural(total, 'game') }}. Open a platform to see the rest.
+    <p v-if="truncated" class="hint list-hint">
+      Showing the first {{ roms.length }} of {{ plural(total, 'game') }}.
+      <RouterLink class="text-link" to="/library">The Library has all of them.</RouterLink>
     </p>
     <GameGrid
       v-if="roms.length"

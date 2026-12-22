@@ -10,11 +10,11 @@ export interface CompanyGroup {
   games: number
 }
 
-const OTHER = 'Other'
+export const OTHER_COMPANY = 'Other'
 
 export function companyName(platform: Platform): string {
   const name = String(platform.family_name || platform.manufacturer || '').trim()
-  return name || OTHER
+  return name || OTHER_COMPANY
 }
 
 function gamesOf(platform: Platform): number {
@@ -43,7 +43,7 @@ export function groupByCompany(platforms: Platform[]): CompanyGroup[] {
     }
   }
   return [...groups.values()].sort((a, b) => {
-    if (a.name === OTHER || b.name === OTHER) return a.name === OTHER ? 1 : -1
+    if (a.name === OTHER_COMPANY || b.name === OTHER_COMPANY) return a.name === OTHER_COMPANY ? 1 : -1
     return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
   })
 }

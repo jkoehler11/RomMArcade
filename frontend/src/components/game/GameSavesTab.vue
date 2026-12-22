@@ -570,7 +570,7 @@ function downloadHref(snapshot: SaveSnapshot): string {
               <AppIcon name="download" :size="14" /> Use
             </button>
             <a class="icon-btn" :href="`/api/saves/${save.id}/download`" title="Download to this computer"><AppIcon name="download" :size="14" /></a>
-            <button class="icon-btn" :class="{ on: save.favorite, star: true }" type="button" :title="save.favorite ? 'Remove from favourites' : 'Add to favourites'" @click="act(`fav-${save.id}`, () => api.saveFavorite(save.id, !save.favorite))">
+            <button class="icon-btn" :class="{ on: save.favorite, star: true }" type="button" :title="save.favorite ? 'Remove from Favorites' : 'Add to Favorites'" @click="act(`fav-${save.id}`, () => api.saveFavorite(save.id, !save.favorite))">
               <AppIcon name="star" :size="14" />
             </button>
             <button class="icon-btn" type="button" title="Rename" @click="openRename(save)"><AppIcon name="pencil" :size="14" /></button>
