@@ -337,6 +337,7 @@ const detailLine = computed(() => {
   border-radius: var(--radius);
 }
 .bp-tile :deep(.cover) {
+  position: relative;
   aspect-ratio: 3 / 4;
   width: 100%;
   border-radius: var(--radius);
