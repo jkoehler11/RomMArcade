@@ -16,7 +16,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
+import { installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -247,7 +247,7 @@ async function install(row: Emulator): Promise<void> {
 
 function uninstall(row: Emulator): void {
   confirm.require({
-    message: `Remove ${row.name} from this machine? A user Flatpak or AppImage is removed; its saves and configuration stay where they are.`,
+    message: `Remove ${row.name} from this machine? Its saves and settings stay where they are.`,
     header: `Uninstall ${row.name}`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',
@@ -539,7 +539,7 @@ const android = isAndroidShell()
             </div>
             <div class="row">
               <button v-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
-              <button v-if="row.installed && ['flatpak', 'appimage'].includes(String(row.installs?.[0]?.kind || ''))" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
+              <button v-if="uninstallable(row)" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
               <span v-else-if="!row.installed && !installable(row, android)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
               <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> {{ installLabel(row, android) }}</button>
             </div>

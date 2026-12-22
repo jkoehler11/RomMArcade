@@ -82,6 +82,8 @@ are not wired yet, so Windows and macOS keep the previous behaviour.
     libayatana-appindicator3-dev
   ```
 
+- macOS: the Xcode command line tools (`xcode-select --install`), and
+  `rustup target add aarch64-apple-darwin x86_64-apple-darwin` for the universal build.
 - Windows: the MSVC build tools with the Windows SDK, WebView2 (included with
   Windows 10/11) and the Rust MSVC toolchain.
 
@@ -94,6 +96,9 @@ npm ci                          # Tauri CLI
 (cd frontend && npm ci)         # Vue build dependencies
 npx tauri build --bundles appimage   # Linux
 npx tauri build --no-bundle          # Windows, then the installer step in desktop.yml
+# macOS, then the package the updater opens
+npx tauri build --target universal-apple-darwin --bundles app
+packaging/macos/build_pkg.sh src-tauri/target/universal-apple-darwin/release/bundle/macos/RomMArcade.app dist
 ```
 
 The bundle links the committed `rommarcade/web` output; rebuild the UI first with
@@ -102,6 +107,8 @@ The bundle links the committed `rommarcade/web` output; rebuild the UI first wit
 Artifacts:
 
 - Linux: `src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage`
+- macOS: `dist/RomMArcade-<version>-macos-universal.pkg`. The app inside is signed ad hoc, which
+  Apple silicon needs to run it at all; it has no developer certificate and is not notarised.
 - Windows: `src-tauri/target/release/rommarcade-tauri.exe`, which
   `packaging/windows/RomMArcade.iss` puts in a setup as `RomMArcade.exe`. It stays an
   Inno Setup installer because the Python releases update themselves by running it
@@ -117,20 +124,22 @@ chmod +x src-tauri/target/release/bundle/appimage/RomMArcade_*.AppImage
 ## CI
 
 `.github/workflows/desktop.yml` has a `tauri` job (matrix `Tauri Linux x86_64`,
-`Tauri Linux aarch64` and `Tauri Windows x64`) that runs on pull requests, `main`, release branches and tags:
+`Tauri Linux aarch64`, `Tauri macOS universal` and `Tauri Windows x64`) that runs on pull requests, `main`, release branches and tags:
 
 - `npm ci`, `npm test` and `npm run typecheck` in `frontend/`
 - `npm ci` at the root for the Tauri CLI
 - `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`
 - `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
 - `cargo test --manifest-path src-tauri/Cargo.toml`
-- the AppImage or the Windows setup
+- the AppImage, the macOS package or the Windows setup
 - on Linux, that the AppImage holds no Python, needs no glibc newer than 2.35, answers
   `--version` and `status`, and opens its window
+- on macOS, that the package installs, both halves of the app need no more than macOS 11, answer
+  `--version` and `status`, and the app opens its window (`packaging/ci/macos_check.sh`)
 - on Windows, that the setup upgrades an installed 0.21.27 and the app opens its window
 
-Each leg uploads its installer as `RomMArcade-linux-x86_64`, `RomMArcade-linux-aarch64` or
-`RomMArcade-windows-x64`.
+Each leg uploads its installer as `RomMArcade-linux-x86_64`, `RomMArcade-linux-aarch64`,
+`RomMArcade-macos-universal` or `RomMArcade-windows-x64`.
 
 `.github/workflows/android.yml` runs clippy for `aarch64-linux-android` and builds a universal
 debug APK (aarch64 and x86-64), uploaded as `rommarcade-android-debug`.
@@ -156,7 +165,7 @@ Set the same version in `src-tauri/Cargo.toml` (and its lock), `src-tauri/tauri.
 `package.json` files and their locks; `tests/test_version_identity.py` fails when one is missed. Add
 the release's lines to `frontend/src/lib/changes.ts`.
 
-A `v*` tag then builds all three installers and publishes them as a **prerelease** with `SHA256SUMS`
+A `v*` tag then builds the installers and publishes them as a **prerelease** with `SHA256SUMS`
 and `BUILD`. Installed copies are offered it once it is made the latest release by hand. The same tag
 builds the Android APK (`android.yml`, called from `desktop.yml`) and attaches it, listed in
 `SHA256SUMS` with the rest.

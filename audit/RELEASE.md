@@ -181,7 +181,7 @@ These rows cannot run before publishing, and a failure here is fixed **forward o
 - **Boot time.** The 10 s cut is a UX bound, not a capacity measurement: the fixture could not
   manufacture a slow boot, so there is no number for a healthy-but-slow large library. The measurement
   that would settle it is a timing log on a real machine, not a bigger fixture.
-- **macOS.** No artifact; documented gap.
+- **macOS on Apple silicon.** CI installs and opens the package there; nobody has used it on one.
 - **Warm-search latency between releases.** No CI row asserts the 200 ms budget, only a 1000 ms
   order-of-magnitude tripwire that stands down on a loaded box (#196, #203). Row 10 is the only place the
   user-facing number is checked, and it is checked once per release by hand — so a 2× regression can

@@ -57,6 +57,12 @@ export function installable(row: InstallableRow, android = false): boolean {
   return Boolean(installJobMethod(row) || installSource(row, android))
 }
 
+/** Whether EmuLibrary can remove this install: a user Flatpak, an AppImage or the user's own Mac app. */
+export function uninstallable(row: { installed?: boolean; installs?: { kind?: string; removable?: boolean }[] }): boolean {
+  const install = row.installed ? row.installs?.[0] : undefined
+  return ['flatpak', 'appimage'].includes(String(install?.kind || '')) || install?.removable === true
+}
+
 /** The button's word: Install for a job, Play Store for Google Play, Open page otherwise. */
 export function installLabel(row: InstallableRow, android: boolean): string {
   const source = installSource(row, android)
