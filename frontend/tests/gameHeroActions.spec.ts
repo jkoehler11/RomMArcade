@@ -50,6 +50,7 @@ function mountHero(rom: RomDetail) {
     props: { rom, platformSlug: 'snes' },
     global: {
       stubs: {
+        GameHeroStats: true,
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         Select: { props: ['modelValue', 'options'], template: '<div class="select-stub" />' },
       },

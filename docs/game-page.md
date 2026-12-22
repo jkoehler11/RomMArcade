@@ -17,6 +17,11 @@ plain game file gets no release chip; only the unusual ones are labelled. Size, 
 where the file lives are facts about the file and sit in the rail instead, so the header stays a
 heading rather than a row of chips.
 
+Under the title sit up to three facts, each shown only once it is known: RomM's average review
+**score** out of 100, the **achievements** earned with a progress bar (when RomM has a
+RetroAchievements account), and when this computer **last played** the game. The summary and the
+genres are on the Overview only.
+
 The hero's right side carries the page's one primary action — **Play**, **Install & play**,
 **Install game**, **Turn on emulation** or **Manage emulator**, whichever the state calls for —
 and, once the game is installed, the `…` button beside it. That menu holds only what the page has no
@@ -53,7 +58,7 @@ the Overview never takes Play off screen.
   place. See [emulibrary.md](emulibrary.md#choosing-the-emulator).
 - **Save line** — how fresh the save you are about to use is, and whether this machine and RomM hold
   the same one.
-- **This file** — platform, year, size, version, whether it is installed here, how many files, the
+- **This file** — year, size, version, whether it is installed here, how many files, the
   file name, the game folder and the install path. Label at the left edge, value at the right; the
   path gets the full width because a path is read left to right.
 
@@ -68,7 +73,9 @@ Below the summary, the page shows what RomM scraped:
 - **Genres, Developers, Publishers, Companies, Franchises, Collections** as chip groups in the
   same card grid.
   Developers and publishers are shown when RomM has them; otherwise the merged **Companies**
-  list takes their place, exactly as RomM's own page does.
+  list takes their place, exactly as RomM's own page does. A genre opens its own page; the other
+  names open the group RomM generates for them. RomM makes a group only from three games up, so a
+  name without one is plain text.
 - **How long to beat** (main story, main + extra, completionist, all styles) when RomM has
   HLTB data for the title.
 - **Screenshots**, right above **Similar games**: RomM's scraped ones and your own, up to eight,

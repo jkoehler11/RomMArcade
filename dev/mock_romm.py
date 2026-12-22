@@ -19,6 +19,7 @@ Give the app a home of its own, or it changes your settings:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import itertools
 import json
@@ -217,7 +218,7 @@ def build_library():
                         time.mktime((1988 + (rid % 12), 1 + (rid * 3) % 12,
                                      1 + (rid * 7) % 27, 0, 0, 0, 0, 0, 0)) * 1000
                     ),
-                    "average_rating": 0 if rid == 104 else round(6.2 + (rid % 37) / 10, 1),
+                    "average_rating": 0 if rid == 104 else round(62 + (rid % 37), 1),
                 },
                 "igdb_metadata": {
                     "age_ratings": [{"rating": rating, "category": board} for board, rating in ratings],
@@ -391,7 +392,7 @@ def grow(games, platforms, tracks):
                     "player_count": rng.choice(["1", "1-2", "1-4"]),
                     "companies": [f"{rng.choice(['North', 'Blue', 'Iron', 'Pixel'])} Studio {rng.randint(1, 60)}"],
                     "franchises": [series.split(":")[0]], "collections": [], "game_modes": ["Single player"],
-                    "age_ratings": [], "average_rating": round(rng.uniform(3, 10), 1),
+                    "age_ratings": [], "average_rating": round(rng.uniform(30, 100), 1),
                     "first_release_date": rng.randint(400_000_000, 1_500_000_000) * 1000,
                 },
                 "rom_user": {"status": rng.choice([None, None, None, "finished", "incomplete"])},
@@ -515,6 +516,20 @@ def screenshot_svg(rom):
 </svg>'''
 
 
+def virtual_collections(kind):
+    """RomM's generated groups: every name three or more games share."""
+    fields = {"collection": "collections", "franchise": "franchises", "genre": "genres",
+              "mode": "game_modes", "company": "companies"}
+    groups = {}
+    for rom in ROMS:
+        for name in rom["metadatum"].get(fields.get(kind, ""), []):
+            groups.setdefault(name, []).append(rom["id"])
+    return [{"id": base64.urlsafe_b64encode(json.dumps({"name": name, "type": kind}).encode()).decode(),
+             "name": name, "type": kind, "rom_ids": ids, "rom_count": len(ids),
+             "description": "", "is_virtual": True, "path_covers_small": []}
+            for name, ids in groups.items() if len(ids) > 2]
+
+
 class MockRomM(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -595,8 +610,10 @@ class MockRomM(BaseHTTPRequestHandler):
             ])
         if path == "/api/collections":
             return self._json([collection_row(row) for row in COLLECTIONS])
-        if path in ("/api/collections/smart", "/api/collections/virtual"):
+        if path == "/api/collections/smart":
             return self._json([])
+        if path == "/api/collections/virtual":
+            return self._json(virtual_collections((query.get("type") or ["collection"])[0]))
         if path == "/api/firmware":
             if (query.get("platform_id") or [""])[0] == "21":
                 return self._json([
