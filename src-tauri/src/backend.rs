@@ -91,10 +91,11 @@ impl Service {
                     // is shown is dropped.
                     crate::window_geometry::maximize_after_map(built.clone());
                 }
-            } else if start == Start::Library {
-                // No saved rect: keep the configured size unless it does not
-                // fit this display (#558).
-                crate::window_geometry::fit_default(&built);
+            } else if matches!(start, Start::Library | Start::FirstRun) {
+                // No saved rect (or the first-run window): keep the configured
+                // size unless it does not fit this display (#558, and the
+                // first-run window is the one with no titlebar to drag back).
+                crate::window_geometry::fit_default(built.clone());
             }
         }
         #[cfg(not(desktop))]

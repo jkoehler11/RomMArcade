@@ -161,6 +161,8 @@ pub fn clamp(rect: &Rect, displays: &[Display]) -> Rect {
 
 /// A window with no saved rect: keep the configured rect when it fits, or
 /// shrink to `FIT_FRACTION` of the work area and centre it there (#558).
+/// Only shrinks: a window whose width already fits keeps its width even when
+/// the height overflows (the first-run window is 1100 wide on a 1366 screen).
 pub fn fit(rect: &Rect, displays: &[Display]) -> Rect {
     let Some(display) = display_for(rect, displays) else {
         return *rect;
@@ -168,12 +170,14 @@ pub fn fit(rect: &Rect, displays: &[Display]) -> Rect {
     if rect.width <= display.width && rect.height <= display.height {
         return *rect;
     }
-    let width = (display.width * FIT_FRACTION)
+    let limit_w = (display.width * FIT_FRACTION)
         .max(MIN_WIDTH)
         .min(display.width);
-    let height = (display.height * FIT_FRACTION)
+    let limit_h = (display.height * FIT_FRACTION)
         .max(MIN_HEIGHT)
         .min(display.height);
+    let width = rect.width.min(limit_w);
+    let height = rect.height.min(limit_h);
     Rect {
         x: display.x + (display.width - width) / 2.0,
         y: display.y + (display.height - height) / 2.0,
@@ -543,9 +547,26 @@ mod desktop {
         persist(app);
     }
 
-    /// The configured size when there is no saved geometry: shrink it to fit
-    /// the display instead of opening with its controls off screen (#558).
-    pub fn fit_default(window: &WebviewWindow) {
+    /// Fit the configured window to its display once the compositor has
+    /// reported a real size (#558): GTK has no outer size until the window is
+    /// mapped, so the first frames are the configured 1100x780.
+    pub fn fit_default(window: WebviewWindow) {
+        std::thread::spawn(move || {
+            for _ in 0..15 {
+                std::thread::sleep(Duration::from_millis(80));
+                if outer_logical(&window).is_none() {
+                    continue;
+                }
+                fit_now(&window);
+                return;
+            }
+        });
+    }
+
+    /// Shrink a configured window to fit the display instead of opening with
+    /// its controls off screen (#558, and the first-run window is the one with
+    /// no titlebar to drag back).
+    fn fit_now(window: &WebviewWindow) {
         let displays = displays(window);
         let Some(rect) = outer_logical(window) else {
             return;
@@ -795,6 +816,20 @@ mod tests {
         let fitted = fit(&oversized, &screens);
         assert_eq!((fitted.width, fitted.height), (1088.0, 680.0));
         assert_eq!((fitted.x, fitted.y), (96.0, 60.0));
+        // First-run (1100x780 on a 1366x728 work area): only the height
+        // overflows, so the width stays 1100 and only the height shrinks.
+        let first_run = Rect {
+            x: 100.0,
+            y: 0.0,
+            width: 1100.0,
+            height: 780.0,
+        };
+        let laptop = [display(0.0, 0.0, 1366.0, 728.0)];
+        let fitted = fit(&first_run, &laptop);
+        assert_eq!(fitted.width, 1100.0);
+        assert!((fitted.height - 618.8).abs() < 0.001);
+        assert!(fitted.x >= 0.0 && fitted.x + fitted.width <= 1366.0);
+        assert!(fitted.y >= 0.0 && fitted.y + fitted.height <= 728.0);
         // A rect that fits is untouched.
         let fits = Rect {
             x: 320.0,
