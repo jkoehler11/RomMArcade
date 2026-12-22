@@ -12,6 +12,7 @@ import { useToasts } from '@/composables/useToasts'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import {
   gameActions,
+  gamePageActions,
   type GameActionItem,
   type PendingEmulatorUpdate,
 } from '@/lib/gameActions'
@@ -20,8 +21,8 @@ import TroubleshootDialog from '@/components/game/TroubleshootDialog.vue'
 
 /**
  * The window's one action menu.  Right-clicking a card or pressing the `...`
- * button on the game page opens this panel with the list `gameActions()`
- * builds, so both surfaces stay in step by construction (#266).
+ * button on the game page opens this panel.  Both lists come from the
+ * `gameActions()` registry (#266); the page's leaves out what it already shows.
  */
 const menu = useGameMenu()
 const router = useRouter()
@@ -49,7 +50,8 @@ const items = computed<GameActionItem[]>(() => {
   const update = prompt && Number(prompt.romId) === Number(target.id)
     ? (prompt.pending as PendingEmulatorUpdate)
     : null
-  return gameActions(target, {
+  const list = menu.target.value?.onGamePage ? gamePageActions : gameActions
+  return list(target, {
     busy: actions.isBusy(target.id),
     serverUrl: status.server.value.url || '',
     update,

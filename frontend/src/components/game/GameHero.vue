@@ -111,7 +111,7 @@ function play(): void {
 }
 
 function openMore(event: MouseEvent): void {
-  menu.openFromButton(props.rom, event.currentTarget as HTMLElement)
+  menu.openFromButton(props.rom, event.currentTarget as HTMLElement, { onGamePage: true })
 }
 </script>
 
@@ -229,7 +229,9 @@ function openMore(event: MouseEvent): void {
           <AppIcon name="settings" /> Manage emulator
         </RouterLink>
 
+        <!-- Everything left in this menu is about an installed game. -->
         <button
+          v-if="state.installed"
           class="btn hero-more"
           type="button"
           aria-haspopup="menu"

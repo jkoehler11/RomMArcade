@@ -140,6 +140,11 @@ describe('GameRail', () => {
     expect(apiMock.setFavorite).toHaveBeenCalledWith(116, true)
   })
 
+  it('drops Install only when the hero button already installs without playing', () => {
+    const wrapper = mountRail(rom({ mapping: { enabled: true, path: '/roms/snes', launcher: 'retroarch', core_ready: false } as never }))
+    expect(wrapper.text()).not.toContain('Install only')
+  })
+
   it('drops Install only while the install job is in flight', () => {
     const wrapper = mountRail(rom({ install_job: { rom_id: 116, status: 'downloading', progress: 0.42 } as never }))
     expect(wrapper.find('.btn.primary').exists()).toBe(false)

@@ -63,17 +63,23 @@ describe('GameHero primary action', () => {
     actions.isBusy.mockReturnValue(false)
   })
 
-  it('offers Install & play on the hero and opens the action menu from ...', async () => {
+  it('offers Install & play on the hero, with no menu to repeat it', async () => {
     const wrapper = mountHero(detail())
     const primary = wrapper.get('.game-hero-actions .btn.primary')
     expect(primary.text()).toContain('Install & play')
     await primary.trigger('click')
     expect(actions.installRom).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), { play: true })
 
+    // What the menu would hold is about an installed game: no empty menu here.
+    expect(wrapper.find('.hero-more').exists()).toBe(false)
+  })
+
+  it('opens the game page\'s own action menu from ... once the game is installed', async () => {
+    const wrapper = mountHero(detail({ installed: { rom_id: 116 } }))
     const more = wrapper.get('.hero-more')
     expect(more.attributes('aria-haspopup')).toBe('menu')
     await more.trigger('click')
-    expect(menuOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), more.element)
+    expect(menuOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 116 }), more.element, { onGamePage: true })
   })
 
   it('offers Install game when the platform has no emulator or core yet', async () => {

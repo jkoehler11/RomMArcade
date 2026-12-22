@@ -47,6 +47,9 @@ const toasts = useToasts()
 const state = computed(() => gameState(props.rom))
 const mapping = computed<PlatformMapping>(() => props.rom.mapping || {})
 const emuOn = computed(() => mapping.value.enabled !== false)
+/** The hero's button already installs without playing when nothing can launch yet. */
+const installOnlyOffered = computed(() => !state.value.installed && !state.value.installing
+  && Boolean(mapping.value.path && mapping.value.launcher) && (state.value.canPlay || !emuOn.value))
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
 /**
  * Favorites are a collection in RomM, so the star is its own little write:
@@ -172,7 +175,7 @@ void activeTab
   <section class="rail-card rail-action-card" aria-label="Game actions">
     <div class="rail-actions">
       <button
-        v-if="!state.installed && !state.installing && mapping.path && mapping.launcher"
+        v-if="installOnlyOffered"
         class="btn wide"
         type="button"
         @click="installOnly"

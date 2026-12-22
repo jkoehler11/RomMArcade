@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { RomDetail } from '@/api/types'
+import AgeRatingBadge from '../ui/AgeRatingBadge.vue'
 
 const props = defineProps<{ rom: RomDetail }>()
 
@@ -15,12 +16,11 @@ function playerLabel(value: unknown): string {
 }
 
 const rows = computed(() => {
-  const out: Array<[string, string | string[]]> = []
+  const out: Array<[string, string]> = []
   if (props.rom.players) out.push(['Players', playerLabel(props.rom.players)])
-  const ratings = (props.rom.age_ratings || []).map((row) => row.label).filter(Boolean) as string[]
-  if (ratings.length) out.push(['Age rating', ratings])
   return out
 })
+const ratings = computed(() => (props.rom.age_ratings || []).filter((row) => row.label))
 
 const sections = computed(() => {
   const all: Array<[string, string[]]> = [
@@ -39,7 +39,7 @@ const sections = computed(() => {
   return present
 })
 
-const hasContent = computed(() => rows.value.length || sections.value.length)
+const hasContent = computed(() => rows.value.length || ratings.value.length || sections.value.length)
 </script>
 
 <template>
@@ -47,10 +47,13 @@ const hasContent = computed(() => rows.value.length || sections.value.length)
     <div class="info-cards">
       <div v-for="[label, value] in rows" :key="label" class="info-card">
         <span class="k">{{ label }}</span>
-        <span v-if="Array.isArray(value)" class="chips">
-          <span v-for="item in value" :key="item" class="info-chip">{{ item }}</span>
+        <span class="v">{{ value }}</span>
+      </div>
+      <div v-if="ratings.length" class="info-card">
+        <span class="k">Age rating</span>
+        <span class="chips">
+          <AgeRatingBadge v-for="(rating, index) in ratings" :key="`${index}:${rating.label}`" :rating="rating" />
         </span>
-        <span v-else class="v">{{ value }}</span>
       </div>
       <div v-for="[label, values] in sections" :key="label" class="info-card">
         <span class="k">{{ label }}</span>

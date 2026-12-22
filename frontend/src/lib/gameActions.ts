@@ -45,9 +45,9 @@ export interface GameActionItem {
 }
 
 /**
- * The one action registry (#266).  A card's right-click menu and the game
- * page's `...` button both render exactly this list, in this order, calling
- * the same surfaces the existing buttons call.  Pinned games are a local
+ * The one action registry (#266).  A card's right-click menu renders exactly
+ * this list, in this order, calling the same surfaces the existing buttons
+ * call; the game page's `...` button renders `gamePageActions()`, below.  Pinned games are a local
  * sidebar shortcut (the RecompLauncher shape), not the RomM Favorites
  * collection.  Items are gated on producers that exist: no hide, no artwork
  * edit, no GitHub link.
@@ -174,4 +174,18 @@ export function gameActions(rom: Rom, env: GameActionEnv): GameActionItem[] {
   }
 
   return items
+}
+
+/** The actions the game page has no button, link or tab for. */
+const GAME_PAGE_ACTIONS = new Set(['update', 'troubleshoot', 'reset-playtime'])
+
+/**
+ * The game page's `...` menu.  Play, Favorite, Pin, Play Next, Uninstall and
+ * Open in RomM are buttons on the page and Saves and Achievements are its tabs,
+ * so the menu holds only what is left.
+ */
+export function gamePageActions(rom: Rom, env: GameActionEnv): GameActionItem[] {
+  return gameActions(rom, env)
+    .filter((item) => GAME_PAGE_ACTIONS.has(item.id))
+    .map((item, index) => (index === 0 ? { ...item, divider: false } : item))
 }

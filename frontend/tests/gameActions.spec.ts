@@ -1,12 +1,12 @@
 /**
- * The action registry is the single list a card's right-click menu and the
- * game page's `...` menu both render (#266).  These rows pin the order, the
+ * The action registry is the list a card's right-click menu renders (#266),
+ * and the game page's `...` menu renders the part its page does not show.  These rows pin the order, the
  * state-dependent labels and that each item calls the surface its button
  * already calls.
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { Rom } from '@/api/types'
-import { gameActions, type GameActionEnv } from '@/lib/gameActions'
+import { gameActions, gamePageActions, type GameActionEnv } from '@/lib/gameActions'
 
 function rom(over: Partial<Rom> & Record<string, unknown> = {}): Rom {
   return {
@@ -55,7 +55,7 @@ describe('gameActions registry', () => {
     expect(blocked.install).toHaveBeenCalledWith(false)
   })
 
-  it('keeps one list order for cards and the game page, with the installed-only tail', () => {
+  it('keeps one list order for cards, with the installed-only tail', () => {
     const notInstalled = gameActions(rom(), env())
     expect(notInstalled.map((item) => item.id)).toEqual([
       'install', 'page', 'favorite', 'pin', 'queue', 'saves', 'achievements', 'romm',
@@ -149,5 +149,23 @@ describe('gameActions registry', () => {
     expect(update.hint).toBe('1.19 → 1.20')
     update.run()
     expect(e.updateEmulator).toHaveBeenCalledWith(expect.objectContaining({ emulator: 'retroarch' }))
+  })
+})
+
+describe('the game page menu', () => {
+  const installed = { installed: { rom_id: 116, name: 'ActRaiser' }, has_playtime: true, achievement_count: 12 } as never
+
+  it('leaves out every action the page already has a button, link or tab for', () => {
+    expect(gamePageActions(rom(installed), env({ hasPlaytime: true })).map((item) => item.id))
+      .toEqual(['troubleshoot', 'reset-playtime'])
+    expect(gamePageActions(rom(), env())).toEqual([])
+  })
+
+  it('keeps a pending emulator update first and draws no line above the first item', () => {
+    const items = gamePageActions(rom(installed), env({ update: { emulator: 'retroarch', name: 'RetroArch' } }))
+    expect(items.map((item) => item.id)).toEqual(['update', 'troubleshoot'])
+    expect(items[0]!.divider).toBeFalsy()
+    expect(items[1]!.divider).toBe(true)
+    expect(gamePageActions(rom(installed), env())[0]!.divider).toBe(false)
   })
 })

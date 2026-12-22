@@ -30,6 +30,7 @@ import GameNotesTab from '@/components/game/GameNotesTab.vue'
 import GamePatcherTab from '@/components/game/GamePatcherTab.vue'
 import GamePlayTimeCard from '@/components/game/GamePlayTimeCard.vue'
 import EmulatorFilesDialog from '@/components/game/EmulatorFilesDialog.vue'
+import GameScreenshots from '@/components/game/GameScreenshots.vue'
 import GameSavesTab from '@/components/game/GameSavesTab.vue'
 import GameSoundtrackTab from '@/components/game/GameSoundtrackTab.vue'
 import GameStatesTab from '@/components/game/GameStatesTab.vue'
@@ -411,6 +412,7 @@ watch(id, () => {
             <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
             <GameInfoBlock :rom="rom" />
             <HltbStrip :rom="rom" />
+            <GameScreenshots :rom="rom" />
             <SimilarGames :rom="rom" />
             <GameCollections :rom="rom" />
           </template>

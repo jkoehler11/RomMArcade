@@ -50,6 +50,11 @@ PLATFORMS = [
     (4, "GameCube", "gc", "Nintendo GameCube", 8),
 ]
 
+AGE_RATINGS = [
+    ("ESRB", "T"), ("PEGI", "12"), ("CERO", "B"), ("USK", "6"), ("ACB", "MA 15+"),
+    ("CLASS_IND", "14"), ("GRAC", "ALL"), ("ESRB", "E10+"), ("PEGI", "18"), ("GRAC", "TESTING"),
+]
+
 # A platform RomM knows before its first game arrives: it has a row in the
 # platform list, but no ROMs.  It is what the Platforms page's "Without games"
 # filter is for — open it and upload a first file.
@@ -155,6 +160,8 @@ def build_library():
             digest = hashlib.sha1(f"mock-{rid}".encode()).hexdigest()
             md5 = hashlib.md5(f"mock-{rid}".encode(), usedforsecurity=False).hexdigest()
             matched = rid % 7 != 0
+            # Two boards per game, in turn, so each one's badge can be looked at.
+            ratings = [AGE_RATINGS[rid % len(AGE_RATINGS)], AGE_RATINGS[(rid + 3) % len(AGE_RATINGS)]]
             game_files = [{
                 "id": rid * 10 + 1, "file_name": title.replace("/", "-") + extension,
                 "file_size_bytes": 1024 * 1024, "is_top_level": True, "category": "game",
@@ -204,7 +211,7 @@ def build_library():
                     "companies": ["Mock Studio"], "developers": ["Mock Studio"],
                     "publishers": [], "franchises": ["Mock Series"],
                     "collections": ["Mock Collection"], "game_modes": ["Single player"],
-                    "age_ratings": ["T"],
+                    "age_ratings": [rating for _, rating in ratings],
                     "first_release_date": (
                         0 if rid == 104 else
                         time.mktime((1988 + (rid % 12), 1 + (rid * 3) % 12,
@@ -213,7 +220,7 @@ def build_library():
                     "average_rating": 0 if rid == 104 else round(6.2 + (rid % 37) / 10, 1),
                 },
                 "igdb_metadata": {
-                    "age_ratings": [{"rating": "T", "category": "ESRB"}],
+                    "age_ratings": [{"rating": rating, "category": board} for board, rating in ratings],
                     "similar_games": [
                         {"id": 9000 + rid + 1, "name": "Mock Neighbour",
                          "slug": "mock-neighbour", "type": "similar",
@@ -237,7 +244,8 @@ def build_library():
                 "files": game_files,
                 "merged_screenshots": (
                     [] if rid == 102 else [
-                        f"/assets/romm/resources/roms/{platform_id}/{rid}/screenshots/0.svg"
+                        f"/assets/romm/resources/roms/{platform_id}/{rid}/screenshots/{shot}.svg"
+                        for shot in range(1 + rid % 11)
                     ]
                 ),
                 "_color": COLORS[rid % len(COLORS)],

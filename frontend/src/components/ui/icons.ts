@@ -17,6 +17,9 @@ export const icons = {
   check: ['m9.2 16.2-3.4-3.4-1.4 1.4 4.8 4.8L20 8.2l-1.4-1.4z'],
   // A shield with a tick: RomM's "verified against a ROM database" badge.
   verified: ['M12 2 3 6v6c0 5 3.8 9.4 9 10 5.2-.6 9-5 9-10V6zm0 2.2 7 3.1V12c0 4-3 7.5-7 8-4-.5-7-4-7-8V7.3z', 'm10.9 15.4-3.6-3.6 1.4-1.4 2.2 2.2 5-5 1.4 1.4z'],
+  // The same shield with nothing on it: an age rating with no plaque of its own.
+  shield: ['M12 2 3 6v6c0 5 3.8 9.4 9 10 5.2-.6 9-5 9-10V6zm0 2.2 7 3.1V12c0 4-3 7.5-7 8-4-.5-7-4-7-8V7.3z'],
+  image: ['M3 4h18v16H3zm2 2v12h14V6z', 'M6.5 16.5 10 11.5l2.4 3.2 1.9-2.4 3.2 4.2z', 'M15.5 7.8a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8z'],
   alert: ['M12 2 1 21h22zm0 4.2L19.7 19H4.3zM11 10h2v5h-2zm0 6h2v2h-2z'],
   refresh: ['M12 5a7 7 0 0 1 6.7 5h-2.1A5 5 0 0 0 12 7c-1.2 0-2.3.4-3.2 1.1L11 10H4V3l2.6 2.6A7 7 0 0 1 12 5zm0 14a7 7 0 0 1-6.7-5h2.1A5 5 0 0 0 12 17c1.2 0 2.3-.4 3.2-1.1L13 14h7v7l-2.6-2.6A7 7 0 0 1 12 19z'],
   cart: ['M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-4l2 4h-2l-2-4h-2l-2 4H7l2-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v10h14V5z'],

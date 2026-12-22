@@ -18,7 +18,11 @@ describe('GameInfoBlock cards', () => {
       props: {
         rom: detail({
           players: '1-2',
-          age_ratings: [{ label: 'ESRB: T' }],
+          age_ratings: [
+            { category: 'ESRB', rating: 'T', label: 'ESRB: T' },
+            { category: 'PEGI', rating: '12', label: 'PEGI: 12' },
+            { category: '', rating: 'Everyone', label: 'Everyone' },
+          ],
           genres: ['Action', 'Platform'],
           developers: ['Quintet'],
           publishers: ['Enix'],
@@ -33,7 +37,10 @@ describe('GameInfoBlock cards', () => {
     const labels = cards.map((card) => card.get('.k').text())
     expect(labels).toEqual(['Players', 'Age rating', 'Genres', 'Developers', 'Publishers', 'Franchises', 'Collections'])
     expect(cards[0]!.get('.v').text()).toBe('1-2 players')
-    expect(cards[1]!.get('.chips').text()).toContain('ESRB: T')
+    expect(cards[1]!.findAll('svg.age-rating').map((badge) => badge.attributes('aria-label'))).toEqual(['ESRB: T', 'PEGI: 12'])
+    // A rating with no plaque keeps its words, with a shield beside them.
+    expect(cards[1]!.get('.age-rating-chip').text()).toBe('Everyone')
+    expect(cards[1]!.find('.age-rating-chip svg').exists()).toBe(true)
     expect(cards[2]!.findAll('.info-chip').map((chip) => chip.text())).toEqual(['Action', 'Platform'])
     expect(labels).not.toContain('Companies')
   })
