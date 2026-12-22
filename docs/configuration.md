@@ -19,9 +19,35 @@ hosts default to `http://`; public hostnames default to `https://`.
 You can keep several servers and switch between them. Each server gets its own library and save
 state.
 
-The wizard can be run again at any time from **Settings → Run setup again**. It opens prefilled
-with the active server and its sign-in method; a stored token or password is kept unless a new one
-is typed. Servers you added stay in the list, and installed games are never touched.
+When you switch with **Use**, the form below the list shows that server, and **Save server** changes
+the one marked Active.
+
+A saved address that RomMArcade can't use, such as `http://romm..local`, is marked **Needs fixing**
+with the reason. Remove it, or use it and correct the address in the form.
+
+## First-run setup
+
+A computer with no server opens on the setup:
+
+1. **How will you play?** Arcade opens in Big Picture every time, Desktop in a window. You can change
+   it later in Settings.
+2. **The server.** Arcade offers a QR code for your phone first; you can also type the address here.
+   RomMArcade asks the address for an answer before it saves it. If RomM is only off for now, choose
+   **Save the address and go on**. Saved addresses that need fixing are listed here with **Remove**.
+3. **Signing in.** Pair, paste a client token, or use an account. A token or an account is saved
+   only after RomM accepts it.
+4. **Game folders.** Keep the folders EmuLibrary found, or choose others.
+
+You can close the window at any step. Once an address is saved, the next start opens on the first
+step that isn't done.
+
+The setup has a window of its own size. It fills the screen only when you start RomMArcade with
+`rommarcade bigpicture` or `rommarcade kiosk`, and then goes on to that screen. See
+[the command line](building-tauri.md#command-line).
+
+**Settings → Run setup again** opens it on the game folders, or on the server when its address needs
+fixing. **Back** leads to the sign-in and the address. What is saved stays until you save something
+else. Servers you added stay in the list, and installed games are never touched.
 
 ## Pairing and credentials
 
@@ -142,7 +168,7 @@ Two settings decide what the app offers on *this* machine:
 
 - **Kiosk mode** (`kiosk`): a wall of platforms and Play, with every write route
   refused until the four-digit PIN unlocks it. `rommarcade kiosk` starts it for
-  one launch. Full detail, including its limits, in [kiosk.md](kiosk.md).
+  one launch; `rommarcade bigpicture` opens the same screen without the lock. Full detail, including its limits, in [kiosk.md](kiosk.md).
 - **Platform visibility** (`platforms.hidden`): platforms this device does not
   show anywhere — the shelf, search, Continue playing, the game page and Play.
   A Pi that cannot run a GameCube game should not advertise one.

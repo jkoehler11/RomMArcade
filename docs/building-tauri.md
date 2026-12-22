@@ -35,7 +35,7 @@ and answers only the app's own window.
 
 `--bigpicture` and `--kiosk` do the same as the commands. On a machine that is not set up yet,
 both open the setup full screen and go on to what was asked for when it is done. A cabinet with a
-PIN asks for the PIN instead. Started any other way, the setup is in its own window.
+PIN stays on the cabinet page instead. Started any other way, the setup is in its own window.
 
 On Windows the app is not a console program, so a terminal shows none of this output
 unless it is sent to a file.

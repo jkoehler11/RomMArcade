@@ -217,6 +217,9 @@ pub fn migrate(data: &mut Value) -> Value {
             }
         }
     }
+    if let Some(Value::Array(servers)) = root.get_mut("servers") {
+        name_servers(servers);
+    }
     root.insert("version".to_string(), json!(CONFIG_VERSION));
     root.remove("emudeck");
     if let Some(Value::Object(emulation)) = root.get_mut("emulation") {
@@ -224,6 +227,30 @@ pub fn migrate(data: &mut Value) -> Value {
         emulation.remove("fallback_to_emudeck");
     }
     data.clone()
+}
+
+/// Give every stored server something to be shown and removed by (#206).  A
+/// config edited by hand can hold an entry with no id, or one that is only an
+/// address; none of them is dropped without a word.
+fn name_servers(servers: &mut [Value]) {
+    for index in 0..servers.len() {
+        if !servers[index].is_object() {
+            servers[index] = json!({"url": py_string(&servers[index])});
+        }
+        if servers[index]["id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        {
+            continue;
+        }
+        // The same every time the file is read, until something saves it.
+        let taken = |id: &str| servers.iter().any(|server| server["id"] == *id);
+        let id = (index + 1..)
+            .map(|number| format!("server-{number}"))
+            .find(|id| !taken(id))
+            .unwrap_or_default();
+        servers[index]["id"] = json!(id);
+    }
 }
 
 fn slug_list(value: &Value) -> Vec<Value> {
@@ -961,6 +988,12 @@ impl ConfigStore {
                 let Some(map) = server.as_object_mut() else {
                     continue;
                 };
+                // An address that can't be used says why, on its own row (#206).
+                let url = map.get("url").map(py_string).unwrap_or_default();
+                if let Err(error) = normalize_url(&url) {
+                    map.insert("url".to_string(), Value::String(url));
+                    map.insert("problem".to_string(), Value::String(error.0));
+                }
                 let Some(Value::Object(auth)) = map.get_mut("auth") else {
                     continue;
                 };
@@ -1411,6 +1444,42 @@ mod tests {
             .update(&json!({"ui": {"start_big_picture": false}}))
             .unwrap();
         assert!(!store.start_big_picture());
+    }
+
+    #[test]
+    fn a_server_that_cannot_be_read_is_listed_with_its_reason_and_can_be_removed() {
+        let dir = scratch_dir("bad-server");
+        let path = dir.join("config.json");
+        let stored = json!({
+            "active_server": "bad",
+            "servers": [
+                {"id": "bad", "url": "http://romm..local:7676", "auth": {"mode": "token", "token": "rmm_secret"}},
+                {"id": "good", "url": "http://romm.local", "auth": {"mode": "none"}},
+                {"url": 7},
+                "ftp://nas",
+            ],
+        });
+        fs::write(&path, stored.to_string()).unwrap();
+        let store = ConfigStore::new(Some(path));
+        let listed = store.masked()["servers"].clone();
+        assert_eq!(listed[0]["url"], json!("http://romm..local:7676"));
+        assert_eq!(
+            listed[0]["problem"],
+            json!("The server URL has an empty part in its host name.")
+        );
+        assert!(!listed.to_string().contains("rmm_secret"));
+        assert!(listed[1].get("problem").is_none());
+        assert_eq!(listed[2]["id"], json!("server-3"));
+        assert_eq!(listed[3]["url"], json!("ftp://nas"));
+        assert!(listed[3]["problem"].is_string());
+        // Reading it changes nothing on disk, and the reason is never stored.
+        for id in ["bad", "server-3", "server-4"] {
+            store.remove_server(id).unwrap();
+        }
+        let left = store.get();
+        assert_eq!(left["servers"].as_array().unwrap().len(), 1);
+        assert_eq!(left["active_server"], json!("good"));
+        assert!(!left.to_string().contains("problem"));
     }
 
     #[test]

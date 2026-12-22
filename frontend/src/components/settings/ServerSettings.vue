@@ -51,8 +51,12 @@ const testing = ref(false)
 const testNote = ref<ServerNote | null>(null)
 // The line describes the server on disk now; a Test result outranks it until
 // `save()` clears the note before re-reading.
-const statusLine = computed(() => testNote.value?.text ?? describeServer(server.value).text)
-const statusTone = computed(() => testNote.value?.tone ?? describeServer(server.value).tone)
+// An address that can't be used was never asked, so its own reason is the state.
+const described = computed<ServerNote>(() => (active.value?.problem
+  ? { text: `${active.value.problem} The library stays empty until you correct the address here or use another server.`, tone: 'bad' }
+  : describeServer(server.value)))
+const statusLine = computed(() => testNote.value?.text ?? described.value.text)
+const statusTone = computed(() => testNote.value?.tone ?? described.value.tone)
 
 const pairOpen = ref(false)
 const pair = ref<PairStart | null>(null)
@@ -122,8 +126,9 @@ async function save(): Promise<void> {
 async function activate(id: string): Promise<void> {
   try {
     const result = await api.activateServer(id)
-    await status.load()
-    await queryClient.invalidateQueries()
+    await refresh()
+    // Saving writes to the active server, so the form has to show that one.
+    draft.onActivate()
     const entry = result.server
     toasts.toast(`Now using ${entry?.name || hostOf(entry?.url)}`, 'good')
   } catch (error) {
@@ -143,6 +148,7 @@ function remove(id: string): void {
       try {
         await api.removeServer(id)
         await refresh()
+        draft.onActivate()
         toasts.toast('Server removed', 'good')
       } catch (error) {
         toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
@@ -208,7 +214,9 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
           <div class="info">
             <div class="name">{{ entry.name || hostOf(entry.url) }}</div>
             <div class="url">{{ entry.url }}</div>
+            <div v-if="entry.problem" class="hint bad" data-test="server-problem">{{ entry.problem }} {{ entry.id === config?.active_server ? 'Correct the address below, or remove it.' : 'Remove it, or use it and correct the address below.' }}</div>
           </div>
+          <span v-if="entry.problem" class="pillty fix">Needs fixing</span>
           <span v-if="entry.id === config?.active_server" class="pillty">Active</span>
           <button v-else class="btn small ghost" type="button" :disabled="Boolean(testing)" @click="activate(entry.id)">Use</button>
           <button class="icon-btn small" type="button" title="Remove server" :aria-label="`Remove ${entry.url}`" @click="remove(entry.id)">
@@ -289,6 +297,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
 .server-list { display: grid; gap: 6px; margin-bottom: 6px; }
 .server-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
 .server-row .info { flex: 1; min-width: 0; }
+.server-row .fix { color: var(--red); border-color: currentColor; }
 .server-row .name { font-weight: 650; }
 .server-row .url { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .pair-sheet { display: grid; gap: 12px; }

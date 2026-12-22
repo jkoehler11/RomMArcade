@@ -152,6 +152,35 @@ describe('Server settings status line', () => {
     expect(wrapper.get('.server-status').classes()).toContain('good')
   })
 
+  it('marks a server whose address cannot be used, and says why the library is empty', () => {
+    const problem = 'The server URL has an empty part in its host name.'
+    state.config = ref({
+      servers: [
+        { id: 's1', url: 'http://romm..local', name: 'nas', problem, auth: { mode: 'none' } },
+        { id: 's2', url: 'http://romm.local', name: 'den', auth: { mode: 'none' } },
+      ],
+      active_server: 's1',
+    })
+    const wrapper = mountView()
+    const rows = wrapper.findAll('.server-row')
+    expect(rows[0].text()).toContain('Needs fixing')
+    expect(rows[0].get('[data-test="server-problem"]').text()).toContain(problem)
+    expect(rows[1].text()).not.toContain('Needs fixing')
+    expect(statusText(wrapper)).toContain(`${problem} The library stays empty`)
+  })
+
+  it('shows the server you switched to in the form, since saving writes to it', async () => {
+    const servers = state.config.value.servers as unknown[]
+    servers.push({ id: 's2', url: 'http://den', name: 'den', auth: { mode: 'none' } })
+    const wrapper = mountView()
+    state.load.mockImplementation(async () => {
+      state.server.value = { ...UNREACHABLE, id: 's2', name: 'den', url: 'http://den' }
+    })
+    await wrapper.findAll('button').find((button) => button.text() === 'Use')!.trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#srvUrl').element as HTMLInputElement).value).toBe('http://den')
+  })
+
   it('says how to fix a missing server', () => {
     state.server = ref({ configured: false })
     state.config = ref({ servers: [], active_server: '' })

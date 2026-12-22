@@ -181,6 +181,7 @@ impl Start {
         }
     }
 
+    #[cfg(desktop)]
     fn fullscreen(&self) -> bool {
         !matches!(self, Start::Library | Start::FirstRun(Opens::Window))
     }

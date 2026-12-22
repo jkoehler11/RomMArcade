@@ -307,6 +307,8 @@ export interface ServerProfile {
   name?: string
   auth?: ServerAuth
   added_at?: string
+  /** Why the stored address can't be used, in a sentence. */
+  problem?: string
 }
 
 export interface WindowConfig {

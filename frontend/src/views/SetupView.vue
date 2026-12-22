@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { api, ApiError } from '@/api/client'
-import type { LinkOpen, LinkStatus, PairStart } from '@/api/types'
+import type { LinkOpen, LinkStatus, PairStart, ServerProfile } from '@/api/types'
 import { isAndroidShell } from '@/lib/tauri'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
@@ -12,6 +12,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import { focusStep, usePadInput } from '@/composables/usePadInput'
 import type { PadEvent } from '@/lib/padIntent'
 import { setupThen } from '@/lib/setupThen'
+import BadServers from '@/components/setup/BadServers.vue'
 import FirstRunFrame from '@/components/setup/FirstRunFrame.vue'
 
 const props = withDefaults(defineProps<{
@@ -466,16 +467,30 @@ onMounted(async () => {
   if (status.status.value?.configured) {
     url.value = status.server.value.url || url.value
     name.value = status.server.value.name || name.value
-    // Closed half way: on to signing in, unless that was done.
-    step.value = props.firstRun && !signedIn() ? 2 : 3
+    // An address that can't be used comes first.  Closed half way: on to
+    // signing in, unless that was done.
+    step.value = activeServer()?.problem ? 1 : props.firstRun && !signedIn() ? 2 : 3
     if (step.value === 3) await loadLayout()
   }
 })
 
-function signedIn(): boolean {
+function activeServer(): ServerProfile | undefined {
   const config = status.config?.value
-  const server = config?.servers?.find((entry) => entry.id === config.active_server) ?? config?.servers?.[0]
-  return Boolean(server?.auth?.has_secret)
+  return config?.servers?.find((entry) => entry.id === config.active_server) ?? config?.servers?.[0]
+}
+
+function signedIn(): boolean {
+  return Boolean(activeServer()?.auth?.has_secret)
+}
+
+const badServers = computed(() => (status.config?.value?.servers ?? []).filter((entry) => entry.problem))
+
+async function forgetServer(server: ServerProfile): Promise<void> {
+  await status.load()
+  if (url.value.trim() !== server.url) return
+  // Saving writes to the active server, so the step shows the one that is now.
+  url.value = status.server.value.url || ''
+  name.value = status.server.value.name || ''
 }
 
 /** RomM answered and has nothing in it: not an error, but it looks like one. */
@@ -559,6 +574,7 @@ onBeforeUnmount(() => {
     <div v-else-if="step === 1" class="card setup-card">
       <h2>1 · The RomM server</h2>
       <p class="sub">The address you open RomM at in a browser. A hostname defaults to HTTPS; a LAN address can be http.</p>
+      <BadServers v-if="badServers.length" :servers="badServers" @removed="forgetServer" />
       <div class="form-grid">
         <div class="field span">
           <label for="setupUrl">Server URL</label>

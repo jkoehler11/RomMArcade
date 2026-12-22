@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   testServer: vi.fn(),
   pairStart: vi.fn(),
   pairPoll: vi.fn(),
+  removeServer: vi.fn(),
 }))
 const { ApiError } = vi.hoisted(() => ({
   ApiError: class ApiError extends Error {
@@ -44,6 +45,7 @@ vi.mock('@/composables/useStatus', () => ({
     windowPreview: ref(false),
   }),
 }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: ({ accept }: { accept: () => void }) => accept() }) }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: vi.fn() }) }))
 
 // The pad source is the composable's job (tested below); here the screen gets
@@ -322,6 +324,32 @@ describe('SetupView, signing in', () => {
     await flushPromises()
     expect(second.text()).toContain('3 · Where games live')
     expect(second.find('[data-test="empty-library"]').text()).toContain('it has no games yet')
+  })
+
+  it('a saved address that cannot be used is shown first, with its reason and Remove', async () => {
+    configured.value = true
+    server.value = { url: 'http://romm..local', name: 'nas' }
+    config.value = {
+      active_server: 'bad',
+      servers: [
+        { id: 'bad', url: 'http://romm..local', problem: 'The server URL has an empty part in its host name.', auth: { mode: 'token', has_secret: true } },
+        { id: 'ok', url: 'http://romm:8080', auth: { mode: 'none' } },
+      ],
+    }
+    api.removeServer.mockImplementation(async () => { server.value = { url: 'http://romm:8080', name: 'den' } })
+    const wrapper = render({ firstRun: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('1 · The RomM server')
+    const listed = wrapper.get('[data-test="bad-servers"]')
+    expect(listed.findAll('.bad-server')).toHaveLength(1)
+    expect(listed.text()).toContain('http://romm..local')
+    expect(listed.text()).toContain('an empty part in its host name')
+    await listed.get('button').trigger('click')
+    await flushPromises()
+    expect(api.removeServer).toHaveBeenCalledExactlyOnceWith('bad')
+    // The field shows the server that is active now, which is what a save changes.
+    const input = wrapper.findAllComponents({ name: 'InputText' }).find((field) => field.attributes('id') === 'setupUrl')!
+    expect(input.attributes('modelvalue') ?? input.props('modelValue')).toBe('http://romm:8080')
   })
 
   it.each([
