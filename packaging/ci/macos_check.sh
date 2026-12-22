@@ -7,6 +7,11 @@ exe="$app/Contents/MacOS/RomMArcade"
 fail() { echo "$*" >&2; exit 1; }
 
 codesign --verify --deep --strict "$app"
+# With no certificate, the hardened runtime makes macOS refuse libemulibrary.dylib.
+# The runner loads it anyway, so the signature itself has to be checked.
+case "$(codesign -dv "$app" 2>&1 | grep 'flags=')" in
+  *runtime*) fail "the ad-hoc signature has the hardened runtime, which blocks EmuLibrary" ;;
+esac
 for file in "$exe" "$app/Contents/Resources/native/libemulibrary.dylib"; do
   archs=$(lipo -archs "$file")
   echo "$file: $archs"

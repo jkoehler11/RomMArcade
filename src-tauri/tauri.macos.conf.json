@@ -4,7 +4,8 @@
   "bundle": {
     "macOS": {
       "minimumSystemVersion": "11.0",
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "hardenedRuntime": false
     },
     "resources": {
       "../rommarcade/native/libemulibrary.dylib": "native/libemulibrary.dylib"

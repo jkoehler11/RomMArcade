@@ -11,7 +11,7 @@ A route with no row is a defect. `in progress` rows name the module, command or
 blocker. None remain: the Tauri app no longer carries the Python sidecar.
 
 Phase 6's EmuLibrary C ABI wrapper lives at `src-tauri/src/native/emulibrary.rs`
-(`emulibrary_version` 1.9.1, ABI 1, smoke-tested on Linux and Windows), opened
+(`emulibrary_version` 1.10.0, ABI 1, smoke-tested on Linux, macOS and Windows), opened
 lazily from `native/service.rs` with the resource directory Tauri publishes. All
 `/api/emulation/*` routes are on it.
 
