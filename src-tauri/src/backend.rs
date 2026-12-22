@@ -63,11 +63,42 @@ impl Service {
             config.center = true;
             config.maximized = false;
         }
+        // The library window restores its saved outer rect (#643).  First run
+        // and the fullscreen starts keep their own geometry.
+        let mut restore: Option<crate::window_geometry::Saved> = None;
+        if start == Start::Library {
+            let core = app.state::<Arc<CoreState>>();
+            let saved = crate::window_geometry::parse(&core.status.config().window_geometry());
+            if !saved.is_empty() {
+                // Stay hidden until the rect is applied: no flash at the
+                // default size before moving to the saved one.
+                config.visible = false;
+                restore = Some(saved);
+            }
+        }
         let window = WebviewWindowBuilder::from_config(app, &config)?;
         // An Android app always fills the screen.
         #[cfg(desktop)]
         let window = window.fullscreen(matches!(start, Start::Cabinet | Start::BigPicture));
-        window.build()?;
+        let built = window.build()?;
+        #[cfg(desktop)]
+        {
+            if let Some(saved) = restore.as_ref() {
+                crate::window_geometry::restore(&built, saved);
+                let _ = built.show();
+                if saved.maximized {
+                    // After map: a GTK maximize request sent before the window
+                    // is shown is dropped.
+                    crate::window_geometry::maximize_after_map(built.clone());
+                }
+            } else if start == Start::Library {
+                // No saved rect: keep the configured size unless it does not
+                // fit this display (#558).
+                crate::window_geometry::fit_default(&built);
+            }
+        }
+        #[cfg(not(desktop))]
+        let _ = (&built, restore);
         Ok(())
     }
 

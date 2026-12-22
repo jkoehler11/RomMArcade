@@ -84,7 +84,10 @@ fn picked(app: &AppHandle, id: &str) {
             show_main(app);
             let _ = app.emit("tray-navigate", path);
         }
-        TrayAction::Quit => app.exit(0),
+        TrayAction::Quit => {
+            crate::window_geometry::flush(app);
+            app.exit(0);
+        }
         TrayAction::Ignore => {}
     }
 }
