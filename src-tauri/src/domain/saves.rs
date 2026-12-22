@@ -306,7 +306,8 @@ fn unpack(content: &[u8], folder: &Path) -> Result<(), String> {
         if member.is_dir() {
             continue;
         }
-        let path = folder.join(safe_member(member.name())?);
+        let name = member.name().map_err(|error| said(&error))?;
+        let path = folder.join(safe_member(&name)?);
         let parent = path.parent().unwrap_or(folder);
         fs::create_dir_all(parent).map_err(|error| said(&error))?;
         let mut out = File::create(&path).map_err(|error| said(&error))?;
