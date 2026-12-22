@@ -39,6 +39,16 @@ vi.mock('@/composables/useStatus', () => ({
 const toast = vi.fn()
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast }) }))
 
+const scanner = vi.hoisted(() => ({
+  checkPermissions: vi.fn(async () => 'granted'),
+  requestPermissions: vi.fn(),
+  scan: vi.fn(),
+  cancel: vi.fn(async () => {}),
+  Format: { QRCode: 'QR_CODE' },
+}))
+vi.mock('@tauri-apps/plugin-barcode-scanner', () => scanner)
+vi.mock('@/lib/tauri', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/tauri')>(), isAndroidShell: () => true }))
+
 import PrimeVue from 'primevue/config'
 import { ApiError } from '@/api/client'
 import LinkArcadeView from '@/views/LinkArcadeView.vue'
@@ -69,6 +79,8 @@ describe('LinkArcadeView', () => {
   beforeEach(() => {
     configured.value = true
     route.query = { url: 'rommarcade://link?v=1&host=192.168.1.5:41234&key=k&name=cabinet&id=arc-1' }
+    localStorage.clear()
+    scanner.scan.mockReset()
     api.arcadeSend.mockResolvedValue(sent)
     api.arcades.mockResolvedValue({ arcades: [], selected: '' })
   })
@@ -159,6 +171,17 @@ describe('LinkArcadeView', () => {
     expect(takePendingLink()).toBe('')
   })
 
+  it('closes the camera when the page is left', async () => {
+    route.query = {}
+    scanner.scan.mockReturnValue(new Promise(() => {}))
+    const wrapper = render()
+    await wrapper.get('[data-test="scan"]').trigger('click')
+    await flushPromises()
+    expect(scanner.scan).toHaveBeenCalledOnce()
+    wrapper.unmount()
+    await vi.waitFor(() => expect(scanner.cancel).toHaveBeenCalledOnce())
+  })
+
   it('links a machine that is set up already after one question, without RomM', async () => {
     api.arcadeSend.mockResolvedValue({ manage_only: true, server: 'https://romm.home', target: { host: 'h', name: 'desk', id: 'pc-1' } })
     api.arcadeLink.mockResolvedValue({ arcade: { id: 'pc-1', name: 'Office' } })
@@ -173,6 +196,13 @@ describe('LinkArcadeView', () => {
     expect(api.arcadeLink).toHaveBeenCalledWith({ url: route.query.url, name: 'Office' })
     expect(api.arcadePending).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Office is linked.')
+    // Android opens the app with the same link again: it is not asked twice.
+    api.arcadeSend.mockClear()
+    render()
+    await flushPromises()
+    expect(api.arcadeSend).not.toHaveBeenCalled()
+    expect(push).toHaveBeenCalledWith('/')
+    expect(JSON.stringify(localStorage)).not.toContain('manage')
     await wrapper.get('[data-test="manage"]').trigger('click')
     await flushPromises()
     expect(push).toHaveBeenCalledWith('/arcade/pc-1')
