@@ -151,7 +151,8 @@ pub fn default_config() -> Value {
         "hardware": {"tier": "auto"},
         "controller": {"profile": "auto", "start_exits_game": true},
         // How this machine is played, picked on the first screen (#623).
-        "setup": {"machine": ""},
+        // `finished` is off from the first save of a first run to its last step.
+        "setup": {"machine": "", "finished": true},
     })
 }
 
@@ -381,15 +382,17 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
         }
         // `machine` is "arcade", "desktop" or "" (not chosen yet, #623).
         "setup" => {
-            let machine = py_string(clean.get("machine").unwrap_or(&Value::Null))
-                .trim()
-                .to_lowercase();
-            let machine = if MACHINES.contains(&machine.as_str()) {
-                machine
-            } else {
-                String::new()
-            };
-            return json!({"machine": machine});
+            // Only what was sent: the rest of the section stays as stored.
+            let mut out = Map::new();
+            if let Some(raw) = clean.get("machine") {
+                let machine = py_string(raw).trim().to_lowercase();
+                let known = MACHINES.contains(&machine.as_str());
+                out.insert("machine".into(), json!(if known { &machine } else { "" }));
+            }
+            if let Some(raw) = clean.get("finished") {
+                out.insert("finished".into(), json!(truthy(raw)));
+            }
+            return Value::Object(out);
         }
         "ui" => {
             if let Some(raw) = clean.get("start_big_picture").cloned() {
@@ -867,6 +870,21 @@ impl ConfigStore {
             .map(truthy)
             .unwrap_or(false);
         on && self.active_server().is_some()
+    }
+
+    /// Whether the window opens on the setup: there is no server, or the setup
+    /// that saved one was closed before its last step (#268).
+    pub fn needs_setup(&self) -> bool {
+        let data = self.get();
+        let finished = data.pointer("/setup/finished").is_none_or(truthy);
+        !finished || self.active_server().is_none()
+    }
+
+    /// Whether the kiosk lock has a PIN; without one it refuses nothing.
+    pub fn has_lock_pin(&self) -> bool {
+        let data = self.get();
+        let pin = data.pointer("/lock/pin_hash").and_then(Value::as_str);
+        pin.is_some_and(|pin| !pin.is_empty())
     }
 
     /// The `web.window` object as stored (#643): what the window geometry
@@ -1378,8 +1396,15 @@ mod tests {
             .add_server("http://romm.local", None, "Home", true, None)
             .unwrap();
         assert!(store.start_big_picture());
+        assert!(!store.needs_setup() && !store.has_lock_pin());
         store
-            .update(&json!({"setup": {"machine": "toaster"}}))
+            .update(&json!({"setup": {"finished": false}}))
+            .unwrap();
+        // Closed half way: the server is there, and the choice made before it.
+        assert!(store.needs_setup());
+        assert_eq!(store.get()["setup"]["machine"], json!("arcade"));
+        store
+            .update(&json!({"setup": {"machine": "toaster", "finished": true}}))
             .unwrap();
         assert_eq!(store.get()["setup"]["machine"], json!(""));
         store

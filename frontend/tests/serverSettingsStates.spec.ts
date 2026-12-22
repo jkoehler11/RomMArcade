@@ -146,7 +146,7 @@ describe('Server settings status line', () => {
     await testButton.trigger('click')
     expect(statusText(wrapper)).toBe('Testing…')
 
-    resolve({ version: '0.19.1', user: { username: 'james' } })
+    resolve({ ok: true, server: { version: '0.19.1', user: { username: 'james' } } })
     await flushPromises()
     expect(statusText(wrapper)).toBe('Reachable · RomM 0.19.1 · james')
     expect(wrapper.get('.server-status').classes()).toContain('good')

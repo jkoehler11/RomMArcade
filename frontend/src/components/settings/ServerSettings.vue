@@ -75,9 +75,9 @@ async function test(): Promise<void> {
   testing.value = true
   testNote.value = { text: 'Testing…', tone: '' }
   try {
-    const result = await api.testServer({ url: url.value.trim() })
+    const { server } = await api.testServer({ url: url.value.trim() })
     testNote.value = {
-      text: `Reachable · RomM ${result.version || ''}${result.user ? ` · ${result.user.username}` : ''}`,
+      text: `Reachable · RomM ${server?.version || ''}${server?.user ? ` · ${server.user.username}` : ''}`,
       tone: 'good',
     }
   } catch (error) {

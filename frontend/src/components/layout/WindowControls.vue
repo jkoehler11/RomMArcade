@@ -23,7 +23,9 @@ const props = withDefaults(defineProps<{
   controls?: boolean
   /** True when the shell draws a system title bar beside the app's own. */
   framed?: boolean
-}>(), { movable: false, preview: false, controls: true, framed: false })
+  /** False while the window has the whole screen: there is no size to change. */
+  sizable?: boolean
+}>(), { movable: false, preview: false, controls: true, framed: false, sizable: true })
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -384,6 +386,7 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
       <span class="glyph-min" aria-hidden="true" />
     </button>
     <button
+      v-if="props.sizable"
       type="button"
       data-no-drag
       :class="{ 'is-neutral': isNeutral }"

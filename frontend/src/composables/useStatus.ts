@@ -133,7 +133,9 @@ export const useStatusStore = createGlobalState(() => {
     }
     // The shell says first whether its server started: without one, asking
     // `/api/*` would paint the wrong screen.
-    gate.value = 'checking'
+    // Only the first time: closing the gate takes the page down, and a setup or
+    // settings page that reloads after a save would start over (#268).
+    if (!ready.value) gate.value = 'checking'
     let decided: ShellGate
     try {
       const info = await tauriAppStatus()

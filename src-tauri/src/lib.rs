@@ -112,9 +112,9 @@ pub fn run() {
     // The updater runs a new AppImage with `--version` before it replaces the
     // old one, so the command line is answered before anything else starts.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let cabinet = match cli::run(cli::parse(&args)) {
+    let opens = match cli::run(cli::parse(&args)) {
         Ok(code) => std::process::exit(code),
-        Err(cabinet) => cabinet,
+        Err(opens) => opens,
     };
     // AppRun's GStreamer search path names a plugin directory this AppImage
     // no longer carries; clean it before the webview starts (#506).
@@ -318,10 +318,14 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
         println!("rommarcade: second launch focused the running window");
         let args = args.get(1..).unwrap_or_default();
-        if let cli::Action::Cabinet(platforms) = cli::parse(args) {
-            let core = app.state::<std::sync::Arc<commands::core::CoreState>>();
-            cli::force_cabinet(core.status.config(), &platforms);
-            backend::show_cabinet(app);
+        match cli::parse(args) {
+            cli::Action::Cabinet(platforms) => {
+                let core = app.state::<std::sync::Arc<commands::core::CoreState>>();
+                cli::force_cabinet(core.status.config(), &platforms);
+                backend::show_as(app, cli::Opens::Cabinet);
+            }
+            cli::Action::BigPicture => backend::show_as(app, cli::Opens::BigPicture),
+            _ => {}
         }
         commands::core::focus_main_window(app);
     }));
@@ -407,7 +411,7 @@ pub fn run() {
             #[cfg(desktop)]
             app.manage(window_geometry::Saver::start(app.handle()));
             let service = backend::Service::default();
-            service.open(app.handle(), cabinet)?;
+            service.open(app.handle(), opens)?;
             app.manage(service);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_focus();

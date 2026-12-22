@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type FunctionalComponent } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type FunctionalComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import type { LinkOpen, LinkStatus, PairStart } from '@/api/types'
 import { isAndroidShell } from '@/lib/tauri'
 import { useStatusStore } from '@/composables/useStatus'
@@ -11,6 +11,7 @@ import { useToasts } from '@/composables/useToasts'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import { focusStep, usePadInput } from '@/composables/usePadInput'
 import type { PadEvent } from '@/lib/padIntent'
+import { setupThen } from '@/lib/setupThen'
 import FirstRunFrame from '@/components/setup/FirstRunFrame.vue'
 
 const props = withDefaults(defineProps<{
@@ -37,9 +38,17 @@ const testing = ref(false)
 const testLine = ref('')
 const testTone = ref('')
 const busy = ref(false)
+/** Why the step did not go on: what happened, and what to do about it. */
+const problem = ref('')
+/** The address that did not answer, once: the next press saves it anyway. */
+const unanswered = ref('')
+// What the command line asked for; the first run then has the whole screen.
+const then = props.firstRun ? setupThen() : ''
 
 const pair = ref<PairStart | null>(null)
 const pairState = ref('')
+/** The code was declined or ran out: a new one is the way on. */
+const pairOver = ref(false)
 let pairTimer: ReturnType<typeof setTimeout> | undefined
 let pairStarted = 0
 
@@ -184,6 +193,7 @@ async function pollLink(): Promise<void> {
     /* keep showing the last state */
   }
   if (linkState.value?.phase === 'linked') {
+    await markStarted()
     await status.load()
     await loadLayout()
     url.value = status.server.value.url || url.value
@@ -232,12 +242,16 @@ const modeOptions = [
 const canContinue = computed(() => {
   if (step.value === 1) return Boolean(url.value.trim())
   if (step.value === 2) {
-    if (mode.value === 'pair') return Boolean(pair.value)
-    if (mode.value === 'token') return Boolean(token.value)
+    // A code on screen is waiting for RomM; there is nothing to press.
+    if (mode.value === 'pair') return !pair.value || pairOver.value
+    if (mode.value === 'token') return Boolean(token.value.trim())
     return Boolean(username.value && password.value)
   }
   return true
 })
+
+// What went wrong on one step is not about the next one.
+watch([step, mode], () => { problem.value = '' })
 
 const chosenPreset = computed(() => (layout.value?.presets || []).find((entry) => entry.id === preset.value))
 
@@ -246,8 +260,8 @@ async function test(): Promise<void> {
   testLine.value = 'Testing…'
   testTone.value = ''
   try {
-    const result = await api.testServer({ url: url.value.trim() })
-    testLine.value = `Reachable · RomM ${result.version || ''}${result.user ? ` · ${result.user.username}` : ''}`
+    const { server } = await api.testServer({ url: url.value.trim() })
+    testLine.value = `Reachable · RomM ${server?.version || ''}${server?.user ? ` · ${server.user.username}` : ''}`
     testTone.value = 'good'
   } catch (error) {
     testLine.value = error instanceof Error ? error.message : String(error)
@@ -257,15 +271,44 @@ async function test(): Promise<void> {
   }
 }
 
-async function saveServer(): Promise<void> {
-  busy.value = true
+function said(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).trim().replace(/[.\s]*$/, '.')
+}
+
+/**
+ * A first run that has saved a server is not done until its last step, so
+ * closing the window half way opens on the setup again and not on a library
+ * that cannot sign in (#268).
+ */
+const started = computed(() => (props.firstRun ? { setup: { finished: false } } : {}))
+
+async function markStarted(): Promise<void> {
+  if (!props.firstRun) return
   try {
-    const body: Record<string, unknown> = { server: { url: url.value.trim(), name: name.value.trim() } }
-    if (mode.value === 'token' && token.value) body.server = { ...(body.server as object), auth: { mode: 'token', token: token.value } }
-    if (mode.value === 'password' && username.value && password.value) {
-      body.server = { ...(body.server as object), auth: { mode: 'password', username: username.value, password: password.value } }
+    await api.saveConfig(started.value)
+  } catch {
+    // Only resuming depends on it.
+  }
+}
+
+async function saveServer(): Promise<void> {
+  const address = url.value.trim()
+  busy.value = true
+  problem.value = ''
+  testLine.value = ''
+  try {
+    if (unanswered.value !== address) {
+      try {
+        // The address alone: how to sign in is the next step's question.
+        await api.testServer({ url: address, auth: { mode: 'none' } })
+      } catch (error) {
+        unanswered.value = address
+        problem.value = `${said(error)} Nothing is saved yet. Check the address and that RomM is running, then try again. If RomM is only off for now, save the address and go on.`
+        return
+      }
     }
-    await api.saveConfig(body)
+    await api.saveConfig({ server: { url: address, name: name.value.trim() }, ...started.value })
+    unanswered.value = ''
     await status.load()
     step.value = 2
   } catch (error) {
@@ -275,16 +318,50 @@ async function saveServer(): Promise<void> {
   }
 }
 
+/** Ask again from the start: the address may answer by now. */
+function tryAddressAgain(): void {
+  unanswered.value = ''
+  void saveServer()
+}
+
+/** Sign in with a client token or an account.  Saved only once RomM took it. */
+async function signIn(): Promise<void> {
+  const auth = mode.value === 'token'
+    ? { mode: 'token', token: token.value.trim() }
+    : { mode: 'password', username: username.value.trim(), password: password.value }
+  busy.value = true
+  problem.value = ''
+  try {
+    await api.testServer({ url: url.value.trim(), auth })
+    await api.saveConfig({ server: { url: url.value.trim(), name: name.value.trim(), auth }, ...started.value })
+    await status.load()
+    await loadLayout()
+    step.value = 3
+  } catch (error) {
+    const refused = error instanceof ApiError && [401, 403].includes(error.status)
+    const what = mode.value === 'token'
+      ? 'Check the token and its scopes in RomM under Client tokens, or pair a new one.'
+      : 'Check the username and password, or pair a new token.'
+    problem.value = refused
+      ? `${said(error)} Nothing is saved yet. ${what}`
+      : `${said(error)} You aren't signed in yet. Check that RomM is running, then try again.`
+  } finally {
+    busy.value = false
+  }
+}
+
 async function startPairing(): Promise<void> {
   busy.value = true
+  problem.value = ''
   try {
-    await api.saveConfig({ server: { url: url.value.trim(), name: name.value.trim() } })
+    await api.saveConfig({ server: { url: url.value.trim(), name: name.value.trim() }, ...started.value })
     pair.value = await api.pairStart({ url: url.value.trim(), name: name.value.trim() })
     pairState.value = 'Waiting for approval…'
+    pairOver.value = false
     pairStarted = Date.now()
     schedule()
   } catch (error) {
-    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+    problem.value = `${said(error)} Pairing hasn't started. Check that RomM is running, then try again, or use a client token.`
   } finally {
     busy.value = false
   }
@@ -307,13 +384,19 @@ async function poll(): Promise<void> {
       return
     }
     if (result.status === 'denied' || result.status === 'expired') {
-      pairState.value = result.status === 'denied' ? 'Pairing was denied in RomM' : 'The pairing code expired'
+      pairEnded(result.status === 'denied' ? 'RomM declined this code. Get a new code to try again.' : undefined)
       return
     }
   } catch {
     /* keep waiting */
   }
   if (Date.now() - pairStarted < (Number(pair.value.expires_in) || 600) * 1000) schedule()
+  else pairEnded()
+}
+
+function pairEnded(why = 'This code expired. Get a new code to try again.'): void {
+  pairState.value = why
+  pairOver.value = true
 }
 
 async function loadLayout(): Promise<void> {
@@ -329,7 +412,6 @@ async function loadLayout(): Promise<void> {
 async function next(): Promise<void> {
   if (step.value === 1) {
     await saveServer()
-    await loadLayout()
     return
   }
   if (step.value === 2) {
@@ -337,8 +419,7 @@ async function next(): Promise<void> {
       await startPairing()
       return
     }
-    step.value = 3
-    await loadLayout()
+    await signIn()
     return
   }
   await finish()
@@ -350,10 +431,16 @@ async function finish(): Promise<void> {
     if (layout.value && preset.value) {
       await api.setEmulationLayout({ preset: preset.value, root: root.value.trim(), create: true })
     }
+    if (props.firstRun) await api.saveConfig({ setup: { finished: true } })
     await status.load()
     toasts.toast('RomMArcade is ready', 'good')
+    // What the command line asked for comes before what was picked here.
+    if (then === 'kiosk') {
+      window.location.replace('/kiosk')
+      return
+    }
     // An arcade goes where it will open from now on.
-    if (machine.value === 'arcade') {
+    if (then === 'bigpicture' || machine.value === 'arcade') {
       window.location.replace('/bigpicture?free=1')
       return
     }
@@ -379,10 +466,20 @@ onMounted(async () => {
   if (status.status.value?.configured) {
     url.value = status.server.value.url || url.value
     name.value = status.server.value.name || name.value
-    step.value = 3
-    await loadLayout()
+    // Closed half way: on to signing in, unless that was done.
+    step.value = props.firstRun && !signedIn() ? 2 : 3
+    if (step.value === 3) await loadLayout()
   }
 })
+
+function signedIn(): boolean {
+  const config = status.config?.value
+  const server = config?.servers?.find((entry) => entry.id === config.active_server) ?? config?.servers?.[0]
+  return Boolean(server?.auth?.has_secret)
+}
+
+/** RomM answered and has nothing in it: not an error, but it looks like one. */
+const emptyLibrary = computed(() => status.server.value.reachable === true && status.server.value.platforms === 0)
 
 onBeforeUnmount(() => {
   clearTimeout(pairTimer)
@@ -391,7 +488,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <component :is="props.firstRun ? FirstRunFrame : Plain" v-bind="props.firstRun ? { steps: dotCount, current: dotIndex } : {}">
+  <component :is="props.firstRun ? FirstRunFrame : Plain" v-bind="props.firstRun ? { steps: dotCount, current: dotIndex, fullscreen: Boolean(then) } : {}">
   <div ref="wizard" class="setup-wizard" :class="{ 'first-run-wizard': props.firstRun }">
     <header class="setup-head">
       <div v-if="!props.firstRun" class="boot-mark"><span>RomM</span><span>Arcade</span></div>
@@ -473,15 +570,22 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <p v-if="testLine" class="hint" :class="testTone">{{ testLine }}</p>
+      <p v-if="problem" class="hint bad" role="alert" data-test="setup-problem">{{ problem }}</p>
       <div class="row end" style="margin-top:16px">
         <button v-if="phoneOffered" class="btn ghost" type="button" data-test="use-phone" @click="usePhone">
           <AppIcon name="arrow" /> Set up with your phone
         </button>
-        <button class="btn" type="button" :disabled="testing || !url.trim()" @click="test">
+        <button v-if="!unanswered || unanswered !== url.trim()" class="btn" type="button" :disabled="testing || !url.trim()" @click="test">
           <span v-if="testing" class="spinner" /><AppIcon v-else name="refresh" /> Test
         </button>
-        <button class="btn primary" type="button" :disabled="!canContinue || busy" @click="next">
-          Continue <AppIcon name="arrow" />
+        <template v-if="unanswered && unanswered === url.trim()">
+          <button class="btn" type="button" data-test="save-anyway" :disabled="busy" @click="next">Save the address and go on</button>
+          <button class="btn primary" type="button" :disabled="busy" @click="tryAddressAgain">
+            <span v-if="busy" class="spinner" /><AppIcon v-else name="refresh" /> Try again
+          </button>
+        </template>
+        <button v-else class="btn primary" type="button" :disabled="!canContinue || busy" @click="next">
+          <span v-if="busy" class="spinner" /> Continue <AppIcon name="arrow" />
         </button>
       </div>
     </div>
@@ -498,7 +602,7 @@ onBeforeUnmount(() => {
         <template v-if="pair">
           <div class="pair-code">{{ pair.user_code }}</div>
           <a class="pair-url" :href="pair.verification_url" target="_blank" rel="noreferrer">{{ pair.verification_url }}</a>
-          <div class="pair-wait"><span class="spinner" /> {{ pairState }}</div>
+          <div class="pair-wait" role="status"><span v-if="!pairOver" class="spinner" /> {{ pairState }}</div>
         </template>
         <template v-else>
           <p class="hint">Save the address, then start a pairing to approve in RomM. This creates a token dedicated to RomMArcade.</p>
@@ -522,11 +626,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <p v-if="problem" class="hint bad" role="alert" data-test="setup-problem">{{ problem }}</p>
       <div class="row end" style="margin-top:18px">
         <button class="btn ghost" type="button" @click="step = 1">Back</button>
         <button class="btn primary" type="button" :disabled="!canContinue || busy" @click="next">
           <span v-if="busy" class="spinner" /><AppIcon v-else name="check" />
-          {{ mode === 'pair' ? 'Start pairing' : 'Continue' }}
+          {{ mode !== 'pair' ? 'Continue' : pairOver ? 'New code' : 'Start pairing' }}
         </button>
       </div>
     </div>
@@ -554,7 +659,8 @@ onBeforeUnmount(() => {
           <div class="fact wide"><div class="k">States</div><div class="v mono" :title="layout.states_root">{{ layout.states_root }}</div></div>
         </div>
       </template>
-      <p v-else class="note">EmuLibrary is not available, so game folders cannot be chosen here. The library still browses; installs stay off until a provider is installed.</p>
+      <p v-if="emptyLibrary" class="hint" data-test="empty-library">RomM is connected, but it has no games yet. Finish here, then add games in RomM; they show up in RomMArcade by themselves.</p>
+      <p v-if="!layout" class="note">EmuLibrary is not available, so game folders cannot be chosen here. The library still browses; installs stay off until a provider is installed.</p>
 
       <div class="row end" style="margin-top:18px">
         <button class="btn ghost" type="button" @click="step = 2">Back</button>

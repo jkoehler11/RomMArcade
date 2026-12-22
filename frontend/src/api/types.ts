@@ -345,7 +345,7 @@ export interface AppConfig {
     start_big_picture?: boolean
   }
   /** How this machine is played, chosen on the first screen (#623). */
-  setup?: { machine?: 'arcade' | 'desktop' | '' }
+  setup?: { machine?: 'arcade' | 'desktop' | ''; finished?: boolean }
   launch?: { detach?: boolean; keep_open?: boolean; display?: string; fullscreen?: Record<string, boolean> }
   downloads?: { concurrency?: number }
   save_sync?: { enabled?: boolean; play_gate?: boolean; conflicts?: string; states_enabled?: boolean; devices?: Record<string, unknown> }
@@ -1497,10 +1497,12 @@ export interface PlayerSnapshot {
 
 export interface ProbeResult {
   ok: boolean
-  version?: string
-  user?: RomMServerUser | null
-  platforms?: number | null
-  error?: string
+  server?: {
+    version?: string
+    /** Only with a sign-in: an address alone answers without one. */
+    user?: RomMServerUser | null
+    platforms?: number | null
+  }
 }
 
 export interface PairStart {

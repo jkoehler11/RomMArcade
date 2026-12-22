@@ -69,6 +69,9 @@ rommarcade kiosk                      # fullscreen, kiosk for this launch
 rommarcade kiosk --platform nes,snes,gba
 ```
 
+With no RomM server set up yet and no PIN, this opens the setup full screen first and the cabinet
+when it is done. `rommarcade bigpicture` does the same for Big Picture without the lock.
+
 `--platform` writes the allowlist (the terminal is operator action: you own the
 disk) and kiosk stays on for the life of that process. A launch flag can turn
 kiosk *on*; it cannot turn a persisted kiosk *off* — that needs the PIN, exactly

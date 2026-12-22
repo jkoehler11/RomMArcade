@@ -22,13 +22,14 @@ const state = vi.hoisted(() => ({
   fatal: null as unknown as { value: string },
   ready: null as unknown as { value: boolean },
   kioskCabinet: null as unknown as { value: boolean },
+  config: null as unknown as { value: Record<string, unknown> },
 }))
 
 // Every field App and AppShell read on mount, and no more.
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
     status: state.status,
-    config: ref({}),
+    config: state.config,
     server: ref({ reachable: true, name: 'Mock RomM', cause: 'ok' }),
     ready: state.ready,
     fatal: state.fatal,
@@ -117,6 +118,7 @@ beforeEach(() => {
   state.fatal = ref('')
   state.ready = ref(true)
   state.kioskCabinet = ref(false)
+  state.config = ref({})
 })
 
 afterEach(() => {
@@ -148,6 +150,42 @@ describe('first-run window', () => {
     await settle()
     expect(wrapper.find('.app-frame').exists()).toBe(true)
     expect(wrapper.find('.route-page').exists()).toBe(true)
+  })
+
+  it('a setup closed half way opens again, though its server is saved', async () => {
+    state.status = ref({ version: '0.24.0', configured: true, update: { available: false }, lock: { enabled: false } })
+    state.config.value = { setup: { machine: 'desktop', finished: false } }
+    const { wrapper, router } = await mountApp('/')
+    await settle()
+    expect(router.currentRoute.value.name).toBe('setup')
+    expect(wrapper.find('.setup-page').attributes('data-first-run')).toBe('true')
+  })
+
+  describe('started as a cabinet from the command line', () => {
+    const cabinet = (hasPin: boolean, search: string) => {
+      state.status = ref({ version: '0.24.0', configured: false, update: { available: false }, lock: { enabled: true, forced: true, authorized: false, has_pin: hasPin } })
+      state.kioskCabinet = ref(true)
+      const replace = vi.fn()
+      vi.stubGlobal('location', { search, hash: '', pathname: '/setup', replace, reload: vi.fn() })
+      return replace
+    }
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('is set up first when it has no PIN', async () => {
+      const replace = cabinet(false, '?then=kiosk')
+      const { wrapper } = await mountApp('/setup')
+      await settle()
+      expect(replace).not.toHaveBeenCalled()
+      expect(wrapper.find('.setup-page').attributes('data-first-run')).toBe('true')
+      expect(wrapper.find('.boot').classes()).toContain('done')
+    })
+
+    it('asks for its PIN before anything can be set up', async () => {
+      const replace = cabinet(true, '?then=kiosk')
+      await mountApp('/setup')
+      await settle()
+      expect(replace).toHaveBeenCalledWith('/kiosk')
+    })
   })
 
   it('setup opened from a configured app is a page in the shell', async () => {
