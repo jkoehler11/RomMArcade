@@ -17,6 +17,7 @@ import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
 import { installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
+import { androidSignInStep } from '@/lib/achievementsSignIn'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
@@ -606,7 +607,25 @@ const android = isAndroidShell()
 
       <h2 class="section-title">Every platform</h2>
 
-      <div v-if="cheevos" class="card">
+      <div v-if="cheevos && android" class="card" data-test="android-achievements">
+        <div class="card-head">
+          <div class="grow">
+            <h3>RetroAchievements</h3>
+            <p class="sub">Sign in inside each emulator you play. Android does not let RomMArcade change another app's settings, so it cannot do this for you.</p>
+          </div>
+        </div>
+        <div v-if="accounts.length" class="emu-rows">
+          <div v-for="row in accounts" :key="row.emulator" class="emu-row">
+            <div class="grow">
+              <div class="emu-name name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="20" /><span>{{ row.name || row.emulator }}</span></div>
+              <div class="note">{{ androidSignInStep(row.emulator, row.name) }}</div>
+            </div>
+          </div>
+        </div>
+        <p v-else class="note">Install RetroArch, Dolphin, PPSSPP, DuckStation or Flycast to earn achievements on this device.</p>
+      </div>
+
+      <div v-else-if="cheevos" class="card">
         <div class="card-head">
           <div class="grow">
             <h3>RetroAchievements</h3>

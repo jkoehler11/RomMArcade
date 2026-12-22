@@ -73,6 +73,20 @@ firmware they keep where no other app can write. The game page lists those steps
 - Some cores have a different name in the Play Store build (the N64 core is
   `mupen64plus_next_gles3`). RomMArcade matches the variant that is installed.
 
+### RetroAchievements
+
+Sign in inside each emulator. On a computer RomMArcade writes the account into the emulators'
+settings; Android hides those files from every other app, so the **Emulators** page and a game's
+**Achievements** tab say where to sign in instead.
+
+| Emulator | Where |
+| --- | --- |
+| RetroArch | **Settings → Achievements** |
+| PPSSPP | **Settings → Tools → RetroAchievements** |
+| DuckStation | menu, then **App Settings → Achievements** |
+| Dolphin | Dolphin's settings, in 2512 or newer |
+| Flycast | Flycast's settings |
+
 ### Flycast
 
 - **Saves.** Flycast keeps its VMU cards in `Android/data/com.flycast.emulator/files/data`, its

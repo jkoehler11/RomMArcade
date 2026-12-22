@@ -331,18 +331,19 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-/* A phone-sized window gets a full-screen search sheet: it starts below the
-   status bar and ends above the gesture bar, with the field at the top and the
+/* A phone-sized window, upright or on its side, gets a full-screen search
+   sheet: it starts below the status bar and ends above the gesture bar, with the field at the top and the
    results scrolling under it.  The centred desktop dialog floated mid-screen
    there, over a dimmed page.  Unscoped because PrimeVue teleports the dialog
    to <body>, outside this component's scope id. */
-@media (max-width: 699px) {
+@media (max-width: 699px), (max-height: 499px) {
   .p-dialog.search-modal {
     position: fixed;
-    inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) 0;
+    /* On its side a phone has the camera cutout and the buttons left and right. */
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     margin: 0;
-    width: 100vw;
-    max-width: 100vw;
+    width: auto;
+    max-width: none;
     height: var(--app-height);
     max-height: var(--app-height);
     border: 0;
@@ -358,7 +359,9 @@ onBeforeUnmount(() => {
     overflow-y: auto;
     background: transparent;
   }
-  .p-dialog-mask:has(.search-modal) { background: var(--bg, #0b1220); }
+  /* PrimeVue's fade ends on its own see-through colour and keeps it, and only
+     !important outranks an animation. The page showed beside the cutout. */
+  .p-dialog-mask:has(.search-modal) { background: var(--bg, #0b1220) !important; }
   .search-modal .search-shell { gap: 14px; }
   .search-modal .search-head {
     position: sticky; top: -12px; z-index: 1;
