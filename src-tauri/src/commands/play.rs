@@ -342,12 +342,12 @@ fn play_intent(
     core: &Arc<CoreState>,
     game: &Game,
     plan: &Value,
-    emulator: &str,
     file: &Path,
     installed: &Value,
     dry_run: bool,
     ahead: impl FnOnce() -> Option<Ahead>,
 ) -> Result<Value, CommandError> {
+    let emulator = &or_empty(plan.get("emulator"));
     let mut answer = json!({
         "command": plan["command"], "path": installed["path"], "play_path": file,
         "launcher": emulator, "core": plan["core"], "provider": "emulibrary", "launch": plan,
@@ -624,16 +624,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     phases.mark("plan");
     #[cfg(target_os = "android")]
     if plan["launch"] == "android_intent" {
-        return play_intent(
-            core,
-            &game,
-            &plan,
-            &emulator,
-            &file,
-            &installed,
-            asked.dry_run,
-            ahead,
-        );
+        return play_intent(core, &game, &plan, &file, &installed, asked.dry_run, ahead);
     }
     let parts = plan["command"].as_array().into_iter().flatten();
     let mut command: Vec<String> = parts.map(|part| or_empty(Some(part))).collect();
