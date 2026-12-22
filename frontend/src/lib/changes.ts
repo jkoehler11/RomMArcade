@@ -234,6 +234,11 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Saves made in RetroArch\'s Flycast core, and cards RomM has named with a date tag, now show under their game.' },
     { text: 'In the BIOS manager each BIOS file shows its region beside its name, and a missing one can be downloaded from RomM right there.' },
   ],
+  '0.25.1': [
+    { text: 'The window reopens at the size and position you left it and comes back maximized if it was; on Wayland the desktop still decides where it sits.' },
+    { text: 'A new install on a small screen now fits: the setup window shrinks to the display and its steps scroll.' },
+    { text: 'Android: every platform but PS5 and Taito Type X now has an emulator to play it with, and a missing core or BIOS is named before Play.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
