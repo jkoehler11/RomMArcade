@@ -55,33 +55,39 @@ export function useSimilarSource() {
   return source
 }
 
+interface CatalogFilters {
+  platforms: string[]
+  genres: string[]
+  sort: string
+}
+
+/** What a browser may hold: before several could be picked, each was one string. */
+type StoredCatalog = Partial<CatalogFilters> & { platform?: string; genre?: string }
+
 /**
- * The catalog's filter state: platform, genre and sort, per browser.  Like the
- * platform shelf's pills, the choice survives a reload and a trip to a game
- * page and back; switching platform clears the genre because a label that only
- * exists on the old platform would leave an empty grid with no explanation.
+ * The catalog's filter state: platforms, genres and sort, per browser.  Like
+ * the platform shelf's pills, the choice survives a reload and a trip to a game
+ * page and back.  Changing the platforms keeps the genres: both are on screen
+ * as pills, so an empty grid says why and either can be taken off.
  */
 export function useCatalogFilters() {
-  const store = useLocalStorage<{ platform: string; genre: string; sort: string }>(
-    STORAGE_KEYS.catalog,
-    { platform: '', genre: '', sort: 'name' },
-  )
-  const platform = computed(() => store.value.platform || '')
-  const genre = computed(() => store.value.genre || '')
+  const store = useLocalStorage<StoredCatalog>(STORAGE_KEYS.catalog, {})
+  const list = (many?: string[], one?: string): string[] => many ?? (one ? [one] : [])
+  const platforms = computed(() => list(store.value.platforms, store.value.platform))
+  const genres = computed(() => list(store.value.genres, store.value.genre))
   const sort = computed(() => store.value.sort || 'name')
-  function setPlatform(next: string): void {
-    store.value = { ...store.value, platform: next, genre: '' }
+  function save(change: Partial<CatalogFilters>): void {
+    store.value = { platforms: platforms.value, genres: genres.value, sort: sort.value, ...change }
   }
-  function setGenre(next: string): void {
-    store.value = { ...store.value, genre: next }
+  return {
+    platforms,
+    genres,
+    sort,
+    setPlatforms: (next: string[]) => save({ platforms: next }),
+    setGenres: (next: string[]) => save({ genres: next }),
+    setSort: (next: string) => save({ sort: next }),
+    clearFilters: () => save({ platforms: [], genres: [] }),
   }
-  function setSort(next: string): void {
-    store.value = { ...store.value, sort: next }
-  }
-  function clearFilters(): void {
-    store.value = { ...store.value, platform: '', genre: '' }
-  }
-  return { platform, genre, sort, setPlatform, setGenre, setSort, clearFilters }
 }
 
 import { computed } from 'vue'

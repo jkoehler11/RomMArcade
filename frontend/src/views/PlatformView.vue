@@ -67,6 +67,9 @@ const romsQuery = useInfiniteQuery({
   // reload; the server only probes its own cache every 30 s, so a minute is
   // enough and still cheap.
   refetchInterval: 60_000,
+  // A pick re-reads the list; the rows stay until it answers, because a
+  // skeleton in their place would take the open dropdown with it.
+  placeholderData: (previous) => previous,
 })
 
 const uploadOpen = ref(false)

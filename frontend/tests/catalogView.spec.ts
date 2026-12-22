@@ -75,6 +75,12 @@ function mountView() {
           emits: ['update:model-value'],
           template: '<div class="select-stub" :data-value="modelValue" />',
         },
+        FilterSelect: {
+          name: 'FilterSelect',
+          props: ['modelValue', 'options', 'label'],
+          emits: ['update:model-value'],
+          template: '<div class="filter-stub" />',
+        },
         GameGrid: {
           props: ['roms', 'mode', 'showPlay', 'grouping'],
           template: '<div class="grid-stub" :data-count="roms.length" :data-sort="grouping" />',
@@ -87,11 +93,28 @@ function mountView() {
 }
 
 function store(data: Record<string, unknown>): void {
-  localStorage.setItem('rommarcade.catalog', JSON.stringify({ platform: '', genre: '', sort: 'name', ...data }))
+  localStorage.setItem('rommarcade.catalog', JSON.stringify({ platforms: [], genres: [], sort: 'name', ...data }))
 }
 
 function saved(): Record<string, unknown> {
   return JSON.parse(localStorage.getItem('rommarcade.catalog') || '{}')
+}
+
+type View = ReturnType<typeof mountView>
+
+const filter = (wrapper: View, label: string) => wrapper.findAllComponents({ name: 'FilterSelect' })
+  .find((entry) => entry.props('label') === label)!
+
+const pills = (wrapper: View) => wrapper.findAll('.filter-pill').map((pill) => pill.text().replace(' ×', ''))
+
+async function pick(wrapper: View, label: string, values: string[]): Promise<void> {
+  filter(wrapper, label).vm.$emit('update:model-value', values)
+  await nextTick()
+}
+
+async function sortBy(wrapper: View, value: string): Promise<void> {
+  wrapper.getComponent({ name: 'Select' }).vm.$emit('update:model-value', value)
+  await nextTick()
 }
 
 describe('LibraryView catalog', () => {
@@ -123,84 +146,77 @@ describe('LibraryView catalog', () => {
     })
   })
 
-  it('offers only game platforms as pills and maps a pick to the /api/roms request', async () => {
+  it('offers only game platforms and asks /api/roms for every one picked', async () => {
     const wrapper = mountView()
     await nextTick()
-    const pills = wrapper.findAll('.filter-pills .chip-btn').map((button) => button.text())
-    expect(pills).toEqual(['All platforms', 'NES', 'SNES'])
+    expect(filter(wrapper, 'Platforms').props('options')).toEqual([
+      { label: 'NES', value: 'nes', count: 10 },
+      { label: 'SNES', value: 'snes', count: 8 },
+    ])
+    expect(pills(wrapper)).toEqual([])
 
-    const snes = wrapper.findAll('.filter-pills .chip-btn').find((button) => button.text() === 'SNES')!
-    await snes.trigger('click')
-    await nextTick()
-
-    expect(snes.attributes('aria-pressed')).toBe('true')
-    expect(saved().platform).toBe('snes')
+    await pick(wrapper, 'Platforms', ['snes', 'nes'])
+    expect(pills(wrapper)).toEqual(['SNES', 'NES'])
+    expect(saved().platforms).toEqual(['snes', 'nes'])
     const options = h.lastOptions as { queryKey: { value: unknown[] }; queryFn: (ctx: { pageParam: number }) => Promise<unknown> }
-    expect(JSON.stringify(options.queryKey.value)).toContain('"platform":"snes"')
+    expect(JSON.stringify(options.queryKey.value)).toContain('"platform":["snes","nes"]')
     await options.queryFn({ pageParam: 0 })
     expect(h.apiRoms).toHaveBeenLastCalledWith(expect.objectContaining({
-      platform: 'snes', limit: 150, offset: 0, sort: 'name', genre: undefined,
+      platform: ['snes', 'nes'], limit: 150, offset: 0, sort: 'name', genre: [],
     }))
 
-    // A second press on the active pill goes back to the whole library.
-    await snes.trigger('click')
-    await nextTick()
-    expect(saved().platform).toBe('')
-    expect(wrapper.findAll('.filter-pills .chip-btn')[0]!.attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[aria-label="Stop filtering by SNES"]').trigger('click')
+    expect(saved().platforms).toEqual(['nes'])
+    expect(pills(wrapper)).toEqual(['NES'])
   })
 
-  it('sends genre and sort through the same query and labels the counts', async () => {
+  it('sends genres and sort through the same query', async () => {
     const wrapper = mountView()
     await nextTick()
-    const selects = wrapper.findAllComponents({ name: 'Select' })
-    expect(selects).toHaveLength(1)
-    const genreOptions = selects[0]!.props('options') as Array<{ label: string; value: string }>
-    expect(genreOptions[0]).toEqual({ label: 'All genres', value: '' })
-    expect(genreOptions[1]).toEqual({ label: 'Action · 6', value: 'Action' })
+    expect(filter(wrapper, 'Genres').props('options')).toEqual([
+      { label: 'Action', value: 'Action', count: 6 },
+      { label: 'Strategy', value: 'Strategy', count: 2 },
+    ])
+    await pick(wrapper, 'Genres', ['Action', 'Strategy'])
 
-    selects[0]!.vm.$emit('update:model-value', 'Action')
-    await nextTick()
-    const newest = wrapper.findAll('.sort-pill').find((pill) => pill.text() === 'Newest')!
-    expect(wrapper.findAll('.sort-pill')).toHaveLength(7)
-    expect(wrapper.findAll('.sort-pill').map((pill) => pill.text()))
-      .toEqual(['A–Z', 'Newest', 'Released', 'Rating', 'Length', 'Largest', 'Platform'])
-    expect(wrapper.findAll('.sort-pill')[0]!.attributes('aria-pressed')).toBe('true')
-    await newest.trigger('click')
-    await nextTick()
-    expect(newest.attributes('aria-pressed')).toBe('true')
+    const sort = wrapper.getComponent({ name: 'Select' })
+    expect(sort.props('modelValue')).toBe('name')
+    expect((sort.props('options') as Array<{ value: string }>).map((option) => option.value))
+      .toEqual(['name', 'newest', 'released', 'rating', 'length', 'size', 'platform'])
+    await sortBy(wrapper, 'newest')
+    expect(sort.props('modelValue')).toBe('newest')
 
     const options = h.lastOptions as { queryFn: (ctx: { pageParam: number }) => Promise<unknown> }
     await options.queryFn({ pageParam: 150 })
     expect(h.apiRoms).toHaveBeenLastCalledWith(expect.objectContaining({
-      platform: undefined, genre: ['Action'], limit: 150, offset: 150, sort: 'newest',
+      platform: [], genre: ['Action', 'Strategy'], limit: 150, offset: 150, sort: 'newest',
     }))
-    expect(saved()).toMatchObject({ genre: 'Action', sort: 'newest' })
+    expect(saved()).toMatchObject({ genres: ['Action', 'Strategy'], sort: 'newest' })
     expect(wrapper.text()).toContain('18 games match the current filters')
   })
 
-  it('clears the genre when the platform changes, because the old label may not exist there', async () => {
-    store({ genre: 'Action' })
+  it('keeps the genres when the platforms change, with both still shown as pills', async () => {
+    store({ genres: ['Action'] })
     const wrapper = mountView()
     await nextTick()
-    const snes = wrapper.findAll('.filter-pills .chip-btn').find((button) => button.text() === 'SNES')!
-    await snes.trigger('click')
-    await nextTick()
-    expect(saved()).toMatchObject({ platform: 'snes', genre: '' })
+    await pick(wrapper, 'Platforms', ['snes'])
+    expect(saved()).toMatchObject({ platforms: ['snes'], genres: ['Action'] })
+    expect(pills(wrapper)).toEqual(['SNES', 'Action'])
   })
 
   it('names the active filters when nothing matches and clears them on request', async () => {
-    store({ platform: 'snes', genre: 'Action' })
+    store({ platforms: ['snes', 'nes'], genres: ['Action'] })
     h.roms = makeQuery({ items: [], total: 0 })
     const wrapper = mountView()
     await nextTick()
 
     expect(wrapper.text()).toContain('No games match these filters')
-    expect(wrapper.text()).toContain('No game in this library matches platform SNES and genre Action.')
+    expect(wrapper.text()).toContain('No game in this library matches platform SNES or NES and genre Action.')
 
     const clear = wrapper.findAll('button').find((button) => button.text().startsWith('Clear filters'))!
     await clear.trigger('click')
     await nextTick()
-    expect(saved()).toMatchObject({ platform: '', genre: '' })
+    expect(saved()).toMatchObject({ platforms: [], genres: [] })
     expect(wrapper.text()).toContain('No games yet')
   })
 
@@ -235,8 +251,7 @@ describe('LibraryView catalog', () => {
     await more.trigger('click')
     expect((h.roms as { fetchNextPage: ReturnType<typeof vi.fn> }).fetchNextPage).toHaveBeenCalled()
 
-    await wrapper.findAll('.sort-pill').find((pill) => pill.text() === 'Platform')!.trigger('click')
-    await nextTick()
+    await sortBy(wrapper, 'platform')
     expect(wrapper.get('.grid-stub').attributes('data-sort')).toBe('platform')
   })
 })

@@ -6,16 +6,18 @@ import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { Platform } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
+import { anyOf, genreFilterOptions, optionLabel } from '@/lib/filters'
 import { useGenresQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useCatalogFilters, useViewMode } from '@/lib/storage'
-import { vScrollFade } from '@/lib/scrollFade'
 import { sortChoice } from '@/lib/sort'
 import { nextRomOffset } from '@/lib/paging'
 import { plural } from '@/lib/format'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import FilterPills from '@/components/ui/FilterPills.vue'
+import FilterSelect from '@/components/ui/FilterSelect.vue'
 import GameGrid from '@/components/rom/GameGrid.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
@@ -24,7 +26,7 @@ import ViewToggle from '@/components/ui/ViewToggle.vue'
 /**
  * The catalog: one cover grid over the whole RomM library, with a filter
  * strip above it.  Every control maps to a parameter `/api/roms` already
- * answers — platform, genre and sort.  "Installed here" and "Favorites" would
+ * answers — platforms, genres and sort.  "Installed here" and "Favorites" would
  * need a filter parameter the server does not take (the local install list and
  * `/api/favorites` are separate reads), so they stay out of the strip: the
  * Installed page is the shelf for local installs.
@@ -35,8 +37,8 @@ const status = useStatusStore()
 const downloads = useDownloadsStore()
 const platformsQuery = usePlatformsQuery()
 const { mode, setMode } = useViewMode('library')
-const { platform, genre, sort, setPlatform, setGenre, setSort, clearFilters } = useCatalogFilters()
-const genreFacet = useGenresQuery(() => platform.value)
+const { platforms: pickedPlatforms, genres, sort, setPlatforms, setGenres, setSort, clearFilters } = useCatalogFilters()
+const genreFacet = useGenresQuery(() => pickedPlatforms.value)
 
 const playable = computed(() => status.emulationReady.value)
 
@@ -51,48 +53,34 @@ function labelOf(entry: Platform): string {
   return String(entry.name || entry.display_name || entry.slug || '')
 }
 
-function choosePlatform(slug: string): void {
-  setPlatform(platform.value === slug ? '' : slug)
-}
+const platformOptions = computed(() => platforms.value.map((entry) => ({
+  label: labelOf(entry),
+  value: slugOf(entry),
+  count: Number(entry.game_count ?? entry.rom_count),
+})))
 
-/** Past this many a row of pills hides most of them; a list to search does not. */
-const PILLS_MAX = 8
-const platformOptions = computed(() => [
-  { label: 'All platforms', value: '' },
-  ...platforms.value.map((entry) => ({
-    label: `${labelOf(entry)} · ${Number(entry.game_count ?? entry.rom_count) || 0}`,
-    value: slugOf(entry),
-  })),
-])
-
-const genreOptions = computed(() => [
-  { label: 'All genres', value: '' },
-  ...genreFacet.options.value.map((entry) => ({
-    label: `${entry.name} · ${entry.count}`,
-    value: entry.name,
-  })),
-])
+const genreOptions = computed(() => genreFilterOptions(genreFacet.options.value))
 
 const sortOptions = [
-  { label: 'A–Z', name: 'Name A–Z', value: 'name' },
-  { label: 'Newest', name: 'Newest added', value: 'newest' },
-  { label: 'Released', name: 'Newest released', value: 'released' },
-  { label: 'Rating', name: 'Highest rated', value: 'rating' },
-  { label: 'Length', name: 'Longest first', value: 'length' },
-  { label: 'Largest', name: 'Largest first', value: 'size' },
-  { label: 'Platform', name: 'Platform A–Z', value: 'platform' },
+  { label: 'Name A–Z', value: 'name' },
+  { label: 'Newest added', value: 'newest' },
+  { label: 'Newest released', value: 'released' },
+  { label: 'Highest rated', value: 'rating' },
+  { label: 'Longest first', value: 'length' },
+  { label: 'Largest first', value: 'size' },
+  { label: 'Platform A–Z', value: 'platform' },
 ]
 
 const romsQuery = useInfiniteQuery({
   queryKey: computed(() => keys.roms({
-    platform: platform.value || 'all',
-    genre: genre.value ? [genre.value] : [],
+    platform: pickedPlatforms.value,
+    genre: genres.value,
     sort: sort.value,
     catalog: true,
   })),
   queryFn: ({ pageParam }) => api.roms({
-    platform: platform.value || undefined,
-    genre: genre.value ? [genre.value] : undefined,
+    platform: pickedPlatforms.value,
+    genre: genres.value,
     limit: PAGE_SIZE,
     offset: pageParam,
     sort: sort.value,
@@ -108,13 +96,14 @@ const roms = computed(() => (romsQuery.data.value?.pages || [])
   .map((rom) => withInstallJob(rom, downloads.jobs.value)))
 
 const total = computed(() => Number(romsQuery.data.value?.pages?.[0]?.total ?? 0))
-const hasFilters = computed(() => Boolean(platform.value || genre.value))
-const activePlatform = computed(() => platforms.value.find((entry) => slugOf(entry) === platform.value) || null)
+const hasFilters = computed(() => pickedPlatforms.value.length > 0 || genres.value.length > 0)
 
 const filterParts = computed(() => {
   const parts: string[] = []
-  if (platform.value) parts.push(`platform ${activePlatform.value ? labelOf(activePlatform.value) : platform.value}`)
-  if (genre.value) parts.push(`genre ${genre.value}`)
+  if (pickedPlatforms.value.length) {
+    parts.push(`platform ${anyOf(pickedPlatforms.value.map((slug) => optionLabel(platformOptions.value, slug)))}`)
+  }
+  if (genres.value.length) parts.push(`genre ${anyOf(genres.value)}`)
   return parts
 })
 
@@ -150,71 +139,24 @@ function refreshLibrary(): void {
   </PageHeader>
 
   <div class="filter-strip" role="group" aria-label="Filter games">
+    <FilterSelect :model-value="pickedPlatforms" :options="platformOptions" label="Platforms" @update:model-value="setPlatforms" />
+    <FilterSelect :model-value="genres" :options="genreOptions" label="Genres" @update:model-value="setGenres" />
     <Select
-      v-if="platforms.length > PILLS_MAX"
-      :model-value="platform"
-      :options="platformOptions"
+      class="strip-sort"
+      :model-value="sortChoice(sort)"
+      :options="sortOptions"
       option-label="label"
       option-value="value"
-      aria-label="Platform"
-      placeholder="All platforms"
-      filter
-      filter-placeholder="Find a platform"
-      class="platform-choice"
-      @update:model-value="setPlatform"
+      aria-label="Sort games"
+      @update:model-value="setSort"
     />
-    <div v-else v-scroll-fade class="filter-pills" role="group" aria-label="Platform">
-      <button
-        class="chip-btn"
-        :class="{ active: !platform }"
-        type="button"
-        :aria-pressed="!platform"
-        @click="setPlatform('')"
-      >
-        All platforms
-      </button>
-      <button
-        v-for="entry in platforms"
-        :key="entry.id"
-        class="chip-btn"
-        :class="{ active: platform === slugOf(entry) }"
-        type="button"
-        :aria-pressed="platform === slugOf(entry)"
-        @click="choosePlatform(slugOf(entry))"
-      >
-        {{ labelOf(entry) }}
+    <div v-if="hasFilters" class="strip-pills">
+      <FilterPills :model-value="pickedPlatforms" :options="platformOptions" label="Platforms" @update:model-value="setPlatforms" />
+      <FilterPills :model-value="genres" :options="genreOptions" label="Genres" @update:model-value="setGenres" />
+      <button class="btn small ghost" type="button" @click="clearFilters">
+        <AppIcon name="close" :size="13" /> Clear filters
       </button>
     </div>
-    <Select
-      :model-value="genre"
-      :options="genreOptions"
-      option-label="label"
-      option-value="value"
-      aria-label="Genre"
-      placeholder="All genres"
-      style="width:180px"
-      @update:model-value="setGenre"
-    />
-    <div class="sort-group">
-      <span class="strip-label" aria-hidden="true">Sort</span>
-      <div v-scroll-fade class="sort-pills" role="group" aria-label="Sort games">
-        <button
-          v-for="option in sortOptions"
-          :key="option.value"
-          class="sort-pill"
-          :class="{ active: sortChoice(sort) === option.value }"
-          type="button"
-          :title="option.name"
-          :aria-pressed="sortChoice(sort) === option.value"
-          @click="setSort(option.value)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
-    </div>
-    <button v-if="hasFilters" class="btn small ghost" type="button" @click="clearFilters">
-      <AppIcon name="close" :size="13" /> Clear filters
-    </button>
   </div>
 
   <PageSkeleton v-if="romsQuery.isPending.value" :cards="12" />

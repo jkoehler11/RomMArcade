@@ -714,7 +714,7 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .rail-actions .btn.ghost:hover { color: var(--text); }
 @media (max-width: 1099px) {
   /* Every button here fits half a phone's width. */
-  .rail-actions .btn.wide { grid-column: auto; justify-content: center; min-width: 0; }
+  .rail-actions .btn.wide { grid-column: auto; justify-content: center; min-width: 0; padding: 0 6px; gap: 6px; font-size: 13.5px; }
   .rail-actions .btn.wide:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 .rail-line { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: var(--muted); font-size: 13px; line-height: 1.45; flex-wrap: wrap; }
@@ -880,43 +880,38 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 @media (hover: none) { .card-more { opacity: 1; } }
 
 /* ---------- catalog filter strip ---------- */
-/* One strip above the catalog grid: platform pills that scroll sideways, a
-   genre picker and a sort picker.  Every control writes a parameter the local
-   /api/roms route already answers. */
+/* One strip above the catalog grid: the platform and genre dropdowns, the sort,
+   and under them a pill for every pick.  Every control writes a parameter the
+   local /api/roms route already answers. */
 .filter-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-.filter-pills { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1 1 300px; min-width: 0; padding-bottom: 1px; }
-.filter-pills::-webkit-scrollbar { display: none; }
-.filter-pills .chip-btn { flex: none; }
-.sort-group { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.strip-label { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
-.sort-pills { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-soft); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.sort-pills::-webkit-scrollbar { display: none; }
-.sort-pill { flex: none; padding: 6px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.sort-pill:hover { color: var(--text); }
-.sort-pill.active { color: #0b1220; background: var(--text); }
-.filter-strip .platform-choice { flex: 0 1 250px; min-width: 0; }
-.filter-strip .sort-group { margin-left: auto; }
-@media (max-width: 699px) { .filter-strip .sort-group { margin-left: 0; } }
+.strip-sort { width: 180px; margin-left: auto; }
+.strip-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: 1 0 100%; }
+.strip-pills .pills { display: contents; }
+.filter-select { width: 180px; }
+.filter-count { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: rgba(52, 242, 232, .16); color: var(--cyan); font-family: var(--mono); font-size: 12px; }
+.filter-option { flex: 1; }
+.filter-option-count { margin-left: 16px; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+@media (max-width: 640px) { .filter-strip .filter-select, .strip-sort { flex: 1 1 140px; width: auto; margin-left: 0; } }
 
 /* ---------- genre filter ---------- */
 /* The dropdown adds a pill; the pills say what is actually filtering the grid,
    so a page never hides its state inside a closed control. */
 .genre-filter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 16px; }
-.genre-filter .pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.genre-pill {
+.pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.filter-pill {
   display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 5px 0 11px;
   border: 1px solid rgba(52, 242, 232, .45); border-radius: 8px;
   background: rgba(52, 242, 232, .1); color: var(--text);
   font-family: var(--mono); font-size: 12px; letter-spacing: .04em; text-transform: uppercase;
 }
-.genre-pill .x {
+.filter-pill .x {
   display: inline-flex; align-items: center; justify-content: center;
   width: 18px; height: 18px; padding: 0;
   border: 0; border-radius: 50%; background: rgba(255, 255, 255, .07);
   color: var(--muted); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
 }
-.genre-pill .x:hover { background: rgba(255, 255, 255, .16); color: var(--text); }
+.filter-pill .x:hover { background: rgba(255, 255, 255, .16); color: var(--text); }
 .genre-filter .note { margin: 0; }
 
 /* ---------- platforms by company ---------- */

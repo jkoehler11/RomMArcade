@@ -80,6 +80,9 @@ const romsQuery = useQuery({
       sort: order.value,
     })),
   staleTime: 30_000,
+  // A pick re-reads the list; the rows stay until it answers, because a
+  // skeleton in their place would take the open dropdown with it.
+  placeholderData: (previous) => previous,
 })
 
 const item = computed<Collection>(() => {
