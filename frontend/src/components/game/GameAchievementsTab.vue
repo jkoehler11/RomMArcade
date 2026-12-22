@@ -6,7 +6,9 @@ import { keys } from '@/api/keys'
 import type { Achievement, Cheevos, CheevosAccountRow, RomDetail } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { androidSignInStep } from '@/lib/achievementsSignIn'
 import { shortDate } from '@/lib/format'
+import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
@@ -93,6 +95,17 @@ const gate = computed(() => {
       text: coreMismatch
         ? `RetroArch's ${core} core is not a RetroAchievements-supported core for ${props.rom.platform_name || 'this platform'}.${cores.length ? ` Cores that report achievements: ${cores.join(', ')}.` : ''}`
         : (support.reason || 'This emulator has no RetroAchievements support for this platform.'),
+      action: '',
+    }
+  }
+  if (isAndroidShell()) {
+    // Android hides the emulator's settings, so whether it is signed in is unknown.
+    return {
+      kind: 'inside' as const,
+      tone: 'warn',
+      icon: 'trophy' as const,
+      title: `Sign in to RetroAchievements inside ${name}`,
+      text: `${androidSignInStep(row.emulator, row.name)} Progress counts once ${name} is signed in; RomMArcade cannot check that on Android.`,
       action: '',
     }
   }
