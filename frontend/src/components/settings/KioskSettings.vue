@@ -13,9 +13,9 @@ import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import PinDialog from './PinDialog.vue'
 import LockTimingCard from './LockTimingCard.vue'
 import MachineSettings from './MachineSettings.vue'
-import { isAndroidShell } from '@/lib/tauri'
+import { isPhone } from '@/lib/tauri'
 
-const phone = isAndroidShell()
+const phone = isPhone()
 
 const status = useStatusStore()
 const toasts = useToasts()

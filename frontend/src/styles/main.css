@@ -102,3 +102,13 @@ body {
   html[data-density="ten-foot"] .pin-dialog .p-dialog-header { padding-top: 12px; padding-bottom: 12px; }
   html[data-density="ten-foot"] .pin-dialog .p-dialog-content { padding-bottom: 12px; }
 }
+
+/* A TV: the ring says where the remote is, and has to be seen across a room. */
+html[data-tv] :focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 3px;
+}
+/* Room for the ring when the page scrolls to a control. */
+html[data-tv] :is(a, button, input, select, textarea, [tabindex]) { scroll-margin: 18px; }
+html[data-tv] .kiosk-card:focus-visible,
+html[data-tv] .kiosk-tile:focus-visible { outline: none; }

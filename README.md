@@ -92,6 +92,9 @@ Link an arcade or a desktop to the phone with a QR code: the machine signs in to
 keyboard, and you can install and uninstall its games from the phone while it is online.
 [The steps are in docs/android.md](docs/android.md#linking-an-arcade-or-a-desktop).
 
+The same APK runs on **Google TV and Android TV**, 32-bit boxes included. It opens in Big Picture and
+starts with the QR code on screen: [set it up](docs/android.md#google-tv-and-android-tv).
+
 ## What it does
 
 Open a section to read the details.

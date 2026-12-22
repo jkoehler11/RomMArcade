@@ -8,6 +8,7 @@ import App from './App.vue'
 import router, { preloadPages } from './router'
 import { createQueryClient } from './api/queryClient'
 import { RomMArcadePreset } from './theme'
+import { startTvBack } from './lib/tvBack'
 import './styles/main.css'
 
 /**
@@ -37,5 +38,6 @@ app.use(ConfirmationService)
 app.use(ToastService)
 app.directive('tooltip', Tooltip)
 app.mount('#app')
+void startTvBack()
 
 void router.isReady().then(() => setTimeout(preloadPages, 1500))

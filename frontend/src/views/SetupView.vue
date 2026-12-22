@@ -5,7 +5,9 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { api, ApiError } from '@/api/client'
 import type { LinkOpen, LinkStatus, PairStart, ServerProfile } from '@/api/types'
-import { isAndroidShell } from '@/lib/tauri'
+import { isAndroidShell, isPhone, isTv } from '@/lib/tauri'
+import { focusFromRemote } from '@/composables/useTvNavigation'
+import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -57,10 +59,12 @@ let pairStarted = 0
 
 // How will you play? (#623): the first screen of a new install.  Arcade opens
 // in Big Picture every time; both go on to the phone screen, which can be
-// skipped.  A phone is always played as itself, so it skips this.
+// skipped.  A phone is always played as itself, so it skips this, and a TV is
+// always an arcade: its setup opens on the phone screen with the code showing.
 type Machine = 'arcade' | 'desktop'
 const machine = ref<Machine | ''>('')
-const machineOffered = !isAndroidShell()
+const tv = isTv()
+const machineOffered = !isPhone() && !tv
 // Where the setup is, for the first-run window's dots: how this machine is
 // played, the server (or the phone, which stands in for it), signing in and
 // game folders.
@@ -101,6 +105,7 @@ async function showMachine(): Promise<void> {
 /** One step back, as B on a pad does. */
 function back(): void {
   if (step.value === 0) void withoutPhone()
+  else if (step.value === 1 && tv && !status.status.value?.configured) void usePhone()
   else if (step.value === 1 && machineOffered && !status.status.value?.configured) void showMachine()
   else if (step.value === 2) step.value = 1
   else if (step.value === 3) step.value = 2
@@ -136,10 +141,24 @@ function onPad(event: PadEvent): void {
 }
 
 usePadInput(onPad)
+// Back on a remote: a step back, and from the code out of the app.
+useTvBack(() => {
+  if (step.value === 0 || (step.value === 1 && !tv)) return false
+  back()
+  return true
+})
+// A remote has no pointer: whatever a step asks for has the focus already.
+watch(step, async () => {
+  if (!tv) return
+  await nextTick()
+  const card = wizard.value?.querySelector('.setup-card')
+  const first = card?.querySelector<HTMLElement>('input, [role="combobox"]') ?? card?.querySelector<HTMLElement>('.btn.primary, .btn')
+  if (first) focusFromRemote(first)
+})
 
 // Set up with your phone (#624): step 0 shows a QR code the phone app scans.
-// A phone does not link itself, so the Android app never offers it.
-const phoneOffered = !isAndroidShell()
+// A phone does not link itself, so the app on a phone never offers it.
+const phoneOffered = !isPhone()
 const onWindows = typeof navigator !== 'undefined' && /\bWindows\b/.test(navigator.userAgent)
 const link = ref<LinkOpen | null>(null)
 const linkState = ref<LinkStatus | null>(null)
@@ -201,8 +220,13 @@ async function pollLink(): Promise<void> {
     await loadLayout()
     url.value = status.server.value.url || url.value
     setTimeout(() => {
-      if (step.value === 0) step.value = 3
+      if (step.value === 0) void showFolders()
     }, 1500)
+    return
+  }
+  // Nobody is at a TV to ask for another code: the one it shows always works.
+  if (tv && ['expired', 'closed'].includes(linkState.value?.phase || '')) {
+    await openLink()
     return
   }
   if (!linkOver.value) scheduleLink()
@@ -231,6 +255,60 @@ async function withoutPhone(): Promise<void> {
   await closeLink()
   step.value = 1
 }
+
+// A TV keeps its games in one place, so its last step asks for the one thing
+// that needs a person: Android's permission to put them where emulators can
+// read them.  Some TVs have no page for it; then a computer allows it once.
+const filesAllowed = ref(true)
+const filesCommand = ref('')
+
+async function readFilesAllowed(): Promise<void> {
+  if (!tv) return
+  try {
+    filesAllowed.value = (await api.androidStorage()).granted !== false
+  } catch {
+    filesAllowed.value = false
+  }
+}
+
+async function showFolders(): Promise<void> {
+  await readFilesAllowed()
+  if (tv && filesAllowed.value) await finish()
+  // Finishing leaves this page; the step is there for when it could not.
+  step.value = 3
+}
+
+async function allowFiles(): Promise<void> {
+  busy.value = true
+  problem.value = ''
+  try {
+    const answer = await api.androidAskStorage()
+    if (answer.opened === false) filesCommand.value = answer.command || ''
+  } catch (error) {
+    problem.value = said(error)
+  } finally {
+    busy.value = false
+  }
+  await filesAnswered()
+}
+
+/** Back from Android's page, or a computer allowed it meanwhile. */
+async function filesAnswered(): Promise<void> {
+  if (!tv || step.value !== 3 || document.hidden || busy.value || filesAllowed.value) return
+  await readFilesAllowed()
+  if (filesAllowed.value) await finish()
+}
+
+let filesTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  if (!tv) return
+  filesTimer = setInterval(() => void filesAnswered(), 2000)
+  document.addEventListener('visibilitychange', filesAnswered)
+})
+onBeforeUnmount(() => {
+  clearInterval(filesTimer)
+  document.removeEventListener('visibilitychange', filesAnswered)
+})
 
 const layout = ref<Awaited<ReturnType<typeof api.emulationLayout>> | null>(null)
 const preset = ref('')
@@ -339,7 +417,7 @@ async function signIn(): Promise<void> {
     await api.saveConfig({ server: { url: url.value.trim(), name: name.value.trim(), auth }, ...started.value })
     await status.load()
     await loadLayout()
-    step.value = 3
+    await showFolders()
   } catch (error) {
     const refused = error instanceof ApiError && [401, 403].includes(error.status)
     const what = mode.value === 'token'
@@ -383,7 +461,7 @@ async function poll(): Promise<void> {
       pairState.value = `Paired as ${result.user?.username || 'a RomM user'}`
       await status.load()
       await loadLayout()
-      step.value = 3
+      await showFolders()
       return
     }
     if (result.status === 'denied' || result.status === 'expired') {
@@ -431,7 +509,9 @@ async function next(): Promise<void> {
 async function finish(): Promise<void> {
   busy.value = true
   try {
-    if (layout.value && preset.value) {
+    // Without file access a TV has nowhere to make the folders yet; the first
+    // install asks again.
+    if (layout.value && preset.value && filesAllowed.value) {
       await api.setEmulationLayout({ preset: preset.value, root: root.value.trim(), create: true })
     }
     if (props.firstRun) await api.saveConfig({ setup: { finished: true } })
@@ -459,6 +539,12 @@ async function finish(): Promise<void> {
 onMounted(async () => {
   const saved = status.config?.value?.setup?.machine
   if (saved === 'arcade' || saved === 'desktop') machine.value = saved
+  if (tv && !status.status.value?.configured) {
+    await chooseMachine('arcade')
+    // Even when the choice could not be saved, the code is what a TV shows.
+    if (!link.value && step.value !== 0) await usePhone()
+    return
+  }
   if (machineOffered && !status.status.value?.configured && route.query.phone !== '1') {
     await showMachine()
     return
@@ -473,7 +559,11 @@ onMounted(async () => {
     // An address that can't be used comes first.  Closed half way: on to
     // signing in, unless that was done.
     step.value = activeServer()?.problem ? 1 : props.firstRun && !signedIn() ? 2 : 3
-    if (step.value === 3) await loadLayout()
+    if (step.value === 3) {
+      await loadLayout()
+      if (tv && props.firstRun) await showFolders()
+      else await readFilesAllowed()
+    }
   }
 })
 
@@ -507,8 +597,8 @@ onBeforeUnmount(() => {
 
 <template>
   <component :is="props.firstRun ? FirstRunFrame : Plain" v-bind="props.firstRun ? { steps: dotCount, current: dotIndex, fullscreen: Boolean(then) } : {}">
-  <div ref="wizard" class="setup-wizard" :class="{ 'first-run-wizard': props.firstRun }">
-    <header class="setup-head">
+  <div ref="wizard" class="setup-wizard" :class="{ 'first-run-wizard': props.firstRun, 'tv-wizard': tv }">
+    <header v-if="!tv" class="setup-head">
       <div v-if="!props.firstRun" class="boot-mark"><span>RomM</span><span>Arcade</span></div>
       <h1 class="page-title">{{ step === -1 ? 'How will you play?' : 'Let\'s connect your library' }}</h1>
       <p v-if="step === -1" class="page-sub">Pick one with the mouse, the keyboard or a controller. You can change it later in Settings.</p>
@@ -549,7 +639,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else-if="step === 0" class="card setup-card phone-card">
-      <h2>Set up with your phone</h2>
+      <h2>{{ tv ? 'Set up this TV with your phone' : 'Set up with your phone' }}</h2>
       <template v-if="onWindows && !link && !linkOpening && !linkError">
         <p class="sub">Your phone finds this machine on the local network. Windows will ask whether RomMArcade may use the network: allow it on private networks. The code works for ten minutes and the machine stops listening when this screen closes.</p>
         <div class="row center" style="margin-top:16px">
@@ -561,7 +651,8 @@ onBeforeUnmount(() => {
       <template v-else-if="link">
         <div v-if="!linkOver && linkState?.phase !== 'linked'" class="phone-qr" role="img" :aria-label="`QR code for ${link.name}`" v-html="link.qr_svg" />
         <div class="phone-name">{{ link.name }}</div>
-        <p v-if="linkState?.phase === 'waiting'" class="sub">Scan this with the RomMArcade app on your phone. It signs this machine in to RomM, and you can manage its games from the phone afterwards.</p>
+        <p v-if="tv && linkState?.phase === 'waiting'" class="sub">Open the RomMArcade app on your phone, choose Scan a machine, and point it at this code. The phone and the TV have to be on the same network. The phone signs this TV in to RomM, and can install its games afterwards.</p>
+        <p v-else-if="linkState?.phase === 'waiting'" class="sub">Scan this with the RomMArcade app on your phone. It signs this machine in to RomM, and you can manage its games from the phone afterwards.</p>
         <p v-if="linkLine" class="hint" :class="{ good: linkState?.phase === 'linked', bad: linkOver }" data-test="link-line">
           <span v-if="linkState?.phase === 'pairing'" class="spinner" /> {{ linkLine }}
         </p>
@@ -581,7 +672,7 @@ onBeforeUnmount(() => {
       <div class="form-grid">
         <div class="field span">
           <label for="setupUrl">Server URL</label>
-          <InputText id="setupUrl" v-model="url" placeholder="http://192.168.86.30:7676" spellcheck="false" />
+          <InputText id="setupUrl" v-model="url" placeholder="http://192.168.86.30:7676" spellcheck="false" inputmode="url" autocapitalize="none" />
         </div>
         <div class="field span">
           <label for="setupName">Display name (optional)</label>
@@ -637,7 +728,7 @@ onBeforeUnmount(() => {
       <div v-else class="form-grid" style="margin-top:14px">
         <div class="field">
           <label for="setupUser">Username</label>
-          <InputText id="setupUser" v-model="username" autocomplete="username" />
+          <InputText id="setupUser" v-model="username" autocomplete="username" autocapitalize="none" />
         </div>
         <div class="field">
           <label for="setupPass">Password</label>
@@ -651,6 +742,29 @@ onBeforeUnmount(() => {
         <button class="btn primary" type="button" :disabled="!canContinue || busy" @click="next">
           <span v-if="busy" class="spinner" /><AppIcon v-else name="check" />
           {{ mode !== 'pair' ? 'Continue' : pairOver ? 'New code' : 'Start pairing' }}
+        </button>
+      </div>
+    </div>
+
+    <div v-else-if="isTv()" class="card setup-card files-card" data-test="tv-files">
+      <h2>Let emulators open your games</h2>
+      <template v-if="!filesAllowed">
+        <p class="sub">RomMArcade keeps games in this TV's shared storage, because that is where emulators can read them. Android asks you to allow that once.</p>
+        <p v-if="!filesCommand" class="sub">Press the button, turn on RomMArcade on the page that opens, then press Back.</p>
+        <template v-else>
+          <p class="sub">This TV has no page for that setting. Turn on USB debugging in the TV's developer options, then run this on a computer with adb. This screen goes on by itself.</p>
+          <p class="files-command mono" data-test="tv-files-command">{{ filesCommand }}</p>
+        </template>
+      </template>
+      <p v-else class="sub">File access is on. Games go to the RomMArcade folder in this TV's storage.</p>
+      <p v-if="emptyLibrary" class="hint" data-test="empty-library">RomM is connected, but it has no games yet. Add games in RomM; they show up in RomMArcade by themselves.</p>
+      <p v-if="problem" class="hint bad" role="alert">{{ problem }}</p>
+      <div class="row center" style="margin-top:18px">
+        <button v-if="!filesAllowed && !filesCommand" class="btn primary" type="button" data-test="allow-files" :disabled="busy" @click="allowFiles">
+          <span v-if="busy" class="spinner" /><AppIcon v-else name="check" /> Allow file access
+        </button>
+        <button class="btn" :class="{ primary: filesAllowed || filesCommand, ghost: !filesAllowed }" type="button" data-test="tv-finish" :disabled="busy" @click="finish">
+          {{ filesAllowed ? 'Open Big Picture' : 'Do this later' }}
         </button>
       </div>
     </div>
@@ -728,5 +842,15 @@ onBeforeUnmount(() => {
 .phone-name { font-size: 18px; font-weight: 600; }
 .phone-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 24px; }
 .row.center { justify-content: center; }
+/* A TV shows a page 540 px high: the code beside its words, read from a couch. */
+.tv-wizard.first-run-wizard { width: min(860px, 100%); }
+.tv-wizard .setup-card h2 { font-size: 26px; }
+.tv-wizard .sub { font-size: 17px; line-height: 1.45; }
+.tv-wizard .hint { font-size: 14px; }
+.tv-wizard .phone-card { grid-template-columns: auto 1fr; column-gap: 30px; justify-items: start; align-content: center; text-align: left; }
+.tv-wizard .phone-card > * { grid-column: 2; }
+.tv-wizard .phone-card > .phone-qr { grid-column: 1; grid-row: 1 / span 7; width: 290px; margin: 0; align-self: center; }
+.files-card { text-align: center; }
+.files-command { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: rgba(10,13,24,.6); font-size: 15px; overflow-wrap: anywhere; }
 .pair-wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 </style>

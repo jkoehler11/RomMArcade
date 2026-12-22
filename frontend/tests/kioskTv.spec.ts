@@ -1,0 +1,104 @@
+/** Big Picture on a TV: Android runs the game, and Back walks out. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { ref } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  play: vi.fn(),
+  windowFullscreen: vi.fn(),
+  gameSession: vi.fn(),
+  invoke: vi.fn(),
+  toast: vi.fn(),
+  installs: [] as Array<Record<string, unknown>>,
+}))
+vi.mock('@/lib/tauri', async (original) => ({
+  ...(await original<object>()), isTv: () => true, isAndroidShell: () => true, isTauri: () => true,
+}))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: mocks.toast }) }))
+vi.mock('@/composables/useStatus', () => ({
+  useStatusStore: () => ({
+    status: ref({ configured: true, server: {}, lock: { enabled: false } }),
+    fatal: ref(''), config: ref({}), load: async () => {}, refreshStatus: async () => {},
+  }),
+}))
+vi.mock('@/api/client', () => ({
+  api: {
+    platforms: async () => ({
+      platforms: mocks.installs.length
+        ? [{ id: 1, fs_slug: 'snes', display_name: 'SNES', game_count: 9, local: { installed_count: 1 } }] : [],
+    }),
+    roms: async () => ({ items: [] }),
+    installs: async () => ({ installs: mocks.installs, history: [] }),
+    play: mocks.play, windowFullscreen: mocks.windowFullscreen, gameSession: mocks.gameSession,
+  },
+}))
+
+import KioskApp from '@/kiosk/KioskApp.vue'
+import { pressTvBack } from '@/lib/tvBack'
+
+let wrapper: VueWrapper | undefined
+
+async function open(): Promise<VueWrapper> {
+  wrapper = mount(KioskApp, {
+    attachTo: document.body,
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]],
+      stubs: { CoverImage: true, PlatformArt: true, PinDialog: true, ToastStack: true, InputHint: true },
+    },
+  })
+  await flushPromises()
+  await flushPromises()
+  return wrapper
+}
+
+describe('Big Picture on a TV', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/bigpicture?free=1')
+    mocks.installs = [{ rom_id: 7, name: 'Chrono Trigger', platform: 'snes', size: 1 }]
+    mocks.play.mockResolvedValue({ launcher: 'retroarch' })
+    mocks.invoke.mockResolvedValue({ handled: true })
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    window.history.replaceState(null, '', '/')
+    vi.clearAllMocks()
+  })
+
+  it('hands the screen to the emulator, and sends its save when the player is back', async () => {
+    const page = await open()
+    await page.get('.kiosk-card').trigger('click')
+    await flushPromises()
+    expect(mocks.play).toHaveBeenCalledOnce()
+    expect(page.find('.kiosk-playing').exists()).toBe(false)
+    expect(mocks.invoke).not.toHaveBeenCalled()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(mocks.invoke).toHaveBeenCalledWith('core_play_returned')
+    expect(mocks.toast).toHaveBeenCalledWith('Back from Chrono Trigger', 'good')
+    // Once per game: another look at the app is not another return.
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(mocks.invoke).toHaveBeenCalledOnce()
+    expect(mocks.gameSession).not.toHaveBeenCalled()
+    expect(mocks.windowFullscreen).not.toHaveBeenCalled()
+  })
+
+  it('leaves a platform on Back, then the app', async () => {
+    await open()
+    window.location.hash = '#/snes'
+    window.dispatchEvent(new Event('hashchange'))
+    await flushPromises()
+    expect(pressTvBack()).toBe(true)
+    expect(window.location.hash).toBe('#/')
+    expect(pressTvBack()).toBe(false)
+  })
+
+  it('points a TV with no games at the phone and the library', async () => {
+    mocks.installs = []
+    const page = await open()
+    expect(page.text()).toContain('No games on this TV yet.')
+    expect(page.get('[data-kiosk-exit]').text()).toBe('Library')
+  })
+})

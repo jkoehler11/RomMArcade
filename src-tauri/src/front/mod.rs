@@ -317,8 +317,25 @@ impl Front {
         } else {
             mime
         };
+        let bytes = if crate::is_tv() && name_is_page(name, is_file) {
+            mark_tv(bytes)
+        } else {
+            bytes
+        };
         // An update replaces the bundle: always revalidate.
         Reply::bytes(&mime, "no-cache", bytes)
+    }
+}
+
+fn name_is_page(name: &str, is_file: bool) -> bool {
+    !is_file || name.ends_with(".html")
+}
+
+/// `<html data-tv>`: the page knows it is on a TV before it draws anything.
+fn mark_tv(page: Vec<u8>) -> Vec<u8> {
+    match String::from_utf8(page) {
+        Ok(text) => text.replacen("<html ", "<html data-tv ", 1).into_bytes(),
+        Err(error) => error.into_bytes(),
     }
 }
 
@@ -509,6 +526,17 @@ pub(crate) mod tests {
             front.port,
             &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
         )
+    }
+
+    #[test]
+    fn a_tv_marks_the_page_once() {
+        let page = mark_tv(b"<!doctype html><html lang=\"en\"><p><html x></p>".to_vec());
+        assert_eq!(
+            page,
+            b"<!doctype html><html data-tv lang=\"en\"><p><html x></p>"
+        );
+        assert!(name_is_page("kiosk.html", true) && name_is_page("library", false));
+        assert!(!name_is_page("app.js", true) && !crate::is_tv());
     }
 
     #[test]

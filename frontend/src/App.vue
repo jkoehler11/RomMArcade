@@ -14,7 +14,8 @@ import type { DeeplinkTarget } from '@/api/types'
 import { copyText } from '@/lib/clipboard'
 import { setupThen } from '@/lib/setupThen'
 import { pageKey } from '@/router'
-import { isAndroidShell, isTauri, tauriOnTrayNavigate } from '@/lib/tauri'
+import { useTvNavigation } from '@/composables/useTvNavigation'
+import { isPhone, isTauri, isTv, tauriOnTrayNavigate } from '@/lib/tauri'
 import { STORAGE_KEYS } from '@/lib/storage'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
@@ -57,6 +58,19 @@ const cabinet = computed(() => status.kioskCabinet.value && !cabinetSetup.value)
 const firstRun = computed(() => firstRunStarted.value && route.name === 'setup')
 // Big Picture (#267) is the whole screen too: no sidebar, no tray, no shell.
 const bareView = computed(() => firstRun.value || route.name === 'bigpicture')
+// On a TV the remote drives every page. Back goes to the page before, and from
+// the first page to Big Picture, where a TV starts. Setup has its own Back.
+useTvNavigation({
+  enabled: isTv(),
+  ownPad: () => route.name === 'setup',
+  onBack: () => {
+    if (route.name === 'setup' && firstRun.value) return false
+    if (route.path !== '/' && window.history.state?.back) router.back()
+    else if (route.path !== '/') void router.replace('/')
+    else location.assign('/bigpicture?free=1')
+    return true
+  },
+})
 // Remembered per announced version in localStorage, not in a ref: a reloaded
 // window (or a webprocess restart) mounted a fresh App with the dismissal
 // forgotten, so the card came back every few minutes.  A newer version has a
@@ -267,7 +281,7 @@ onMounted(async () => {
   }
   if (needsSetup) {
     // The phone app sets up inside the app (its first screen is the phone's).
-    firstRunStarted.value = !isAndroidShell()
+    firstRunStarted.value = !isPhone()
     if (route.name !== 'setup') await router.replace('/setup')
     return
   }

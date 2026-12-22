@@ -470,8 +470,12 @@ pub fn verify_file_sha256(path: &Path, expected: &str) -> Result<(), String> {
     if expected.is_empty() {
         return Ok(());
     }
-    let data = fs::read(path).map_err(|error| format!("could not read the download: {error}"))?;
-    let actual = sha256_hex(&data);
+    // Read in pieces: an emulator's APK can be larger than a TV's free memory.
+    let mut hasher = Sha256::new();
+    fs::File::open(path)
+        .and_then(|mut file| std::io::copy(&mut file, &mut hasher))
+        .map_err(|error| format!("could not read the download: {error}"))?;
+    let actual = format!("{:x}", hasher.finalize());
     if actual != expected {
         let _ = fs::remove_file(path);
         return Err(format!(
@@ -1096,7 +1100,7 @@ impl UpdateService {
             "android" => {
                 // Android closes this process to replace it, so an answer
                 // means it did not.
-                let result = update_install::install_android(&file);
+                let result = update_install::install_android(&file, "");
                 let _ = fs::remove_file(&file);
                 result?;
                 Ok((

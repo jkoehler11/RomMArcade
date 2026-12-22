@@ -62,6 +62,8 @@ vi.mock('@/composables/useUpdates', () => ({
 vi.mock('@/lib/tauri', () => ({
   isTauri: () => false,
   isAndroidShell: () => false,
+  isPhone: () => false,
+  isTv: () => false,
   tauriOnTrayNavigate: async () => () => {},
   tauriWindowFullscreen: async () => ({ supported: true, fullscreen: false }),
 }))

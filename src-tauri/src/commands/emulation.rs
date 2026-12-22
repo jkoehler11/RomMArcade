@@ -56,6 +56,8 @@ pub struct EmulationState {
     running: Mutex<HashSet<String>>,
     /// Counts the changes to the emulators and cores.
     changes: AtomicU64,
+    /// Emulators installed from their own APK, on Android.
+    pub apks: super::apk::ApkJobs,
 }
 
 impl EmulationState {
@@ -65,6 +67,7 @@ impl EmulationState {
             accounts: AccountStore::new(data_dir.join("cheevos.json")),
             running: Mutex::new(HashSet::new()),
             changes: AtomicU64::new(0),
+            apks: Default::default(),
         }
     }
 
@@ -461,6 +464,17 @@ pub fn install_from(core: &Arc<CoreState>, body: &Value) -> Result<Value, Comman
             request[key] = json!(value);
         }
     }
+    #[cfg(target_os = "android")]
+    if request["dry_run"] == false {
+        let answer = library
+            .call("emulators", &json!({}))
+            .map_err(|error| refusal(error, "list the emulators"))?;
+        let method = text(body, "method");
+        if let Some(apk) = super::apk::apk_of(&answer, &emulator, &method) {
+            let job = super::apk::start(core, &emulator, apk)?;
+            return Ok(with_status(core, "job", job));
+        }
+    }
     let job = library
         .call("install", &request)
         .map_err(|error| refusal(error, "start the install"))?;
@@ -499,6 +513,9 @@ pub fn jobs_from(core: &CoreState, limit: i64) -> Result<Value, CommandError> {
 }
 
 pub fn job_from(core: &CoreState, id: &str) -> Result<Value, CommandError> {
+    if let Some(job) = core.emulation.apks.get(id) {
+        return Ok(json!({"job": job}));
+    }
     let job = emulation_core(&core.native, core.status.config())?
         .call("job", &json!({"id": id}))
         .map_err(|error| refusal(error, "read this install job"))?;

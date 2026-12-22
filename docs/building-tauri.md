@@ -147,7 +147,7 @@ Each leg uploads its installer as `RomMArcade-linux-x86_64`, `RomMArcade-linux-a
 `RomMArcade-macos-universal` or `RomMArcade-windows-x64`.
 
 `.github/workflows/android.yml` runs clippy for `aarch64-linux-android` and builds a universal
-release APK (aarch64 and x86-64), signs it and uploads it as `rommarcade-android`.
+release APK (aarch64, armv7 for Google TV boxes, and x86-64), signs it and uploads it as `rommarcade-android`.
 
 ## Android
 
@@ -155,7 +155,7 @@ The Android project lives in `src-tauri/gen/android/`. Building it needs the And
 licences accepted, the NDK (`NDK_HOME`), Java 21 and the Rust Android targets:
 
 ```bash
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 npm ci
 npx tauri android build --apk --target aarch64 --target x86_64
 ```

@@ -1,15 +1,34 @@
 package com.rommarcade.app
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.system.Os
+import android.view.View
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     tellEmuLibraryTheInstalledEmulators()
+    tellTheCoreAboutThisDevice()
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    if (Device.isTv(this)) keepThePageAboveTheKeyboard()
+  }
+
+  /**
+   * A TV's keyboard takes the lower half of the screen and the page is not told:
+   * the page gets the half above it, and scrolls to the field being typed in.
+   */
+  private fun keepThePageAboveTheKeyboard() {
+    val content = findViewById<View>(android.R.id.content)
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+      view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+      insets
+    }
   }
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -24,11 +43,23 @@ class MainActivity : TauriActivity() {
    * core starts.
    */
   private fun tellEmuLibraryTheInstalledEmulators() {
-    val packages = try {
-      packageManager.getInstalledPackages(0).map { it.packageName }.filter { it != packageName }
-    } catch (error: RuntimeException) {
-      emptyList()
-    }
-    Os.setenv("EMULIBRARY_ANDROID_PACKAGES", packages.sorted().joinToString(","), true)
+    Os.setenv("EMULIBRARY_ANDROID_PACKAGES", Device.installedEmulators(this).joinToString(","), true)
+  }
+
+  /**
+   * Whether this is a TV, its processor and its model: EmuLibrary offers what
+   * runs here, and the app opens as an arcade on a TV. A TV's own name ("Living
+   * Room TV") is what the phone shows when it links it.
+   */
+  private fun tellTheCoreAboutThisDevice() {
+    val tv = Device.isTv(this)
+    Os.setenv("EMULIBRARY_ANDROID_TV", if (tv) "1" else "0", true)
+    Os.setenv("EMULIBRARY_ANDROID_ABIS", Build.SUPPORTED_ABIS.joinToString(","), true)
+    Os.setenv("EMULIBRARY_ANDROID_MAKER", Build.MANUFACTURER, true)
+    Os.setenv("EMULIBRARY_ANDROID_MODEL", Build.MODEL, true)
+    Os.setenv("EMULIBRARY_ANDROID_DEVICE", Build.DEVICE, true)
+    if (!tv) return
+    val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+    Os.setenv("HOSTNAME", name?.trim()?.ifEmpty { null } ?: Build.MODEL, true)
   }
 }

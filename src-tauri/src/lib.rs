@@ -5,6 +5,13 @@
 
 #[cfg(target_os = "android")]
 pub mod android;
+
+/// Whether this is the Android app on a TV: `MainActivity.kt` says so before
+/// the core starts.
+pub fn is_tv() -> bool {
+    cfg!(target_os = "android")
+        && std::env::var("EMULIBRARY_ANDROID_TV").is_ok_and(|value| value == "1")
+}
 pub mod arcades;
 pub mod backend;
 pub mod cli;
@@ -183,6 +190,8 @@ pub fn run() {
             commands::music::core_player_command,
             commands::window::core_window_action,
             commands::window::core_android_ask_storage,
+            commands::window::core_android_storage,
+            commands::window::core_android_leave,
             commands::window::core_android_open_url,
             commands::window::core_android_open_app,
             commands::window::core_window_fullscreen,
@@ -430,11 +439,12 @@ pub fn run() {
                 eprintln!("rommarcade: no tray icon: {error}");
             }
             core_setup.updates.watch();
-            // A linked phone manages a computer, never another phone.
-            #[cfg(desktop)]
-            app.state::<std::sync::Arc<link::LinkService>>()
-                .phones
-                .resume(&core_setup);
+            // A linked phone manages a computer or a TV, never another phone.
+            if cfg!(desktop) || is_tv() {
+                app.state::<std::sync::Arc<link::LinkService>>()
+                    .phones
+                    .resume(&core_setup);
+            }
             // What was still coming in when the app last closed.
             let resuming = core_setup.clone();
             std::thread::spawn(move || commands::installs::resume(&resuming));

@@ -78,7 +78,8 @@ pub fn retroarch_core(package: &str, core: &str) -> RetroArchCore {
 }
 
 /// What EmuLibrary's `android.cores` takes: the libretro cores Android shows
-/// this app, which is those of RetroArch's Play Store build.
+/// this app, which is those of RetroArch's Play Store build, and the emulators
+/// that are installed now.
 pub fn installed_cores() -> Value {
     let modules = call("installedModules", json!({"package": "com.retroarch"}))
         .ok()
@@ -86,7 +87,14 @@ pub fn installed_cores() -> Value {
     let modules = modules
         .as_ref()
         .map(|rows| rows.iter().filter_map(Value::as_str).collect::<Vec<&str>>());
-    crate::native::service::retroarch_build(modules.as_deref())
+    let mut told = crate::native::service::retroarch_build(modules.as_deref());
+    // The environment has the list from when the app started.
+    if let Ok(answer) = call("installedEmulators", json!({})) {
+        if answer["packages"].is_array() {
+            told["installed"] = answer["packages"].clone();
+        }
+    }
+    told
 }
 
 /// The installed core for `wanted`: itself, else a build of it named
@@ -122,18 +130,24 @@ pub fn local_network(ask: bool) -> bool {
     call("localNetwork", json!({"ask": ask})).map_or(true, |answer| answer["granted"] != false)
 }
 
-/// Whether Android lets RomMArcade install its own update.  When it does not,
-/// this opens the setting that allows it.
+/// Put the app away and show the TV's home screen.
+pub fn leave() -> Result<(), String> {
+    call("leaveApp", json!({})).map(|_| ())
+}
+
+/// Whether Android lets RomMArcade install apps: its own update, or an emulator
+/// on a TV.  When it does not, this opens the setting that allows it.
 pub fn may_install() -> Result<(), String> {
     if call("mayInstall", json!({}))?["allowed"] == true {
         return Ok(());
     }
-    Err("Android doesn't let RomMArcade install updates yet, so nothing was downloaded. Turn on Allow from this source on the page that opened, then try again.".into())
+    Err("Android doesn't let RomMArcade install apps yet, so nothing was downloaded. Turn on Allow from this source on the page that opened, then try again.".into())
 }
 
-/// Install an update of RomMArcade.  Android closes the app when it works.
-pub fn install_apk(file: &Path) -> Result<(), String> {
-    call("installApk", json!({"path": file})).map(|_| ())
+/// Install the APK of `package`, or an update of RomMArcade when it is empty;
+/// Android then closes the app when it works.
+pub fn install_apk(file: &Path, package: &str) -> Result<(), String> {
+    call("installApk", json!({"path": file, "package": package})).map(|_| ())
 }
 
 /// Whether the app may write to shared storage outside its own folders.
@@ -143,12 +157,37 @@ pub fn storage_granted() -> bool {
         .unwrap_or(false)
 }
 
-/// Send the player to the "All files access" page for RomMArcade.
-pub fn ask_storage() {
-    if let Err(error) = call("askStorageAccess", json!({})) {
-        eprintln!("rommarcade: could not open All files access: {error}");
+/// Send the player to the "All files access" page for RomMArcade.  False when
+/// there is no such page, as on a TV with Android 11 or 12.
+pub fn ask_storage() -> bool {
+    match call("askStorageAccess", json!({})) {
+        Ok(answer) => answer["opened"] != false,
+        Err(error) => {
+            eprintln!("rommarcade: could not open All files access: {error}");
+            false
+        }
     }
 }
+
+/// Why a game cannot be kept or played yet, after `ask_storage` was asked.
+/// `again` is what to press once access is on.
+pub fn storage_help(opened: bool, again: &str) -> String {
+    if opened {
+        format!(
+            "Turn on \"Allow access to manage all files\" for RomMArcade on the page that just \
+             opened, then {again}. Games are kept in shared storage so emulators can open them."
+        )
+    } else {
+        format!(
+            "This TV has no setting for file access, so a computer has to allow it once: \
+             {STORAGE_COMMAND}. Then {again}."
+        )
+    }
+}
+
+/// What a computer with adb runs for a TV that has no "All files access" page.
+pub const STORAGE_COMMAND: &str =
+    "adb shell appops set --uid com.rommarcade.app MANAGE_EXTERNAL_STORAGE allow";
 
 /// Shared storage, as Android names it to apps.
 pub fn shared_storage() -> PathBuf {

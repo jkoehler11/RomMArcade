@@ -16,7 +16,7 @@ import PlatformSettings from '@/components/settings/PlatformSettings.vue'
 import ServerSettings from '@/components/settings/ServerSettings.vue'
 import type { IconName } from '@/components/ui/icons'
 import { vScrollFade } from '@/lib/scrollFade'
-import { isAndroidShell } from '@/lib/tauri'
+import { isPhone } from '@/lib/tauri'
 
 const route = useRoute()
 
@@ -28,7 +28,7 @@ const TABS: Array<{ key: string; label: string; icon: IconName }> = [
   { key: 'kiosk', label: 'Kiosk', icon: 'bigpicture' },
   { key: 'platforms', label: 'Platforms', icon: 'cart' },
   // A phone manages the others; nothing manages the phone.
-  ...(isAndroidShell() ? [] : [{ key: 'phone', label: 'Phone', icon: 'people' as IconName }]),
+  ...(isPhone() ? [] : [{ key: 'phone', label: 'Phone', icon: 'people' as IconName }]),
   { key: 'about', label: 'About', icon: 'info' },
 ]
 

@@ -8,12 +8,15 @@ import { computed, ref } from 'vue'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { isTv } from '@/lib/tauri'
 
 type Machine = 'arcade' | 'desktop'
 
 const status = useStatusStore()
 const toasts = useToasts()
 const busy = ref(false)
+// A TV is always an arcade; only where it opens is a choice.
+const tv = isTv()
 
 const machine = computed<Machine | ''>(() => status.config.value?.setup?.machine || '')
 const startBigPicture = computed(() => Boolean(status.config.value?.ui?.start_big_picture))
@@ -48,10 +51,11 @@ function setStart(on: boolean): void {
     <div class="card-head">
       <div class="grow">
         <h3>How this machine is played</h3>
-        <p class="sub">Arcade opens in Big Picture every time, without a PIN lock. Desktop opens the window.</p>
+        <p v-if="tv" class="sub">A TV opens in Big Picture, without a PIN lock. Turn it off to open on the library.</p>
+        <p v-else class="sub">Arcade opens in Big Picture every time, without a PIN lock. Desktop opens the window.</p>
       </div>
     </div>
-    <div class="machine-choice" role="radiogroup" aria-label="How this machine is played">
+    <div v-if="!tv" class="machine-choice" role="radiogroup" aria-label="How this machine is played">
       <button
         v-for="choice in (['arcade', 'desktop'] as const)"
         :key="choice"

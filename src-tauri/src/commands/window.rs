@@ -140,8 +140,11 @@ mod tests {
 pub fn core_android_ask_storage() -> Result<Value, CommandError> {
     #[cfg(target_os = "android")]
     {
-        crate::android::ask_storage();
-        Ok(json!({"opened": true}))
+        let opened = crate::android::ask_storage();
+        Ok(json!({
+            "opened": opened, "granted": crate::android::storage_granted(),
+            "command": crate::android::STORAGE_COMMAND,
+        }))
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -152,8 +155,35 @@ pub fn core_android_ask_storage() -> Result<Value, CommandError> {
     }
 }
 
-/// Open a store listing or download page for an emulator the phone has to
-/// install itself.  Android never lets an app install another emulator.
+/// Whether RomMArcade may use shared storage.  Everywhere but Android it may.
+#[tauri::command]
+pub fn core_android_storage() -> Value {
+    #[cfg(target_os = "android")]
+    let granted = crate::android::storage_granted();
+    #[cfg(not(target_os = "android"))]
+    let granted = true;
+    json!({"granted": granted})
+}
+
+/// Back on the first screen of a TV: put the app away, as TV apps do.
+#[tauri::command]
+pub fn core_android_leave() -> Result<Value, CommandError> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::leave().map_err(|error| CommandError::new(409, error))?;
+        Ok(json!({"left": true}))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err(CommandError::new(
+            409,
+            "Only the Android app leaves this way.",
+        ))
+    }
+}
+
+/// Open a store listing or download page for an emulator the player installs
+/// there.  A TV has no browser: `apk.rs` installs the emulator's own build.
 #[tauri::command]
 pub fn core_android_open_url(url: String) -> Result<Value, CommandError> {
     #[cfg(target_os = "android")]

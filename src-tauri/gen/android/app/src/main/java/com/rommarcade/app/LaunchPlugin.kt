@@ -25,7 +25,11 @@ import java.io.File
  * lets the games folder sit where emulators can read it.
  */
 @TauriPlugin(
-    permissions = [Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork")],
+    permissions = [
+        Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork"),
+        // Android 10 and older, which has no "All files access".
+        Permission(strings = ["android.permission.WRITE_EXTERNAL_STORAGE"], alias = "storage"),
+    ],
 )
 class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
 
@@ -113,6 +117,21 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(out)
     }
 
+    /** The emulators installed right now, for one installed while the app runs. */
+    @Command
+    fun installedEmulators(invoke: Invoke) {
+        val packages = app.tauri.plugin.JSArray()
+        Device.installedEmulators(activity).forEach { packages.put(it) }
+        invoke.resolve(JSObject().put("packages", packages))
+    }
+
+    /** Puts the app away and shows the TV's home screen, as Back does there. */
+    @Command
+    fun leaveApp(invoke: Invoke) {
+        activity.moveTaskToBack(true)
+        invoke.resolve()
+    }
+
     /** Opens another app at its own start screen. */
     @Command
     fun openApp(invoke: Invoke) {
@@ -148,9 +167,12 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
     /** Whether RomMArcade may use shared storage outside its own folders. */
     @Command
     fun storageAccess(invoke: Invoke) {
-        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
-        invoke.resolve(JSObject().put("granted", granted))
+        invoke.resolve(JSObject().put("granted", storageGranted()))
     }
+
+    private fun storageGranted(): Boolean =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) getPermissionState("storage") == PermissionState.GRANTED
+        else Environment.isExternalStorageManager()
 
     /** Whether Dolphin's save folder has been connected through the picker. */
     @Command
@@ -188,25 +210,36 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         DolphinMirror.writeConfig(activity, invoke)
     }
 
-    /** Opens the system page where the player turns on "All files access". */
+    /**
+     * Opens the system page where the player turns on "All files access".
+     * Android 10 and older asks with a dialog instead. Android 11 and 12 on a
+     * TV have no such page at all: `opened` is then false.
+     */
     @Command
     fun askStorageAccess(invoke: Invoke) {
-        try {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:${activity.packageName}"),
-            )
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            activity.startActivity(intent)
-        } catch (error: Exception) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            requestPermissionForAlias("storage", invoke, "storageAnswered")
+            return
         }
-        invoke.resolve()
+        val pages = listOf(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${activity.packageName}")),
+            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+        )
+        val opened = pages.any { page ->
+            runCatching { activity.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        }
+        invoke.resolve(JSObject().put("opened", opened))
+    }
+
+    @PermissionCallback
+    fun storageAnswered(invoke: Invoke) {
+        invoke.resolve(JSObject().put("opened", true))
     }
 
     /**
-     * Whether RomMArcade may install its own update. Android asks the player
-     * for that once per app; without it, the page to allow it opens.
+     * Whether RomMArcade may install apps: its own update, or an emulator on a
+     * TV. Android asks the player for that once per app; without it, the page
+     * to allow it opens.
      */
     @Command
     fun mayInstall(invoke: Invoke) {
@@ -218,7 +251,7 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (error: ActivityNotFoundException) {
-                invoke.reject("This device has no setting to let RomMArcade install updates. Download the APK from the release page.")
+                invoke.reject("This device has no setting to let RomMArcade install apps.")
                 return
             }
         }
@@ -247,9 +280,14 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
     private fun localNetworkGranted(): Boolean =
         Build.VERSION.SDK_INT < 37 || getPermissionState("localNetwork") == PermissionState.GRANTED
 
-    /** Replaces RomMArcade with a newer APK through Android's package installer. */
+    /**
+     * Installs an APK through Android's package installer: a newer RomMArcade,
+     * or the emulator `package` names.
+     */
     @Command
     fun installApk(invoke: Invoke) {
-        AppUpdate.install(activity, File(invoke.getArgs().optString("path")), invoke)
+        val args = invoke.getArgs()
+        val name = args.optString("package").ifEmpty { activity.packageName }
+        AppInstall.install(activity, File(args.optString("path")), name, invoke)
     }
 }

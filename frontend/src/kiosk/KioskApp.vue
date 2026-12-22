@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import type { InstalledRom, Platform, Rom, ControllerStatus, GameSession } from '@/api/types'
-import { isTauri, tauriWindowMinimize, tauriWindowRestore } from '@/lib/tauri'
+import { isAndroidShell, isTauri, isTv, tauriWindowMinimize, tauriWindowRestore } from '@/lib/tauri'
+import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
@@ -22,6 +23,10 @@ const status = useStatusStore()
 const toasts = useToasts()
 
 const route = ref(parseHash())
+// Android gives the screen to the emulator by itself, and tells the app nothing
+// about the game until the player comes back.
+const android = isAndroidShell()
+const tv = isTv()
 
 // Big Picture from the sidebar is a view, not a locked kiosk.  The `free=1`
 // query marks that visit and only takes effect while kiosk mode is off: a real
@@ -35,6 +40,8 @@ const freeEntry = (() => {
 })()
 const kioskEnabled = computed(() => Boolean((status.status.value?.lock ?? status.status.value?.kiosk)?.enabled))
 const freeMode = computed(() => freeEntry && !kioskEnabled.value)
+// On a TV the button is the way to the library; Back is the way out.
+const exitLabel = computed(() => (tv && freeMode.value ? 'Library' : 'Exit'))
 const busy = ref(false)
 // The Exit sheet is the only dialog the cabinet can raise: it belongs to a
 // live operator session, so `dialogIsOpen()` is the same fact as `exitOpen`.
@@ -329,6 +336,10 @@ async function launch(rom: Rom): Promise<void> {
     launching.value = false
     launchSlow.value = false
     if (launchAttempt === attempt) launchAttempt = undefined
+    if (android) {
+      startedOnAndroid = name
+      return
+    }
     const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
     activeGame.value = { active: true, rom_id: rom.id, name: rom.name, game_mode: true }
     gameWasActive = true
@@ -660,7 +671,28 @@ async function refreshGameSession(): Promise<void> {
   }
 }
 
+/** The game Android started, until the player is back from it. */
+let startedOnAndroid = ''
+
+/** Back from the emulator: its save goes to RomM, and the shelves move. */
+async function backFromAndroidGame(): Promise<void> {
+  if (!startedOnAndroid || document.hidden) return
+  const name = startedOnAndroid
+  startedOnAndroid = ''
+  toasts.toast(`Back from ${name}`, 'good')
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('core_play_returned')
+  } catch {
+    // The shelves still refresh; a failed upload shows in the log.
+  }
+  void installsQuery.refetch()
+  void romsQuery.refetch()
+  void platformsQuery.refetch()
+}
+
 function startGamePoll(): void {
+  if (android) return
   const fn = (api as unknown as { gameSession?: () => Promise<GameSession> }).gameSession
   if (typeof fn !== 'function') return
   const tick = async () => {
@@ -821,6 +853,8 @@ let leavingKiosk = false
 let shellFullscreen = true
 
 async function setKioskFullscreen(on: boolean): Promise<void> {
+  // An Android app always has the whole screen.
+  if (android) return
   try {
     const result = await api.windowFullscreen(on)
     if (result && result.supported === false) {
@@ -840,7 +874,7 @@ async function setKioskFullscreen(on: boolean): Promise<void> {
 }
 
 function armFullscreenLock(): void {
-  if (fullscreenTimer !== undefined) return
+  if (android || fullscreenTimer !== undefined) return
   fullscreenTimer = window.setInterval(() => {
     if (unmounted || leavingKiosk || !shellFullscreen) return
     void setKioskFullscreen(true)
@@ -862,6 +896,15 @@ function onFullscreenChange(): void {
   if (unmounted || leavingKiosk || shellFullscreen || document.fullscreenElement) return
   void setKioskFullscreen(true)
 }
+
+// Back on a remote: out of a sheet, out of a platform, then out of the app.
+useTvBack(() => {
+  if (launching.value) return true
+  if (dialogIsOpen()) dismissDialog()
+  else if (route.value.slug) go('')
+  else return false
+  return true
+})
 
 let chordUsed = false
 
@@ -1158,6 +1201,7 @@ function unlatchEnginePad(): void {
  */
 function onVisibilityChange(): void {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') bPressedAt = 0
+  if (android) void backFromAndroidGame()
 }
 
 // A defaulted parameter rather than an inline read: a spec can hand in a
@@ -1327,7 +1371,7 @@ onBeforeUnmount(() => {
            while the strip keeps its top-right Exit and the clock keeps the
            same spacing.  A span, not a button, so the cabinet still has exactly
            one Exit control. -->
-      <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">Exit</span>
+      <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">{{ exitLabel }}</span>
     </header>
 
     <!-- Only keys that work on this device, and only entries nothing else on
@@ -1427,8 +1471,9 @@ onBeforeUnmount(() => {
         <p>Change it in Settings on the desktop.</p>
       </div>
       <div v-else class="kiosk-empty">
-        <h2>This cabinet has no games installed yet.</h2>
-        <p>An operator can install them from the library, or leave Big Picture and do it here.</p>
+        <h2>{{ tv ? 'No games on this TV yet.' : 'This cabinet has no games installed yet.' }}</h2>
+        <p v-if="tv">Install them from the RomMArcade app on the phone that set up this TV, or press OK to open the library here.</p>
+        <p v-else>An operator can install them from the library, or leave Big Picture and do it here.</p>
       </div>
     </section>
 
@@ -1493,7 +1538,7 @@ onBeforeUnmount(() => {
       :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
       :inert="launching ? true : undefined"
       @click="requestExit"
-    >Exit</button>
+    >{{ exitLabel }}</button>
     <div v-if="launching" class="kiosk-launch" role="status" aria-live="polite">
       <span class="kiosk-launch-ring" aria-hidden="true" />
       <p class="kiosk-launch-title">Starting {{ launchingName }}</p>

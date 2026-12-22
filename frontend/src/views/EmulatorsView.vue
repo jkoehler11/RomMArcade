@@ -16,7 +16,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
+import { apkMethod, installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
 import { androidSignInStep } from '@/lib/achievementsSignIn'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -196,6 +196,10 @@ async function refreshAll(): Promise<void> {
   invalidateEmulatorState(queryClient)
 }
 
+function jobError(job: EmulationJob): string {
+  return typeof job.error === 'string' ? job.error : job.error?.message || 'The install failed.'
+}
+
 async function choose(row: Emulator): Promise<void> {
   busy.value = `choose-${row.id}`
   try {
@@ -223,8 +227,9 @@ function refreshWhenBackFromStore(): void {
   document.addEventListener('visibilitychange', onVisible)
 }
 
-async function install(row: Emulator): Promise<void> {
-  const method = (row.install_methods || []).find((entry) => entry.applicable && entry.available)
+async function install(row: Emulator, own = false): Promise<void> {
+  // `own`: the emulator's own build, downloaded here. A TV has it as a second way.
+  const method = own ? apkMethod(row) : (row.install_methods || []).find((entry) => entry.applicable && entry.available)
   if (!method) {
     const source = installSource(row, android)
     if (source) {
@@ -252,7 +257,7 @@ async function install(row: Emulator): Promise<void> {
       toasts.toast(`${row.name} installed`, 'good')
       await refreshAll()
     } else if (job?.state === 'failed') {
-      toasts.toast(`${row.name} install failed`, 'bad', 7000)
+      toasts.toast(own ? jobError(job) : `${row.name} install failed`, 'bad', 7000)
     }
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
@@ -530,8 +535,11 @@ const android = isAndroidShell()
               <span v-if="row.installed && row.id === inUse" class="chip ok" data-test="in-use">In use</span>
               <button v-else-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
               <button v-if="uninstallable(row)" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
-              <span v-else-if="!row.installed && !installable(row, android)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
-              <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> {{ installLabel(row, android) }}</button>
+              <span v-else-if="!row.installed && !installable(row, android)" class="note" data-test="no-install">{{ notInstallableLine(android, row) }}</span>
+              <template v-else-if="!row.installed">
+                <button v-if="installSource(row, android) || !apkMethod(row)" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> {{ installLabel(row, android) }}</button>
+                <button v-if="apkMethod(row)" class="btn small" type="button" data-test="install-apk" :disabled="Boolean(busy)" @click="install(row, true)"><AppIcon name="download" /> Install</button>
+              </template>
             </div>
           </div>
         </div>

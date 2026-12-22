@@ -1,0 +1,208 @@
+/**
+ * The whole app from a TV remote: four directions, OK and Back.
+ *
+ * Big Picture is built for that; the library, the settings and the emulators
+ * page are built for a mouse.  On a TV this moves the focus to the nearest
+ * control in the direction pressed, inside the menu or dialog that is open, and
+ * scrolls when there is none.  A controller does the same.
+ */
+import { onBeforeUnmount, onMounted } from 'vue'
+import { usePadInput } from '@/composables/usePadInput'
+import { useTvBack } from '@/lib/tvBack'
+import { openOverlay } from '@/lib/overlayPad'
+import type { PadEvent } from '@/lib/padIntent'
+
+export type Direction = 'left' | 'right' | 'up' | 'down'
+
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+const KEYS: Record<string, Direction> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+}
+
+const CONTROLS = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), '
+  + 'textarea:not([disabled]), [role="combobox"], [tabindex="0"]'
+/** Widgets that walk their own rows with the arrow keys. */
+const OWN_KEYS = '[role="combobox"][aria-expanded="true"], [role="listbox"], [role="menu"], [role="slider"]'
+
+/** Boxes may overlap by a border and still be beside each other. */
+const OVERLAP_PX = 4
+/** A control beside the line costs more than one further along it. */
+const ASIDE_WEIGHT = 2.5
+
+/**
+ * The control to go to: the nearest edge in that direction, with one in line
+ * ahead of one to the side.  Measured edge to edge, so a wide search box above
+ * a row of covers is as near to the first cover as to the last.
+ */
+export function nearestBox(from: Box, boxes: Box[], direction: Direction): number {
+  const across = direction === 'left' || direction === 'right'
+  let best = -1
+  let bestScore = Infinity
+  boxes.forEach((box, index) => {
+    const ahead = direction === 'right' ? box.left - from.right
+      : direction === 'left' ? from.left - box.right
+        : direction === 'down' ? box.top - from.bottom
+          : from.top - box.bottom
+    if (ahead < -OVERLAP_PX) return
+    const [start, end, boxStart, boxEnd] = across
+      ? [from.top, from.bottom, box.top, box.bottom]
+      : [from.left, from.right, box.left, box.right]
+    const aside = Math.max(0, boxStart - end, start - boxEnd)
+    // Among controls in line, the one whose start is nearest: the first column
+    // stays the first column.
+    const score = Math.max(0, ahead) + aside * ASIDE_WEIGHT + Math.abs(boxStart - start) * 0.1
+    if (score < bestScore) {
+      bestScore = score
+      best = index
+    }
+  })
+  return best
+}
+
+function shown(element: HTMLElement): boolean {
+  if (element.closest('[inert], [hidden], [aria-hidden="true"]')) return false
+  return element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'
+}
+
+function controls(): HTMLElement[] {
+  const scope: ParentNode = openOverlay() ?? document
+  return Array.from(scope.querySelectorAll<HTMLElement>(CONTROLS)).filter(shown)
+}
+
+function isText(element: Element | null): element is HTMLInputElement | HTMLTextAreaElement {
+  if (element instanceof HTMLTextAreaElement) return true
+  return element instanceof HTMLInputElement
+    && !['checkbox', 'radio', 'button', 'submit', 'range', 'file', 'color'].includes(element.type)
+}
+
+/**
+ * Put the ring on a control.  A text field that gets the focus opens the TV's
+ * keyboard over half the page, so one that is only passed by does not: OK opens
+ * it.
+ */
+export function focusFromRemote(element: HTMLElement): void {
+  if (isText(element) && element.inputMode !== 'none') {
+    element.dataset.tvInput = element.inputMode
+    element.inputMode = 'none'
+  }
+  element.focus({ preventScroll: true })
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+/** The page is as high as the screen, less the keyboard (MainActivity.kt). */
+let fullHeight = 0
+function keyboardOpen(): boolean {
+  fullHeight = Math.max(fullHeight, window.innerHeight)
+  return window.innerHeight < fullHeight * 0.75
+}
+
+/** OK on a text field: the keyboard, which a browser opens as it gets the focus. */
+function type(element: HTMLElement): void {
+  element.inputMode = element.dataset.tvInput ?? ''
+  element.blur()
+  element.focus()
+}
+
+/** The scroller the focus is in, or the page's own. */
+function scroller(from: Element | null): Element | null {
+  for (let node = from; node; node = node.parentElement) {
+    if (node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY)) return node
+  }
+  return document.querySelector('main') ?? document.scrollingElement
+}
+
+/** Move the focus one step; without a control that way, scroll. */
+export function moveFocus(direction: Direction): void {
+  const list = controls()
+  const active = document.activeElement as HTMLElement | null
+  if (!active || active === document.body || !list.includes(active)) {
+    // The page itself has the focus: start at the first control in sight.
+    const start = list.find((element) => {
+      const box = element.getBoundingClientRect()
+      return box.bottom > 0 && box.top < window.innerHeight && !element.closest('nav, header')
+    }) ?? list[0]
+    if (start) focusFromRemote(start)
+    return
+  }
+  const others = list.filter((element) => element !== active && !active.contains(element) && !element.contains(active))
+  const next = others[nearestBox(active.getBoundingClientRect(), others.map((element) => element.getBoundingClientRect()), direction)]
+  if (next) {
+    focusFromRemote(next)
+  } else if (direction === 'up' || direction === 'down') {
+    const by = window.innerHeight * 0.5
+    scroller(active)?.scrollBy({ top: direction === 'down' ? by : -by })
+  }
+}
+
+function press(element: Element | null): void {
+  if (isText(element)) type(element)
+  else if (element instanceof HTMLElement && element !== document.body) element.click()
+}
+
+/** Close the open menu, dialog or list, as Escape does. */
+function closeOverlay(): boolean {
+  const list = document.activeElement?.matches('[aria-expanded="true"]') ? document.activeElement : null
+  const overlay = openOverlay()
+  const target = list ?? (overlay?.contains(document.activeElement) ? document.activeElement : overlay)
+  if (!target) return false
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
+  return true
+}
+
+export interface TvNavigationOptions {
+  /** Only on a TV: a desktop keeps the keys its browser has. */
+  enabled: boolean
+  /** A page that reads the controller itself, as the setup does. */
+  ownPad: () => boolean
+  /** Back with nothing open. True when it went somewhere. */
+  onBack: () => boolean
+}
+
+export function useTvNavigation(options: TvNavigationOptions): void {
+  if (!options.enabled) return
+
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const target = event.target as Element | null
+    if (target?.closest?.(OWN_KEYS)) return
+    const direction = KEYS[event.key]
+    if (direction) {
+      // Left and right still move the cursor in a text that has one.
+      if (isText(target) && target.value && (direction === 'left' || direction === 'right')) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      moveFocus(direction)
+    } else if (event.key === 'Enter' && target instanceof HTMLInputElement && /^(checkbox|radio)$/.test(target.type)) {
+      // OK is Enter, which a browser gives no meaning on a switch.
+      event.preventDefault()
+      target.click()
+    } else if (event.key === 'Enter' && isText(target) && !keyboardOpen()) {
+      // With the keyboard open, Enter is its own key: next field, or search.
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      type(target)
+    }
+  }
+
+  onMounted(() => {
+    keyboardOpen()
+    document.addEventListener('keydown', onKeydown, true)
+  })
+  onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
+  useTvBack(() => closeOverlay() || options.onBack())
+  usePadInput((event: PadEvent) => {
+    if (options.ownPad()) return
+    if (event === 'up' || event === 'down' || event === 'left' || event === 'right') moveFocus(event)
+    else if (event === 'a') press(document.activeElement)
+    else if (event === 'b-release' && !closeOverlay()) options.onBack()
+  })
+}

@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/vue-query'
 import { keys } from '@/api/keys'
+import { isTv } from '@/lib/tauri'
 
 /**
  * Drop every cached answer that embeds an emulator mapping.
@@ -23,9 +24,13 @@ export interface InstallMethodLike {
   applicable?: boolean
   available?: boolean
   source?: string | null
+  /** Android: the emulator's own build for this processor. */
+  apk?: unknown
+  /** A TV has no web browser to open `source` with. */
+  needs_browser?: boolean
 }
 
-type InstallableRow = { install_methods?: InstallMethodLike[] | null }
+type InstallableRow = { install_methods?: InstallMethodLike[] | null; install_state?: string }
 
 /**
  * The install method that can run here without the player leaving the app.
@@ -36,12 +41,28 @@ export function installJobMethod(row: InstallableRow): InstallMethodLike | null 
   return (row.install_methods || []).find((method) => method.applicable && method.available) ?? null
 }
 
+function isStore(source: string | null | undefined): boolean {
+  return /^https:\/\/play\.google\.com\//i.test(source || '')
+}
+
+/**
+ * The emulator's own build, which the app downloads and hands to Android on a
+ * TV.  A phone keeps its two ways, the store and the download page.
+ */
+export function apkMethod(row: InstallableRow): InstallMethodLike | null {
+  if (!isTv() || installJobMethod(row)) return null
+  return (row.install_methods || []).find((method) => method.applicable && method.apk) ?? null
+}
+
 /** The emulator's own install page, when Android can only hand it to a browser/store. */
 export function installSource(row: InstallableRow, android: boolean): string | null {
   if (!android || installJobMethod(row)) return null
   const method = (row.install_methods || []).find((entry) =>
     entry.applicable &&
       entry.type === 'manual' &&
+      !entry.needs_browser &&
+      // On a TV a web page is no way to install: only the store opens there.
+      !(isTv() && !isStore(entry.source)) &&
       typeof entry.source === 'string' &&
       /^https?:\/\//i.test(entry.source))
   return method?.source ?? null
@@ -54,7 +75,7 @@ export function installSource(row: InstallableRow, android: boolean): string | n
  * install job.
  */
 export function installable(row: InstallableRow, android = false): boolean {
-  return Boolean(installJobMethod(row) || installSource(row, android))
+  return Boolean(installJobMethod(row) || installSource(row, android) || apkMethod(row))
 }
 
 /** Whether EmuLibrary can remove this install: a user Flatpak, an AppImage or the user's own Mac app. */
@@ -104,6 +125,8 @@ export function finishSetup(steps: string[]): void {
 }
 
 /** The row's line when nothing can install it here. */
-export function notInstallableLine(android: boolean): string {
+export function notInstallableLine(android: boolean, row: InstallableRow = {}): string {
+  if (row.install_state === 'unsupported_cpu') return `Not made for this ${isTv() ? 'TV' : 'device'}'s processor`
+  if (isTv()) return 'No version for TVs'
   return android ? 'No Android version' : 'Not available for this system'
 }

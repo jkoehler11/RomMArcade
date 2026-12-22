@@ -15,34 +15,37 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * RomMArcade's own update. Android checks that the APK is this app and that
- * its key follows from the installed one, then closes the app to replace it.
- * It asks the player first, except where Android 12 and later let an app that
- * installed itself before update itself without asking.
+ * Installs an APK: RomMArcade's own update, or an emulator on a TV, which has
+ * no web browser to download one with. Android checks that the APK is the app
+ * asked for and that its key follows from an installed copy's; an update of
+ * RomMArcade closes the app to replace it. Android asks the player first,
+ * except where Android 12 and later let an app that installed itself before
+ * update itself without asking.
  */
-object AppUpdate {
-    private const val ACTION = "com.rommarcade.app.UPDATE_RESULT"
+object AppInstall {
+    private const val ACTION = "com.rommarcade.app.INSTALL_RESULT"
 
-    fun install(activity: Activity, apk: File, invoke: Invoke) {
+    fun install(activity: Activity, apk: File, name: String, invoke: Invoke) {
+        val own = name == activity.packageName
         // Copying the APK takes long enough to freeze the page.
-        thread(name = "app-update") {
+        thread(name = "app-install") {
             val installer = activity.packageManager.packageInstaller
             var id = -1
             var receiver: BroadcastReceiver? = null
             try {
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                params.setAppPackageName(activity.packageName)
+                params.setAppPackageName(name)
                 params.setSize(apk.length())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                 }
                 id = installer.createSession(params)
                 installer.openSession(id).use { session ->
-                    session.openWrite("rommarcade.apk", 0, apk.length()).use { out ->
+                    session.openWrite("base.apk", 0, apk.length()).use { out ->
                         apk.inputStream().use { it.copyTo(out) }
                         session.fsync(out)
                     }
-                    receiver = listen(activity, id, invoke)
+                    receiver = listen(activity, id, own, invoke)
                     // Android fills in the result, so the intent is mutable;
                     // it names this app, so nobody else receives it.
                     val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
@@ -57,12 +60,14 @@ object AppUpdate {
             } catch (error: Exception) {
                 receiver?.let { activity.applicationContext.unregisterReceiver(it) }
                 if (id != -1) runCatching { installer.abandonSession(id) }
-                invoke.reject("Android could not take the update: ${error.message ?: error}")
+                invoke.reject("Android could not take the ${if (own) "update" else "app"}: ${error.message ?: error}")
             }
         }
     }
 
-    private fun listen(activity: Activity, id: Int, invoke: Invoke): BroadcastReceiver {
+    private fun listen(activity: Activity, id: Int, own: Boolean, invoke: Invoke): BroadcastReceiver {
+        val what = if (own) "update" else "app"
+        val unchanged = if (own) "so RomMArcade was left unchanged" else "so nothing was installed"
         val context = activity.applicationContext
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(from: Context, intent: Intent) {
@@ -77,14 +82,17 @@ object AppUpdate {
                 when (status) {
                     PackageInstaller.STATUS_SUCCESS -> invoke.resolve()
                     PackageInstaller.STATUS_FAILURE_ABORTED ->
-                        invoke.reject("The update was cancelled, so RomMArcade was left unchanged.")
+                        invoke.reject("The install was cancelled, $unchanged.")
                     PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                        invoke.reject("Android refused the update because it doesn't match the installed copy. Download the APK from the release page.")
+                        invoke.reject(
+                            if (own) "Android refused the update because it doesn't match the installed copy. Download the APK from the release page."
+                            else "Android refused the app because it doesn't fit this device or an installed copy from another source. Uninstall that copy first.",
+                        )
                     PackageInstaller.STATUS_FAILURE_STORAGE ->
-                        invoke.reject("There isn't enough free space to install the update. Free some space, then try again.")
+                        invoke.reject("There isn't enough free space to install the $what. Free some space, then try again.")
                     else -> {
                         val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "code $status"
-                        invoke.reject("Android refused the update, so RomMArcade was left unchanged ($why).")
+                        invoke.reject("Android refused the $what, $unchanged ($why).")
                     }
                 }
             }
