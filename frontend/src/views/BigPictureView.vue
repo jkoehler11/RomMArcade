@@ -44,6 +44,7 @@ function cardOf(entry: InstalledRom): Rom {
     genres: entry.genres,
     platform_slug: entry.platform,
     platform_fs_slug: entry.platform,
+    platform_name: entry.platform_name,
     installed: true,
   } as unknown as Rom
 }
@@ -92,6 +93,16 @@ function openMenu(): void {
 
 function leave(): void {
   void router.push('/')
+}
+
+/**
+ * What the tile announces: the game and its platform, both from the install
+ * record, so the label is right the moment focus lands instead of trailing it
+ * with the 250 ms detail read (#267).
+ */
+function tileLabel(rom: Rom): string {
+  const platform = String(rom.platform_name || '').trim()
+  return platform ? `${rom.name}, ${platform}` : rom.name
 }
 
 const grid = useFocusGrid({
@@ -155,7 +166,7 @@ watch([failure, update], returnToGame, { flush: 'post' })
           class="bp-tile"
           data-focus-item
           :data-rom-id="rom.id"
-          :aria-label="rom.name"
+          :aria-label="tileLabel(rom)"
           @focus="focusedId = rom.id"
           @click="play(rom)"
           @contextmenu.prevent="menu.openFromPointer(rom, $event)"

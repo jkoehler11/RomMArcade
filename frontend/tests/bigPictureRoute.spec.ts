@@ -161,6 +161,21 @@ describe('BigPictureView', () => {
     expect(wrapper.find('.bp-count').text()).toContain('2 installed')
   })
 
+  it('names each tile with its platform for assistive tech, from the install record (#267)', async () => {
+    installs([
+      { rom_id: 1, name: 'Chrono Trigger', platform: 'snes', platform_name: 'Super Nintendo', cover: true },
+      { rom_id: 2, name: 'Zelda', platform: 'snes', cover: true },
+    ])
+    const wrapper = mountView()
+    await nextTick()
+    const tiles = wrapper.findAll('.bp-tile')
+    expect(tiles[0]?.attributes('aria-label')).toBe('Chrono Trigger, Super Nintendo')
+    // No platform name in the record: the game name alone, never "undefined".
+    expect(tiles[1]?.attributes('aria-label')).toBe('Zelda')
+    // The facts trail focus by 250 ms, so no tile points a description at them.
+    expect(wrapper.find('.bp-tile').attributes('aria-describedby')).toBeUndefined()
+  })
+
   it('plays the focused game on Enter and returns to the library on Escape', async () => {
     mountView()
     await nextTick()

@@ -12,8 +12,12 @@ import AppIcon from '../ui/AppIcon.vue'
  * The line under the title: how good the game is, how far you are, and when
  * you last played.  Each part shows only once it is known; the achievements
  * and play time are the same queries their own tab and card read.
+ *
+ * `notPlayed` is for a readout that names a never-played game instead of
+ * showing nothing (Big Picture's hero, #267): it appears only once the play
+ * time read has answered, never as a placeholder while it is in flight.
  */
-const props = defineProps<{ rom: RomDetail }>()
+const props = withDefaults(defineProps<{ rom: RomDetail; notPlayed?: boolean }>(), { notPlayed: false })
 
 /** RomM averages every provider's score on a scale of 100. */
 const score = computed(() => Math.round(Number(props.rom.average_rating) || 0))
@@ -31,15 +35,20 @@ const achievements = computed(() => {
   return { earned: data.earned, count: data.count, percent: Math.round((data.earned / data.count) * 100) }
 })
 
-const { playtime } = useRomPlaytimeQuery(() => props.rom.id)
+const { playtime, isSuccess: playtimeAnswered } = useRomPlaytimeQuery(() => props.rom.id)
 const lastPlayed = computed(() => {
   const seconds = Number(playtime.value?.last_played) || 0
   return seconds > 0 ? timeAgo(new Date(seconds * 1000).toISOString()) : ''
 })
+const notPlayedYet = computed(() => props.notPlayed
+  && playtimeAnswered.value
+  && !score.value
+  && !achievements.value
+  && !lastPlayed.value)
 </script>
 
 <template>
-  <div v-if="score || achievements || lastPlayed" class="hero-stats">
+  <div v-if="score || achievements || lastPlayed || notPlayedYet" class="hero-stats">
     <span v-if="score" class="hero-stat score" title="Average review score in RomM, out of 100">
       <AppIcon name="star" :size="16" /> <b>{{ score }}</b><span class="of">/ 100</span>
     </span>
@@ -50,6 +59,7 @@ const lastPlayed = computed(() => {
     <span v-if="lastPlayed" class="hero-stat">
       <AppIcon name="clock" :size="15" /> Last played {{ lastPlayed }}
     </span>
+    <span v-else-if="notPlayedYet" class="hero-stat not-played">Not played yet</span>
   </div>
 </template>
 

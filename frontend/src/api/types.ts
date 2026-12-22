@@ -501,6 +501,8 @@ export interface InstalledRom {
   rom_id: number
   name: string
   platform: string
+  /** Platform display name from the library index (added to the installs payload, #267). */
+  platform_name?: string
   size?: number
   cover?: string | boolean
   path?: string
