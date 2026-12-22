@@ -75,6 +75,9 @@ a { color: inherit; text-decoration: none; }
   transition: opacity .35s ease, visibility .35s;
 }
 .boot.done { opacity: 0; visibility: hidden; }
+/* Hidden is not stopped: WebKitGTK kept redrawing the window for the bar for as
+   long as the app was open, over half of a Pi 4's processor (#112). */
+.boot.done .boot-bar i { animation: none; }
 .boot-mark { display: flex; gap: 2px; font-size: 34px; font-weight: 800; letter-spacing: -.03em; }
 .boot-mark span:first-child { color: var(--text); }
 .boot-mark span:last-child { color: var(--cyan); }
