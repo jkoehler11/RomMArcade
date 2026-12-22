@@ -221,8 +221,8 @@ export const api = {
    */
   libraryRefresh: () =>
     request<{ ok: boolean; games: number }>('/api/library/refresh', { method: 'POST', timeout: 120_000 }),
-  /** The genre labels in the library (optionally one platform) and their counts. */
-  genres: (params: { platform?: string } = {}) =>
+  /** The genre labels in the library (optionally of some platforms) and their counts. */
+  genres: (params: { platform?: string[] } = {}) =>
     request<import('./types').GenreFacet>(`/api/genres?${queryString(params)}`),
   /** Home rows of one genre each, ordered by what this machine plays. */
   genreShelves: (params: { limit?: number; per?: number } = {}) =>
