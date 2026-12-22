@@ -659,7 +659,7 @@ export interface RomDetail extends Rom {
   franchises?: string[]
   meta_collections?: string[]
   game_modes?: string[]
-  age_ratings?: Array<{ category?: string; label?: string; value?: string }>
+  age_ratings?: Array<{ category?: string; label?: string; rating?: string }>
   hltb?: Record<string, number | string | undefined>
   similar_igdb?: IgdbCard[]
   patch_folder?: string

@@ -82,7 +82,7 @@ describe('hero cover aura', () => {
     const detail = { ...(rom() as RomDetail), hero: '/api/hero/116', hero_source: 'screenshot' }
     const wrapper = mount(GameHero, {
       props: { rom: detail, platformSlug: 'snes' },
-      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+      global: { stubs: { GameHeroStats: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
     })
     expect(wrapper.get('.game-hero').classes()).toContain('has-banner')
     expect(wrapper.get('.hero-aura.hero-banner img').attributes('src')).toBe('/api/hero/116')
@@ -92,7 +92,7 @@ describe('hero cover aura', () => {
     const detail = { ...(rom() as RomDetail), hero: '/api/hero/116', hero_source: 'fanart' }
     const wrapper = mount(GameHero, {
       props: { rom: detail, platformSlug: 'snes' },
-      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+      global: { stubs: { GameHeroStats: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
     })
     await wrapper.get('.hero-banner img').trigger('error')
     expect(wrapper.find('.hero-banner').exists()).toBe(false)
@@ -104,13 +104,13 @@ describe('hero cover aura', () => {
     const detail = rom() as RomDetail
     const withCover = mount(GameHero, {
       props: { rom: detail, platformSlug: 'snes' },
-      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+      global: { stubs: { GameHeroStats: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
     })
     expect(withCover.get('.hero-aura img').attributes('src')).toBe('/api/cover/116?size=large')
 
     const noCover = mount(GameHero, {
       props: { rom: { ...detail, cover: false } as RomDetail, platformSlug: 'snes' },
-      global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+      global: { stubs: { GameHeroStats: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
     })
     expect(noCover.find('.hero-aura').exists()).toBe(false)
     expect(noCover.find('.cover-fallback').exists()).toBe(true)

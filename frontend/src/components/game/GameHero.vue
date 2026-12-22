@@ -11,6 +11,7 @@ import { gameState, playBlocker } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
+import GameHeroStats from './GameHeroStats.vue'
 
 /**
  * The top of the game page: where this game sits in the library, what it is
@@ -90,7 +91,6 @@ const RELEASE_LABELS: Record<string, string> = {
   patch: 'Patch',
 }
 const releaseLabel = computed(() => RELEASE_LABELS[String(props.rom.release_type || '').toLowerCase()] || '')
-const genreText = computed(() => (props.rom.genres || []).filter(Boolean).join(' · '))
 const activeTab = computed(() => String(route.params.tab || 'overview'))
 
 function changeVersion(value: number): void {
@@ -111,7 +111,7 @@ function play(): void {
 }
 
 function openMore(event: MouseEvent): void {
-  menu.openFromButton(props.rom, event.currentTarget as HTMLElement)
+  menu.openFromButton(props.rom, event.currentTarget as HTMLElement, { onGamePage: true })
 }
 </script>
 
@@ -150,10 +150,10 @@ function openMore(event: MouseEvent): void {
       <div class="game-hero-info">
         <p class="eyebrow">
           <PlatformNameIcon :slug="rom.platform_fs_slug || platformSlug" :size="18" />
-          <span>{{ rom.platform_name || 'Game' }}<template v-if="genreText"> · {{ genreText }}</template></span>
+          <span>{{ rom.platform_name || 'Game' }}</span>
         </p>
         <h1 class="game-title">{{ rom.name }}</h1>
-        <p v-if="rom.summary" class="game-hero-summary">{{ rom.summary }}</p>
+        <GameHeroStats :rom="rom" />
 
         <div v-if="versions.length > 1" class="version-pick">
           <span>Version</span>
@@ -229,7 +229,9 @@ function openMore(event: MouseEvent): void {
           <AppIcon name="settings" /> Manage emulator
         </RouterLink>
 
+        <!-- Everything left in this menu is about an installed game. -->
         <button
+          v-if="state.installed"
           class="btn hero-more"
           type="button"
           aria-haspopup="menu"
