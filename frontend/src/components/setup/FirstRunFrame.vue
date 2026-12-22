@@ -5,8 +5,10 @@
  * the brand and the window's own controls on top, the setup in the middle,
  * where it is in the setup underneath.
  *
- * Setup is always in a window, even when RomMArcade was set to open in Big
- * Picture: Big Picture takes the screen once setup is done.
+ * Setup is in a window of its own size, even when RomMArcade was set to open in
+ * Big Picture, which takes the screen once setup is done.  It has the whole
+ * screen from the start only when the command line asked for Big Picture or the
+ * cabinet (#268): that machine is a TV or a cabinet, with no desktop to show.
  */
 import { computed, onMounted, ref } from 'vue'
 import { useStatusStore } from '@/composables/useStatus'
@@ -18,6 +20,8 @@ const props = defineProps<{
   /** The setup's steps, for the dots under it, and the one it is on. */
   steps: number
   current: number
+  /** Started from the command line as Big Picture or a cabinet. */
+  fullscreen?: boolean
 }>()
 
 const status = useStatusStore()
@@ -26,19 +30,19 @@ const frameless = computed(() => tauriShell || status.windowPreview.value || Boo
 const chrome = ref<InstanceType<typeof WindowControls> | null>(null)
 
 function onBarPointerDown(event: PointerEvent): void {
-  if (frameless.value) chrome.value?.dragFrom(event)
+  if (frameless.value && !props.fullscreen) chrome.value?.dragFrom(event)
 }
 function onBarDoubleClick(event: MouseEvent): void {
-  if (frameless.value) chrome.value?.maximizeFrom(event)
+  if (frameless.value && !props.fullscreen) chrome.value?.maximizeFrom(event)
 }
 
 onMounted(async () => {
   if (!tauriShell) return
   try {
-    await tauriWindowFullscreen(false)
-    status.setFullscreen(false)
+    await tauriWindowFullscreen(props.fullscreen)
+    status.setFullscreen(props.fullscreen)
   } catch {
-    // A window that cannot leave full screen still shows the setup.
+    // A window that cannot change its size still shows the setup.
   }
 })
 
@@ -46,8 +50,8 @@ const dots = computed(() => Array.from({ length: Math.max(0, props.steps) }, (_,
 </script>
 
 <template>
-  <div class="first-run" data-test="first-run">
-    <TauriResizeEdges v-if="tauriShell" />
+  <div class="first-run" :class="{ 'whole-screen': props.fullscreen }" data-test="first-run">
+    <TauriResizeEdges v-if="tauriShell && !props.fullscreen" />
     <div class="first-run-aurora" aria-hidden="true"><i /><i /><i /></div>
     <header class="first-run-top" @pointerdown="onBarPointerDown" @dblclick="onBarDoubleClick">
       <div class="boot-mark first-run-brand"><span>RomM</span><span>Arcade</span></div>
@@ -55,6 +59,7 @@ const dots = computed(() => Array.from({ length: Math.max(0, props.steps) }, (_,
         v-if="frameless"
         ref="chrome"
         :movable="tauriShell || Boolean(status.status.value?.window?.movable)"
+        :sizable="!props.fullscreen"
         :preview="status.windowPreview.value"
         :controls="tauriShell || Boolean(status.status.value?.window?.controls)"
       />
@@ -147,6 +152,13 @@ const dots = computed(() => Array.from({ length: Math.max(0, props.steps) }, (_,
   padding: 0 24px;
 }
 .first-run-stage > :deep(*) { margin: auto 0; }
+/* On a TV the setup is read from a couch. */
+@media (min-height: 1000px) {
+  .whole-screen .first-run-stage { zoom: 1.3; }
+}
+@media (min-height: 1400px) {
+  .whole-screen .first-run-stage { zoom: 1.8; }
+}
 .first-run-foot {
   position: relative;
   display: flex;

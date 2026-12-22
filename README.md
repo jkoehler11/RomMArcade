@@ -208,7 +208,9 @@ Open a section to read the details.
 - **A cabinet mode.** Kiosk mode turns the window into a wall of platforms and Play, with every
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
   **Big Picture** in the lower-left sidebar opens the same cabinet view freely, with no PIN;
-  **Kiosk** under Settings is the PIN lock. The sidebar also folds to an icon rail and remembers it.
+  **Kiosk** under Settings is the PIN lock. `rommarcade bigpicture` and `rommarcade kiosk` start
+  straight into either one, full screen. A machine that isn't set up yet gets the setup full screen
+  first. The sidebar also folds to an icon rail and remembers it.
   Controller prompts follow the attached hardware, games launch as a session that yields the
   screen and returns when the emulator exits, Start ends a running game, and Settings,
   Controllers shows the detected hardware and its key bindings.
@@ -313,8 +315,10 @@ Building from source is a separate, short guide: [Development](docs/development.
 
 ### 2. Point it at RomM
 
-Enter your RomM address and pair this machine. RomM gives RomMArcade its own revocable token; a
-pasted token or HTTP Basic credentials work too. The scopes it asks for are the ones its features
+The first start asks how you'll play: **Arcade** opens in Big Picture every time, **Desktop** in a
+window. Then enter your RomM address, or scan the QR code with the Android app, and pair this
+machine. You can close the setup and pick it up where you left off. RomM gives RomMArcade its
+own revocable token; a pasted token or HTTP Basic credentials work too. The scopes it asks for are the ones its features
 need — library and saves for reading, plus `roms.user.write` for notes, `roms.write` and
 `tasks.run` for soundtracks, and `collections.read` / `collections.write` for collections. Anything
 missing is reported on the page that needs it, not hidden.

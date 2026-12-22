@@ -26,11 +26,16 @@ and answers only the app's own window.
 | Command | Does |
 | --- | --- |
 | `rommarcade` or `rommarcade app` | opens the window |
+| `rommarcade bigpicture` | opens in Big Picture, full screen, this time; the setting stays as it is |
 | `rommarcade kiosk [--platform nes,snes]` | opens the cabinet full screen and locks it for this run |
 | `rommarcade open <url>` | opens a `rommarcade://` link, in the running app if there is one |
 | `rommarcade status` | prints the server and the emulators |
 | `rommarcade where` | prints the config and data folders |
 | `rommarcade version` | prints the version |
+
+`--bigpicture` and `--kiosk` do the same as the commands. On a machine that is not set up yet,
+both open the setup full screen and go on to what was asked for when it is done. A cabinet with a
+PIN stays on the cabinet page instead. Started any other way, the setup is in its own window.
 
 On Windows the app is not a console program, so a terminal shows none of this output
 unless it is sent to a file.

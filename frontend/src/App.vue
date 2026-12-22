@@ -12,6 +12,7 @@ import { useTransferSummary } from '@/composables/useTransfers'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import type { DeeplinkTarget } from '@/api/types'
 import { copyText } from '@/lib/clipboard'
+import { setupThen } from '@/lib/setupThen'
 import { pageKey } from '@/router'
 import { isAndroidShell, isTauri, tauriOnTrayNavigate } from '@/lib/tauri'
 import { STORAGE_KEYS } from '@/lib/storage'
@@ -48,6 +49,11 @@ const searchOpen = ref(false)
 // server is set up.  Latched at start, so the shell does not appear under the
 // last step when the server becomes configured; leaving setup ends it.
 const firstRunStarted = ref(false)
+// `rommarcade kiosk` on a machine with no server sets it up first (#268).  The
+// lock is on already, but without a PIN it refuses nothing; with one, the
+// cabinet page asks for it before anything can be set up.
+const cabinetSetup = ref(false)
+const cabinet = computed(() => status.kioskCabinet.value && !cabinetSetup.value)
 const firstRun = computed(() => firstRunStarted.value && route.name === 'setup')
 // Big Picture (#267) is the whole screen too: no sidebar, no tray, no shell.
 const bareView = computed(() => firstRun.value || route.name === 'bigpicture')
@@ -122,20 +128,20 @@ const activeNav = computed(() => String(route.meta.nav || ''))
 // never flashes ahead of the shelf (#462 row 7).
 const desktopBooted = ref(false)
 watch(
-  () => status.ready.value && !status.kioskCabinet.value,
+  () => status.ready.value && !cabinet.value,
   (value) => {
     if (value) desktopBooted.value = true
   },
   { immediate: true },
 )
-const booted = computed(() => status.ready.value && (desktopBooted.value || !status.kioskCabinet.value))
+const booted = computed(() => status.ready.value && (desktopBooted.value || !cabinet.value))
 
 // The locked resting surface is the cabinet entry, so a mid-session flip leaves
 // for it instead of sitting on a settings shell that can only answer 403.  The
 // cold-boot path is the redirect in `onMounted`, where `desktopBooted` is still
 // false and this watcher stays out of its way.
 watch(
-  () => status.kioskCabinet.value,
+  () => cabinet.value,
   (locked) => {
     if (!locked || !desktopBooted.value) return
     location.replace('/kiosk')
@@ -251,11 +257,15 @@ onMounted(async () => {
   // the desktop setup screen is a keyboard surface on a pad-only device (#328).
   // `kioskCabinet` is `enabled && !authorized`, so an unlocked operator still
   // lands on setup — which is where setup actually happens.
-  if (status.kioskCabinet.value) {
+  // A setup closed before its last step has a server but is not done (#268).
+  const needsSetup = !status.status.value?.configured || status.config.value?.setup?.finished === false
+  const lock = status.status.value?.lock ?? status.status.value?.kiosk
+  cabinetSetup.value = needsSetup && setupThen() === 'kiosk' && !lock?.has_pin
+  if (cabinet.value) {
     location.replace('/kiosk')
     return
   }
-  if (!status.status.value?.configured) {
+  if (needsSetup) {
     // The phone app sets up inside the app (its first screen is the phone's).
     firstRunStarted.value = !isAndroidShell()
     if (route.name !== 'setup') await router.replace('/setup')

@@ -134,6 +134,19 @@ describe('the Tauri boot gate', () => {
     expect(useStatusStore().ready.value).toBe(true)
   })
 
+  it('loading again keeps the page up, so a setup that saves does not start over', async () => {
+    const store = useStatusStore()
+    await store.load()
+    let answer: (value: unknown) => void = () => {}
+    shell.status.mockReturnValue(new Promise((done) => { answer = done }))
+    const again = store.load()
+    expect(store.gate.value).toBe('app')
+    answer(appStatus())
+    await again
+    expect(store.gate.value).toBe('app')
+    expect(calls.status).toBe(2)
+  })
+
   it('falls back to the service boot when app_status itself rejects', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     shell.status.mockRejectedValue(new Error('no ipc'))

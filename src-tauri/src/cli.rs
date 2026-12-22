@@ -13,16 +13,29 @@ const USAGE: &str = "\
 Usage: rommarcade [command]
 
   app                    open RomMArcade (the default)
+  bigpicture             open in Big Picture, full screen, this time
   kiosk [--platform a,b] open the cabinet full screen, locked until the PIN
   open <url>             open a rommarcade:// link
   status                 print the server, emulators and updates
   where                  print the config and data folders
-  version                print the version";
+  version                print the version
+
+--bigpicture and --kiosk do the same as the commands. On a machine that is not
+set up yet, both open the setup full screen first.";
+
+/// What the window should open as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    Window,
+    BigPicture,
+    Cabinet,
+}
 
 /// What a command line asks for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Window,
+    BigPicture,
     Cabinet(Vec<String>),
     Open(String),
     Status,
@@ -41,21 +54,19 @@ pub fn parse(args: &[String]) -> Action {
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         return Action::Help;
     }
+    let has = |flags: &[&str]| args.iter().any(|arg| flags.contains(&arg.as_str()));
     let mut rest = args.iter();
-    match rest.next().map(String::as_str) {
+    let first = rest.next().map(String::as_str);
+    // Asked for both, the machine is locked: the stricter of the two.
+    if first == Some("kiosk") || has(&["--kiosk"]) {
+        return Action::Cabinet(platforms_of(args));
+    }
+    if has(&["--bigpicture", "--big-picture"]) {
+        return Action::BigPicture;
+    }
+    match first {
         None | Some("app" | "desktop") => Action::Window,
-        Some("kiosk") => {
-            let mut platforms = String::new();
-            while let Some(arg) = rest.next() {
-                if arg == "--platform" {
-                    platforms = rest.next().cloned().unwrap_or_default();
-                } else if let Some(value) = arg.strip_prefix("--platform=") {
-                    platforms = value.to_string();
-                }
-            }
-            let slugs = platforms.split(',').map(|slug| slug.trim().to_lowercase());
-            Action::Cabinet(slugs.filter(|slug| !slug.is_empty()).collect())
-        }
+        Some("bigpicture" | "big-picture") => Action::BigPicture,
         Some("open") => Action::Open(rest.next().cloned().unwrap_or_default()),
         Some("status") => Action::Status,
         Some("where") => Action::Where,
@@ -66,14 +77,29 @@ pub fn parse(args: &[String]) -> Action {
     }
 }
 
-/// Run what needs no window.  `Err` carries whether the window that should
-/// open is the cabinet.
-pub fn run(action: Action) -> Result<i32, bool> {
+/// The platforms after `--platform`.
+fn platforms_of(args: &[String]) -> Vec<String> {
+    let mut platforms = String::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        if arg == "--platform" {
+            platforms = rest.next().cloned().unwrap_or_default();
+        } else if let Some(value) = arg.strip_prefix("--platform=") {
+            platforms = value.to_string();
+        }
+    }
+    let slugs = platforms.split(',').map(|slug| slug.trim().to_lowercase());
+    slugs.filter(|slug| !slug.is_empty()).collect()
+}
+
+/// Run what needs no window.  `Err` carries what the window should open as.
+pub fn run(action: Action) -> Result<i32, Opens> {
     match action {
-        Action::Window => return Err(false),
+        Action::Window => return Err(Opens::Window),
+        Action::BigPicture => return Err(Opens::BigPicture),
         Action::Cabinet(platforms) => {
             force_cabinet(&ConfigStore::new(None), &platforms);
-            return Err(true);
+            return Err(Opens::Cabinet);
         }
         Action::Open(url) => return Ok(open(&url)),
         Action::Status => {
@@ -198,6 +224,19 @@ mod tests {
         assert_eq!(asked("kiosk --platform NES,snes,"), shown);
         assert_eq!(asked("kiosk --platform=nes,snes"), shown);
         assert_eq!(asked("kiosk"), Action::Cabinet(Vec::new()));
+        for line in [
+            "bigpicture",
+            "big-picture",
+            "--bigpicture",
+            "--big-picture",
+            "app --bigpicture",
+        ] {
+            assert_eq!(asked(line), Action::BigPicture, "{line}");
+        }
+        assert_eq!(asked("--kiosk"), Action::Cabinet(Vec::new()));
+        assert_eq!(asked("--kiosk --platform nes,snes"), shown);
+        assert_eq!(asked("--bigpicture --kiosk"), Action::Cabinet(Vec::new()));
+        assert_eq!(asked("--bigpicture --version"), Action::Version);
         assert_eq!(
             asked("open rommarcade://rom/1"),
             Action::Open("rommarcade://rom/1".into())

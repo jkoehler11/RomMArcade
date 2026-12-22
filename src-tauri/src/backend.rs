@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
+use crate::cli::Opens;
 use crate::commands::core::CoreState;
 use crate::front::Front;
 
@@ -46,19 +47,18 @@ impl Service {
         url
     }
 
-    /// Create the main window.  `cabinet` opens it on the cabinet page, full
-    /// screen.
-    pub fn open(&self, app: &AppHandle, cabinet: bool) -> tauri::Result<()> {
+    /// Create the main window as the command line asked for it.
+    pub fn open(&self, app: &AppHandle, opens: Opens) -> tauri::Result<()> {
         let mut config = app.config().app.windows[0].clone();
-        let start = start_of(cabinet, first_run(app), starts_in_big_picture(app));
+        let start = start_for(app, opens);
         if let Some(url) = self.start(app) {
             let page = format!("{url}{}", start.page()).parse();
             config.url = WebviewUrl::External(page.map_err(tauri::Error::InvalidUrl)?);
         }
-        // First run is its own window, sized for the setup and never full
-        // screen, whatever Big Picture setting it starts with; Big Picture
-        // takes the screen once setup is done.
-        if start == Start::FirstRun {
+        // First run is its own window, sized for the setup.  It has the whole
+        // screen only when the command line asked for Big Picture or the
+        // cabinet; the setting takes the screen once setup is done.
+        if matches!(start, Start::FirstRun(_)) {
             (config.width, config.height) = FIRST_RUN_SIZE;
             config.center = true;
             config.maximized = false;
@@ -79,7 +79,7 @@ impl Service {
         let window = WebviewWindowBuilder::from_config(app, &config)?;
         // An Android app always fills the screen.
         #[cfg(desktop)]
-        let window = window.fullscreen(matches!(start, Start::Cabinet | Start::BigPicture));
+        let window = window.fullscreen(start.fullscreen());
         let built = window.build()?;
         #[cfg(desktop)]
         {
@@ -91,7 +91,7 @@ impl Service {
                     // is shown is dropped.
                     crate::window_geometry::maximize_after_map(built.clone());
                 }
-            } else if matches!(start, Start::Library | Start::FirstRun) {
+            } else if !start.fullscreen() {
                 // No saved rect (or the first-run window): keep the configured
                 // size unless it does not fit this display (#558, and the
                 // first-run window is the one with no titlebar to drag back).
@@ -127,14 +127,15 @@ fn starts_in_big_picture(app: &AppHandle) -> bool {
 /// The first-run window: room for the setup's two cards and its QR code.
 const FIRST_RUN_SIZE: (f64, f64) = (1100.0, 780.0);
 
-/// No server yet on a computer: the window opens on the first-run setup.  The
-/// phone app has its own first screen inside the app.
+/// No server yet on a computer, or a setup that was closed half way: the window
+/// opens on the first-run setup.  The phone app has its own first screen inside
+/// the app.
 fn first_run(app: &AppHandle) -> bool {
     if cfg!(mobile) {
         return false;
     }
     let core = app.state::<Arc<CoreState>>();
-    core.status.config().active_server().is_none()
+    core.status.config().needs_setup()
 }
 
 /// What the window opens as.
@@ -142,20 +143,26 @@ fn first_run(app: &AppHandle) -> bool {
 enum Start {
     /// A PIN-locked cabinet: it says so itself when it has no server.
     Cabinet,
-    FirstRun,
+    /// The setup, and what the command line wants once it is done.
+    FirstRun(Opens),
     BigPicture,
     Library,
 }
 
-fn start_of(cabinet: bool, first_run: bool, big_picture: bool) -> Start {
-    if cabinet {
-        Start::Cabinet
-    } else if first_run {
-        Start::FirstRun
-    } else if big_picture {
-        Start::BigPicture
-    } else {
-        Start::Library
+fn start_for(app: &AppHandle, opens: Opens) -> Start {
+    let core = app.state::<Arc<CoreState>>();
+    let has_pin = core.status.config().has_lock_pin();
+    start_of(opens, first_run(app), starts_in_big_picture(app), has_pin)
+}
+
+fn start_of(opens: Opens, first_run: bool, big_picture: bool, has_pin: bool) -> Start {
+    match opens {
+        // A PIN is asked for before anything can be set up.
+        Opens::Cabinet if !first_run || has_pin => Start::Cabinet,
+        _ if first_run => Start::FirstRun(opens),
+        Opens::BigPicture => Start::BigPicture,
+        _ if big_picture => Start::BigPicture,
+        _ => Start::Library,
     }
 }
 
@@ -166,10 +173,17 @@ impl Start {
     fn page(&self) -> &'static str {
         match self {
             Start::Cabinet => "kiosk",
-            Start::FirstRun => "setup",
+            Start::FirstRun(Opens::Window) => "setup",
+            Start::FirstRun(Opens::BigPicture) => "setup?then=bigpicture",
+            Start::FirstRun(Opens::Cabinet) => "setup?then=kiosk",
             Start::BigPicture => "bigpicture?free=1",
             Start::Library => "",
         }
+    }
+
+    #[cfg(desktop)]
+    fn fullscreen(&self) -> bool {
+        !matches!(self, Start::Library | Start::FirstRun(Opens::Window))
     }
 }
 
@@ -182,13 +196,20 @@ fn show(app: &AppHandle, url: &str) {
     }
 }
 
-/// `rommarcade kiosk` while the app already runs: lock this one.
-pub fn show_cabinet(app: &AppHandle) {
+/// `rommarcade kiosk` or `bigpicture` while the app already runs: this one
+/// becomes it.
+pub fn show_as(app: &AppHandle, opens: Opens) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     if let Ok(mut url) = window.url() {
-        url.set_path("/kiosk");
+        let page = start_for(app, opens).page();
+        let (path, query) = match page.split_once('?') {
+            Some((path, query)) => (path, Some(query)),
+            None => (page, None),
+        };
+        url.set_path(path);
+        url.set_query(query);
         url.set_fragment(None);
         show(app, url.as_str());
     }
@@ -199,18 +220,37 @@ pub fn show_cabinet(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{start_of, Start};
+    use crate::cli::Opens;
 
     #[test]
     fn the_window_opens_on_the_cabinet_first_run_big_picture_or_the_library() {
-        assert_eq!(start_of(true, true, true), Start::Cabinet);
-        // Set to open in Big Picture with no server yet: the first-run window.
-        assert_eq!(start_of(false, true, true), Start::FirstRun);
-        assert_eq!(start_of(false, true, false), Start::FirstRun);
-        assert_eq!(start_of(false, false, true), Start::BigPicture);
-        assert_eq!(start_of(false, false, false), Start::Library);
+        let first = |opens| start_of(opens, true, true, false);
+        // Set to open in Big Picture with no server yet: the setup, in a window.
+        assert_eq!(first(Opens::Window), Start::FirstRun(Opens::Window));
+        assert_eq!(first(Opens::BigPicture), Start::FirstRun(Opens::BigPicture));
+        assert_eq!(first(Opens::Cabinet), Start::FirstRun(Opens::Cabinet));
+        let ready = |opens, setting| start_of(opens, false, setting, false);
+        assert_eq!(ready(Opens::Cabinet, true), Start::Cabinet);
+        assert_eq!(ready(Opens::BigPicture, false), Start::BigPicture);
+        assert_eq!(ready(Opens::Window, true), Start::BigPicture);
+        assert_eq!(ready(Opens::Window, false), Start::Library);
         assert_eq!(Start::Cabinet.page(), "kiosk");
-        assert_eq!(Start::FirstRun.page(), "setup");
+        assert_eq!(Start::FirstRun(Opens::Window).page(), "setup");
         assert_eq!(Start::BigPicture.page(), "bigpicture?free=1");
         assert_eq!(Start::Library.page(), "");
+    }
+
+    #[test]
+    fn a_cabinet_with_a_pin_is_not_set_up_without_it() {
+        assert_eq!(start_of(Opens::Cabinet, true, false, true), Start::Cabinet);
+    }
+
+    #[test]
+    fn setup_has_the_screen_only_when_the_command_line_asked() {
+        assert!(!Start::FirstRun(Opens::Window).fullscreen());
+        assert!(Start::FirstRun(Opens::BigPicture).fullscreen());
+        assert!(Start::FirstRun(Opens::Cabinet).fullscreen());
+        assert!(Start::Cabinet.fullscreen() && Start::BigPicture.fullscreen());
+        assert!(!Start::Library.fullscreen());
     }
 }
