@@ -371,8 +371,9 @@ pub fn run() {
             // the one the Tauri window polls.
             let link_core = core_setup.clone();
             // A phone started by a link (#626, an arcade's QR code) hands
-            // that first URL to `get_current`, not to the listener below.
-            #[cfg(mobile)]
+            // that first URL to `get_current`, not to the listener below.  So
+            // does macOS, which delivers it before this setup runs (#645).
+            #[cfg(any(mobile, target_os = "macos"))]
             if let Ok(Some(urls)) = app.deep_link().get_current() {
                 for raw in urls {
                     match crate::domain::deeplink::parse_deeplink(raw.as_str()) {
