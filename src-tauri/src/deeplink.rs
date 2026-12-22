@@ -98,20 +98,6 @@ fn in_app_bundle(exe: &std::path::Path) -> bool {
             .is_some_and(|extension| extension == "app")
 }
 
-#[cfg(test)]
-mod bundle_tests {
-    use super::in_app_bundle;
-    use std::path::Path;
-
-    #[test]
-    fn only_an_app_bundle_handles_links() {
-        let app = "/Applications/RomMArcade.app/Contents/MacOS/RomMArcade";
-        assert!(in_app_bundle(Path::new(app)));
-        assert!(!in_app_bundle(Path::new("/tmp/target/release/RomMArcade")));
-        assert!(!in_app_bundle(Path::new("/tmp/Contents/MacOS/RomMArcade")));
-    }
-}
-
 /// Register the configured schemes (where the shell does it at runtime) and
 /// report the outcome.  The full error stays in the log; the payload carries a
 /// cause-shaped reason.
@@ -213,5 +199,19 @@ mod tests {
             short_error("something else"),
             "the URL handler could not be registered"
         );
+    }
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::in_app_bundle;
+    use std::path::Path;
+
+    #[test]
+    fn only_an_app_bundle_handles_links() {
+        let app = "/Applications/RomMArcade.app/Contents/MacOS/RomMArcade";
+        assert!(in_app_bundle(Path::new(app)));
+        assert!(!in_app_bundle(Path::new("/tmp/target/release/RomMArcade")));
+        assert!(!in_app_bundle(Path::new("/tmp/Contents/MacOS/RomMArcade")));
     }
 }
