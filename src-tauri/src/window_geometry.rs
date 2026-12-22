@@ -21,7 +21,7 @@
 //! The pure half (`parse`, `clamp`, `fit`, `fills_display`) needs no window
 //! handle and is what the unit tests drive; the rest is a thin Tauri binding.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -201,14 +201,15 @@ pub fn is_wayland() -> bool {
 
 // ------------------------------------------------------------ Tauri side ---
 
-/// What the saver last wrote, so an unchanged rect is not rewritten.
-type Written = (Option<f64>, Option<f64>, Option<f64>, Option<f64>, bool);
-
 #[cfg(desktop)]
 mod desktop {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
     use tauri::{AppHandle, Manager, PhysicalSize, WebviewWindow};
+
+    /// What the saver last wrote, so an unchanged rect is not rewritten.
+    type Written = (Option<f64>, Option<f64>, Option<f64>, Option<f64>, bool);
 
     /// Set while a boot-time maximize is still settling: the moment between
     /// "restored at 1000x640" and "maximized" must not write the restored rect
