@@ -7,6 +7,7 @@ import type { ControllerStatus } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { CONTROLLER_PROFILE_NAMES, mappingRows } from '@/lib/controllerProfile'
+import { isTv } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import InputHint from '../ui/InputHint.vue'
 
@@ -30,11 +31,13 @@ const profileOptions = computed(() => info.value?.profiles?.length
   ])
 const selectedProfile = computed(() => info.value?.override || 'auto')
 const activeProfile = computed(() => info.value?.profile || 'keyboard')
-const activeLabel = computed(() => info.value?.profile_label
+/** A TV's remote is a keyboard to the app, which has no names for its keys. */
+const remote = computed(() => isTv() && activeProfile.value === 'keyboard')
+const activeLabel = computed(() => (remote.value ? 'Remote' : info.value?.profile_label)
   || CONTROLLER_PROFILE_NAMES[activeProfile.value as keyof typeof CONTROLLER_PROFILE_NAMES]
   || activeProfile.value)
 const controllers = computed(() => info.value?.controllers || [])
-const rows = computed(() => info.value?.mappings?.length
+const rows = computed(() => info.value?.mappings?.length && !remote.value
   ? info.value.mappings
   : mappingRows(activeProfile.value))
 const startExitsGame = computed(() => info.value?.start_exits_game !== false)
@@ -121,8 +124,14 @@ onMounted(() => { void load() })
         </div>
       </div>
       <p v-else-if="!loading" class="note">
-        No controller detected. Big Picture uses the keyboard: arrows move, Enter plays, Esc goes back.
-        An Xbox, PlayStation, Switch, arcade stick or keyboard encoder is detected when you plug it in.
+        <template v-if="remote">
+          No controller detected. Big Picture uses the remote: arrows move, OK plays, Back goes back.
+          An Xbox, PlayStation or Switch controller is detected when you pair it with the TV or plug it in.
+        </template>
+        <template v-else>
+          No controller detected. Big Picture uses the keyboard: arrows move, Enter plays, Esc goes back.
+          An Xbox, PlayStation, Switch, arcade stick or keyboard encoder is detected when you plug it in.
+        </template>
       </p>
 
       <div class="field" style="margin-top:16px">

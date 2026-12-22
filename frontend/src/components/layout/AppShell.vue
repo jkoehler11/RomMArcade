@@ -25,7 +25,7 @@ import WindowControls from '@/components/layout/WindowControls.vue'
 import MachinePicker from '@/components/layout/MachinePicker.vue'
 import { useArcades } from '@/composables/useArcades'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
-import { isAndroidShell, isTauri } from '@/lib/tauri'
+import { isAndroidShell, isPhone, isTauri } from '@/lib/tauri'
 import { scrollPageByKey, setPageScroller } from '@/lib/pageScroll'
 import { artUnderBar } from '@/lib/heroBar'
 
@@ -107,7 +107,7 @@ const settingsActive = computed(() => route.path.startsWith('/settings') || rout
 const tauriShell = isTauri() && !isAndroidShell()
 // A phone links arcades (#626): the picker in the header and "Scan a machine"
 // in the drawer.  A phone that chose an arcade last time opens on it.
-const phone = isAndroidShell()
+const phone = isPhone()
 const router = useRouter()
 const machines = useArcades()
 onMounted(async () => {

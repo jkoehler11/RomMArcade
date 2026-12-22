@@ -19,6 +19,22 @@ export function isAndroidShell(): boolean {
   return isTauri() && /\bAndroid\b/.test(navigator.userAgent)
 }
 
+/**
+ * The Android app on a TV or a TV box.  The app's own server marks the page
+ * (`<html data-tv>`, front/mod.rs), so this is known before anything is drawn.
+ */
+export function isTv(): boolean {
+  return isAndroidShell() && document.documentElement.hasAttribute('data-tv')
+}
+
+/**
+ * The Android app in a hand: it links and manages other machines.  A TV is one
+ * of those machines, played like a cabinet.
+ */
+export function isPhone(): boolean {
+  return isAndroidShell() && !isTv()
+}
+
 export type ResizeDirection =
   | 'East'
   | 'North'

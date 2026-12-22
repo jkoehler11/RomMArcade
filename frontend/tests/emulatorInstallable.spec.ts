@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup, uninstallable } from '@/lib/emulatorState'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { apkMethod, finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup, uninstallable } from '@/lib/emulatorState'
 
 describe('installable', () => {
   it('is true only when an install method applies to this machine', () => {
@@ -90,5 +90,39 @@ describe('the steps done once inside an Android emulator', () => {
   it('show again when what was kept cannot be read', () => {
     localStorage.setItem('rommarcade.emulatorSetupDone', '{broken')
     expect(pendingSetup(['A step.'])).toEqual(['A step.'])
+  })
+})
+
+describe('on a TV', () => {
+  const store = { id: 'android', type: 'manual', applicable: true, available: false, source: 'https://play.google.com/store/apps/details?id=org.x' }
+  const own = { id: 'android-website', type: 'manual', applicable: true, available: false, source: 'https://x.test/download', apk: { package: 'org.x' } }
+
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14; SmartTV 4K)' })
+    vi.stubGlobal('__TAURI_INTERNALS__', {})
+    document.documentElement.setAttribute('data-tv', '')
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.documentElement.removeAttribute('data-tv')
+  })
+
+  it('offers the store and the emulator\'s own build, never a web page', () => {
+    expect(installSource({ install_methods: [store, own] }, true)).toBe(store.source)
+    expect(apkMethod({ install_methods: [store, own] })?.id).toBe('android-website')
+    expect(installSource({ install_methods: [own] }, true)).toBeNull()
+    expect(installable({ install_methods: [own] }, true)).toBe(true)
+    expect(installable({ install_methods: [{ ...own, apk: null, needs_browser: true }] }, true)).toBe(false)
+  })
+
+  it('says why nothing installs', () => {
+    expect(notInstallableLine(true, { install_state: 'unsupported_cpu' })).toBe('Not made for this TV\'s processor')
+    expect(notInstallableLine(true)).toBe('No version for TVs')
+  })
+
+  it('leaves a phone the page and the store', () => {
+    document.documentElement.removeAttribute('data-tv')
+    expect(apkMethod({ install_methods: [own] })).toBeNull()
+    expect(installSource({ install_methods: [own] }, true)).toBe(own.source)
   })
 })

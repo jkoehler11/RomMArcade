@@ -296,12 +296,10 @@ fn on_shared_storage(
         return Err(error);
     }
     if !crate::android::storage_granted() {
-        crate::android::ask_storage();
+        let opened = crate::android::ask_storage();
         let mut error = CommandError::new(
             409,
-            "Turn on \"Allow access to manage all files\" for RomMArcade on the page that just \
-             opened, then press Play again. Emulators can only open games kept in shared storage."
-                .to_string(),
+            crate::android::storage_help(opened, "press Play again"),
         );
         error
             .extra

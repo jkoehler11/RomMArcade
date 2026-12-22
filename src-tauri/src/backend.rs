@@ -117,11 +117,16 @@ impl Service {
 /// "Open in Big Picture when RomMArcade starts" (#623): an arcade opens on
 /// Big Picture without a PIN lock.  The phone app always opens on its library.
 fn starts_in_big_picture(app: &AppHandle) -> bool {
-    if cfg!(mobile) {
+    if is_phone() {
         return false;
     }
     let core = app.state::<Arc<CoreState>>();
     core.status.config().start_big_picture()
+}
+
+/// The phone app is played as itself; a TV is set up and opened as an arcade.
+fn is_phone() -> bool {
+    cfg!(mobile) && !crate::is_tv()
 }
 
 /// The first-run window: room for the setup's two cards and its QR code.
@@ -131,7 +136,7 @@ const FIRST_RUN_SIZE: (f64, f64) = (1100.0, 780.0);
 /// opens on the first-run setup.  The phone app has its own first screen inside
 /// the app.
 fn first_run(app: &AppHandle) -> bool {
-    if cfg!(mobile) {
+    if is_phone() {
         return false;
     }
     let core = app.state::<Arc<CoreState>>();
@@ -150,6 +155,11 @@ enum Start {
 }
 
 fn start_for(app: &AppHandle, opens: Opens) -> Start {
+    // A TV has no command line: its setup leads to Big Picture, as
+    // `rommarcade bigpicture` does.
+    if crate::is_tv() && first_run(app) {
+        return Start::FirstRun(Opens::BigPicture);
+    }
     let core = app.state::<Arc<CoreState>>();
     let has_pin = core.status.config().has_lock_pin();
     start_of(opens, first_run(app), starts_in_big_picture(app), has_pin)

@@ -61,7 +61,8 @@ jobs:
         run: |
           export ROMMARCADE_BUILD="${HEAD_SHA:0:7}"
           npm ci --no-audit --no-fund
-          npx tauri android build --apk --target aarch64 --target x86_64
+          # armv7: most Google TV boxes run a 32-bit Android on a 64-bit chip.
+          npx tauri android build --apk --target aarch64 --target armv7 --target x86_64
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           mkdir dist
           unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk

@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import type { InstalledRom, Platform, Rom, ControllerStatus, GameSession } from '@/api/types'
-import { isTauri, tauriWindowMinimize, tauriWindowRestore } from '@/lib/tauri'
+import { isAndroidShell, isTauri, isTv, tauriWindowMinimize, tauriWindowRestore } from '@/lib/tauri'
+import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
@@ -22,6 +23,10 @@ const status = useStatusStore()
 const toasts = useToasts()
 
 const route = ref(parseHash())
+// Android gives the screen to the emulator by itself, and tells the app nothing
+// about the game until the player comes back.
+const android = isAndroidShell()
+const tv = isTv()
 
 // Big Picture from the sidebar is a view, not a locked kiosk.  The `free=1`
 // query marks that visit and only takes effect while kiosk mode is off: a real
@@ -35,6 +40,8 @@ const freeEntry = (() => {
 })()
 const kioskEnabled = computed(() => Boolean((status.status.value?.lock ?? status.status.value?.kiosk)?.enabled))
 const freeMode = computed(() => freeEntry && !kioskEnabled.value)
+// On a TV the button is the way to the library; Back is the way out.
+const exitLabel = computed(() => (tv && freeMode.value ? 'Library' : 'Exit'))
 const busy = ref(false)
 // The Exit sheet is the only dialog the cabinet can raise: it belongs to a
 // live operator session, so `dialogIsOpen()` is the same fact as `exitOpen`.
@@ -109,7 +116,7 @@ function startBootClock(): void {
     // A tick can land after the environment is gone (#363): `window` is the
     // first thing to disappear, and the interval is the last thing to stop.
     if (typeof window === 'undefined' || unmounted) return
-    if (status.status.value === null && !status.fatal.value) bootElapsed.value += 1
+    if ((status.status.value === null && !status.fatal.value) || platformsQuery.isPending.value) bootElapsed.value += 1
     else stopBootClock()
   }, 1000)
 }
@@ -171,8 +178,16 @@ const installsQuery = useQuery({
   queryKey: ['kiosk', 'installs'],
   queryFn: () => api.installs(),
   staleTime: 20_000,
+  // A linked phone installs and removes games while Big Picture is up.  This
+  // asks only this machine; RomM is read again when the list has changed.
+  refetchInterval: 10_000,
 })
 const installs = computed<InstalledRom[]>(() => installsQuery.data.value?.installs || [])
+watch(() => installsQuery.data.value && installs.value.map((game) => game.rom_id).sort().join(), (now, before) => {
+  if (before === undefined || now === before) return
+  void platformsQuery.refetch()
+  if (route.value.slug) void romsQuery.refetch()
+})
 
 /** An install row as the card component reads it: `id` and `cover` only. */
 function cardOf(entry: InstalledRom): Rom {
@@ -288,6 +303,7 @@ async function launch(rom: Rom): Promise<void> {
   if (busy.value) return
   busy.value = true
   const name = rom.name || 'game'
+  const from = document.activeElement as HTMLElement | null
   const attempt: LaunchAttempt = {
     controller: new AbortController(),
     slow: 0,
@@ -329,6 +345,12 @@ async function launch(rom: Rom): Promise<void> {
     launching.value = false
     launchSlow.value = false
     if (launchAttempt === attempt) launchAttempt = undefined
+    if (android) {
+      startedOnAndroid = name
+      // The page under the overlay lost the ring; OK should work on the way back.
+      later(() => focusAgain(from), 0)
+      return
+    }
     const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
     activeGame.value = { active: true, rom_id: rom.id, name: rom.name, game_mode: true }
     gameWasActive = true
@@ -458,6 +480,20 @@ function focusState(): boolean {
   const target = connection.value?.retry ? retryButton.value : exitButton.value
   target?.focus({ preventScroll: true })
   return Boolean(target)
+}
+
+// The shelves can come seconds after the page, from a slow machine or server:
+// the first press of OK then has a game to play.
+watch(() => showShelves.value && shelfCards.value.length > 0, (here) => {
+  // While there was nothing to play, the way out had the ring.
+  if (here) later(() => (document.activeElement === exitButton.value ? focusFirst() : focusAgain(null)), 30)
+}, { flush: 'post' })
+
+/** The ring back where it was, if nothing else has it by now. */
+function focusAgain(from: HTMLElement | null): void {
+  if (document.activeElement && document.activeElement !== document.body) return
+  if (from?.isConnected) from.focus({ preventScroll: true })
+  else focusFirst()
 }
 
 function focusFirst(): boolean {
@@ -619,7 +655,8 @@ const activeProfile = computed(() => {
   }
   return summary?.profile || 'keyboard'
 })
-const promptLabels = computed(() => controllerSummary.value?.profile === activeProfile.value && controllerSummary.value?.labels
+const remote = computed(() => tv && activeProfile.value === 'keyboard')
+const promptLabels = computed(() => !remote.value && controllerSummary.value?.profile === activeProfile.value && controllerSummary.value?.labels
   ? controllerSummary.value.labels
   : labelsForProfile(activeProfile.value))
 const hints = computed(() => shelfHints(activeProfile.value))
@@ -660,7 +697,28 @@ async function refreshGameSession(): Promise<void> {
   }
 }
 
+/** The game Android started, until the player is back from it. */
+let startedOnAndroid = ''
+
+/** Back from the emulator: its save goes to RomM, and the shelves move. */
+async function backFromAndroidGame(): Promise<void> {
+  if (!startedOnAndroid || document.hidden) return
+  const name = startedOnAndroid
+  startedOnAndroid = ''
+  toasts.toast(`Back from ${name}`, 'good')
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('core_play_returned')
+  } catch {
+    // The shelves still refresh; a failed upload shows in the log.
+  }
+  // Played now, the game may have moved to the front of its shelf.
+  await Promise.all([installsQuery.refetch(), romsQuery.refetch(), platformsQuery.refetch()])
+  later(() => focusAgain(null), 0)
+}
+
 function startGamePoll(): void {
+  if (android) return
   const fn = (api as unknown as { gameSession?: () => Promise<GameSession> }).gameSession
   if (typeof fn !== 'function') return
   const tick = async () => {
@@ -821,6 +879,8 @@ let leavingKiosk = false
 let shellFullscreen = true
 
 async function setKioskFullscreen(on: boolean): Promise<void> {
+  // An Android app always has the whole screen.
+  if (android) return
   try {
     const result = await api.windowFullscreen(on)
     if (result && result.supported === false) {
@@ -840,7 +900,7 @@ async function setKioskFullscreen(on: boolean): Promise<void> {
 }
 
 function armFullscreenLock(): void {
-  if (fullscreenTimer !== undefined) return
+  if (android || fullscreenTimer !== undefined) return
   fullscreenTimer = window.setInterval(() => {
     if (unmounted || leavingKiosk || !shellFullscreen) return
     void setKioskFullscreen(true)
@@ -862,6 +922,15 @@ function onFullscreenChange(): void {
   if (unmounted || leavingKiosk || shellFullscreen || document.fullscreenElement) return
   void setKioskFullscreen(true)
 }
+
+// Back on a remote: out of a sheet, out of a platform, then out of the app.
+useTvBack(() => {
+  if (launching.value) return true
+  if (dialogIsOpen()) dismissDialog()
+  else if (route.value.slug) go('')
+  else return false
+  return true
+})
 
 let chordUsed = false
 
@@ -1158,6 +1227,7 @@ function unlatchEnginePad(): void {
  */
 function onVisibilityChange(): void {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') bPressedAt = 0
+  if (android) void backFromAndroidGame()
 }
 
 // A defaulted parameter rather than an inline read: a spec can hand in a
@@ -1327,7 +1397,7 @@ onBeforeUnmount(() => {
            while the strip keeps its top-right Exit and the clock keeps the
            same spacing.  A span, not a button, so the cabinet still has exactly
            one Exit control. -->
-      <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">Exit</span>
+      <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">{{ exitLabel }}</span>
     </header>
 
     <!-- Only keys that work on this device, and only entries nothing else on
@@ -1414,7 +1484,7 @@ onBeforeUnmount(() => {
            screenshot of this line at t+18 could not say whether the deadline
            had fired or the payload was a different null (#330). -->
       <div
-        v-else-if="status.status.value === null"
+        v-else-if="status.status.value === null || platformsQuery.isPending.value"
         class="kiosk-empty"
         :data-boot-elapsed="bootElapsed"
         :data-fatal="status.fatal.value ? 'set' : 'empty'"
@@ -1427,8 +1497,9 @@ onBeforeUnmount(() => {
         <p>Change it in Settings on the desktop.</p>
       </div>
       <div v-else class="kiosk-empty">
-        <h2>This cabinet has no games installed yet.</h2>
-        <p>An operator can install them from the library, or leave Big Picture and do it here.</p>
+        <h2>{{ tv ? 'No games on this TV yet.' : 'This cabinet has no games installed yet.' }}</h2>
+        <p v-if="tv">Install them from the RomMArcade app on the phone that set up this TV, or press OK to open the library here.</p>
+        <p v-else>An operator can install them from the library, or leave Big Picture and do it here.</p>
       </div>
     </section>
 
@@ -1493,7 +1564,7 @@ onBeforeUnmount(() => {
       :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
       :inert="launching ? true : undefined"
       @click="requestExit"
-    >Exit</button>
+    >{{ exitLabel }}</button>
     <div v-if="launching" class="kiosk-launch" role="status" aria-live="polite">
       <span class="kiosk-launch-ring" aria-hidden="true" />
       <p class="kiosk-launch-title">Starting {{ launchingName }}</p>

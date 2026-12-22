@@ -1,6 +1,6 @@
 # Android (preview)
 
-RomMArcade runs on Android phones and tablets from the same code as the desktop app: the same Rust
+RomMArcade runs on Android phones and tablets, and on [Google TV](#google-tv-and-android-tv), from the same code as the desktop app: the same Rust
 core, the same page and the same EmuLibrary library, built for Android with Tauri's mobile target.
 It is a preview: every release carries an APK, and CI builds one on every change.
 
@@ -51,7 +51,7 @@ Most use RetroArch. The others are Dolphin, PPSSPP, DuckStation, ARMSX2, NetherS
 melonDS, Azahar, Lime3DS, Eden, Cemu, Vita3K, aPS3e, aX360e, X1 BOX, BachataS4 and MAME4droid. Android hides other apps unless an app
 names them, so this list lives in the app's manifest and a test keeps it in step with EmuLibrary.
 
-Android does not let one app install another. An emulator row whose install method is the Play
+On a phone or tablet an emulator row whose install method is the Play
 Store or a downloads page says **Play Store** or **Open page**; the button opens that page, and
 the list refreshes when you come back to RomMArcade.
 
@@ -113,13 +113,72 @@ settings; Android hides those files from every other app, so the **Emulators** p
   folder (VMUs included) to a folder you pick, such as `RomMArcade/flycast-home`; **Import**
   copies one back. Export before switching emulator or before uninstalling Flycast.
 
+## Google TV and Android TV
+
+The same APK runs on a TV with Google TV or Android TV and on TV boxes, 32-bit ones included. A TV is
+played like a cabinet: RomMArcade opens in Big Picture, and the first start shows a QR code to scan
+with your phone.
+
+### Install it on a TV
+
+A TV has no web browser, so a computer on the same network installs the APK once:
+
+1. On the TV, open **Settings → System → About** and press OK on **Android TV OS build** seven times.
+2. Open **Settings → System → Developer options** and turn on **USB debugging**.
+3. On the computer, run `adb connect <the TV's address>:5555`, then
+   `adb install -r --user 0 RomMArcade-<version>-android.apk`. The TV asks once whether to allow the
+   computer. `--user 0` installs it for the main profile only: without it a TV with several profiles
+   lists RomMArcade twice under **Install unknown apps**, and only one of the two is yours.
+
+A TV that has **Wireless debugging** instead shows a port of its own there; pair with `adb pair`
+first. Later versions install from RomMArcade itself, under **Updates**.
+
+### First start
+
+1. The TV shows a QR code. On your phone, open RomMArcade, tap **Scan a machine** and scan it. The
+   TV puts up a new code by itself when one runs out. **Set up without a phone** lets you type the
+   address with the remote.
+2. Approve the TV on the phone. That signs it in to RomM.
+3. Allow file access, so emulators can read the games. Android 13 and later open a page for it.
+   Android 11 and 12 have no such page on a TV: run the command RomMArcade shows on the computer, and
+   the setup goes on by itself.
+
+   ```bash
+   adb shell appops set --uid com.rommarcade.app MANAGE_EXTERNAL_STORAGE allow
+   ```
+
+Big Picture opens after that, and every time RomMArcade starts. **Settings → Kiosk** has the switch.
+
+### With the remote or a controller
+
+The arrows move, OK presses, and Back goes back; Back in Big Picture shows the TV's home screen.
+**Library** at the top of Big Picture opens the rest of the app: the library, the emulators and the
+settings. Most emulators need a controller for the games themselves.
+
+### Emulators on a TV
+
+**Emulators** lists only what runs on the TV. **Play Store** opens the emulator in the TV's store.
+**Install** downloads the emulator's own build for the TV's processor, checks it and hands it to
+Android, which asks you to confirm. The first time, turn on RomMArcade on the page for unknown apps.
+Android 11 closes RomMArcade when you do: open it again and press **Install** once more.
+
+For RetroArch, use **Play Store**. Google Play Protect stops its own download ("Unsafe app blocked"),
+because that build targets an old Android; **More details → Install anyway** gets past it.
+
+Many TV boxes run a 32-bit Android even on a 64-bit chip. RetroArch, PPSSPP, Flycast and melonDS have
+32-bit builds. Dolphin, the PlayStation 2, 3 and 4 emulators, Azahar, Vita3K, Eden and Cemu do not, and
+the list says so.
+
+Games go to the TV's own storage, which is small on many boxes.
+
 ## Linking an arcade or a desktop
 
 Scan a machine's QR code with the phone and two things happen: the machine signs in to RomM without
-anyone typing a password on it, and the phone can manage its games. It is the same for **Arcade** and
-**Desktop**.
+anyone typing a password on it, and the phone can manage its games. It is the same for **Arcade**,
+**Desktop** and a TV.
 
-**A new machine.** The first-run setup shows the code after you pick **Arcade** or **Desktop**.
+**A new machine.** The first-run setup shows the code after you pick **Arcade** or **Desktop**; a TV
+shows it at once.
 **Set up without a phone** goes to the server step instead.
 
 **A machine that is set up already.** Open **Settings → Phone** on it and press **Link a phone**. It
@@ -164,6 +223,7 @@ encrypted, so someone on your network could see which games are listed.
 
 - Starting a game on a linked machine, or changing its settings, from the phone (#627).
 - Managing a machine from another network.
+- On a TV: Dolphin's save folder, which is connected with a file picker TVs do not have.
 - Kiosk mode, the tray, window controls and the Windows/Linux updater are desktop features and
   are left out.
 

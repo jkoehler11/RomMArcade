@@ -480,15 +480,16 @@ pub fn android_may_install() -> Result<(), String> {
     Ok(())
 }
 
-/// Hand the APK to Android's package installer and wait for its answer.
-pub fn install_android(package: &Path) -> Result<(), String> {
+/// Hand `file`, the APK of `package`, to Android's package installer and wait
+/// for its answer.  No package means RomMArcade itself.
+pub fn install_android(file: &Path, package: &str) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
-        crate::android::install_apk(package)
+        crate::android::install_apk(file, package)
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = package;
+        let _ = (file, package);
         Err("Only the Android app installs an APK.".into())
     }
 }

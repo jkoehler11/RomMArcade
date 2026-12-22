@@ -7,6 +7,8 @@
  * reads on their own controller: Xbox A/B, PlayStation Cross/Circle, Switch's
  * labelled A/B, or an arcade stick's Stick / Button 1 / Button 2 / Start.
  */
+import { isTv } from '@/lib/tauri'
+
 export type ControllerProfile = 'keyboard' | 'xbox' | 'playstation' | 'nintendo' | 'arcade' | 'generic'
 
 export interface PromptLabels {
@@ -27,6 +29,9 @@ export const CONTROLLER_LABELS: Record<ControllerProfile, PromptLabels> = {
   generic: { move: 'D-pad', accept: 'A', back: 'B', prev: 'LB', next: 'RB', start: 'Start' },
 }
 
+/** A TV with no controller has its remote, whose keys arrive as a keyboard's. */
+const REMOTE_LABELS: PromptLabels = { move: 'Arrows', accept: 'OK', back: 'Back', start: '' }
+
 export const CONTROLLER_PROFILE_NAMES: Record<ControllerProfile, string> = {
   keyboard: 'Keyboard',
   xbox: 'Xbox controller',
@@ -40,12 +45,14 @@ const PROFILE_IDS = new Set<string>(Object.keys(CONTROLLER_LABELS))
 
 export function labelsForProfile(profile: string | undefined | null): PromptLabels {
   const key = String(profile || '').toLowerCase()
+  if (key === 'keyboard' && isTv()) return { ...REMOTE_LABELS }
   if (PROFILE_IDS.has(key)) return { ...CONTROLLER_LABELS[key as ControllerProfile] }
   return { ...CONTROLLER_LABELS.generic }
 }
 
 export function profileName(profile: string | undefined | null): string {
   const key = String(profile || '').toLowerCase()
+  if (key === 'keyboard' && isTv()) return 'Remote'
   if (PROFILE_IDS.has(key)) return CONTROLLER_PROFILE_NAMES[key as ControllerProfile]
   return CONTROLLER_PROFILE_NAMES.generic
 }

@@ -6,6 +6,7 @@ import PrimeVue from 'primevue/config'
 import { createQueryClient } from './api/queryClient'
 import { RomMArcadePreset } from './theme'
 import KioskApp from './kiosk/KioskApp.vue'
+import { startTvBack } from './lib/tvBack'
 
 // Hide the webview's native right-click menu on the cabinet too; the shelf's
 // own action menus call preventDefault themselves and stay unaffected.
@@ -24,3 +25,4 @@ app.use(PrimeVue, {
   ripple: false,
 })
 app.mount('#app')
+void startTvBack()

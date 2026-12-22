@@ -1178,6 +1178,10 @@ export interface InstallMethod {
   applicable?: boolean
   available?: boolean
   reason?: string | null
+  /** Android: the emulator's own build for this processor, which the app can install. */
+  apk?: { package?: string; version?: string } | null
+  /** Android TV: the page needs a web browser, which a TV has not. */
+  needs_browser?: boolean
   /** The install page for a manual method (Play Store or the emulator's downloads). */
   source?: string | null
   notes?: string[]

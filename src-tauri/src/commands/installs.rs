@@ -195,13 +195,9 @@ pub async fn core_install(
     // A phone downloads into shared storage, which needs All files access.
     #[cfg(target_os = "android")]
     if !crate::android::storage_granted() {
-        crate::android::ask_storage();
-        let mut error = CommandError::new(
-            409,
-            "Turn on \"Allow access to manage all files\" for RomMArcade on the page that just \
-             opened, then install again. Games are kept in shared storage so emulators can open them."
-                .to_string(),
-        );
+        let opened = crate::android::ask_storage();
+        let mut error =
+            CommandError::new(409, crate::android::storage_help(opened, "install again"));
         error
             .extra
             .insert("needs_storage_access".into(), serde_json::json!(true));
