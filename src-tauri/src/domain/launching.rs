@@ -145,8 +145,8 @@ fn place_ryujinx(display: &Value, config_root: &Path) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Ask for one display.  RetroArch takes an index from an extra config file,
-/// SDL programs read theirs from the environment, and the desktop has the last
+/// Ask for one display.  RetroArch takes a number from an extra config file,
+/// counted from one because zero is "any" to it.  SDL programs read theirs from the environment, and the desktop has the last
 /// word.  `write` is off for a dry run.
 pub fn apply_display(
     command: &mut Vec<String>,
@@ -174,7 +174,8 @@ pub fn apply_display(
         return;
     }
     let file = data_dir.join("launch-display.cfg");
-    let line = format!("video_monitor_index = \"{index}\"\n");
+    let monitor = display["x11_index"].as_i64().unwrap_or(index) + 1;
+    let line = format!("video_monitor_index = \"{monitor}\"\n");
     if write && super::saves::write_atomic(&file, line.as_bytes()).is_err() {
         return;
     }
@@ -511,6 +512,12 @@ mod tests {
         apply_display(&mut command, &mut env, &display, "retroarch", &dir, true);
         assert!(command[4].starts_with("--appendconfig="));
         assert_eq!(env["SDL_VIDEO_WINDOW_POS"], "1920,0");
+        let written = std::fs::read_to_string(dir.join("launch-display.cfg")).unwrap();
+        assert_eq!(written, "video_monitor_index = \"2\"\n");
+        // X11 can list the same screens in another order.
+        let mut display = display;
+        display["x11_index"] = json!(0);
+        apply_display(&mut command, &mut env, &display, "retroarch", &dir, true);
         let written = std::fs::read_to_string(dir.join("launch-display.cfg")).unwrap();
         assert_eq!(written, "video_monitor_index = \"1\"\n");
         std::fs::remove_dir_all(dir).unwrap();
