@@ -6,13 +6,14 @@
 
 <p align="center">
   <b>Your RomM library, in an arcade shell.</b><br>
+  A <a href="https://github.com/rommapp/romm">RomM</a> client and game launcher for Windows, macOS, Linux and Android.<br>
   Browse the shelf. Install in one click. Play through EmuLibrary.<br>
   Saves, notes, achievements, soundtracks and collections come with it.
 </p>
 
 <p align="center">
   <a href="https://github.com/jkoehler11/RomMArcade/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/jkoehler11/RomMArcade?style=for-the-badge&color=55f2a4&labelColor=0b1220"></a>
-  <img alt="Linux and Windows" src="https://img.shields.io/badge/desktop-Linux%20%7C%20Windows-39e6ff?style=for-the-badge&labelColor=0b1220">
+  <img alt="Linux, Windows and macOS" src="https://img.shields.io/badge/desktop-Linux%20%7C%20Windows%20%7C%20macOS-39e6ff?style=for-the-badge&labelColor=0b1220">
   <img alt="Android preview" src="https://img.shields.io/badge/Android-preview-ffc857?style=for-the-badge&logo=android&logoColor=white&labelColor=0b1220">
   <img alt="RomM 5.x" src="https://img.shields.io/badge/RomM-5.x-ff4fd8?style=for-the-badge&labelColor=0b1220">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/jkoehler11/RomMArcade?style=for-the-badge&labelColor=0b1220"></a>
@@ -27,6 +28,15 @@
   <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
   <a href="https://chat.koehlerkilleen.org/signup_user_complete/?id=8y5fzfzz9tdaxkw8ypo93f1ezo"><img alt="Join the Mattermost team" src="https://img.shields.io/badge/Mattermost-Join%20the%20team-0058CC?logo=mattermost&logoColor=white&style=flat-square"></a>
+</p>
+
+<p align="center">
+  <b>Download the latest release:</b><br>
+  <a href="https://github.com/jkoehler11/RomMArcade/releases/latest">Windows</a> (<code>.exe</code>) ·
+  <a href="https://github.com/jkoehler11/RomMArcade/releases/latest">macOS</a> (<code>.pkg</code>) ·
+  <a href="https://github.com/jkoehler11/RomMArcade/releases/latest">Linux</a> (<code>.AppImage</code>) ·
+  <a href="https://github.com/jkoehler11/RomMArcade/releases/latest">Android preview</a> (<code>.apk</code>)<br>
+  <sub>You need your own RomM server. <a href="#1-install">Install steps for each platform</a>.</sub>
 </p>
 
 <p align="center">
