@@ -390,7 +390,8 @@ pub fn prune_setups(folder: &Path, keep: Option<&Path>) {
     let mut setups = Vec::new();
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.starts_with("rommarcade-") && name.ends_with(".part") {
+        // Android closes the app during an update, so its APK is still here.
+        if name.starts_with("rommarcade-") && (name.ends_with(".part") || name.ends_with(".apk")) {
             let _ = fs::remove_file(entry.path());
         } else if name.ends_with(".exe") {
             let modified = entry.metadata().and_then(|meta| meta.modified()).ok();
@@ -467,6 +468,29 @@ fn run_script(script: &Path) -> std::io::Result<std::process::Child> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command.spawn()
+}
+
+/// Android asks the player once whether RomMArcade may install apps.
+pub fn android_may_install() -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::may_install()
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(())
+}
+
+/// Hand the APK to Android's package installer and wait for its answer.
+pub fn install_android(package: &Path) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::install_apk(package)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = package;
+        Err("Only the Android app installs an APK.".into())
+    }
 }
 
 pub fn install_macos(package: &Path) -> Result<(), String> {

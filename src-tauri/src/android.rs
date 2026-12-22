@@ -115,6 +115,27 @@ pub fn open_url(url: &str) -> Result<(), String> {
     call("openUrl", json!({"url": url})).map(|_| ())
 }
 
+/// Whether Android lets RomMArcade reach devices on this network; `ask` shows
+/// its question first and waits for the answer.
+pub fn local_network(ask: bool) -> bool {
+    // A plugin that did not answer must not block a phone that is allowed.
+    call("localNetwork", json!({"ask": ask})).map_or(true, |answer| answer["granted"] != false)
+}
+
+/// Whether Android lets RomMArcade install its own update.  When it does not,
+/// this opens the setting that allows it.
+pub fn may_install() -> Result<(), String> {
+    if call("mayInstall", json!({}))?["allowed"] == true {
+        return Ok(());
+    }
+    Err("Android doesn't let RomMArcade install updates yet, so nothing was downloaded. Turn on Allow from this source on the page that opened, then try again.".into())
+}
+
+/// Install an update of RomMArcade.  Android closes the app when it works.
+pub fn install_apk(file: &Path) -> Result<(), String> {
+    call("installApk", json!({"path": file})).map(|_| ())
+}
+
 /// Whether the app may write to shared storage outside its own folders.
 pub fn storage_granted() -> bool {
     call("storageAccess", json!({}))

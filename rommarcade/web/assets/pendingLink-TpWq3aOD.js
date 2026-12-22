@@ -1,0 +1,1 @@
+var e=`rommarcade.pendingLink`;function t(t){sessionStorage.setItem(e,JSON.stringify({url:t,at:Date.now()}))}function n(){let t=sessionStorage.getItem(e);sessionStorage.removeItem(e);try{let{url:e,at:n}=JSON.parse(t||`{}`);return e&&Date.now()-Number(n)<6e5?e:``}catch{return``}}export{n,t};

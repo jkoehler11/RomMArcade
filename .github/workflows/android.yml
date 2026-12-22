@@ -12,8 +12,10 @@ permissions:
   contents: read
 
 jobs:
-  # A debug APK on every change, so a phone can try the branch (#625).
-  # Release signing comes later, with a key made once and kept as a secret.
+  # The release APK on every change, so a phone can try the branch (#625) and
+  # what is tried is what ships. It is signed with the release key, a
+  # repository secret; a pull request from a fork has no secrets and gets the
+  # repository's debug key instead. A tag without the key fails.
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -54,18 +56,34 @@ jobs:
       - name: Build the APK
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           export ROMMARCADE_BUILD="${HEAD_SHA:0:7}"
           npm ci --no-audit --no-fund
-          npx tauri android build --debug --apk --target aarch64 --target x86_64
+          npx tauri android build --apk --target aarch64 --target x86_64
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           mkdir dist
-          cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk \
-            "dist/RomMArcade-${version}-android-debug.apk"
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+            trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+            base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE"
+            packaging/android/sign.sh "$unsigned" "dist/RomMArcade-${version}-android.apk"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::A release needs the ANDROID_KEYSTORE_BASE64 secret" >&2
+            exit 1
+          else
+            tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+            "$tools/zipalign" -f -P 16 4 "$unsigned" dist/unsigned.apk
+            "$tools/apksigner" sign --ks src-tauri/gen/android/app/debug.keystore \
+              --ks-pass pass:android --out "dist/RomMArcade-${version}-android-debug-key.apk" dist/unsigned.apk
+            rm -f dist/unsigned.apk dist/*.idsig
+          fi
           ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: rommarcade-android-debug
+          name: rommarcade-android
           path: dist/*.apk
           if-no-files-found: error

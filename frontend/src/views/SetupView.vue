@@ -12,6 +12,7 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 import { focusStep, usePadInput } from '@/composables/usePadInput'
 import type { PadEvent } from '@/lib/padIntent'
 import { setupThen } from '@/lib/setupThen'
+import { takePendingLink } from '@/lib/pendingLink'
 import BadServers from '@/components/setup/BadServers.vue'
 import FirstRunFrame from '@/components/setup/FirstRunFrame.vue'
 
@@ -29,7 +30,8 @@ const status = useStatusStore()
 const toasts = useToasts()
 
 const step = ref(1)
-const url = ref(status.server.value.url || '')
+// A code scanned before signing in names the machine's RomM server.
+const url = ref(status.server.value.url || String(route.query.server || ''))
 const name = ref(status.server.value.name || '')
 const mode = ref<'pair' | 'token' | 'password'>('pair')
 const token = ref('')
@@ -54,8 +56,8 @@ let pairTimer: ReturnType<typeof setTimeout> | undefined
 let pairStarted = 0
 
 // How will you play? (#623): the first screen of a new install.  Arcade opens
-// in Big Picture every time and goes on to the phone screen; Desktop goes on
-// to the server step.  A phone is always played as itself, so it skips this.
+// in Big Picture every time; both go on to the phone screen, which can be
+// skipped.  A phone is always played as itself, so it skips this.
 type Machine = 'arcade' | 'desktop'
 const machine = ref<Machine | ''>('')
 const machineOffered = !isAndroidShell()
@@ -76,7 +78,7 @@ async function chooseMachine(choice: Machine): Promise<void> {
   try {
     await api.saveConfig({ setup: { machine: choice }, ui: { start_big_picture: choice === 'arcade' } })
     machine.value = choice
-    if (choice === 'arcade' && phoneOffered) await usePhone()
+    if (phoneOffered) await usePhone()
     else step.value = 1
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
@@ -149,7 +151,7 @@ const linkLine = computed(() => {
   const state = linkState.value
   switch (state?.phase) {
     case 'pairing':
-      return `Your phone sent ${state.server || 'a RomM server'}. Approve the arcade on your phone.`
+      return `Your phone sent ${state.server || 'a RomM server'}. Approve this machine on your phone.`
     case 'linked':
       return `Linked to ${state.server || 'RomM'}${state.user ? ` as ${state.user}` : ''}`
     case 'denied':
@@ -445,7 +447,8 @@ async function finish(): Promise<void> {
       window.location.replace('/bigpicture?free=1')
       return
     }
-    await router.replace('/')
+    const scanned = isAndroidShell() ? takePendingLink() : ''
+    await router.replace(scanned ? { path: '/link', query: { url: scanned } } : '/')
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   } finally {
@@ -558,7 +561,7 @@ onBeforeUnmount(() => {
       <template v-else-if="link">
         <div v-if="!linkOver && linkState?.phase !== 'linked'" class="phone-qr" role="img" :aria-label="`QR code for ${link.name}`" v-html="link.qr_svg" />
         <div class="phone-name">{{ link.name }}</div>
-        <p v-if="linkState?.phase === 'waiting'" class="sub">Scan this with the RomMArcade app on your phone.</p>
+        <p v-if="linkState?.phase === 'waiting'" class="sub">Scan this with the RomMArcade app on your phone. It signs this machine in to RomM, and you can manage its games from the phone afterwards.</p>
         <p v-if="linkLine" class="hint" :class="{ good: linkState?.phase === 'linked', bad: linkOver }" data-test="link-line">
           <span v-if="linkState?.phase === 'pairing'" class="spinner" /> {{ linkLine }}
         </p>

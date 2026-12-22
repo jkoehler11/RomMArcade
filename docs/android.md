@@ -10,20 +10,33 @@ It is a preview: every release carries an APK, and CI builds one on every change
 
 ## Install
 
-1. Download `RomMArcade-<version>-android-debug.apk` from the
+1. Download `RomMArcade-<version>-android.apk` from the
    [Releases](https://github.com/jkoehler11/RomMArcade/releases) page. For the newest code, the
    latest run of the **android** workflow on GitHub Actions has the same file as the
-   `rommarcade-android-debug` artifact.
+   `rommarcade-android` artifact.
 2. Open it on the phone (Android asks to allow installs from your browser or file manager), or
-   install it from a computer with `adb install -r RomMArcade-*-android-debug.apk`.
+   install it from a computer with `adb install -r RomMArcade-*-android.apk`.
 
-Every APK, released or from CI, is signed with the same debug key, so a newer one installs over
-the old one and keeps your settings and pinned games. Android does not update it by itself:
-install the next release the same way.
+## Updates
+
+RomMArcade looks for a new release by itself, as on the desktop, and offers it when it starts and
+under **Updates**. Press **Install update** and it downloads the release, checks it against its
+published checksum and hands it to Android. The first time, Android asks you to turn on **Allow from
+this source** for RomMArcade. RomMArcade closes while it is replaced; open it again afterwards. Your
+settings and pinned games stay.
+
+Android asks you to confirm an update, except that Android 12 and later can skip the question once
+RomMArcade has installed itself before.
+
+**From 0.26.0 or older:** those versions cannot update themselves. Install the new APK over the old
+one by hand once. They were debug builds with a debug key; on Android 9 and later the new APK
+replaces them and keeps your settings.
 
 ## First run
 
-Enter the RomM address and pair, as on the desktop. Games install into
+Enter the RomM address and pair, as on the desktop. Or link a computer that is set up already
+([below](#linking-an-arcade-or-a-desktop)): the phone takes the RomM address from its code. When RomM
+is on your own network, Android 17 asks whether RomMArcade may reach nearby devices; allow it. Games install into
 `/storage/emulated/0/RomMArcade`, a shared folder emulators can read. The first install or Play
 asks for Android's **All files access**; turn it on for RomMArcade and press the button again.
 
@@ -100,39 +113,57 @@ settings; Android hides those files from every other app, so the **Emulators** p
   folder (VMUs included) to a folder you pick, such as `RomMArcade/flycast-home`; **Import**
   copies one back. Export before switching emulator or before uninstalling Flycast.
 
-## Setting up an arcade from the phone
+## Linking an arcade or a desktop
 
-A phone that is signed in to RomM can approve a new arcade machine, so the arcade gets its own
-RomM token without anyone typing a password on it.
+Scan a machine's QR code with the phone and two things happen: the machine signs in to RomM without
+anyone typing a password on it, and the phone can manage its games. It is the same for **Arcade** and
+**Desktop**.
 
-1. On the arcade, open setup. The first-run wizard's **Arcade** choice goes straight to the phone
-   screen; later it is the **Set up with your phone** button on the server step (Settings →
-   **Run setup again**). Press **Show the code**.
-2. The arcade shows a QR code, its name and its address, then a pairing code. On Windows, allow
-   RomMArcade on private networks when the firewall asks. The code works for ten minutes and the
-   arcade stops listening when the screen closes.
-3. On the phone, open RomMArcade (signed in to the same RomM server) and press **Scan an arcade**
-   in the sidebar, then **Scan the code**. Scanning the code with the system camera works too: the
-   `rommarcade://link` link opens the app on the same screen. The phone and the arcade need to be
-   on the same Wi-Fi.
-4. Confirm **Set up this arcade?**, name it if you like, and press **Set up**. A phone that signed
-   in by device pairing cannot approve a new device in RomM, so the app asks for the RomM username
-   and password for this step; they are used for the approval only and never saved. Scopes your
-   RomM account cannot grant are listed, and **Set it up with the rest** has to be ticked before
-   **Set up** turns on.
-5. The arcade shows `Linked to <server> as <user>` and goes on to game folders. The
-   phone's machine picker (top of the app) now lists **This phone** and the linked arcade by the
-   name it was given. Picking the arcade opens its page: name, server, linked date, last seen
-   address, and **Forget this arcade**, which drops it from the phone and leaves RomM alone.
-6. A declined or expired code gets **New code** on the arcade. **Set up without a phone** returns
-   to the server step.
+**A new machine.** The first-run setup shows the code after you pick **Arcade** or **Desktop**.
+**Set up without a phone** goes to the server step instead.
 
-A linked arcade currently has only that info page on the phone. Managing it from the phone
-(companion mode, #627) is not built yet.
+**A machine that is set up already.** Open **Settings → Phone** on it and press **Link a phone**. It
+keeps the sign-in it has. A machine linked with 0.26.0 or older needs this once before the phone can
+manage it.
+
+1. On the phone, open the menu, tap **Scan a machine**, then **Scan the code**. The system camera
+   works too: the `rommarcade://link` link opens the app on the same screen. The phone and the machine
+   need to be on the same network. Android 17 asks whether RomMArcade may reach nearby devices.
+2. A phone that is not signed in to RomM signs in first, with the machine's RomM address filled in
+   when it has one, and then returns to the code.
+3. Name the machine if you like. For a new one, check what it will be able to do and press **Set up**;
+   for one that is set up, press **Link**. A phone that signed in by device pairing cannot approve a
+   new device in RomM, so the app asks for the RomM username and password for that; they are used for
+   the approval only and never saved.
+4. The machine picker at the top of the app now lists **This phone** and the machine.
+
+On Windows, allow RomMArcade on private networks when the firewall asks. A code works for ten minutes,
+and a declined or expired one gets **New code**.
+
+### Managing its games
+
+Pick the machine in the picker to see its installed games and downloads, uninstall a game or cancel a
+download. To add one, open the game on the phone and press **Install** beside the machine's name.
+
+The machine has to be online: RomMArcade running on it (its window may be closed to the tray), on the
+same network as the phone. When it is not, its page says **Offline** and nothing can be changed. Both
+need to use the same RomM server.
+
+**Forget this machine** unlinks it on the phone, and on the machine when that is online. The machine
+lists its phones under **Settings → Phone**, where each can be removed.
+
+### How it is protected
+
+The QR code holds a secret that is never sent over the network. The phone signs every request with it,
+each request works once, and the machine signs its answers. A machine listens (TCP and UDP port 27846,
+or another TCP port when that is taken) only while a phone is linked, and answers nobody else. The
+kiosk PIN is needed to show a code and not asked again on the phone. Requests are signed, not
+encrypted, so someone on your network could see which games are listed.
 
 ## What is not there yet
 
-- **Companion mode** (#627), where the phone manages a linked arcade and browses its library.
+- Starting a game on a linked machine, or changing its settings, from the phone (#627).
+- Managing a machine from another network.
 - Kiosk mode, the tray, window controls and the Windows/Linux updater are desktop features and
   are left out.
 

@@ -25,10 +25,10 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
-    // One debug key for every build, kept in the repository, so a newer debug
-    // APK installs over an older one. Each CI runner made its own key before,
-    // and Android refused the update. Release builds get their own key, kept
-    // secret.
+    // One debug key for every debug build, kept in the repository, so a newer
+    // one installs over an older one. Releases up to 0.26.0 were signed with
+    // it too. A release build comes out unsigned: packaging/android/sign.sh
+    // signs it with the release key, in a way that installs over those.
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")

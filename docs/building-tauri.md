@@ -147,7 +147,7 @@ Each leg uploads its installer as `RomMArcade-linux-x86_64`, `RomMArcade-linux-a
 `RomMArcade-macos-universal` or `RomMArcade-windows-x64`.
 
 `.github/workflows/android.yml` runs clippy for `aarch64-linux-android` and builds a universal
-debug APK (aarch64 and x86-64), uploaded as `rommarcade-android-debug`.
+release APK (aarch64 and x86-64), signs it and uploads it as `rommarcade-android`.
 
 ## Android
 
@@ -157,12 +157,16 @@ licences accepted, the NDK (`NDK_HOME`), Java 21 and the Rust Android targets:
 ```bash
 rustup target add aarch64-linux-android x86_64-linux-android
 npm ci
-npx tauri android build --debug --apk --target aarch64 --target x86_64
+npx tauri android build --apk --target aarch64 --target x86_64
 ```
 
-The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/debug/`. Debug builds are
-signed with the debug key kept in the project, so each one installs over the last. A release key
-comes later, as a CI secret. [Android](android.md) covers what the app does on a phone.
+The unsigned APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`.
+`packaging/android/sign.sh` signs it with the release key, which CI has as the repository secrets
+`ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. Keep a copy of that key somewhere safe:
+without it no installed copy can be updated again. `packaging/android/lineage.bin` says the release
+key follows from the debug key that signed releases up to 0.26.0, so Android 9 and later install over
+them. A pull request from a fork has no secrets and gets the debug key. For a build to debug on a
+phone, add `--debug`. [Android](android.md) covers what the app does on a phone.
 
 ## Releasing
 

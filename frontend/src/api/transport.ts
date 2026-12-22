@@ -324,14 +324,19 @@ export function routeToCommand(
     return invocation('core_pair_poll', { body: body ?? {} })
   }
   if (upper === 'POST' && path === '/api/link/open') {
-    return invocation('core_link_open', {})
+    return invocation('core_link_open', { manage: Boolean((body as { manage?: boolean } | undefined)?.manage) })
   }
   if (upper === 'GET' && path === '/api/arcades') {
     return invocation('core_arcades', {})
   }
-  const arcadeRoute = path.match(/^\/api\/arcades\/(send|pending|approve|deny|select|forget)$/)
+  const arcadeRoute = path.match(/^\/api\/arcades\/(send|pending|approve|deny|select|forget|link|manage)$/)
   if (upper === 'POST' && arcadeRoute) {
     return invocation(`core_arcade_${arcadeRoute[1]}`, { body: body ?? {} })
+  }
+  if (upper === 'GET' && path === '/api/phones') return invocation('core_phones', {})
+  const phoneRoute = path.match(/^\/api\/phones\/([^/]+)$/)
+  if (upper === 'DELETE' && phoneRoute) {
+    return invocation('core_phone_forget', { id: decodeURIComponent(phoneRoute[1] ?? '') })
   }
   if (upper === 'GET' && path === '/api/link') {
     return invocation('core_link_status', {})

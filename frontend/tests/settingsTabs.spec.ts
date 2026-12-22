@@ -36,7 +36,7 @@ function mountView() {
 }
 
 describe('SettingsView tab strip', () => {
-  it('renders the seven destinations as one horizontal tablist with the current one marked', () => {
+  it('renders the eight destinations as one horizontal tablist with the current one marked', () => {
     const wrapper = mountView()
     const nav = wrapper.get('nav.tabs[aria-label="Settings"]')
     expect(wrapper.find('nav.tabs[aria-label="Settings"]').exists()).toBe(true)
@@ -45,11 +45,11 @@ describe('SettingsView tab strip', () => {
 
     const links = nav.findAll('a.tab')
     expect(links.map((link) => link.text())).toEqual([
-      'Server', 'Emulators', 'Controllers', 'Highscores', 'Kiosk', 'Platforms', 'About',
+      'Server', 'Emulators', 'Controllers', 'Highscores', 'Kiosk', 'Platforms', 'Phone', 'About',
     ])
     expect(links.map((link) => link.attributes('href'))).toEqual([
       '/settings/server', '/settings/emulators', '/settings/controllers',
-      '/settings/highscores', '/settings/kiosk', '/settings/platforms', '/settings/about',
+      '/settings/highscores', '/settings/kiosk', '/settings/platforms', '/settings/phone', '/settings/about',
     ])
     const active = links.filter((link) => link.classes().includes('active'))
     expect(active).toHaveLength(1)

@@ -1526,6 +1526,24 @@ export interface LinkedArcade {
   server: string
   host: string
   linked_at: string
+  /** Linked since phones can manage machines (#627). */
+  can_manage?: boolean
+}
+
+/** A phone that may manage this machine. */
+export interface LinkedPhone {
+  id: string
+  name: string
+  linked_at: string
+}
+
+/** What a linked machine answers about itself (#627). */
+export interface MachineState {
+  name: string
+  version: string
+  server?: string | null
+  installs: InstalledRom[]
+  downloads: InstallJob[]
 }
 
 export interface ArcadeList {
@@ -1535,9 +1553,11 @@ export interface ArcadeList {
 }
 
 export interface ArcadeSent {
-  user_code: string
+  /** The machine is set up already: there is nothing for RomM to approve. */
+  manage_only?: boolean
+  user_code?: string
   server: string
-  target: { host: string; name: string; id: string }
+  target: { host: string; name: string; id: string; manage_host?: string }
 }
 
 export interface ArcadeScope {
@@ -1562,6 +1582,8 @@ export interface LinkStatus {
   server?: string | null
   user_code?: string | null
   user?: string | null
+  /** The phone that scanned the code. */
+  phone?: string | null
   error?: string | null
   expires_in?: number
 }
