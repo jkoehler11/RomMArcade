@@ -79,7 +79,7 @@ pub fn highscores_from(core: &CoreState, rom_id: i64) -> Answer {
     }
     // RetroArch's MAME and FBNeo cores keep scores among their saves, so every
     // save folder of the platform counts.
-    let locations = saves::inventory_of(core, &rom, "").locations;
+    let locations = saves::inventory_of(core, &rom, "", "").locations;
     let roots: Vec<PathBuf> = locations
         .iter()
         .map(|row| or_empty(row.get("path")).trim().to_string())

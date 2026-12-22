@@ -14,7 +14,7 @@ use super::core::{
     log_tail_payload, or_empty, require_emulation_core, CommandError, CoreState,
 };
 use super::emulation::away;
-use super::saves::{Game, Synced};
+use super::saves::{read_ahead, Ahead, Game, Synced};
 use super::states;
 use crate::domain::config::truthy;
 use crate::domain::{discs, displays, inputs, launching, start_button};
@@ -346,6 +346,7 @@ fn play_intent(
     file: &Path,
     installed: &Value,
     dry_run: bool,
+    ahead: impl FnOnce() -> Option<Ahead>,
 ) -> Result<Value, CommandError> {
     let mut answer = json!({
         "command": plan["command"], "path": installed["path"], "play_path": file,
@@ -432,7 +433,7 @@ fn play_intent(
             answer["play_path"] = json!(copy_text);
         }
     }
-    let synced = game.before_play()?;
+    let synced = game.before_play(ahead)?;
     crate::android::push_dolphin_saves().map_err(|error| {
         let mut refused = CommandError::new(
             409,
@@ -492,6 +493,13 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     let library = require_emulation_core(core)?;
     let _starting = Starting::new(&core.play.starting)?;
     let mut phases = Phases::new();
+    // RomM is asked about the saves while the rest is worked out (#439).  What
+    // it says is used only once nothing can refuse the launch any more.
+    let ahead = (!asked.dry_run).then(|| {
+        let core = core.clone();
+        std::thread::spawn(move || read_ahead(&core, rom_id))
+    });
+    let ahead = move || -> Option<Ahead> { ahead?.join().ok()? };
     let game = Game::open(core, rom_id)?;
     let refused = |message: String| {
         let mut error = CommandError::new(409, message);
@@ -624,6 +632,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
             &file,
             &installed,
             asked.dry_run,
+            ahead,
         );
     }
     let parts = plan["command"].as_array().into_iter().flatten();
@@ -702,7 +711,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         log(format!("play rom {rom_id}: controller: {}", pad["reason"]));
     }
     phases.mark("checks");
-    let synced = game.before_play()?;
+    let synced = game.before_play(ahead)?;
     phases.mark("saves");
     let staged = match &state {
         Some(state) => Some(states::stage(&game, state, ENTRY_SLOT)?),
@@ -750,10 +759,12 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     });
     core.play.begin(session, &process);
     let status = &synced.summary["status"];
-    log(format!(
+    let told = format!(
         "play rom {rom_id} with {} pid={pid}, saves {status}",
         command[0]
-    ));
+    );
+    core.downloads.log(&told);
+    log(told);
     let mut answer = json!({
         "launched": true, "pid": pid, "command": command, "path": installed["path"],
         "play_path": file, "launcher": emulator,
