@@ -140,6 +140,11 @@ describe('GameRail', () => {
     expect(apiMock.setFavorite).toHaveBeenCalledWith(116, true)
   })
 
+  it('drops Install only when the hero button already installs without playing', () => {
+    const wrapper = mountRail(rom({ mapping: { enabled: true, path: '/roms/snes', launcher: 'retroarch', core_ready: false } as never }))
+    expect(wrapper.text()).not.toContain('Install only')
+  })
+
   it('drops Install only while the install job is in flight', () => {
     const wrapper = mountRail(rom({ install_job: { rom_id: 116, status: 'downloading', progress: 0.42 } as never }))
     expect(wrapper.find('.btn.primary').exists()).toBe(false)
@@ -163,10 +168,9 @@ describe('GameRail', () => {
     expect(cards[1]!.classes()).toContain('rail-info-card')
     expect(cards[1]!.find('.rail-facts').exists()).toBe(true)
     const facts = wrapper.get('.rail-facts').text()
-    expect(facts).toContain('Platform')
-    expect(facts).toContain('Super Nintendo Entertainment System')
-    expect(facts).toContain('Genre')
-    expect(facts).toContain('Action, Platform')
+    // Platform and genre are the hero's and the Overview's to say.
+    expect(facts).not.toContain('Super Nintendo Entertainment System')
+    expect(facts).not.toContain('Action')
     expect(facts).toContain('259 MB')
     expect(facts).toContain('ActRaiser.sfc')
     expect(wrapper.get('.rail-save').text()).toContain('Current save last used 2 days ago.')

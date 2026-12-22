@@ -16,6 +16,7 @@ import { isAndroidShell } from '@/lib/tauri'
 import { withInstallJob } from '@/lib/rom'
 import { OTHER_BUILD_TEXT, finishSetup, pendingSetup } from '@/lib/emulatorState'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import type { IconName } from '@/components/ui/icons'
 import Banner from '@/components/ui/Banner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import GameAchievementsTab from '@/components/game/GameAchievementsTab.vue'
@@ -30,6 +31,7 @@ import GameNotesTab from '@/components/game/GameNotesTab.vue'
 import GamePatcherTab from '@/components/game/GamePatcherTab.vue'
 import GamePlayTimeCard from '@/components/game/GamePlayTimeCard.vue'
 import EmulatorFilesDialog from '@/components/game/EmulatorFilesDialog.vue'
+import GameScreenshots from '@/components/game/GameScreenshots.vue'
 import GameSavesTab from '@/components/game/GameSavesTab.vue'
 import GameSoundtrackTab from '@/components/game/GameSoundtrackTab.vue'
 import GameStatesTab from '@/components/game/GameStatesTab.vue'
@@ -105,21 +107,23 @@ const saveNote = computed(() => {
   return null
 })
 
+interface Tab { id: string; icon: IconName; label: string }
+const tab = (id: string, icon: IconName, label: string): Tab => ({ id, icon, label })
 const tabs = computed(() => {
   if (!rom.value) return []
   const list = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'saves', label: 'Saves' },
-    ...(statesEnabled.value ? [{ id: 'states', label: 'States' }] : []),
-    { id: 'notes', label: rom.value.notes_count ? `Notes · ${rom.value.notes_count}` : 'Notes' },
-    ...(rom.value.achievement_count ? [{ id: 'achievements', label: `Achievements · ${rom.value.achievement_count}` }] : []),
+    tab('overview', 'info', 'Overview'),
+    tab('saves', 'save', 'Saves'),
+    ...(statesEnabled.value ? [tab('states', 'history', 'States')] : []),
+    tab('notes', 'pencil', rom.value.notes_count ? `Notes · ${rom.value.notes_count}` : 'Notes'),
+    ...(rom.value.achievement_count ? [tab('achievements', 'trophy', `Achievements · ${rom.value.achievement_count}`)] : []),
     // Only a machine hi2txt has a description for can show a table at all, so
     // a game it does not know gets no Highscores tab rather than an empty one.
-    ...(rom.value.highscore_supported ? [{ id: 'highscores', label: 'Highscores' }] : []),
-    { id: 'soundtrack', label: rom.value.soundtrack_count ? `Soundtrack · ${rom.value.soundtrack_count}` : 'Soundtrack' },
-    { id: 'files', label: `Files · ${(rom.value.files || []).length}` },
-    { id: 'media', label: 'Media' },
-    { id: 'patcher', label: 'Patcher' },
+    ...(rom.value.highscore_supported ? [tab('highscores', 'leaderboard', 'Highscores')] : []),
+    tab('soundtrack', 'music', rom.value.soundtrack_count ? `Soundtrack · ${rom.value.soundtrack_count}` : 'Soundtrack'),
+    tab('files', 'folder', `Files · ${(rom.value.files || []).length}`),
+    tab('media', 'image', 'Media'),
+    tab('patcher', 'wrench', 'Patcher'),
   ]
   return list
 })
@@ -396,7 +400,8 @@ watch(id, () => {
             :aria-controls="`panel-${tab.id}`"
             @click="selectTab(tab.id)"
           >
-            {{ tab.label }}
+            <AppIcon :name="tab.icon" :size="16" />
+            <span>{{ tab.label }}</span>
           </button>
         </div>
 
@@ -411,6 +416,7 @@ watch(id, () => {
             <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
             <GameInfoBlock :rom="rom" />
             <HltbStrip :rom="rom" />
+            <GameScreenshots :rom="rom" />
             <SimilarGames :rom="rom" />
             <GameCollections :rom="rom" />
           </template>

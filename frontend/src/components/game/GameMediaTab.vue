@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { useEventListener } from '@vueuse/core'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useConfirm } from 'primevue/useconfirm'
-import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { api, ApiError } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { MediaItem, RomDetail } from '@/api/types'
 import { useToasts } from '@/composables/useToasts'
 import { fmtBytes } from '@/lib/format'
+import { shotsOf } from '@/lib/screenshots'
 import AppIcon from '../ui/AppIcon.vue'
 // pdf.js is a megabyte of parser; only a user who opens a PDF should pay for it.
 const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'))
+import ScreenshotGallery from './ScreenshotGallery.vue'
 import TextViewer from './TextViewer.vue'
 
 const props = defineProps<{ rom: RomDetail; initialPane?: string }>()
@@ -45,66 +45,12 @@ const manualItems = computed<MediaItem[]>(() => media.value?.manual?.items || []
 const walkthroughs = computed<MediaItem[]>(() => media.value?.walkthroughs || [])
 const screenshots = computed(() => media.value?.screenshots)
 
-interface Shot {
-  key: string
-  url: string
-  label: string
-  id: number
-  mine: boolean
-}
-
-// One gallery over both lists: a screenshot is a thing to look at, and the
-// scrape/users split is only how RomM stores it.
-const shotList = computed<Shot[]>(() => {
-  const scraped = (screenshots.value?.scraped || []).map((shot, index) => ({
-    key: `scrape-${index}-${shot.url}`,
-    url: shot.url,
-    label: shot.path || shot.url,
-    id: 0,
-    mine: false,
-  }))
-  const user = (screenshots.value?.user || []).map((shot) => ({
-    key: `user-${shot.id}`,
-    url: shot.url,
-    label: shot.file_name || '',
-    id: Number(shot.id),
-    mine: true,
-  }))
-  return [...scraped, ...user]
-})
+const shotList = computed(() => shotsOf(screenshots.value))
 const shotIndex = ref(-1)
-const shotOpen = computed({
-  get: () => shotIndex.value >= 0,
-  set: (open: boolean) => {
-    if (!open) shotIndex.value = -1
-  },
-})
-const currentShot = computed<Shot | null>(() => shotList.value[shotIndex.value] || null)
 
 function openShot(index: number): void {
   shotIndex.value = index
 }
-
-function stepShot(delta: number): void {
-  const count = shotList.value.length
-  if (count < 1) return
-  shotIndex.value = (shotIndex.value + delta + count) % count
-}
-
-// Gallery keys while it is open, and only then: a left arrow on the page is
-// still the browser's or the router's.
-useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  if (shotIndex.value < 0) return
-  if (event.key === 'ArrowRight') {
-    event.preventDefault()
-    stepShot(1)
-  } else if (event.key === 'ArrowLeft') {
-    event.preventDefault()
-    stepShot(-1)
-  } else if (event.key === 'Escape') {
-    shotIndex.value = -1
-  }
-})
 
 const manualItem = computed(() => manualItems.value.find((item) => item.id === manualPick.value) || manualItems.value[0] || null)
 const walkItem = computed(() => walkthroughs.value.find((item) => item.id === walkPick.value) || walkthroughs.value[0] || null)
@@ -318,52 +264,7 @@ const currentDoc = computed(() => (pane.value === 'manual' ? manualItem.value : 
       </div>
     </template>
 
-    <!-- Screenshots open here, in a gallery: an <a target="_blank"> sends the
-         desktop shell to the system browser, which leaves the app entirely. -->
-    <Dialog
-      v-model:visible="shotOpen"
-      modal
-      :header="`Screenshots · ${rom.name}`"
-      :style="{ width: 'min(1200px, calc(100vw - 24px))' }"
-      :draggable="false"
-    >
-      <div v-if="currentShot" class="shot-gallery">
-        <div class="shot-gallery-stage">
-          <button
-            v-if="shotList.length > 1"
-            class="shot-nav prev"
-            type="button"
-            aria-label="Previous screenshot"
-            @click="stepShot(-1)"
-          >
-            <AppIcon name="prev" :size="20" />
-          </button>
-          <img class="shot-gallery-image" :src="currentShot.url" :alt="currentShot.label || 'Screenshot'">
-          <button
-            v-if="shotList.length > 1"
-            class="shot-nav next"
-            type="button"
-            aria-label="Next screenshot"
-            @click="stepShot(1)"
-          >
-            <AppIcon name="next" :size="20" />
-          </button>
-        </div>
-        <div class="shot-gallery-bar">
-          <span class="shot-gallery-count">{{ shotIndex + 1 }} / {{ shotList.length }}</span>
-          <span class="shot-gallery-name">{{ currentShot.mine ? currentShot.label : 'Scraped screenshot' }}</span>
-          <span class="grow" />
-          <button
-            v-if="currentShot.mine"
-            class="btn small danger"
-            type="button"
-            @click="removeShot(currentShot.id)"
-          >
-            <AppIcon name="trash" :size="13" /> Delete
-          </button>
-        </div>
-      </div>
-    </Dialog>
+    <ScreenshotGallery v-model:index="shotIndex" :shots="shotList" :title="rom.name" can-delete @remove="removeShot" />
   </div>
 </template>
 
@@ -385,16 +286,6 @@ const currentDoc = computed(() => (pane.value === 'manual' ? manualItem.value : 
 .shot-grid img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .shot-tile { position: relative; }
 .shot-tile .icon-btn { position: absolute; top: 5px; right: 5px; background: rgba(7,9,16,.8); border-radius: 7px; }
-.shot-gallery { display: grid; gap: 10px; }
-.shot-gallery-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 240px; padding: 6px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(4,6,12,.6); }
-.shot-gallery-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; }
-.shot-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; border: 1px solid var(--line); border-radius: 8px; background: rgba(11,18,32,.82); color: var(--text); cursor: pointer; }
-.shot-nav:hover { border-color: rgba(52,242,232,.5); color: var(--accent, #34f2e8); }
-.shot-nav.prev { left: 10px; }
-.shot-nav.next { right: 10px; }
-.shot-gallery-bar { display: flex; align-items: center; gap: 10px; }
-.shot-gallery-count { font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); }
-.shot-gallery-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
 .doc-image img { max-width: 100%; border-radius: 10px; }
 @media (max-width: 760px) { .media-layout { grid-template-columns: 1fr; } }
 </style>

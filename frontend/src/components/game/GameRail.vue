@@ -16,7 +16,6 @@ import { fmtBytes } from '@/lib/format'
 import { gameState, romRoute } from '@/lib/rom'
 import AppIcon from '../ui/AppIcon.vue'
 import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
-import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 
 /**
  * The game page's right rail: what you can do with this game, then what is true
@@ -47,6 +46,9 @@ const toasts = useToasts()
 const state = computed(() => gameState(props.rom))
 const mapping = computed<PlatformMapping>(() => props.rom.mapping || {})
 const emuOn = computed(() => mapping.value.enabled !== false)
+/** The hero's button already installs without playing when nothing can launch yet. */
+const installOnlyOffered = computed(() => !state.value.installed && !state.value.installing
+  && Boolean(mapping.value.path && mapping.value.launcher) && (state.value.canPlay || !emuOn.value))
 const launcherName = computed(() => mapping.value.launcher_name || mapping.value.launcher || 'Emulator')
 /**
  * Favorites are a collection in RomM, so the star is its own little write:
@@ -91,20 +93,8 @@ const rommUrl = computed(() => status.server.value.url
   ? `${status.server.value.url}/rom/${encodeURIComponent(String(props.rom.id))}`
   : '')
 
-const RELEASE_LABELS: Record<string, string> = {
-  hack: 'Hack',
-  translation: 'Translation',
-  prototype: 'Prototype',
-  demo: 'Demo',
-  mod: 'Mod',
-  update: 'Update',
-  dlc: 'DLC',
-  patch: 'Patch',
-}
-const releaseLabel = computed(() => RELEASE_LABELS[String(props.rom.release_type || '').toLowerCase()] || '')
 const installPath = computed(() => props.rom.target || '')
 const gameFolder = computed(() => mapping.value.dir || '')
-const genreText = computed(() => (props.rom.genres || []).filter(Boolean).join(', '))
 
 const emulatorOptions = computed(() => {
   const rows = (mapping.value.emulators || []).map((row) => ({
@@ -172,7 +162,7 @@ void activeTab
   <section class="rail-card rail-action-card" aria-label="Game actions">
     <div class="rail-actions">
       <button
-        v-if="!state.installed && !state.installing && mapping.path && mapping.launcher"
+        v-if="installOnlyOffered"
         class="btn wide"
         type="button"
         @click="installOnly"
@@ -209,7 +199,7 @@ void activeTab
       </button>
 
       <button
-        class="btn pin"
+        class="btn pin wide"
         :class="{ on: pinned }"
         type="button"
         :aria-pressed="pinned"
@@ -234,10 +224,10 @@ void activeTab
       </RouterLink>
 
       <a v-if="rommUrl" class="btn ghost wide" :href="rommUrl" target="_blank" rel="noopener noreferrer">
-        Open in RomM <AppIcon name="external" :size="14" />
+        <AppIcon name="external" :size="15" /> Open in RomM
       </a>
       <a v-if="steamLink" class="btn ghost wide" :href="steamLink" title="Open this game in the Steam client">
-        Open in Steam <AppIcon name="external" :size="14" />
+        <AppIcon name="external" :size="15" /> Open in Steam
       </a>
     </div>
   </section>
@@ -295,20 +285,9 @@ void activeTab
 
     <p class="rail-title">This file</p>
     <dl class="rail-facts">
-      <div class="rail-fact">
-        <dt class="k">Platform</dt>
-        <dd class="v">
-          <span class="name-line">
-            <PlatformNameIcon :slug="rom.platform_fs_slug || platformSlug" :size="16" />
-            <span>{{ rom.platform_name || rom.platform_fs_slug || 'Unknown' }}</span>
-          </span>
-        </dd>
-      </div>
-      <div v-if="genreText" class="rail-fact"><dt class="k">Genre</dt><dd class="v">{{ genreText }}</dd></div>
       <div v-if="rom.release_year" class="rail-fact"><dt class="k">Year</dt><dd class="v">{{ rom.release_year }}</dd></div>
       <div class="rail-fact"><dt class="k">Size</dt><dd class="v">{{ rom.size ? fmtBytes(rom.size) : 'Unknown' }}</dd></div>
       <div v-if="rom.version" class="rail-fact"><dt class="k">Version</dt><dd class="v">{{ rom.version }}</dd></div>
-      <div v-if="releaseLabel" class="rail-fact"><dt class="k">Release</dt><dd class="v">{{ releaseLabel }}</dd></div>
       <div class="rail-fact"><dt class="k">Here</dt><dd class="v">{{ state.installed ? 'Installed' : 'In RomM only' }}</dd></div>
       <div class="rail-fact"><dt class="k">Files</dt><dd class="v">{{ (rom.files || []).length }}</dd></div>
       <div class="rail-fact"><dt class="k">File</dt><dd class="v mono">{{ rom.target_name || rom.file_name || 'None' }}</dd></div>
