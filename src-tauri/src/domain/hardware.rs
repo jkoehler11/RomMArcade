@@ -17,10 +17,15 @@ const PI5: &str = "n64 nintendo64 dreamcast psp nds nintendods saturn saturnjp";
 const DESKTOP: &str = "gc gamecube wii wiiu ps2 ps3 ps4 xbox xbox360 3ds n3ds switch psvita \
     vita cdi pcfx jaguar 3do";
 
+/// A Pi 5, Pi 500 or Compute Module 5, by its device tree model.
+fn is_pi5(model: &str) -> bool {
+    model.contains("Raspberry Pi") && (model.contains("Pi 5") || model.contains("Module 5"))
+}
+
 pub fn detect_tier() -> &'static str {
     let model = std::fs::read("/proc/device-tree/model").unwrap_or_default();
     let model = String::from_utf8_lossy(&model);
-    if model.contains("Raspberry Pi") && model.contains("Pi 5") {
+    if is_pi5(&model) {
         "pi5"
     } else if std::path::Path::new("/proc/device-tree").exists() {
         "pi4"
@@ -66,6 +71,24 @@ pub fn too_heavy(needs: &str, has: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_pi_5_board_is_one() {
+        for model in [
+            "5 Model B Rev 1.0",
+            "500 Rev 1.0",
+            "Compute Module 5 Rev 1.0",
+        ] {
+            assert!(is_pi5(&format!("Raspberry Pi {model}\0")), "{model}");
+        }
+        for model in [
+            "4 Model B Rev 1.2",
+            "400 Rev 1.0",
+            "Compute Module 4 Rev 1.1",
+        ] {
+            assert!(!is_pi5(&format!("Raspberry Pi {model}\0")), "{model}");
+        }
+    }
 
     #[test]
     fn a_platform_is_too_heavy_only_when_the_table_says_so() {
