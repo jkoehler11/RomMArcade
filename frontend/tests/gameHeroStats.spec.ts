@@ -12,10 +12,10 @@ vi.mock('@/api/client', () => ({ api: apiMock }))
 
 import GameHeroStats from '@/components/game/GameHeroStats.vue'
 
-async function mountStats(over: Record<string, unknown> = {}) {
+async function mountStats(over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
   const wrapper = mount(GameHeroStats, {
-    props: { rom: { id: 7, name: 'Crazy Taxi', ...over } as never },
+    props: { rom: { id: 7, name: 'Crazy Taxi', ...over } as never, ...extra },
     global: { plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]] },
   })
   await flushPromises()
@@ -47,5 +47,32 @@ describe('GameHeroStats', () => {
     apiMock.romAchievements.mockResolvedValue({ linked: false, earned: 0, count: 40 })
     const wrapper = await mountStats({ average_rating: 60, achievement_count: 40 })
     expect(wrapper.findAll('.hero-stat')).toHaveLength(1)
+  })
+
+  it('says Not played yet only when asked, and only after the play time read answers (#267)', async () => {
+    // Default hosts (game page) draw nothing for an unplayed game.
+    const plain = await mountStats()
+    expect(plain.find('.hero-stats').exists()).toBe(false)
+
+    // While the read is in flight there is no placeholder sentence.
+    let release: (value: unknown) => void = () => {}
+    apiMock.romPlaytime.mockReturnValue(new Promise((resolve) => { release = resolve }))
+    const waiting = await mountStats({}, { notPlayed: true })
+    expect(waiting.find('.hero-stats').exists()).toBe(false)
+    release({ playtime: { last_played: 0, sessions: 0 } })
+    await flushPromises()
+    expect(waiting.findAll('.hero-stat').map((stat: { text: () => string }) => stat.text())).toEqual(['Not played yet'])
+
+    // A read with nothing played.
+    apiMock.romPlaytime.mockResolvedValue({ playtime: { last_played: 0, sessions: 0 } })
+    const asked = await mountStats({}, { notPlayed: true })
+    expect(asked.findAll('.hero-stat').map((stat: { text: () => string }) => stat.text())).toEqual(['Not played yet'])
+  })
+
+  it('keeps real stats instead of Not played yet when the game has any (#267)', async () => {
+    apiMock.romPlaytime.mockResolvedValue({ playtime: { last_played: Date.now() / 1000 - 3600, sessions: 1 } })
+    const wrapper = await mountStats({ average_rating: 80 }, { notPlayed: true })
+    expect(wrapper.text()).not.toContain('Not played yet')
+    expect(wrapper.text()).toContain('Last played')
   })
 })
