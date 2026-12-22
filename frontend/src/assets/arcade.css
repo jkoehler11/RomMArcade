@@ -828,6 +828,13 @@ details .raw { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line
 .fade-end { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
 .fade-start { -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(270deg, #000 calc(100% - 44px), transparent); }
 .fade-start.fade-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
+/* The game's tabs stay over the page as it scrolls, so they fade into the bar's
+   own colour: a mask would let the page show through. */
+.game-tabs.fade-start, .game-tabs.fade-end { -webkit-mask-image: none; mask-image: none; }
+.game-tabs::before, .game-tabs::after { content: ''; position: sticky; z-index: 1; flex: 0 0 44px; opacity: 0; pointer-events: none; }
+.game-tabs::before { left: -4px; margin-right: -46px; background: linear-gradient(270deg, transparent, var(--bg-soft)); }
+.game-tabs::after { right: -4px; margin-left: -46px; background: linear-gradient(90deg, transparent, var(--bg-soft)); }
+.game-tabs.fade-start::before, .game-tabs.fade-end::after { opacity: 1; }
 
 /* ---------- jukebox ---------- */
 .jukebox { padding-bottom: 120px; }

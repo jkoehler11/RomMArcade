@@ -239,6 +239,16 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'A new install on a small screen now fits: the setup window shrinks to the display and its steps scroll.' },
     { text: 'On Android, far more platforms now have an emulator to play them with, and a game missing its core or BIOS says so on its page before Play.' },
   ],
+  '0.26.0': [
+    { text: 'RomMArcade now runs on a Mac, Apple silicon or Intel, with macOS 11 or newer.' },
+    { text: 'Every page has been tidied, and on a phone nothing runs off the screen, upright or on its side.' },
+    { text: 'On a game page, switching tabs keeps your place. Its score, your achievements and when you last played are under the title.' },
+    { text: 'Pick several platforms and genres at once in the Library.' },
+    { text: 'Big Picture shows the game you are on, plays it with A, and has its controls at the top.', bigPicture: true },
+    { text: 'Setup picks up where you left it, and says what went wrong when a server or a sign-in fails.' },
+    { text: 'Dreamcast memory cards made in RetroArch show under their game again and sync with RomM.' },
+    { text: 'On Android, the Emulators page says where to sign in to RetroAchievements inside each emulator.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

@@ -212,15 +212,20 @@ function playState(state: ServerState): void {
 .saves-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
 .save-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
 .save-list-head h3 { margin: 0; font-size: 14px; font-family: var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); }
-.save-list { display: grid; gap: 6px; }
+.save-list { display: grid; gap: 6px; container-type: inline-size; }
 .save-row { display: grid; grid-template-columns: 20px auto minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
 .save-main { min-width: 0; }
 .save-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.save-title .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.save-title .n { flex: 1 1 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
 .save-meta { display: flex; gap: 12px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); margin-top: 4px; }
 .acts { display: flex; align-items: center; gap: 4px; }
+@container (max-width: 560px) {
+  .save-row { grid-template-columns: 20px auto minmax(0,1fr); }
+  .save-row .acts { grid-column: 2 / -1; justify-content: flex-start; }
+}
 .state-shot { width: 64px; height: 40px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
-.state-shot.empty { display: grid; place-items: center; color: var(--muted-2); background: var(--panel-2); }
+/* `.empty` is also the page-wide panel, 300px tall at least. */
+.state-shot.empty { display: grid; min-height: 0; padding: 0; place-items: center; color: var(--muted-2); background: var(--panel-2); }
 .shot-btn { padding: 0; border: 0; background: none; cursor: pointer; }
 .state-shot-full { width: 100%; border-radius: 10px; }
 </style>

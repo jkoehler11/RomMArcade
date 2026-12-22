@@ -700,13 +700,13 @@ function downloadHref(snapshot: SaveSnapshot): string {
 .saves-title { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
 .save-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
 .save-list-head h3 { margin: 0; font-size: 14px; font-family: var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); }
-.save-list { display: grid; gap: 6px; }
+.save-list { display: grid; gap: 6px; container-type: inline-size; }
 .save-row { display: grid; grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
 .save-row.current { border-color: rgba(57,230,255,.3); }
 .save-row.fav { border-color: rgba(255,200,87,.25); }
 .save-main { min-width: 0; }
 .save-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.save-title .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.save-title .n { flex: 1 1 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
 .save-meta { display: flex; gap: 12px; font-family: var(--mono); font-size: 11.5px; color: var(--muted-2); margin-top: 4px; }
 .acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .dialog-stack { display: grid; gap: 12px; }
@@ -719,8 +719,15 @@ function downloadHref(snapshot: SaveSnapshot): string {
 .chan-chev.open { transform: rotate(90deg); }
 .chan-main { display: grid; gap: 2px; min-width: 0; }
 .chan-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.hist { display: grid; gap: 6px; padding: 4px 12px 12px 40px; }
+.hist { display: grid; gap: 6px; padding: 4px 12px 12px 40px; container-type: inline-size; }
 .snap-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: rgba(6,8,16,.5); }
 .snap-row.current { border-color: rgba(57,230,255,.3); }
+/* Beside the facts column the buttons covered the badges and the date. */
+@container (max-width: 760px) {
+  .save-row { grid-template-columns: 20px minmax(0,1fr); }
+  .save-row .acts { grid-column: 2; justify-content: flex-start; }
+  .snap-row { grid-template-columns: minmax(0,1fr); }
+  .snap-row .acts { justify-content: flex-start; }
+}
 .dolphin-banner .txt b { display: block; margin-bottom: 2px; }
 </style>
