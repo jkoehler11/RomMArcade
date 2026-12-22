@@ -569,7 +569,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .setup-wizard { max-width: 760px; margin: 0 auto; display: grid; gap: 22px; }
-.first-run-wizard { width: min(760px, 100%); margin: auto; padding-bottom: 8px; align-content: start; }
+.first-run-wizard { width: min(760px, 100%); margin: auto; padding-bottom: 8px; align-content: start; max-height: 100%; min-height: 0; overflow-y: auto; }
 .first-run-wizard .setup-head { padding-top: 0; }
 .setup-head { text-align: center; display: grid; gap: 10px; justify-items: center; padding-top: 24px; }
 .setup-head .boot-mark { font-size: 30px; }
