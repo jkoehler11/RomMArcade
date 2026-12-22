@@ -168,7 +168,18 @@ export const api = {
     request<{ ok: boolean }>('/api/arcades/deny', { method: 'POST', body, timeout: 40_000 }),
   arcadeSelect: (id: string) => request<import('./types').ArcadeList>('/api/arcades/select', { method: 'POST', body: { id } }),
   arcadeForget: (id: string) => request<import('./types').ArcadeList>('/api/arcades/forget', { method: 'POST', body: { id } }),
-  linkOpen: () => request<import('./types').LinkOpen>('/api/link/open', { method: 'POST', body: {} }),
+  /** Link this phone to a machine that is set up already. */
+  arcadeLink: (body: { url: string; name: string }) =>
+    request<{ arcade: import('./types').LinkedArcade }>('/api/arcades/link', { method: 'POST', body, timeout: 40_000 }),
+  /** Ask a linked machine something; `phones.rs` has what it answers to. */
+  machine: <T = unknown>(id: string, request_: Record<string, unknown>) =>
+    request<T>('/api/arcades/manage', { method: 'POST', body: { id, request: request_ }, timeout: 75_000 }),
+  phones: () => request<{ phones: import('./types').LinkedPhone[] }>('/api/phones'),
+  phoneForget: (id: string) =>
+    request<{ phones: import('./types').LinkedPhone[] }>(`/api/phones/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** `manage` links a phone to this machine as it is, without setting it up. */
+  linkOpen: (manage = false) =>
+    request<import('./types').LinkOpen>('/api/link/open', { method: 'POST', body: { manage } }),
   linkStatus: () => request<import('./types').LinkStatus>('/api/link'),
   linkClose: () => request<{ ok: boolean }>('/api/link/close', { method: 'POST', body: {} }),
   servers: () => request<{ servers: import('./types').ServerProfile[] }>('/api/servers'),

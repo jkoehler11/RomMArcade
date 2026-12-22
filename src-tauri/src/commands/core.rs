@@ -281,6 +281,32 @@ pub fn servers_activate_payload(
     Ok(json!({"server": mask_one(&server), "status": status.server_status(true)}))
 }
 
+/// Android 17 asks the player before an app reaches their own network.  Ask
+/// when the RomM server is on it, and only then.
+fn ask_for_home_network(url: &str) {
+    let home = crate::domain::config::normalize_url(url).is_ok_and(|url| is_home_address(&url));
+    #[cfg(target_os = "android")]
+    if home {
+        crate::android::local_network(true);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = home;
+}
+
+fn is_home_address(url: &str) -> bool {
+    let Some(host) = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_lowercase))
+    else {
+        return false;
+    };
+    if let Ok(address) = host.parse::<std::net::Ipv4Addr>() {
+        return address.is_private() || address.is_link_local();
+    }
+    let home = [".local", ".lan", ".home", ".internal", ".home.arpa"];
+    !host.contains('.') && host != "localhost" || home.iter().any(|end| host.ends_with(end))
+}
+
 pub fn config_test_payload(status: &StatusService, body: &Value) -> Result<Value, CommandError> {
     let url = body
         .get("url")
@@ -288,6 +314,7 @@ pub fn config_test_payload(status: &StatusService, body: &Value) -> Result<Value
         .unwrap_or("")
         .trim()
         .to_string();
+    ask_for_home_network(&url);
     let mut auth = body.get("auth").filter(|value| !value.is_null()).cloned();
     let active = status.config().active_server().unwrap_or(Value::Null);
     let same_url = |left: &str, right: &str| -> bool {
@@ -347,6 +374,7 @@ pub fn pair_start_payload(state: &CoreState, body: &Value) -> Result<Value, Comm
     if url.is_empty() {
         return Err(CommandError::new(400, "A server URL is required."));
     }
+    ask_for_home_network(&url);
     let client = RomMClient::new(&url, Some(json!({"mode": "none"})), true, None)
         .map_err(CommandError::from_config)?;
     let name = body
@@ -5848,6 +5876,24 @@ pub(crate) mod tests {
             }
         });
         (format!("http://127.0.0.1:{port}"), seen)
+    }
+
+    #[test]
+    fn only_a_server_at_home_needs_the_local_network() {
+        for url in [
+            "http://192.168.1.5:7676",
+            "http://nas:8080",
+            "https://romm.lan",
+        ] {
+            assert!(is_home_address(url), "{url}");
+        }
+        for url in [
+            "https://romm.example.com",
+            "http://127.0.0.1:1",
+            "http://8.8.8.8",
+        ] {
+            assert!(!is_home_address(url), "{url}");
+        }
     }
 
     pub(crate) fn core_for(dir: &Path, url: &str) -> CoreState {

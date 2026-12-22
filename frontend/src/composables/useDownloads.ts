@@ -83,6 +83,14 @@ export const useDownloadsStore = createGlobalState(() => {
     }
     apply(data.downloads || [])
     primed.value = true
+    for (const notice of data.phones || []) {
+      if (notice.action === 'uninstall') {
+        toast(`${notice.game || 'A game'} was uninstalled from ${notice.phone}`, 'info', 7000)
+        invalidateAfterInstall()
+      } else {
+        toast(`${notice.phone} no longer manages this machine`, 'info', 7000)
+      }
+    }
     if (data.deeplink && onDeeplink) onDeeplink(data.deeplink)
     // The desktop shell keeps its own URL queue in the Rust core (the sidecar
     // pulse's deeplink is always empty in a Tauri window), so ask it too.

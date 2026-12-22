@@ -64,12 +64,10 @@ describe('SetupView, set up with your phone', () => {
     vi.clearAllMocks()
   })
 
-  it('shows the QR code, the name and the address from the server step', async () => {
+  it('shows the QR code, the name and the address when Desktop is picked', async () => {
     const wrapper = render()
     await flushPromises()
     await wrapper.get('[data-machine="desktop"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-test="use-phone"]').trigger('click')
     await flushPromises()
     expect(api.linkOpen).toHaveBeenCalledOnce()
     expect(wrapper.find('[data-qr="1"]').exists()).toBe(true)
@@ -98,7 +96,7 @@ describe('SetupView, set up with your phone', () => {
     await flushPromises()
     await vi.advanceTimersByTimeAsync(1000)
     expect(wrapper.text()).toContain('WXYZ-1234')
-    expect(wrapper.text()).toContain('Approve the arcade on your phone')
+    expect(wrapper.text()).toContain('Approve this machine on your phone')
     await vi.advanceTimersByTimeAsync(1000)
     expect(wrapper.get('[data-test="link-line"]').text()).toBe('Linked to https://romm.home as james')
     expect(load).toHaveBeenCalled()

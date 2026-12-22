@@ -24,7 +24,7 @@ fn refused(error: InstallError) -> CommandError {
 }
 
 /// The first platform row one of these keys names.
-pub(super) fn platform_of(
+pub(crate) fn platform_of(
     core: &CoreState,
     keys: &[String],
 ) -> Result<Option<Value>, CommandError> {
@@ -227,8 +227,13 @@ pub async fn core_uninstall(
 }
 
 #[tauri::command]
-pub fn core_pulse(core: tauri::State<'_, Arc<CoreState>>, app: tauri::AppHandle) -> Value {
-    let out = pulse_from(&core);
+pub fn core_pulse(
+    core: tauri::State<'_, Arc<CoreState>>,
+    link: tauri::State<'_, Arc<crate::link::LinkService>>,
+    app: tauri::AppHandle,
+) -> Value {
+    let mut out = pulse_from(&core);
+    out["phones"] = serde_json::json!(link.phones.take_notices());
     if truthy(&out["deeplink"]) {
         focus_main_window(&app);
     }

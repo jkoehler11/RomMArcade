@@ -11,7 +11,8 @@
 //! device identifier, the name given while linking, RomM's device id, the
 //! server, the LAN address it was last seen at and when it was linked.  They
 //! are the entries of the machine picker, with `selected` naming the one in
-//! use ("" for this phone).
+//! use ("" for this phone).  `secret` and `manage_host` are what managing it
+//! takes (`phones.rs`); the page is only told whether they are there.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,7 +21,8 @@ use serde_json::{json, Value};
 
 use crate::commands::core::{CommandError, CoreState};
 use crate::domain::romm::{RomMClient, RomMError};
-use crate::link::{parse_link, send_server};
+use crate::link::{parse_link, send_phone, send_server};
+use crate::phones::{ask, write_private, Machine};
 
 /// What each scope lets the arcade do, in words for the confirm screen.
 pub fn scope_words(scope: &str) -> &'static str {
@@ -70,10 +72,66 @@ fn load(core: &CoreState) -> Value {
 fn save(core: &CoreState, data: &Value) -> Result<(), CommandError> {
     let path = store_path(core);
     let text = serde_json::to_string_pretty(data).unwrap_or_default();
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, text)
-        .and_then(|_| std::fs::rename(&temp, &path))
-        .map_err(|error| CommandError::new(500, format!("Could not save the arcade: {error}")))
+    write_private(&path, &text)
+        .map_err(|error| CommandError::new(500, format!("Could not save the machine: {error}")))
+}
+
+/// What the page sees of a linked machine: everything but the secret.
+fn shown(arcade: &Value) -> Value {
+    let mut arcade = arcade.clone();
+    if let Some(fields) = arcade.as_object_mut() {
+        let secret = fields.remove("secret");
+        let can = secret.is_some_and(|secret| secret.as_str().is_some_and(|text| !text.is_empty()));
+        fields.insert("can_manage".into(), json!(can));
+    }
+    arcade
+}
+
+fn shown_list(data: &Value) -> Value {
+    let arcades: Vec<Value> = data["arcades"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(shown)
+        .collect();
+    json!({"arcades": arcades, "selected": data["selected"]})
+}
+
+/// The name this phone gives the machines it links.
+fn phone_name() -> String {
+    #[cfg(target_os = "android")]
+    {
+        let model = std::process::Command::new("getprop")
+            .arg("ro.product.model")
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .unwrap_or_default();
+        if !model.is_empty() {
+            return model;
+        }
+    }
+    "Phone".to_string()
+}
+
+/// Where the machine answers a linked phone: the host in the code, on the port
+/// it named.  Empty from a machine that cannot be managed.
+fn manage_host(host: &str, answer: &Value) -> String {
+    let address = host.parse::<std::net::SocketAddr>().ok();
+    let port = answer["manage_port"]
+        .as_u64()
+        .and_then(|port| u16::try_from(port).ok());
+    match (address, port) {
+        (Some(address), Some(port)) => std::net::SocketAddr::new(address.ip(), port).to_string(),
+        _ => String::new(),
+    }
+}
+
+fn remember(core: &CoreState, arcade: &Value) -> Result<(), CommandError> {
+    let mut data = load(core);
+    let list = data["arcades"].as_array_mut().expect("load gives a list");
+    list.retain(|entry| entry.get("id") != arcade.get("id"));
+    list.push(arcade.clone());
+    save(core, &data)
 }
 
 fn text(body: &Value, key: &str) -> String {
@@ -100,13 +158,7 @@ fn active_server(core: &CoreState) -> Result<Value, CommandError> {
                 .and_then(Value::as_str)
                 .is_some_and(|url| !url.is_empty())
         })
-        .ok_or_else(|| {
-            coded(
-                400,
-                "not_signed_in",
-                "Sign in to RomM on this phone first, then scan the arcade again.",
-            )
-        })
+        .ok_or_else(|| coded(400, "not_signed_in", "Sign in to RomM on this phone first."))
 }
 
 /// A RomM client for the approval calls: the phone's own sign-in, or the
@@ -156,34 +208,133 @@ fn approval_error(error: RomMError, password_given: bool) -> CommandError {
         404 => coded(
             404,
             "expired",
-            "The arcade's code expired. Open its setup screen again.",
+            "The machine's code expired. Show a new one, then scan it.",
         ),
         410 => coded(
             410,
             "answered",
-            format!("This arcade was already answered ({detail})."),
+            format!("This machine was already answered ({detail})."),
         ),
         _ => CommandError::from_romm(error),
     }
+}
+
+/// Android 17 keeps the local network behind a permission.  Linking asks for
+/// it; a page that only refreshes does not.
+fn local_network(ask: bool) -> Result<(), CommandError> {
+    #[cfg(target_os = "android")]
+    let granted = crate::android::local_network(ask);
+    #[cfg(not(target_os = "android"))]
+    let granted = {
+        let _ = ask;
+        true
+    };
+    if granted {
+        return Ok(());
+    }
+    Err(coded(
+        403,
+        "needs_network",
+        "Android blocks RomMArcade from your network, so it can't reach the machine. In Android's settings, open RomMArcade, then Permissions, and allow Nearby devices.",
+    ))
 }
 
 /// Scan: send this phone's RomM address to the arcade in the QR code.
 pub fn send_payload(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
     let target =
         parse_link(&text(body, "url")).map_err(|message| coded(400, "bad_code", message))?;
-    let server = active_server(core)?;
+    // A machine that is set up says which server it uses, so a phone with none
+    // can sign in to the same one.
+    let server = active_server(core).map_err(|mut error| {
+        error.extra.insert("server".into(), json!(target.server));
+        error
+    })?;
+    if target.manage_only {
+        return Ok(json!({
+            "manage_only": true,
+            "server": target.server,
+            "target": {"host": target.host, "name": target.name, "id": target.id},
+        }));
+    }
     let url = server["url"].as_str().unwrap_or("");
-    let answer = send_server(&target, url)?;
+    local_network(true)?;
+    let answer = send_server(&target, url, (&core.device_identifier, &phone_name()))?;
     let user_code = answer
         .get("user_code")
         .and_then(Value::as_str)
         .filter(|code| !code.is_empty())
-        .ok_or_else(|| coded(502, "failed", "The arcade did not start pairing."))?;
+        .ok_or_else(|| coded(502, "failed", "The machine did not start pairing."))?;
     Ok(json!({
         "user_code": user_code,
         "server": url,
-        "target": {"host": target.host, "name": target.name, "id": target.id},
+        "target": {
+            "host": target.host,
+            "name": target.name,
+            "id": target.id,
+            "manage_host": manage_host(&target.host, &answer),
+        },
     }))
+}
+
+/// Link this phone to a machine that is set up already.  RomM has no part in
+/// it: the machine keeps its own sign-in.
+pub fn link_payload(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let target =
+        parse_link(&text(body, "url")).map_err(|message| coded(400, "bad_code", message))?;
+    local_network(true)?;
+    let answer = send_phone(&target, (&core.device_identifier, &phone_name()))?;
+    let given = text(body, "name");
+    let arcade = json!({
+        "id": target.id,
+        "name": if given.is_empty() { &target.name } else { &given },
+        "device_id": Value::Null,
+        "server": target.server,
+        "host": target.host,
+        "manage_host": manage_host(&target.host, &answer),
+        "secret": target.manage,
+        "linked_at": crate::domain::config::now_utc_iso(),
+    });
+    remember(core, &arcade)?;
+    Ok(json!({"arcade": shown(&arcade)}))
+}
+
+/// Ask a linked machine about its games, or to change them.  `action` and its
+/// fields go to `phones::PhoneService::answer` on the machine.
+pub fn manage_payload(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
+    let id = text(body, "id");
+    let data = load(core);
+    let arcade = data["arcades"]
+        .as_array()
+        .and_then(|list| list.iter().find(|entry| entry["id"] == json!(id)))
+        .ok_or_else(|| CommandError::new(404, "That machine is not linked."))?;
+    let field = |key: &str| arcade[key].as_str().unwrap_or("");
+    if field("secret").is_empty() {
+        return Err(coded(
+            409,
+            "link_again",
+            "This machine was linked before phones could manage it. Scan its code again.",
+        ));
+    }
+    local_network(false)?;
+    let machine = Machine {
+        id: &id,
+        name: field("name"),
+        host: field("manage_host"),
+        secret: field("secret"),
+    };
+    let request = body.get("request").cloned().unwrap_or_else(|| json!({}));
+    let (answer, host) = ask(&machine, &core.device_identifier, &request)?;
+    if host != machine.host {
+        // It moved: remember where it answered.
+        let mut moved = load(core);
+        for entry in moved["arcades"].as_array_mut().into_iter().flatten() {
+            if entry["id"] == json!(id) {
+                entry["manage_host"] = json!(host);
+            }
+        }
+        save(core, &moved)?;
+    }
+    Ok(answer)
 }
 
 /// What the arcade asks for, checked against the QR code's device id.
@@ -203,7 +354,7 @@ pub fn pending_payload(core: &CoreState, body: &Value) -> Result<Value, CommandE
         return Err(coded(
             409,
             "mismatch",
-            "RomM shows a different device for this code. Scan the arcade again.",
+            "RomM shows a different device for this code. Scan the machine again.",
         ));
     }
     let list = |key: &str| -> Vec<String> {
@@ -270,7 +421,7 @@ pub fn approve_payload(core: &CoreState, body: &Value) -> Result<Value, CommandE
         return Err(coded(
             400,
             "no_scopes",
-            "The arcade needs at least one permission.",
+            "The machine needs at least one permission.",
         ));
     }
     let target = body.get("target").cloned().unwrap_or_else(|| json!({}));
@@ -291,14 +442,18 @@ pub fn approve_payload(core: &CoreState, body: &Value) -> Result<Value, CommandE
         "device_id": answer.get("device_id").cloned().unwrap_or(Value::Null),
         "server": server,
         "host": text(&target, "host"),
+        "manage_host": text(&target, "manage_host"),
+        // The secret comes from the code itself.  A machine that named no port
+        // cannot be managed.
+        "secret": parse_link(&text(body, "url"))
+            .ok()
+            .filter(|_| !text(&target, "manage_host").is_empty())
+            .map(|code| code.manage)
+            .unwrap_or_default(),
         "linked_at": crate::domain::config::now_utc_iso(),
     });
-    let mut data = load(core);
-    let list = data["arcades"].as_array_mut().expect("load gives a list");
-    list.retain(|entry| entry.get("id") != arcade.get("id"));
-    list.push(arcade.clone());
-    save(core, &data)?;
-    Ok(json!({"arcade": arcade}))
+    remember(core, &arcade)?;
+    Ok(json!({"arcade": shown(&arcade)}))
 }
 
 /// Cancel: tell RomM the arcade may not sign in.
@@ -312,7 +467,7 @@ pub fn deny_payload(core: &CoreState, body: &Value) -> Result<Value, CommandErro
 }
 
 pub fn list_payload(core: &CoreState) -> Value {
-    load(core)
+    shown_list(&load(core))
 }
 
 /// Choose the machine the app shows: "" for this phone, or an arcade's id.
@@ -323,16 +478,19 @@ pub fn select_payload(core: &CoreState, body: &Value) -> Result<Value, CommandEr
         .as_array()
         .is_some_and(|list| list.iter().any(|entry| entry["id"] == json!(id)));
     if !id.is_empty() && !known {
-        return Err(CommandError::new(404, "That arcade is not linked."));
+        return Err(CommandError::new(404, "That machine is not linked."));
     }
     data["selected"] = json!(id);
     save(core, &data)?;
-    Ok(data)
+    Ok(shown_list(&data))
 }
 
 /// Forget a linked arcade on this phone (RomM's device list is unchanged).
+/// The machine drops the phone too when it is online; when it is not, its own
+/// Settings lists the phone until somebody removes it.
 pub fn forget_payload(core: &CoreState, body: &Value) -> Result<Value, CommandError> {
     let id = text(body, "id");
+    let _ = manage_payload(core, &json!({"id": id, "request": {"action": "unlink"}}));
     let mut data = load(core);
     data["arcades"]
         .as_array_mut()
@@ -342,7 +500,7 @@ pub fn forget_payload(core: &CoreState, body: &Value) -> Result<Value, CommandEr
         data["selected"] = json!("");
     }
     save(core, &data)?;
-    Ok(data)
+    Ok(shown_list(&data))
 }
 
 // -- commands ----------------------------------------------------------------
@@ -369,6 +527,8 @@ body_command!(core_arcade_approve, approve_payload);
 body_command!(core_arcade_deny, deny_payload);
 body_command!(core_arcade_select, select_payload);
 body_command!(core_arcade_forget, forget_payload);
+body_command!(core_arcade_link, link_payload);
+body_command!(core_arcade_manage, manage_payload);
 
 #[tauri::command]
 pub fn core_arcades(core: tauri::State<'_, Arc<CoreState>>) -> Value {
@@ -405,6 +565,62 @@ mod tests {
                 "expires_at": "2026-12-20T22:00:00Z",
             }),
         )
+    }
+
+    #[test]
+    fn a_phone_links_and_manages_a_machine_that_is_set_up() {
+        let machine = Arc::new(core_for(&tempdir(), "http://romm.example:8080"));
+        let service = LinkService::default();
+        let home = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let opened = service
+            .open_as(machine.clone(), home, Duration::from_secs(60), true)
+            .unwrap();
+        let phone = core_for(&tempdir(), "http://127.0.0.1:9");
+        let sent = send_payload(&phone, &json!({"url": opened["url"]})).unwrap();
+        assert_eq!(sent["manage_only"], json!(true));
+        assert_eq!(sent["server"], json!("http://romm.example:8080"));
+        assert_eq!(
+            service.status()["phase"],
+            json!("waiting"),
+            "nothing before the yes"
+        );
+
+        let linked = link_payload(&phone, &json!({"url": opened["url"], "name": "Den"})).unwrap();
+        assert_eq!(linked["arcade"]["name"], json!("Den"));
+        assert_eq!(linked["arcade"]["can_manage"], json!(true));
+        assert!(linked["arcade"].get("secret").is_none());
+        assert!(list_payload(&phone)["arcades"][0].get("secret").is_none());
+        assert_eq!(service.status()["phase"], json!("linked"));
+        // The machine keeps the sign-in it had.
+        let server = machine.status.config().active_server().unwrap();
+        assert_eq!(server["url"], json!("http://romm.example:8080"));
+
+        let id = machine.device_identifier.clone();
+        let ask = json!({"id": id, "request": {"action": "state"}});
+        let state = manage_payload(&phone, &ask).unwrap();
+        assert_eq!(state["server"], json!("http://romm.example:8080"));
+
+        // Forgetting it on the phone removes the phone from the machine.
+        forget_payload(&phone, &json!({"id": id})).unwrap();
+        assert_eq!(service.phones.list(&machine)["phones"], json!([]));
+        assert_eq!(manage_payload(&phone, &ask).unwrap_err().status, 404);
+    }
+
+    #[test]
+    fn a_machine_linked_before_companion_mode_asks_to_be_linked_again() {
+        let phone = core_for(&tempdir(), "http://127.0.0.1:9");
+        remember(
+            &phone,
+            &json!({"id": "old", "name": "Old", "host": "10.0.0.2:4000"}),
+        )
+        .unwrap();
+        assert_eq!(
+            list_payload(&phone)["arcades"][0]["can_manage"],
+            json!(false)
+        );
+        let ask = json!({"id": "old", "request": {"action": "state"}});
+        let error = manage_payload(&phone, &ask).unwrap_err();
+        assert_eq!(error.extra["code"], json!("link_again"));
     }
 
     #[test]
@@ -451,10 +667,12 @@ mod tests {
                 "scopes": ["me.read", "roms.read"],
                 "name": "Living room cabinet",
                 "target": sent["target"],
+                "url": opened["url"],
             }),
         )
         .unwrap();
         assert_eq!(approved["arcade"]["device_id"], json!("dev-9"));
+        assert_eq!(approved["arcade"]["can_manage"], json!(true));
         let log = seen2.lock().unwrap().clone();
         assert!(log[0].starts_with("GET /api/auth/device/pending/WXYZ-1234"));
         assert!(log[2].starts_with("POST /api/auth/device/approve"));
@@ -528,6 +746,6 @@ mod tests {
         let url = crate::link::link_url("127.0.0.1:9", &"a".repeat(32), "Cab", "arc-1");
         let error = send_payload(&phone, &json!({"url": url})).unwrap_err();
         assert_eq!(error.extra["code"], json!("unreachable"));
-        assert!(error.error.contains("same Wi-Fi"));
+        assert!(error.error.contains("same network"));
     }
 }

@@ -11,10 +11,12 @@ import ControllerSettings from '@/components/settings/ControllerSettings.vue'
 import EmulatorSettings from '@/components/settings/EmulatorSettings.vue'
 import HighscoreSettings from '@/components/settings/HighscoreSettings.vue'
 import KioskSettings from '@/components/settings/KioskSettings.vue'
+import PhoneSettings from '@/components/settings/PhoneSettings.vue'
 import PlatformSettings from '@/components/settings/PlatformSettings.vue'
 import ServerSettings from '@/components/settings/ServerSettings.vue'
 import type { IconName } from '@/components/ui/icons'
 import { vScrollFade } from '@/lib/scrollFade'
+import { isAndroidShell } from '@/lib/tauri'
 
 const route = useRoute()
 
@@ -25,6 +27,8 @@ const TABS: Array<{ key: string; label: string; icon: IconName }> = [
   { key: 'highscores', label: 'Highscores', icon: 'trophy' },
   { key: 'kiosk', label: 'Kiosk', icon: 'bigpicture' },
   { key: 'platforms', label: 'Platforms', icon: 'cart' },
+  // A phone manages the others; nothing manages the phone.
+  ...(isAndroidShell() ? [] : [{ key: 'phone', label: 'Phone', icon: 'people' as IconName }]),
   { key: 'about', label: 'About', icon: 'info' },
 ]
 
@@ -68,6 +72,7 @@ const tab = computed(() => {
       <HighscoreSettings v-else-if="tab === 'highscores'" />
       <KioskSettings v-else-if="tab === 'kiosk'" />
       <PlatformSettings v-else-if="tab === 'platforms'" />
+      <PhoneSettings v-else-if="tab === 'phone'" />
       <AboutSettings v-else />
     </div>
   </div>

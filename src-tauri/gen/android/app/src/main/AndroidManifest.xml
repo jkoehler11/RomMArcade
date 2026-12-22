@@ -7,6 +7,14 @@
          them. The player turns this on once, when a game first needs it. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
+    <!-- Android 17 asks before an app reaches other devices at home: linked
+         machines (phones.rs) and a RomM server on the same network. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- RomMArcade installs its own updates (AppUpdate.kt). Android asks the
+         player to allow it once; the second one lets Android 12 and later
+         skip its question for an update of an app by itself. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Android 11+ shows an app only the packages it names here. These are
          the emulators EmuLibrary's catalogue knows (android_packages in

@@ -105,7 +105,7 @@ const settingsActive = computed(() => route.path.startsWith('/settings') || rout
 // window; the sidebar's brand row gives way to it.  The Tauri shell (Phase 0
 // of #264) always creates a frameless window and owns its own controls.
 const tauriShell = isTauri() && !isAndroidShell()
-// A phone links arcades (#626): the picker in the header and "Scan an arcade"
+// A phone links arcades (#626): the picker in the header and "Scan a machine"
 // in the drawer.  A phone that chose an arcade last time opens on it.
 const phone = isAndroidShell()
 const router = useRouter()
@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
           data-test="scan-arcade"
         >
           <AppIcon name="bigpicture" :size="16" />
-          <span class="nav-label">Scan an arcade</span>
+          <span class="nav-label">Scan a machine</span>
         </RouterLink>
         <a
           class="side-bigpicture"

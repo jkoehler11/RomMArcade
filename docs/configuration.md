@@ -31,7 +31,7 @@ A computer with no server opens on the setup:
 
 1. **How will you play?** Arcade opens in Big Picture every time, Desktop in a window. You can change
    it later in Settings.
-2. **The server.** Arcade offers a QR code for your phone first; you can also type the address here.
+2. **The server.** A QR code for your phone comes first; press **Set up without a phone** to type the address here.
    RomMArcade asks the address for an answer before it saves it. If RomM is only off for now, choose
    **Save the address and go on**. Saved addresses that need fixing are listed here with **Remove**.
 3. **Signing in.** Pair, paste a client token, or use an account. A token or an account is saved

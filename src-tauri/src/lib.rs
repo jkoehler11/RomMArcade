@@ -17,6 +17,7 @@ pub mod link;
 #[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod native;
+pub mod phones;
 // No tray on Android: closing the app is the system's job there.
 #[cfg(desktop)]
 pub mod tray;
@@ -226,6 +227,10 @@ pub fn run() {
             arcades::core_arcade_deny,
             arcades::core_arcade_select,
             arcades::core_arcade_forget,
+            arcades::core_arcade_link,
+            arcades::core_arcade_manage,
+            phones::core_phones,
+            phones::core_phone_forget,
             commands::core::core_downloads_list,
             commands::core::core_downloads_cancel,
             commands::core::core_downloads_clear,
@@ -425,6 +430,11 @@ pub fn run() {
                 eprintln!("rommarcade: no tray icon: {error}");
             }
             core_setup.updates.watch();
+            // A linked phone manages a computer, never another phone.
+            #[cfg(desktop)]
+            app.state::<std::sync::Arc<link::LinkService>>()
+                .phones
+                .resume(&core_setup);
             // What was still coming in when the app last closed.
             let resuming = core_setup.clone();
             std::thread::spawn(move || commands::installs::resume(&resuming));

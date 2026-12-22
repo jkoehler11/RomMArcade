@@ -452,7 +452,11 @@ describe('Rust core transport mapping', () => {
       command: 'core_servers_activate',
       args: { id: 'srv-1' },
     })
-    expect(routeToCommand('POST', '/api/link/open')).toEqual({ command: 'core_link_open', args: {} })
+    expect(routeToCommand('POST', '/api/link/open')).toEqual({ command: 'core_link_open', args: { manage: false } })
+    expect(routeToCommand('POST', '/api/link/open', { manage: true })).toEqual({ command: 'core_link_open', args: { manage: true } })
+    expect(routeToCommand('GET', '/api/phones')).toEqual({ command: 'core_phones', args: {} })
+    expect(routeToCommand('DELETE', '/api/phones/a%20b')).toEqual({ command: 'core_phone_forget', args: { id: 'a b' } })
+    expect(routeToCommand('POST', '/api/arcades/manage', { id: 'x' })).toEqual({ command: 'core_arcade_manage', args: { body: { id: 'x' } } })
     expect(routeToCommand('GET', '/api/link')).toEqual({ command: 'core_link_status', args: {} })
     expect(routeToCommand('POST', '/api/link/close')).toEqual({ command: 'core_link_close', args: {} })
     expect(routeToCommand('POST', '/api/config/pair/start', { url: 'http://x' })).toEqual({

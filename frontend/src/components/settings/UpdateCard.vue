@@ -99,6 +99,7 @@ function reload(): void {
           <template v-else>The window reopens by itself once the new copy starts. This page reloads when it does.</template>
         </template>
         <template v-else-if="job.status === 'downloading'">{{ pct }}%<template v-if="job.total"> · {{ fmtBytes(job.received) }} of {{ fmtBytes(job.total) }}</template></template>
+        <template v-else-if="info?.install_kind === 'android'">Android may ask you to confirm. RomMArcade closes while it is replaced; open it again afterwards.</template>
         <template v-else>Replacing the files…</template>
       </p>
     </template>

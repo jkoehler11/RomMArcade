@@ -37,6 +37,7 @@ const OPEN_COMMANDS: &[&str] = &[
     // Reading or closing the phone-link screen changes nothing.
     "core_link_status",
     "core_link_close",
+    "core_phones",
     // The phone's own list of arcades and the machine it shows.
     "core_arcades",
     "core_arcade_select",
@@ -315,6 +316,9 @@ mod tests {
             "core_arcade_approve",
             "core_arcade_deny",
             "core_arcade_forget",
+            "core_arcade_link",
+            "core_arcade_manage",
+            "core_phone_forget",
             "core_pair_poll",
             "core_pair_start",
             "core_platform_add",

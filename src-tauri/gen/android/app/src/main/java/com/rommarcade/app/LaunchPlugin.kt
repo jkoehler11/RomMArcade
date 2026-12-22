@@ -9,18 +9,24 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import app.tauri.PermissionState
 import app.tauri.annotation.Command
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.File
 
 /**
  * What the Rust core cannot do from its own process on Android: start another
  * app's activity, and send the player to the "All files access" setting that
  * lets the games folder sit where emulators can read it.
  */
-@TauriPlugin
+@TauriPlugin(
+    permissions = [Permission(strings = ["android.permission.ACCESS_LOCAL_NETWORK"], alias = "localNetwork")],
+)
 class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Starts the intent EmuLibrary's launch plan describes. */
@@ -196,5 +202,54 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
             activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         invoke.resolve()
+    }
+
+    /**
+     * Whether RomMArcade may install its own update. Android asks the player
+     * for that once per app; without it, the page to allow it opens.
+     */
+    @Command
+    fun mayInstall(invoke: Invoke) {
+        val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()
+        if (!allowed) {
+            try {
+                activity.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (error: ActivityNotFoundException) {
+                invoke.reject("This device has no setting to let RomMArcade install updates. Download the APK from the release page.")
+                return
+            }
+        }
+        invoke.resolve(JSObject().put("allowed", allowed))
+    }
+
+    /**
+     * Whether RomMArcade may reach devices on the player's own network, which
+     * Android 17 keeps behind a permission. `ask` shows Android's question.
+     */
+    @Command
+    fun localNetwork(invoke: Invoke) {
+        val granted = localNetworkGranted()
+        if (granted || !invoke.getArgs().optBoolean("ask")) {
+            invoke.resolve(JSObject().put("granted", granted))
+        } else {
+            requestPermissionForAlias("localNetwork", invoke, "localNetworkAnswered")
+        }
+    }
+
+    @PermissionCallback
+    fun localNetworkAnswered(invoke: Invoke) {
+        invoke.resolve(JSObject().put("granted", localNetworkGranted()))
+    }
+
+    private fun localNetworkGranted(): Boolean =
+        Build.VERSION.SDK_INT < 37 || getPermissionState("localNetwork") == PermissionState.GRANTED
+
+    /** Replaces RomMArcade with a newer APK through Android's package installer. */
+    @Command
+    fun installApk(invoke: Invoke) {
+        AppUpdate.install(activity, File(invoke.getArgs().optString("path")), invoke)
     }
 }

@@ -111,13 +111,16 @@ describe('SetupView, how will you play?', () => {
     expect(wrapper.text()).toContain('Set up with your phone')
   })
 
-  it('Desktop saves its value and goes to the server step that exists today', async () => {
+  it('Desktop saves its value and shows the phone screen too, which can be skipped', async () => {
     const wrapper = render()
     await flushPromises()
     await wrapper.get('[data-machine="desktop"]').trigger('click')
     await flushPromises()
     expect(api.saveConfig).toHaveBeenCalledWith({ setup: { machine: 'desktop' }, ui: { start_big_picture: false } })
-    expect(api.linkOpen).not.toHaveBeenCalled()
+    expect(api.linkOpen).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('Set up with your phone')
+    await wrapper.get('[data-test="without-phone"]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('#setupUrl').exists()).toBe(true)
   })
 
@@ -223,6 +226,8 @@ describe('SetupView, signing in', () => {
     await flushPromises()
     await wrapper.get('[data-machine="desktop"]').trigger('click')
     await flushPromises()
+    await wrapper.get('[data-test="without-phone"]').trigger('click')
+    await flushPromises()
     await field(wrapper, 'setupUrl', 'http://romm:8080')
     await press(wrapper)
     api.saveConfig.mockClear()
@@ -256,6 +261,8 @@ describe('SetupView, signing in', () => {
     const wrapper = render({ firstRun: true })
     await flushPromises()
     await wrapper.get('[data-machine="desktop"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="without-phone"]').trigger('click')
     await flushPromises()
     api.saveConfig.mockClear()
     api.testServer.mockRejectedValue(new Error("RomM didn't answer"))

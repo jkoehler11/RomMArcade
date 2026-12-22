@@ -23,12 +23,14 @@ pub const NOTES_MARKER: &str = "\n\u{2026} more in the release notes";
 pub const BUILD_ASSET_NAME: &str = "BUILD";
 pub const STAMP_LEN: usize = 7;
 
-const ASSET_SUFFIX: [(&str, &str); 3] = [
+const ASSET_SUFFIX: [(&str, &str); 4] = [
+    ("android", ".apk"),
     ("linux", ".appimage"),
     ("darwin", ".pkg"),
     ("win32", ".exe"),
 ];
-const ASSET_WORDS: [(&str, &[&str]); 3] = [
+const ASSET_WORDS: [(&str, &[&str]); 4] = [
+    ("android", &["android"]),
     ("linux", &["linux"]),
     ("darwin", &["macos", "darwin", "osx"]),
     ("win32", &["windows", "win"]),
@@ -83,6 +85,8 @@ pub fn platform_key() -> &'static str {
         "win32"
     } else if cfg!(target_os = "macos") {
         "darwin"
+    } else if cfg!(target_os = "android") {
+        "android"
     } else {
         "linux"
     }
@@ -255,6 +259,10 @@ pub fn pick_asset(
             if !suffix.is_empty() && !low.ends_with(suffix) {
                 return false;
             }
+            // Releases up to 0.26.0 carried a debug APK.
+            if key == "android" && low.contains("debug") {
+                return false;
+            }
             if !words.is_empty() && !words.iter().any(|word| low.contains(word)) {
                 return false;
             }
@@ -371,6 +379,14 @@ pub fn install_plan(kind: &str, target: &str, exe: &str) -> Value {
             "note": "Downloads the installer and opens it; finish there, then reopen RomMArcade.",
         });
     }
+    if kind == "android" {
+        return json!({
+            "kind": kind,
+            "target": "",
+            "can_install": true,
+            "note": "RomMArcade closes while Android installs the update. Open it again afterwards.",
+        });
+    }
     if kind == "windows" {
         return json!({
             "kind": kind,
@@ -473,6 +489,7 @@ pub fn detect_kind(update_kind_env: &str, appimage_env: &str, frozen: bool) -> &
             "bundle" => "bundle",
             "macos" => "macos",
             "windows" => "windows",
+            "android" => "android",
             "source" => "source",
             _ => "source",
         };
@@ -487,6 +504,8 @@ pub fn detect_kind(update_kind_env: &str, appimage_env: &str, frozen: bool) -> &
         "macos"
     } else if cfg!(target_os = "windows") {
         "windows"
+    } else if cfg!(target_os = "android") {
+        "android"
     } else {
         "bundle"
     }
@@ -1014,7 +1033,7 @@ impl UpdateService {
                 "started_at": now(),
                 "finished_at": 0.0,
                 // macOS finishes in its own installer; the others come back.
-                "restart_required": self.kind == "macos",
+                "restart_required": matches!(self.kind.as_str(), "macos" | "android"),
             });
         }
         let service = self.clone();
@@ -1049,6 +1068,10 @@ impl UpdateService {
 
     /// The install itself: the job's last status and its sentence.
     fn run(&self, asset: &Value, version: &str) -> Result<(&'static str, String), String> {
+        // Asked before the download, which would otherwise be for nothing.
+        if self.kind == "android" {
+            update_install::android_may_install()?;
+        }
         let file = update_install::download(asset, &self.download_dir, |received, total| {
             let progress = (received as f64 / total.max(1) as f64).min(0.99);
             self.job_update(json!({"received": received, "total": total, "progress": progress}));
@@ -1069,6 +1092,17 @@ impl UpdateService {
                 update_install::prune_setups(&self.download_dir, Some(&file));
                 update_install::install_windows(&file, &self.current, version)?;
                 Ok(("restarting", format!("Updating to {version}. The window closes while Setup installs it, and RomMArcade reopens by itself when Setup finishes.")))
+            }
+            "android" => {
+                // Android closes this process to replace it, so an answer
+                // means it did not.
+                let result = update_install::install_android(&file);
+                let _ = fs::remove_file(&file);
+                result?;
+                Ok((
+                    "done",
+                    "The update is installed. Close RomMArcade and open it again.".into(),
+                ))
             }
             "macos" => {
                 update_install::install_macos(&file)?;
@@ -1156,7 +1190,12 @@ mod tests {
             json!({"name": "RomMArcade-ubuntu-aarch64.AppImage", "browser_download_url": "https://x/a"}),
             json!({"name": "RomMArcade-linux-x86_64.AppImage", "browser_download_url": "https://x/b"}),
             json!({"name": "RomMArcade-windows-x64-setup.exe", "browser_download_url": "https://x/c"}),
+            json!({"name": "RomMArcade-0.26.0-android-debug.apk", "browser_download_url": "https://x/d"}),
+            json!({"name": "RomMArcade-0.27.0-android.apk", "browser_download_url": "https://x/e"}),
         ];
+        let phone = pick_asset(&assets, Some("android"), "0.27.0", Some("aarch64")).unwrap();
+        assert_eq!(phone["name"], json!("RomMArcade-0.27.0-android.apk"));
+        assert!(pick_asset(&assets[..4], Some("android"), "0.26.0", Some("aarch64")).is_none());
         let chosen = pick_asset(&assets, Some("linux"), "0.21.21", Some("x86_64")).unwrap();
         assert_eq!(chosen["name"], json!("RomMArcade-linux-x86_64.AppImage"));
         let none = pick_asset(&assets, Some("linux"), "0.21.21", Some("riscv64"));

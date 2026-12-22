@@ -23,6 +23,7 @@ import GameAchievementsTab from '@/components/game/GameAchievementsTab.vue'
 import GameCollections from '@/components/game/GameCollections.vue'
 import GameFilesTab from '@/components/game/GameFilesTab.vue'
 import GameHero from '@/components/game/GameHero.vue'
+import GameMachines from '@/components/game/GameMachines.vue'
 import GameRail from '@/components/game/GameRail.vue'
 import GameHighscoresTab from '@/components/game/GameHighscoresTab.vue'
 import GameInfoBlock from '@/components/game/GameInfoBlock.vue'
@@ -347,6 +348,7 @@ watch(id, () => {
     <GameHero :rom="rom" :platform-slug="platformSlug" />
 
     <div class="game-messages">
+      <GameMachines v-if="android" :rom="rom" />
       <Banner
         v-if="playError && !permissionDialog"
         tone="bad"

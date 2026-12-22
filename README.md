@@ -88,10 +88,9 @@ sheet. Games install to shared storage and start in RetroArch, Dolphin, PPSSPP a
 Android emulators EmuLibrary knows. It is a **preview**: each release carries an APK.
 [Read what works and what doesn't yet](docs/android.md).
 
-Set up an arcade from the phone: the arcade shows a QR code, the phone scans it and approves the
-new machine, and the phone's machine picker then lists **This phone** and the linked arcade.
-[The steps are in docs/android.md](docs/android.md#setting-up-an-arcade-from-the-phone). Managing
-the linked arcade from the phone (companion mode) is still to come.
+Link an arcade or a desktop to the phone with a QR code: the machine signs in to RomM without a
+keyboard, and you can install and uninstall its games from the phone while it is online.
+[The steps are in docs/android.md](docs/android.md#linking-an-arcade-or-a-desktop).
 
 ## What it does
 
