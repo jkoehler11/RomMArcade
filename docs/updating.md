@@ -61,7 +61,7 @@ What it does depends on how this copy was installed:
 | Platform | Install kind | What happens |
 | --- | --- | --- |
 | Linux | **AppImage** | the new AppImage is downloaded over the one you are running, and the app restarts into it |
-| macOS | app bundle or `.pkg` | the installer is downloaded and opened; finish it there, then open RomMArcade again |
+| macOS | `.pkg` | the installer is downloaded and opened; finish it there, then open RomMArcade again |
 | Windows | `-setup.exe` install | it downloads the installer, runs it silently, and the app reopens on the new build |
 | anywhere | running from source | no install button; it links to the release page |
 

@@ -17,7 +17,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { OTHER_BUILD_TEXT, installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
+import { OTHER_BUILD_TEXT, installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
@@ -208,7 +208,7 @@ async function install(row: Emulator): Promise<void> {
 
 function uninstall(row: Emulator): void {
   confirm.require({
-    message: `Remove ${row.name} from this machine? A user Flatpak or AppImage is removed; its saves and configuration stay where they are.`,
+    message: `Remove ${row.name} from this machine? Its saves and settings stay where they are.`,
     header: `Uninstall ${row.name}`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',
@@ -401,7 +401,7 @@ const android = isAndroidShell()
                     Use
                   </button>
                   <span v-else-if="row.installed" class="chip ok">In use</span>
-                  <button v-if="row.installed && (row.installs?.[0]?.kind === 'flatpak' || row.installs?.[0]?.kind === 'appimage')" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">
+                  <button v-if="uninstallable(row)" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">
                     Uninstall
                   </button>
                   <span v-else-if="!row.installed && !installable(row, android)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>

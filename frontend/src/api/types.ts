@@ -1180,6 +1180,8 @@ export interface EmulatorInstall {
   scope?: string | null
   path?: string | null
   evidence?: string
+  /** A Mac app in the user's own Applications folder, which EmuLibrary may remove. */
+  removable?: boolean
 }
 
 export interface Emulator {

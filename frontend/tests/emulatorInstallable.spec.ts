@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup } from '@/lib/emulatorState'
+import { finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup, uninstallable } from '@/lib/emulatorState'
 
 describe('installable', () => {
   it('is true only when an install method applies to this machine', () => {
@@ -58,6 +58,22 @@ describe('installable', () => {
   it('names the phone when the phone has no build', () => {
     expect(notInstallableLine(true)).toBe('No Android version')
     expect(notInstallableLine(false)).toBe('Not available for this system')
+  })
+})
+
+describe('uninstallable', () => {
+  const row = (install: { kind?: string; removable?: boolean }) => ({ installed: true, installs: [install] })
+
+  it('covers what EmuLibrary can remove', () => {
+    expect(uninstallable(row({ kind: 'flatpak' }))).toBe(true)
+    expect(uninstallable(row({ kind: 'appimage' }))).toBe(true)
+    expect(uninstallable(row({ kind: 'native', removable: true }))).toBe(true)
+  })
+
+  it('leaves system installs alone', () => {
+    expect(uninstallable(row({ kind: 'native', removable: false }))).toBe(false)
+    expect(uninstallable(row({ kind: 'native' }))).toBe(false)
+    expect(uninstallable({ installed: false, installs: [] })).toBe(false)
   })
 })
 

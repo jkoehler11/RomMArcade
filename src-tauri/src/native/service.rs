@@ -375,6 +375,9 @@ fn resolve_desktop(resource_dir: Option<&Path>) -> Result<(PathBuf, PathBuf), Em
                     .join("native"),
             );
             directories.push(folder.join("..").join("native"));
+            // RomMArcade.app/Contents/MacOS, with the resources beside it.
+            #[cfg(target_os = "macos")]
+            directories.push(folder.join("..").join("Resources").join("native"));
         }
     }
     directories.push(

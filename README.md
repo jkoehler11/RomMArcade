@@ -255,9 +255,8 @@ is installed twice and nothing is configured twice.
 ### 1. Install
 
 Prebuilt builds are on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page.
-Linux ships **x86-64** and **aarch64**, and Windows is **x86-64**. Nothing here runs natively on Apple
-Silicon, and no macOS build ships with a release. Android ships as a
-[preview](docs/android.md) APK.
+Linux ships **x86-64** and **aarch64**, Windows is **x86-64**, and macOS is one package for Apple
+silicon and Intel. Android ships as a [preview](docs/android.md) APK.
 
 <details>
 <summary>Linux notes: glibc, FUSE and Raspberry Pi</summary>
@@ -286,7 +285,7 @@ ARM build machine, and nobody has reported running this version on a Pi yet.
 | **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
 | **Android (preview)** | Install the `-android-debug.apk`. See [Android](docs/android.md). |
-| **macOS** | No macOS build ships with a release. It can be built from source, which nobody has checked recently. |
+| **macOS 11 or newer** | Open the `-macos-universal.pkg`. The build is unsigned, so macOS blocks it the first time: open **System Settings → Privacy & Security** and choose **Open Anyway**. See [macOS](docs/macos.md). |
 
 On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the
 install can run `rommarcade --version`, `rommarcade status` and the rest; uninstalling takes the entry
@@ -367,6 +366,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [The game page](docs/game-page.md) | Overview metadata, play time, troubleshooting, highscores and patches |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
+| [macOS](docs/macos.md) | Installing the unsigned package, emulators on a Mac, BIOS folders |
 | [Android](docs/android.md) | The phone preview: installing the APK, storage, RetroArch cores, what is missing |
 | [Building the app](docs/building-tauri.md) | Packages, CI, Android builds and releasing |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |

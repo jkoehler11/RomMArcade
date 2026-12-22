@@ -55,5 +55,19 @@ class AppImageLibraries(unittest.TestCase):
         self.assertIn('exec pkg-config "$@"', text)
 
 
+class MacPackage(unittest.TestCase):
+    def test_the_release_carries_the_package_the_updater_looks_for(self) -> None:
+        script = (ROOT / "packaging" / "macos" / "build_pkg.sh").read_text(encoding="utf-8")
+        self.assertIn("RomMArcade-$version-macos-universal.pkg", script)
+        updates = (ROOT / "src-tauri" / "src" / "domain" / "updates.rs").read_text(encoding="utf-8")
+        self.assertIn('("darwin", ".pkg")', updates)
+        release = WORKFLOW.split("name: Publish executables", 1)[1]
+        self.assertEqual(release.count("-name '*.pkg'"), 2, "attached and listed in SHA256SUMS")
+
+    def test_the_scripts_can_run(self) -> None:
+        for name in ("macos/build_pkg.sh", "ci/macos_check.sh"):
+            self.assertTrue(os.access(ROOT / "packaging" / name, os.X_OK), name)
+
+
 if __name__ == "__main__":
     unittest.main()

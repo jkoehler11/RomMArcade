@@ -144,6 +144,12 @@ jobs:
             label: Linux aarch64
             artifact: RomMArcade-linux-aarch64
             elfarch: aarch64
+          # One app for both kinds of Mac: Rust builds each half, and the
+          # EmuLibrary library in the bundle already holds both.
+          - os: macos-15
+            label: macOS universal
+            artifact: RomMArcade-macos-universal
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
           - os: windows-2022
             label: Windows x64
             artifact: RomMArcade-windows-x64
@@ -159,6 +165,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
@@ -235,6 +242,25 @@ jobs:
           mkdir -p dist
           mv src-tauri/target/release/bundle/appimage/*.AppImage \
             "dist/RomMArcade-$version-linux-${{ matrix.elfarch }}.AppImage"
+
+      - name: Build macOS package
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx tauri build --target universal-apple-darwin --bundles app
+          packaging/macos/build_pkg.sh \
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/RomMArcade.app dist
+
+      - name: The package installs, and the app opens its window
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # The app falls back to the source tree it was built in, which no user has.
+          mv rommarcade/native native.away
+          sudo installer -pkg dist/*.pkg -target /
+          packaging/ci/macos_check.sh /Applications/RomMArcade.app \
+            "$(node -p "require('./src-tauri/tauri.conf.json').version")"
 
       # Inno Setup, not Tauri's own installer: the released app updates itself
       # by running this setup with Inno's flags and then reopening RomMArcade.exe
@@ -366,6 +392,7 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*-setup.exe
+            dist/*.pkg
           if-no-files-found: error
 
   # The Android APK, built by android.yml inside this run so the release job
@@ -404,7 +431,7 @@ jobs:
           # naive sha256sum would write "release/<dir>/<file>" into the sums and
           # every line would fail on the release page, where files are flat.
           # Bare names, stable order (sort -z), and generated before the upload.
-          files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.apk' \) -print)"
+          files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' -o -name '*.apk' \) -print)"
           if [ -z "$files" ]; then
             echo "No installer artifacts found" >&2
             exit 1
@@ -420,7 +447,7 @@ jobs:
           # would name a commit that does not exist.
           short="${GITHUB_SHA:0:7}"
           printf '%s\n' "$short" > BUILD
-          find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.apk' \) -print0 \
+          find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' -o -name '*.apk' \) -print0 \
             | sort -z | xargs -0 sha256sum \
             | sed -E 's#^([0-9a-f]{64})  .*/([^/]+)$#\1  \2#' > SHA256SUMS
           test -s SHA256SUMS

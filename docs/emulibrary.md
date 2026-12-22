@@ -80,8 +80,9 @@ emulator in the library opens those sets, and naming one that cannot would be wo
 
 ### Emulator installs and RetroArch cores
 
-The Emulators page offers **Install** for a missing Flatpak or AppImage and **Uninstall** for a
-user-scoped Flatpak or AppImage that RomMArcade can safely remove. Native binaries, distro
+The Emulators page offers **Install** for a missing Flatpak, AppImage or Mac app and **Uninstall**
+for a user-scoped Flatpak, an AppImage or an app in the user's own `~/Applications` that
+RomMArcade can safely remove. Native binaries, distro
 packages and native installs stay under their own owner; the page refuses to remove them.
 
 The same management is one click away where the game is: the **Platform** page has an
@@ -273,6 +274,6 @@ non-JSON reply is an error rather than a panic.
 
 `cargo test` opens the bundled library at
 `rommarcade/native/libemulibrary.so` (`.dll` on Windows, `.dylib` on macOS) and
-asserts `emulibrary_version` (1.9.1), `emulibrary_abi_version` (1), the
+asserts `emulibrary_version` (1.10.0), `emulibrary_abi_version` (1), the
 `status`, `platform_mapping` and `layout` replies, and that an unknown method
-answers with a typed error.  It runs in CI on Linux x86_64 and Windows x64.
+answers with a typed error.  It runs in CI on Linux, macOS and Windows.
