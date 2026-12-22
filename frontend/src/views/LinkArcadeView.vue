@@ -12,7 +12,7 @@
  * A machine that is set up already shows a code that only links this phone:
  * the screen asks once, and RomM has no part in it.
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import InputText from 'primevue/inputtext'
 import { api, ApiError } from '@/api/client'
@@ -21,7 +21,7 @@ import { useArcades } from '@/composables/useArcades'
 import { useStatusStore } from '@/composables/useStatus'
 import { isAndroidShell } from '@/lib/tauri'
 import { scrollPageTo } from '@/lib/pageScroll'
-import { keepPendingLink } from '@/lib/pendingLink'
+import { keepPendingLink, linkedAlready, rememberLinked } from '@/lib/pendingLink'
 import AppIcon from '@/components/ui/AppIcon.vue'
 
 type Stage = 'start' | 'scanning' | 'sending' | 'password' | 'confirm' | 'saving' | 'done' | 'cancelled' | 'error' | 'signin'
@@ -93,6 +93,18 @@ async function scanCode(): Promise<void> {
   }
 }
 
+/** The camera covers the page, so Back has to close it too. */
+async function closeCamera(): Promise<void> {
+  if (stage.value !== 'scanning') return
+  stage.value = 'start'
+  try {
+    const scanner = await import('@tauri-apps/plugin-barcode-scanner')
+    await scanner.cancel()
+  } catch {
+    /* it was not open yet */
+  }
+}
+
 async function start(url: string): Promise<void> {
   code.value = url
   stage.value = 'sending'
@@ -143,6 +155,7 @@ async function linkOnly(): Promise<void> {
 }
 
 async function finish(arcade: LinkedArcade): Promise<void> {
+  rememberLinked(code.value)
   doneName.value = arcade.name
   doneId.value = arcade.id
   password.value = ''
@@ -209,10 +222,18 @@ function scanAgain(): void {
 
 function takeQuery(): void {
   const url = typeof route.query.url === 'string' ? route.query.url : ''
-  if (url) void start(url)
+  if (!url) return
+  // Android hands over the link that first opened the app every time it opens
+  // it again; a code that has done its work is not a question any more.
+  if (linkedAlready(url)) void router.replace('/')
+  else void start(url)
 }
 
-watch(() => route.query.url, takeQuery)
+watch(() => route.query.url, () => {
+  void closeCamera()
+  takeQuery()
+})
+onBeforeUnmount(closeCamera)
 // Each step opens at its top: the confirm card is taller than a phone screen.
 watch(stage, () => scrollPageTo(0))
 onMounted(() => {

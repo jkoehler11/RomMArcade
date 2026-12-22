@@ -35,6 +35,7 @@ const checking = ref(false)
 const sortOptions = [
   { label: 'Name A–Z', value: 'name' },
   { label: 'Newest installed', value: 'newest' },
+  { label: 'Largest first', value: 'size' },
   { label: 'Platform A–Z', value: 'platform' },
 ]
 
@@ -59,6 +60,12 @@ const roms = computed(() => {
         : 0
       return byPlatform || String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' })
     })
+  }
+  // The size each card shows; an install recorded without one goes last.
+  if (sort.value === 'size') {
+    return [...list].sort((a, b) =>
+      (b.size || 0) - (a.size || 0)
+        || String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }))
   }
   if (sort.value !== 'name') return list
   return [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }))

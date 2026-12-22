@@ -54,15 +54,12 @@ android {
             }
         }
         getByName("release") {
+            // No R8: it strips what the QR scanner (ML Kit) finds by reflection,
+            // so opening the camera crashed the app, in release builds only.
+            // Nearly all of the APK is native code, so it saved a few MB.
             optimization {
-               enable = true
+                enable = false
             }
-            proguardFiles(
-                *fileTree(".") {
-                  include("**/*.pro")
-                  exclude("build/**")
-                }.files.toTypedArray()
-            )
         }
     }
     compileOptions {

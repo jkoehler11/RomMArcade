@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pulse = vi.hoisted(() => ({
   jobs: [] as Record<string, unknown>[],
+  phones: [] as Record<string, unknown>[],
   calls: 0,
 }))
 const tauri = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ vi.mock('@/api/client', () => ({
   api: {
     pulse: async () => {
       pulse.calls += 1
-      return { downloads: pulse.jobs }
+      return { downloads: pulse.jobs, phones: pulse.phones.splice(0) }
     },
     deeplink: async () => {
       tauri.lookups += 1
@@ -56,6 +57,15 @@ describe('the install pulse', () => {
     tauri.active = false
     tauri.lookups = 0
     tauri.target = null
+  })
+
+  it('says when a phone uninstalled a game here, once, and refreshes the lists', async () => {
+    const store = useDownloadsStore()
+    pulse.phones = [{ action: 'uninstall', phone: 'Pixel', game: 'Zelda' }]
+    await store.pollPulse()
+    await store.pollPulse()
+    expect(said.toasts).toEqual(['Zelda was uninstalled from Pixel'])
+    expect(invalidated.keys.length).toBeGreaterThan(0)
   })
 
   it('invalidates the library when the queue empties, not on every idle pulse', async () => {

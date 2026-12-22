@@ -108,6 +108,26 @@ describe('InstalledView', () => {
     expect(wrapper.findAll('.game-card').map((card) => card.attributes('data-rom'))).toEqual(['1', '2', '3'])
   })
 
+  it('puts the largest game first when sorting by size, and an unknown size last', async () => {
+    state.installs = ref([
+      { rom_id: 1, name: 'Unknown', platform: 'arcade' },
+      { rom_id: 2, name: 'Small', platform: 'arcade', size: 900 },
+      { rom_id: 3, name: 'Tie B', platform: 'n64', size: 5_000 },
+      { rom_id: 4, name: 'Tie A', platform: 'arcade', size: 5_000 },
+      { rom_id: 5, name: 'Large', platform: 'n64', size: 4_000_000_000 },
+    ])
+    const wrapper = mountView()
+    await nextTick()
+
+    const select = wrapper.getComponent({ name: 'Select' })
+    expect(select.props('options')).toContainEqual({ label: 'Largest first', value: 'size' })
+    select.vm.$emit('update:model-value', 'size')
+    await nextTick()
+
+    expect(wrapper.findAll('.letter-head, .platform-head')).toHaveLength(0)
+    expect(wrapper.findAll('.game-card').map((card) => card.attributes('data-rom'))).toEqual(['5', '4', '3', '2', '1'])
+  })
+
   it('sections platform order under platform names, in the order the sort made', async () => {
     const wrapper = mountView()
     await nextTick()

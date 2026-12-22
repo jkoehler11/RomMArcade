@@ -20,3 +20,20 @@ export function takePendingLink(): string {
     return ''
   }
 }
+
+/** The last code that linked a machine, kept across restarts of the app. */
+const LINKED = 'rommarcade.lastLinked'
+
+export function rememberLinked(url: string): void {
+  // The host and key name the code; the secret in it is not stored here.
+  localStorage.setItem(LINKED, codeName(url))
+}
+
+export function linkedAlready(url: string): boolean {
+  return localStorage.getItem(LINKED) === codeName(url)
+}
+
+function codeName(url: string): string {
+  const query = new URLSearchParams(url.split('?')[1] || '')
+  return `${query.get('host')} ${query.get('key')}`
+}

@@ -88,6 +88,7 @@ function forget(phone: LinkedPhone): void {
     accept: async () => {
       try {
         phones.value = (await api.phoneForget(phone.id)).phones
+        toasts.toast(`${phone.name} is removed and can no longer manage this machine`, 'good')
       } catch (error) {
         toasts.toast(said(error), 'bad')
       }
