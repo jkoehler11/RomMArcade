@@ -46,7 +46,7 @@ const facts = computed(() => [
       <p v-if="busy" class="bp-hero-starting" role="status"><span class="spinner" /> Starting…</p>
       <template v-else>
         <p v-if="facts.length" class="bp-hero-facts">{{ facts.join(' · ') }}</p>
-        <GameHeroStats v-if="detail" :rom="detail" />
+        <GameHeroStats v-if="detail" :rom="detail" not-played />
         <p v-if="detail?.summary" class="bp-hero-summary">{{ detail.summary }}</p>
       </template>
     </div>
@@ -57,7 +57,7 @@ const facts = computed(() => [
 .bp-hero {
   position: relative;
   flex: none;
-  height: clamp(200px, 34vh, 380px);
+  height: clamp(200px, 28vh, 320px);
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -70,9 +70,10 @@ const facts = computed(() => [
   height: 100%;
   object-fit: cover;
 }
-/* The words sit on the art, so the left side has to stay dark enough. */
+/* The words sit on the art, so the left side has to stay dark enough past
+   the text column at narrow widths, not only behind its first half. */
 .bp-hero-art + .bp-hero-body {
-  background: linear-gradient(90deg, rgba(7, 12, 22, .94) 0%, rgba(7, 12, 22, .82) 45%, rgba(7, 12, 22, .1) 100%);
+  background: linear-gradient(90deg, rgba(7, 12, 22, .95) 0%, rgba(7, 12, 22, .87) 58%, rgba(7, 12, 22, .4) 84%, rgba(7, 12, 22, .08) 100%);
 }
 .bp-hero-body {
   position: relative;
@@ -96,7 +97,7 @@ const facts = computed(() => [
 }
 .bp-hero h2 {
   max-width: 24ch;
-  font-size: clamp(26px, 3.4vw, 46px);
+  font-size: clamp(24px, 3vw, 44px);
   font-weight: 800;
   line-height: 1.08;
   /* The clamp cuts at the box, so leave room for a g or a y. */
@@ -122,11 +123,11 @@ const facts = computed(() => [
   font-size: 16px;
   line-height: 1.45;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-@media (max-height: 620px) {
+@media (max-height: 860px) {
   .bp-hero-summary { display: none; }
 }
 </style>

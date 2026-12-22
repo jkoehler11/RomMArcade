@@ -2734,9 +2734,14 @@ pub fn installs_payload(core: &CoreState) -> Result<Value, CommandError> {
         .filter(|entry| platform_entry_visible(entry, &hidden, &allow))
         .collect();
     let mut genres: HashMap<i64, Vec<String>> = HashMap::new();
+    let mut platform_names: HashMap<i64, String> = HashMap::new();
     for rom in items.iter() {
         if let Some(id) = rom.get("id") {
             genres.insert(int_of(Some(id)), crate::domain::library::rom_genres(rom));
+            platform_names.insert(
+                int_of(Some(id)),
+                crate::domain::config::py_string(rom.get("platform_name").unwrap_or(&Value::Null)),
+            );
         }
     }
     for entry in installs.iter_mut() {
@@ -2744,6 +2749,13 @@ pub fn installs_payload(core: &CoreState) -> Result<Value, CommandError> {
         let found = genres.get(&rom_id).cloned().unwrap_or_default();
         if let Some(map) = entry.as_object_mut() {
             map.insert("genres".to_string(), json!(found));
+            // The install's platform display name, from the library index, so
+            // a readout or an aria-label can name it without a second read
+            // (#267).
+            let name = platform_names.get(&rom_id).cloned().unwrap_or_default();
+            if !name.trim().is_empty() {
+                map.insert("platform_name".to_string(), json!(name));
+            }
         }
     }
     Ok(json!({"installs": installs, "history": history}))
