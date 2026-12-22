@@ -14,6 +14,7 @@ import { useToasts } from '@/composables/useToasts'
 import { shortDate } from '@/lib/format'
 import { isAndroidShell } from '@/lib/tauri'
 import { withInstallJob } from '@/lib/rom'
+import { OTHER_BUILD_TEXT, finishSetup, pendingSetup } from '@/lib/emulatorState'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import Banner from '@/components/ui/Banner.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -137,6 +138,19 @@ const missingCore = computed(() => mapping.value.enabled !== false
   && Boolean(mapping.value.launcher) && mapping.value.launcher_ready !== false
   && mapping.value.core_ready === false)
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
+const android = isAndroidShell()
+// Android lets no app set another one up, so the steps are the player's: shown
+// before the first game, until ticked off.
+const setupTicks = ref(0)
+const setupSteps = computed(() => {
+  void setupTicks.value
+  const ready = mapping.value.enabled !== false && mapping.value.launcher_ready !== false && !missingCore.value
+  return ready ? pendingSetup(mapping.value.setup) : []
+})
+function setupFinished(): void {
+  finishSetup(setupSteps.value)
+  setupTicks.value += 1
+}
 const missingBiosNames = computed(() => {
   const regions = new Map((mapping.value.bios_status || []).map((row) => [row.name, row.region]))
   return (mapping.value.bios_missing || [])
@@ -331,8 +345,8 @@ watch(id, () => {
       <Banner
         v-if="missingEmulator"
         tone="warn"
-        :title="`${launcherName} is not installed`"
-        text="Install it from the Emulators page, then rescan this game."
+        :title="mapping.other_build ? `This ${launcherName} cannot play ${platformName}` : `${launcherName} is not installed`"
+        :text="mapping.other_build ? OTHER_BUILD_TEXT : 'Install it from the Emulators page, then rescan this game.'"
       >
         <template #action>
           <RouterLink class="btn small" :to="{ path: '/emulators', query: { platform: platformSlug } }">Install an emulator</RouterLink>
@@ -342,10 +356,17 @@ watch(id, () => {
         v-if="missingCore"
         tone="warn"
         :title="`${launcherName} has no ${platformName} core installed`"
-        :text="`${coreNames ? `Missing ${coreNames}.` : 'This platform needs a libretro core.'} The emulator is installed but cannot start this game until the core is there. Install it from the platform's emulator panel.`"
+        :text="`${coreNames ? `Missing ${coreNames}.` : 'This platform needs a libretro core.'} The emulator is installed but cannot start this game until the core is there. ${android ? 'In RetroArch, open Online Updater, then Core Downloader.' : 'Install it from the platform\'s emulator panel.'}`"
       >
         <template #action>
-          <RouterLink class="btn small" :to="`/platform/${platformSlug}`">Open the platform</RouterLink>
+          <button v-if="android" class="btn small" type="button" @click="openApp('com.retroarch')">Open {{ launcherName }}</button>
+          <RouterLink v-else class="btn small" :to="`/platform/${platformSlug}`">Open the platform</RouterLink>
+        </template>
+      </Banner>
+      <Banner v-if="setupSteps.length" tone="info" :title="`Set up ${launcherName} once`" data-test="emulator-setup">
+        <div v-for="step in setupSteps" :key="step">{{ step }}</div>
+        <template #action>
+          <button class="btn small" type="button" @click="setupFinished">Done</button>
         </template>
       </Banner>
       <Banner

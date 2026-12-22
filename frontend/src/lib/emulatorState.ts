@@ -74,6 +74,35 @@ export function installLabel(row: InstallableRow, android: boolean): string {
   }
 }
 
+/** The message for an installed RetroArch whose build has no core for the platform. */
+export const OTHER_BUILD_TEXT = 'The Play Store version has no core for this platform. '
+  + 'Install RetroArch from its own website; both versions can stay installed.'
+
+const SETUP_DONE = 'rommarcade.emulatorSetupDone'
+
+function setupDone(): string[] {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SETUP_DONE) || '[]')
+    return Array.isArray(kept) ? kept : []
+  } catch {
+    return []
+  }
+}
+
+/** The one-time steps not ticked off yet. The same step for two platforms counts once. */
+export function pendingSetup(steps: string[] | null | undefined): string[] {
+  const done = setupDone()
+  return (steps || []).filter((step) => !done.includes(step))
+}
+
+export function finishSetup(steps: string[]): void {
+  try {
+    localStorage.setItem(SETUP_DONE, JSON.stringify([...new Set([...setupDone(), ...steps])]))
+  } catch {
+    // Without storage the steps show again, which is harmless.
+  }
+}
+
 /** The row's line when nothing can install it here. */
 export function notInstallableLine(android: boolean): string {
   return android ? 'No Android version' : 'Not available for this system'

@@ -20,6 +20,8 @@ pub struct NativeService {
     data_dir: Mutex<Option<PathBuf>>,
     regions: OnceLock<Arc<HashMap<String, String>>>,
     opened: OnceLock<Result<Arc<EmuLibrary>, String>>,
+    #[cfg(target_os = "android")]
+    cores_told: Mutex<Option<std::time::Instant>>,
 }
 
 impl NativeService {
@@ -91,8 +93,31 @@ impl NativeService {
                 .map_err(|e| e.message)
         });
         match opened {
-            Ok(core) => Ok(core.clone()),
+            Ok(core) => {
+                #[cfg(target_os = "android")]
+                self.tell_cores(core);
+                Ok(core.clone())
+            }
             Err(message) => Err(EmuLibraryError::new(message.clone())),
+        }
+    }
+
+    /// A core can be added in RetroArch at any time, and only this app can ask
+    /// Android which are there: tell the library, at most every two seconds.
+    #[cfg(target_os = "android")]
+    fn tell_cores(&self, core: &EmuLibrary) {
+        let Ok(mut told) = self.cores_told.lock() else {
+            return;
+        };
+        if told.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(2)) {
+            return;
+        }
+        *told = Some(std::time::Instant::now());
+        if let Err(error) = core.call("android.cores", &crate::android::installed_cores()) {
+            eprintln!(
+                "rommarcade: could not pass on RetroArch's cores: {}",
+                error.message
+            );
         }
     }
 
@@ -122,6 +147,23 @@ impl NativeService {
         phone_library(&core, &home);
         Ok(core)
     }
+}
+
+/// `android.cores` for the add-on modules of `com.retroarch`, or for none when
+/// it is not installed.  The Play Store always delivers an app in modules (its
+/// language, its processor), so a build with none is another one (F-Droid's),
+/// which keeps its cores where no other app can look.
+#[cfg(any(target_os = "android", test))]
+pub fn retroarch_build(modules: Option<&[&str]>) -> Value {
+    let Some(modules) = modules else {
+        return json!({"packages": {}});
+    };
+    let cores: Vec<&str> = modules
+        .iter()
+        .filter(|name| !name.contains(".config."))
+        .filter_map(|name| name.strip_prefix("core_"))
+        .collect();
+    json!({"packages": {"com.retroarch": {"store": !modules.is_empty(), "cores": cores}}})
 }
 
 /// On a phone the library defaults to shared storage, where emulators can
@@ -373,6 +415,29 @@ fn resolve_desktop(resource_dir: Option<&Path>) -> Result<(PathBuf, PathBuf), Em
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_store_build_of_retroarch_shows_its_cores() {
+        let store = retroarch_build(Some(&[
+            "config.arm64_v8a",
+            "core_snes9x",
+            "core_snes9x.config.arm64_v8a",
+        ]));
+        assert_eq!(
+            store["packages"]["com.retroarch"],
+            json!({"store": true, "cores": ["snes9x"]})
+        );
+        // Installed from the store, no core added yet.
+        let bare = retroarch_build(Some(&["config.arm64_v8a"]));
+        assert_eq!(
+            bare["packages"]["com.retroarch"],
+            json!({"store": true, "cores": []})
+        );
+        // F-Droid's has no modules: its cores are unknown, not missing.
+        let other = retroarch_build(Some(&[]));
+        assert_eq!(other["packages"]["com.retroarch"]["store"], false);
+        assert_eq!(retroarch_build(None), json!({"packages": {}}));
+    }
 
     #[test]
     fn the_bundled_catalogue_names_each_region() {

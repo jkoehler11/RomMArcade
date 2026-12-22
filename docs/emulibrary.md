@@ -70,6 +70,9 @@ that owns its emulator and to the emulator that reads those sets:
 | `triforce` | triforce | Dolphin | that platform's folder |
 | `daphne` | daphne | RetroArch | that platform's folder |
 
+On Android, MAME's sets use RetroArch, and the NAOMI and Atomiswave boards use RetroArch's Flycast
+core before the Flycast app, whose BIOS folder no other app can write.
+
 A family installs under the folder RomM names it with (`roms/mame`, `roms/fbneo`), not the shared
 `arcade` folder, so the sets stay where RomM indexed them. A remembered `Play with` choice still
 wins over the family default. `lindbergh` and `teknoparrot` are left unmapped on purpose: no Linux

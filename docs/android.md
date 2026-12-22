@@ -33,13 +33,18 @@ RomMArcade asks EmuLibrary for the launch, then starts the emulator the Android 
 intent, not a command line. The game is handed over as a path in the shared folder (RetroArch) or
 as a link RomMArcade shares with that emulator for the launch (Dolphin, PPSSPP and the others).
 
-The app looks for the Android emulators EmuLibrary knows: RetroArch, Dolphin, PPSSPP (and Gold),
-DuckStation, Flycast, melonDS, Azahar, Lime3DS and Eden. Android hides other apps unless an app
+Every platform in the catalogue has an Android emulator except PlayStation 5 and Taito Type X.
+Most use RetroArch. The others are Dolphin, PPSSPP, DuckStation, ARMSX2, NetherSX2, Flycast,
+melonDS, Azahar, Lime3DS, Eden, Cemu, Vita3K, aPS3e, aX360e, X1 BOX, BachataS4 and MAME4droid. Android hides other apps unless an app
 names them, so this list lives in the app's manifest and a test keeps it in step with EmuLibrary.
 
 Android does not let one app install another. An emulator row whose install method is the Play
 Store or a downloads page says **Play Store** or **Open page**; the button opens that page, and
 the list refreshes when you come back to RomMArcade.
+
+Some emulators need something done inside them once: choosing a folder, or importing a BIOS or
+firmware they keep where no other app can write. The game page lists those steps until you press
+**Done**, and the platform's emulator list keeps showing them.
 
 ### Dolphin
 
@@ -58,9 +63,13 @@ the list refreshes when you come back to RomMArcade.
   for the game's core before it starts RetroArch, and when the core is missing it says which one
   to download, with an **Open RetroArch** button. Download it under **Online Updater → Core
   Downloader**. No app can install a core for RetroArch.
-- **File access.** RetroArch reads the game from the shared folder, so it needs **All files access**
-  too: Settings → Apps → Special app access → All files access → RetroArch. Without it RetroArch
-  opens on a black screen. Android does not let RomMArcade check this for another app.
+- **Two versions.** The Play Store version has 50 cores. Platforms whose core is not among them
+  (Vectrex, PC-98, ZX81 and others) need the version from
+  [retroarch.com](https://www.retroarch.com/?page=platforms), which can download every core and
+  installs beside the first. RomMArcade offers the right one for each platform.
+- **File access.** RomMArcade copies the game into RetroArch's own folder
+  (`Android/media/<package>/RomMArcade`) before it starts, because the Play Store version cannot
+  read any other. BIOS files go to `RetroArch/system` beside it.
 - Some cores have a different name in the Play Store build (the N64 core is
   `mupen64plus_next_gles3`). RomMArcade matches the variant that is installed.
 
