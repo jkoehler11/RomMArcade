@@ -43,7 +43,15 @@ export function useInstallsQuery() {
   return { ...query, installs, history }
 }
 
-export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>>, enabled: MaybeRefOrGetter<boolean> = true) {
+/**
+ * `keepRows` is for a page with a genre filter: a pick re-reads the list, and a
+ * skeleton in place of the rows would take the open dropdown with it.
+ */
+export function useRomListQuery(
+  params: MaybeRefOrGetter<Record<string, unknown>>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+  { keepRows = false } = {},
+) {
   const resolved = computed(() => (typeof params === 'function' ? params() : unref(params)))
   const query = useQuery({
     queryKey: computed(() => keys.roms(resolved.value)),
@@ -53,6 +61,7 @@ export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>
     // Same reason as the platform list: an upload scanned by RomM has to reach
     // an open shelf without a reload.
     refetchInterval: LIBRARY_POLL_MS,
+    placeholderData: keepRows ? (previous) => previous : undefined,
   })
   const roms = computed<Rom[]>(() => query.data.value?.items ?? [])
   const total = computed(() => query.data.value?.total ?? 0)
@@ -63,15 +72,15 @@ export function useRomListQuery(params: MaybeRefOrGetter<Record<string, unknown>
 }
 
 /**
- * The genre labels a filter's dropdown offers: the library's, or one
- * platform's when the page is a platform.  Counts ride along so a label that
+ * The genre labels a filter's dropdown offers: the library's, or those of the
+ * platforms the page is narrowed to.  Counts ride along so a label that
  * would leave an empty grid is visibly small before it is picked.
  */
-export function useGenresQuery(platform: MaybeRefOrGetter<string> = '') {
-  const resolved = computed(() => String(typeof platform === 'function' ? platform() : unref(platform) || ''))
+export function useGenresQuery(platform: MaybeRefOrGetter<string | string[]> = '') {
+  const resolved = computed(() => [typeof platform === 'function' ? platform() : unref(platform)].flat().filter(Boolean))
   const query = useQuery({
     queryKey: computed(() => keys.genres(resolved.value)),
-    queryFn: () => api.genres(resolved.value ? { platform: resolved.value } : {}),
+    queryFn: () => api.genres({ platform: resolved.value }),
     staleTime: 60_000,
   })
   return { ...query, options: computed(() => query.data.value?.genres ?? []) }

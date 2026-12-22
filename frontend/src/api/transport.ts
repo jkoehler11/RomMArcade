@@ -546,7 +546,7 @@ export function routeToCommand(
     return invocation('core_library_refresh', {})
   }
   if (upper === 'GET' && path === '/api/genres') {
-    return invocation('core_genres', { platform: url.searchParams.get('platform') ?? '' })
+    return invocation('core_genres', { query: pairs(url) })
   }
   if (upper === 'GET' && path === '/api/history') {
     return invocation('core_history', {})

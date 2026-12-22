@@ -66,6 +66,7 @@ const genreFacet = useGenresQuery()
 const recentQuery = useRomListQuery(
   () => ({ limit: 300, sort: sort.value, genre: genres.value }),
   kind.value === 'recent',
+  { keepRows: true },
 )
 const playable = computed(() => status.emulationReady.value)
 

@@ -392,9 +392,9 @@ describe('Rust core transport mapping', () => {
       command: 'core_rom_playtime_reset',
       args: { rom: 404 },
     })
-    expect(routeToCommand('GET', '/api/genres?platform=snes')).toEqual({
+    expect(routeToCommand('GET', '/api/genres?platform=snes&platform=nes')).toEqual({
       command: 'core_genres',
-      args: { platform: 'snes' },
+      args: { query: [['platform', 'snes'], ['platform', 'nes']] },
     })
     expect(routeToCommand('GET', '/api/history')).toEqual({
       command: 'core_history',

@@ -51,6 +51,18 @@ pub(super) fn all(query: &Query, key: &str) -> Vec<String> {
     out
 }
 
+/// The platform keys a request narrows to; none means every platform.
+pub(super) fn platform_keys(query: &Query) -> Vec<String> {
+    let mut keys = all(query, "platform");
+    if keys.is_empty() {
+        keys = all(query, "platform_id");
+    }
+    if keys.iter().any(|key| matches!(key.as_str(), "all" | "*")) {
+        keys.clear();
+    }
+    keys
+}
+
 pub(super) fn number(query: &Query, key: &str, default: i64, low: i64, high: i64) -> usize {
     let value = first(query, key).parse::<i64>().unwrap_or(default);
     value.clamp(low, high) as usize
@@ -531,12 +543,39 @@ fn text_list(value: &Value) -> Vec<String> {
 }
 
 /// Whether a game sits on this platform, by id or by either slug.
-pub(crate) fn on_platform(rom: &Value, platform: &Value) -> bool {
+fn on_platform(rom: &Value, platform: &Value) -> bool {
     let slugs = ["slug", "fs_slug"].map(|key| or_empty(platform.get(key)).to_lowercase());
     int_of(rom.get("platform_id")) == int_of(platform.get("id"))
         || ["platform_slug", "platform_fs_slug"]
             .iter()
             .any(|key| slugs.contains(&or_empty(rom.get(*key)).to_lowercase()))
+}
+
+/// Keeps the games on any of the platforms `keys` name; no keys keep them all.
+pub(super) fn keep_platforms(
+    items: &mut Vec<Value>,
+    platforms: &[Value],
+    keys: &[String],
+) -> Result<(), CommandError> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let mut wanted = Vec::new();
+    for key in keys {
+        let key = key.to_lowercase();
+        let named = |platform: &&Value| {
+            ["id", "slug", "fs_slug"]
+                .iter()
+                .any(|field| or_empty(platform.get(*field)).to_lowercase() == key)
+        };
+        let found = platforms.iter().find(named);
+        wanted.push(
+            found
+                .ok_or_else(|| CommandError::new(404, "No such platform in this RomM library."))?,
+        );
+    }
+    items.retain(|rom| wanted.iter().any(|platform| on_platform(rom, platform)));
+    Ok(())
 }
 
 // -- lists ------------------------------------------------------------------
@@ -559,13 +598,7 @@ pub fn roms_from(core: &CoreState, query: &Query) -> Result<Value, CommandError>
     };
     let shelf = Shelf::open(core)?;
     let mut items = visible(core, &library);
-    let key = either("platform", "platform_id");
-    if !matches!(key, "" | "all" | "*") {
-        let platform = shelf
-            .platform(key)
-            .ok_or_else(|| CommandError::new(404, "No such platform in this RomM library."))?;
-        items.retain(|rom| on_platform(rom, platform));
-    }
+    keep_platforms(&mut items, &shelf.platforms, &platform_keys(query))?;
     let mut page = page_library(
         &items,
         &PageOptions {
@@ -929,6 +962,53 @@ mod tests {
         assert_eq!((names(&some), &some["limit"]), (vec!["Beta"], &json!(60)));
         let none = roms_from(&core, &query("platform=snes")).unwrap_err();
         assert_eq!(none.status, 404);
+    }
+
+    #[test]
+    fn several_platforms_show_the_games_of_any_of_them() {
+        let platforms = json!([
+            {"id": 1, "slug": "nes", "fs_slug": "nes"},
+            {"id": 2, "slug": "snes", "fs_slug": "sfc"},
+            {"id": 3, "slug": "n64", "fs_slug": "n64"},
+        ]);
+        let (core, _) = core("platforms", vec![]);
+        core.platforms
+            .put(copy_key(&core), platforms.as_array().unwrap().clone());
+        let on = |id: i64, name: &str, genre: &str, platform: i64, slug: &str| {
+            let mut rom = game(id, name, &[genre]);
+            rom["platform_id"] = json!(platform);
+            rom["platform_slug"] = json!(slug);
+            rom["platform_fs_slug"] = json!(slug);
+            rom
+        };
+        core.shelf.put(
+            "srv1",
+            vec![
+                on(1, "A", "RPG", 1, "nes"),
+                on(2, "B", "Puzzle", 2, "sfc"),
+                on(3, "C", "Sport", 3, "n64"),
+            ],
+        );
+        let shown = |text: &str| {
+            let answer = roms_from(&core, &query(text)).unwrap();
+            names(&answer).join("")
+        };
+        assert_eq!(shown("platform=nes&platform=SNES"), "AB");
+        assert_eq!(shown("platform=1&platform=n64&genre=Sport"), "C");
+        assert_eq!(shown("platform=nes&platform=all"), "ABC");
+        let gone = roms_from(&core, &query("platform=nes&platform=gone")).unwrap_err();
+        assert_eq!(gone.status, 404);
+        let genres =
+            crate::commands::core::genres_from(&core, &query("platform=nes&platform=snes"))
+                .unwrap();
+        let labels: Vec<&str> = genres["genres"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|genre| genre["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(labels.len(), 2, "{labels:?}");
+        assert!(labels.contains(&"RPG") && labels.contains(&"Puzzle"));
     }
 
     #[test]
