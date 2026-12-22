@@ -3,24 +3,36 @@
  * Big Picture (#267): the cabinet's ten-foot screen, as a mode of the main
  * app rather than a second bundle.
  *
- * First slice: the installed games as a wall of covers driven by the focus
- * grid, so a controller or the arrow keys alone can land on a game and open
- * it.  The hero row, the detail panel, playing from here, the action menu and
- * attract mode follow on #267.
+ * The installed games are a wall of covers driven by the focus grid, with the
+ * game under the ring told in full above it.  A controller or the arrow keys
+ * alone can land on a game, start it, and open its menu.  Attract mode and the
+ * PIN lock follow on #267.
  */
-import { computed, onMounted, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { refDebounced } from '@vueuse/core'
 import type { InstalledRom, Rom } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useInstallsQuery } from '@/composables/queries'
 import { useFocusGrid } from '@/composables/useFocusGrid'
+import { useGameMenu } from '@/composables/useGameMenu'
+import { useRomActions } from '@/composables/useRomActions'
 import { labelsForProfile } from '@/lib/controllerProfile'
+import { openOverlay, padInOverlay } from '@/lib/overlayPad'
+import BigPictureHero from '@/components/bigpicture/BigPictureHero.vue'
+import Banner from '@/components/ui/Banner.vue'
 import CoverImage from '@/components/ui/CoverImage.vue'
+import EmptyState from '@/components/ui/EmptyState.vue'
 import InputHint from '@/components/ui/InputHint.vue'
+
+/** How long the ring rests on a game before RomM is asked about it. */
+const DETAIL_DELAY_MS = 250
 
 const router = useRouter()
 const status = useStatusStore()
-const { installs } = useInstallsQuery()
+const actions = useRomActions()
+const menu = useGameMenu()
+const { installs, isPending, isError, error, refetch } = useInstallsQuery()
 
 /** The shelf's own card shape, so CoverImage reads it the same way. */
 function cardOf(entry: InstalledRom): Rom {
@@ -29,6 +41,7 @@ function cardOf(entry: InstalledRom): Rom {
     name: entry.name,
     cover: entry.cover,
     size: entry.size,
+    genres: entry.genres,
     platform_slug: entry.platform,
     platform_fs_slug: entry.platform,
     installed: true,
@@ -39,23 +52,73 @@ const games = computed<Rom[]>(() => [...installs.value]
   .sort((left, right) => left.name.localeCompare(right.name))
   .map(cardOf))
 
+/** Loading is not empty, and a failed read is not an empty library. */
+const view = computed<'games' | 'loading' | 'error' | 'empty'>(() => {
+  if (games.value.length) return 'games'
+  if (isPending.value) return 'loading'
+  return isError.value ? 'error' : 'empty'
+})
+
+const focusedId = ref(0)
+const detailId = refDebounced(focusedId, DETAIL_DELAY_MS)
+const focused = computed<Rom | null>(() => games.value.find((rom) => rom.id === focusedId.value) ?? games.value[0] ?? null)
+
+const starting = computed(() => games.value.some((rom) => actions.isBusy(rom.id)))
+const failure = computed(() => {
+  const failed = actions.playError.value
+  return failed && Number(failed.romId) === Number(focused.value?.id) ? failed.message : ''
+})
+const update = computed(() => {
+  const asked = actions.updatePrompt.value
+  if (!asked || Number(asked.romId) !== Number(focused.value?.id)) return ''
+  const { name, emulator, latest_version: latest } = asked.pending
+  return `${String(name || emulator || 'The emulator')} can be updated${latest ? ` to ${String(latest)}` : ''}, so the game didn't start.`
+})
+
 const labels = computed(() => labelsForProfile(status.status.value?.controller?.profile || 'keyboard'))
 
-function open(rom: Rom): void {
-  void router.push(`/game/${rom.id}`)
+function play(rom: Rom, allowOutdated = false): void {
+  // One launch at a time: a second press while it starts is not a second game.
+  if (starting.value) return
+  actions.updatePrompt.value = null
+  void actions.playRom(rom.id, { allowOutdated })
+}
+
+function openMenu(): void {
+  const tile = grid.focusedTile()
+  const rom = games.value.find((entry) => String(entry.id) === tile?.dataset.romId)
+  if (tile && rom) menu.openFromButton(rom, tile)
+}
+
+function leave(): void {
+  void router.push('/')
 }
 
 const grid = useFocusGrid({
-  onBack: () => void router.push('/'),
+  enabled: () => !openOverlay(),
+  onBack: leave,
+  onMenu: openMenu,
+  onPadElsewhere: padInOverlay,
 })
 
-/** Keep the ring on a tile whenever the wall fills in or reloads. */
+/** Keep the ring on something whenever the screen changes what it shows. */
 function focusIfIdle(): void {
-  if (!grid.focusedTile()) grid.focusFirst()
+  if (!openOverlay() && !grid.focusedTile()) grid.focusFirst()
+}
+
+/** The button that was pressed goes away with the message it belonged to. */
+function returnToGame(): void {
+  void nextTick(() => {
+    if (openOverlay() || grid.focusedTile()) return
+    const tile = grid.tiles().find((entry) => entry.dataset.romId === String(focusedId.value))
+    if (tile) tile.focus()
+    else grid.focusFirst()
+  })
 }
 
 onMounted(focusIfIdle)
-watch(() => games.value.length, focusIfIdle, { flush: 'post' })
+watch([() => games.value.length, view], returnToGame, { flush: 'post' })
+watch([failure, update], returnToGame, { flush: 'post' })
 </script>
 
 <template>
@@ -65,26 +128,60 @@ watch(() => games.value.length, focusIfIdle, { flush: 'post' })
       <span v-if="games.length" class="bp-count">{{ games.length }} installed</span>
     </header>
 
-    <div v-if="games.length" class="bp-grid">
-      <button
-        v-for="rom in games"
-        :key="rom.id"
-        type="button"
-        class="bp-tile"
-        data-focus-item
-        :data-rom-id="rom.id"
-        :aria-label="rom.name"
-        @click="open(rom)"
+    <template v-if="view === 'games' && focused">
+      <BigPictureHero :game="focused" :detail-id="detailId" :busy="actions.isBusy(focused.id)" />
+      <Banner v-if="failure" tone="bad" title="The game did not start" :text="failure" role="alert" />
+      <Banner v-else-if="update" tone="warn" :text="`${update} To update it first, open the menu with ${labels.start}.`" role="alert">
+        <template #action>
+          <button class="btn small bp-action" type="button" data-focus-item @click="play(focused, true)">Play without updating</button>
+        </template>
+      </Banner>
+      <div class="bp-grid">
+        <button
+          v-for="rom in games"
+          :key="rom.id"
+          type="button"
+          class="bp-tile"
+          data-focus-item
+          :data-rom-id="rom.id"
+          :aria-label="rom.name"
+          @focus="focusedId = rom.id"
+          @click="play(rom)"
+          @contextmenu.prevent="menu.openFromPointer(rom, $event)"
+        >
+          <CoverImage :rom="rom" size="large" loading="eager" />
+          <span class="bp-name">{{ rom.name }}</span>
+        </button>
+      </div>
+    </template>
+    <p v-else-if="view === 'loading'" class="bp-note" role="status"><span class="spinner" /> Reading your installed games…</p>
+    <div v-else class="bp-note">
+      <EmptyState
+        v-if="view === 'error'"
+        glyph="alert"
+        tone="bad"
+        title="Your installed games didn't load"
+        body="RomMArcade couldn't read the list, so there's nothing to show here. Your games are still on this machine. Try again, or go back to the library."
+        :detail="error instanceof Error ? error.message : ''"
       >
-        <CoverImage :rom="rom" size="large" loading="eager" />
-        <span class="bp-name">{{ rom.name }}</span>
-      </button>
+        <button class="btn primary bp-action" type="button" data-focus-item @click="refetch()">Try again</button>
+      </EmptyState>
+      <EmptyState
+        v-else
+        title="No games installed yet"
+        body="Big Picture shows the games on this machine. Install one from the library, and it appears here."
+      >
+        <button class="btn primary bp-action" type="button" data-focus-item @click="leave">Open the library</button>
+      </EmptyState>
     </div>
-    <p v-else class="bp-empty">No games installed yet. Install one from the library.</p>
 
+    <!-- Only what a press does right now. -->
     <footer class="bp-hints">
-      <InputHint :input="labels.move" label="move" />
-      <InputHint :input="labels.accept" label="open" />
+      <InputHint v-if="view === 'games'" :input="labels.move" label="move" />
+      <InputHint v-if="view === 'games'" :input="labels.accept" label="play" />
+      <InputHint v-if="view === 'games'" :input="labels.start" label="menu" />
+      <InputHint v-if="view === 'error'" :input="labels.accept" label="try again" />
+      <InputHint v-if="view === 'empty'" :input="labels.accept" label="open the library" />
       <InputHint :input="labels.back" label="go back" />
     </footer>
   </div>
@@ -172,13 +269,19 @@ watch(() => games.value.length, focusIfIdle, { flush: 'post' })
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.bp-empty {
+.bp-note {
   flex: 1;
   margin: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   color: var(--muted);
   font-size: 18px;
+}
+.bp-action:focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 4px;
 }
 .bp-hints {
   display: flex;

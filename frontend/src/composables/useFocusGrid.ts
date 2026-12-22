@@ -68,8 +68,10 @@ export interface FocusGridOptions {
   onActivate?: (tile: HTMLElement) => void
   /** B, Escape or Backspace. */
   onBack?: () => void
-  /** Start. */
+  /** Start, or `1` on a keyboard: the key the prompts name. */
   onMenu?: () => void
+  /** A controller press while `enabled` is false, for what does own input. */
+  onPadElsewhere?: (event: PadEvent) => void
 }
 
 function isEditable(target: EventTarget | null): boolean {
@@ -134,7 +136,10 @@ export function useFocusGrid(options: FocusGridOptions = {}) {
   }
 
   function onPad(event: PadEvent): void {
-    if (!enabled()) return
+    if (!enabled()) {
+      options.onPadElsewhere?.(event)
+      return
+    }
     if (event === 'up' || event === 'down' || event === 'left' || event === 'right') {
       move(event)
       return
@@ -161,6 +166,11 @@ export function useFocusGrid(options: FocusGridOptions = {}) {
       // Activate once, whichever kind of element the tile is: preventing the
       // key's default also stops the browser's own click on a <button>.
       if (activate()) event.preventDefault()
+      return
+    }
+    if (event.key === '1' && options.onMenu) {
+      event.preventDefault()
+      options.onMenu()
       return
     }
     if (event.key === 'Escape' || event.key === 'Backspace') {

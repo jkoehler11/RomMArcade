@@ -1,14 +1,14 @@
 /**
  * #267: Big Picture is a route in the main bundle, not a second app.
  *
- * First slice rows: the route record is lazy and points at BigPictureView, the
- * view lands on the installed wall with the ring on the first tile, Enter opens
- * the focused game, Escape returns to the library, and App.vue draws the route
- * without the shell.
+ * The route record is lazy and points at BigPictureView, the view lands on the
+ * installed wall with the ring on the first tile, Enter plays the focused game,
+ * `1` opens its menu, Escape returns to the library, each state says what it is,
+ * and App.vue draws the route without the shell.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick, ref } from 'vue'
-import { mount } from '@vue/test-utils'
+import { computed, nextTick, ref } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createRouter, createWebHashHistory, routerKey } from 'vue-router'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createQueryClient } from '@/api/queryClient'
@@ -18,9 +18,27 @@ const state = vi.hoisted(() => ({
   status: null as unknown as { value: Record<string, unknown> | null },
   fatal: null as unknown as { value: string },
   push: [] as string[][],
+  pending: false,
+  error: null as Error | null,
+  refetch: vi.fn(),
+  play: vi.fn(),
+  busy: null as unknown as { value: number },
+  playError: null as unknown as { value: { romId: number; message: string } | null },
+  updatePrompt: null as unknown as { value: { romId: number; pending: Record<string, unknown> } | null },
+  detail: {} as Record<number, Record<string, unknown>>,
 }))
 
-vi.mock('@/composables/queries', () => ({ useInstallsQuery: () => ({ installs: state.installs }) }))
+vi.mock('@/composables/queries', () => ({
+  useInstallsQuery: () => ({
+    installs: state.installs,
+    isPending: ref(state.pending),
+    isError: ref(Boolean(state.error)),
+    error: ref(state.error),
+    refetch: state.refetch,
+  }),
+  useRomQuery: (id: () => number) => ({ rom: computed(() => state.detail[id()] ?? null) }),
+}))
+vi.mock('@/components/game/GameHeroStats.vue', () => ({ default: { template: '<i class="stats-stub" />' } }))
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
     status: state.status,
@@ -39,7 +57,13 @@ vi.mock('@/composables/useDownloads', () => ({
   useDownloadsStore: () => ({ jobs: ref([]), start: () => {}, pollPulse: async () => {} }),
 }))
 vi.mock('@/composables/useRomActions', () => ({
-  useRomActions: () => ({ playError: ref(null), playRom: async () => {}, installRom: async () => {} }),
+  useRomActions: () => ({
+    playError: state.playError,
+    updatePrompt: state.updatePrompt,
+    playRom: state.play,
+    isBusy: (id: number) => state.busy.value === id,
+    installRom: async () => {},
+  }),
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
 vi.mock('@/composables/useUploads', () => ({ useUploadsStore: () => ({ items: ref([]) }) }))
@@ -60,6 +84,8 @@ vi.mock('@/api/client', () => ({
 import { router } from '@/router'
 import BigPictureView from '@/views/BigPictureView.vue'
 import App from '@/App.vue'
+import { useGameMenu } from '@/composables/useGameMenu'
+import { padInOverlay } from '@/lib/overlayPad'
 
 const mounted: Array<{ unmount: () => void }> = []
 
@@ -68,6 +94,14 @@ function installs(rows: Array<Record<string, unknown>>): void {
   state.status = ref({ version: '0.25.0', previous_version: '0.25.0', configured: true, update: { available: false }, lock: { enabled: false }, controller: { profile: 'xbox' } })
   state.fatal = ref('')
   state.push.length = 0
+  state.pending = false
+  state.error = null
+  state.detail = {}
+  state.busy = ref(0)
+  state.playError = ref(null)
+  state.updatePrompt = ref(null)
+  state.refetch.mockReset()
+  state.play.mockReset()
 }
 
 function mountView() {
@@ -91,6 +125,7 @@ function key(name: string): KeyboardEvent {
 afterEach(() => {
   while (mounted.length) mounted.pop()?.unmount()
   document.body.innerHTML = ''
+  useGameMenu().close()
   localStorage.clear()
 })
 
@@ -126,7 +161,7 @@ describe('BigPictureView', () => {
     expect(wrapper.find('.bp-count').text()).toContain('2 installed')
   })
 
-  it('opens the focused game on Enter and returns to the library on Escape', async () => {
+  it('plays the focused game on Enter and returns to the library on Escape', async () => {
     mountView()
     await nextTick()
     // happy-dom has no layout: hand the two tiles their boxes so the ring has
@@ -142,17 +177,128 @@ describe('BigPictureView', () => {
     key('ArrowRight')
     expect((document.activeElement as HTMLElement).dataset.romId).toBe('2')
     key('Enter')
-    expect(state.push).toEqual([['/game/2']])
+    expect(state.play).toHaveBeenCalledExactlyOnceWith(2, { allowOutdated: false })
+    expect(state.push).toEqual([])
     key('Escape')
-    expect(state.push).toEqual([['/game/2'], ['/']])
+    expect(state.push).toEqual([['/']])
   })
 
   it('says so instead of drawing an empty wall', async () => {
     installs([])
     const wrapper = mountView()
     await nextTick()
-    expect(wrapper.findAll('[data-focus-item]').length).toBe(0)
+    expect(wrapper.find('.bp-tile').exists()).toBe(false)
     expect(wrapper.text()).toContain('No games installed yet')
+    expect(wrapper.find('.bp-hints').text()).not.toContain('play')
+    // A controller has somewhere to go from here.
+    key('Enter')
+    expect(state.push).toEqual([['/']])
+  })
+
+  it('does not call a list that is loading, or that failed, empty', async () => {
+    installs([])
+    state.pending = true
+    const loading = mountView()
+    await nextTick()
+    expect(loading.find('[role="status"]').text()).toContain('Reading your installed games')
+    expect(loading.text()).not.toContain('No games installed')
+    mounted.pop()?.unmount()
+
+    installs([])
+    state.error = new Error('boom')
+    const failed = mountView()
+    await nextTick()
+    expect(failed.text()).toContain("Your installed games didn't load")
+    expect(failed.text()).not.toContain('No games installed')
+    expect((document.activeElement as HTMLElement).textContent).toBe('Try again')
+    key('Enter')
+    expect(state.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the game under the ring in full, and never the last one it read', async () => {
+    vi.useFakeTimers()
+    try {
+      state.detail = { 1: { id: 1, summary: 'Time travel.', release_year: '1995', platform_name: 'Super Nintendo', genres: ['RPG'] } }
+      const wrapper = mountView()
+      await vi.advanceTimersByTimeAsync(300)
+      const hero = wrapper.find('.bp-hero')
+      expect(hero.find('h2').text()).toBe('Chrono Trigger')
+      expect(hero.text()).toContain('Time travel.')
+      expect(hero.find('.bp-hero-facts').text()).toBe('1995 · RPG')
+      wrapper.findAll<HTMLElement>('.bp-tile')[1]!.element.focus()
+      await nextTick()
+      // The name follows the ring at once; the old summary does not stay with it.
+      expect(hero.find('h2').text()).toBe('Zelda')
+      expect(hero.text()).not.toContain('Time travel.')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starts one game at a time and says why one did not start', async () => {
+    const wrapper = mountView()
+    await nextTick()
+    state.busy.value = 1
+    await nextTick()
+    expect(wrapper.find('.bp-hero').text()).toContain('Starting')
+    key('Enter')
+    expect(state.play).not.toHaveBeenCalled()
+    state.busy.value = 0
+    state.playError.value = { romId: 1, message: 'RetroArch has no core for this game.' }
+    await nextTick()
+    expect(wrapper.find('[role="alert"]').text()).toContain('RetroArch has no core for this game.')
+  })
+
+  it('offers to play on when an emulator update holds the game back', async () => {
+    const wrapper = mountView()
+    await nextTick()
+    state.updatePrompt.value = { romId: 1, pending: { name: 'RetroArch', latest_version: '1.20' } }
+    await nextTick()
+    expect(wrapper.find('[role="alert"]').text()).toContain("RetroArch can be updated to 1.20, so the game didn't start.")
+    const button = wrapper.find<HTMLElement>('[role="alert"] button')
+    button.element.focus()
+    key('Enter')
+    expect(state.play).toHaveBeenCalledExactlyOnceWith(1, { allowOutdated: true })
+    await flushPromises()
+    // The button is gone with its message; the ring is back on the game.
+    expect((document.activeElement as HTMLElement).dataset.romId).toBe('1')
+  })
+
+  it("opens the game's menu on 1 and leaves the keys to it while it is open", async () => {
+    mountView()
+    await nextTick()
+    key('1')
+    expect(useGameMenu().target.value?.rom.id).toBe(1)
+    const overlay = document.createElement('div')
+    overlay.className = 'game-menu'
+    document.body.append(overlay)
+    key('Enter')
+    key('Backspace')
+    expect(state.play).not.toHaveBeenCalled()
+    expect(state.push).toEqual([])
+  })
+})
+
+describe('a controller inside a menu', () => {
+  it('steps through the items, presses one, and closes on B', () => {
+    expect(padInOverlay('a')).toBe(false)
+    document.body.innerHTML = '<div class="game-menu"><button>One</button><button disabled>Off</button><button>Two</button></div>'
+    const [one, , two] = Array.from(document.querySelectorAll('button'))
+    const clicked = vi.fn()
+    const closed = vi.fn()
+    two!.addEventListener('click', clicked)
+    document.addEventListener('keydown', closed, { once: true })
+    one!.focus()
+    expect(padInOverlay('down')).toBe(true)
+    expect(document.activeElement).toBe(two)
+    padInOverlay('a')
+    expect(clicked).toHaveBeenCalledTimes(1)
+    padInOverlay('down')
+    expect(document.activeElement).toBe(one)
+    padInOverlay('up')
+    expect(document.activeElement).toBe(two)
+    padInOverlay('b-release')
+    expect((closed.mock.calls[0]![0] as KeyboardEvent).key).toBe('Escape')
   })
 })
 
