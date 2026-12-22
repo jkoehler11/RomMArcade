@@ -274,8 +274,18 @@ DietPi among them, has the device and no helper. `sudo apt install fuse3` suppli
 mounting is impossible, `APPIMAGE_EXTRACT_AND_RUN=1 ./RomMArcade-….AppImage` runs the same bytes
 without a mount.
 
-**The desktop window on Raspberry Pi OS is unverified.** The aarch64 AppImage opens its window on an
-ARM build machine, and nobody has reported running this version on a Pi yet.
+**Raspberry Pi.** A Pi 4 or newer with a 64-bit system. Raspberry Pi OS with a desktop should have most of
+what the AppImage needs. A minimal system (Raspberry Pi OS Lite, DietPi) does not, and stops with
+`error while loading shared libraries` or `Couldn't open libGLESv2.so.2`. This installs all of it:
+
+```bash
+sudo apt install fuse3 unzip gstreamer1.0-plugins-good gstreamer1.0-libav libgstreamer-gl1.0-0 \
+  libfribidi0 libharfbuzz0b libgbm1 libegl1 libgles2 libgl1-mesa-dri libgpg-error0
+```
+
+0.25.1 was run on a Pi 4 with Debian 12 and 13, the systems under Raspberry Pi OS 12 and 13: the
+window, the kiosk and a RetroArch launch, on a virtual screen. A Pi with a real display has not been
+tested. Emulators and cores are covered in [On a Raspberry Pi](docs/emulibrary.md#on-a-raspberry-pi).
 
 </details>
 
