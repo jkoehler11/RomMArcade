@@ -139,7 +139,7 @@ onMounted(async () => {
         <Select id="launchDisplay" :model-value="currentDisplay" :options="displayOptions" option-label="label" option-value="value" @update:model-value="changeDisplay" />
         <div class="hint">
           {{ displays.length
-            ? 'RetroArch is asked for this monitor, SDL-based emulators get the display hint, and Ryujinx\'s window is placed on it before launch. The desktop compositor still owns the final placement, so on Wayland an emulator can open where it likes.'
+            ? 'On KDE Plasma 6, games from every emulator open on this monitor. On other desktops RetroArch, Ryujinx and SDL-based emulators are asked to use it, and the desktop can still open a game somewhere else.'
             : 'No displays were reported. A headless service cannot see this screen\'s monitors.' }}
         </div>
       </div>

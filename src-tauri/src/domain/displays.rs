@@ -335,6 +335,17 @@ pub fn merge_positions(rows: &mut [Value], source: &[Value]) {
     }
 }
 
+/// Note where each output is in X11's own list, by name: RetroArch counts
+/// monitors there, and Plasma lists the same ones in another order.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn note_x11_order(rows: &mut [Value], x11: &[Value]) {
+    for row in rows {
+        if let Some(other) = x11.iter().find(|other| other["name"] == row["name"]) {
+            row["x11_index"] = other["index"].clone();
+        }
+    }
+}
+
 /// Run one CLI probe; a missing tool, a failed exit or a timeout reads as an
 /// empty string.
 fn probe(command: &[&str], timeout: Duration) -> String {
@@ -444,17 +455,14 @@ pub fn list_displays() -> Value {
             source = "wlr-randr";
         }
         // Plasma's JSON has no geometry on some layouts; XWayland still knows
-        // the origins an X11 emulator sees.
-        if !displays.is_empty()
-            && displays
-                .iter()
-                .any(|row| row.get("x").map(Value::is_null).unwrap_or(true))
-        {
+        // the origins an X11 emulator sees, and the order it counts them in.
+        if !displays.is_empty() && source != "xrandr" {
             let xrandr = parse_xrandr(&probe(
                 &["xrandr", "--list-monitors"],
                 Duration::from_secs(6),
             ));
             merge_positions(&mut displays, &xrandr);
+            note_x11_order(&mut displays, &xrandr);
         }
         let source = if displays.is_empty() { "none" } else { source };
         json!({"source": source, "displays": displays})
@@ -563,6 +571,22 @@ mod tests {
         assert_eq!(rows[0]["x"], json!(1920));
         assert_eq!(rows[0]["y"], json!(0));
         assert_eq!(rows[0]["width"], json!(2560));
+    }
+
+    #[test]
+    fn x11_order_is_noted_by_name() {
+        let mut rows = finish_displays(vec![
+            json!({"name": "HDMI-A-1"}),
+            json!({"name": "DP-3"}),
+            json!({"name": "DP-9"}),
+        ]);
+        let x11 = parse_xrandr(
+            " 0: +*DP-3 2560/597x1440/336+1920+0  DP-3\n 1: +HDMI-A-1 1920/598x1080/336+0+0  HDMI-A-1\n",
+        );
+        note_x11_order(&mut rows, &x11);
+        assert_eq!(rows[0]["x11_index"], json!(1));
+        assert_eq!(rows[1]["x11_index"], json!(0));
+        assert!(rows[2].get("x11_index").is_none());
     }
 
     #[test]
