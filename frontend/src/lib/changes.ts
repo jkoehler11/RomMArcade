@@ -237,7 +237,7 @@ export const CHANGES: Record<string, Change[]> = {
   '0.25.1': [
     { text: 'The window reopens at the size and position you left it and comes back maximized if it was; on Wayland the desktop still decides where it sits.' },
     { text: 'A new install on a small screen now fits: the setup window shrinks to the display and its steps scroll.' },
-    { text: 'Android: every platform but PS5 and Taito Type X now has an emulator to play it with, and a missing core or BIOS is named before Play.' },
+    { text: 'On Android, far more platforms now have an emulator to play them with, and a game missing its core or BIOS says so on its page before Play.' },
   ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
