@@ -37,6 +37,7 @@ const genreFacet = useGenresQuery()
 const list = useRomListQuery(
   () => ({ search: query.value, limit: 150, sort: sort.value, genre: genres.value }),
   Boolean(query.value),
+  { keepRows: true },
 )
 
 const roms = computed(() => list.roms.value.map((rom) => withInstallJob(rom, downloads.jobs.value)))

@@ -2666,33 +2666,15 @@ pub fn delete_rom_file_from(
 }
 
 /// `GET /api/genres`: genre labels and counts over the visible shelf, optionally
-/// narrowed to one platform key (id, slug or fs_slug).
-pub fn genres_from(core: &CoreState, platform_key: &str) -> Result<Value, CommandError> {
+/// narrowed to some platforms, each by id, slug or fs_slug.
+pub fn genres_from(core: &CoreState, query: &super::shelf::Query) -> Result<Value, CommandError> {
     let config = core.status.config();
     let (hidden, allow) = visibility_sets(config);
     let mut items = crate::domain::library::shelf_roms(&library_items(core)?, &hidden, &allow);
-    let key = platform_key.trim();
-    if !key.is_empty() && key != "all" && key != "*" {
-        let client = active_client(config)?;
-        let platforms = client
-            .platforms()
-            .map_err(|error| CommandError::new(502, error.message))?;
-        let lower = key.to_lowercase();
-        let found = platforms.iter().find(|platform| {
-            let id = or_empty(platform.get("id"));
-            let slug = or_empty(platform.get("slug")).to_lowercase();
-            let fs_slug = or_empty(platform.get("fs_slug")).to_lowercase();
-            (!id.is_empty() && id == key)
-                || (!slug.is_empty() && slug == lower)
-                || (!fs_slug.is_empty() && fs_slug == lower)
-        });
-        let Some(platform) = found else {
-            return Err(CommandError::new(
-                404,
-                "No such platform in this RomM library.",
-            ));
-        };
-        items.retain(|rom| super::shelf::on_platform(rom, platform));
+    let keys = super::shelf::platform_keys(query);
+    if !keys.is_empty() {
+        let platforms = super::platforms::platforms(core)?;
+        super::shelf::keep_platforms(&mut items, &platforms, &keys)?;
     }
     Ok(crate::domain::library::genres_payload(&items))
 }
@@ -4786,9 +4768,9 @@ pub fn core_rom_playtime_reset(core: tauri::State<'_, Arc<CoreState>>, rom: i64)
 #[tauri::command]
 pub fn core_genres(
     core: tauri::State<'_, Arc<CoreState>>,
-    platform: Option<String>,
+    query: super::shelf::Query,
 ) -> Result<Value, CommandError> {
-    genres_from(&core, platform.as_deref().unwrap_or(""))
+    genres_from(&core, &query)
 }
 
 #[tauri::command]
