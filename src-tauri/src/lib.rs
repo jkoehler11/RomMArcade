@@ -73,6 +73,22 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 #[cfg(mobile)]
 fn on_window_event(_window: &tauri::Window, _event: &tauri::WindowEvent) {}
 
+/// A click on the Dock icon, or opening the app again, brings back the window
+/// that closing hid.
+#[cfg(target_os = "macos")]
+fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    if let tauri::RunEvent::Reopen {
+        has_visible_windows: false,
+        ..
+    } = event
+    {
+        tray::show_main(app);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_run_event(_app: &tauri::AppHandle, _event: tauri::RunEvent) {}
+
 /// An Android app can write only in its own storage, and `HOME` points
 /// nowhere it may write.  Config, state and caches go where Android's
 /// `getFilesDir()` would put them: the app's folder for the running user.
@@ -428,6 +444,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(context)
-        .expect("error while running RomMArcade");
+        .build(context)
+        .expect("error while running RomMArcade")
+        .run(on_run_event);
 }

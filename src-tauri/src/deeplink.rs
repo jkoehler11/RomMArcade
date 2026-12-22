@@ -84,6 +84,34 @@ fn short_error(message: &str) -> String {
     }
 }
 
+/// Whether an executable is the one inside a `Name.app/Contents/MacOS`.
+#[cfg(any(target_os = "macos", test))]
+fn in_app_bundle(exe: &std::path::Path) -> bool {
+    let Some(folder) = exe.parent() else {
+        return false;
+    };
+    folder.ends_with("Contents/MacOS")
+        && folder
+            .ancestors()
+            .nth(2)
+            .and_then(|bundle| bundle.extension())
+            .is_some_and(|extension| extension == "app")
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::in_app_bundle;
+    use std::path::Path;
+
+    #[test]
+    fn only_an_app_bundle_handles_links() {
+        let app = "/Applications/RomMArcade.app/Contents/MacOS/RomMArcade";
+        assert!(in_app_bundle(Path::new(app)));
+        assert!(!in_app_bundle(Path::new("/tmp/target/release/RomMArcade")));
+        assert!(!in_app_bundle(Path::new("/tmp/Contents/MacOS/RomMArcade")));
+    }
+}
+
 /// Register the configured schemes (where the shell does it at runtime) and
 /// report the outcome.  The full error stays in the log; the payload carries a
 /// cause-shaped reason.
@@ -131,7 +159,19 @@ pub fn register(app: &tauri::App) -> DeeplinkStatus {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    // macOS reads the scheme from the app bundle's Info.plist, so a bundled app
+    // is the handler and a bare executable never is.
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        let bundled = std::env::current_exe().is_ok_and(|exe| in_app_bundle(&exe));
+        DeeplinkStatus {
+            registered: bundled,
+            error: None,
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = app;
         DeeplinkStatus::default()
