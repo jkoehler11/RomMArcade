@@ -392,9 +392,17 @@ fn machine_state(core: &CoreState) -> Value {
 fn same_game(core: &CoreState, body: &Value) -> Result<(), CommandError> {
     let expected = body["fs_name"].as_str().unwrap_or("");
     let client = active_client(core.status.config())?;
-    let rom = client
-        .rom(int_of(body.get("rom_id")))
-        .map_err(CommandError::from_romm)?;
+    let rom = match client.rom(int_of(body.get("rom_id"))) {
+        Ok(rom) => rom,
+        // Another server's library, or a game removed since the phone read it.
+        Err(error) if error.status == 404 => {
+            return Err(CommandError::new(
+                409,
+                "The RomM server this machine uses doesn't have this game. Sign the phone and the machine in to the same server.",
+            ));
+        }
+        Err(error) => return Err(CommandError::from_romm(error)),
+    };
     if expected.is_empty() || rom["fs_name"].as_str() != Some(expected) {
         return Err(CommandError::new(
             409,
@@ -705,6 +713,17 @@ mod tests {
             "{}",
             error.error
         );
+        assert!(core.downloads.list().is_empty());
+    }
+
+    #[test]
+    fn a_game_the_machines_server_lacks_names_the_servers() {
+        let (romm, _) = stub_log(vec![(404, json!({"detail": "Rom not found"}))]);
+        let (core, _service, host) = machine(&romm);
+        let ask = json!({"action": "install", "rom_id": 7, "fs_name": "Mario.nes"});
+        let error = send(&host, SECRET, ask).unwrap_err();
+        assert_eq!(error.status, 409);
+        assert!(error.error.contains("same server"), "{}", error.error);
         assert!(core.downloads.list().is_empty());
     }
 
