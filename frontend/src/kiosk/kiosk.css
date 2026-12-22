@@ -207,6 +207,8 @@
   color: var(--muted);
   pointer-events: none;
 }
+/* A TV's page is 540 px high: held in place, the line would cover the shelf tabs. */
+html[data-tv] .kiosk-hint { position: static; }
 .kiosk-view .kiosk-hint .input-hint { gap: 7px; }
 .kiosk-hint-sep { color: var(--muted-2); }
 

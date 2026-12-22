@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isTv } from '@/lib/tauri'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
@@ -83,7 +84,7 @@ const items = computed<GameActionItem[]>(() => {
 
 function askResetPlaytime(target: Rom): void {
   confirm.require({
-    message: 'Its play time and sessions on this computer go back to zero.',
+    message: `Its play time and sessions on this ${isTv() ? 'TV' : 'computer'} go back to zero.`,
     header: `Reset play time for ${target.name}?`,
     icon: 'pi pi-history',
     acceptLabel: 'Reset Play Time',

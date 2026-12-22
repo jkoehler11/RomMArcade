@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.system.Os
 import android.view.KeyEvent
 import android.view.View
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -18,6 +19,28 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     if (Device.isTv(this)) keepThePageAboveTheKeyboard()
+  }
+
+  private var page: WebView? = null
+
+  override fun onWebViewCreate(webView: WebView) {
+    page = webView
+    // Android gives no focus to a view that has no size yet.
+    if (Device.isTv(this)) webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> focusPage() }
+  }
+
+  /** A game, the settings or the home screen was in front. */
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus && Device.isTv(this)) focusPage()
+  }
+
+  /**
+   * Some TVs give the page the focus only at the first arrow key: until then it
+   * shows no ring, and OK is lost.
+   */
+  private fun focusPage() {
+    page?.let { view -> view.post { if (!view.hasFocus()) view.requestFocus() } }
   }
 
   /**

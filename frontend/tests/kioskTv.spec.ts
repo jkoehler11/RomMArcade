@@ -92,6 +92,18 @@ describe('Big Picture on a TV', () => {
     expect(page.text()).not.toContain('No games on this TV yet')
   })
 
+  it('puts the ring on a game that comes late', async () => {
+    let answer = (): void => {}
+    mocks.wait = new Promise((resolve) => { answer = resolve })
+    const page = await open()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(page.find('.kiosk-card').exists()).toBe(false)
+    page.findAll('button').find((button) => button.text() === 'Library')!.element.focus()
+    answer()
+    mocks.wait = undefined
+    await vi.waitFor(() => expect(document.activeElement?.className).toContain('kiosk-card'))
+  })
+
   it('names the keys of the remote', async () => {
     const { shelfHintText } = await import('@/lib/controllerProfile')
     expect(shelfHintText('keyboard')).toBe('Arrows to move · OK to play · Back to go back')
@@ -105,9 +117,12 @@ describe('Big Picture on a TV', () => {
     expect(mocks.play).toHaveBeenCalledOnce()
     expect(page.find('.kiosk-playing').exists()).toBe(false)
     expect(mocks.invoke).not.toHaveBeenCalled()
+    // The overlay takes the ring from the card; OK must work on the way back.
+    ;(document.activeElement as HTMLElement | null)?.blur()
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
     expect(mocks.invoke).toHaveBeenCalledWith('core_play_returned')
+    await vi.waitFor(() => expect(document.activeElement?.className).toContain('kiosk-card'))
     expect(mocks.toast).toHaveBeenCalledWith('Back from Chrono Trigger', 'good')
     // Once per game: another look at the app is not another return.
     document.dispatchEvent(new Event('visibilitychange'))

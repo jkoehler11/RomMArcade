@@ -33,6 +33,8 @@ import java.io.File
     ],
 )
 class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
+    /** The game RetroArch was last started with from here. */
+    private var lastRetroArch = ""
 
     /** Starts the intent EmuLibrary's launch plan describes. */
     @Command
@@ -88,8 +90,15 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
                 for (uri in uris.drop(1)) clip.addItem(ClipData.Item(uri))
                 intent.clipData = clip
             }
+            // The same game once more is a way back to it: RetroArch, left with
+            // Home, goes on where it was. Another game needs it started afresh.
+            val game = "$component ${spec.optJSONObject("extras")}"
+            if (component.startsWith("com.retroarch") && game == lastRetroArch) {
+                flags = flags and Intent.FLAG_ACTIVITY_CLEAR_TASK.inv()
+            }
             intent.flags = flags
             activity.startActivity(intent)
+            if (component.startsWith("com.retroarch")) lastRetroArch = game
             invoke.resolve()
         } catch (error: ActivityNotFoundException) {
             invoke.reject("The emulator is not installed, or it has no ${spec.optString("component")} screen.")

@@ -303,6 +303,7 @@ async function launch(rom: Rom): Promise<void> {
   if (busy.value) return
   busy.value = true
   const name = rom.name || 'game'
+  const from = document.activeElement as HTMLElement | null
   const attempt: LaunchAttempt = {
     controller: new AbortController(),
     slow: 0,
@@ -346,6 +347,8 @@ async function launch(rom: Rom): Promise<void> {
     if (launchAttempt === attempt) launchAttempt = undefined
     if (android) {
       startedOnAndroid = name
+      // The page under the overlay lost the ring; OK should work on the way back.
+      later(() => focusAgain(from), 0)
       return
     }
     const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
@@ -477,6 +480,20 @@ function focusState(): boolean {
   const target = connection.value?.retry ? retryButton.value : exitButton.value
   target?.focus({ preventScroll: true })
   return Boolean(target)
+}
+
+// The shelves can come seconds after the page, from a slow machine or server:
+// the first press of OK then has a game to play.
+watch(() => showShelves.value && shelfCards.value.length > 0, (here) => {
+  // While there was nothing to play, the way out had the ring.
+  if (here) later(() => (document.activeElement === exitButton.value ? focusFirst() : focusAgain(null)), 30)
+}, { flush: 'post' })
+
+/** The ring back where it was, if nothing else has it by now. */
+function focusAgain(from: HTMLElement | null): void {
+  if (document.activeElement && document.activeElement !== document.body) return
+  if (from?.isConnected) from.focus({ preventScroll: true })
+  else focusFirst()
 }
 
 function focusFirst(): boolean {
@@ -695,9 +712,9 @@ async function backFromAndroidGame(): Promise<void> {
   } catch {
     // The shelves still refresh; a failed upload shows in the log.
   }
-  void installsQuery.refetch()
-  void romsQuery.refetch()
-  void platformsQuery.refetch()
+  // Played now, the game may have moved to the front of its shelf.
+  await Promise.all([installsQuery.refetch(), romsQuery.refetch(), platformsQuery.refetch()])
+  later(() => focusAgain(null), 0)
 }
 
 function startGamePoll(): void {
