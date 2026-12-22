@@ -178,10 +178,17 @@ RomMArcade executes the returned plan; the library never spawns the emulator its
 Pi 4 and up is the supported cabinet floor, and the library knows what a cabinet has rather than
 what a desktop has:
 
-- The device is matched by DMI (`Raspberry Pi 4 Model B`, `Pi 400`, `Compute Module 4`, `Raspberry
-  Pi 5`), so the profile is not guessed from a hostname or from "some Linux desktop".
-- RetroArch is the emulator, from Raspberry Pi OS (`apt install retroarch libretro-mesen`), not from
-  a Flatpak. The plan is the plain `retroarch -L /usr/lib/libretro/<core>_libretro.so <rom>`.
+- The device is matched by the model in `/proc/device-tree/model` (`Raspberry Pi 4 Model B`, `Pi 400`,
+  `Compute Module 4`, `Raspberry Pi 5`, `Pi 500`, `Compute Module 5`), so the profile is not guessed
+  from a hostname or from "some Linux desktop". A Pi has no DMI.
+- RetroArch is the emulator, from Raspberry Pi OS: `sudo apt install retroarch libretro-nestopia
+  libretro-gambatte libretro-mgba libretro-bsnes-mercury-balanced`. The plan is the plain
+  `retroarch -L <core folder>/<core>_libretro.so <rom>`.
+- Other cores download from the app into `~/.config/retroarch/cores`, which needs `unzip`. Most of the
+  buildbot's ARM cores need glibc 2.38. Raspberry Pi OS 13 has 2.41. Raspberry Pi OS 12 has 2.36, so
+  there the app refuses such a core and keeps the one that works. The RetroArch Flatpak runs them on
+  either system.
+- PCSX2 and Cemu are not offered: neither has an ARM build on Flathub.
 - Cores are found in `/usr/lib/libretro` (and Debian's multiarch path) as well as in a RetroArch
   config directory. `EMULIBRARY_LIBRETRO_DIR` points the search somewhere else if a cabinet keeps
   them elsewhere.

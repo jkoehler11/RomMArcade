@@ -212,6 +212,9 @@ systemctl --user enable --now rommarcade-kiosk.service
 loginctl enable-linger "$USER"     # start at boot, without a login
 ```
 
+On Debian and Raspberry Pi OS, `sudo apt install cage` supplies it. A minimal system also needs the
+packages in the [README's Raspberry Pi notes](../README.md#1-install).
+
 `cage` needs the display devices, so on a Pi that means the `video` and `render` groups for the
 account that runs it.
 
