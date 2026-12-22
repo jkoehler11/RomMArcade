@@ -9,6 +9,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useGenresQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useCatalogFilters, useViewMode } from '@/lib/storage'
+import { vScrollFade } from '@/lib/scrollFade'
 import { sortChoice } from '@/lib/sort'
 import { nextRomOffset } from '@/lib/paging'
 import { plural } from '@/lib/format'
@@ -53,6 +54,16 @@ function labelOf(entry: Platform): string {
 function choosePlatform(slug: string): void {
   setPlatform(platform.value === slug ? '' : slug)
 }
+
+/** Past this many a row of pills hides most of them; a list to search does not. */
+const PILLS_MAX = 8
+const platformOptions = computed(() => [
+  { label: 'All platforms', value: '' },
+  ...platforms.value.map((entry) => ({
+    label: `${labelOf(entry)} · ${Number(entry.game_count ?? entry.rom_count) || 0}`,
+    value: slugOf(entry),
+  })),
+])
 
 const genreOptions = computed(() => [
   { label: 'All genres', value: '' },
@@ -139,7 +150,20 @@ function refreshLibrary(): void {
   </PageHeader>
 
   <div class="filter-strip" role="group" aria-label="Filter games">
-    <div class="filter-pills" role="group" aria-label="Platform">
+    <Select
+      v-if="platforms.length > PILLS_MAX"
+      :model-value="platform"
+      :options="platformOptions"
+      option-label="label"
+      option-value="value"
+      aria-label="Platform"
+      placeholder="All platforms"
+      filter
+      filter-placeholder="Find a platform"
+      class="platform-choice"
+      @update:model-value="setPlatform"
+    />
+    <div v-else v-scroll-fade class="filter-pills" role="group" aria-label="Platform">
       <button
         class="chip-btn"
         :class="{ active: !platform }"
@@ -173,7 +197,7 @@ function refreshLibrary(): void {
     />
     <div class="sort-group">
       <span class="strip-label" aria-hidden="true">Sort</span>
-      <div class="sort-pills" role="group" aria-label="Sort games">
+      <div v-scroll-fade class="sort-pills" role="group" aria-label="Sort games">
         <button
           v-for="option in sortOptions"
           :key="option.value"

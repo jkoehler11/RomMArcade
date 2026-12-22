@@ -30,15 +30,14 @@ const to = computed(() => {
       <div v-else-if="collage.length" class="collection-collage" :class="`n${collage.length}`">
         <img v-for="src in collage" :key="src" :src="src" v-art-loading alt="" loading="lazy" decoding="async">
       </div>
-      <div v-else class="collection-art empty"><AppIcon name="grid" :size="26" /></div>
+      <div v-else class="collection-art blank"><AppIcon name="grid" :size="26" /></div>
       <span class="collection-count">{{ plural(count, 'game') }}</span>
     </div>
     <div class="collection-meta">
-      <div class="collection-name">{{ item.name || (item.is_favorite ? 'Favourites' : 'Untitled collection') }}</div>
-      <div v-if="item.is_favorite || item.is_smart || item.is_virtual || (!item.is_virtual && !item.is_public)" class="collection-badges">
-        <span v-if="item.is_favorite" class="chip ok"><AppIcon name="star" :size="12" /> Favourite</span>
+      <div class="collection-name">{{ item.name || (item.is_favorite ? 'Favorites' : 'Untitled collection') }}</div>
+      <div v-if="item.is_favorite || item.is_smart || (!item.is_virtual && !item.is_public)" class="collection-badges">
+        <span v-if="item.is_favorite" class="chip ok"><AppIcon name="star" :size="12" /> Favorite</span>
         <span v-if="item.is_smart" class="chip type">Smart</span>
-        <span v-if="item.is_virtual" class="chip type">Virtual</span>
         <span v-if="!item.is_virtual && !item.is_public" class="chip">Private</span>
       </div>
     </div>

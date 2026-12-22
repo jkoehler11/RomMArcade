@@ -14,11 +14,15 @@ const queryState = vi.hoisted(() => ({
   isPending: null as unknown as { value: boolean },
   isSuccess: null as unknown as { value: boolean },
   isError: null as unknown as { value: boolean },
+  error: null as unknown as { value: Error | null },
   refetch: vi.fn(),
 }))
 
 vi.mock('@/composables/queries', () => ({ usePlatformsQuery: () => queryState }))
-vi.mock('@/api/client', () => ({ api: { saveConfig: async () => ({}) } }))
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  api: { saveConfig: async () => ({}) },
+}))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
@@ -28,6 +32,7 @@ vi.mock('@/composables/useStatus', () => ({
   }),
 }))
 
+import { ApiError } from '@/api/client'
 import PlatformSettings from '@/components/settings/PlatformSettings.vue'
 
 function mountView() {
@@ -46,6 +51,7 @@ describe('PlatformSettings states', () => {
     queryState.isPending = ref(false)
     queryState.isSuccess = ref(false)
     queryState.isError = ref(false)
+    queryState.error = ref(null)
     queryState.refetch.mockReset()
   })
 
@@ -72,10 +78,19 @@ describe('PlatformSettings states', () => {
 
   it('does not claim the list is empty when the read failed', () => {
     queryState.isError = ref(true)
+    queryState.error = ref(new ApiError('offline', 502))
 
     const wrapper = mountView()
 
-    expect(wrapper.text()).toContain('Big Picture')
+    expect(wrapper.text()).toContain("The list of platforms didn't load")
+    expect(wrapper.text()).not.toContain('PIN')
     expect(wrapper.find('[data-testid="platforms-empty"]').exists()).toBe(false)
+  })
+
+  it('asks for the PIN only when the cabinet lock refused the list', () => {
+    queryState.isError = ref(true)
+    queryState.error = ref(new ApiError('locked', 423, { kiosk: true }))
+
+    expect(mountView().text()).toContain('Kiosk mode is on. Enter the PIN')
   })
 })

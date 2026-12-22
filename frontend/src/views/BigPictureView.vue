@@ -124,8 +124,19 @@ watch([failure, update], returnToGame, { flush: 'post' })
 <template>
   <div class="bp" role="main" aria-label="Big Picture">
     <header class="bp-head">
-      <h1>Big Picture</h1>
-      <span v-if="games.length" class="bp-count">{{ games.length }} installed</span>
+      <div class="bp-title">
+        <h1>Big Picture</h1>
+        <span v-if="games.length" class="bp-count">{{ games.length }} installed</span>
+      </div>
+      <!-- Only what a press does right now. -->
+      <div class="bp-hints">
+        <InputHint v-if="view === 'games'" :input="labels.move" label="move" />
+        <InputHint v-if="view === 'games'" :input="labels.accept" label="play" />
+        <InputHint v-if="view === 'games'" :input="labels.start" label="menu" />
+        <InputHint v-if="view === 'error'" :input="labels.accept" label="try again" />
+        <InputHint v-if="view === 'empty'" :input="labels.accept" label="open the library" />
+        <InputHint :input="labels.back" label="go back" />
+      </div>
     </header>
 
     <template v-if="view === 'games' && focused">
@@ -174,16 +185,6 @@ watch([failure, update], returnToGame, { flush: 'post' })
         <button class="btn primary bp-action" type="button" data-focus-item @click="leave">Open the library</button>
       </EmptyState>
     </div>
-
-    <!-- Only what a press does right now. -->
-    <footer class="bp-hints">
-      <InputHint v-if="view === 'games'" :input="labels.move" label="move" />
-      <InputHint v-if="view === 'games'" :input="labels.accept" label="play" />
-      <InputHint v-if="view === 'games'" :input="labels.start" label="menu" />
-      <InputHint v-if="view === 'error'" :input="labels.accept" label="try again" />
-      <InputHint v-if="view === 'empty'" :input="labels.accept" label="open the library" />
-      <InputHint :input="labels.back" label="go back" />
-    </footer>
   </div>
 </template>
 
@@ -202,9 +203,15 @@ watch([failure, update], returnToGame, { flush: 'post' })
 }
 .bp-head {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
+}
+.bp-title {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
 }
 .bp-head h1 {
   margin: 0;
@@ -224,7 +231,9 @@ watch([failure, update], returnToGame, { flush: 'post' })
   gap: 22px 18px;
   align-content: start;
   overflow-y: auto;
-  padding: 6px;
+  /* Room for the ring and its glow, which the scroller would cut off. */
+  margin: -6px -14px 0;
+  padding: 14px 14px 40px;
 }
 .bp-tile {
   display: grid;
@@ -249,13 +258,24 @@ watch([failure, update], returnToGame, { flush: 'post' })
   height: 100%;
   object-fit: cover;
 }
+/* A thin light edge keeps dark art from running into the page; the game you are
+   on gets a solid ring, a glow in the accent and a shadow that lifts it. */
+.bp-tile :deep(.cover) {
+  border-color: rgba(244, 248, 252, .12);
+  box-shadow: 0 18px 34px -16px rgba(0, 0, 0, .65);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
 .bp-tile:focus {
   outline: none;
 }
-.bp-tile:focus-visible,
-.bp-tile:focus {
-  outline: 3px solid var(--cyan);
-  outline-offset: 4px;
+.bp-tile:focus :deep(.cover) {
+  border-color: transparent;
+  box-shadow: 0 0 0 4px var(--text), 0 18px 44px rgba(0, 0, 0, .5), 0 0 34px rgba(52, 242, 232, .42);
+  transform: scale(1.02);
+}
+@media (prefers-reduced-motion: reduce) {
+  .bp-tile :deep(.cover) { transition: none; }
+  .bp-tile:focus :deep(.cover) { transform: none; }
 }
 .bp-tile:focus .bp-name {
   color: var(--cyan);
@@ -285,9 +305,15 @@ watch([failure, update], returnToGame, { flush: 'post' })
 }
 .bp-hints {
   display: flex;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   align-items: center;
-  color: var(--muted);
-  font-size: 13px;
+  padding: 8px 18px 8px 10px;
+  border: 1px solid rgba(244, 248, 252, .14);
+  border-radius: 999px;
+  background: rgba(15, 24, 41, .8);
+  color: var(--text);
+  font-size: 15px;
 }
+.bp-hints :deep(.input-hint) { gap: 7px; }
 </style>

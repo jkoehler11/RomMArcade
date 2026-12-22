@@ -10,6 +10,22 @@ body {
 @import "tailwindcss-primeui";
 @import "../assets/arcade.css";
 
+/* Tailwind's reset strips the weight from headings; one that sets none of its
+   own is still a heading. */
+@layer base {
+  h1, h2, h3, h4 { font-weight: 700; }
+}
+
+/* A dialog is laid over the whole screen, bars included: center it in the part
+   between them and never let it grow past that. */
+.p-dialog-mask {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.p-dialog-mask > .p-dialog:not(.search-modal) { max-height: calc(var(--app-height) - 20px); }
+.p-dialog p.sub { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.p-dialog .p-tabpanels { padding: 16px 0 0; }
+
 /* PrimeVue's overlays render at the end of <body>; these keep their chrome in
    the same material as the hand-written panels. */
 .p-dialog {

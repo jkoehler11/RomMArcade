@@ -10,6 +10,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useCollectionsQuery, useGenresQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
+import { nameGrouping } from '@/lib/letters'
 import { sortChoice } from '@/lib/sort'
 import { withInstallJob } from '@/lib/rom'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -88,7 +89,7 @@ const item = computed<Collection>(() => {
   return found || romsQuery.data.value?.collection || ({} as Collection)
 })
 
-const title = computed(() => item.value.name || romsQuery.data.value?.name || (item.value.is_favorite ? 'Favourites' : 'Collection'))
+const title = computed(() => item.value.name || romsQuery.data.value?.name || (item.value.is_favorite ? 'Favorites' : 'Collection'))
 const count = computed(() => Number(romsQuery.data.value?.total || 0))
 const canWrite = computed(() => collectionsQuery.data.value?.can_write !== false && !isSmart.value && !isVirtual.value)
 const playable = computed(() => status.emulationReady.value)
@@ -145,7 +146,7 @@ function deleted(): void {
       :show-play="playable"
       :sort="order"
       :sortable="!queueOrder"
-      :grouping="order === 'platform' ? 'platform' : order === 'name' ? 'letter' : 'none'"
+      :grouping="order === 'platform' ? 'platform' : order === 'name' ? nameGrouping(roms.length) : 'none'"
       @update:sort="setSort"
     />
     <EmptyState

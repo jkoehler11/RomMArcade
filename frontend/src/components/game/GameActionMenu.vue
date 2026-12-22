@@ -126,8 +126,13 @@ function place(): void {
   const wantedLeft = target.align === 'right' ? target.x - rect.width : target.x
   const left = Math.min(Math.max(pad, wantedLeft), Math.max(pad, window.innerWidth - rect.width - pad))
   let top = target.y
-  if (top + rect.height > window.innerHeight - pad) top = target.y - rect.height
-  top = Math.min(Math.max(pad, top), Math.max(pad, window.innerHeight - rect.height - pad))
+  // The page keeps clear of a phone's status and gesture bars with the body's
+  // padding; a fixed menu has to do so itself.
+  const bars = getComputedStyle(document.body)
+  const first = pad + (Number.parseFloat(bars.paddingTop) || 0)
+  const last = window.innerHeight - pad - (Number.parseFloat(bars.paddingBottom) || 0)
+  if (top + rect.height > last) top = target.y - rect.height
+  top = Math.min(Math.max(first, top), Math.max(first, last - rect.height))
   position.value = { left, top }
 }
 

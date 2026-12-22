@@ -171,7 +171,7 @@ describe('the updates panel', () => {
     expect(text).toContain("Couldn't read the update feed for PCSX2.")
     expect(text).toContain('Updated outside RomMArcade')
     expect(text).toContain('Ryujinx: The latest release (1.1) publishes no Linux AppImage.')
-    expect(text).toContain('Nothing here can be updated from RomMArcade; the builds named below are its own business.')
+    expect(text).toContain('Nothing here can be updated from RomMArcade. Update the builds named below the way you installed them.')
   })
 
   it('collects builds that share a reason into one line per reason', () => {
@@ -184,7 +184,8 @@ describe('the updates panel', () => {
       ],
     }))
     const box = wrapper.findAll('.bios-banner.compact').at(-1)!
-    expect(box.classes('warn')).toBe(true)
+    // Someone else's update to make, not a fault: it reads as information.
+    expect(box.classes('warn')).toBe(false)
     expect(box.find('b').text()).toBe('System installs')
     const lines = box.findAll('.s').map((line) => line.text())
     expect(lines).toEqual([

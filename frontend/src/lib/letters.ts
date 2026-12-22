@@ -10,6 +10,18 @@ export interface LetterGroup {
 const OTHER = '#'
 
 /**
+ * Letters help someone find their place in a long list.  Under this many games
+ * they do the opposite: most headings hold one or two covers, and a list that
+ * would fit on a screen turns into a page of gaps.
+ */
+export const LETTERS_FROM = 60
+
+/** The sections a name-sorted list of `count` games gets. */
+export function nameGrouping(count: number): 'letter' | 'none' {
+  return count >= LETTERS_FROM ? 'letter' : 'none'
+}
+
+/**
  * The heading a game files under, or `#` when its name starts with something
  * that is not a Latin letter.
  *

@@ -11,6 +11,7 @@ import { useToasts } from '@/composables/useToasts'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
 import { plural, timeAgo } from '@/lib/format'
 import { genreOptionsFrom, matchesGenres, pseudoRomFromInstall, platformForSlug, withInstallJob } from '@/lib/rom'
+import { nameGrouping } from '@/lib/letters'
 import { platformOf } from '@/lib/platformGroups'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -67,6 +68,13 @@ const roms = computed(() => {
 const shown = computed(() => roms.value.filter((rom) => matchesGenres(rom, genres.value)))
 const genreFacet = computed(() => genreOptionsFrom(roms.value))
 const history = computed(() => installsQuery.history.value.slice(0, 12))
+
+/** The platform's name as the rest of the page writes it, not its folder. */
+function platformLabel(value: unknown): string {
+  const slug = String(value || '')
+  const platform = platformForSlug(platformsQuery.platforms.value, slug)
+  return platform?.display_name || platform?.name || slug
+}
 
 async function checkFiles(): Promise<void> {
   checking.value = true
@@ -129,7 +137,7 @@ async function checkFiles(): Promise<void> {
       :mode="mode"
       :show-play="playable"
       eager
-      :grouping="sort === 'name' ? 'letter' : sort === 'platform' ? 'platform' : 'none'"
+      :grouping="sort === 'name' ? nameGrouping(shown.length) : sort === 'platform' ? 'platform' : 'none'"
     />
     <EmptyState
       v-else-if="roms.length"
@@ -151,12 +159,17 @@ async function checkFiles(): Promise<void> {
     <template v-if="history.length">
       <h2 class="section-title">Recently played</h2>
       <div class="file-list">
-        <div v-for="entry in history" :key="`${entry.rom_id}-${entry.played_at}`" class="file-row">
+        <RouterLink
+          v-for="entry in history"
+          :key="`${entry.rom_id}-${entry.played_at}`"
+          class="file-row"
+          :to="`/game/${entry.rom_id}`"
+        >
           <AppIcon name="clock" />
           <span class="n">{{ entry.name }}</span>
-          <span>{{ entry.platform || '' }}</span>
+          <span>{{ platformLabel(entry.platform) }}</span>
           <span>{{ timeAgo(entry.played_at) }}</span>
-        </div>
+        </RouterLink>
       </div>
     </template>
   </template>

@@ -90,8 +90,9 @@ const subtitle = computed(() => props.rom.platform_name || props.rom.platform_fs
           <PlatformNameIcon :slug="rom.platform_fs_slug || rom.platform_slug" :size="15" />
           <span>{{ subtitle }}</span>
         </span>
-        <span class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
+        <!-- One fact fits beside the platform: when it was played, or its size. -->
         <span v-if="playedAt" class="played">{{ timeAgo(playedAt) }}</span>
+        <span v-else class="size">{{ rom.size ? fmtBytes(rom.size) : '' }}</span>
       </p>
     </div>
   </article>

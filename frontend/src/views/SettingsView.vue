@@ -14,16 +14,17 @@ import KioskSettings from '@/components/settings/KioskSettings.vue'
 import PlatformSettings from '@/components/settings/PlatformSettings.vue'
 import ServerSettings from '@/components/settings/ServerSettings.vue'
 import type { IconName } from '@/components/ui/icons'
+import { vScrollFade } from '@/lib/scrollFade'
 
 const route = useRoute()
 
 const TABS: Array<{ key: string; label: string; icon: IconName }> = [
   { key: 'server', label: 'Server', icon: 'server' },
-  { key: 'emulators', label: 'Emulators', icon: 'cart' },
+  { key: 'emulators', label: 'Emulators', icon: 'chip' },
   { key: 'controllers', label: 'Controllers', icon: 'controller' },
   { key: 'highscores', label: 'Highscores', icon: 'trophy' },
-  { key: 'kiosk', label: 'Kiosk', icon: 'settings' },
-  { key: 'platforms', label: 'Platforms', icon: 'grid' },
+  { key: 'kiosk', label: 'Kiosk', icon: 'bigpicture' },
+  { key: 'platforms', label: 'Platforms', icon: 'cart' },
   { key: 'about', label: 'About', icon: 'info' },
 ]
 
@@ -47,7 +48,7 @@ const tab = computed(() => {
   </PageHeader>
 
   <div class="settings-layout">
-    <nav class="tabs" aria-label="Settings">
+    <nav v-scroll-fade class="tabs" aria-label="Settings">
       <RouterLink
         v-for="entry in TABS"
         :key="entry.key"

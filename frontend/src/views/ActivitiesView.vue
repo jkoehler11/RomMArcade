@@ -206,7 +206,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageHeader eyebrow="Activities" title="Activities" :sub="sub">
+  <PageHeader eyebrow="Transfers" title="Activities" :sub="sub">
     <template #actions>
       <button class="btn small" type="button" :disabled="refreshing" @click="refresh">
         <AppIcon name="refresh" :size="14" /> Refresh
@@ -215,7 +215,7 @@ onMounted(() => {
         class="btn small"
         type="button"
         :disabled="clearing || !clearable"
-        :title="clearable ? 'Remove completed and cancelled transfers from this list' : 'Nothing finished or cancelled to clear'"
+        :title="clearable ? 'Remove completed and canceled transfers from this list' : 'Nothing finished or canceled to clear'"
         @click="clearAll"
       >
         <AppIcon name="trash" :size="14" /> {{ clearing ? 'Clearing…' : 'Clear All' }}
@@ -288,7 +288,7 @@ onMounted(() => {
               @click="cancel(job)"
             >
               <AppIcon name="close" :size="12" />
-              {{ cancelling === job.id ? 'Cancelling…' : 'Cancel' }}
+              {{ cancelling === job.id ? 'Canceling…' : 'Cancel' }}
             </button>
             <RouterLink v-if="job.rom_id" class="btn small ghost" :to="`/game/${job.rom_id}`">
               Game page

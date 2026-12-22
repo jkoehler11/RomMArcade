@@ -84,12 +84,12 @@ describe('the ten-foot shelf type scale (#356)', () => {
   })
 
   it('keeps the legend inside a broadcast safe area', () => {
-    // `position: fixed; bottom: 14px` is 14 px off the edge of a television,
+    // `top: 14px` is 14 px off the edge of a television,
     // where most sets overscan and crop it.  Headless 1080p has no overscan,
     // so no rendered row can see this.
     const hint = rules().find((entry) => entry.selector === '.kiosk-hint')
-    expect(hint?.body).toContain('bottom: max(14px, 4vh)')
-    expect(hint?.body).not.toContain('bottom: 14px')
+    expect(hint?.body).toContain('top: max(14px, 4vh)')
+    expect(hint?.body).not.toContain('top: 14px')
   })
 
   it('shrinks the keypad on short heights instead of letting row four clip', () => {

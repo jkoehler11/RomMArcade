@@ -1330,6 +1330,20 @@ onBeforeUnmount(() => {
       <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">Exit</span>
     </header>
 
+    <!-- Only keys that work on this device, and only entries nothing else on
+         screen teaches (#328, #369): both strings are ux's verbatim copy.  No
+         cog glyph: it names a control that is not on a cabinet.  Each input is
+         a keycap beside its action, labelled by the hardware profile. -->
+    <div v-if="!connection" class="kiosk-hint">
+      <template v-for="(hint, index) in hints" :key="hint.action">
+        <InputHint
+          :input="hint.input"
+          :label="hint.label.slice(hint.input.length).trim()"
+        />
+        <span v-if="index < hints.length - 1" class="kiosk-hint-sep"> · </span>
+      </template>
+    </div>
+
     <section v-if="!route.slug" class="kiosk-shell" :inert="launching ? true : undefined">
       <!-- LB/RB walk these (#320); the tabs are the same list for a pointer.
            `aria-selected` rather than a class alone, because the shelf is a
@@ -1444,20 +1458,6 @@ onBeforeUnmount(() => {
         <p>Pick another platform, or let an operator install a game from the library.</p>
       </div>
     </section>
-
-    <!-- Only keys that work on this device, and only entries nothing else on
-         screen teaches (#328, #369): both strings are ux's verbatim copy.  No
-         cog glyph: it names a control that is not on a cabinet.  Each input is
-         a keycap beside its action, labelled by the hardware profile. -->
-    <div v-if="!connection" class="kiosk-hint">
-      <template v-for="(hint, index) in hints" :key="hint.action">
-        <InputHint
-          :input="hint.input"
-          :label="hint.label.slice(hint.input.length).trim()"
-        />
-        <span v-if="index < hints.length - 1" class="kiosk-hint-sep"> · </span>
-      </template>
-    </div>
 
     <div v-if="activeGame" class="kiosk-playing" role="status" :inert="launching ? true : undefined">
       <span class="kiosk-playing-name">Playing {{ activeGame.name || 'game' }}</span>
