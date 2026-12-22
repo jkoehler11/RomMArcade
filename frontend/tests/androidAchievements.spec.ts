@@ -6,6 +6,9 @@ import { ref } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+/** Windows checks the source out with CRLF. */
+const source = (path: string): string => readFileSync(resolve(__dirname, '../src', path), 'utf8').replace(/\r\n/g, '\n')
+
 const shell = vi.hoisted(() => ({ android: true }))
 vi.mock('@/lib/tauri', async (original) => ({ ...(await original<object>()), isAndroidShell: () => shell.android }))
 vi.mock('@/composables/useStatus', () => ({ useStatusStore: () => ({ emulationReady: ref(true) }) }))
@@ -56,7 +59,7 @@ describe('RetroAchievements on Android', () => {
   })
 
   it('leaves the account form off the Emulators page', () => {
-    const view = readFileSync(resolve(__dirname, '../src/views/EmulatorsView.vue'), 'utf8')
+    const view = source('views/EmulatorsView.vue')
     expect(view).toContain('v-if="cheevos && android"')
     expect(view).toContain('v-else-if="cheevos" class="card"')
   })
@@ -64,7 +67,7 @@ describe('RetroAchievements on Android', () => {
 
 describe('the search sheet', () => {
   it('covers a phone on its side as well as upright', () => {
-    const modal = readFileSync(resolve(__dirname, '../src/components/search/SearchModal.vue'), 'utf8')
+    const modal = source('components/search/SearchModal.vue')
     expect(modal).toContain('@media (max-width: 699px), (max-height: 499px) {\n  .p-dialog.search-modal {')
     expect(modal).toContain('env(safe-area-inset-left)')
   })
