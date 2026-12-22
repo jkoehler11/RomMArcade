@@ -224,7 +224,56 @@ fn moved_on(error: &CommandError) -> bool {
     error.romm_status == Some(409)
 }
 
+/// What a launch asks RomM about a game's saves while it is still finding out
+/// about the game (#439).  Only read: nothing is decided from it until the
+/// launch has its turn, and `Game::early` drops it if anything changed since.
+pub(in crate::commands) struct Ahead {
+    turns: u64,
+    server: String,
+    id: i64,
+    rows: Vec<Value>,
+    /// The channel of the newest save, when RomM has it filed already.
+    filed: String,
+}
+
+/// `None` when there is nothing to gain or RomM did not answer: the launch
+/// then asks for itself, and says what is wrong.
+pub(in crate::commands) fn read_ahead(core: &CoreState, rom_id: i64) -> Option<Ahead> {
+    let config = core.status.config();
+    if !settings(config).0 {
+        return None;
+    }
+    let turns = core.saves.quiet()?;
+    let server = server_key(config);
+    let client = active_client(config).ok()?;
+    let rows = client.saves(rom_id).ok()?;
+    let slot = core.saves.record.slot(&server, rom_id);
+    let channel = head_of(&rows, &slot).map(|row| or_empty(row.get("channel_id")));
+    let channel = channel.filter(|id| !id.is_empty());
+    let filed = channel.filter(|id| {
+        let found = client.channels("channel_id", id).unwrap_or_default();
+        let mut found = found.iter();
+        found.any(|row| or_empty(row.get("id")) == *id && truthy(&row["current"]))
+    });
+    Some(Ahead {
+        turns,
+        server,
+        id: rom_id,
+        rows,
+        filed: filed.unwrap_or_default(),
+    })
+}
+
 impl Game<'_> {
+    /// What was read ahead, if it still holds.  Asked with the turn taken, so
+    /// that turn is the only one that may have begun since.
+    fn early(&self, ahead: Option<Ahead>) -> Option<Ahead> {
+        let now = self.core.saves.turns.load(Ordering::SeqCst);
+        ahead.filter(|read| {
+            read.turns + 1 == now && read.server == self.server && read.id == self.id
+        })
+    }
+
     fn title(&self, otherwise: &str) -> String {
         let name = or_empty(self.rom.get("name"));
         if name.is_empty() {
@@ -236,7 +285,10 @@ impl Game<'_> {
 
     /// Bring the game's saves in step before its emulator starts.  An error
     /// means the game must not start: it would play an old save.
-    pub(in crate::commands) fn before_play(&self) -> Result<Synced, CommandError> {
+    pub(in crate::commands) fn before_play(
+        &self,
+        ahead: impl FnOnce() -> Option<Ahead>,
+    ) -> Result<Synced, CommandError> {
         let (enabled, gate, policy) = settings(self.config());
         let mut out = Synced {
             summary: json!({
@@ -250,8 +302,9 @@ impl Game<'_> {
         if !enabled {
             return Ok(out);
         }
+        let ahead = ahead();
         let _turn = self.core.saves.one_at_a_time();
-        match self.sync(&mut out, gate, &policy) {
+        match self.sync(&mut out, gate, &policy, self.early(ahead)) {
             Ok(()) => {}
             // Already says why, with the summary in it.
             Err(error) if error.extra.contains_key("save_conflict") => return Err(error),
@@ -271,7 +324,13 @@ impl Game<'_> {
         Ok(out)
     }
 
-    fn sync(&self, out: &mut Synced, gate: bool, policy: &str) -> Result<(), CommandError> {
+    fn sync(
+        &self,
+        out: &mut Synced,
+        gate: bool,
+        policy: &str,
+        early: Option<Ahead>,
+    ) -> Result<(), CommandError> {
         let summary = &mut out.summary;
         let slot = self.slot();
         let Some(device) = self.device()? else {
@@ -279,10 +338,13 @@ impl Game<'_> {
         };
         // What RomM calls this game's saves says which local file is this
         // game's: a memory card is not named after the ROM.
-        let rows = match self.client.saves(self.id) {
-            Ok(rows) => rows,
-            Err(error) if no_such_route(&error) => return unsupported(summary, NO_SYNC),
-            Err(error) => return Err(romm_said(error)),
+        let (rows, filed) = match early {
+            Some(read) => (read.rows, read.filed),
+            None => match self.client.saves(self.id) {
+                Ok(rows) => (rows, String::new()),
+                Err(error) if no_such_route(&error) => return unsupported(summary, NO_SYNC),
+                Err(error) => return Err(romm_said(error)),
+            },
         };
         let inventory = self.inventory();
         out.before = Some(seen(&inventory));
@@ -300,7 +362,7 @@ impl Game<'_> {
             here = find();
         }
         if let Some(row) = head_of(&rows, &slot) {
-            self.file_as_snapshot(row, &device);
+            self.file_as_snapshot(row, &device, &filed);
         }
         summary["slot"] = json!(slot);
         summary["root"] = json!(here.root);
@@ -664,5 +726,70 @@ mod tests {
         assert_eq!(alone("a", &held), Do::Skip);
         assert_eq!(alone("b", &held), UP);
         assert_eq!(alone("a", &none), UP);
+    }
+
+    fn game(core: &CoreState) -> Game<'_> {
+        let config = core.status.config();
+        Game {
+            core,
+            client: active_client(config).unwrap(),
+            server: server_key(config),
+            id: 7,
+            rom: json!({"id": 7}),
+            mapping: Value::Null,
+        }
+    }
+
+    #[test]
+    fn what_was_read_ahead_is_dropped_once_a_save_changes() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        let saves = json!([{"id": 3, "slot": "autosave", "channel_id": "c1"}]);
+        let filed = json!([{"id": "c1", "current": {"id": "s1"}}]);
+        let unfiled = json!([{"id": "c1", "current": null}]);
+        let (url, log) = stub_log(vec![
+            (200, saves.clone()),
+            (200, filed.clone()),
+            (200, saves.clone()),
+            (200, unfiled),
+            (200, saves.clone()),
+            (200, filed),
+        ]);
+        let core = core_for(&temp_dir("read-ahead"), &url);
+        let game = game(&core);
+
+        let read = read_ahead(&core, 7);
+        let asked = log.lock().unwrap().clone();
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert!(asked.iter().all(|line| line.starts_with("GET ")));
+        let turn = core.saves.one_at_a_time();
+        let held = game.early(read).expect("nothing changed since");
+        assert_eq!((held.rows.len(), held.filed.as_str()), (1, "c1"));
+        // While a save is being changed there is nothing worth reading.
+        assert!(read_ahead(&core, 7).is_none());
+        drop(turn);
+
+        // A channel with no snapshot yet is still looked at again.
+        let read = read_ahead(&core, 7);
+        assert_eq!(read.as_ref().unwrap().filed, "");
+        // The last game's save went up between the read and this launch.
+        drop(core.saves.one_at_a_time());
+        let _turn = core.saves.one_at_a_time();
+        assert!(game.early(read).is_none());
+        drop(_turn);
+
+        let read = read_ahead(&core, 7).map(|read| Ahead { id: 8, ..read });
+        let _turn = core.saves.one_at_a_time();
+        assert!(game.early(read).is_none(), "another game's saves");
+    }
+
+    #[test]
+    fn a_server_that_does_not_answer_is_asked_again_by_the_launch() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        let (url, _log) = stub_log(vec![(500, json!({"detail": "busy"}))]);
+        let core = core_for(&temp_dir("read-ahead-down"), &url);
+        assert!(read_ahead(&core, 7).is_none());
+        let off = json!({"save_sync": {"enabled": false}});
+        core.status.config().update(&off).unwrap();
+        assert!(read_ahead(&core, 7).is_none());
     }
 }
