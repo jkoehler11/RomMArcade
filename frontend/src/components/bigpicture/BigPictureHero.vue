@@ -70,10 +70,11 @@ const facts = computed(() => [
   height: 100%;
   object-fit: cover;
 }
-/* The words sit on the art, so the left side has to stay dark enough past
-   the text column at narrow widths, not only behind its first half. */
+/* The words sit on the art, so the scrim stays dark past the text column at
+   every width (the column is capped to 72% below, so the edge lands at about
+   70% where alpha is still .92). */
 .bp-hero-art + .bp-hero-body {
-  background: linear-gradient(90deg, rgba(7, 12, 22, .95) 0%, rgba(7, 12, 22, .87) 58%, rgba(7, 12, 22, .4) 84%, rgba(7, 12, 22, .08) 100%);
+  background: linear-gradient(90deg, rgba(7, 12, 22, .95) 0%, rgba(7, 12, 22, .92) 75%, rgba(7, 12, 22, .10) 100%);
 }
 .bp-hero-body {
   position: relative;
@@ -85,7 +86,8 @@ const facts = computed(() => [
   padding: 20px 28px;
 }
 .bp-hero-body > * {
-  max-width: 62ch;
+  /* The column narrows with the hero so the text never runs out of scrim. */
+  max-width: min(62ch, 72%);
   margin: 0;
 }
 .bp-hero-platform {
