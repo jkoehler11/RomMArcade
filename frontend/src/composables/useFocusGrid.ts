@@ -7,7 +7,7 @@
  * already uses; it lives here as a pure function so a spec can hand in rects
  * instead of guessing at layout, and the DOM half reads layout and moves focus.
  */
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
 import type { PadEvent } from '@/lib/padIntent'
 import { usePadInput } from '@/composables/usePadInput'
 
@@ -81,6 +81,13 @@ function isEditable(target: EventTarget | null): boolean {
 export function useFocusGrid(options: FocusGridOptions = {}) {
   const selector = options.selector ?? '[data-focus-item]'
   const enabled = (): boolean => options.enabled?.() ?? true
+  /**
+   * The tile the readout follows (#267): set when a tile takes focus and kept
+   * when focus is lost (window blur, pointer in the shell), so a hero does not
+   * blank or jump back.  A ref, not a query, so a readout updates on focus
+   * change rather than on activation.
+   */
+  const focused = shallowRef<HTMLElement | null>(null)
 
   /** Tiles on screen, in DOM order.  No offsetParent filter: a fixed or
    *  transformed fullscreen root makes offsetParent null for its children. */
@@ -102,6 +109,7 @@ export function useFocusGrid(options: FocusGridOptions = {}) {
     const first = tiles()[0]
     if (!first) return false
     first.focus({ preventScroll: true })
+    focused.value = first
     return true
   }
 
@@ -120,6 +128,7 @@ export function useFocusGrid(options: FocusGridOptions = {}) {
     const next = best >= 0 ? list[best] : undefined
     if (!next) return false
     next.focus({ preventScroll: false })
+    focused.value = next
     return true
   }
 
@@ -170,13 +179,26 @@ export function useFocusGrid(options: FocusGridOptions = {}) {
     }
   }
 
+  function onFocusIn(): void {
+    const tile = focusedTile()
+    if (tile) focused.value = tile
+  }
+
   onMounted(() => {
-    if (typeof document !== 'undefined') document.addEventListener('keydown', onKeydown, true)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('keydown', onKeydown, true)
+      document.addEventListener('focusin', onFocusIn, true)
+      const current = focusedTile()
+      if (current) focused.value = current
+    }
   })
   onBeforeUnmount(() => {
-    if (typeof document !== 'undefined') document.removeEventListener('keydown', onKeydown, true)
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('keydown', onKeydown, true)
+      document.removeEventListener('focusin', onFocusIn, true)
+    }
   })
   usePadInput(onPad)
 
-  return { tiles, focusedTile, move, activate, focusFirst }
+  return { tiles, focusedTile, focused, move, activate, focusFirst }
 }

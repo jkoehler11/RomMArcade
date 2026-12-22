@@ -143,6 +143,23 @@ describe('useFocusGrid', () => {
     wrapper.unmount()
   })
 
+  it('exposes the focused tile as a ref that follows moves and focus changes, and survives blur (#267)', () => {
+    const { wrapper, grid } = host()
+    expect(grid.focused.value).toBeNull()
+    expect(grid.focusFirst()).toBe(true)
+    expect(grid.focused.value).toBe(tile(0))
+    expect(arrow('ArrowRight')).toBe(true)
+    expect(grid.focused.value).toBe(tile(1))
+    // A click or script focus (focusin) moves the ref as well.
+    tile(3).focus()
+    expect(grid.focused.value).toBe(tile(3))
+    // Losing focus keeps the last tile so a readout does not blank.
+    tile(3).blur()
+    expect(document.activeElement).toBe(document.body)
+    expect(grid.focused.value).toBe(tile(3))
+    wrapper.unmount()
+  })
+
   it('activates the focused tile once on Enter and calls onBack on Escape', () => {
     const back = vi.fn()
     const { wrapper, clicks } = host({ onBack: back })

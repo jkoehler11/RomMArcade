@@ -268,13 +268,31 @@ impl StateStore {
         self.save(&data);
     }
 
+    /// Recent plays, newest first.  Each row carries `playtime` (total seconds
+    /// on this machine) from the playtime table, so a readout of `history`
+    /// can say "Last played … · 3h 20m" from one payload (#267).
     pub fn history(&self, limit: usize) -> Vec<Value> {
         let _guard = self.lock.lock().unwrap();
         let data = self.load();
-        data.get("history")
+        let mut rows: Vec<Value> = data
+            .get("history")
             .and_then(Value::as_array)
             .map(|rows| rows.iter().take(limit).cloned().collect())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for row in rows.iter_mut() {
+            let rom_id = row.get("rom_id").and_then(as_int).unwrap_or(0);
+            let secs = data
+                .get("playtime")
+                .and_then(|playtime| playtime.get(rom_id.to_string()))
+                .and_then(|entry| entry.get("played_secs"))
+                .and_then(as_int)
+                .unwrap_or(0)
+                .max(0);
+            if let Some(map) = row.as_object_mut() {
+                map.insert("playtime".to_string(), json!(secs));
+            }
+        }
+        rows
     }
 
     // -- play time --------------------------------------------------------
@@ -497,6 +515,22 @@ mod tests {
         assert_eq!(history.len(), 2);
         assert_eq!(history[0]["rom_id"], json!(1));
         assert_eq!(history[1]["rom_id"], json!(2));
+    }
+
+    #[test]
+    fn history_rows_carry_their_total_playtime() {
+        let dir = scratch("history-playtime");
+        let store = StateStore::new(Some(dir.join("state.json")));
+        let now = now_seconds();
+        store.mark_played(&rom(7, "Seven"), "nes");
+        store.record_playtime(&rom(7, "Seven"), now - 60, 45.0, Some(now));
+        let history = store.history(10);
+        assert_eq!(history[0]["playtime"], json!(45));
+        // A game with no recorded time reports zero rather than dropping the key.
+        store.mark_played(&rom(8, "Eight"), "nes");
+        let history = store.history(10);
+        assert_eq!(history[0]["rom_id"], json!(8));
+        assert_eq!(history[0]["playtime"], json!(0));
     }
 
     #[test]
