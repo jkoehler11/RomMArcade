@@ -185,7 +185,8 @@ pub(super) fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
                 .by_index_raw(index)
                 .map_err(|error| error.to_string())?;
             if !member.is_dir() {
-                out.push((member.name().to_string(), member.size()));
+                let name = member.name().map_err(|error| error.to_string())?;
+                out.push((name.into_owned(), member.size()));
             }
         }
         return Ok(out);
@@ -250,7 +251,10 @@ pub(super) fn extract(archive: &Path, target: &Path, cancel: &AtomicBool) -> Res
         if member.is_dir() {
             continue;
         }
-        let path = target.join(safe_member(member.name())?);
+        let name = member
+            .name()
+            .map_err(|error| Stop::Failed(error.to_string()))?;
+        let path = target.join(safe_member(&name)?);
         fs::create_dir_all(path.parent().unwrap_or(target)).map_err(failed)?;
         let mut out = File::create(&path).map_err(failed)?;
         std::io::copy(&mut member, &mut out).map_err(failed)?;
