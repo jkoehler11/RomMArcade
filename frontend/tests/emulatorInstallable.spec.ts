@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { installLabel, installSource, installable, notInstallableLine } from '@/lib/emulatorState'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup } from '@/lib/emulatorState'
 
 describe('installable', () => {
   it('is true only when an install method applies to this machine', () => {
@@ -58,5 +58,21 @@ describe('installable', () => {
   it('names the phone when the phone has no build', () => {
     expect(notInstallableLine(true)).toBe('No Android version')
     expect(notInstallableLine(false)).toBe('Not available for this system')
+  })
+})
+
+describe('the steps done once inside an Android emulator', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('are asked for until they are ticked off, once for every platform sharing them', () => {
+    expect(pendingSetup(undefined)).toEqual([])
+    expect(pendingSetup(['Choose the ROMs folder.', 'Put apple2.zip in bios/appleii.'])).toHaveLength(2)
+    finishSetup(['Choose the ROMs folder.', 'Put apple2.zip in bios/appleii.'])
+    expect(pendingSetup(['Choose the ROMs folder.', 'Put coco.zip in bios/coco.'])).toEqual(['Put coco.zip in bios/coco.'])
+  })
+
+  it('show again when what was kept cannot be read', () => {
+    localStorage.setItem('rommarcade.emulatorSetupDone', '{broken')
+    expect(pendingSetup(['A step.'])).toEqual(['A step.'])
   })
 })

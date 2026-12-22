@@ -428,6 +428,10 @@ export interface PlatformMapping {
   core_ready?: boolean
   core_missing?: string[]
   core_required?: boolean
+  /** Android: what a person does once inside the emulator, in order. */
+  setup?: string[]
+  /** Android: installed, but as the build that has no core for this platform. */
+  other_build?: boolean
   emulator_choice?: string
   emulators?: EmulatorCandidate[]
   states_root?: string
@@ -1192,6 +1196,8 @@ export interface Emulator {
   install_methods?: InstallMethod[]
   core?: string
   binaries?: string[]
+  setup?: string[]
+  other_build?: boolean
 }
 
 export interface EmulationEmulators {

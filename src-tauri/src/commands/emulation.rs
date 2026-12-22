@@ -222,6 +222,10 @@ pub fn public_mapping(mapping: &Value, enabled: bool) -> Value {
     ] {
         out.insert(key.into(), list(key));
     }
+    let setup = mapping["emulator"].get("setup").filter(|v| v.is_array());
+    out.insert("setup".into(), setup.cloned().unwrap_or(json!([])));
+    let other_build = mapping["emulator"]["other_build"] == true;
+    out.insert("other_build".into(), json!(other_build));
     let rows = mapping["emulators"].as_array().into_iter().flatten();
     let emulators: Vec<Value> = rows
         .filter_map(|row| {

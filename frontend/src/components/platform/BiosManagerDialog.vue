@@ -226,7 +226,10 @@ async function repair(): Promise<void> {
     const failed = (result.failed as Array<{ name: string; reason: string }>) || []
     if (copied) toasts.toast(`${copied} BIOS file${copied === 1 ? '' : 's'} put in place`, 'good')
     for (const item of failed) toasts.toast(`${item.name}: ${item.reason}`, 'bad')
-    if (!copied && !failed.length) toasts.toast('Nothing to fix', 'info')
+    // Android: the emulator keeps BIOS files where only it can write.
+    const byHand = result.manual ? ((result.setup as string[] | undefined)?.[0] || '') : ''
+    if (byHand) toasts.toast(byHand, 'info', 9000)
+    else if (!copied && !failed.length) toasts.toast('Nothing to fix', 'info')
     await refreshAll()
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')

@@ -17,7 +17,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
+import { OTHER_BUILD_TEXT, installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine } from '@/lib/emulatorState'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
@@ -94,6 +94,8 @@ const platformUpdates = computed(() => (updatesQuery.data.value?.updates || []).
 const cores = computed(() => coresQuery.data.value)
 const coreInstalled = computed<Core[]>(() => coresForPlatform(cores.value))
 const corePreferred = computed<string[]>(() => (cores.value?.preferred as string[]) || [])
+// Android: only RetroArch itself can add or remove its cores.
+const coresByHand = computed(() => (cores.value?.can_install === false && android ? String(cores.value.install_note || '') : ''))
 const coreMissing = computed<string[]>(() => (cores.value?.missing as string[]) || [])
 const saves = computed(() => savesQuery.data.value || {})
 const configs = computed(() => configsQuery.data.value?.configs || [])
@@ -377,6 +379,10 @@ const android = isAndroidShell()
                   <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled', 'cancelled'].includes(jobs[row.id]!.state)" class="update-progress">
                     <i :style="{ width: `${Math.max(4, Number(jobs[row.id]!.progress || 0))}%` }" />
                   </div>
+                  <div v-if="row.other_build" class="note" data-test="other-build">{{ OTHER_BUILD_TEXT }}</div>
+                  <template v-if="row.installed">
+                    <div v-for="step in row.setup || []" :key="step" class="note" data-test="setup-step">{{ step }}</div>
+                  </template>
                   <Banner
                     v-if="jobs[row.id]?.state === 'failed'"
                     tone="bad"
@@ -446,7 +452,7 @@ const android = isAndroidShell()
               <div class="grow">
                 <h3>RetroArch cores</h3>
                 <p class="sub">
-                  <template v-if="corePreferred.length">The preferred core for {{ label }} is {{ cores?.platform_core || 'not chosen' }}. Missing cores can be downloaded from the Libretro buildbot.</template>
+                  <template v-if="corePreferred.length">The preferred core for {{ label }} is {{ cores?.platform_core || 'not chosen' }}. {{ coresByHand || 'Missing cores can be downloaded from the Libretro buildbot.' }}</template>
                   <template v-else>No RetroArch core is registered for {{ label }}.</template>
                 </p>
               </div>
@@ -456,7 +462,8 @@ const android = isAndroidShell()
               <div v-if="coreMissing.length" class="core-list">
                 <div v-for="core in coreMissing" :key="core" class="core-row">
                   <span>{{ core }}</span>
-                  <button class="btn small" type="button" :disabled="Boolean(busy)" @click="installCore(core)">
+                  <span v-if="coresByHand" class="note">Not installed</span>
+                  <button v-else class="btn small" type="button" :disabled="Boolean(busy)" @click="installCore(core)">
                     <AppIcon name="download" /> {{ busyKey(`core-${core}`) ? 'Installing…' : 'Install' }}
                   </button>
                 </div>
@@ -464,7 +471,7 @@ const android = isAndroidShell()
               <div class="core-list" style="margin-top:8px">
                 <div v-for="core in coreInstalled" :key="core.name" class="core-row">
                   <span>{{ core.name }}<span v-if="corePreferred.includes(core.name)" class="chip" style="margin-left:8px">preferred</span></span>
-                  <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="removeCore(core.name)">Remove</button>
+                  <button v-if="!coresByHand" class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="removeCore(core.name)">Remove</button>
                 </div>
               </div>
               <Banner

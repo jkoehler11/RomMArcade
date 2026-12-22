@@ -213,6 +213,34 @@ describe('the platform emulator dialog', () => {
     expect(api.androidOpenUrl).toHaveBeenCalledWith(source)
   })
 
+  it('leaves cores to RetroArch on Android, and says where they are', () => {
+    state.android = true
+    const wrapper = mountDialog(baseData({
+      cores: {
+        preferred: ['fceumm', 'nestopia'], missing: ['nestopia'], installed: [{ name: 'fceumm' }], platform_core: 'fceumm',
+        can_install: false, install_note: 'In RetroArch, open Online Updater, then Core Downloader, to add a core.',
+      },
+    }))
+    expect(wrapper.text()).toContain('open Online Updater, then Core Downloader')
+    expect(wrapper.text()).not.toContain('Libretro buildbot')
+    expect(wrapper.findAll('button').some((button) => ['Install', 'Remove'].includes(button.text()))).toBe(false)
+  })
+
+  it('says what is left to do in an installed emulator, and when the build is the wrong one', () => {
+    state.android = true
+    const wrapper = mountDialog(baseData({
+      emulators: {
+        emulators: [
+          { id: 'eden', name: 'Eden', installed: true, setup: ['Pick prod.keys.'] },
+          { id: 'mame4droid', name: 'MAME4droid', installed: false, setup: ['Choose the ROMs folder.'] },
+          { id: 'retroarch', name: 'RetroArch', installed: false, other_build: true, setup: [] },
+        ],
+      },
+    }))
+    expect(wrapper.findAll('[data-test="setup-step"]').map((row) => row.text())).toEqual(['Pick prod.keys.'])
+    expect(wrapper.get('[data-test="other-build"]').text()).toContain('Play Store version has no core')
+  })
+
   afterEach(() => {
     state.android = false
   })
