@@ -43,6 +43,10 @@ const testing = ref(false)
 const testLine = ref('')
 const testTone = ref('')
 const busy = ref(false)
+/** A TV's last step: whether emulators can read the games folder. */
+const filesAllowed = ref(true)
+/** What a computer runs to allow files on a TV that has no page for it. */
+const filesCommand = ref('')
 /** Why the step did not go on: what happened, and what to do about it. */
 const problem = ref('')
 /** The address that did not answer, once: the next press saves it anyway. */
@@ -148,9 +152,13 @@ useTvBack(() => {
   return true
 })
 // A remote has no pointer: whatever a step asks for has the focus already.
-watch(step, async () => {
-  if (!tv) return
+// A button that is off while the last step still finishes, or one that went
+// away, holds none, so it is placed again after that.
+watch(() => [`${step.value} ${filesAllowed.value}`, busy.value, filesCommand.value], async ([now], [before]) => {
+  if (!tv || busy.value) return
   await nextTick()
+  const active = document.activeElement
+  if (now === before && active && active !== document.body) return
   const card = wizard.value?.querySelector('.setup-card')
   const first = card?.querySelector<HTMLElement>('input, [role="combobox"]') ?? card?.querySelector<HTMLElement>('.btn.primary, .btn')
   if (first) focusFromRemote(first)
@@ -259,8 +267,6 @@ async function withoutPhone(): Promise<void> {
 // A TV keeps its games in one place, so its last step asks for the one thing
 // that needs a person: Android's permission to put them where emulators can
 // read them.  Some TVs have no page for it; then a computer allows it once.
-const filesAllowed = ref(true)
-const filesCommand = ref('')
 
 async function readFilesAllowed(): Promise<void> {
   if (!tv) return

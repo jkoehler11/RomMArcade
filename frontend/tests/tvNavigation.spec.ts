@@ -113,6 +113,32 @@ describe('useTvNavigation', () => {
     expect((document.getElementById('switch') as HTMLInputElement).checked).toBe(true)
   })
 
+  it('scrolls at the end of a page instead of going to the menu beside it', () => {
+    show('<aside><a id="menu" href="#" data-at="0,300">Settings</a></aside><button id="last" data-at="100,100">Save</button>')
+    document.getElementById('last')!.focus()
+    press('ArrowDown')
+    expect(at()).toBe('last')
+    press('ArrowLeft')
+    expect(at()).toBe('menu')
+    press('ArrowUp')
+    expect(at()).toBe('menu')
+  })
+
+  it('finds the button again that was off while it worked', () => {
+    show('<button id="a" data-at="0,0">A</button><button id="b" data-at="0,40">Install</button><button id="c" data-at="0,80">C</button>')
+    const button = document.getElementById('b') as HTMLButtonElement
+    const pressed = vi.fn()
+    button.addEventListener('click', pressed)
+    button.focus()
+    button.blur()
+    press('Enter')
+    expect(at()).toBe('b')
+    expect(pressed).toHaveBeenCalledOnce()
+    button.blur()
+    press('ArrowDown')
+    expect(at()).toBe('c')
+  })
+
   it('opens the keyboard on OK, not on the way past a field', () => {
     show('<button id="a" data-at="0,0">A</button><input id="text" inputmode="url" data-at="0,40">')
     const text = document.getElementById('text') as HTMLInputElement

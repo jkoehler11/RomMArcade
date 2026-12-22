@@ -143,6 +143,20 @@ function rowAt(rows: HTMLElement[]): number {
   return focused >= 0 ? focused : rows.findIndex((row) => row.getAttribute('aria-selected') === 'true')
 }
 
+/** Where the ring was last. */
+let last: HTMLElement | null = null
+
+/**
+ * A button that is off while it works, as Install is, loses the focus and does
+ * not get it back: the next key finds it where it was.
+ */
+function comeBack(): boolean {
+  if (document.activeElement && document.activeElement !== document.body) return false
+  if (!last || !controls().includes(last)) return false
+  focusFromRemote(last)
+  return true
+}
+
 /** The scroller the focus is in, or the page's own. */
 function scroller(from: Element | null): Element | null {
   for (let node = from; node; node = node.parentElement) {
@@ -153,6 +167,7 @@ function scroller(from: Element | null): Element | null {
 
 /** Move the focus one step; without a control that way, scroll. */
 export function moveFocus(direction: Direction): void {
+  comeBack()
   const rows = openRows(document.activeElement)
   if (rows) {
     const step = direction === 'down' ? 1 : direction === 'up' ? -1 : 0
@@ -169,22 +184,27 @@ export function moveFocus(direction: Direction): void {
     // The page itself has the focus: start at the first control in sight.
     const start = list.find((element) => {
       const box = element.getBoundingClientRect()
-      return box.bottom > 0 && box.top < window.innerHeight && !element.closest('nav, header')
+      return box.bottom > 0 && box.top < window.innerHeight && !element.closest('aside, nav, header')
     }) ?? list[0]
     if (start) focusFromRemote(start)
     return
   }
-  const others = list.filter((element) => element !== active && !active.contains(element) && !element.contains(active))
+  // Up and down stay in the menu or in the page beside it: the menu's entries
+  // are always lower than something, and the end of a page is to scroll to.
+  const upDown = direction === 'up' || direction === 'down'
+  const others = list.filter((element) => element !== active && !active.contains(element) && !element.contains(active)
+    && (!upDown || !!element.closest('aside') === !!active.closest('aside')))
   const next = others[nearestBox(active.getBoundingClientRect(), others.map((element) => element.getBoundingClientRect()), direction)]
   if (next) {
     focusFromRemote(next)
-  } else if (direction === 'up' || direction === 'down') {
+  } else if (upDown) {
     const by = window.innerHeight * 0.5
     scroller(active)?.scrollBy({ top: direction === 'down' ? by : -by })
   }
 }
 
 function press(element: Element | null): void {
+  if (comeBack()) return press(document.activeElement)
   const rows = openRows(element)
   const row = rows?.[rowAt(rows)]
   if (row) row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
@@ -235,6 +255,9 @@ export function useTvNavigation(options: TvNavigationOptions): void {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (!event.repeat) press(target)
+    } else if (event.key === 'Enter' && target === document.body && comeBack()) {
+      event.preventDefault()
+      press(document.activeElement)
     } else if (event.key === 'Enter' && target instanceof HTMLInputElement && /^(checkbox|radio)$/.test(target.type)) {
       // OK is Enter, which a browser gives no meaning on a switch.
       event.preventDefault()
@@ -247,17 +270,26 @@ export function useTvNavigation(options: TvNavigationOptions): void {
     }
   }
 
-  const onFocus = (event: FocusEvent): void => keepKeyboardShut(event.target)
+  // The keyboard halves the page: the field being typed in goes to the middle.
+  const onResize = (): void => {
+    if (keyboardOpen() && isText(document.activeElement)) document.activeElement.scrollIntoView({ block: 'center' })
+  }
+  const onFocus = (event: FocusEvent): void => {
+    keepKeyboardShut(event.target)
+    if (event.target instanceof HTMLElement) last = event.target
+  }
 
   onMounted(() => {
     keyboardOpen()
     document.addEventListener('keydown', onKeydown, true)
     // A dialog that puts the focus in its own field opens no keyboard either.
     document.addEventListener('focusin', onFocus)
+    window.addEventListener('resize', onResize)
   })
   onBeforeUnmount(() => {
     document.removeEventListener('keydown', onKeydown, true)
     document.removeEventListener('focusin', onFocus)
+    window.removeEventListener('resize', onResize)
   })
   useTvBack(() => closeOverlay() || options.onBack())
   usePadInput((event: PadEvent) => {

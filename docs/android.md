@@ -160,6 +160,10 @@ settings. Most emulators need a controller for the games themselves.
 **Emulators** lists only what runs on the TV. **Play Store** opens the emulator in the TV's store.
 **Install** downloads the emulator's own build for the TV's processor, checks it and hands it to
 Android, which asks you to confirm. The first time, turn on RomMArcade on the page for unknown apps.
+Android 11 closes RomMArcade when you do: open it again and press **Install** once more.
+
+For RetroArch, use **Play Store**. Google Play Protect stops its own download ("Unsafe app blocked"),
+because that build targets an old Android; **More details → Install anyway** gets past it.
 
 Many TV boxes run a 32-bit Android even on a 64-bit chip. RetroArch, PPSSPP, Flycast and melonDS have
 32-bit builds. Dolphin, the PlayStation 2, 3 and 4 emulators, Azahar, Vita3K, Eden and Cemu do not, and
