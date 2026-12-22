@@ -134,6 +134,21 @@ const bios = computed(() => biosQuery.data.value)
 const saves = computed(() => savesQuery.data.value || {})
 const configs = computed(() => configsQuery.data.value?.configs || [])
 
+const biosReady = computed(() => Boolean((bios.value as Record<string, unknown> | undefined)?.ready))
+/** The emulator a Play on this platform starts, as the library list reports it. */
+const inUse = computed(() => String(selectedPlatform.value?.local?.launcher || ''))
+// A machine that has been played on holds hundreds of saves; the first screen
+// of them answers "are they here", and the rest is one press away.
+const SAVES_SHOWN = 8
+const allSaves = ref(false)
+const saveRows = computed(() => (saves.value.saves as Array<Record<string, unknown>> | undefined) || [])
+const shownSaves = computed(() => (allSaves.value ? saveRows.value : saveRows.value.slice(0, SAVES_SHOWN)))
+watch(platformSlug, () => { allSaves.value = false })
+
+function kindName(kind: string): string {
+  return ({ appimage: 'AppImage', flatpak: 'Flatpak', native: 'system install' } as Record<string, string>)[kind] || kind
+}
+
 const cheevosUser = ref('')
 const cheevosPassword = ref('')
 const cheevosHardcore = ref(false)
@@ -280,7 +295,7 @@ async function saveLayout(): Promise<void> {
     await layoutQuery.refetch()
     await refreshAll()
     await queryClient.invalidateQueries({ queryKey: keys.installs })
-    toasts.toast('EmuLibrary directory structure saved', 'good')
+    toasts.toast('Folders saved', 'good')
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   } finally {
@@ -410,9 +425,9 @@ const android = isAndroidShell()
   <PageSkeleton v-if="emulationQuery.isPending.value" :cards="0" :rows="8" />
   <template v-else>
     <PageHeader
-      eyebrow="Emulation"
+      eyebrow="On this machine"
       title="Emulators"
-      sub="EmuLibrary manages emulators, BIOS, saves, named configs, game folders and launches. Its updates are offered from the Update button."
+      sub="What each platform plays with, and where its files are kept."
     >
       <template #actions>
         <span class="chip" :class="available ? 'ok' : 'warn'">
@@ -426,79 +441,52 @@ const android = isAndroidShell()
       </template>
     </PageHeader>
 
+    <Banner v-if="!available" tone="warn" title="EmuLibrary is not installed." :text="emulation?.reason || 'Set EMULIBRARY_PATH to a checkout, or install the package.'" />
+    <div class="emu-status">
+      <div class="glyph"><AppIcon name="chip" :size="22" /></div>
+      <div class="txt">
+        <div class="t">Emulator management is {{ enabled ? 'on' : 'off' }}</div>
+        <div class="s">
+          <template v-if="!enabled">You can browse the library. Installing and playing games is off.</template>
+          <template v-else-if="available">{{ library?.os?.label || 'This host' }} · {{ library?.catalog?.platforms || 0 }} platforms · {{ library?.catalog?.emulators || 0 }} emulators<template v-if="library?.native_version && library?.native_version !== library?.version"> · native core {{ library?.native_version }}</template></template>
+          <template v-else>EmuLibrary is not available.</template>
+        </div>
+      </div>
+      <ToggleSwitch :model-value="enabled" aria-label="Emulator management" @update:model-value="setEnabled" />
+    </div>
+
     <div class="settings-body">
-      <div class="card">
-        <div class="card-head">
-          <div class="grow">
-            <h3>Emulator manager</h3>
-            <p class="sub">EmuLibrary owns emulator inventory, BIOS checks, saves, configuration, game folders and launching.</p>
-          </div>
-          <div class="row" style="align-items:center;gap:12px">
-            <label class="switch" title="Toggle emulator management">
-              <ToggleSwitch :model-value="enabled" @update:model-value="setEnabled" />
-              <span>{{ enabled ? 'Manager on' : 'Manager off' }}</span>
-            </label>
-            <Select
-              :model-value="platformSlug"
-              :options="platformOptions"
-              option-label="label"
-              option-value="value"
-              aria-label="Platform to inspect"
-              style="min-width:240px"
-              @update:model-value="selectPlatform"
-            >
-              <template #value="{ value: slug }">
-                <span class="name-line">
-                  <PlatformNameIcon :platform="platformFor(slug)" :size="18" />
-                  <span>{{ platformOptions.find((entry) => entry.value === slug)?.label || slug }}</span>
-                </span>
-              </template>
-              <template #option="{ option }">
-                <span class="name-line">
-                  <PlatformNameIcon :platform="platformFor(option.value)" :size="18" />
-                  <span>{{ option.label }}</span>
-                </span>
-              </template>
-            </Select>
-          </div>
-        </div>
-
-        <Banner v-if="!available" tone="warn" title="EmuLibrary is not installed." :text="emulation?.reason || 'Set EMULIBRARY_PATH to a checkout, or install the package.'" />
-        <div v-else class="emu-status">
-          <div class="glyph"><AppIcon name="cart" :size="22" /></div>
-          <div class="txt">
-            <div class="t">{{ library?.os?.label || 'This host' }}<template v-if="library?.native_version && library?.native_version !== library?.version"> · native core {{ library?.native_version }}</template></div>
-            <div class="s">{{ library?.catalog?.platforms || 0 }} platforms · {{ library?.catalog?.emulators || 0 }} emulators · {{ library?.catalog?.bios_groups || 0 }} BIOS groups · {{ library?.catalog?.builtin_configs || 0 }} configs</div>
-          </div>
-          <span class="badge local">Ready</span>
-        </div>
+      <div class="platform-bar">
+        <label for="emuPlatform">Platform</label>
+        <Select
+          :model-value="platformSlug"
+          :options="platformOptions"
+          option-label="label"
+          option-value="value"
+          input-id="emuPlatform"
+          aria-label="Platform to inspect"
+          class="platform-select"
+          filter
+          filter-placeholder="Find a platform"
+          @update:model-value="selectPlatform"
+        >
+          <template #value="{ value: slug }">
+            <span class="name-line">
+              <PlatformNameIcon :platform="platformFor(slug)" :size="18" />
+              <span>{{ platformOptions.find((entry) => entry.value === slug)?.label || slug }}</span>
+            </span>
+          </template>
+          <template #option="{ option }">
+            <span class="name-line">
+              <PlatformNameIcon :platform="platformFor(option.value)" :size="18" />
+              <span>{{ option.label }}</span>
+            </span>
+          </template>
+        </Select>
+        <RouterLink v-if="platformSlug" class="btn ghost" :to="`/platform/${encodeURIComponent(platformSlug)}`">Games and BIOS files</RouterLink>
       </div>
 
-      <div v-if="layout" class="card" style="margin-top:16px">
-        <div class="card-head">
-          <div class="grow">
-            <h3>EmuLibrary directory structure</h3>
-            <p class="sub">Where EmuLibrary keeps its ROM, BIOS, save, state and tool roots. Emulator binaries stay in their normal Flatpak/native locations.</p>
-            <p class="sub">{{ chosenPreset?.description || '' }}</p>
-          </div>
-          <div class="row">
-            <Select v-model="layoutPreset" :options="layout.presets || []" option-label="label" option-value="id" aria-label="Directory structure" style="min-width:210px" :disabled="!enabled" />
-            <InputText v-model="layoutRoot" placeholder="/home/you/EmuLibrary" spellcheck="false" :disabled="!enabled" style="min-width:220px" />
-            <button class="btn" type="button" :disabled="!enabled || busy === 'layout'" @click="saveLayout"><AppIcon name="check" /> Save layout</button>
-          </div>
-        </div>
-        <div class="facts">
-          <div class="fact wide"><div class="k">ROMs</div><div class="v mono" :title="layout.roms_root">{{ layout.roms_root }}</div></div>
-          <div class="fact wide"><div class="k">BIOS</div><div class="v mono" :title="layout.bios_root">{{ layout.bios_root }}</div></div>
-          <div class="fact wide"><div class="k">Saves</div><div class="v mono" :title="layout.saves_root">{{ layout.saves_root }}</div></div>
-          <div class="fact wide"><div class="k">States</div><div class="v mono" :title="layout.states_root">{{ layout.states_root }}</div></div>
-          <div class="fact wide"><div class="k">Tools</div><div class="v mono" :title="layout.tools_root">{{ layout.tools_root }}</div></div>
-        </div>
-        <p v-if="layout.warnings?.length" class="hint">{{ layout.warnings.join(' · ') }}</p>
-        <p class="hint">Resolved preset: {{ layout.preset }} · folder naming: {{ layout.naming }}</p>
-      </div>
-
-      <div v-if="emulatorUpdates.length" class="card" style="margin-top:16px">
+      <div v-if="emulatorUpdates.length" class="card">
         <div class="card-head">
           <div class="grow">
             <h3 class="name-line"><PlatformNameIcon :platform="selectedPlatform" :size="20" /><span>Updates for {{ platformName }}</span></h3>
@@ -514,7 +502,7 @@ const android = isAndroidShell()
         </div>
       </div>
 
-      <div class="card" style="margin-top:16px">
+      <div class="card">
         <div class="card-head">
           <div class="grow">
             <h3 class="name-line"><PlatformNameIcon :platform="selectedPlatform" :size="20" /><span>Emulators for {{ platformName }}</span></h3>
@@ -523,14 +511,14 @@ const android = isAndroidShell()
           <button class="btn small ghost" type="button" @click="emulatorsQuery.refetch()"><AppIcon name="refresh" /> Refresh</button>
         </div>
         <p v-if="emulatorsQuery.isError.value" class="note">Emulator inventory unavailable.</p>
-        <div v-else-if="!emulators.length" class="sub">No emulator is registered for this platform.</div>
+        <div v-else-if="!emulators.length" class="note">No emulator is registered for this platform.</div>
         <div v-else class="emu-rows">
           <div v-for="row in emulators" :key="row.id" class="emu-row">
             <div class="grow">
               <div class="emu-name name-line"><EmulatorNameIcon :id="row.id" :name="row.name" :size="20" /><span>{{ row.name }}</span></div>
               <div class="note">
                 {{ row.installed ? 'Installed' : 'Not installed' }}
-                <template v-if="row.installs?.[0]?.kind"> · {{ row.installs[0].kind }}<template v-if="row.installs[0].scope"> ({{ row.installs[0].scope }})</template></template>
+                <template v-if="row.installs?.[0]?.kind"> · {{ kindName(row.installs[0].kind) }}<template v-if="row.installs[0].scope"> ({{ row.installs[0].scope }})</template></template>
                 <template v-if="row.installs?.[0]?.version"> · {{ row.installs[0].version }}</template>
               </div>
               <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled'].includes(jobs[row.id]!.state)" class="update-progress">
@@ -538,7 +526,8 @@ const android = isAndroidShell()
               </div>
             </div>
             <div class="row">
-              <button v-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
+              <span v-if="row.installed && row.id === inUse" class="chip ok" data-test="in-use">In use</span>
+              <button v-else-if="row.installed" class="btn small" type="button" :disabled="Boolean(busy)" @click="choose(row)">Use for {{ platformName }}</button>
               <button v-if="uninstallable(row)" class="btn small danger" type="button" :disabled="Boolean(busy)" @click="uninstall(row)">Uninstall</button>
               <span v-else-if="!row.installed && !installable(row, android)" class="note" data-test="no-install">{{ notInstallableLine(android) }}</span>
               <button v-else-if="!row.installed" class="btn small primary" type="button" :disabled="Boolean(busy)" @click="install(row)"><AppIcon name="download" /> {{ installLabel(row, android) }}</button>
@@ -547,68 +536,7 @@ const android = isAndroidShell()
         </div>
       </div>
 
-      <div v-if="cheevos" class="card" style="margin-top:16px">
-        <div class="card-head">
-          <div class="grow">
-            <h3>RetroAchievements</h3>
-            <p class="sub">One account, written into each emulator's own settings. EmuLibrary knows which key every emulator reads, and changes only those keys.</p>
-          </div>
-          <span class="chip" :class="storedAccount.token_set ? 'ok' : ''">
-            <AppIcon v-if="storedAccount.token_set" name="check" :size="12" />
-            {{ storedAccount.token_set ? `Saved: ${storedAccount.username}` : 'No saved account' }}
-          </span>
-        </div>
-
-        <Banner
-          v-if="storedAccount.legacy"
-          tone="warn"
-          title="The saved credential is a Web API key, not a login token"
-          text="Emulators cannot use it. Enter your RetroAchievements password once to replace it everywhere; the old key is ignored."
-        />
-
-        <div class="form-grid" style="margin-top:12px">
-          <div class="field">
-            <label for="cheevosUser">Username</label>
-            <InputText id="cheevosUser" v-model="cheevosUser" placeholder="RetroAchievements username" autocomplete="username" spellcheck="false" />
-          </div>
-          <div class="field">
-            <label for="cheevosPassword">Password</label>
-            <InputText id="cheevosPassword" v-model="cheevosPassword" type="password" :placeholder="storedAccount.token_set ? '•••••••• token saved, leave blank to reuse' : 'RetroAchievements password'" autocomplete="current-password" />
-          </div>
-          <div class="field">
-            <label>Hardcore</label>
-            <label class="switch"><input v-model="cheevosHardcore" type="checkbox"> <span>Turn hardcore mode on</span></label>
-            <div class="hint">Used once to get a login token; the password itself is not saved.</div>
-          </div>
-          <div class="field">
-            <label>&nbsp;</label>
-            <button class="btn primary" type="button" :disabled="!enabled || Boolean(busy)" @click="signIn('')"><AppIcon name="check" /> Sign in to all</button>
-          </div>
-        </div>
-
-        <div v-if="accounts.length" class="emu-rows" style="margin-top:12px">
-          <div v-for="row in accounts" :key="row.emulator" class="emu-row">
-            <div class="grow">
-              <div class="emu-name name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="20" /><span>{{ row.name || row.emulator }}</span></div>
-              <div class="note">{{ row.signed_in ? row.username : 'Not signed in' }}{{ row.hardcore ? ' · hardcore' : '' }}</div>
-            </div>
-            <div class="row">
-              <button v-if="row.signed_in" class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="signOut(row.emulator)">Sign out</button>
-              <button v-else class="btn small" type="button" :disabled="!enabled || Boolean(busy)" @click="signIn(row.emulator)">Sign in</button>
-            </div>
-          </div>
-        </div>
-        <p v-else class="sub">No installed emulator on this machine supports RetroAchievements through EmuLibrary.</p>
-        <p v-if="unsupported.length" class="hint">
-          {{ unsupported.length }} installed emulator{{ unsupported.length === 1 ? '' : 's' }}
-          ({{ unsupported.map((row) => row.name).join(', ') }}) do not support RetroAchievements.
-        </p>
-        <div v-if="storedAccount.token_set" class="row" style="margin-top:12px">
-          <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="signOut('', true)">Forget the saved account</button>
-        </div>
-      </div>
-
-      <div v-if="cores && emulators.some((row) => row.id === 'retroarch')" class="card" style="margin-top:16px">
+      <div v-if="cores && emulators.some((row) => row.id === 'retroarch')" class="card">
         <div class="card-head">
           <div class="grow">
             <h3>RetroArch cores</h3>
@@ -632,33 +560,38 @@ const android = isAndroidShell()
         </div>
       </div>
 
-      <div v-if="bios" class="card" style="margin-top:16px">
+      <div v-if="bios" class="card">
         <div class="card-head">
           <div class="grow">
             <h3 class="name-line"><PlatformNameIcon :platform="selectedPlatform" :size="20" /><span>BIOS for {{ platformName }}</span></h3>
-            <p class="sub">{{ (bios as Record<string, unknown>).ready ? 'The required set is present.' : 'Some required files are missing.' }}</p>
+            <p class="sub">{{ biosReady ? 'Every required file is here.' : 'Some required files are missing. Get them under Games and BIOS files.' }}</p>
           </div>
-          <RouterLink class="btn small" :to="`/platform/${encodeURIComponent(platformSlug)}`">Open the platform</RouterLink>
+          <span class="chip" :class="biosReady ? 'ok' : 'warn'">{{ biosReady ? 'Ready' : 'Missing files' }}</span>
         </div>
       </div>
 
-      <div v-if="saves" class="card" style="margin-top:16px">
+      <div class="card">
         <div class="card-head">
           <div class="grow">
             <h3>Saves on this machine</h3>
             <p class="sub">What the emulator writes for {{ platformName }}.</p>
           </div>
         </div>
-        <p v-if="!((saves.saves as unknown[]) || []).length" class="sub">No save artefacts were found.</p>
-        <div v-for="(row, index) in ((saves.saves as Array<Record<string, unknown>>) || [])" :key="index" class="file-row">
-          <span class="n" :title="String(row.path || '')">{{ saveArtifactName(row) }}</span>
-          <span>{{ saveArtifactEmulator(row) }}</span>
-          <span>{{ fmtBytes(saveArtifactSize(row)) }}</span>
-          <span :title="String(row.mtime || '')">{{ saveArtifactDate(row) }}</span>
+        <p v-if="!saveRows.length" class="note">No saves for this platform on this machine yet.</p>
+        <div v-else class="file-list">
+          <div v-for="(row, index) in shownSaves" :key="index" class="file-row">
+            <span class="n" :title="String(row.path || '')">{{ saveArtifactName(row) }}</span>
+            <span>{{ saveArtifactEmulator(row) }}</span>
+            <span>{{ fmtBytes(saveArtifactSize(row)) }}</span>
+            <span :title="String(row.mtime || '')">{{ saveArtifactDate(row) }}</span>
+          </div>
         </div>
+        <button v-if="saveRows.length > shownSaves.length" class="btn small ghost file-more" type="button" @click="allSaves = true">
+          Show all {{ saveRows.length }}
+        </button>
       </div>
 
-      <div v-if="configs.length" class="card" style="margin-top:16px">
+      <div v-if="configs.length" class="card">
         <div class="card-head">
           <div class="grow">
             <h3>Named configs</h3>
@@ -670,25 +603,123 @@ const android = isAndroidShell()
           <div class="s">{{ config.description }}</div>
         </div>
       </div>
+
+      <h2 class="section-title">Every platform</h2>
+
+      <div v-if="cheevos" class="card">
+        <div class="card-head">
+          <div class="grow">
+            <h3>RetroAchievements</h3>
+            <p class="sub">One account, written into each emulator's own settings. EmuLibrary knows which key every emulator reads, and changes only those keys.</p>
+          </div>
+          <span class="chip" :class="storedAccount.token_set ? 'ok' : ''">
+            <AppIcon v-if="storedAccount.token_set" name="check" :size="12" />
+            {{ storedAccount.token_set ? `Saved: ${storedAccount.username}` : 'No saved account' }}
+          </span>
+        </div>
+
+        <Banner
+          v-if="storedAccount.legacy"
+          tone="warn"
+          title="The saved credential is a Web API key, not a login token"
+          text="Emulators cannot use it. Enter your RetroAchievements password once to replace it everywhere; the old key is ignored."
+        />
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="cheevosUser">Username</label>
+            <InputText id="cheevosUser" v-model="cheevosUser" placeholder="RetroAchievements username" autocomplete="username" spellcheck="false" />
+          </div>
+          <div class="field">
+            <label for="cheevosPassword">Password</label>
+            <InputText id="cheevosPassword" v-model="cheevosPassword" type="password" :placeholder="storedAccount.token_set ? '•••••••• token saved, leave blank to reuse' : 'RetroAchievements password'" autocomplete="current-password" />
+          </div>
+        </div>
+        <p class="hint">The password is used once to get a login token. It is not saved.</p>
+        <div class="row account-actions">
+          <label class="switch"><input v-model="cheevosHardcore" type="checkbox"> <span>Turn hardcore mode on</span></label>
+          <button class="btn primary" type="button" :disabled="!enabled || Boolean(busy)" @click="signIn('')"><AppIcon name="check" /> Sign in to all</button>
+        </div>
+
+        <div v-if="accounts.length" class="emu-rows" style="margin-top:12px">
+          <div v-for="row in accounts" :key="row.emulator" class="emu-row">
+            <div class="grow">
+              <div class="emu-name name-line"><EmulatorNameIcon :id="row.emulator" :name="row.name" :size="20" /><span>{{ row.name || row.emulator }}</span></div>
+              <div class="note">{{ row.signed_in ? row.username : 'Not signed in' }}{{ row.hardcore ? ' · hardcore' : '' }}</div>
+            </div>
+            <div class="row">
+              <button v-if="row.signed_in" class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="signOut(row.emulator)">Sign out</button>
+              <button v-else class="btn small" type="button" :disabled="!enabled || Boolean(busy)" @click="signIn(row.emulator)">Sign in</button>
+            </div>
+          </div>
+        </div>
+        <p v-else class="note">No installed emulator on this machine supports RetroAchievements through EmuLibrary.</p>
+        <p v-if="unsupported.length" class="hint">
+          {{ unsupported.length }} installed emulator{{ unsupported.length === 1 ? '' : 's' }}
+          ({{ unsupported.map((row) => row.name).join(', ') }}) do not support RetroAchievements.
+        </p>
+        <div v-if="storedAccount.token_set" class="row" style="margin-top:12px">
+          <button class="btn small ghost" type="button" :disabled="Boolean(busy)" @click="signOut('', true)">Forget the saved account</button>
+        </div>
+      </div>
+
+      <div v-if="layout" class="card">
+        <div class="card-head">
+          <div class="grow">
+            <h3>Folders</h3>
+            <p class="sub">Where games, BIOS files, saves and states are kept. The emulators themselves stay where they were installed.</p>
+          </div>
+        </div>
+        <div class="folder-form">
+          <div class="field">
+            <label for="layoutPreset">Structure</label>
+            <Select v-model="layoutPreset" :options="layout.presets || []" option-label="label" option-value="id" input-id="layoutPreset" aria-label="Folder structure" :disabled="!enabled" />
+          </div>
+          <div class="field">
+            <label for="layoutRoot">Main folder</label>
+            <InputText id="layoutRoot" v-model="layoutRoot" placeholder="/home/you/EmuLibrary" spellcheck="false" :title="layoutRoot" :disabled="!enabled" />
+          </div>
+          <button class="btn" type="button" :disabled="!enabled || busy === 'layout'" @click="saveLayout"><AppIcon name="check" /> Save folders</button>
+        </div>
+        <p v-if="chosenPreset?.description" class="hint">{{ chosenPreset.description }}</p>
+        <div class="facts folder-facts">
+          <div class="fact wide"><div class="k">ROMs</div><div class="v mono" :title="layout.roms_root">{{ layout.roms_root }}</div></div>
+          <div class="fact wide"><div class="k">BIOS</div><div class="v mono" :title="layout.bios_root">{{ layout.bios_root }}</div></div>
+          <div class="fact wide"><div class="k">Saves</div><div class="v mono" :title="layout.saves_root">{{ layout.saves_root }}</div></div>
+          <div class="fact wide"><div class="k">States</div><div class="v mono" :title="layout.states_root">{{ layout.states_root }}</div></div>
+          <div class="fact wide"><div class="k">Tools</div><div class="v mono" :title="layout.tools_root">{{ layout.tools_root }}</div></div>
+        </div>
+        <p v-if="layout.warnings?.length" class="hint">{{ layout.warnings.join(' · ') }}</p>
+        <p class="hint">Resolved preset: {{ layout.preset }} · folder naming: {{ layout.naming }}</p>
+      </div>
     </div>
   </template>
 </template>
 
 <style scoped>
-.settings-body { display: grid; gap: 0; }
-.card { border: 1px solid var(--line); border-radius: 14px; background: rgba(14,18,34,.6); padding: 18px; }
-.card-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
-.card-head h3 { margin: 0 0 3px; font-size: 16px; }
-.emu-status { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10,13,24,.35); }
-.emu-status .glyph { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(57,230,255,.08); color: var(--cyan); }
-.emu-status .t { font-weight: 650; }
-.emu-status .s { color: var(--muted); font-size: 13px; }
-.emu-rows { display: grid; gap: 4px; }
-.emu-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.emu-status { margin-bottom: 20px; }
+.settings-body { gap: 16px; }
+.settings-body > .section-title { margin: 14px 0 0; }
+.platform-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.platform-bar label { font-family: var(--mono); font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-2); }
+.platform-select { flex: 0 1 380px; min-width: 0; }
+.folder-form { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+.folder-form + .hint { margin: 8px 0 0; }
+.folder-facts { margin: 16px 0 10px; }
+.account-actions { justify-content: space-between; margin-top: 12px; }
+.emu-rows { display: grid; }
+.emu-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.emu-row .grow { flex: 1 1 200px; min-width: 0; }
+.emu-row:last-child { padding-bottom: 0; }
+.account-actions + .emu-rows { margin-top: 14px; }
 .emu-name { font-weight: 650; }
-.core-list { display: grid; gap: 4px; }
+.core-list { display: grid; }
 .core-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line-soft); }
 .config-row { padding: 8px 0; border-top: 1px solid var(--line-soft); }
 .config-row .t { font-weight: 600; }
 .config-row .s { color: var(--muted); font-size: 13px; }
+@media (max-width: 699px) {
+  .folder-form { grid-template-columns: minmax(0, 1fr); }
+  .platform-select { flex: 1 1 100%; }
+}
 </style>

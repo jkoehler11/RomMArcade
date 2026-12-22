@@ -59,6 +59,12 @@ const readyRoms = computed<Rom[]>(() =>
   ),
 )
 
+/** Installed games Continue playing does not already show, right under it. */
+const readyMore = computed<Rom[]>(() => {
+  const played = new Set(continueEntries.value.map(({ entry }) => Number(entry.rom_id)))
+  return readyRoms.value.filter((rom) => !played.has(Number(rom.id)))
+})
+
 const playedAt = computed<Record<number, string>>(() =>
   Object.fromEntries(continueEntries.value.map(({ entry }) => [entry.rom_id, entry.played_at])),
 )
@@ -314,29 +320,18 @@ function retryFailed(): void {
     </SectionRail>
 
     <SectionRail
-      v-if="withGames.length"
-      title="Platforms"
-      :count="withGames.length"
-      all-href="/platforms"
-    >
-      <template #more>
-        <RouterLink class="btn small ghost" to="/emulators"><AppIcon name="settings" /> Emulators</RouterLink>
-      </template>
-      <PlatformCard v-for="platform in withGames" :key="platform.id" :platform="platform" />
-    </SectionRail>
-
-    <SectionRail
-      v-for="row in shelvesQuery.rows.value"
-      :key="`g-${row.genre}`"
-      :title="row.title"
-      :count="row.plays ? `${row.plays} played · ${row.total} games` : `${row.total} games`"
-      :all-href="`/genre/${encodeURIComponent(row.genre)}`"
+      v-if="readyMore.length"
+      title="Ready to play"
+      :count="`${installs.length} installed`"
+      all-href="/installed"
     >
       <GameCard
-        v-for="rom in row.items"
-        :key="`g-${row.genre}-${rom.id}`"
-        :rom="withInstallJob(rom, downloads.jobs.value)"
+        v-for="rom in readyMore"
+        :key="`r-${rom.id}`"
+        :rom="rom"
         :show-play="playable"
+        eager
+        :played-at="playedAt[rom.id] || ''"
       />
     </SectionRail>
 
@@ -356,18 +351,26 @@ function retryFailed(): void {
     </SectionRail>
 
     <SectionRail
-      v-if="readyRoms.length"
-      title="Ready to play"
-      :count="plural(installs.length, 'local')"
-      all-href="/installed"
+      v-if="withGames.length"
+      title="Platforms"
+      :count="withGames.length"
+      all-href="/platforms"
+    >
+      <PlatformCard v-for="platform in withGames" :key="platform.id" :platform="platform" />
+    </SectionRail>
+
+    <SectionRail
+      v-for="row in shelvesQuery.rows.value"
+      :key="`g-${row.genre}`"
+      :title="row.title"
+      :count="row.plays ? `${row.plays} played · ${row.total} games` : `${row.total} games`"
+      :all-href="`/genre/${encodeURIComponent(row.genre)}`"
     >
       <GameCard
-        v-for="rom in readyRoms"
-        :key="`r-${rom.id}`"
-        :rom="rom"
+        v-for="rom in row.items"
+        :key="`g-${row.genre}-${rom.id}`"
+        :rom="withInstallJob(rom, downloads.jobs.value)"
         :show-play="playable"
-        eager
-        :played-at="playedAt[rom.id] || ''"
       />
     </SectionRail>
 

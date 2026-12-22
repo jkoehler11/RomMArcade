@@ -99,6 +99,8 @@ const facts = computed(() => [
   font-size: clamp(26px, 3.4vw, 46px);
   font-weight: 800;
   line-height: 1.08;
+  /* The clamp cuts at the box, so leave room for a g or a y. */
+  padding-bottom: .14em;
   letter-spacing: -.02em;
   display: -webkit-box;
   -webkit-line-clamp: 2;

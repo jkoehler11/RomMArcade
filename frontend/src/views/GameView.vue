@@ -38,6 +38,8 @@ import GameStatesTab from '@/components/game/GameStatesTab.vue'
 import HltbStrip from '@/components/game/HltbStrip.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
 import SimilarGames from '@/components/game/SimilarGames.vue'
+import { scrollPageToElement } from '@/lib/pageScroll'
+import { vScrollFade } from '@/lib/scrollFade'
 
 const route = useRoute()
 const router = useRouter()
@@ -265,6 +267,17 @@ function selectTab(tab: string): void {
 }
 
 /**
+ * A new tab starts at the tab bar, not at the top of the page: that is where
+ * its content is, below a screenful of art.  Measured from the column the bar
+ * heads, because the bar itself is sticky and moves with the page.
+ */
+const tabsTop = ref<HTMLElement | null>(null)
+watch(activeTab, () => {
+  const bar = tabsTop.value?.querySelector<HTMLElement>('.game-tabs')
+  if (tabsTop.value && bar) scrollPageToElement(tabsTop.value, Number.parseFloat(getComputedStyle(bar).top) || 0)
+}, { flush: 'post' })
+
+/**
  * Returning from the emulator (or from another window) can change what the
  * page is allowed to show: a finished session records play time, the save
  * watcher uploads, and the action menu gains Reset Play Time.  The server
@@ -386,8 +399,8 @@ watch(id, () => {
     </div>
 
     <div class="game-layout">
-      <div class="game-main">
-        <div class="game-tabs" role="tablist" aria-label="Game details">
+      <div ref="tabsTop" class="game-main">
+        <div v-scroll-fade class="game-tabs" role="tablist" aria-label="Game details">
           <button
             v-for="tab in tabs"
             :id="`tab-${tab.id}`"

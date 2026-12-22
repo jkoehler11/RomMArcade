@@ -4,7 +4,7 @@ import { useLocalStorage } from '@vueuse/core'
 import { useRouter } from 'vue-router'
 import { usePlatformsQuery } from '@/composables/queries'
 import type { Platform } from '@/api/types'
-import { groupByCompany } from '@/lib/platforms'
+import { groupByCompany, OTHER_COMPANY } from '@/lib/platforms'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import CompanyShelf from '@/components/platform/CompanyShelf.vue'
 import PlatformCard from '@/components/ui/PlatformCard.vue'
@@ -40,6 +40,9 @@ const withoutGames = computed(() =>
 )
 const shown = computed(() => (filter.value === 'empty' ? withoutGames.value : withGames.value))
 const companies = computed(() => groupByCompany(shown.value))
+/** One "Other" shelf is every platform under a heading that says nothing. */
+const hasCompanies = computed(() => companies.value.some((group) => group.name !== OTHER_COMPANY))
+const byCompany = computed(() => layout.value === 'company' && hasCompanies.value)
 const sub = computed(() =>
   filter.value === 'empty'
     ? `${shown.value.length} system${shown.value.length === 1 ? '' : 's'} with no games yet`
@@ -64,7 +67,6 @@ async function added(created: Platform): Promise<void> {
     <PageHeader eyebrow="Browse" title="Platforms" :sub="sub">
       <template #actions>
         <button class="btn primary" type="button" @click="addButton"><AppIcon name="plus" /> Add platform</button>
-        <RouterLink class="btn ghost" to="/library">Back to library</RouterLink>
       </template>
     </PageHeader>
 
@@ -90,7 +92,7 @@ async function added(created: Platform): Promise<void> {
         </button>
       </div>
 
-      <div class="chip-row platform-layout" role="group" aria-label="Platform layout">
+      <div v-if="hasCompanies" class="chip-row platform-layout" role="group" aria-label="Platform layout">
         <button
           class="chip-btn"
           :class="{ active: layout === 'shelf' }"
@@ -118,7 +120,7 @@ async function added(created: Platform): Promise<void> {
       RomM lists these platforms without games. Open one and use Upload game to put the first ROM in it.
     </p>
 
-    <template v-if="layout === 'company' && shown.length">
+    <template v-if="byCompany">
       <CompanyShelf
         v-for="group in companies"
         :key="group.key"

@@ -17,6 +17,13 @@ export function scrollPageTo(top: number): void {
   if (scroller) scroller.scrollTop = top
 }
 
+/** Scroll so that `el` starts `gap` px below the top of the page's box. */
+export function scrollPageToElement(el: HTMLElement, gap = 0): void {
+  if (!scroller) return
+  const from = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  scroller.scrollTop = Math.max(0, scroller.scrollTop + from - gap)
+}
+
 /**
  * A window scrolls by keyboard wherever focus is; a box only while focus is
  * inside it.  Pass the keys on when focus is on the shell around the page, such

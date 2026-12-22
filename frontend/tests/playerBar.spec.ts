@@ -167,7 +167,7 @@ describe('PlayerBar (#526)', () => {
     expect(shellRule).toMatch(/(^|[;\s])height:\s*var\(--app-height\)/)
     expect(shell).not.toMatch(/position:\s*sticky/)
     const viewRule = shell.match(/\.page-scroll\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(viewRule).toMatch(/overflow:\s*hidden auto/)
+    expect(viewRule).toMatch(/overflow:\s*hidden scroll/)
     expect(shell).not.toContain('<slot name="player"')
   })
 

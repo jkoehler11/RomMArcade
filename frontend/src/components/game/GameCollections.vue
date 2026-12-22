@@ -30,7 +30,7 @@ const canWrite = computed(() => collectionsQuery.data.value?.can_write !== false
         :title="item.description || ''"
       >
         <AppIcon :name="item.is_favorite ? 'star' : 'grid'" :size="13" />
-        {{ item.name || (item.is_favorite ? 'Favourites' : 'Untitled') }}
+        {{ item.name || (item.is_favorite ? 'Favorites' : 'Untitled') }}
       </RouterLink>
       <button v-if="canWrite" class="chip add" type="button" @click="pickerOpen = true">
         <AppIcon name="plus" :size="13" /> {{ holding.length ? 'Edit collections' : 'Add to collection' }}

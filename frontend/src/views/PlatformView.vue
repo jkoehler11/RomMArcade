@@ -9,6 +9,7 @@ import { useDownloadsStore } from '@/composables/useDownloads'
 import { useGenresQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useGenreKeys, useSortKey, useViewMode } from '@/lib/storage'
+import { nameGrouping } from '@/lib/letters'
 import { sortChoice } from '@/lib/sort'
 import { nextRomOffset } from '@/lib/paging'
 import { withInstallJob } from '@/lib/rom'
@@ -170,7 +171,7 @@ const sortOptions = [
           Open in RomM <AppIcon name="external" />
         </a>
         <button class="btn" type="button" title="Manage this platform's emulator: install, update, controller, cores, BIOS and configs" @click="emulatorsOpen = true">
-          <AppIcon name="cart" /> Emulator
+          <AppIcon name="chip" /> Emulator
         </button>
         <button
           v-if="enabled && hasBios"
@@ -242,7 +243,7 @@ const sortOptions = [
       :show-platform="false"
       :sort="sort"
       sortable
-      :grouping="sort === 'name' ? 'letter' : 'none'"
+      :grouping="sort === 'name' ? nameGrouping(gameCount) : 'none'"
       @update:sort="setSort"
     />
     <EmptyState

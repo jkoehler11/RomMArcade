@@ -36,10 +36,6 @@ function titleFor(platform: Platform): string {
       <div>
         <div class="plat-name">{{ platform.display_name || platform.name || platform.fs_slug }}</div>
         <div class="plat-sub">
-          <span>{{ plural(Number(platform.game_count ?? platform.rom_count) || 0, 'game') }}</span>
-          <span v-if="platform.local?.installed_count" class="local">
-            {{ platform.local.installed_count }} local
-          </span>
           <span
             v-if="(platform.local?.enabled !== false)"
             class="plat-state"
@@ -48,6 +44,10 @@ function titleFor(platform: Platform): string {
               ? (platform.local?.launcher ? 'Folder and launcher mapped' : 'Game folder ready')
               : (platform.local?.path ? 'Folder will be created on first install' : 'No game folder mapped')"
           />
+          <span>{{ plural(Number(platform.game_count ?? platform.rom_count) || 0, 'game') }}</span>
+          <span v-if="platform.local?.installed_count" class="local">
+            {{ platform.local.installed_count }} local
+          </span>
         </div>
       </div>
       <span class="plat-go" aria-hidden="true"><AppIcon name="arrow" /></span>

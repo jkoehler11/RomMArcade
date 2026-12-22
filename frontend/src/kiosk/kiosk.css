@@ -8,7 +8,6 @@
   flex-direction: column;
   gap: 18px;
   padding: clamp(16px, 2.4vw, 32px);
-  padding-bottom: 54px;
 }
 
 .kiosk-head {
@@ -85,6 +84,7 @@
   border-color: rgba(57, 230, 255, 0.4);
   outline: none;
 }
+.kiosk-tile:focus-visible { box-shadow: 0 0 0 4px var(--text), 0 18px 44px rgba(0, 0, 0, .5), 0 0 34px rgba(52, 242, 232, .42); }
 .kiosk-tile .plat-art {
   height: clamp(84px, 13vh, 132px);
   width: 100%;
@@ -125,15 +125,21 @@
   color: var(--text);
   font: inherit;
 }
-.kiosk-card:focus-visible {
-  outline: 2px solid var(--cyan);
-  outline-offset: 6px;
+/* A focused card scrolls to below the controls, not under them. */
+.kiosk-card,
+.kiosk-tile { scroll-margin-top: calc(max(14px, 4vh) + 76px); }
+.kiosk-card:focus-visible { outline: none; }
+/* The same ring and light edge as the Big Picture page. */
+.kiosk-card:focus-visible .cover {
+  border-color: transparent;
+  box-shadow: 0 0 0 4px var(--text), 0 18px 44px rgba(0, 0, 0, .5), 0 0 34px rgba(52, 242, 232, .42);
 }
 .kiosk-card .cover {
   aspect-ratio: 3 / 4;
   border-radius: 16px;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(244, 248, 252, .12);
+  box-shadow: 0 18px 34px -16px rgba(0, 0, 0, .65);
   position: relative;
 }
 .kiosk-card .cover img { width: 100%; height: 100%; object-fit: cover; }
@@ -179,21 +185,29 @@
 .kiosk-slow { font-size: clamp(13px, 1.1vw, 16px); opacity: 0.75; }
 
 .kiosk-hint {
-  position: fixed;
-  left: 50%;
+  position: sticky;
   /* Broadcast safe area: most sets overscan 1.5-3% and this is the string that
-     teaches Hold B, so 14 px off the bottom edge is where a real TV crops it. */
-  bottom: max(14px, 4vh);
-  transform: translateX(-50%);
+     teaches Hold B, so 14 px off the edge is where a real TV crops it.  Sticky,
+     so it is still there when the ring has walked down a long shelf. */
+  top: max(14px, 4vh);
+  z-index: 5;
+  align-self: center;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  padding: 8px 18px;
+  border: 1px solid rgba(244, 248, 252, .14);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
   font-family: var(--mono);
   font-size: 10.5px;
-  color: var(--muted-2);
-  opacity: 0.72;
+  color: var(--muted);
   pointer-events: none;
 }
+.kiosk-view .kiosk-hint .input-hint { gap: 7px; }
 .kiosk-hint-sep { color: var(--muted-2); }
 
 /* The live game session: the emulator has the screen, and if the cabinet
@@ -201,7 +215,7 @@
 .kiosk-playing {
   position: fixed;
   left: 50%;
-  bottom: calc(max(14px, 4vh) + 44px);
+  bottom: max(14px, 4vh);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -237,8 +251,8 @@
 }
 .kiosk-banner button { margin-left: auto; }
 
-/* The cabinet's toaster: the desk one is sized for a monitor and sits in the
-   same bottom band as the key legend (#279). Position, size, dwell and
+/* The cabinet's toaster: the desk one is sized for a monitor and keeps to
+   the bottom, clear of the key legend at the top (#279). Position, size, dwell and
    stacking are the only differences: the copy and trigger are shared. */
 .toasts.cabinet {
   bottom: 48px;
@@ -319,7 +333,7 @@
   [data-density="ten-foot"] .kiosk-card .n { -webkit-line-clamp: 2; }
 }
 [data-density="ten-foot"] .kiosk-sub { font-size: 18px; }
-[data-density="ten-foot"] .kiosk-hint { font-size: 18px; color: var(--muted); opacity: 1; }
+[data-density="ten-foot"] .kiosk-hint { font-size: 18px; color: var(--text); }
 [data-density="ten-foot"] .kiosk-view .input-hint .keycap {
   font-size: 18px;
   min-width: 34px;
