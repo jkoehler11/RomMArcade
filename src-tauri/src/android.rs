@@ -38,6 +38,10 @@ fn call(command: &str, payload: Value) -> Result<Value, String> {
 
 /// Start the intent an EmuLibrary launch plan carries.
 pub fn start_intent(intent: &Value) -> Result<(), String> {
+    // An emulator that cannot be told which game: open it at its own list.
+    if intent["open_app"] == true {
+        return open_app(intent["package"].as_str().unwrap_or_default());
+    }
     call("startIntent", intent.clone()).map(|_| ())
 }
 
@@ -59,19 +63,30 @@ pub fn retroarch_core(package: &str, core: &str) -> RetroArchCore {
     if package != "com.retroarch" || core.is_empty() {
         return RetroArchCore::Unknown;
     }
-    let Ok(answer) = call("installedModules", json!({"package": package})) else {
+    let told = installed_cores();
+    let build = &told["packages"][package];
+    if build["store"] != true {
         return RetroArchCore::Unknown;
-    };
-    let Some(modules) = answer["modules"].as_array() else {
-        return RetroArchCore::Unknown;
-    };
-    let cores: Vec<&str> = modules
-        .iter()
+    }
+    let cores: Vec<&str> = build["cores"]
+        .as_array()
+        .into_iter()
+        .flatten()
         .filter_map(Value::as_str)
-        .filter(|name| !name.contains(".config."))
-        .filter_map(|name| name.strip_prefix("core_"))
         .collect();
     pick_core(&cores, &core.replace('-', "_"))
+}
+
+/// What EmuLibrary's `android.cores` takes: the libretro cores Android shows
+/// this app, which is those of RetroArch's Play Store build.
+pub fn installed_cores() -> Value {
+    let modules = call("installedModules", json!({"package": "com.retroarch"}))
+        .ok()
+        .and_then(|answer| answer["modules"].as_array().cloned());
+    let modules = modules
+        .as_ref()
+        .map(|rows| rows.iter().filter_map(Value::as_str).collect::<Vec<&str>>());
+    crate::native::service::retroarch_build(modules.as_deref())
 }
 
 /// The installed core for `wanted`: itself, else a build of it named

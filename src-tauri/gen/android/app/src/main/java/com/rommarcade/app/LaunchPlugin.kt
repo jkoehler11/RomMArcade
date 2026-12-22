@@ -52,6 +52,12 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
             spec.optJSONObject("extras_bool")?.let { extras ->
                 for (key in extras.keys()) intent.putExtra(key, extras.getBoolean(key))
             }
+            spec.optJSONObject("extras_array")?.let { extras ->
+                for (key in extras.keys()) {
+                    val list = extras.getJSONArray(key)
+                    intent.putExtra(key, Array(list.length()) { list.getString(it) })
+                }
+            }
             var flags = Intent.FLAG_ACTIVITY_NEW_TASK
             spec.optJSONArray("flags")?.let { list ->
                 for (i in 0 until list.length()) {

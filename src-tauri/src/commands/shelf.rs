@@ -487,6 +487,7 @@ fn public_mapping(mapping: &Value) -> Value {
         ("launcher_ready", false),
         ("core_ready", true),
         ("core_required", false),
+        ("other_build", false),
         ("ready", false),
     ] {
         out[key] = json!(mapping.get(key).map_or(default, truthy));
@@ -498,6 +499,7 @@ fn public_mapping(mapping: &Value) -> Value {
         "storage_status",
         "storage_missing",
         "core_missing",
+        "setup",
         "emulators",
     ] {
         let rows = mapping.get(key).filter(|rows| rows.is_array());
