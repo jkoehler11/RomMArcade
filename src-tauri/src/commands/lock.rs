@@ -28,6 +28,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_android_ask_storage",
     "core_android_storage",
     "core_android_leave",
+    "core_android_keyboard",
     "core_android_open_url",
     "core_android_open_app",
     // Only reads and connects the emulator's own folder; it changes no config.

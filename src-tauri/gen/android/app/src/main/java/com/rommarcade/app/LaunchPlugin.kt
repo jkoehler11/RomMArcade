@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import app.tauri.PermissionState
 import app.tauri.annotation.Command
 import app.tauri.annotation.Permission
@@ -123,6 +124,17 @@ class LaunchPlugin(private val activity: Activity) : Plugin(activity) {
         val packages = app.tauri.plugin.JSArray()
         Device.installedEmulators(activity).forEach { packages.put(it) }
         invoke.resolve(JSObject().put("packages", packages))
+    }
+
+    /** Opens the TV's keyboard for the text field that has the focus in the page. */
+    @Command
+    fun showKeyboard(invoke: Invoke) {
+        activity.runOnUiThread {
+            activity.currentFocus?.let { page ->
+                activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(page, 0)
+            }
+            invoke.resolve()
+        }
     }
 
     /** Puts the app away and shows the TV's home screen, as Back does there. */

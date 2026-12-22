@@ -7,6 +7,7 @@
  * scrolls when there is none.  A controller does the same.
  */
 import { onBeforeUnmount, onMounted } from 'vue'
+import { api } from '@/api/client'
 import { usePadInput } from '@/composables/usePadInput'
 import { useTvBack } from '@/lib/tvBack'
 import { openOverlay } from '@/lib/overlayPad'
@@ -84,16 +85,19 @@ function isText(element: Element | null): element is HTMLInputElement | HTMLText
     && !['checkbox', 'radio', 'button', 'submit', 'range', 'file', 'color'].includes(element.type)
 }
 
+function keepKeyboardShut(element: EventTarget | null): void {
+  if (!(element instanceof Element) || !isText(element) || element.inputMode === 'none') return
+  element.dataset.tvInput = element.inputMode
+  element.inputMode = 'none'
+}
+
 /**
  * Put the ring on a control.  A text field that gets the focus opens the TV's
  * keyboard over half the page, so one that is only passed by does not: OK opens
  * it.
  */
 export function focusFromRemote(element: HTMLElement): void {
-  if (isText(element) && element.inputMode !== 'none') {
-    element.dataset.tvInput = element.inputMode
-    element.inputMode = 'none'
-  }
+  keepKeyboardShut(element)
   element.focus({ preventScroll: true })
   element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
@@ -105,11 +109,38 @@ function keyboardOpen(): boolean {
   return window.innerHeight < fullHeight * 0.75
 }
 
-/** OK on a text field: the keyboard, which a browser opens as it gets the focus. */
+/** OK on a text field opens the keyboard, which only Android can do by then. */
 function type(element: HTMLElement): void {
   element.inputMode = element.dataset.tvInput ?? ''
-  element.blur()
-  element.focus()
+  void api.androidKeyboard().catch(() => {})
+}
+
+/**
+ * PrimeVue's select, which on Android drops the arrow keys and takes Enter
+ * twice, so that a list opens and shuts again: here it gets the mouse's events.
+ */
+function isSelect(element: Element | null): element is HTMLElement {
+  return !!element?.matches('.p-select [role="combobox"]')
+}
+
+/** The search box a long select has over its rows, which gets the focus. */
+function isSelectSearch(element: Element | null): element is HTMLInputElement {
+  return isText(element) && !!element.closest('.p-select-overlay')
+}
+
+/** The rows of an open select, or null when it is shut. */
+function openRows(element: Element | null): HTMLElement[] | null {
+  let list: Element | null
+  if (isSelectSearch(element)) list = element.closest('.p-select-overlay')
+  else if (isSelect(element) && element.getAttribute('aria-expanded') === 'true') {
+    list = document.getElementById(element.getAttribute('aria-controls') || '')
+  } else return null
+  return Array.from(list?.querySelectorAll<HTMLElement>('[role="option"][aria-label]:not([aria-disabled="true"])') ?? [])
+}
+
+function rowAt(rows: HTMLElement[]): number {
+  const focused = rows.findIndex((row) => row.dataset.pFocused === 'true')
+  return focused >= 0 ? focused : rows.findIndex((row) => row.getAttribute('aria-selected') === 'true')
 }
 
 /** The scroller the focus is in, or the page's own. */
@@ -122,6 +153,16 @@ function scroller(from: Element | null): Element | null {
 
 /** Move the focus one step; without a control that way, scroll. */
 export function moveFocus(direction: Direction): void {
+  const rows = openRows(document.activeElement)
+  if (rows) {
+    const step = direction === 'down' ? 1 : direction === 'up' ? -1 : 0
+    const active = document.activeElement
+    // Up from the first row is to the search box.
+    if (direction === 'up' && rowAt(rows) <= 0 && isSelectSearch(active)) return type(active)
+    const row = rows[Math.min(rows.length - 1, Math.max(0, rowAt(rows) + step))]
+    if (step) row?.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    return
+  }
   const list = controls()
   const active = document.activeElement as HTMLElement | null
   if (!active || active === document.body || !list.includes(active)) {
@@ -144,15 +185,24 @@ export function moveFocus(direction: Direction): void {
 }
 
 function press(element: Element | null): void {
-  if (isText(element)) type(element)
+  const rows = openRows(element)
+  const row = rows?.[rowAt(rows)]
+  if (row) row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  else if (isText(element)) type(element)
   else if (element instanceof HTMLElement && element !== document.body) element.click()
 }
 
 /** Close the open menu, dialog or list, as Escape does. */
 function closeOverlay(): boolean {
+  const select = document.activeElement
+  if (isSelect(select) && openRows(select)) {
+    // A press on an open select shuts it, and changes nothing.
+    select.click()
+    return true
+  }
   const list = document.activeElement?.matches('[aria-expanded="true"]') ? document.activeElement : null
   const overlay = openOverlay()
-  const target = list ?? (overlay?.contains(document.activeElement) ? document.activeElement : overlay)
+  const target = list ?? (isSelectSearch(select) ? select : null) ?? (overlay?.contains(document.activeElement) ? document.activeElement : overlay)
   if (!target) return false
   target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
   return true
@@ -173,7 +223,7 @@ export function useTvNavigation(options: TvNavigationOptions): void {
   function onKeydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey) return
     const target = event.target as Element | null
-    if (target?.closest?.(OWN_KEYS)) return
+    if (target?.closest?.(OWN_KEYS) && !isSelect(target)) return
     const direction = KEYS[event.key]
     if (direction) {
       // Left and right still move the cursor in a text that has one.
@@ -181,6 +231,10 @@ export function useTvNavigation(options: TvNavigationOptions): void {
       event.preventDefault()
       event.stopImmediatePropagation()
       moveFocus(direction)
+    } else if (event.key === 'Enter' && (isSelect(target) || (isSelectSearch(target) && !keyboardOpen()))) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (!event.repeat) press(target)
     } else if (event.key === 'Enter' && target instanceof HTMLInputElement && /^(checkbox|radio)$/.test(target.type)) {
       // OK is Enter, which a browser gives no meaning on a switch.
       event.preventDefault()
@@ -193,11 +247,18 @@ export function useTvNavigation(options: TvNavigationOptions): void {
     }
   }
 
+  const onFocus = (event: FocusEvent): void => keepKeyboardShut(event.target)
+
   onMounted(() => {
     keyboardOpen()
     document.addEventListener('keydown', onKeydown, true)
+    // A dialog that puts the focus in its own field opens no keyboard either.
+    document.addEventListener('focusin', onFocus)
   })
-  onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
+  onBeforeUnmount(() => {
+    document.removeEventListener('keydown', onKeydown, true)
+    document.removeEventListener('focusin', onFocus)
+  })
   useTvBack(() => closeOverlay() || options.onBack())
   usePadInput((event: PadEvent) => {
     if (options.ownPad()) return

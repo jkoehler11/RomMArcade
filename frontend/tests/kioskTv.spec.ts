@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   toast: vi.fn(),
   installs: [] as Array<Record<string, unknown>>,
+  wait: undefined as Promise<void> | undefined,
 }))
 vi.mock('@/lib/tauri', async (original) => ({
   ...(await original<object>()), isTv: () => true, isAndroidShell: () => true, isTauri: () => true,
@@ -25,7 +26,7 @@ vi.mock('@/composables/useStatus', () => ({
 }))
 vi.mock('@/api/client', () => ({
   api: {
-    platforms: async () => ({
+    platforms: async () => (await mocks.wait, {
       platforms: mocks.installs.length
         ? [{ id: 1, fs_slug: 'snes', display_name: 'SNES', game_count: 9, local: { installed_count: 1 } }] : [],
     }),
@@ -64,6 +65,37 @@ describe('Big Picture on a TV', () => {
     wrapper?.unmount()
     window.history.replaceState(null, '', '/')
     vi.clearAllMocks()
+  })
+
+  it('shows a game a phone installed while it is open', async () => {
+    mocks.installs = []
+    vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'clearInterval', 'clearTimeout'] })
+    try {
+      const page = await open()
+      expect(page.text()).toContain('No games on this TV yet')
+      mocks.installs = [{ rom_id: 7, name: 'Bubble Bobble', platform: 'snes', size: 1 }]
+      await vi.advanceTimersByTimeAsync(10_500)
+      await flushPromises()
+      expect(page.text()).not.toContain('No games on this TV yet')
+      expect(page.text()).toContain('Bubble Bobble')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not call a list it is still reading empty', async () => {
+    mocks.installs = []
+    mocks.wait = new Promise(() => {})
+    const page = await open()
+    mocks.wait = undefined
+    expect(page.text()).toContain('Reading the shelves')
+    expect(page.text()).not.toContain('No games on this TV yet')
+  })
+
+  it('names the keys of the remote', async () => {
+    const { shelfHintText } = await import('@/lib/controllerProfile')
+    expect(shelfHintText('keyboard')).toBe('Arrows to move · OK to play · Back to go back')
+    expect(shelfHintText('xbox')).toContain('A play')
   })
 
   it('hands the screen to the emulator, and sends its save when the player is back', async () => {

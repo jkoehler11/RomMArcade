@@ -79,7 +79,10 @@ pub fn apk_of(answer: &Value, emulator: &str, method: &str) -> Option<Value> {
 /// Where to download it, in the form `update_install::download` takes.  A build
 /// on GitHub is looked up in the project's newest release; any other has its
 /// address and checksum in the catalogue.
-fn asset_of(apk: &Value, release: impl FnOnce(&str) -> Result<Value, String>) -> Result<Value, String> {
+fn asset_of(
+    apk: &Value,
+    release: impl FnOnce(&str) -> Result<Value, String>,
+) -> Result<Value, String> {
     let package = apk["package"].as_str().unwrap_or("app");
     if let Some(url) = apk["url"].as_str() {
         return Ok(json!({
@@ -94,11 +97,15 @@ fn asset_of(apk: &Value, release: impl FnOnce(&str) -> Result<Value, String>) ->
     let wanted = regex::Regex::new(&format!("^(?:{pattern})$"))
         .map_err(|error| format!("EmuLibrary names no usable download for this app: {error}"))?;
     let release = release(repo)?;
-    let found = release["assets"].as_array().into_iter().flatten().find(|asset| {
-        asset["name"]
-            .as_str()
-            .is_some_and(|name| wanted.is_match(name))
-    });
+    let found = release["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|asset| {
+            asset["name"]
+                .as_str()
+                .is_some_and(|name| wanted.is_match(name))
+        });
     let Some(asset) = found else {
         return Err(format!(
             "The newest release of {repo} has no build for this device."
@@ -222,7 +229,10 @@ mod tests {
             ])
         };
         let good = asset_of(&apk, release(named("flycast-2.5.apk", "sha256:2"))).unwrap();
-        assert_eq!((&good["url"], &good["digest"]), (&json!("https://x/yes"), &json!("sha256:2")));
+        assert_eq!(
+            (&good["url"], &good["digest"]),
+            (&json!("https://x/yes"), &json!("sha256:2"))
+        );
         let error = |assets| asset_of(&apk, release(assets)).unwrap_err();
         assert!(error(named("flycast-2.5.apk", "")).contains("no checksum"));
         assert!(error(named("flycast-2.5.ipa", "sha256:2")).contains("no build for this device"));

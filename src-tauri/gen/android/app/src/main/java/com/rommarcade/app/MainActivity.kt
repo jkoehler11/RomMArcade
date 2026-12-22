@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.system.Os
+import android.view.KeyEvent
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -17,6 +18,20 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     if (Device.isTv(this)) keepThePageAboveTheKeyboard()
+  }
+
+  /**
+   * The OK key of a remote, as Enter: a page gets no key it knows from
+   * DPAD_CENTER, so a text field or a switch would do nothing on OK.
+   */
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.keyCode != KeyEvent.KEYCODE_DPAD_CENTER || !Device.isTv(this)) return super.dispatchKeyEvent(event)
+    return super.dispatchKeyEvent(
+      KeyEvent(
+        event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_ENTER, event.repeatCount,
+        event.metaState, event.deviceId, SCAN_ENTER, event.flags, event.source,
+      ),
+    )
   }
 
   /**
@@ -61,5 +76,10 @@ class MainActivity : TauriActivity() {
     if (!tv) return
     val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
     Os.setenv("HOSTNAME", name?.trim()?.ifEmpty { null } ?: Build.MODEL, true)
+  }
+
+  private companion object {
+    /** Linux's KEY_ENTER, which the page's `event.code` comes from. */
+    const val SCAN_ENTER = 28
   }
 }

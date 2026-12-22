@@ -116,7 +116,7 @@ function startBootClock(): void {
     // A tick can land after the environment is gone (#363): `window` is the
     // first thing to disappear, and the interval is the last thing to stop.
     if (typeof window === 'undefined' || unmounted) return
-    if (status.status.value === null && !status.fatal.value) bootElapsed.value += 1
+    if ((status.status.value === null && !status.fatal.value) || platformsQuery.isPending.value) bootElapsed.value += 1
     else stopBootClock()
   }, 1000)
 }
@@ -178,8 +178,16 @@ const installsQuery = useQuery({
   queryKey: ['kiosk', 'installs'],
   queryFn: () => api.installs(),
   staleTime: 20_000,
+  // A linked phone installs and removes games while Big Picture is up.  This
+  // asks only this machine; RomM is read again when the list has changed.
+  refetchInterval: 10_000,
 })
 const installs = computed<InstalledRom[]>(() => installsQuery.data.value?.installs || [])
+watch(() => installsQuery.data.value && installs.value.map((game) => game.rom_id).sort().join(), (now, before) => {
+  if (before === undefined || now === before) return
+  void platformsQuery.refetch()
+  if (route.value.slug) void romsQuery.refetch()
+})
 
 /** An install row as the card component reads it: `id` and `cover` only. */
 function cardOf(entry: InstalledRom): Rom {
@@ -630,7 +638,8 @@ const activeProfile = computed(() => {
   }
   return summary?.profile || 'keyboard'
 })
-const promptLabels = computed(() => controllerSummary.value?.profile === activeProfile.value && controllerSummary.value?.labels
+const remote = computed(() => tv && activeProfile.value === 'keyboard')
+const promptLabels = computed(() => !remote.value && controllerSummary.value?.profile === activeProfile.value && controllerSummary.value?.labels
   ? controllerSummary.value.labels
   : labelsForProfile(activeProfile.value))
 const hints = computed(() => shelfHints(activeProfile.value))
@@ -1458,7 +1467,7 @@ onBeforeUnmount(() => {
            screenshot of this line at t+18 could not say whether the deadline
            had fired or the payload was a different null (#330). -->
       <div
-        v-else-if="status.status.value === null"
+        v-else-if="status.status.value === null || platformsQuery.isPending.value"
         class="kiosk-empty"
         :data-boot-elapsed="bootElapsed"
         :data-fatal="status.fatal.value ? 'set' : 'empty'"

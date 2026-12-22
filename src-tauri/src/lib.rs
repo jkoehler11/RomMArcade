@@ -192,6 +192,7 @@ pub fn run() {
             commands::window::core_android_ask_storage,
             commands::window::core_android_storage,
             commands::window::core_android_leave,
+            commands::window::core_android_keyboard,
             commands::window::core_android_open_url,
             commands::window::core_android_open_app,
             commands::window::core_window_fullscreen,

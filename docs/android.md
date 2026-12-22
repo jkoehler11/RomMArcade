@@ -126,7 +126,9 @@ A TV has no web browser, so a computer on the same network installs the APK once
 1. On the TV, open **Settings → System → About** and press OK on **Android TV OS build** seven times.
 2. Open **Settings → System → Developer options** and turn on **USB debugging**.
 3. On the computer, run `adb connect <the TV's address>:5555`, then
-   `adb install -r RomMArcade-<version>-android.apk`. The TV asks once whether to allow the computer.
+   `adb install -r --user 0 RomMArcade-<version>-android.apk`. The TV asks once whether to allow the
+   computer. `--user 0` installs it for the main profile only: without it a TV with several profiles
+   lists RomMArcade twice under **Install unknown apps**, and only one of the two is yours.
 
 A TV that has **Wireless debugging** instead shows a port of its own there; pair with `adb pair`
 first. Later versions install from RomMArcade itself, under **Updates**.

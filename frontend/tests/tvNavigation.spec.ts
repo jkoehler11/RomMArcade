@@ -1,11 +1,16 @@
 /** The app from a TV remote: which control the ring goes to, and what Back does. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import PrimeVue from 'primevue/config'
+import Select from 'primevue/select'
 import { defineComponent, h, ref } from 'vue'
 
 const shell = vi.hoisted(() => ({ tv: true }))
 vi.mock('@/lib/tauri', async (original) => ({ ...(await original<object>()), isTv: () => shell.tv }))
 vi.mock('@/composables/useStatus', () => ({ useStatusStore: () => ({ status: ref(null) }) }))
+
+const keyboard = vi.hoisted(() => vi.fn(async () => ({})))
+vi.mock('@/api/client', () => ({ api: { androidKeyboard: keyboard } }))
 
 import { nearestBox, useTvNavigation, type Box } from '@/composables/useTvNavigation'
 import { onTvBack, pressTvBack } from '@/lib/tvBack'
@@ -115,6 +120,7 @@ describe('useTvNavigation', () => {
     press('ArrowDown')
     expect(at()).toBe('text')
     expect(text.inputMode).toBe('none')
+    expect(keyboard).not.toHaveBeenCalled()
     expect(press('Enter').defaultPrevented).toBe(true)
     expect(text.inputMode).toBe('url')
     expect(at()).toBe('text')
@@ -122,7 +128,41 @@ describe('useTvNavigation', () => {
     const height = window.innerHeight
     vi.stubGlobal('innerHeight', height / 2)
     expect(press('Enter').defaultPrevented).toBe(false)
+    expect(keyboard).toHaveBeenCalledOnce()
     vi.unstubAllGlobals()
+  })
+
+  it('opens, walks and picks from a list, which Android gives no keys', async () => {
+    show('')
+    const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 11; SmartTV 4K)')
+    const picked = ref('a')
+    const list = mount(defineComponent({
+      setup: () => () => h(Select, {
+        modelValue: picked.value, 'onUpdate:modelValue': (value: string) => { picked.value = value },
+        options: ['a', 'b', 'c'],
+      }),
+    }), { attachTo: document.body, global: { plugins: [PrimeVue] } })
+    const box = list.find('[role="combobox"]').element as HTMLElement
+    const open = () => box.getAttribute('aria-expanded') === 'true'
+    box.focus()
+    press('Enter')
+    await flushPromises()
+    expect(open()).toBe(true)
+    press('ArrowDown')
+    await flushPromises()
+    press('ArrowDown')
+    await flushPromises()
+    press('Enter')
+    await vi.waitFor(() => expect(open()).toBe(false))
+    expect(picked.value).toBe('c')
+    press('Enter')
+    await flushPromises()
+    press('ArrowUp')
+    pressTvBack()
+    await vi.waitFor(() => expect(open()).toBe(false))
+    expect(picked.value).toBe('c')
+    list.unmount()
+    agent.mockRestore()
   })
 
   it('asks the page what Back means when nothing is open', () => {

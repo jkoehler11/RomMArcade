@@ -165,6 +165,24 @@ pub fn core_android_storage() -> Value {
     json!({"granted": granted})
 }
 
+/// OK on a text field on a TV.  A page can only ask for the keyboard by moving
+/// the focus, and the remote is on the field already.
+#[tauri::command]
+pub fn core_android_keyboard() -> Result<Value, CommandError> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::show_keyboard().map_err(|error| CommandError::new(409, error))?;
+        Ok(json!({"shown": true}))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Err(CommandError::new(
+            409,
+            "Only the Android app opens a keyboard.",
+        ))
+    }
+}
+
 /// Back on the first screen of a TV: put the app away, as TV apps do.
 #[tauri::command]
 pub fn core_android_leave() -> Result<Value, CommandError> {

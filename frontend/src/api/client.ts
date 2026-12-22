@@ -591,6 +591,10 @@ export const api = {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<{ opened?: boolean; granted?: boolean; command?: string }>('core_android_ask_storage')
   },
+  androidKeyboard: async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return invoke<Record<string, unknown>>('core_android_keyboard')
+  },
   androidStorage: async () => {
     const { invoke } = await import('@tauri-apps/api/core')
     return invoke<{ granted?: boolean }>('core_android_storage')

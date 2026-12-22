@@ -763,7 +763,7 @@ onBeforeUnmount(() => {
         <button v-if="!filesAllowed && !filesCommand" class="btn primary" type="button" data-test="allow-files" :disabled="busy" @click="allowFiles">
           <span v-if="busy" class="spinner" /><AppIcon v-else name="check" /> Allow file access
         </button>
-        <button class="btn" :class="{ primary: filesAllowed || filesCommand, ghost: !filesAllowed }" type="button" data-test="tv-finish" :disabled="busy" @click="finish">
+        <button class="btn" :class="{ primary: filesAllowed || filesCommand, ghost: !filesAllowed && !filesCommand }" type="button" data-test="tv-finish" :disabled="busy" @click="finish">
           {{ filesAllowed ? 'Open Big Picture' : 'Do this later' }}
         </button>
       </div>

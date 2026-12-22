@@ -130,6 +130,11 @@ pub fn local_network(ask: bool) -> bool {
     call("localNetwork", json!({"ask": ask})).map_or(true, |answer| answer["granted"] != false)
 }
 
+/// Open the TV's keyboard for the page's focused text field.
+pub fn show_keyboard() -> Result<(), String> {
+    call("showKeyboard", json!({})).map(|_| ())
+}
+
 /// Put the app away and show the TV's home screen.
 pub fn leave() -> Result<(), String> {
     call("leaveApp", json!({})).map(|_| ())
@@ -140,6 +145,10 @@ pub fn leave() -> Result<(), String> {
 pub fn may_install() -> Result<(), String> {
     if call("mayInstall", json!({}))?["allowed"] == true {
         return Ok(());
+    }
+    if crate::is_tv() {
+        // Android 11 closes an app whose permission to install changes.
+        return Err("Android doesn't let RomMArcade install apps yet, so nothing was downloaded. Turn on RomMArcade on the page that opened. The TV may close RomMArcade when you do: open it again and press Install once more.".into());
     }
     Err("Android doesn't let RomMArcade install apps yet, so nothing was downloaded. Turn on Allow from this source on the page that opened, then try again.".into())
 }
