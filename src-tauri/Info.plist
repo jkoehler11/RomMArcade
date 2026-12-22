@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>RomMArcade connects to your RomM server and other arcades on your network.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>RetroArch keeps its BIOS files and saves in your Documents folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>RomMArcade reads emulators from the disk images it downloads, and games you keep on other disks.</string>
+</dict>
+</plist>

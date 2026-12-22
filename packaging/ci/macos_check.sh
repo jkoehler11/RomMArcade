@@ -23,6 +23,9 @@ for file in "$exe" "$app/Contents/Resources/native/libemulibrary.dylib"; do
 done
 /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$app/Contents/Info.plist" | grep -q rommarcade \
   || fail "the app does not claim rommarcade:// links"
+for key in NSLocalNetworkUsageDescription NSDocumentsFolderUsageDescription NSRemovableVolumesUsageDescription; do
+  /usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist" >/dev/null || fail "no $key: macOS asks without a reason"
+done
 
 ROMARCADE_HOME=$(mktemp -d)
 export ROMARCADE_HOME

@@ -9,6 +9,13 @@ One package holds the app for Apple silicon and Intel. It needs macOS 11 or newe
 2. Open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
 3. Finish the installer. RomMArcade is in **Applications**.
 
+The first time RomMArcade opens, macOS asks whether it may find devices on local networks. Choose
+**Allow** if your RomM server is on your own network, or RomMArcade cannot reach it. If you chose
+**Don't Allow**, turn it on in **System Settings → Privacy & Security → Local Network**.
+
+It also asks for your **Documents** folder, where RetroArch keeps its BIOS files and saves. Choose
+**Allow**, or RomMArcade cannot see them.
+
 An update from Settings → About downloads the next package and opens it.
 
 Closing the window keeps RomMArcade in the menu bar, so downloads carry on. Click its Dock or menu
