@@ -140,8 +140,13 @@ otherwise the first installed build. Keys are EmuLibrary platform ids, so RomM's
 ```
 
 `launch.display` is an output name (`DP-3`, `HDMI-A-2`, `\\.\DISPLAY2`) and is resolved again at
-launch, so a reordered monitor keeps the same screen. RetroArch gets `video_monitor_index` through
-an appended config; SDL-based emulators get `SDL_VIDEO_FULLSCREEN_DISPLAY` (and
+launch, so a reordered monitor keeps the same screen. On KDE Plasma 6 a small KWin script is loaded
+while the game runs and sends the windows of the game's own processes to that output, whichever
+emulator it is and on Wayland or X11. No KWin setting is changed, and the script is unloaded when
+the game ends. Other desktops only get the hints below, and on Wayland they can ignore them.
+
+RetroArch gets `video_monitor_index` (counted from 1, in X11's order) through an appended config,
+which it reads on X11 and Windows but not on Wayland; SDL-based emulators get `SDL_VIDEO_FULLSCREEN_DISPLAY` (and
 `SDL_VIDEO_WINDOW_POS` when the output's origin is known). Ryujinx has no monitor flag: its
 `window_startup` coordinates in `Config.json` are written before launch so its fullscreen lands on
 that screen, and a dry run never writes the emulator's settings.

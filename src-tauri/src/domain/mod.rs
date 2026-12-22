@@ -24,6 +24,8 @@ pub mod music;
 pub mod naming;
 pub mod pads;
 pub mod paths;
+#[cfg(target_os = "linux")]
+pub mod placement;
 pub mod player;
 pub mod program;
 pub mod readable;

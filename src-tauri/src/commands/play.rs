@@ -649,11 +649,17 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         launching::apply_fullscreen(&mut command, &emulator);
     }
     let display = or_empty(launch.get("display"));
+    #[cfg(target_os = "linux")]
+    let mut screen = None;
     if !display.trim().is_empty() {
         let rows = displays::list_displays();
         let mut rows = rows["displays"].as_array().into_iter().flatten();
         if let Some(row) = rows.find(|row| row["name"] == display.trim()) {
             let write = !asked.dry_run;
+            #[cfg(target_os = "linux")]
+            {
+                screen = Some(display.trim().to_string());
+            }
             launching::apply_display(
                 &mut command,
                 &mut env,
@@ -720,6 +726,10 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         .map_err(|error| refused(format!("{title} could not be started: {error}")))?;
     let pid = child.id();
     let process: Process = Arc::new(Mutex::new(child));
+    #[cfg(target_os = "linux")]
+    if let Some(screen) = screen {
+        place(screen, pid, &process, &core.play.data);
+    }
     let until = Instant::now() + SETTLE;
     let mut early = ended(&process);
     while early.is_none() && Instant::now() < until {
@@ -776,6 +786,19 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         after(&core, &Game::of_parts(&core, parts), &synced, since);
     });
     Ok(answer)
+}
+
+/// Keep the game's windows on the chosen display until it ends.  On a thread of
+/// its own, so a desktop that is slow to answer does not hold up the game.
+#[cfg(target_os = "linux")]
+fn place(output: String, pid: u32, process: &Process, data: &Path) {
+    let (process, data) = (process.clone(), data.to_path_buf());
+    std::thread::spawn(move || {
+        let placement = crate::domain::placement::Placement::start(&output, pid, &data);
+        while placement.is_some() && ended(&process).is_none() {
+            std::thread::sleep(TICK);
+        }
+    });
 }
 
 /// End the game at a press of Start, when the cabinet is set to.
