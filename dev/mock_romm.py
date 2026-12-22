@@ -189,6 +189,7 @@ def build_library():
             roms.append({
                 "id": rid,
                 "name": title,
+                "fs_name": title.replace("/", "-") + extension,
                 "platform_id": platform_id,
                 "platform_slug": slug,
                 "platform_fs_slug": slug,
