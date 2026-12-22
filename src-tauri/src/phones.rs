@@ -97,6 +97,8 @@ pub struct PhoneService {
     connections: AtomicUsize,
     /// One writer of `phones.json` at a time.
     store: Mutex<()>,
+    /// What phones did here, for this machine's window to say once.
+    notices: Mutex<Vec<Value>>,
 }
 
 fn store_path(core: &CoreState) -> PathBuf {
@@ -131,6 +133,20 @@ impl PhoneService {
             })
             .collect();
         json!({"phones": phones})
+    }
+
+    /// What phones did since the window last asked.
+    pub fn take_notices(&self) -> Vec<Value> {
+        std::mem::take(&mut *lock(&self.notices))
+    }
+
+    fn notice(&self, action: &str, phone: &str, game: &str) {
+        let mut notices = lock(&self.notices);
+        // A hidden window does not ask: keep only the latest few for it.
+        if notices.len() >= 5 {
+            notices.remove(0);
+        }
+        notices.push(json!({"action": action, "phone": phone, "game": game}));
     }
 
     /// Let a phone manage this machine.  Linking it again replaces its secret.
@@ -353,13 +369,19 @@ impl PhoneService {
                         "That game is being played on this machine. Close it there first.",
                     ));
                 }
-                uninstall_from(core, rom)
+                let game = core.state.install_for(rom).unwrap_or(Value::Null);
+                let answer = uninstall_from(core, rom)?;
+                let name = game["name"].as_str().unwrap_or("A game");
+                self.notice("uninstall", &phone_name(core, phone), name);
+                Ok(answer)
             }
             "cancel" => downloads_cancel_payload(core, body["id"].as_str().unwrap_or("")),
             "clear" => Ok(downloads_clear_payload(core)),
             "unlink" => {
                 // The answer goes out on the connection that is open already.
+                let name = phone_name(core, phone);
                 self.forget(core, phone)?;
+                self.notice("unlink", &name, "");
                 Ok(json!({"ok": true}))
             }
             _ => Err(CommandError::new(
@@ -368,6 +390,15 @@ impl PhoneService {
             )),
         }
     }
+}
+
+fn phone_name(core: &CoreState, id: &str) -> String {
+    load(core)
+        .iter()
+        .find(|phone| phone["id"].as_str() == Some(id))
+        .and_then(|phone| phone["name"].as_str())
+        .unwrap_or("Your phone")
+        .to_string()
 }
 
 /// What the phone's page for this machine shows.
@@ -737,9 +768,40 @@ mod tests {
     }
 
     #[test]
+    fn a_game_a_phone_uninstalls_is_announced_here_once() {
+        let platform = json!([{"id": 1, "slug": "nes", "fs_slug": "nes", "name": "NES"}]);
+        let (romm, _) = stub_log(vec![(200, platform.clone()), (200, platform)]);
+        let (core, service, host) = machine(&romm);
+        let rom =
+            json!({"id": 7, "name": "Zelda", "platform_fs_slug": "nes", "platform_slug": "nes"});
+        let folder = crate::commands::installs::platform_of(&core, &["nes".into(), String::new()])
+            .unwrap()
+            .unwrap()["local"]["path"]
+            .as_str()
+            .map(PathBuf::from)
+            .unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(format!("{}.nes", random_key()));
+        std::fs::write(&file, "x").unwrap();
+        core.state
+            .record_install(&rom, file.to_str().unwrap(), 1, "nes");
+        send(&host, SECRET, json!({"action": "uninstall", "rom_id": 7})).unwrap();
+        assert!(!file.exists());
+        assert_eq!(
+            service.take_notices(),
+            vec![json!({"action": "uninstall", "phone": "Pixel", "game": "Zelda"})]
+        );
+        assert!(service.take_notices().is_empty());
+        // One that is refused is not announced.
+        send(&host, SECRET, json!({"action": "uninstall", "rom_id": 7})).unwrap_err();
+        assert!(service.take_notices().is_empty());
+    }
+
+    #[test]
     fn unlinking_the_last_phone_closes_the_port() {
-        let (_core, _service, host) = machine("http://127.0.0.1:9");
+        let (_core, service, host) = machine("http://127.0.0.1:9");
         send(&host, SECRET, json!({"action": "unlink"})).unwrap();
+        assert_eq!(service.take_notices()[0]["action"], json!("unlink"));
         std::thread::sleep(Duration::from_millis(500));
         assert!(TcpStream::connect(&host).is_err());
     }

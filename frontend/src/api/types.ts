@@ -781,6 +781,14 @@ export interface Pulse {
   uploads?: UploadJob[]
   deeplink?: DeeplinkTarget | null
   installs?: InstalledRom[]
+  /** What linked phones did on this machine since the last pulse. */
+  phones?: PhoneNotice[]
+}
+
+export interface PhoneNotice {
+  action: 'uninstall' | 'unlink'
+  phone: string
+  game?: string
 }
 
 export interface DeeplinkTarget {
