@@ -20,7 +20,7 @@ const canWrite = computed(() => collectionsQuery.data.value?.can_write !== false
 
 <template>
   <div class="collections-block">
-    <div class="collection-head">Your collections</div>
+    <h2 class="section-title"><AppIcon name="folder" /> Your collections</h2>
     <div class="collection-chips">
       <RouterLink
         v-for="item in holding"

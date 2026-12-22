@@ -112,11 +112,11 @@ Open a section to read the details.
   launches, and topped up from the library when there is little history. Every list of games
   (a platform, search, a collection, installed) carries an **Add genre** filter whose picks show
   as pills. See [docs/genres.md](docs/genres.md).
-- **One action menu everywhere.** Right-clicking a game card (or pressing its `…` button) and the
-  **More actions** button on a game page open the same list: Play/Install, Game page, Favorites,
-  Pin to sidebar, Play Next, Saves, Achievements, Open in RomM, Troubleshoot, Reset Play Time when
-  this machine has time for the game, and Uninstall — plus Update when a launch found an emulator
-  update pending.
+- **One action menu on every card.** Right-clicking a game card (or pressing its `…` button) lists
+  Play/Install, Game page, Favorites, Pin to sidebar, Play Next, Saves, Achievements, Open in RomM,
+  Troubleshoot, Reset Play Time when this machine has time for the game, and Uninstall, plus Update
+  when a launch found an emulator update pending. **More actions** on a game page holds only the
+  ones the page has no button for.
 - **Pinned games in the sidebar.** **Pin to sidebar** (from the action menu or the game page's
   rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
   unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
@@ -132,7 +132,7 @@ Open a section to read the details.
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
   the manual, the walkthrough, the screenshots, every version and every file. Genres, developers,
   publishers, companies, franchises, collections, age ratings, players and How Long To Beat sit on
-  the Overview, with **Similar games** from RomM's own index or IGDB beside them.
+  the Overview, with the screenshots and **Similar games** from RomM's own index or IGDB below them.
   See [docs/game-page.md](docs/game-page.md).
 - **Your play time, and a way to diagnose a game that won't start.** A game page's **Your Play
   Time** card charts the last two weeks and lists played, this week, this month, sessions and the

@@ -7,6 +7,7 @@ import { keys } from '@/api/keys'
 import type { IgdbCard, RomDetail } from '@/api/types'
 import { useSimilarSource } from '@/lib/storage'
 import { toast } from '@/composables/useToasts'
+import AppIcon from '@/components/ui/AppIcon.vue'
 import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 
 const props = defineProps<{ rom: RomDetail }>()
@@ -72,7 +73,7 @@ async function openIgdb(card: IgdbCard): Promise<void> {
 <template>
   <section v-if="loading || items || rommQuery.data.value?.unsupported === false" class="similar-block">
     <div class="section-head">
-      <h2 class="section-title">Similar games</h2>
+      <h2 class="section-title"><AppIcon name="controller" /> Similar games</h2>
       <div class="chip-row">
         <button class="chip-btn" :class="{ active: source === 'romm' }" type="button" @click="source = 'romm'">RomM</button>
         <button class="chip-btn" :class="{ active: source === 'igdb' }" type="button" @click="source = 'igdb'">IGDB</button>

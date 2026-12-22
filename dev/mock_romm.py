@@ -19,6 +19,7 @@ Give the app a home of its own, or it changes your settings:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import itertools
 import json
@@ -48,6 +49,11 @@ PLATFORMS = [
     (14, "N64", "n64", "Nintendo 64", 9),
     (21, "PS2", "ps2", "PlayStation 2", 7),
     (4, "GameCube", "gc", "Nintendo GameCube", 8),
+]
+
+AGE_RATINGS = [
+    ("ESRB", "T"), ("PEGI", "12"), ("CERO", "B"), ("USK", "6"), ("ACB", "MA 15+"),
+    ("CLASS_IND", "14"), ("GRAC", "ALL"), ("ESRB", "E10+"), ("PEGI", "18"), ("GRAC", "TESTING"),
 ]
 
 # A platform RomM knows before its first game arrives: it has a row in the
@@ -155,6 +161,8 @@ def build_library():
             digest = hashlib.sha1(f"mock-{rid}".encode()).hexdigest()
             md5 = hashlib.md5(f"mock-{rid}".encode(), usedforsecurity=False).hexdigest()
             matched = rid % 7 != 0
+            # Two boards per game, in turn, so each one's badge can be looked at.
+            ratings = [AGE_RATINGS[rid % len(AGE_RATINGS)], AGE_RATINGS[(rid + 3) % len(AGE_RATINGS)]]
             game_files = [{
                 "id": rid * 10 + 1, "file_name": title.replace("/", "-") + extension,
                 "file_size_bytes": 1024 * 1024, "is_top_level": True, "category": "game",
@@ -204,16 +212,16 @@ def build_library():
                     "companies": ["Mock Studio"], "developers": ["Mock Studio"],
                     "publishers": [], "franchises": ["Mock Series"],
                     "collections": ["Mock Collection"], "game_modes": ["Single player"],
-                    "age_ratings": ["T"],
+                    "age_ratings": [rating for _, rating in ratings],
                     "first_release_date": (
                         0 if rid == 104 else
                         time.mktime((1988 + (rid % 12), 1 + (rid * 3) % 12,
                                      1 + (rid * 7) % 27, 0, 0, 0, 0, 0, 0)) * 1000
                     ),
-                    "average_rating": 0 if rid == 104 else round(6.2 + (rid % 37) / 10, 1),
+                    "average_rating": 0 if rid == 104 else round(62 + (rid % 37), 1),
                 },
                 "igdb_metadata": {
-                    "age_ratings": [{"rating": "T", "category": "ESRB"}],
+                    "age_ratings": [{"rating": rating, "category": board} for board, rating in ratings],
                     "similar_games": [
                         {"id": 9000 + rid + 1, "name": "Mock Neighbour",
                          "slug": "mock-neighbour", "type": "similar",
@@ -237,7 +245,8 @@ def build_library():
                 "files": game_files,
                 "merged_screenshots": (
                     [] if rid == 102 else [
-                        f"/assets/romm/resources/roms/{platform_id}/{rid}/screenshots/0.svg"
+                        f"/assets/romm/resources/roms/{platform_id}/{rid}/screenshots/{shot}.svg"
+                        for shot in range(1 + rid % 11)
                     ]
                 ),
                 "_color": COLORS[rid % len(COLORS)],
@@ -383,7 +392,7 @@ def grow(games, platforms, tracks):
                     "player_count": rng.choice(["1", "1-2", "1-4"]),
                     "companies": [f"{rng.choice(['North', 'Blue', 'Iron', 'Pixel'])} Studio {rng.randint(1, 60)}"],
                     "franchises": [series.split(":")[0]], "collections": [], "game_modes": ["Single player"],
-                    "age_ratings": [], "average_rating": round(rng.uniform(3, 10), 1),
+                    "age_ratings": [], "average_rating": round(rng.uniform(30, 100), 1),
                     "first_release_date": rng.randint(400_000_000, 1_500_000_000) * 1000,
                 },
                 "rom_user": {"status": rng.choice([None, None, None, "finished", "incomplete"])},
@@ -507,6 +516,20 @@ def screenshot_svg(rom):
 </svg>'''
 
 
+def virtual_collections(kind):
+    """RomM's generated groups: every name three or more games share."""
+    fields = {"collection": "collections", "franchise": "franchises", "genre": "genres",
+              "mode": "game_modes", "company": "companies"}
+    groups = {}
+    for rom in ROMS:
+        for name in rom["metadatum"].get(fields.get(kind, ""), []):
+            groups.setdefault(name, []).append(rom["id"])
+    return [{"id": base64.urlsafe_b64encode(json.dumps({"name": name, "type": kind}).encode()).decode(),
+             "name": name, "type": kind, "rom_ids": ids, "rom_count": len(ids),
+             "description": "", "is_virtual": True, "path_covers_small": []}
+            for name, ids in groups.items() if len(ids) > 2]
+
+
 class MockRomM(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -587,8 +610,10 @@ class MockRomM(BaseHTTPRequestHandler):
             ])
         if path == "/api/collections":
             return self._json([collection_row(row) for row in COLLECTIONS])
-        if path in ("/api/collections/smart", "/api/collections/virtual"):
+        if path == "/api/collections/smart":
             return self._json([])
+        if path == "/api/collections/virtual":
+            return self._json(virtual_collections((query.get("type") or ["collection"])[0]))
         if path == "/api/firmware":
             if (query.get("platform_id") or [""])[0] == "21":
                 return self._json([

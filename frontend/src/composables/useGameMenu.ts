@@ -12,12 +12,14 @@ export interface GameMenuTarget {
   /** The element to return focus to when the menu closes. */
   opener: HTMLElement | null
   restoreFocus: boolean
+  /** Opened from the game's own page, which already shows most of the actions. */
+  onGamePage: boolean
 }
 
 /**
  * One menu instance for the whole window.  Every card's right-click and the
- * game page's `...` button open the same registry through this store, so the
- * two surfaces can never drift into different lists or orders.
+ * game page's `...` button open it through this store.  Both read the same
+ * registry; the game page's list leaves out what the page itself shows.
  */
 export const useGameMenu = createGlobalState(() => {
   const target = ref<GameMenuTarget | null>(null)
@@ -26,6 +28,7 @@ export const useGameMenu = createGlobalState(() => {
     align?: 'left' | 'right'
     opener?: HTMLElement | null
     restoreFocus?: boolean
+    onGamePage?: boolean
   } = {}): void {
     target.value = {
       rom,
@@ -34,6 +37,7 @@ export const useGameMenu = createGlobalState(() => {
       align: options.align || 'left',
       opener: options.opener || null,
       restoreFocus: options.restoreFocus !== false,
+      onGamePage: options.onGamePage === true,
     }
   }
 
@@ -50,9 +54,9 @@ export const useGameMenu = createGlobalState(() => {
   }
 
   /** The `...` buttons: hang the menu's right edge under the trigger. */
-  function openFromButton(rom: Rom, element: HTMLElement): void {
+  function openFromButton(rom: Rom, element: HTMLElement, options: { onGamePage?: boolean } = {}): void {
     const rect = element.getBoundingClientRect()
-    open(rom, rect.right, rect.bottom, { align: 'right', opener: element, restoreFocus: true })
+    open(rom, rect.right, rect.bottom, { ...options, align: 'right', opener: element, restoreFocus: true })
   }
 
   function close(): void {

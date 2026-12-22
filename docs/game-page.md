@@ -17,9 +17,17 @@ plain game file gets no release chip; only the unusual ones are labelled. Size, 
 where the file lives are facts about the file and sit in the rail instead, so the header stays a
 heading rather than a row of chips.
 
+Under the title sit up to three facts, each shown only once it is known: RomM's average review
+**score** out of 100, the **achievements** earned with a progress bar (when RomM has a
+RetroAchievements account), and when this computer **last played** the game. The summary and the
+genres are on the Overview only.
+
 The hero's right side carries the page's one primary action — **Play**, **Install & play**,
 **Install game**, **Turn on emulation** or **Manage emulator**, whichever the state calls for —
-beside the `…` button that opens the action menu. A blocked launch says why in the button's title.
+and, once the game is installed, the `…` button beside it. That menu holds only what the page has no
+button, link or tab for: **Troubleshoot**, **Reset Play Time** when this machine has time for the
+game, and **Update <emulator>** when a launch stopped on a pending emulator update. A blocked launch
+says why in the button's title.
 While an install is in flight the primary button shows its progress and a **Cancel** button sits
 beside it, so the transfer can be stopped without leaving the page.
 
@@ -35,23 +43,22 @@ launcher's action rail beside a specs panel: the actions card first, then the sa
 file details. It is sticky: switching tabs never moves the thing you press, and a scroll through
 the Overview never takes Play off screen.
 
-- **The secondary actions**: **Install only** while the game is not installed, **Favorite**,
+- **The secondary actions**: **Install only** while the hero offers **Install & play**, **Favorite**,
   **Pin to sidebar**, **Play next**, **Uninstall** when installed, **Manage emulator**, and
   full-width rows for **Open in RomM** and **Open in Steam** when RomM has a Steam match. Favorites
   and Play Next are RomM collections, so a press only flips the button once RomM has answered.
   Pins are local browser shortcuts: the pinned game appears under **Pinned** in the left sidebar
-  with a small cover (and can be unpinned from that row). The hero's `…` button opens the same
-  action menu a card's right-click (or its `…` button) opens: Play/Install, Game page, Add/Remove
-  from Favorites, Pin to/Unpin from sidebar, Queue in/Remove from Play Next, Saves, Achievements,
-  Open in RomM and Uninstall — plus **Troubleshoot**, **Reset Play Time** when this machine has
-  time for the game, and **Update <emulator>** when a launch stopped on a pending emulator
-  update. Both surfaces read one registry, so the list and its order are identical.
+  with a small cover (and can be unpinned from that row). A card's right-click (or its `…` button)
+  opens the full action menu, because a card shows none of these: Play/Install, Game page,
+  Add/Remove from Favorites, Pin to/Unpin from sidebar, Queue in/Remove from Play Next, Saves,
+  Achievements, Open in RomM and Uninstall, plus the three the hero's `…` button has. Both menus
+  read one registry, so they agree on names and order.
 - **Launch line** — the emulator and core, and the **Play with** picker when EmuLibrary offers more
   than one emulator for the platform. The choice is saved per platform and rebuilds the page in
   place. See [emulibrary.md](emulibrary.md#choosing-the-emulator).
 - **Save line** — how fresh the save you are about to use is, and whether this machine and RomM hold
   the same one.
-- **This file** — platform, year, size, version, whether it is installed here, how many files, the
+- **This file** — year, size, version, whether it is installed here, how many files, the
   file name, the game folder and the install path. Label at the left edge, value at the right; the
   path gets the full width because a path is read left to right.
 
@@ -59,15 +66,21 @@ the Overview never takes Play off screen.
 
 Below the summary, the page shows what RomM scraped:
 
-- **Players** and **Age rating** as labelled cards. Ratings are labelled with their provider
-  (`PEGI: 12`, `ACB: MA 15+`, `ESRB: T`) when RomM's provider metadata carries the category;
-  an unrecognised value stays as its raw text.
+- **Players** and **Age rating** as labelled cards. A rating is a small plaque in the colour its
+  board gives it, with the board's name at the foot (PEGI 12, ACB MA 15+, ESRB T) when RomM's
+  provider metadata carries the category; a value too long for a plaque stays as text beside a
+  shield. The app draws the plaques itself: IGDB's own pictures cannot be loaded from outside its site.
 - **Genres, Developers, Publishers, Companies, Franchises, Collections** as chip groups in the
   same card grid.
   Developers and publishers are shown when RomM has them; otherwise the merged **Companies**
-  list takes their place, exactly as RomM's own page does.
+  list takes their place, exactly as RomM's own page does. A genre opens its own page; the other
+  names open the group RomM generates for them. RomM makes a group only from three games up, so a
+  name without one is plain text.
 - **How long to beat** (main story, main + extra, completionist, all styles) when RomM has
   HLTB data for the title.
+- **Screenshots**, right above **Similar games**: RomM's scraped ones and your own, up to eight,
+  opening in a gallery with next and previous. **Show all** leads to the **Media** tab, where they
+  are uploaded and deleted.
 
 Every group hides itself when it is empty, so a title with no scraped metadata shows no empty
 boxes. **Your collections** is the separate block for the RomM collections you put this game
