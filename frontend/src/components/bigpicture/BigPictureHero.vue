@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { InstalledRom, Rom } from '@/api/types'
 import { useRomQuery } from '@/composables/queries'
 import GameHeroStats from '@/components/game/GameHeroStats.vue'
+import StockBanner from '@/components/game/StockBanner.vue'
 import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 
 /**
@@ -37,6 +38,7 @@ const facts = computed(() => [
 <template>
   <section class="bp-hero" :aria-label="game.name">
     <img v-if="art" class="bp-hero-art" :src="art" alt="" @error="artFailed = true">
+    <StockBanner v-else-if="detail" class="bp-hero-art bp-hero-stock" :rom="detail" />
     <div class="bp-hero-body">
       <p class="bp-hero-platform">
         <PlatformNameIcon :slug="slug" :size="20" />
@@ -75,6 +77,12 @@ const facts = computed(() => [
    70% where alpha is still .92). */
 .bp-hero-art + .bp-hero-body {
   background: linear-gradient(90deg, rgba(7, 12, 22, .95) 0%, rgba(7, 12, 22, .92) 75%, rgba(7, 12, 22, .10) 100%);
+}
+/* The stock banner is dim already and keeps its console right of the text
+   column, so its scrim is lighter and ends before the console. */
+.bp-hero-stock { --console-x: 87%; }
+.bp-hero-stock + .bp-hero-body {
+  background: linear-gradient(90deg, rgba(7, 12, 22, .78) 0%, rgba(7, 12, 22, .66) 68%, rgba(7, 12, 22, 0) 80%);
 }
 .bp-hero-body {
   position: relative;

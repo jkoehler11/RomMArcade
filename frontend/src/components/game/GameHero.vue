@@ -12,6 +12,7 @@ import AppIcon from '../ui/AppIcon.vue'
 import EmulatorNameIcon from '../ui/EmulatorNameIcon.vue'
 import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import GameHeroStats from './GameHeroStats.vue'
+import StockBanner from './StockBanner.vue'
 
 /**
  * The top of the game page: where this game sits in the library, what it is
@@ -34,7 +35,7 @@ const menu = useGameMenu()
 
 const state = computed(() => gameState(props.rom))
 // A game's own wide banner is the page's backdrop when RomM or a screenshot
-// supplies one; if the proxy cannot load it the blurred cover aura takes over.
+// supplies one; if there is none, or it cannot load, the stock banner stands in.
 const heroFailed = ref(false)
 watch(() => props.rom.id, () => { heroFailed.value = false })
 const heroUrl = computed(() => (props.rom.hero && !heroFailed.value ? props.rom.hero : ''))
@@ -139,8 +140,8 @@ function openMore(event: MouseEvent): void {
     <div v-if="heroUrl" class="hero-aura hero-banner" aria-hidden="true">
       <img :src="heroUrl" alt="" loading="eager" @error="heroFailed = true">
     </div>
-    <div v-else-if="rom.cover" class="hero-aura" aria-hidden="true">
-      <img :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
+    <div v-else class="hero-aura hero-stock" aria-hidden="true">
+      <StockBanner :rom="rom" :platform-slug="platformSlug" />
     </div>
     <div class="art">
       <img v-if="rom.cover" :src="`/api/cover/${rom.id}?size=large`" alt="" loading="eager">
