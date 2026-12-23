@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineId, machineLabel } from '@/api/machine'
 import type { Achievement, Cheevos, CheevosAccountRow, RomDetail } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
@@ -98,7 +99,7 @@ const gate = computed(() => {
       action: '',
     }
   }
-  if (isAndroidShell()) {
+  if (isAndroidShell() && !machineId.value) {
     // Android hides the emulator's settings, so whether it is signed in is unknown.
     return {
       kind: 'inside' as const,
@@ -115,7 +116,7 @@ const gate = computed(() => {
       tone: 'ok',
       icon: 'check' as const,
       title: `Signed in as ${row.username}`,
-      text: `RetroAchievements is on in ${name}${coreSensitive && core ? `'s ${core} core` : ''}${row.hardcore ? ', in hardcore mode' : ''}. Progress from this machine counts.`,
+      text: `RetroAchievements is on in ${name}${coreSensitive && core ? `'s ${core} core` : ''}${row.hardcore ? ', in hardcore mode' : ''}. Progress from ${machineLabel.value} counts.`,
       action: '',
     }
   }
@@ -143,7 +144,7 @@ const gate = computed(() => {
     kind: 'missing' as const,
     tone: 'warn',
     icon: 'alert' as const,
-    title: 'RetroAchievements is not signed in on this machine',
+    title: `RetroAchievements is not signed in on ${machineLabel.value}`,
     text: `${name} reports no achievements until it is signed in. The list below comes from RomM; a session played now earns nothing.`,
     action: 'sign-in',
   }

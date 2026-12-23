@@ -3,6 +3,7 @@ import { isTv } from '@/lib/tauri'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
+import { machineLabel, machineName } from '@/api/machine'
 import type { Rom } from '@/api/types'
 import { useGameMenu } from '@/composables/useGameMenu'
 import { usePinnedGames } from '@/composables/usePinnedGames'
@@ -84,7 +85,7 @@ const items = computed<GameActionItem[]>(() => {
 
 function askResetPlaytime(target: Rom): void {
   confirm.require({
-    message: `Its play time and sessions on this ${isTv() ? 'TV' : 'computer'} go back to zero.`,
+    message: `Its play time and sessions on ${machineName.value || (isTv() ? 'this TV' : 'this computer')} go back to zero.`,
     header: `Reset play time for ${target.name}?`,
     icon: 'pi pi-history',
     acceptLabel: 'Reset Play Time',
@@ -98,7 +99,7 @@ function askResetPlaytime(target: Rom): void {
 
 function askUninstall(target: Rom): void {
   confirm.require({
-    message: "This removes the installed game from this machine's game folder. It cannot be undone from RomMArcade.",
+    message: `This removes the installed game from ${machineLabel.value}'s game folder. It cannot be undone from RomMArcade.`,
     header: `Uninstall ${target.name}?`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',

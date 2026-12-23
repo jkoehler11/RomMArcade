@@ -1,6 +1,6 @@
 /**
- * Managing a linked machine from the phone (#627): its games, its downloads,
- * installing from a game page, and nothing to press while it is offline.
+ * A linked machine's page on the phone (#627): its games, its downloads, and
+ * nothing to press while it is offline.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
@@ -19,8 +19,6 @@ const toast = vi.fn()
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast }) }))
 
 import { ApiError } from '@/api/client'
-import type { RomDetail } from '@/api/types'
-import GameMachines from '@/components/game/GameMachines.vue'
 import { useArcades } from '@/composables/useArcades'
 import ArcadeView from '@/views/ArcadeView.vue'
 
@@ -32,7 +30,6 @@ const state = {
   installs: [{ rom_id: 7, name: 'Zelda', platform: 'nes', size: 1024 }],
   downloads: [{ id: 'j1', rom_id: 8, name: 'Metroid', status: 'downloading', progress: 0.4 }],
 }
-const rom = { id: 9, name: 'Mario', fs_name: 'Mario.nes' } as RomDetail
 const global = { stubs: { AppIcon: true, RouterLink: RouterLinkStub } }
 const offline = () => new ApiError('Den is offline. Open RomMArcade on it.', 504, { code: 'offline' })
 let wrapper: VueWrapper | undefined
@@ -98,29 +95,5 @@ describe('a linked machine', () => {
     expect(wrapper.get('[data-test="online"]').text()).toBe('Checking…')
     await vi.advanceTimersByTimeAsync(6000)
     expect(wrapper.get('[data-test="online"]').text()).toBe('Online')
-  })
-
-  it('a game page installs on it, naming the file so another server cannot be mistaken', async () => {
-    api.machine.mockResolvedValue(state)
-    wrapper = mount(GameMachines, { props: { rom }, global })
-    await flushPromises()
-    expect(wrapper.text()).toContain('Not installed')
-    await wrapper.get('[data-test="install-there"]').trigger('click')
-    await flushPromises()
-    expect(api.machine).toHaveBeenCalledWith('arc-1', { action: 'install', rom_id: 9, fs_name: 'Mario.nes' })
-  })
-
-  it('a game page cannot install on a machine that is offline', async () => {
-    api.machine.mockRejectedValue(offline())
-    wrapper = mount(GameMachines, { props: { rom }, global })
-    await flushPromises()
-    expect(wrapper.text()).toContain('Offline')
-    expect(wrapper.get('[data-test="install-there"]').attributes('disabled')).toBeDefined()
-  })
-
-  it('a machine linked before this is not offered on game pages', async () => {
-    await link([{ ...arcade, can_manage: false }])
-    wrapper = mount(GameMachines, { props: { rom }, global })
-    expect(wrapper.find('section').exists()).toBe(false)
   })
 })

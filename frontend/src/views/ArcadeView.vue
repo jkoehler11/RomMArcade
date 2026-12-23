@@ -116,7 +116,7 @@ onMounted(() => {
           <h2 class="what">{{ installs.length ? plural(installs.length, 'game') : 'No games' }} installed</h2>
           <RouterLink class="btn small primary" to="/library"><AppIcon name="plus" /> Add games</RouterLink>
         </div>
-        <p class="hint">Open a game in the library or search, then install it on {{ arcade.name }} from its page.</p>
+        <p class="hint">While {{ arcade.name }} is picked at the top, Install and Play anywhere in the app happen on it.</p>
         <div v-for="entry in installs" :key="entry.rom_id" class="arcade-row" :data-rom="entry.rom_id">
           <RouterLink class="what" :to="`/game/${entry.rom_id}`">
             <b>{{ entry.name }}</b>

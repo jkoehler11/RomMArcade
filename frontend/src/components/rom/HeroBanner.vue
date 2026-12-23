@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isTv } from '@/lib/tauri'
 import { computed, ref, watch } from 'vue'
+import { machineLabel, machineName } from '@/api/machine'
 import type { Rom } from '@/api/types'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore } from '@/composables/useStatus'
@@ -55,7 +56,7 @@ function go(): void {
     </div>
     <div class="hero-body">
       <div class="hero-kicker">
-        <span class="pulse" />{{ kicker || (state?.installed ? 'Ready on this machine' : 'Fresh from the library') }}
+        <span class="pulse" />{{ kicker || (state?.installed ? `Ready on ${machineLabel}` : 'Fresh from the library') }}
       </div>
       <h1 class="hero-title">{{ rom.name }}</h1>
       <div class="hero-meta">
@@ -64,7 +65,7 @@ function go(): void {
           <span>{{ rom.platform_name || rom.platform_fs_slug || 'RomM' }}</span>
         </span>
         <span v-if="rom.size">{{ fmtBytes(rom.size) }}</span>
-        <span v-if="localCount"><b>{{ localCount }}</b> game{{ localCount === 1 ? '' : 's' }} ready on this {{ isTv() ? 'TV' : 'PC' }}</span>
+        <span v-if="localCount"><b>{{ localCount }}</b> game{{ localCount === 1 ? '' : 's' }} ready on {{ machineName || (isTv() ? 'this TV' : 'this PC') }}</span>
       </div>
       <div class="hero-actions">
         <template v-if="playable">

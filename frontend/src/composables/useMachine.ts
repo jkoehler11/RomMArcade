@@ -5,7 +5,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { api, ApiError } from '@/api/client'
-import type { InstallJob, LinkedArcade, MachineState, Rom } from '@/api/types'
+import { machineChanged } from '@/api/machine'
+import type { InstallJob, LinkedArcade, MachineState } from '@/api/types'
 import { useToasts } from '@/composables/useToasts'
 
 const BUSY_MS = 1500
@@ -73,13 +74,12 @@ export function useMachine(arcade: Ref<LinkedArcade | null>) {
       return false
     } finally {
       busy.value = ''
+      machineChanged()
       void refresh()
     }
   }
 
   const name = computed(() => arcade.value?.name || 'the machine')
-  const install = (rom: Pick<Rom, 'id' | 'name' | 'fs_name'>) =>
-    change(rom.id, { action: 'install', rom_id: rom.id, fs_name: rom.fs_name || '' }, `${rom.name} is downloading on ${name.value}`)
   const uninstall = (rom: { id: number; name: string }) =>
     change(rom.id, { action: 'uninstall', rom_id: rom.id }, `${rom.name} is uninstalled from ${name.value}`)
   const cancel = (job: InstallJob) => change(job.id, { action: 'cancel', id: job.id })
@@ -105,5 +105,5 @@ export function useMachine(arcade: Ref<LinkedArcade | null>) {
     document.removeEventListener('visibilitychange', onVisible)
   })
 
-  return { state, status, online, problem, linkAgain, busy, moving, refresh, install, uninstall, cancel, clear }
+  return { state, status, online, problem, linkAgain, busy, moving, refresh, uninstall, cancel, clear }
 }

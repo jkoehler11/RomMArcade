@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/vue-query'
 import { createGlobalState } from '@vueuse/core'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { api, ApiError } from '@/api/client'
+import { machineId, machineLabel, machineName } from '@/api/machine'
 import type { Rom } from '@/api/types'
 import { keys } from '@/api/keys'
 import { useDownloadsStore } from '@/composables/useDownloads'
@@ -40,6 +41,14 @@ export const useRomActions = createGlobalState(() => {
   const updatePrompt = ref<UpdatePrompt | null>(null)
   const pendingPlay = new Map<number, boolean>()
 
+  // What was waiting to start, or failed to, belongs to the machine left.
+  watch(machineId, () => {
+    pendingPlay.clear()
+    playError.value = null
+    updatePrompt.value = null
+  }, { flush: 'sync' })
+  const there = () => (machineName.value ? ` on ${machineName.value}` : '')
+
   downloads.onJobDone((job) => {
     const romId = Number(job.rom_id)
     if (!pendingPlay.has(romId)) return
@@ -74,7 +83,7 @@ export const useRomActions = createGlobalState(() => {
         return
       }
       pendingPlay.set(Number(rom.id), play)
-      toast(`Installing ${job?.name || rom.name}`, 'info')
+      toast(`Installing ${job?.name || rom.name}${there()}`, 'info')
       await downloads.refresh()
     } catch (error) {
       pendingPlay.delete(Number(rom.id))
@@ -96,7 +105,7 @@ export const useRomActions = createGlobalState(() => {
           : ''
       const launcher = String(result.launcher || 'the emulator')
       const core = result.core ? ` (${String(result.core)})` : ''
-      toast(`Launching ${launcher}${core}${note}`, 'good')
+      toast(`Launching ${launcher}${core}${there()}${note}`, 'good')
       playError.value = null
       void queryClient.invalidateQueries({ queryKey: keys.installs })
       void queryClient.invalidateQueries({ queryKey: keys.history })
@@ -163,7 +172,7 @@ export const useRomActions = createGlobalState(() => {
   async function uninstall(romId: number, removeSaves = true): Promise<boolean> {
     try {
       await api.uninstall(romId, removeSaves)
-      toast('Game removed from this machine', 'good')
+      toast(`Game removed from ${machineLabel.value}`, 'good')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: keys.installs }),
         queryClient.invalidateQueries({ queryKey: keys.platforms }),

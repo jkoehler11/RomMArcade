@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineId, machineLabel } from '@/api/machine'
 import type { RomDetail } from '@/api/types'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { usePlatformsQuery, useRomQuery } from '@/composables/queries'
@@ -23,7 +24,6 @@ import GameAchievementsTab from '@/components/game/GameAchievementsTab.vue'
 import GameCollections from '@/components/game/GameCollections.vue'
 import GameFilesTab from '@/components/game/GameFilesTab.vue'
 import GameHero from '@/components/game/GameHero.vue'
-import GameMachines from '@/components/game/GameMachines.vue'
 import GameRail from '@/components/game/GameRail.vue'
 import GameHighscoresTab from '@/components/game/GameHighscoresTab.vue'
 import GameInfoBlock from '@/components/game/GameInfoBlock.vue'
@@ -74,6 +74,7 @@ const savesQuery = useQuery({
 const saveNote = computed(() => {
   const saves = savesQuery.data.value
   if (!rom.value?.installed || !saves) return null
+  const here = machineId.value ? machineLabel.value : 'This machine'
   const lastUsed = saves.playing_at
     || saves.local?.find((save) => save.main)?.mtime
     || saves.local?.[0]?.mtime
@@ -81,8 +82,8 @@ const saveNote = computed(() => {
   if (saves.synced) {
     return {
       text: lastUsed
-        ? `This machine and RomM hold the same save; last used ${shortDate(lastUsed)}.`
-        : 'This machine and RomM hold the same save.',
+        ? `${here} and RomM hold the same save; last used ${shortDate(lastUsed)}.`
+        : `${here} and RomM hold the same save.`,
       synced: true,
       title: '',
     }
@@ -92,7 +93,7 @@ const saveNote = computed(() => {
     // know at the top of the page is how fresh the save they are about to use
     // is, so show the last write time instead.
     return {
-      text: lastUsed ? `Current save last used ${shortDate(lastUsed)}.` : 'Current save has no date on this machine.',
+      text: lastUsed ? `Current save last used ${shortDate(lastUsed)}.` : `Current save has no date on ${machineLabel.value}.`,
       synced: false,
       title: saves.root || '',
     }
@@ -145,7 +146,8 @@ const missingCore = computed(() => mapping.value.enabled !== false
   && Boolean(mapping.value.launcher) && mapping.value.launcher_ready !== false
   && mapping.value.core_ready === false)
 const coreNames = computed(() => (mapping.value.core_missing || []).join(', '))
-const android = isAndroidShell()
+// The device that plays: a linked machine is not this phone.
+const android = computed(() => isAndroidShell() && !machineId.value)
 // Android lets no app set another one up, so the steps are the player's: shown
 // before the first game, until ticked off.
 const setupTicks = ref(0)
@@ -348,7 +350,6 @@ watch(id, () => {
     <GameHero :rom="rom" :platform-slug="platformSlug" />
 
     <div class="game-messages">
-      <GameMachines v-if="android" :rom="rom" />
       <Banner
         v-if="playError && !permissionDialog"
         tone="bad"
