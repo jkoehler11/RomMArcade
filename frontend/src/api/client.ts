@@ -413,6 +413,11 @@ export const api = {
       method: 'POST',
       body: { platform_id: platformId, ...(firmwareId ? { firmware_id: Number(firmwareId) } : {}) },
     }),
+  biosSet: (platformId: number, name: string) =>
+    request<Record<string, unknown>>('/api/bios', {
+      method: 'POST',
+      body: { platform_id: platformId, bios_set: name },
+    }),
   firmware: (platformId: number) => request<Record<string, unknown>>(`/api/firmware/${Number(platformId)}`),
   uploadFirmware: (platformId: number, fileName: string, content: string) =>
     request<Record<string, unknown>>('/api/firmware/upload', {

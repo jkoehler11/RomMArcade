@@ -1252,7 +1252,7 @@ pub fn controllers_payload(status: &StatusService, _fresh: bool) -> Value {
     let start_exits_game = section
         .get("start_exits_game")
         .map(crate::domain::config::truthy)
-        .unwrap_or(true);
+        .unwrap_or_else(crate::domain::config::start_exits_game);
     let rows = crate::domain::controllers::detect_controllers();
     crate::domain::controllers::status(&override_value, start_exits_game, &rows)
 }

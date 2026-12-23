@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use super::downloads::{
-    extract, holds_a_disc, is_archive, members, remove, settle, suffix, unwrap_folder, Stop,
-    DISC_ENTRIES, DISC_ROOTS,
+    extract, game_image, holds_a_disc, is_archive, is_zip, members, remove, settle, suffix,
+    unwrap_folder, Stop, DISC_ENTRIES, DISC_ROOTS, TITLE_ENTRIES,
 };
 
 /// Platforms whose core opens the archive itself and no folder.
@@ -28,6 +28,8 @@ const ROMSETS: [&str; 15] = [
     "cps2",
     "cps3",
 ];
+/// Emulators that read a zip but no other archive.
+const ZIP_ONLY: [&str; 1] = ["snes9x"];
 /// What comes in a folder beside its one ROM.
 const PACKAGING: [&str; 18] = [
     ".txt", ".nfo", ".md", ".sfv", ".log", ".url", ".htm", ".html", ".xml", ".jpg", ".jpeg",
@@ -84,15 +86,34 @@ fn namesake<'a>(folder: &Path, files: &[&'a PathBuf]) -> Option<&'a PathBuf> {
     files.iter().find(|path| stem(path) == name).copied()
 }
 
-/// The disc description in a folder: a playlist before a cue sheet before an
-/// image.  A bare `.bin` describes nothing.
-fn disc_in(folder: &Path) -> Option<PathBuf> {
-    let files = files_in(folder);
-    DISC_ENTRIES.iter().find_map(|end| {
+/// The first of these endings a folder has, by the file named like the folder.
+fn entry_in(folder: &Path, files: &[PathBuf], ends: &[&str]) -> Option<PathBuf> {
+    ends.iter().find_map(|end| {
         let found: Vec<_> = files.iter().filter(|path| end_of(path) == *end).collect();
         let best = namesake(folder, &found).or(found.first().copied());
         best.cloned()
     })
+}
+
+/// The disc description in a folder: a playlist before a cue sheet before an
+/// image.  A bare `.bin` describes nothing.
+fn disc_in(folder: &Path) -> Option<PathBuf> {
+    entry_in(folder, &files_in(folder), &DISC_ENTRIES)
+}
+
+/// The game in a folder that is not a disc: one image, or a Wii U title.
+fn game_in(folder: &Path) -> Option<PathBuf> {
+    let files = files_in(folder);
+    let sized: Vec<_> = files
+        .iter()
+        .map(|path| {
+            let size = fs::metadata(path).map_or(0, |meta| meta.len());
+            (path.to_string_lossy().into_owned(), size)
+        })
+        .collect();
+    game_image(&sized)
+        .map(PathBuf::from)
+        .or_else(|| entry_in(folder, &files, &TITLE_ENTRIES))
 }
 
 /// The folder a console boots, up to a level below the installed one.
@@ -126,6 +147,7 @@ pub fn playable(path: &Path, unpack: bool) -> PathBuf {
     if path.is_dir() {
         let found = disc_in(path)
             .or_else(|| disc_tree(path))
+            .or_else(|| game_in(path))
             .or_else(|| single_rom(path));
         return found.unwrap_or_else(|| path.to_path_buf());
     }
@@ -133,7 +155,12 @@ pub fn playable(path: &Path, unpack: bool) -> PathBuf {
         return path.to_path_buf();
     }
     let folder = path.with_extension("");
-    if let Some(entry) = disc_in(&folder) {
+    let entry = || {
+        disc_in(&folder)
+            .or_else(|| disc_tree(&folder))
+            .or_else(|| game_in(&folder))
+    };
+    if let Some(entry) = entry() {
         return entry;
     }
     // A romset's archive is the ROM, so only a disc is taken out of one.
@@ -141,21 +168,78 @@ pub fn playable(path: &Path, unpack: bool) -> PathBuf {
     if !unpack || !is_disc() {
         return path.to_path_buf();
     }
-    let mut staging = folder.clone().into_os_string();
+    if !unpack_to(path, &folder) {
+        return path.to_path_buf();
+    }
+    entry().unwrap_or_else(|| path.to_path_buf())
+}
+
+/// Unpack an archive into a folder, whole or not at all.
+fn unpack_to(archive: &Path, folder: &Path) -> bool {
+    let mut staging = folder.as_os_str().to_owned();
     staging.push(".extracting");
     let staging = PathBuf::from(staging);
     remove(&staging);
-    let done = extract(path, &staging, &AtomicBool::new(false))
-        .and_then(|()| settle(&staging, &folder).map_err(|error| Stop::Failed(error.to_string())));
+    let done = extract(archive, &staging, &AtomicBool::new(false))
+        .and_then(|()| settle(&staging, folder).map_err(|error| Stop::Failed(error.to_string())));
     if let Err(stop) = done {
         remove(&staging);
         if let Stop::Failed(error) = stop {
-            println!("rommarcade: unpacking {} failed: {error}", path.display());
+            println!(
+                "rommarcade: unpacking {} failed: {error}",
+                archive.display()
+            );
         }
-        return path.to_path_buf();
+        return false;
     }
-    unwrap_folder(&folder);
-    disc_in(&folder).unwrap_or_else(|| path.to_path_buf())
+    unwrap_folder(folder);
+    true
+}
+
+/// The ROM out of an archive this emulator cannot read, unpacked beside it
+/// unless `unpack` is off.  Snes9x shows a black screen for a 7z.
+pub fn readable_by(emulator: &str, path: PathBuf, unpack: bool) -> PathBuf {
+    if emulator == "pcsx2" && end_of(&path) == ".cue" {
+        return first_track(&path).unwrap_or(path);
+    }
+    if !ZIP_ONLY.contains(&emulator)
+        || !path.is_file()
+        || !is_archive(&path.to_string_lossy())
+        || is_zip(&path)
+    {
+        return path;
+    }
+    let folder = path.with_extension("");
+    if let Some(rom) = single_rom(&folder) {
+        return rom;
+    }
+    if !unpack || folder.exists() || !unpack_to(&path, &folder) {
+        return path;
+    }
+    single_rom(&folder).unwrap_or(path)
+}
+
+/// The image a cue sheet starts with.  PCSX2 opens that, and no cue sheet.
+fn first_track(sheet: &Path) -> Option<PathBuf> {
+    let text = fs::read(sheet).ok()?;
+    let text = String::from_utf8_lossy(&text);
+    let named = text.lines().find_map(|line| {
+        let (word, rest) = line.trim().split_once(char::is_whitespace)?;
+        let rest = rest.trim();
+        let name = match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next()?,
+            None => rest.split_whitespace().next()?,
+        };
+        word.eq_ignore_ascii_case("FILE").then(|| name.to_string())
+    })?;
+    let image = sheet.with_file_name(&named);
+    // A renamed sheet still names the old image.
+    let image = if image.is_file() {
+        image
+    } else {
+        sheet.with_extension("bin")
+    };
+    image.is_file().then_some(image)
 }
 
 /// Flycast on Android resolves a playlist through `DocumentsContract`, which
@@ -186,7 +270,12 @@ pub fn standalone_image(path: &Path) -> Option<PathBuf> {
 /// Put back the archive an older version unpacked: an arcade core cannot boot
 /// a folder of loose ROM files.  Nothing for any other folder.
 pub fn repack(folder: &Path) -> Option<PathBuf> {
-    if !folder.is_dir() || disc_in(folder).is_some() || disc_tree(folder).is_some() {
+    let boots = || {
+        disc_in(folder)
+            .or_else(|| disc_tree(folder))
+            .or_else(|| game_in(folder))
+    };
+    if !folder.is_dir() || boots().is_some() {
         return None;
     }
     let mut archive = folder.as_os_str().to_owned();
@@ -222,6 +311,22 @@ pub fn repack(folder: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn pcsx2_gets_the_image_and_not_its_cue_sheet() {
+        let dir = temp(&["Game.bin", "Game.cue", "Old.bin", "Old.cue", "Lost.cue"]);
+        let open = |emulator: &str, name: &str| {
+            let path = readable_by(emulator, dir.join(name), true);
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        let sheet = "FILE \"Game.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n";
+        fs::write(dir.join("Game.cue"), sheet).unwrap();
+        fs::write(dir.join("Old.cue"), "FILE \"Before.bin\" BINARY\n").unwrap();
+        assert_eq!(open("pcsx2", "Game.cue"), "Game.bin");
+        assert_eq!(open("pcsx2", "Old.cue"), "Old.bin");
+        assert_eq!(open("pcsx2", "Lost.cue"), "Lost.cue");
+        assert_eq!(open("duckstation", "Game.cue"), "Game.cue");
+    }
 
     fn temp(files: &[&str]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rommarcade-discs-{}", uuid::Uuid::new_v4()));
@@ -295,6 +400,13 @@ mod tests {
         let (disc, set) = (dir.join("Disc.v1.zip"), dir.join("pacman.zip"));
         zipped(&disc, &["Disc/Disc.cue", "Disc/Disc.bin"]);
         zipped(&set, &["a.bin", "b.bin"]);
+        let ps3 = dir.join("Crown (USA, Asia).zip");
+        zipped(
+            &ps3,
+            &["Crown/PS3_DISC.SFB", "Crown/PS3_GAME/USRDIR/EBOOT.BIN"],
+        );
+        assert_eq!(playable(&ps3, true), dir.join("Crown (USA, Asia)"));
+        assert_eq!(playable(&ps3, false), dir.join("Crown (USA, Asia)"));
         assert_eq!(playable(&set, true), set);
         assert_eq!(playable(&disc, false), disc);
         assert!(!dir.join("Disc.v1").exists());
@@ -302,6 +414,85 @@ mod tests {
         assert_eq!(playable(&disc, true), entry);
         fs::write(&disc, "gone").unwrap();
         assert_eq!(playable(&disc, true), entry);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_console_image_is_taken_out_of_its_archive() {
+        let dir = temp(&["keep"]);
+        for name in [
+            "Party (En,Fr).wux",
+            "Kirby.xci",
+            "Mario.3ds",
+            "Wind.rvz",
+            "Crazy.cdi",
+        ] {
+            let zip = dir.join(format!("{name}.zip"));
+            zipped(&zip, &["README.TXT", name]);
+            assert_eq!(playable(&zip, false), zip);
+            assert_eq!(playable(&zip, true), dir.join(name).join(name));
+        }
+        // A cartridge ROM stays zipped, and so does a game with a 3D model in it.
+        let (cart, game) = (dir.join("cart.zip"), dir.join("game.zip"));
+        zipped(&cart, &["cart.sfc"]);
+        let mut bundle = zip::ZipWriter::new(fs::File::create(&game).unwrap());
+        for (name, size) in [("GAME.EXE", 9), ("SHIP.3DS", 2)] {
+            let options = zip::write::SimpleFileOptions::default();
+            bundle.start_file(name, options).unwrap();
+            bundle.write_all(&vec![0; size]).unwrap();
+        }
+        bundle.finish().unwrap();
+        assert_eq!(playable(&cart, true), cart);
+        assert_eq!(playable(&game, true), game);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_emulator_that_reads_only_zips_gets_the_rom_out_of_a_7z() {
+        // One stored file, "Game (USA).sfc".
+        const SEVEN: &str = "377abcaf271c00048da2699603000000000000004a00000000000000e5dd76d1\
+            726f6d0104060001090300070b01000101000c0300080a01a10f527900000501111f0047\
+            0061006d0065002000280055005300410029002e0073006600630000001900150601002080a4810000";
+        let bytes: Vec<u8> = (0..SEVEN.len() / 2)
+            .map(|at| u8::from_str_radix(&SEVEN[at * 2..at * 2 + 2], 16).unwrap())
+            .collect();
+        let dir = temp(&["keep"]);
+        let (seven, zip) = (dir.join("Game.7z"), dir.join("Other.zip"));
+        fs::write(&seven, bytes).unwrap();
+        zipped(&zip, &["Other.sfc"]);
+        if members(&seven).is_err() {
+            return; // no 7z or bsdtar on this machine
+        }
+        let ask = |emulator: &str, path: &Path, unpack: bool| {
+            readable_by(emulator, path.to_path_buf(), unpack)
+        };
+        assert_eq!(ask("retroarch", &seven, true), seven);
+        assert_eq!(ask("snes9x", &zip, true), zip);
+        assert_eq!(ask("snes9x", &seven, false), seven);
+        let rom = dir.join("Game").join("Game (USA).sfc");
+        assert_eq!(ask("snes9x", &seven, true), rom);
+        assert_eq!(ask("snes9x", &seven, false), rom);
+        assert_eq!(fs::read(&rom).unwrap(), b"rom");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_wii_u_folder_yields_what_cemu_opens() {
+        let dir = temp(&[
+            "Loadiine/code/game.rpx",
+            "Loadiine/content/big-content-file.bin",
+            "Loadiine/meta/meta.xml",
+            "Eshop/title.tmd",
+            "Eshop/title.tik",
+            "Eshop/00000000.app",
+            "Switch/Kirby.nsp",
+            "Switch/Kirby [UPD].nsp",
+        ]);
+        fs::write(dir.join("Switch/Kirby.nsp"), [0; 99]).unwrap();
+        let play = |name: &str| playable(&dir.join(name), true);
+        assert_eq!(play("Loadiine"), dir.join("Loadiine/code/game.rpx"));
+        assert_eq!(play("Eshop"), dir.join("Eshop/title.tmd"));
+        assert_eq!(play("Switch"), dir.join("Switch/Kirby.nsp"));
         fs::remove_dir_all(dir).unwrap();
     }
 

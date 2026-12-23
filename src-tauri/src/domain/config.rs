@@ -1,8 +1,9 @@
 //! Configuration store, ported from `rommarcade/config.py`.
 //!
 //! The file remains `config.json` under the XDG config directory, the schema is
-//! unchanged (version 2, 0.20.x `kiosk` migrated to `lock`), and every write
-//! is atomic and 0600.  The store is stateless across calls: each read loads
+//! unchanged (0.20.x `kiosk` migrated to `lock`; version 3 hands Start to the
+//! game on a Steam Deck, see `start_exits_game`), and every write is atomic and
+//! 0600.  The store is stateless across calls: each read loads
 //! the file, so a write made by the Python service (or the browser UI) is seen
 //! by the next Rust read without a restart.
 
@@ -15,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use crate::domain::paths;
 
-pub const CONFIG_VERSION: i64 = 2;
+pub const CONFIG_VERSION: i64 = 3;
 pub const DEFAULT_PORT: u16 = 8790;
 
 pub const CONFIG_SECTIONS: [&str; 13] = [
@@ -149,11 +150,36 @@ pub fn default_config() -> Value {
         },
         "platforms": {"hidden": []},
         "hardware": {"tier": "auto"},
-        "controller": {"profile": "auto", "start_exits_game": true},
+        "controller": {"profile": "auto", "start_exits_game": start_exits_game()},
         // How this machine is played, picked on the first screen (#623).
         // `finished` is off from the first save of a first run to its last step.
         "setup": {"machine": "", "finished": true},
     })
+}
+
+/// Whether Start ends a game unless somebody says otherwise.  A cabinet wants
+/// that; on a Steam Deck, Start is how most games begin.
+pub fn start_exits_game() -> bool {
+    static CABINET: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let product = || std::fs::read_to_string("/sys/devices/virtual/dmi/id/product_name");
+    *CABINET.get_or_init(|| !is_steam_deck(&product().unwrap_or_default()))
+}
+
+/// Before version 3 every install was given the cabinet's answer and saved it,
+/// so a Steam Deck's is changed once.  After that it is whatever was chosen.
+fn hand_over_start(root: &mut Map<String, Value>, cabinet: bool) {
+    let version = root.get("version").and_then(Value::as_i64).unwrap_or(0);
+    if cabinet || version >= 3 {
+        return;
+    }
+    if let Some(controller) = root.get_mut("controller").and_then(Value::as_object_mut) {
+        controller.insert("start_exits_game".to_string(), json!(false));
+    }
+}
+
+/// Valve's names for the LCD and the OLED model.
+fn is_steam_deck(product: &str) -> bool {
+    ["Jupiter", "Galileo"].contains(&product.trim())
 }
 
 /// Deep merge: objects merge recursively, everything else (including arrays)
@@ -220,6 +246,7 @@ pub fn migrate(data: &mut Value) -> Value {
     if let Some(Value::Array(servers)) = root.get_mut("servers") {
         name_servers(servers);
     }
+    hand_over_start(root, start_exits_game());
     root.insert("version".to_string(), json!(CONFIG_VERSION));
     root.remove("emudeck");
     if let Some(Value::Object(emulation)) = root.get_mut("emulation") {
@@ -435,7 +462,8 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
             } else {
                 "auto".to_string()
             };
-            let start_exits = clean.get("start_exits_game").map(truthy).unwrap_or(true);
+            let start_exits = clean.get("start_exits_game").map(truthy);
+            let start_exits = start_exits.unwrap_or_else(start_exits_game);
             return json!({"profile": profile, "start_exits_game": start_exits});
         }
         "launch" => {
@@ -1400,9 +1428,27 @@ mod tests {
     }
 
     #[test]
-    fn default_config_is_version_two_with_every_section() {
+    fn only_a_steam_deck_leaves_start_to_the_game() {
+        assert!(is_steam_deck("Jupiter\n"));
+        assert!(is_steam_deck("Galileo\n"));
+        assert!(!is_steam_deck("Standard PC"));
+        assert!(!is_steam_deck(""));
+
+        let after = |version: i64, cabinet: bool| {
+            let saved = json!({"version": version, "controller": {"start_exits_game": true}});
+            let mut root = saved.as_object().unwrap().clone();
+            hand_over_start(&mut root, cabinet);
+            root["controller"]["start_exits_game"].clone()
+        };
+        assert_eq!(after(2, false), false);
+        assert_eq!(after(2, true), true);
+        assert_eq!(after(3, false), true); // chosen since
+    }
+
+    #[test]
+    fn default_config_is_this_version_with_every_section() {
         let config = default_config();
-        assert_eq!(config["version"], json!(2));
+        assert_eq!(config["version"], json!(CONFIG_VERSION));
         for section in CONFIG_SECTIONS {
             assert!(config.get(section).is_some(), "missing section {section}");
         }
@@ -1620,7 +1666,7 @@ mod tests {
         fs::write(&path, serde_json::to_string_pretty(&v1).unwrap()).unwrap();
         let store = ConfigStore::new(Some(path.clone()));
         let config = store.get();
-        assert_eq!(config["version"], json!(2));
+        assert_eq!(config["version"], json!(CONFIG_VERSION));
         assert!(config.get("emudeck").is_none(), "dead section removed");
         assert!(config["emulation"].get("provider").is_none());
         assert_eq!(config["lock"]["enabled"], json!(true));
@@ -1698,7 +1744,7 @@ mod tests {
         fs::write(&path, "{not json").unwrap();
         let store = ConfigStore::new(Some(path.clone()));
         let config = store.get();
-        assert_eq!(config["version"], json!(2));
+        assert_eq!(config["version"], json!(CONFIG_VERSION));
         assert!(dir.join("config.json.broken").exists());
     }
 

@@ -89,6 +89,24 @@ pub fn fetch_bios_from(core: &CoreState, body: &Value) -> Result<Value, CommandE
         }
     }
     let root = emulation_bios_root(&core.native);
+    let set = or_empty(body.get("bios_set"));
+    if !set.is_empty() {
+        let pattern = bios_set_pattern(core, &platform, &set)?;
+        firmware.retain(|item| glob(&pattern, &or_empty(item.get("file_name"))));
+        if firmware.is_empty() {
+            let message = format!("RomM has no {set} for this platform. Upload its files there.");
+            return Err(CommandError::new(404, message));
+        }
+        let job = core
+            .downloads
+            .add_bios_set(&platform, &set, &firmware, &root, &client)
+            .map_err(refused)?;
+        return Ok(json!({
+            "platform": platform["fs_slug"],
+            "total": firmware.len(),
+            "downloads": job.into_iter().collect::<Vec<_>>(),
+        }));
+    }
     let jobs = core
         .downloads
         .add_bios(&platform, &firmware, &root, &client);
@@ -99,6 +117,41 @@ pub fn fetch_bios_from(core: &CoreState, body: &Value) -> Result<Value, CommandE
         "skipped": firmware.len() - jobs.len(),
         "downloads": jobs,
     }))
+}
+
+/// The file names of firmware that is many files, as the catalogue has them.
+fn bios_set_pattern(core: &CoreState, platform: &Value, set: &str) -> Result<String, CommandError> {
+    let rows = platform["local"]["bios_status"].as_array();
+    rows.into_iter()
+        .flatten()
+        .find(|row| row["name"] == set)
+        .map(|row| or_empty(row.get("pattern")))
+        .filter(|pattern| !pattern.is_empty())
+        .ok_or_else(|| {
+            core.downloads
+                .log(&format!("no BIOS set named {set:?} for this platform"));
+            CommandError::new(404, format!("{set} is not something this platform needs."))
+        })
+}
+
+/// Shell-style `*`, whatever the case.
+fn glob(pattern: &str, name: &str) -> bool {
+    let (pattern, name) = (pattern.to_lowercase(), name.to_lowercase());
+    let mut parts = pattern.split('*');
+    let Some(mut rest) = name.strip_prefix(parts.next().unwrap_or("")) else {
+        return false;
+    };
+    let mut parts: Vec<&str> = parts.collect();
+    let Some(last) = parts.pop() else {
+        return rest.is_empty();
+    };
+    for part in parts {
+        let Some(at) = rest.find(part) else {
+            return false;
+        };
+        rest = &rest[at + part.len()..];
+    }
+    rest.ends_with(last)
 }
 
 /// Whether a path is below a folder, by name and by where links lead.
@@ -240,6 +293,15 @@ pub fn core_pulse(
 mod tests {
     use super::*;
     use crate::commands::core::tests::temp_dir;
+
+    #[test]
+    fn a_set_is_its_pattern_whatever_the_case() {
+        assert!(glob("*.nca", "0A1b.CNMT.nca") && glob("*.NCA", "a.nca"));
+        assert!(!glob("*.nca", "prod.keys") && !glob("*.nca", "a.nca.part"));
+        assert!(
+            glob("a*b*c", "aXbYc") && !glob("a*b*c", "acb") && glob("a", "A") && !glob("a", "ab")
+        );
+    }
 
     #[test]
     fn only_what_is_inside_the_game_folder_may_go() {

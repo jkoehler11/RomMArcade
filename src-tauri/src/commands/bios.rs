@@ -9,7 +9,7 @@ use super::core::{
     emulation_bios_from, emulation_bios_root, emulation_core, int_of, or_empty, CommandError,
     CoreState,
 };
-use super::emulation::{away, refusal};
+use super::emulation::{away, platform_mapping, refusal};
 use super::platforms::platforms;
 use super::uploads::send_firmware;
 use crate::native::service::NativeService;
@@ -24,6 +24,8 @@ struct Place {
     files: Vec<Value>,
     required: Vec<String>,
     missing: Vec<String>,
+    /// What the platform list says is missing.
+    listed: Value,
     /// Catalogue regions for this platform, keyed by lowercased file name.
     regions: std::collections::HashMap<String, String>,
 }
@@ -49,6 +51,7 @@ impl Place {
             files: Vec::new(),
             required: Vec::new(),
             missing: Vec::new(),
+            listed: row["local"]["bios_missing"].clone(),
             regions: core.native.platform_bios_regions(&slug),
             slug,
             root,
@@ -194,7 +197,23 @@ fn asked(body: &Value, action: &str) -> Result<(i64, String), CommandError> {
 
 /// `GET /api/bios/local/{platform}`.
 pub fn local_from(core: &CoreState, platform: i64) -> Result<Value, CommandError> {
-    Ok(Place::open(core, platform)?.answer())
+    let place = Place::open(core, platform)?;
+    let mut answer = place.answer();
+    // The platform list has these too, but keeps them for minutes, and files
+    // come and go without this app.
+    let now = platform_mapping(&core.native, core.status.config(), &place.slug, None);
+    if let Ok(Some(now)) = now {
+        for key in ["bios_status", "bios_required", "bios_missing"] {
+            answer[key] = match &now[key] {
+                Value::Array(rows) => json!(rows),
+                _ => json!([]),
+            };
+        }
+        if answer["bios_missing"] != place.listed {
+            core.emulation.changed();
+        }
+    }
+    Ok(answer)
 }
 
 /// `POST /api/bios/local/upload`: one of those files into RomM.
@@ -307,6 +326,7 @@ mod tests {
             files: Vec::new(),
             required: vec!["shared.bin".into(), "gone.bin".into()],
             missing: vec!["gone.bin".into()],
+            listed: Value::Null,
             regions: [("a.bin".to_string(), "US".to_string())]
                 .into_iter()
                 .collect(),

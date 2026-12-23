@@ -110,14 +110,39 @@ A pad is bound by its SDL identity: Azahar's bindings carry the controller's SDL
 written for a different pad matches no joystick at all and the game opens with a dead controller.
 That is what a stock EmuDeck profile does after a pad is replaced.
 
-RomMArcade reads the pads SDL itself reports (Azahar's own library, so the answer is the one the
-emulator will use) and, on the first launch of a 3DS game, writes a complete **RomMArcade Pad**
-profile with that pad's GUID and selects it. A config that already binds the connected pad is left
-alone, and if the person picks another profile in Azahar afterwards the app does not undo the
-choice; a new pad is rebound on the next launch. The **Controller** card in the Emulator tab/button
-shows the pads, the active profile and the settings file, and **Set up controller** rebinds on
-demand. Only Azahar is touched this way; every other emulator's own input settings are left alone,
-and a launch never fails because of this step.
+RomMArcade reads the pads SDL itself reports, with SDL's own layout of each pad, and binds the first
+one before a game starts:
+
+| Emulator | What is written |
+| --- | --- |
+| Azahar | A complete **RomMArcade Pad** profile with the pad's GUID, selected |
+| Cemu | `controllerProfiles/controller0.xml`, a Wii U GamePad |
+| Dolphin | The first GameCube pad and the first Wii Remote |
+| DuckStation, PCSX2 | Player one's pad |
+| melonDS, mGBA, Snes9x | Player one's buttons |
+| RPCS3 | Player one's pad, by the name RPCS3 gives it |
+| Ryujinx | Player one, and no question about the profile when there is only one |
+
+It writes only where nobody has chosen: over an emulator's fresh or keyboard bindings, or over
+bindings it wrote itself for a pad that changed. A Steam Deck is one such case, since its pad has
+another identity in Game Mode than on the desktop. Bindings a person set stay, and
+`input-profiles.json` in the app's data folder records what the app wrote. The first change to a
+file leaves the original beside it as `.rommarcade.bak`. Ryujinx writes its own first settings file,
+so its pad is bound from the second start on. A launch never fails because of this step.
+
+For Azahar the **Controller** card in the Emulator tab/button also shows the pads, the active
+profile and the settings file, and **Set up controller** rebinds on demand.
+
+### First starts
+
+Some emulators ask questions before their first game, which a couch or a Steam Deck cannot answer.
+On Linux the app answers them at launch:
+
+| Emulator | What is done |
+| --- | --- |
+| Cemu | Writes its first settings. Settings that name a Windows sound system are changed to Cubeb: Cemu saves DirectSound on Linux too, and then [hangs on the splash](https://github.com/cemu-project/Cemu/issues/2033) |
+| RPCS3 | Installs `PS3UPDAT.PUP` from the BIOS folder |
+| xemu | Fills in its system files and fetches the xemu project's empty [hard drive image](https://github.com/xemu-project/xemu-hdd-image). Paths that are set stay |
 
 ## Installing the native core during development
 

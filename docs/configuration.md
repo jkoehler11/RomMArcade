@@ -156,7 +156,7 @@ that screen, and a dry run never writes the emulator's settings.
 **absent means on**: a cabinet asked for a game, not for a desktop with a game window
 floating on it. The flag is each emulator's own (`--fullscreen`, `-fullscreen`,
 `-f`, `-full-screen`, Dolphin's `-C Dolphin.Display.Fullscreen=True`, Flycast's
-`-config video:fullscreen=yes`) and it is placed after `<app-id>` for a
+`-config window:fullscreen=yes`) and it is placed after `<app-id>` for a
 `flatpak run …` command, never before it. An emulator whose flag is not known is
 left alone and the settings page says so instead of pretending.
 

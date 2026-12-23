@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use crate::domain::naming::{bios_target, install_path, is_multi_file, rom_file, InstallError};
 use crate::domain::program::run;
 use crate::domain::romm::{RomMClient, RomMError};
+use crate::domain::saves::parse_iso;
 use crate::domain::state::StateStore;
 
 /// A job in one of these states owns its destination.
@@ -29,6 +30,20 @@ const ACTIVE: [&str; 4] = ["queued", "downloading", "verifying", "extracting"];
 pub(super) const DISC_ENTRIES: [&str; 9] = [
     ".m3u", ".cue", ".ccd", ".mds", ".gdi", ".toc", ".chd", ".iso", ".cso",
 ];
+/// Whole games in one file that their emulators cannot open from inside an
+/// archive.  Some of these endings mean other things elsewhere (`.3ds` is also
+/// a 3D model), so one counts only as the biggest file there.
+const GAME_IMAGES: [&str; 22] = [
+    // GameCube and Wii
+    ".rvz", ".wbfs", ".gcm", ".gcz", ".wia", ".ciso", // Wii U
+    ".wua", ".wux", ".wud", ".wuhb", // Switch
+    ".xci", ".xcz", ".nsp", ".nsz", // 3DS
+    ".3ds", ".cci", ".cxi", ".cia", ".3dsx", // Dreamcast, PlayStation, Vita
+    ".cdi", ".pbp", ".vpk",
+];
+/// What starts a Wii U game that is a folder: its program, or the contents
+/// list of a download from Nintendo.
+pub(super) const TITLE_ENTRIES: [&str; 2] = [".rpx", ".tmd"];
 const ARCHIVES: [&str; 3] = [".zip", ".7z", ".rar"];
 /// A folder with one of these in it is a disc itself and keeps its shape.
 pub(super) const DISC_ROOTS: [&str; 1] = ["PS3_GAME"];
@@ -41,7 +56,7 @@ const PARTIALS: [&str; 6] = [
     ".extracting",
 ];
 /// What a job keeps on disk: enough to ask RomM for the rest again.
-const SAVED: [&str; 11] = [
+const SAVED: [&str; 12] = [
     "id",
     "kind",
     "name",
@@ -51,6 +66,7 @@ const SAVED: [&str; 11] = [
     "status",
     "rom_id",
     "firmware_id",
+    "bios_set",
     "platform_id",
     "bios_root",
 ];
@@ -144,6 +160,18 @@ pub(crate) fn safe_member(name: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
+/// Whether an archive is a zip, going by its first bytes: libraries hold 7z
+/// and rar files named .zip, and the other way round.
+pub(super) fn is_zip(archive: &Path) -> bool {
+    let mut head = [0u8; 4];
+    let read = File::open(archive).and_then(|mut file| file.read_exact(&mut head));
+    match read {
+        Ok(()) if &head[..2] == b"PK" => true,
+        Ok(()) if head == *b"7z\xbc\xaf" || &head == b"Rar!" => false,
+        _ => suffix(&archive.to_string_lossy()) == ".zip",
+    }
+}
+
 fn open_zip(archive: &Path) -> Result<zip::ZipArchive<File>, String> {
     let name = archive.file_name().unwrap_or_default().to_string_lossy();
     File::open(archive)
@@ -177,7 +205,7 @@ fn run_tool(seven: &[&str], tar: &[&str], archive: &Path) -> Result<(bool, Strin
 
 /// The files of an archive with their unpacked sizes; zero where unknown.
 pub(super) fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
-    if suffix(&archive.to_string_lossy()) == ".zip" {
+    if is_zip(archive) {
         let mut bundle = open_zip(archive)?;
         let mut out = Vec::new();
         for index in 0..bundle.len() {
@@ -219,18 +247,37 @@ pub(super) fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
     Ok(out)
 }
 
+/// The one file that is the whole game: the biggest there, when it is an image.
+/// A listing without sizes has no biggest file, so there any image will do.
+pub(super) fn game_image(files: &[(String, u64)]) -> Option<&str> {
+    let biggest = files.iter().map(|(_, size)| *size).max()?;
+    files
+        .iter()
+        .filter(|(_, size)| *size == biggest)
+        .find(|(name, _)| GAME_IMAGES.contains(&suffix(name).as_str()))
+        .map(|(name, _)| name.as_str())
+}
+
 /// Whether the archive is a disc an emulator cannot open from inside it.  A
 /// set of loose ROM files is the game itself and stays an archive.
 pub(super) fn holds_a_disc(members: &[(String, u64)]) -> bool {
-    members
-        .iter()
-        .any(|(name, _)| DISC_ENTRIES.contains(&suffix(name).as_str()))
+    let has = |ends: &[&str]| {
+        members
+            .iter()
+            .any(|(name, _)| ends.contains(&suffix(name).as_str()))
+    };
+    // A PS3 game is a folder: nothing in it has an ending of its own.
+    let is_folder = members.iter().any(|(name, _)| {
+        let mut parts = name.split(['/', '\\']);
+        parts.any(|part| DISC_ROOTS.contains(&part))
+    });
+    is_folder || has(&DISC_ENTRIES) || has(&TITLE_ENTRIES) || game_image(members).is_some()
 }
 
 pub(super) fn extract(archive: &Path, target: &Path, cancel: &AtomicBool) -> Result<(), Stop> {
     let failed = |error: std::io::Error| Stop::Failed(error.to_string());
     fs::create_dir_all(target).map_err(failed)?;
-    if suffix(&archive.to_string_lossy()) != ".zip" {
+    if !is_zip(archive) {
         let (path, out) = (archive.to_string_lossy(), target.to_string_lossy());
         let into = format!("-o{out}");
         run_tool(
@@ -335,6 +382,8 @@ struct Head {
     length: u64,
     /// The whole file's size, when only the rest of it was sent.
     whole: Option<u64>,
+    /// When the server last changed the file, if it says.
+    modified: Option<SystemTime>,
 }
 
 enum Piece {
@@ -346,6 +395,21 @@ enum Piece {
 
 fn lost(message: String) -> RomMError {
     RomMError::new(message, 0, Value::Null, "offline")
+}
+
+/// "Wed, 23 Dec 2026 15:53:30 GMT", in any case.
+fn http_date(date: &str) -> Option<SystemTime> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let date = date.to_lowercase();
+    let words: Vec<&str> = date.split_whitespace().collect();
+    let [_, day, month, year, time, "gmt"] = words[..] else {
+        return None;
+    };
+    let month = MONTHS.iter().position(|name| *name == month)? + 1;
+    let seconds = parse_iso(&format!("{year}-{month:02}-{day:0>2}T{time}Z"))?;
+    (seconds >= 0.0).then(|| UNIX_EPOCH + Duration::from_secs_f64(seconds))
 }
 
 /// A response read on a thread of its own, so a job waiting for a slow server
@@ -381,6 +445,7 @@ impl<'a> Transfer<'a> {
                 kind: header("content-type").unwrap_or_default(),
                 length,
                 whole: (response.status().as_u16() == 206).then(|| whole.unwrap_or(0)),
+                modified: header("last-modified").and_then(|date| http_date(&date)),
             };
             if send.send(Piece::Head(head)).is_err() {
                 return;
@@ -429,8 +494,13 @@ impl<'a> Transfer<'a> {
 // -- the queue ------------------------------------------------------------------
 
 enum Work {
-    Rom { rom: Value, platform: String },
+    Rom {
+        rom: Value,
+        platform: String,
+    },
     Firmware(Value),
+    /// Firmware that is many files, fetched and shown as one.
+    FirmwareSet(Vec<Value>),
 }
 
 struct Job {
@@ -831,6 +901,50 @@ impl DownloadManager {
         Ok(out)
     }
 
+    /// Fetch firmware that is many files as one job: what is not here yet.
+    /// `None` when all of it is.
+    pub fn add_bios_set(
+        &self,
+        platform: &Value,
+        name: &str,
+        firmware: &[Value],
+        root: &str,
+        client: &RomMClient,
+    ) -> Result<Option<Value>, InstallError> {
+        if root.is_empty() {
+            return Err(InstallError::new(
+                "No BIOS folder is set on this machine. Choose where games should be stored first.",
+            ));
+        }
+        let size = |item: &Value| item["file_size_bytes"].as_u64().unwrap_or(0);
+        let mut left = firmware.to_vec();
+        left.retain(|item| {
+            !fs::metadata(bios_target(item, root)).is_ok_and(|meta| meta.len() == size(item))
+        });
+        let Some(first) = left.first().map(|item| bios_target(item, root)) else {
+            return Ok(None);
+        };
+        // The folder the files share, with the set's name: one job each.
+        let folder = Path::new(&first).parent().unwrap_or(Path::new(root));
+        let dest = folder.join(name).to_string_lossy().into_owned();
+        let slug = match text(&platform["fs_slug"]) {
+            slug if slug.is_empty() => text(&platform["slug"]),
+            slug => slug,
+        };
+        let row = json!({"kind": "bios", "name": name, "platform": slug, "dest": dest,
+                         "total": left.iter().map(size).sum::<u64>(), "bios_set": name,
+                         "platform_id": platform["id"], "bios_root": root});
+        let mut queue = lock(&self.0.queue);
+        let mut running = queue.jobs.iter().filter(|job| job.active());
+        if let Some(job) = running.find(|job| job.row["dest"] == dest) {
+            return Ok(Some(job.public()));
+        }
+        let job = self.add(&mut queue, row, Work::FirmwareSet(left), client.clone());
+        drop(queue);
+        self.save();
+        Ok(Some(job))
+    }
+
     // -- the workers --------------------------------------------------------
 
     /// Run waiting jobs until none is left.
@@ -886,10 +1000,12 @@ impl DownloadManager {
             manager: self,
             id,
             cancel,
+            before: 0,
         };
         let ended = match &work {
             Work::Rom { rom, platform } => fetching.rom(rom, platform, dest, client),
             Work::Firmware(item) => fetching.firmware(item, dest, client),
+            Work::FirmwareSet(items) => fetching.firmware_set(items, client, &self.row(id)),
         };
         if matches!(ended, Err(Stop::Canceled)) {
             for partial in PARTIALS {
@@ -927,9 +1043,31 @@ struct Fetching<'a> {
     manager: &'a DownloadManager,
     id: &'a str,
     cancel: &'a AtomicBool,
+    /// What the job's earlier files came to.
+    before: u64,
 }
 
 impl Fetching<'_> {
+    /// Each file in turn. The ones that arrived stay when a later one fails,
+    /// so the next try asks only for the rest.
+    fn firmware_set(&self, items: &[Value], client: &RomMClient, row: &Value) -> Result<(), Stop> {
+        let root = text(&row["bios_root"]);
+        let mut before = 0;
+        for item in items {
+            if self.cancel.load(Ordering::SeqCst) {
+                return Err(Stop::Canceled);
+            }
+            let dest = bios_target(item, &root);
+            let one = Fetching { before, ..*self };
+            if let Err(stop) = one.firmware(item, &dest, client) {
+                remove(&part_of(Path::new(&dest)));
+                return Err(stop);
+            }
+            before += item["file_size_bytes"].as_u64().unwrap_or(0);
+        }
+        Ok(())
+    }
+
     fn firmware(&self, item: &Value, dest: &str, client: &RomMClient) -> Result<(), Stop> {
         let (client, firmware) = (client.clone(), item["id"].as_i64().unwrap_or(0));
         let name = match text(&item["file_name"]) {
@@ -959,10 +1097,12 @@ impl Fetching<'_> {
             .map(text)
             .find(|name| !name.is_empty())
             .ok_or_else(|| "The server did not name a file for this game.".to_string())?;
+        // RomM packs a game of many files before it sends the first byte.
+        let idle = Duration::from_secs(if is_multi_file(rom) { 900 } else { 90 });
         let open = |offset: u64| {
             let (client, name) = (client.clone(), name.clone());
             Transfer::start(self.cancel, move || {
-                client.open_content(rom_id, &name, offset)
+                client.open_content(rom_id, &name, offset, idle)
             })
         };
         let mut transfer = open(0);
@@ -977,6 +1117,12 @@ impl Fetching<'_> {
         };
         let file = PathBuf::from(format!("{dest}{archive}"));
         let part = part_of(&file);
+        // A file the server has changed since then is not the one this began.
+        let begun = fs::metadata(&part).ok();
+        let written = begun.as_ref().and_then(|meta| meta.modified().ok());
+        if written.zip(head.modified).is_some_and(|(at, new)| new > at) {
+            remove(&part);
+        }
         let mut offset = fs::metadata(&part).map_or(0, |meta| meta.len());
         if offset > 0 {
             transfer = open(offset);
@@ -1129,7 +1275,7 @@ impl Fetching<'_> {
             if told.elapsed() > Duration::from_millis(150) {
                 told = Instant::now();
                 let speed = (received - offset) as f64 / started.elapsed().as_secs_f64();
-                let progress = json!({"received": received, "speed": speed});
+                let progress = json!({"received": self.before + received, "speed": speed});
                 self.manager.update(self.id, progress);
             }
         }
@@ -1152,7 +1298,8 @@ impl Fetching<'_> {
             ));
         }
         fs::rename(&part, dest)?;
-        self.manager.update(self.id, json!({"received": received}));
+        self.manager
+            .update(self.id, json!({"received": self.before + received}));
         Ok(())
     }
 }
@@ -1584,6 +1731,55 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_server_changed_is_fetched_from_its_start() {
+        let at = |date: &str| http_date(date).unwrap().duration_since(UNIX_EPOCH).unwrap();
+        assert_eq!(at("Wed, 23 Dec 2026 15:53:30 GMT").as_secs(), 1_798_041_210);
+        assert_eq!(http_date("yesterday"), None);
+
+        let changed = Arc::new(Mutex::new("Thu, 01 Jan 2026 00:00:00 GMT"));
+        let stamp = changed.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let (head, _) = read_request(&mut stream);
+                let from = if head.to_lowercase().contains("range: bytes=4-") {
+                    4
+                } else {
+                    0
+                };
+                let range = format!("206 Partial Content\r\nContent-Range: bytes {from}-9/10");
+                let status = if from > 0 { &range } else { "200 OK" };
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nLast-Modified: {}\r\nContent-Length: {}\r\n\r\n{}",
+                        stamp.lock().unwrap(),
+                        10 - from,
+                        &"abcdefghij"[from..]
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        let stub = Stub { base };
+        let dir = temp_dir("changed");
+        let manager = manager_at(&dir, 2);
+        fs::create_dir_all(dir.join("roms")).unwrap();
+        let fetch = |id: i64, name: &str| {
+            fs::write(dir.join(format!("roms/{name}.part")), b"0123").unwrap();
+            let rom = rom_of(id, name, 10);
+            let job = manager
+                .add_rom(&rom, &mapping_of(&dir), client_of(&stub))
+                .unwrap();
+            wait_for(|| status_of(&manager, &job["id"]) == "done");
+            fs::read_to_string(dir.join("roms").join(name)).unwrap()
+        };
+        assert_eq!(fetch(1, "A.nes"), "0123efghij");
+        *changed.lock().unwrap() = "Fri, 01 Jan 2100 00:00:00 GMT";
+        assert_eq!(fetch(2, "B.nes"), "abcdefghij");
+    }
+
+    #[test]
     fn unfinished_jobs_wait_on_disk_for_the_next_run() {
         let stub = stub_server(|_| (200, "x".into(), vec![b'x'; 4 * 1024 * 1024], true));
         let dir = temp_dir("queue");
@@ -1626,7 +1822,79 @@ mod tests {
     }
 
     #[test]
+    fn an_archive_is_what_its_first_bytes_say() {
+        let dir = temp_dir("magic");
+        let file = |name: &str, bytes: &[u8]| {
+            fs::write(dir.join(name), bytes).unwrap();
+            is_zip(&dir.join(name))
+        };
+        assert!(file("a.7z", b"PK\x03\x04rest") && file("a.zip", b"PK\x05\x06"));
+        assert!(!file("b.zip", b"7z\xbc\xaf\x27\x1c") && !file("c.zip", b"Rar!\x1a\x07"));
+        // Nothing to go by but the name.
+        assert!(file("d.zip", b"x") && !file("d.7z", b"x") && !is_zip(&dir.join("gone.rar")));
+        let zip = make_zip(&[("Game.cue", b"FILE"), ("Game.bin", b"data")]);
+        fs::write(dir.join("Game.7z"), zip).unwrap();
+        assert!(holds_a_disc(&members(&dir.join("Game.7z")).unwrap()));
+    }
+
+    #[test]
+    fn firmware_of_many_files_is_one_job_that_asks_only_for_the_rest() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (seen, broken) = (asked.clone(), Arc::new(AtomicBool::new(true)));
+        let fails = broken.clone();
+        let stub = stub_server(move |target| {
+            lock(&seen).push(target.to_string());
+            let status = match fails.load(Ordering::SeqCst) && target.contains("c.nca") {
+                true => 500,
+                false => 200,
+            };
+            let kind = "application/octet-stream".to_string();
+            (status, kind, b"1234".to_vec(), false)
+        });
+        let dir = temp_dir("firmware-set");
+        let root = dir.join("bios").to_string_lossy().into_owned();
+        let manager = manager_at(&dir, 2);
+        let client =
+            RomMClient::new(&stub.base, Some(json!({"mode": "none"})), true, None).unwrap();
+        let platform = json!({"id": 3, "fs_slug": "switch"});
+        let firmware = ["a.nca", "b.nca", "c.nca"].map(|name| {
+            json!({"id": 1, "file_name": name, "file_path": "bios/switch", "file_size_bytes": 4})
+        });
+        let ask = || {
+            manager
+                .add_bios_set(&platform, "Switch firmware", &firmware, &root, &client)
+                .unwrap()
+        };
+        let ended = |job: Value, status: &str| {
+            wait_for(|| {
+                let jobs = manager.list();
+                let row = jobs.iter().find(|row| row["id"] == job["id"]).unwrap();
+                row["status"] == status
+            });
+        };
+        let first = ask().unwrap();
+        assert_eq!(first["total"], 12);
+        assert_eq!(first["name"], "Switch firmware");
+        ended(first, "error");
+        let folder = dir.join("bios/switch");
+        assert!(folder.join("b.nca").is_file() && !folder.join("c.nca").exists());
+        assert!(!folder.join("c.nca.part").exists());
+
+        broken.store(false, Ordering::SeqCst);
+        lock(&asked).clear();
+        let second = ask().unwrap();
+        assert_eq!(second["total"], 4);
+        ended(second, "done");
+        assert_eq!(lock(&asked).len(), 1);
+        assert_eq!(fs::read(folder.join("c.nca")).unwrap(), b"1234");
+        assert!(ask().is_none());
+    }
+
+    #[test]
     fn a_disc_tree_keeps_its_shape_and_no_member_leaves_the_folder() {
+        let ps3 = |name: &str| holds_a_disc(&[(name.to_string(), 1)]);
+        assert!(ps3("Game (USA)/PS3_GAME/USRDIR/EBOOT.BIN") && ps3("PS3_GAME\\PARAM.SFO"));
+        assert!(!ps3("Game (USA)/PS3_GAME.txt"));
         let dir = temp_dir("shape");
         fs::create_dir_all(dir.join("a/PS3_GAME")).unwrap();
         unwrap_folder(&dir.join("a"));

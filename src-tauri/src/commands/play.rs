@@ -136,10 +136,13 @@ impl PlayState {
             stopped = ask(false);
             if stopped {
                 log(format!("stopping rom {} ({why})", session["rom_id"]));
+                let leader = lock(&process).id();
                 let until = Instant::now() + PATIENCE;
-                while ended(&process).is_none() {
+                while ended(&process).is_none() || launching::group_runs(leader) {
                     if Instant::now() >= until {
-                        ask(true);
+                        if !ask(true) {
+                            launching::end_group(leader);
+                        }
                         break;
                     }
                     std::thread::sleep(TICK);
@@ -222,8 +225,14 @@ fn is_core(plan: &Value, core: &str) -> bool {
 }
 
 /// Give the emulator what it needs to reach the game and not its own setup.
-/// None of it may stop a launch.
-fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path) {
+/// None of it may stop a launch.  Returns a system update that the emulator has
+/// to install itself.
+fn make_ready(
+    library: &EmuLibrary,
+    emulator: &str,
+    platform: &str,
+    file: &Path,
+) -> Option<PathBuf> {
     let tell = |doing: &str, method: &str, payload: Value| match library.call(method, &payload) {
         Ok(answer) => Some(answer),
         Err(error) => {
@@ -262,14 +271,14 @@ fn make_ready(library: &EmuLibrary, emulator: &str, platform: &str, file: &Path)
         );
     }
     let bios = json!({"platform": platform, "emulator": emulator, "dry_run": false});
-    if let Some(done) = tell("BIOS files", "bios.repair", bios) {
-        for (key, doing) in [("copied", "copied"), ("failed", "could not copy")] {
-            for row in done[key].as_array().into_iter().flatten() {
-                let name = row["name"].as_str().or(row.as_str()).unwrap_or("a file");
-                log(format!("play: {doing} BIOS {name} for {emulator}"));
-            }
+    let done = tell("BIOS files", "bios.repair", bios)?;
+    for (key, doing) in [("copied", "copied"), ("failed", "could not copy")] {
+        for row in done[key].as_array().into_iter().flatten() {
+            let name = row["name"].as_str().or(row.as_str()).unwrap_or("a file");
+            log(format!("play: {doing} BIOS {name} for {emulator}"));
         }
     }
+    done["installers"][0]["path"].as_str().map(PathBuf::from)
 }
 
 /// Android keeps games in shared storage, where emulators can read them: a
@@ -537,6 +546,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     }
     // A dry run only says what would be started, so it changes nothing.
     let mut file = discs::playable(Path::new(&or_empty(installed.get("path"))), !asked.dry_run);
+    file = discs::readable_by(&launcher, file, !asked.dry_run);
     if !asked.dry_run && discs::is_romset(&platform) {
         if let Some(archive) = discs::repack(&file) {
             let size = ["fs_size_bytes", "size"].map(|key| int_of(game.rom.get(key)));
@@ -571,8 +581,9 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
             return Err(error);
         }
     }
+    let mut system_update = None;
     if !asked.dry_run && !launcher.is_empty() {
-        make_ready(&library, &launcher, &platform, &file);
+        system_update = make_ready(&library, &launcher, &platform, &file);
     }
     phases.mark("setup");
 
@@ -645,6 +656,9 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     let fullscreen = launching::fullscreen_enabled(&launch["fullscreen"], &emulator);
     if fullscreen {
         launching::apply_fullscreen(&mut command, &emulator);
+        if !asked.dry_run {
+            launching::fullscreen_setting(&command, &emulator, &crate::domain::paths::home_dir());
+        }
     }
     let display = or_empty(launch.get("display"));
     #[cfg(target_os = "linux")]
@@ -699,7 +713,27 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     if !launching::exists(&command[0]) {
         return Err(refused(format!("The {title} launcher is missing.")));
     }
-    let pad = inputs::prepare(&emulator, &core.play.data);
+    let home = crate::domain::paths::home_dir();
+    let output = core.play.data.join("launcher.log");
+    match launching::first_start(&command, &emulator, &home) {
+        Ok(true) => log(format!("play rom {rom_id}: wrote {title}'s first settings")),
+        Ok(false) => {}
+        Err(error) => log(format!(
+            "play rom {rom_id}: {title}'s first settings: {error}"
+        )),
+    }
+    if let Some(update) = system_update.filter(|_| emulator == "rpcs3") {
+        if cfg!(target_os = "linux")
+            && launching::install_ps3_firmware(&command, &env, &update, &home, &output)
+                .map_err(refused)?
+        {
+            log(format!(
+                "play rom {rom_id}: RPCS3 installed the PS3 system files"
+            ));
+        }
+    }
+    let sandboxed = launching::is_sandboxed(&command);
+    let pad = inputs::prepare(&emulator, sandboxed, &core.play.data);
     if pad["changed"] == true {
         log(format!("play rom {rom_id}: bound {}", pad["profile"]));
     } else if pad["reason"].as_str().is_some_and(|why| !why.is_empty()) {
@@ -717,7 +751,6 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     let told = format!("play rom {rom_id}: {}", phases.1.join(", "));
     core.downloads.log(&told);
 
-    let output = core.play.data.join("launcher.log");
     let started = SystemTime::now();
     let cwd = or_empty(plan.get("cwd"));
     let child = launching::spawn(&command, &env, &cwd, &output)
@@ -739,7 +772,10 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         let tail = lines.as_array().into_iter().flatten();
         let tail: Vec<_> = tail.map(|line| or_empty(Some(line))).collect();
         let tail = tail.join("\n").trim().to_string();
-        let hint = launching::failure_hint(&emulator, &tail);
+        let hint = match launching::missing_bios(mapping) {
+            hint if hint.is_empty() => launching::failure_hint(&emulator, &tail).to_string(),
+            hint => hint,
+        };
         let message = format!("{title} stopped right after starting (exit {code}). {tail} {hint}");
         let mut error = refused(message.trim_end().into());
         error.extra.insert("launch_log".into(), lines);
@@ -778,6 +814,12 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     let (core, parts) = (core.clone(), game.parts());
     std::thread::spawn(move || {
         while ended(&process).is_none() {
+            std::thread::sleep(TICK);
+        }
+        // A sandboxed emulator can outlive what started it, with its save
+        // still to write. Not for long: what else it started may stay.
+        let until = Instant::now() + PATIENCE;
+        while launching::group_runs(pid) && Instant::now() < until {
             std::thread::sleep(TICK);
         }
         core.play.finish(&process);
@@ -980,6 +1022,35 @@ mod tests {
         assert_eq!(play.session(), json!({"active": false}));
         launching::end(&mut lock(&old), true);
         lock(&old).wait().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// As `flatpak run` does: what was started ends at the signal, and the
+    /// emulator it started does not.
+    #[cfg(unix)]
+    #[test]
+    fn stopping_ends_an_emulator_that_outlives_its_wrapper() {
+        let dir = super::super::core::tests::temp_dir("play-group");
+        let play = PlayState::new(&dir);
+        let script = "sh -c 'trap \"\" TERM; echo up; while :; do sleep 0.1; done' & \
+                      trap 'exit 0' TERM; while :; do sleep 0.1; done";
+        let command = ["sh", "-c", script].map(String::from);
+        let log = dir.join("launcher.log");
+        let child = launching::spawn(&command, &Default::default(), "", &log).unwrap();
+        let leader = child.id();
+        let process: Process = Arc::new(Mutex::new(child));
+        let up = || std::fs::read_to_string(&log).is_ok_and(|text| text.contains("up"));
+        while !up() {
+            std::thread::sleep(TICK);
+        }
+        play.begin(json!({"active": true, "rom_id": 1}), &process);
+        assert_eq!(play.stop("test")["stopped"], true);
+        assert!(ended(&process).is_some());
+        let until = Instant::now() + PATIENCE;
+        while launching::group_runs(leader) && Instant::now() < until {
+            std::thread::sleep(TICK);
+        }
+        assert!(!launching::group_runs(leader));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
