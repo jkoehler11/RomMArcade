@@ -10,27 +10,70 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Map, Value};
 
 use crate::domain::controllers::sdl_pads;
+use crate::domain::pad_bindings::{raw_buttons, Raw};
 
 pub const PROFILE_NAME: &str = "RomMArcade Pad";
 
-const PAD_BINDINGS: &[(&str, &str)] = &[
-    ("button_a", "button:1"),
-    ("button_b", "button:0"),
-    ("button_x", "button:3"),
-    ("button_y", "button:2"),
-    ("button_zl", "button:4"),
-    ("button_zr", "button:5"),
-    ("button_select", "button:6"),
-    ("button_start", "button:7"),
-    ("button_up", "hat:0,direction:up"),
-    ("button_down", "hat:0,direction:down"),
-    ("button_left", "hat:0,direction:left"),
-    ("button_right", "hat:0,direction:right"),
-    ("button_l", "axis:2,threshold:0.5,direction:+"),
-    ("button_r", "axis:5,threshold:0.5,direction:+"),
-    ("circle_pad", "axis_x:0,axis_y:1,deadzone:0.100000"),
-    ("c_stick", "axis_x:3,axis_y:4,deadzone:0.100000"),
+/// Azahar's buttons, SDL's names for the ones they are on, and an Xbox pad's
+/// numbers for a pad SDL has no layout for.
+const PAD_BINDINGS: &[(&str, &str, &str)] = &[
+    ("button_a", "b", "button:1"),
+    ("button_b", "a", "button:0"),
+    ("button_x", "y", "button:3"),
+    ("button_y", "x", "button:2"),
+    ("button_zl", "leftshoulder", "button:4"),
+    ("button_zr", "rightshoulder", "button:5"),
+    ("button_select", "back", "button:6"),
+    ("button_start", "start", "button:7"),
+    ("button_up", "dpup", "hat:0,direction:up"),
+    ("button_down", "dpdown", "hat:0,direction:down"),
+    ("button_left", "dpleft", "hat:0,direction:left"),
+    ("button_right", "dpright", "hat:0,direction:right"),
+    (
+        "button_l",
+        "lefttrigger",
+        "axis:2,threshold:0.5,direction:+",
+    ),
+    (
+        "button_r",
+        "righttrigger",
+        "axis:5,threshold:0.5,direction:+",
+    ),
+    (
+        "circle_pad",
+        "leftx,lefty",
+        "axis_x:0,axis_y:1,deadzone:0.100000",
+    ),
+    (
+        "c_stick",
+        "rightx,righty",
+        "axis_x:3,axis_y:4,deadzone:0.100000",
+    ),
 ];
+
+/// Where a pad has the buttons `sdl` names, in Azahar's words.
+fn pad_base(mapping: &str, sdl: &str) -> Option<String> {
+    let raw = raw_buttons(mapping);
+    if let Some((x, y)) = sdl.split_once(',') {
+        let (Raw::Axis(x), Raw::Axis(y)) = (*raw.get(x)?, *raw.get(y)?) else {
+            return None;
+        };
+        return Some(format!("axis_x:{x},axis_y:{y},deadzone:0.100000"));
+    }
+    Some(match *raw.get(sdl)? {
+        Raw::Button(number) => format!("button:{number}"),
+        Raw::Axis(number) => format!("axis:{number},threshold:0.5,direction:+"),
+        Raw::Hat(hat, direction) => {
+            let name = match direction {
+                1 => "up",
+                2 => "right",
+                4 => "down",
+                _ => "left",
+            };
+            format!("hat:{hat},direction:{name}")
+        }
+    })
+}
 
 const PROFILE_EXTRAS: &[(&str, &str)] = &[
     ("motion_device", "engine:cemuhookudp"),
@@ -89,6 +132,24 @@ pub fn azahar_config_path(home: Option<&Path>) -> PathBuf {
         return flatpak;
     }
     native
+}
+
+/// The settings of the Azahar about to run.  It writes them when it closes, so
+/// before its first start there is an empty one for the pad's profile.
+fn azahar_file(home: &Path, sandboxed: bool) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let folder = match sandboxed {
+        true => ".var/app/org.azahar_emu.Azahar/config",
+        false => ".config",
+    };
+    let file = home.join(folder).join("azahar-emu/qt-config.ini");
+    if !file.exists() {
+        fs::create_dir_all(file.parent()?).ok()?;
+        fs::write(&file, "[Controls]\n").ok()?;
+    }
+    Some(file)
 }
 
 /// Every joystick SDL can see, with the GUID Azahar binds against.
@@ -325,7 +386,7 @@ fn state_path(data_root: &Path) -> PathBuf {
     data_root.join("input-profiles.json")
 }
 
-fn read_state(data_root: Option<&Path>) -> Map<String, Value> {
+pub(super) fn read_state(data_root: Option<&Path>) -> Map<String, Value> {
     let Some(root) = data_root else {
         return Map::new();
     };
@@ -338,7 +399,7 @@ fn read_state(data_root: Option<&Path>) -> Map<String, Value> {
     }
 }
 
-fn write_state(data_root: &Path, payload: &Map<String, Value>) {
+pub(super) fn write_state(data_root: &Path, payload: &Map<String, Value>) {
     if let Err(_error) = (|| -> std::io::Result<()> {
         fs::create_dir_all(data_root)?;
         let path = state_path(data_root);
@@ -425,7 +486,7 @@ fn render_controls(
     out
 }
 
-fn utc_iso() -> String {
+pub(super) fn utc_iso() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
@@ -556,8 +617,10 @@ fn ensure_azahar_pad_with(
         .1;
     kv_set(fields, "name", quote(PROFILE_NAME));
     kv_set(fields, "input_maptype", "2".to_string());
-    for (key, base) in PAD_BINDINGS {
-        kv_set(fields, key, quote(&binding_value(base, &guid)));
+    let mapping = pads_seen.first().and_then(|pad| pad["mapping"].as_str());
+    for (key, sdl, usual) in PAD_BINDINGS {
+        let base = pad_base(mapping.unwrap_or(""), sdl).unwrap_or(usual.to_string());
+        kv_set(fields, key, quote(&binding_value(&base, &guid)));
     }
     for (key, value) in PROFILE_EXTRAS.iter().chain(KEYBOARD_EXTRAS.iter()) {
         kv_setdefault(fields, key, quote(value));
@@ -621,14 +684,10 @@ fn ensure_azahar_pad_with(
 
 const RPCS3_PLAYER: &str = "Player 1 Input:";
 
-/// RPCS3's global pad file, flatpak first.
-fn rpcs3_config_path(home: &Path) -> PathBuf {
-    let file = Path::new("rpcs3/input_configs/global/Default.yml");
-    let flatpak = home.join(".var/app/net.rpcs3.RPCS3/config");
-    if flatpak.join("rpcs3").is_dir() {
-        return flatpak.join(file);
-    }
-    home.join(".config").join(file)
+/// RPCS3's global pad file.
+fn rpcs3_config_path(home: &Path, sandboxed: bool) -> PathBuf {
+    let folder = super::launching::rpcs3_folder(home, sandboxed);
+    folder.join("input_configs/global/Default.yml")
 }
 
 /// The lines below player 1: to a blank line, or a key that is not a pad's.
@@ -681,10 +740,13 @@ fn ensure_rpcs3_pad_with(target: &Path, data_root: &Path, pads_seen: &[Value]) -
         status["reason"] = json!(reason);
         status.clone()
     };
-    let names: Vec<_> = pads_seen
-        .iter()
-        .filter_map(|pad| pad["name"].as_str())
-        .collect();
+    // RPCS3 finds a pad by the name SDL's layout gives it.
+    let named = |pad: &Value| {
+        let names = [&pad["label"], &pad["name"]].map(|name| name.as_str().unwrap_or(""));
+        let name = names.into_iter().find(|name| !name.is_empty())?;
+        Some(name.to_string())
+    };
+    let names: Vec<_> = pads_seen.iter().filter_map(named).collect();
     let Some(ours) = names.first().map(|name| format!("{name} 1")) else {
         return stop("No controller is connected, so RPCS3 keeps its keyboard bindings.");
     };
@@ -693,7 +755,7 @@ fn ensure_rpcs3_pad_with(target: &Path, data_root: &Path, pads_seen: &[Value]) -
     let connected = |device: &str| {
         names
             .iter()
-            .any(|name| device == *name || device.strip_suffix(" 1") == Some(name))
+            .any(|name| device == name || device.strip_suffix(" 1") == Some(name))
     };
     match handler.as_str() {
         "SDL" if device.is_empty() || connected(&device) => return stop(""),
@@ -773,10 +835,19 @@ fn ensure_rpcs3_pad_with(target: &Path, data_root: &Path, pads_seen: &[Value]) -
 
 /// Bind a connected pad before an emulator that does not do so itself starts.
 /// Null for every other emulator.
-pub fn prepare(emulator: &str, data_root: &Path) -> Value {
+pub fn prepare(emulator: &str, sandboxed: bool, data_root: &Path) -> Value {
     match emulator {
-        "azahar" => ensure_azahar_pad(None, false, Some(data_root)),
-        "rpcs3" => ensure_rpcs3_pad_with(&rpcs3_config_path(&home_dir()), data_root, &pads()),
+        "azahar" => {
+            let file = azahar_file(&home_dir(), sandboxed);
+            ensure_azahar_pad(file.as_deref(), false, Some(data_root))
+        }
+        "rpcs3" => {
+            let file = rpcs3_config_path(&home_dir(), sandboxed);
+            ensure_rpcs3_pad_with(&file, data_root, &pads())
+        }
+        _ if cfg!(target_os = "linux") => {
+            super::pad_bindings::prepare(emulator, sandboxed, &home_dir(), data_root, &pads())
+        }
         _ => Value::Null,
     }
 }
@@ -818,6 +889,55 @@ mod tests {
         let status = azahar_input_status_with(Some(&config), &pads);
         assert_eq!(status["ready"], json!(false));
         assert!(status["reason"].as_str().unwrap().contains("does not bind"));
+    }
+
+    #[test]
+    fn a_pads_own_layout_decides_its_numbers() {
+        // A Steam Deck has its Select where an Xbox pad has the left shoulder.
+        let (_root, config, data) = fixture("deck");
+        let mut deck = pad("Steam Deck", GUID, 0);
+        deck["mapping"] = json!(
+            "0300,Steam Deck Controller,a:b0,b:b1,back:b4,dpup:h0.1,leftshoulder:b9,\
+             lefttrigger:a4,leftx:a0,lefty:a1,rightx:a2,righty:a3,"
+        );
+        ensure_azahar_pad_with(Some(&config), false, Some(&data), &[deck]);
+        let parsed = read_config(&config);
+        let index = profile_indexes(&parsed.keys)
+            .into_iter()
+            .find(|index| profile_field(&parsed.keys, *index, "name") == PROFILE_NAME)
+            .unwrap();
+        let field = |name: &str| {
+            let value = profile_field(&parsed.keys, index, name);
+            value.split(",engine").next().unwrap().to_string()
+        };
+        assert_eq!(field("button_zl"), "button:9");
+        assert_eq!(field("button_select"), "button:4");
+        assert_eq!(field("button_l"), "axis:4,threshold:0.5,direction:+");
+        assert_eq!(field("c_stick"), "axis_x:2,axis_y:3,deadzone:0.100000");
+        assert_eq!(field("button_up"), "hat:0,direction:up");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn azahars_first_start_has_the_pad() {
+        let home = temp_dir("first-azahar");
+        let file = azahar_file(&home, true).unwrap();
+        assert!(file.starts_with(home.join(".var/app/org.azahar_emu.Azahar")));
+        let pads = [pad("Xbox 360 Controller", GUID, 0)];
+        let told = ensure_azahar_pad_with(Some(&file), false, Some(&home), &pads);
+        assert_eq!(told["changed"], true);
+        assert_eq!(told["ready"], true, "{told}");
+        assert_eq!(azahar_file(&home, true).unwrap(), file);
+    }
+
+    #[test]
+    fn rpcs3_is_told_the_name_it_looks_for() {
+        let root = temp_dir("rpcs3-label");
+        let file = root.join("Default.yml");
+        let mut deck = pad("Steam Deck", GUID, 0);
+        deck["label"] = json!("Steam Deck Controller");
+        let told = ensure_rpcs3_pad_with(&file, &root, &[deck]);
+        assert_eq!(told["device"], "Steam Deck Controller 1");
     }
 
     #[test]

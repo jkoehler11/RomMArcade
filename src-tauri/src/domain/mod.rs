@@ -22,6 +22,7 @@ pub mod lock;
 pub mod media;
 pub mod music;
 pub mod naming;
+pub mod pad_bindings;
 pub mod pads;
 pub mod paths;
 #[cfg(target_os = "linux")]

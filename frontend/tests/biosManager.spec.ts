@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { computed, reactive, ref } from 'vue'
 
@@ -37,6 +37,7 @@ vi.mock('@tanstack/vue-query', () => ({
 vi.mock('@/api/client', () => ({
   api: {
     bios: vi.fn(),
+    biosSet: vi.fn(),
     deleteFirmware: vi.fn(),
     deleteLocalBios: vi.fn(),
     firmware: vi.fn(),
@@ -139,6 +140,89 @@ describe('the BIOS manager dialog', () => {
     } finally {
       PLATFORM.local.bios_status = previousStatus
       DATA.firmware = previousFirmware
+    }
+  })
+
+  describe('firmware that is many files', () => {
+    const KEYS = [
+      { name: 'prod.keys', status: 'present' },
+      { name: 'title.keys', status: 'missing' },
+    ]
+    const NCAS = Array.from({ length: 120 }, (_, index) => (
+      { id: 100 + index, file_name: `${index}.CNMT.nca`, file_size_bytes: 1024 * 1024 }
+    ))
+    const local = PLATFORM.local as Record<string, unknown>
+    const before = { ...local }
+    const previousFirmware = DATA.firmware
+
+    function mountWith(status: string, installed = false) {
+      local.bios_status = [...KEYS, { name: 'Switch firmware', status, pattern: '*.nca', min_files: 100 }]
+      local.bios_missing = status === 'present' ? [] : ['Switch firmware']
+      DATA.firmware = { firmware: [
+        { id: 1, file_name: 'prod.keys', file_size_bytes: 100, installed: true },
+        ...NCAS.map((file) => ({ ...file, installed })),
+      ] }
+      return mountDialog()
+    }
+
+    afterEach(() => {
+      for (const key of Object.keys(local)) delete local[key]
+      Object.assign(local, before)
+      DATA.firmware = previousFirmware
+    })
+
+    it('says the firmware is missing and fetches it as one download', async () => {
+      vi.mocked(api.biosSet).mockResolvedValue({ downloads: [] })
+      const wrapper = mountWith('missing')
+      const row = wrapper.findAll('.bios-required .bios-row')[2]!
+      expect(row.text()).toContain('Switch firmware')
+      expect(row.text()).toContain('120 files')
+      expect(row.find('.chip').exists()).toBe(false)
+      await row.find('button').trigger('click')
+      expect(api.biosSet).toHaveBeenCalledWith(12, 'Switch firmware')
+    })
+
+    it('believes this machine over the platform list, which can be minutes old', () => {
+      const previous = DATA['bios-local']
+      try {
+        const bios_status = [{ name: 'Switch firmware', status: 'missing', pattern: '*.nca', min_files: 100 }]
+        DATA['bios-local'] = { files: [], folder: '', bios_status, bios_missing: ['Switch firmware'] }
+        const rows = mountWith('present').findAll('.bios-required .bios-row')
+        expect(rows).toHaveLength(1)
+        expect(rows[0]!.find('button').text()).toContain('Download')
+      } finally {
+        DATA['bios-local'] = previous
+      }
+    })
+
+    it('offers the rest when only part of it is here', () => {
+      const row = mountWith('incomplete').findAll('.bios-required .bios-row')[2]!
+      expect(row.find('button').text()).toContain('Download')
+    })
+
+    it('calls a file the emulator runs without optional, not missing', () => {
+      const wrapper = mountWith('present', true)
+      const row = wrapper.findAll('.bios-required .bios-row')[1]!
+      expect(row.text()).toContain('title.keys')
+      expect(row.find('.chip').text()).toBe('Optional')
+      expect(wrapper.text()).toContain('Required but not in RomM · 0')
+      expect(wrapper.find('.bios-required').text()).not.toContain('Missing')
+    })
+
+    it('lists the set once, and its files when a filter asks for them', () => {
+      const names = mountWith('present', true).findAll('.bios-name').map((node) => node.text())
+      expect(names.filter((name) => name === 'Switch firmware')).toHaveLength(2)
+      expect(names.some((name) => name.endsWith('.nca'))).toBe(false)
+    })
+  })
+
+  it('says how many files a long list leaves out', () => {
+    const previous = DATA.firmware
+    try {
+      DATA.firmware = { firmware: Array.from({ length: 9 }, (_, id) => ({ id, file_name: `${id}.bin` })) }
+      expect(mountDialog().text()).toContain('3 more. Type a name in the filter to find one.')
+    } finally {
+      DATA.firmware = previous
     }
   })
 

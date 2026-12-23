@@ -106,7 +106,8 @@ const GAMEPAD_BUTTON_CODES: &[usize] = &[
 
 const ABS_HAT0X: usize = 0x10;
 const ABS_HAT0Y: usize = 0x11;
-const SDL_INIT_JOYSTICK: u32 = 0x0000_0200;
+/// Joysticks, and SDL's knowledge of which button is which on them.
+const SDL_INIT_PADS: u32 = 0x0000_0200 | 0x0000_2000;
 static SDL_LOCK: Mutex<()> = Mutex::new(());
 
 fn text(value: Option<&Value>) -> String {
@@ -393,7 +394,8 @@ fn load_sdl() -> Option<libloading::Library> {
     None
 }
 
-/// Every joystick SDL can see, with the GUID Azahar binds against.
+/// Every joystick SDL can see, with the GUID, name and layout emulators bind
+/// against.  `label` and `mapping` are empty for one SDL has no layout for.
 pub fn sdl_pads() -> Vec<Value> {
     let lock = SDL_LOCK.lock();
     let _guard = match lock {
@@ -408,9 +410,24 @@ pub fn sdl_pads() -> Vec<Value> {
         else {
             return Vec::new();
         };
-        if init(SDL_INIT_JOYSTICK) != 0 {
+        if init(SDL_INIT_PADS) != 0 {
             return Vec::new();
         }
+        type Text = unsafe extern "C" fn(c_int) -> *const c_char;
+        let label_fn = library
+            .get::<Text>(b"SDL_GameControllerNameForIndex\0")
+            .ok();
+        // The caller frees this one.
+        let mapping_fn = library
+            .get::<Text>(b"SDL_GameControllerMappingForDeviceIndex\0")
+            .ok();
+        let free = library
+            .get::<unsafe extern "C" fn(*mut std::ffi::c_void)>(b"SDL_free\0")
+            .ok();
+        let owned = |text: *const c_char| match text.is_null() {
+            true => String::new(),
+            false => CStr::from_ptr(text).to_string_lossy().into_owned(),
+        };
         let mut out: Vec<Value> = Vec::new();
         if let (Ok(num), Ok(name_fn), Ok(guid_fn)) = (
             library.get::<unsafe extern "C" fn() -> c_int>(b"SDL_NumJoysticks\0"),
@@ -420,12 +437,16 @@ pub fn sdl_pads() -> Vec<Value> {
         ) {
             let count = num();
             for index in 0..count.clamp(0, 16) {
-                let name_pointer = name_fn(index);
-                let name = if name_pointer.is_null() {
-                    String::new()
-                } else {
-                    CStr::from_ptr(name_pointer).to_string_lossy().into_owned()
-                };
+                let name = owned(name_fn(index));
+                let label = label_fn.as_ref().map(|label| owned(label(index)));
+                let mapping = mapping_fn.as_ref().map(|mapping| {
+                    let pointer = mapping(index);
+                    let text = owned(pointer);
+                    if let Some(free) = free.as_ref().filter(|_| !pointer.is_null()) {
+                        free(pointer.cast_mut().cast());
+                    }
+                    text
+                });
                 let guid = guid_fn(index);
                 let guid_text: String =
                     guid.data.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -433,11 +454,13 @@ pub fn sdl_pads() -> Vec<Value> {
                     "index": index,
                     "name": name,
                     "guid": guid_text,
+                    "label": label.unwrap_or_default(),
+                    "mapping": mapping.unwrap_or_default(),
                 }));
             }
         }
         if let Ok(quit) = library.get::<unsafe extern "C" fn(c_uint)>(b"SDL_QuitSubSystem\0") {
-            quit(SDL_INIT_JOYSTICK);
+            quit(SDL_INIT_PADS);
         }
         out
     }

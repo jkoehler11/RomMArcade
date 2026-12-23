@@ -480,6 +480,7 @@ impl RomMClient {
         rom_id: i64,
         file_name: &str,
         offset: u64,
+        idle: Duration,
     ) -> Result<Response, RomMError> {
         let headers: Vec<(String, String)> = if offset > 0 {
             vec![("Range".to_string(), format!("bytes={offset}-"))]
@@ -487,7 +488,7 @@ impl RomMClient {
             Vec::new()
         };
         let path = Self::content_path(rom_id, file_name);
-        self.open_stream(&path, Duration::from_secs(90), &headers)
+        self.open_stream(&path, idle, &headers)
     }
 
     pub fn open_firmware(&self, firmware_id: i64, file_name: &str) -> Result<Response, RomMError> {
