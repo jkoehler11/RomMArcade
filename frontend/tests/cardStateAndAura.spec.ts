@@ -88,7 +88,7 @@ describe('hero cover aura', () => {
     expect(wrapper.get('.hero-aura.hero-banner img').attributes('src')).toBe('/api/hero/116')
   })
 
-  it('falls back to the blurred cover aura when the banner fails to load', async () => {
+  it('falls back to the stock banner when the banner fails to load', async () => {
     const detail = { ...(rom() as RomDetail), hero: '/api/hero/116', hero_source: 'fanart' }
     const wrapper = mount(GameHero, {
       props: { rom: detail, platformSlug: 'snes' },
@@ -97,22 +97,28 @@ describe('hero cover aura', () => {
     await wrapper.get('.hero-banner img').trigger('error')
     expect(wrapper.find('.hero-banner').exists()).toBe(false)
     expect(wrapper.get('.game-hero').classes()).not.toContain('has-banner')
-    expect(wrapper.get('.hero-aura img').attributes('src')).toBe('/api/cover/116?size=large')
+    expect(wrapper.get('.stock-light').attributes('src')).toBe('/api/cover/116?size=small')
   })
 
-  it('lays the cover art behind the game hero only when the game has a cover', () => {
-    const detail = rom() as RomDetail
-    const withCover = mount(GameHero, {
-      props: { rom: detail, platformSlug: 'snes' },
+  it('draws the console in the cover\'s light when a game has no banner', async () => {
+    const detail = rom({ platform_slug: 'snes', platform_fs_slug: 'super-nintendo' }) as RomDetail
+    const hero = (over: Partial<RomDetail> = {}) => mount(GameHero, {
+      props: { rom: { ...detail, ...over } as RomDetail, platformSlug: 'snes' },
       global: { stubs: { GameHeroStats: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
     })
-    expect(withCover.get('.hero-aura img').attributes('src')).toBe('/api/cover/116?size=large')
+    const icon = '/api/platform-icon/snes?alt=super-nintendo'
 
-    const noCover = mount(GameHero, {
-      props: { rom: { ...detail, cover: false } as RomDetail, platformSlug: 'snes' },
-      global: { stubs: { GameHeroStats: true, RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
-    })
-    expect(noCover.find('.hero-aura').exists()).toBe(false)
+    const withCover = hero()
+    expect(withCover.get('.game-hero').classes()).not.toContain('has-banner')
+    expect(withCover.get('.stock-light').attributes('src')).toBe('/api/cover/116?size=small')
+    expect(withCover.get('.stock-console').attributes('src')).toBe(icon)
+
+    const noCover = hero({ cover: false })
+    expect(noCover.get('.stock-light').attributes('src')).toBe(icon)
     expect(noCover.find('.cover-fallback').exists()).toBe(true)
+    await noCover.get('.stock-console').trigger('error')
+    expect(noCover.find('.stock-console').exists()).toBe(false)
+
+    expect(hero({ hero: '/api/hero/116' }).find('.stock-banner').exists()).toBe(false)
   })
 })
