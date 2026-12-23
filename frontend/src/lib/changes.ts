@@ -249,6 +249,14 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Dreamcast memory cards made in RetroArch show under their game again and sync with RomM.' },
     { text: 'On Android, the Emulators page says where to sign in to RetroAchievements inside each emulator.' },
   ],
+  '0.27.0': [
+    { text: 'Link a phone to this machine from Settings, then Phone, and manage its games from the phone.' },
+    { text: 'Pick a linked machine at the top of the phone app and Install, Play and Uninstall happen on that machine, along with its saves, emulators and BIOS files.' },
+    { text: 'RomMArcade runs on Google TV: it starts in Big Picture, works with the remote and is set up with your phone.' },
+    { text: 'Installed can be sorted by game size, largest first.' },
+    { text: 'On KDE Plasma 6, games open on the monitor you chose, whichever emulator plays them.' },
+    { text: 'RomMArcade has a new joystick icon.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

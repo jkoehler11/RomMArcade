@@ -891,6 +891,15 @@ pub fn play_from(core: &Arc<CoreState>, body: &Value) -> Result<Value, CommandEr
     play(core, rom_id, &asked)
 }
 
+/// `POST /api/roms/{id}/states/{state}/play`.
+pub fn play_state_from(core: &Arc<CoreState>, rom: i64, state: i64) -> Result<Value, CommandError> {
+    let asked = Asked {
+        state: Some(state),
+        ..Default::default()
+    };
+    play(core, rom, &asked)
+}
+
 type Core<'a> = tauri::State<'a, Arc<CoreState>>;
 type Answer = Result<Value, CommandError>;
 
@@ -911,11 +920,7 @@ pub fn core_game_session(core: Core<'_>) -> Value {
 
 #[tauri::command]
 pub async fn core_state_play(core: Core<'_>, rom: i64, state: i64) -> Answer {
-    let asked = Asked {
-        state: Some(state),
-        ..Default::default()
-    };
-    away(core, move |core| play(core, rom, &asked)).await
+    away(core, move |core| play_state_from(core, rom, state)).await
 }
 
 #[cfg(test)]

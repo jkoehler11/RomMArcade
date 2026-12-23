@@ -8,6 +8,7 @@ import InputText from 'primevue/inputtext'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineId, machineLabel } from '@/api/machine'
 import type { EmulationJob, Emulator, Platform } from '@/api/types'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
@@ -231,12 +232,12 @@ async function install(row: Emulator, own = false): Promise<void> {
   // `own`: the emulator's own build, downloaded here. A TV has it as a second way.
   const method = own ? apkMethod(row) : (row.install_methods || []).find((entry) => entry.applicable && entry.available)
   if (!method) {
-    const source = installSource(row, android)
+    const source = installSource(row, android.value)
     if (source) {
       try {
         await api.androidOpenUrl(source)
         toasts.toast(
-          `Install ${row.name} from ${installLabel(row, android)}. The list refreshes when you come back.`,
+          `Install ${row.name} from ${installLabel(row, android.value)}. The list refreshes when you come back.`,
           'info',
         )
         refreshWhenBackFromStore()
@@ -245,7 +246,7 @@ async function install(row: Emulator, own = false): Promise<void> {
       }
       return
     }
-    toasts.toast(`No install method is available for ${row.name} on this machine.`, 'bad')
+    toasts.toast(`No install method is available for ${row.name} on ${machineLabel.value}.`, 'bad')
     return
   }
   busy.value = `install-${row.id}`
@@ -268,7 +269,7 @@ async function install(row: Emulator, own = false): Promise<void> {
 
 function uninstall(row: Emulator): void {
   confirm.require({
-    message: `Remove ${row.name} from this machine? Its saves and settings stay where they are.`,
+    message: `Remove ${row.name} from ${machineLabel.value}? Its saves and settings stay where they are.`,
     header: `Uninstall ${row.name}`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',
@@ -424,7 +425,8 @@ async function checkUpdates(): Promise<void> {
 // Keep the editable layout and account in step with the answers the service gave.
 watch(layout, hydrateLayout, { immediate: true })
 watch(accounts, hydrateCheevos, { immediate: true })
-const android = isAndroidShell()
+// A linked machine installs by its own methods, not this phone's.
+const android = computed(() => isAndroidShell() && !machineId.value)
 </script>
 
 <template>

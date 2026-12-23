@@ -10,6 +10,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineId, machineLabel } from '@/api/machine'
 import type { Core, EmulationJob, Emulator, Platform } from '@/api/types'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useToasts } from '@/composables/useToasts'
@@ -95,7 +96,7 @@ const cores = computed(() => coresQuery.data.value)
 const coreInstalled = computed<Core[]>(() => coresForPlatform(cores.value))
 const corePreferred = computed<string[]>(() => (cores.value?.preferred as string[]) || [])
 // Android: only RetroArch itself can add or remove its cores.
-const coresByHand = computed(() => (cores.value?.can_install === false && android ? String(cores.value.install_note || '') : ''))
+const coresByHand = computed(() => (cores.value?.can_install === false && android.value ? String(cores.value.install_note || '') : ''))
 const coreMissing = computed<string[]>(() => (cores.value?.missing as string[]) || [])
 const saves = computed(() => savesQuery.data.value || {})
 const configs = computed(() => configsQuery.data.value?.configs || [])
@@ -172,12 +173,12 @@ async function install(row: Emulator, own = false): Promise<void> {
   // `own`: the emulator's own build, downloaded here. A TV has it as a second way.
   const method = own ? apkMethod(row) : (row.install_methods || []).find((entry) => entry.applicable && entry.available)
   if (!method) {
-    const source = installSource(row, android)
+    const source = installSource(row, android.value)
     if (source) {
       try {
         await api.androidOpenUrl(source)
         toasts.toast(
-          `Install ${row.name} from ${installLabel(row, android)}. The list refreshes when you come back.`,
+          `Install ${row.name} from ${installLabel(row, android.value)}. The list refreshes when you come back.`,
           'info',
         )
         refreshWhenBackFromStore()
@@ -186,7 +187,7 @@ async function install(row: Emulator, own = false): Promise<void> {
       }
       return
     }
-    toasts.toast(`No install method is available for ${row.name} on this machine.`, 'bad')
+    toasts.toast(`No install method is available for ${row.name} on ${machineLabel.value}.`, 'bad')
     return
   }
   busy.value = `install-${row.id}`
@@ -209,7 +210,7 @@ async function install(row: Emulator, own = false): Promise<void> {
 
 function uninstall(row: Emulator): void {
   confirm.require({
-    message: `Remove ${row.name} from this machine? Its saves and settings stay where they are.`,
+    message: `Remove ${row.name} from ${machineLabel.value}? Its saves and settings stay where they are.`,
     header: `Uninstall ${row.name}`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',
@@ -297,7 +298,8 @@ watch(() => props.visible, (open) => {
   tab.value = props.initialTab || 'emulator'
   void Promise.all([infoQuery.refetch(), emulatorsQuery.refetch(), updatesQuery.refetch(), savesQuery.refetch(), inputQuery.refetch()])
 })
-const android = isAndroidShell()
+// A linked machine installs by its own methods, not this phone's.
+const android = computed(() => isAndroidShell() && !machineId.value)
 </script>
 
 <template>

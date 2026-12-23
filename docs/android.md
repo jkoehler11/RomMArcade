@@ -202,7 +202,14 @@ and a declined or expired one gets **New code**.
 ### Managing its games
 
 Pick the machine in the picker to see its installed games and downloads, uninstall a game or cancel a
-download. To add one, open the game on the phone and press **Install** beside the machine's name.
+download. To add one, open the game anywhere in the app and press **Install**.
+
+**While a machine is picked, the app acts on it.** Install, Play and Uninstall, the downloads, saves and
+states, emulators and BIOS files are all that machine's, and games show whether they are installed
+there. Pick **This phone** to go back. Settings, sign-ins, favorites and notes stay the phone's. Playing
+and everything else past installing need 0.27.0 or newer on the machine; an
+older one says it has to be updated. Two things have to be done at the machine: signing in to
+RetroAchievements with a password, and patching with a file that is not in RomM.
 
 The machine has to be online: RomMArcade running on it (its window may be closed to the tray), on the
 same network as the phone. When it is not, its page says **Offline** and nothing can be changed. Both
@@ -217,11 +224,11 @@ The QR code holds a secret that is never sent over the network. The phone signs 
 each request works once, and the machine signs its answers. A machine listens (TCP and UDP port 27846,
 or another TCP port when that is taken) only while a phone is linked, and answers nobody else. The
 kiosk PIN is needed to show a code and not asked again on the phone. Requests are signed, not
-encrypted, so someone on your network could see which games are listed.
+encrypted, so someone on your network could see which games are listed, and what is asked of the machine.
 
 ## What is not there yet
 
-- Starting a game on a linked machine, or changing its settings, from the phone (#627).
+- Changing a linked machine's settings from the phone (#627).
 - Managing a machine from another network.
 - On a TV: Dolphin's save folder, which is connected with a file picker TVs do not have.
 - Kiosk mode, the tray, window controls and the Windows/Linux updater are desktop features and

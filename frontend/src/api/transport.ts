@@ -7,6 +7,7 @@
  * `docs/rewrite-parity.md` has a row for each route.
  */
 import { isTauri } from '@/lib/tauri'
+import { machineRoute } from './machine'
 
 export class TransportError extends Error {
   readonly status: number
@@ -689,7 +690,7 @@ export async function invokeRoute(
   if (!route) return { handled: false }
   const { invoke } = await import('@tauri-apps/api/core')
   try {
-    const payload = await invoke<unknown>(route.command, route.args)
+    const payload = await machineRoute((command, args) => invoke<unknown>(command, args), route)
     return { handled: true, payload }
   } catch (error) {
     if (error && typeof error === 'object' && 'error' in error) {

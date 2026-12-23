@@ -7,6 +7,7 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineId } from '@/api/machine'
 import type {
   RomDetail,
   SaveChannel,
@@ -52,8 +53,8 @@ const installed = computed(() => Boolean(props.rom.installed))
 // Dolphin on Android keeps its saves in Android/data, which Android 11+ hides
 // from other apps. Its own DocumentsProvider lets the player grant the folder
 // once; RomMArcade then mirrors it somewhere EmuLibrary can read.
-const android = isAndroidShell()
-const dolphin = computed(() => android && String(data.value?.emulator || '').toLowerCase().includes('dolphin'))
+const android = computed(() => isAndroidShell() && !machineId.value)
+const dolphin = computed(() => android.value && String(data.value?.emulator || '').toLowerCase().includes('dolphin'))
 const dolphinConnected = ref(false)
 const dolphinBusy = ref(false)
 

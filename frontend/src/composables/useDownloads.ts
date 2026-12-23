@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/vue-query'
 import { createGlobalState } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '@/api/client'
+import { machineId, machineName } from '@/api/machine'
 import type { DeeplinkTarget, InstallJob } from '@/api/types'
 import { toast } from '@/composables/useToasts'
 import { keys } from '@/api/keys'
@@ -38,14 +39,35 @@ export const useDownloadsStore = createGlobalState(() => {
     void queryClient.invalidateQueries({ queryKey: keys.romRoot })
   }
 
+  // Another machine's downloads: what it finished before is not news.
+  let fresh = false
+  watch(machineId, () => {
+    jobs.value = []
+    for (const set of [seenDone, seenError, seenCanceled, announcedCanceled]) set.clear()
+    primed.value = false
+    fresh = true
+    void refresh()
+  }, { flush: 'sync' })
+
+  function settle(next: InstallJob[]): void {
+    fresh = false
+    for (const job of next) {
+      const key = `${job.id}:${job.status}`
+      if (job.status === 'done') seenDone.add(key)
+      if (job.status === 'error') seenError.add(key)
+      if (job.status === 'canceled') seenCanceled.add(key)
+    }
+  }
+
   function apply(next: InstallJob[]): void {
+    if (fresh) settle(next)
     const hadJobs = jobs.value.length > 0
     jobs.value = next
     for (const job of next) {
       const key = `${job.id}:${job.status}`
       if (job.status === 'done' && !seenDone.has(key)) {
         seenDone.add(key)
-        toast(`${job.name || 'Game'} installed`, 'good')
+        toast(`${job.name || 'Game'} installed${machineName.value ? ` on ${machineName.value}` : ''}`, 'good')
         invalidateAfterInstall()
         for (const handler of doneHandlers) handler(job)
       }
@@ -76,13 +98,17 @@ export const useDownloadsStore = createGlobalState(() => {
   async function pollPulse(onDeeplink?: (target: DeeplinkTarget) => void): Promise<void> {
     if (document.hidden) return
     let data
+    const asked = machineId.value
     try {
       data = await api.pulse()
     } catch {
       return
     }
-    apply(data.downloads || [])
-    primed.value = true
+    // An answer from the machine picked before is not this one's.
+    if (asked === machineId.value) {
+      apply(data.downloads || [])
+      primed.value = true
+    }
     for (const notice of data.phones || []) {
       if (notice.action === 'uninstall') {
         toast(`${notice.game || 'A game'} was uninstalled from ${notice.phone}`, 'info', 7000)
@@ -126,8 +152,10 @@ export const useDownloadsStore = createGlobalState(() => {
 
   /** Draw the tray immediately after an install starts, without waiting a tick. */
   async function refresh(): Promise<void> {
+    const asked = machineId.value
     try {
-      apply((await api.downloads()).downloads || [])
+      const next = (await api.downloads()).downloads || []
+      if (asked === machineId.value) apply(next)
     } catch {
       /* the next poll will retry */
     }

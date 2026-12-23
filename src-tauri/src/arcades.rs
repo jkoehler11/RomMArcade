@@ -19,7 +19,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::commands::core::{CommandError, CoreState};
+use crate::commands::core::{int_of, CommandError, CoreState};
+use crate::commands::remote;
 use crate::domain::romm::{RomMClient, RomMError};
 use crate::link::{parse_link, send_phone, send_server};
 use crate::phones::{ask, write_private, Machine};
@@ -322,7 +323,15 @@ pub fn manage_payload(core: &CoreState, body: &Value) -> Result<Value, CommandEr
         host: field("manage_host"),
         secret: field("secret"),
     };
-    let request = body.get("request").cloned().unwrap_or_else(|| json!({}));
+    let mut request = body.get("request").cloned().unwrap_or_else(|| json!({}));
+    // An id from this phone's library goes with the name it has here, so a
+    // machine on another server refuses it instead of taking another game.
+    if request["action"] == "call" {
+        request["names"] = remote::names(core, &request["args"])?;
+    } else if body["named"] == true {
+        let rom = int_of(request.get("rom_id"));
+        request["fs_name"] = json!(remote::rom_name(core, rom)?);
+    }
     let (answer, host) = ask(&machine, &core.device_identifier, &request)?;
     if host != machine.host {
         // It moved: remember where it answered.

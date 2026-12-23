@@ -3,7 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
 import ConfirmDialog from 'primevue/confirmdialog'
+import { useQueryClient } from '@tanstack/vue-query'
 import { api, ApiError } from '@/api/client'
+import { keys } from '@/api/keys'
+import { machineChanges, machineId } from '@/api/machine'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore, type ShellGate } from '@/composables/useStatus'
@@ -43,6 +46,7 @@ const actions = useRomActions()
 const toasts = useToasts()
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 // The header box seeds the modal rather than navigating: search is one panel
 // from anywhere, and `/search/:query` stays as the deeplink a hit can open.
 const searchOpen = ref(false)
@@ -50,6 +54,16 @@ const searchOpen = ref(false)
 // server is set up.  Latched at start, so the shell does not appear under the
 // last step when the server becomes configured; leaving setup ends it.
 const firstRunStarted = ref(false)
+// Another machine is picked: everything shown was the last one's.
+watch(machineId, () => {
+  void queryClient.resetQueries()
+  void updates.loadEmulatorUpdates(false)
+})
+watch(machineChanges, () => {
+  for (const queryKey of [keys.installs, keys.platforms, keys.romsRoot, keys.romRoot]) {
+    void queryClient.invalidateQueries({ queryKey })
+  }
+})
 // `rommarcade kiosk` on a machine with no server sets it up first (#268).  The
 // lock is on already, but without a PIN it refuses nothing; with one, the
 // cabinet page asks for it before anything can be set up.

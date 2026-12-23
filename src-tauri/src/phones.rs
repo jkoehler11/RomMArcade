@@ -12,9 +12,11 @@
 //! same nonce, so the phone knows this machine sent it.  Requests are signed,
 //! not hidden: somebody on the network can read which games are listed.
 //!
-//! **What they may ask.** `answer` has the whole list: see this machine's
-//! games and downloads, install and uninstall a game, cancel a download, and
-//! unlink.  The kiosk PIN is not asked for again: showing the code needed it.
+//! **What they may ask.** `answer` has the list: see this machine's games and
+//! downloads, install and uninstall a game, cancel a download, unlink, and
+//! `call`, which plays a game and looks after saves, emulators and BIOS files
+//! (`commands/remote.rs`).  The kiosk PIN is not asked for again: showing the
+//! code needed it.
 //!
 //! **Finding the machine.** Its address can change, so a phone that gets no
 //! answer asks the network for the machine's id by broadcast.  Whoever replies
@@ -37,6 +39,7 @@ use crate::commands::core::{
     installs_payload, int_of, CommandError, CoreState,
 };
 use crate::commands::installs::{install_from, uninstall_from};
+use crate::commands::remote;
 use crate::link::{
     default_route_address, machine_name, random_key, read_request, respond, same_key,
 };
@@ -353,7 +356,12 @@ impl PhoneService {
     }
 
     /// Everything a linked phone may do here.
-    fn answer(&self, core: &CoreState, phone: &str, body: &Value) -> Result<Value, CommandError> {
+    fn answer(
+        &self,
+        core: &Arc<CoreState>,
+        phone: &str,
+        body: &Value,
+    ) -> Result<Value, CommandError> {
         match body["action"].as_str().unwrap_or("") {
             "state" => Ok(machine_state(core)),
             "install" => {
@@ -362,6 +370,10 @@ impl PhoneService {
             }
             "uninstall" => {
                 let rom = int_of(body.get("rom_id"));
+                // Named when the phone took the id from its own library.
+                if let Some(name) = body["fs_name"].as_str() {
+                    remote::same_rom(core, rom, name)?;
+                }
                 let session = core.play.session();
                 if session["active"] == true && int_of(session.get("rom_id")) == rom {
                     return Err(CommandError::new(
@@ -374,6 +386,10 @@ impl PhoneService {
                 let name = game["name"].as_str().unwrap_or("A game");
                 self.notice("uninstall", &phone_name(core, phone), name);
                 Ok(answer)
+            }
+            "call" => {
+                let command = body["command"].as_str().unwrap_or("");
+                remote::run(core, command, &body["args"], &body["names"])
             }
             "cancel" => downloads_cancel_payload(core, body["id"].as_str().unwrap_or("")),
             "clear" => Ok(downloads_clear_payload(core)),
@@ -544,9 +560,11 @@ fn exchange(
     body: &Value,
 ) -> Result<Value, CommandError> {
     let name = machine.name;
+    // Removing an emulator can take minutes; the page waits as long for its own.
+    let patience = if body["action"] == "call" { 300 } else { 60 };
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(60))
+        .timeout(Duration::from_secs(patience))
         // The machine is on this network, whatever proxy the phone has set.
         .no_proxy()
         .build()
@@ -576,7 +594,7 @@ fn exchange(
             coded(
                 504,
                 "lost",
-                format!("{name} stopped answering, so the change may not have been made. Check its list of games, then try again."),
+                format!("{name} stopped answering, so the change may not have been made. Check it, then try again."),
             )
         })?;
     if answer["error"] == "unknown_phone" {
@@ -795,6 +813,126 @@ mod tests {
         // One that is refused is not announced.
         send(&host, SECRET, json!({"action": "uninstall", "rom_id": 7})).unwrap_err();
         assert!(service.take_notices().is_empty());
+    }
+
+    fn call(command: &str, args: Value, names: Value) -> Value {
+        json!({"action": "call", "command": command, "args": args, "names": names})
+    }
+
+    fn with_zelda() -> (Arc<CoreState>, Arc<PhoneService>, String) {
+        let made = machine("http://127.0.0.1:9");
+        let server = crate::commands::core::active_server_id(made.0.status.config());
+        let library = vec![json!({"id": 7, "name": "Zelda", "fs_name": "Zelda.nes"})];
+        made.0.shelf.put(&server, library);
+        made
+    }
+
+    #[test]
+    fn a_phone_plays_a_game_only_when_both_mean_the_same_one() {
+        let (core, _service, host) = with_zelda();
+        let ask = |name: &str| {
+            let args = json!({"body": {"rom_id": 7}});
+            send(
+                &host,
+                SECRET,
+                call("core_play", args, json!({"fs_name": name})),
+            )
+            .unwrap_err()
+        };
+        for other in ["Mario.nes", ""] {
+            let error = ask(other);
+            assert_eq!(error.status, 409);
+            assert!(error.error.contains("different RomM server"), "{error:?}");
+        }
+        // The same game gets past the check, to what playing it needs.
+        assert!(!ask("Zelda.nes").error.contains("different RomM server"));
+        let names = remote::names(&core, &json!({"body": {"rom_id": 7}})).unwrap();
+        assert_eq!(names, json!({"fs_name": "Zelda.nes"}));
+    }
+
+    #[test]
+    fn a_picked_machine_is_asked_by_the_names_the_phone_knows() {
+        let (core, service, host) = with_zelda();
+        let phone = |fs_name: &str| {
+            let (core, _, _) = machine("http://127.0.0.1:9");
+            let server = crate::commands::core::active_server_id(core.status.config());
+            let library = vec![json!({"id": 7, "fs_name": fs_name})];
+            core.shelf.put(&server, library);
+            core
+        };
+        let ask = |core: &Arc<CoreState>, request: Value| {
+            let den = json!({"id": "den", "name": "Den", "manage_host": host, "secret": SECRET});
+            let path = store_path(core).with_file_name("arcades.json");
+            let list = json!({"arcades": [den], "selected": "den"}).to_string();
+            std::fs::write(path, list).unwrap();
+            let body = json!({"id": "den", "named": true, "request": request});
+            crate::arcades::manage_payload(core, &body)
+        };
+        let playtime =
+            json!({"action": "call", "command": "core_rom_playtime", "args": {"rom": 7}});
+        let uninstall = json!({"action": "uninstall", "rom_id": 7});
+        let same = phone("Zelda.nes");
+        // The machine knows a phone by its device identifier.
+        service
+            .add(&core, &same.device_identifier, "Pixel", SECRET)
+            .unwrap();
+        assert_eq!(
+            ask(&same, playtime.clone()).unwrap()["playtime"]["rom_id"],
+            json!(7)
+        );
+        assert_eq!(ask(&same, uninstall.clone()).unwrap_err().status, 404);
+        let other = phone("Mario.nes");
+        service
+            .add(&core, &other.device_identifier, "Tablet", SECRET)
+            .unwrap();
+        assert_eq!(ask(&other, playtime).unwrap_err().status, 409);
+        assert_eq!(ask(&other, uninstall).unwrap_err().status, 409);
+    }
+
+    #[test]
+    fn a_named_uninstall_checks_the_game_too() {
+        let (_core, _service, host) = with_zelda();
+        let ask = |name: &str| {
+            let body = json!({"action": "uninstall", "rom_id": 7, "fs_name": name});
+            send(&host, SECRET, body).unwrap_err().status
+        };
+        assert_eq!((ask("Mario.nes"), ask("Zelda.nes")), (409, 404));
+    }
+
+    #[test]
+    fn a_phone_reads_this_machines_play_time_and_emulators() {
+        let (_core, _service, host) = with_zelda();
+        let names = json!({"fs_name": "Zelda.nes"});
+        let answer = send(
+            &host,
+            SECRET,
+            call("core_rom_playtime", json!({"rom": 7}), names),
+        );
+        assert_eq!(answer.unwrap()["playtime"]["rom_id"], json!(7));
+        let answer = send(
+            &host,
+            SECRET,
+            call(
+                "core_emulation_platform",
+                json!({"platform": "psx"}),
+                json!({}),
+            ),
+        );
+        assert!(answer.unwrap()["emulators"].is_array());
+    }
+
+    #[test]
+    fn settings_and_passwords_are_not_for_a_phone() {
+        let (_core, _service, host) = machine("http://127.0.0.1:9");
+        let password = json!({"body": {"username": "me", "password": "secret"}});
+        for (command, args) in [
+            ("core_config_save", json!({"body": {}})),
+            ("core_lock_disable", json!({"body": {}})),
+            ("core_emulation_cheevos_login", password),
+        ] {
+            let error = send(&host, SECRET, call(command, args, json!({}))).unwrap_err();
+            assert_eq!(error.status, 400, "{command}");
+        }
     }
 
     #[test]

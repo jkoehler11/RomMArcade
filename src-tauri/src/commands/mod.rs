@@ -7,6 +7,7 @@ pub mod lock;
 pub mod music;
 pub mod platforms;
 pub mod play;
+pub mod remote;
 pub mod saves;
 pub mod search;
 pub mod settings;

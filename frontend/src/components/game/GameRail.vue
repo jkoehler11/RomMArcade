@@ -6,6 +6,7 @@ import { useConfirm } from 'primevue/useconfirm'
 import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineLabel, machineName } from '@/api/machine'
 import type { PlatformMapping, RomDetail } from '@/api/types'
 import { usePinnedGames } from '@/composables/usePinnedGames'
 import { useRomActions } from '@/composables/useRomActions'
@@ -129,7 +130,7 @@ function installOnly(): void {
 
 function uninstall(): void {
   confirm.require({
-    message: 'This removes the installed game from this machine\'s game folder. It cannot be undone from RomMArcade.',
+    message: `This removes the installed game from ${machineLabel.value}'s game folder. It cannot be undone from RomMArcade.`,
     header: `Uninstall ${props.rom.name}?`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',
@@ -288,7 +289,7 @@ void activeTab
       <div v-if="rom.release_year" class="rail-fact"><dt class="k">Year</dt><dd class="v">{{ rom.release_year }}</dd></div>
       <div class="rail-fact"><dt class="k">Size</dt><dd class="v">{{ rom.size ? fmtBytes(rom.size) : 'Unknown' }}</dd></div>
       <div v-if="rom.version" class="rail-fact"><dt class="k">Version</dt><dd class="v">{{ rom.version }}</dd></div>
-      <div class="rail-fact"><dt class="k">Here</dt><dd class="v">{{ state.installed ? 'Installed' : 'In RomM only' }}</dd></div>
+      <div class="rail-fact"><dt class="k">{{ machineName ? `On ${machineName}` : 'Here' }}</dt><dd class="v">{{ state.installed ? 'Installed' : 'In RomM only' }}</dd></div>
       <div class="rail-fact"><dt class="k">Files</dt><dd class="v">{{ (rom.files || []).length }}</dd></div>
       <div class="rail-fact"><dt class="k">File</dt><dd class="v mono">{{ rom.target_name || rom.file_name || 'None' }}</dd></div>
       <div v-if="gameFolder" class="rail-fact"><dt class="k">Folder</dt><dd class="v mono">{{ gameFolder }}{{ mapping.exists ? '' : ' · created on install' }}</dd></div>

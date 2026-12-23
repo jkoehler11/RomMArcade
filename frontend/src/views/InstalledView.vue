@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import Select from 'primevue/select'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
+import { machineLabel } from '@/api/machine'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useInstallsQuery, usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
@@ -104,7 +105,7 @@ async function checkFiles(): Promise<void> {
 
 <template>
   <PageHeader
-    eyebrow="On this machine"
+    :eyebrow="`On ${machineLabel}`"
     title="Installed"
     :sub="installsQuery.installs.value.length
       ? `${plural(installsQuery.installs.value.length, 'game')} ready to play${!playable ? ' (emulation off)' : ''}`
@@ -150,7 +151,7 @@ async function checkFiles(): Promise<void> {
       v-else-if="roms.length"
       glyph="download"
       title="No install has those genres"
-      :body="`Nothing on this machine is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
+      :body="`Nothing on ${machineLabel} is labelled ${genres.join(', ')}. Remove a pill to see the rest.`"
     >
       <button class="btn" type="button" @click="setGenres([])">Clear the genre filter</button>
     </EmptyState>
