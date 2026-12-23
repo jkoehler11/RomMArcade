@@ -1530,6 +1530,21 @@ export interface PairStart {
   [key: string]: unknown
 }
 
+/** One thing RomMArcade asks RomM to let it do. */
+export interface ServerPermission {
+  scope: string
+  words: string
+  granted: boolean
+  /** False when the RomM account lacks it, so pairing again can't bring it. */
+  account_has: boolean
+}
+
+export interface ServerPermissions {
+  /** False when RomM doesn't say which scopes the token in use has. */
+  known: boolean
+  permissions: ServerPermission[]
+}
+
 /** An arcade this phone linked (#626): an entry of the machine picker. */
 export interface LinkedArcade {
   id: string

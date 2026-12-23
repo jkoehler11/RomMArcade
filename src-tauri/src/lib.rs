@@ -24,6 +24,7 @@ pub mod link;
 #[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod native;
+pub mod permissions;
 pub mod phones;
 // No tray on Android: closing the app is the system's job there.
 #[cfg(desktop)]
@@ -227,6 +228,7 @@ pub fn run() {
             commands::core::core_servers_activate,
             commands::core::core_pair_start,
             commands::core::core_pair_poll,
+            permissions::core_server_permissions,
             link::core_link_open,
             link::core_link_status,
             link::core_link_close,

@@ -324,6 +324,9 @@ export function routeToCommand(
   if (upper === 'POST' && path === '/api/config/pair/poll') {
     return invocation('core_pair_poll', { body: body ?? {} })
   }
+  if (upper === 'GET' && path === '/api/server/permissions') {
+    return invocation('core_server_permissions', {})
+  }
   if (upper === 'POST' && path === '/api/link/open') {
     return invocation('core_link_open', { manage: Boolean((body as { manage?: boolean } | undefined)?.manage) })
   }
