@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -67,6 +72,112 @@ class MacPackage(unittest.TestCase):
     def test_the_scripts_can_run(self) -> None:
         for name in ("macos/build_pkg.sh", "ci/macos_check.sh"):
             self.assertTrue(os.access(ROOT / "packaging" / name, os.X_OK), name)
+
+
+# `gh release`, as far as the publish step uses it. Like the real one, an edit
+# that does not name the pre-release mark clears it.
+FAKE_GH = """#!{python}
+import json, pathlib, sys
+store = pathlib.Path("page.json")
+page = json.loads(store.read_text()) if store.exists() else None
+args = sys.argv[2:]
+command, rest = args[0], args[2:]
+if command == "view":
+    if page is None:
+        sys.exit(1)
+    if "--json" in rest:
+        field = rest[rest.index("--json") + 1]
+        value = page[field]
+        print(value if field == "body" else json.dumps(value) if field != "assets" else "\\n".join(value))
+    sys.exit(0)
+if command == "create":
+    page = dict(body="## What's Changed", isPrerelease="--prerelease" in rest, assets=[])
+elif command == "edit":
+    page["body"] = rest[rest.index("--notes") + 1]
+    page["isPrerelease"] = "--prerelease=true" in rest
+elif command == "upload":
+    names = [pathlib.Path(name).name for name in rest if not name.startswith("--")]
+    page["assets"] = sorted(set(page["assets"]) | set(names))
+else:
+    sys.exit("unexpected: " + " ".join(sys.argv))
+store.write_text(json.dumps(page))
+"""
+
+
+class PublishWithoutMac(unittest.TestCase):
+    """GitHub can run out of Macs. That holds back the Mac download, nothing else."""
+
+    OTHERS = ("RomMArcade-1.2.3-linux-x86_64.AppImage", "RomMArcade-1.2.3-linux-aarch64.AppImage",
+              "RomMArcade-1.2.3-windows-x64-setup.exe", "RomMArcade-1.2.3-android.apk")
+    MAC = "RomMArcade-1.2.3-macos-universal.pkg"
+    NOTE = "There is no macOS download for this version yet."
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        gh = self.root / "bin" / "gh"
+        gh.parent.mkdir()
+        gh.write_text(FAKE_GH.format(python=sys.executable), encoding="utf-8")
+        gh.chmod(0o755)
+        step = WORKFLOW.split("- name: Attach executables to the release", 1)[1].split("run: |\n", 1)[1]
+        self.script = textwrap.dedent(step)
+
+    def publish(self, *names: str) -> subprocess.CompletedProcess[str]:
+        for name in names:
+            folder = self.root / "release" / name.rsplit(".", 1)[0]
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(name, encoding="utf-8")
+        env = {**os.environ, "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+               "TAG": "v1.2.3", "GITHUB_SHA": "047cc79" + "0" * 33}
+        return subprocess.run(["bash", "-c", self.script], cwd=self.root, env=env, capture_output=True, text=True)
+
+    def page(self) -> dict:
+        return json.loads((self.root / "page.json").read_text(encoding="utf-8"))
+
+    def test_the_job_does_not_wait_for_every_leg_to_pass(self) -> None:
+        job = WORKFLOW.split("name: Publish executables", 1)[1].split("steps:", 1)[0]
+        self.assertIn("!cancelled()", job)
+        self.assertIn("startsWith(github.ref, 'refs/tags/v')", job)
+        for need in ("checks", "android"):
+            self.assertIn(f"needs.{need}.result == 'success'", job)
+
+    def test_a_missing_mac_package_is_said_once_and_the_rest_is_published(self) -> None:
+        for _ in range(2):
+            done = self.publish(*self.OTHERS)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        page = self.page()
+        self.assertEqual(page["assets"], sorted((*self.OTHERS, "SHA256SUMS", "BUILD")))
+        self.assertTrue(page["body"].startswith("This release was built from commit `047cc79`."))
+        self.assertEqual(page["body"].count(self.NOTE), 1)
+        self.assertIs(page["isPrerelease"], True)
+
+    def test_a_later_mac_package_joins_the_release(self) -> None:
+        for latest in (False, True):
+            with self.subTest(latest=latest):
+                self.publish(*self.OTHERS)
+                if latest:
+                    (self.root / "page.json").write_text(json.dumps({**self.page(), "isPrerelease": False}))
+                done = self.publish(self.MAC)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                page = self.page()
+                self.assertIn(self.MAC, page["assets"])
+                self.assertIn(self.MAC, (self.root / "SHA256SUMS").read_text(encoding="utf-8"))
+                self.assertNotIn(self.NOTE, page["body"])
+                self.assertIn("What's Changed", page["body"])
+                self.assertIs(page["isPrerelease"], not latest)
+                (self.root / "release" / self.MAC.rsplit(".", 1)[0] / self.MAC).unlink()
+
+    def test_a_complete_release_says_nothing_about_the_mac(self) -> None:
+        done = self.publish(*self.OTHERS, self.MAC)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn(self.NOTE, self.page()["body"])
+
+    def test_any_other_missing_installer_publishes_nothing(self) -> None:
+        for missing in self.OTHERS:
+            with self.subTest(missing=missing):
+                self.setUp()
+                done = self.publish(*(name for name in self.OTHERS if name != missing), self.MAC)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertFalse((self.root / "page.json").exists())
 
 
 if __name__ == "__main__":

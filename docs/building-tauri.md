@@ -179,6 +179,12 @@ and `BUILD`. Installed copies are offered it once it is made the latest release 
 builds the Android APK (`android.yml`, called from `desktop.yml`) and attaches it, listed in
 `SHA256SUMS` with the rest.
 
+Only the macOS package may be missing. GitHub gives up on the Mac job when no Mac is free for about
+15 minutes, and the release then goes out without it and says so in its notes. To add it later, run
+the failed job again with `gh run rerun <run> --failed`: that attaches the package, updates
+`SHA256SUMS` and takes the line out of the notes. When any other installer is missing, nothing is
+published.
+
 ## Testing the Rust side alone
 
 ```bash
