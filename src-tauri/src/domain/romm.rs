@@ -636,6 +636,12 @@ impl RomMClient {
         Ok(if data.is_object() { data } else { json!({}) })
     }
 
+    /// The account's client tokens, or only its own device's for a paired token.
+    pub fn client_tokens(&self) -> Result<Vec<Value>, RomMError> {
+        let data = self.json("GET", "/api/client-tokens", &[], None, None)?;
+        Ok(data.as_array().cloned().unwrap_or_default())
+    }
+
     pub fn platforms(&self) -> Result<Vec<Value>, RomMError> {
         let data = self.json("GET", "/api/platforms", &[], None, None)?;
         Ok(data.as_array().cloned().unwrap_or_default())

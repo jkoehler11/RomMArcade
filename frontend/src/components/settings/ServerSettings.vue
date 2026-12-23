@@ -13,6 +13,7 @@ import { useFormDraft } from '@/composables/useFormDraft'
 import { hostOf } from '@/lib/format'
 import { describeServer, type ServerNote } from '@/lib/serverError'
 import AppIcon from '../ui/AppIcon.vue'
+import RomMPermissions from './RomMPermissions.vue'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -70,8 +71,13 @@ const modeOptions = [
   { label: 'Username & password', value: 'password' },
 ]
 
+/** Counts sign-ins, since a new token can leave the server and user as they were. */
+const signIns = ref(0)
+const signIn = computed(() => `${config.value?.active_server}:${server.value.user?.username ?? ''}:${signIns.value}`)
+
 async function refresh(): Promise<void> {
   await status.load()
+  signIns.value += 1
   await queryClient.invalidateQueries()
 }
 
@@ -274,6 +280,8 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
         <button class="btn primary" type="button" @click="save"><AppIcon name="check" /> Save server</button>
       </div>
     </div>
+
+    <RomMPermissions v-if="server.reachable && server.user" :sign-in="signIn" @pair="startPairing" />
 
     <Dialog v-model:visible="pairOpen" modal header="Pair with RomM" :style="{ width: 'min(460px, calc(100vw - 28px))' }" :draggable="false">
       <div class="pair-sheet">

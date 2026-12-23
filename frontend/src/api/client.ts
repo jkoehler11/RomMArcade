@@ -157,6 +157,8 @@ export const api = {
     request<import('./types').PairStart>('/api/config/pair/start', { method: 'POST', body, timeout: 40_000 }),
   pairPoll: (body: unknown) =>
     request<import('./types').PairPoll>('/api/config/pair/poll', { method: 'POST', body, timeout: 40_000 }),
+  serverPermissions: () =>
+    request<import('./types').ServerPermissions>('/api/server/permissions', { timeout: 40_000 }),
   arcades: () => request<import('./types').ArcadeList>('/api/arcades'),
   arcadeSend: (body: { url: string }) =>
     request<import('./types').ArcadeSent>('/api/arcades/send', { method: 'POST', body, timeout: 40_000 }),

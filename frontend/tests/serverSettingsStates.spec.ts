@@ -39,6 +39,7 @@ vi.mock('@/api/client', () => ({
     activateServer: async () => ({ server: {} }),
     pairStart: async () => ({}),
     pairPoll: async () => ({ status: 'pending' }),
+    serverPermissions: async () => ({ known: true, permissions: [] }),
   },
 }))
 
