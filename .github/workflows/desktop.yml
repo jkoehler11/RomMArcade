@@ -405,7 +405,14 @@ jobs:
 
   release:
     name: Publish executables
-    if: startsWith(github.ref, 'refs/tags/v')
+    # GitHub drops the Mac job when no Mac is free for 15 minutes, and that must
+    # not hold back everyone else's release. So this runs after any `tauri`
+    # result, and the publish step refuses when an installer other than the Mac
+    # one is missing: a leg uploads its installer only after its own checks.
+    # `gh run rerun <run> --failed` adds the Mac download later.
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v')
+      && needs.checks.result == 'success' && needs.android.result == 'success' }}
     needs: [checks, tauri, android]
     runs-on: ubuntu-latest
     permissions:
@@ -434,10 +441,12 @@ jobs:
           # every line would fail on the release page, where files are flat.
           # Bare names, stable order (sort -z), and generated before the upload.
           files="$(find release -type f \( -name '*.AppImage' -o -name '*.exe' -o -name '*.pkg' -o -name '*.apk' \) -print)"
-          if [ -z "$files" ]; then
-            echo "No installer artifacts found" >&2
-            exit 1
-          fi
+          for want in '*-linux-x86_64.AppImage' '*-linux-aarch64.AppImage' '*-windows-x64-setup.exe' '*-android.apk'; do
+            if [ -z "$(find release -type f -name "$want")" ]; then
+              echo "::error::No $want was built, so nothing is published"
+              exit 1
+            fi
+          done
           # The build identity, from the commit this tag points at. Two forms of
           # one value, because two readers need it: the BUILD asset is what
           # the app's updater prefers (a body can be edited later, an asset
@@ -471,6 +480,12 @@ jobs:
             gh release create "$TAG" --title "RomMArcade $TAG" --generate-notes \
               --verify-tag --target "$GITHUB_SHA" --prerelease
           fi
+          # An edit that leaves the pre-release mark out can clear it, which
+          # would make this build the latest release by accident.
+          set_notes() {
+            gh release edit "$TAG" --notes "$1" \
+              --prerelease="$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)"
+          }
           # The human-readable half of the same identity, written before the
           # upload so a failed publish leaves nothing claiming to be released.
           # The guard is the SHAPE `release_build()` parses, not the words: a
@@ -485,8 +500,23 @@ jobs:
             echo "release $TAG already names a commit; leaving its notes alone"
           else
             existing_body="$(gh release view "$TAG" --json body --jq .body)"
-            gh release edit "$TAG" --notes "$(printf 'This release was built from commit `%s`.\n\n%s' "$short" "$existing_body")"
+            set_notes "$(printf 'This release was built from commit `%s`.\n\n%s' "$short" "$existing_body")"
             echo "release $TAG notes now name commit $short"
+          fi
+          # Said on the page while it is true, and taken back when a re-run
+          # brings the Mac package.
+          no_mac='There is no macOS download for this version yet. On a Mac, keep the version you have.'
+          body="$(gh release view "$TAG" --json body --jq .body)"
+          if [ -z "$(find release -type f -name '*-macos-universal.pkg')" ]; then
+            echo "::warning::Published without the macOS package"
+            case "$body" in
+              *"$no_mac"*) ;;
+              *) set_notes "$(printf '%s\n\n%s' "$body" "$no_mac")" ;;
+            esac
+          else
+            case "$body" in
+              *"$no_mac"*) set_notes "${body//"$no_mac"/}" ;;
+            esac
           fi
           # Release downloads are installers plus their checksums. The old
           # pattern deleted *.sha256, which is the one thing an unsigned Windows
