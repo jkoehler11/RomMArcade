@@ -79,7 +79,18 @@ impl Service {
         let window = WebviewWindowBuilder::from_config(app, &config)?;
         // An Android app always fills the screen.
         #[cfg(desktop)]
-        let window = window.fullscreen(start.fullscreen());
+        let window = {
+            let core = app.state::<Arc<CoreState>>().inner().clone();
+            window
+                .fullscreen(start.fullscreen())
+                .on_new_window(move |url, _| {
+                    // A browser is a way out of a locked cabinet.
+                    if core.operator.writes_allowed(core.status.config()) {
+                        crate::links::open(&url);
+                    }
+                    tauri::webview::NewWindowResponse::Deny
+                })
+        };
         let built = window.build()?;
         #[cfg(desktop)]
         {
