@@ -21,6 +21,8 @@ pub mod domain;
 pub mod front;
 pub mod gst_env;
 pub mod link;
+#[cfg(desktop)]
+mod links;
 #[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod native;
