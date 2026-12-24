@@ -33,6 +33,7 @@
         <package android:name="com.bachatas4.android" />
         <package android:name="com.bachatas4.android.github" />
         <package android:name="com.flycast.emulator" />
+        <package android:name="com.github.eka2l1" />
         <package android:name="com.github.stenzek.duckstation" />
         <package android:name="com.izzy2lost.x1box" />
         <package android:name="com.retroarch" />
@@ -46,10 +47,13 @@
         <package android:name="me.magnum.melonds" />
         <package android:name="org.azahar_emu.azahar" />
         <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.openbor.engine" />
         <package android:name="org.ppsspp.ppsspp" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="org.vita3k.emulator" />
         <package android:name="org.vita3k.emulator.ikhoeyZX" />
+        <package android:name="org.vpinball.vpinball_bgfx" />
+        <package android:name="rs.ruffle" />
         <package android:name="xyz.aethersx2.android" />
     </queries>
 
