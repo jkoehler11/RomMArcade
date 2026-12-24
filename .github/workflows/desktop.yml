@@ -145,8 +145,11 @@ jobs:
             artifact: RomMArcade-linux-aarch64
             elfarch: aarch64
           # One app for both kinds of Mac: Rust builds each half, and the
-          # EmuLibrary library in the bundle already holds both.
-          - os: macos-15
+          # EmuLibrary library in the bundle already holds both. It runs on
+          # Intel because GitHub is often out of Apple silicon Macs, so the
+          # arm64 half is built and checked but not started. GitHub retires
+          # this runner in fall 2027.
+          - os: macos-15-intel
             label: macOS universal
             artifact: RomMArcade-macos-universal
             targets: aarch64-apple-darwin,x86_64-apple-darwin
