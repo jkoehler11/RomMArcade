@@ -90,6 +90,15 @@ describe('the update announcement modal', () => {
     expect(mountModal(info({ dismissed: true })).find('.dialog-stub').exists()).toBe(false)
   })
 
+  it("opens after What's new has gone, and is not dismissed by waiting", async () => {
+    const wrapper = mountModal(info())
+    await wrapper.setProps({ hold: true })
+    expect(wrapper.find('.dialog-stub').exists()).toBe(false)
+    await wrapper.setProps({ hold: false })
+    expect(wrapper.find('.dialog-stub').exists()).toBe(true)
+    expect(state.dismiss).not.toHaveBeenCalled()
+  })
+
   it('dismisses in one press and records the dismissal', async () => {
     const wrapper = mountModal(info())
     const dismiss = wrapper.findAll('button').find((button) => button.text() === 'Dismiss')

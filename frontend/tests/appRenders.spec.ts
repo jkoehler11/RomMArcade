@@ -78,6 +78,15 @@ import App from '@/App.vue'
  * are the subject, so neither may be stubbed.  Everything else in the frame is
  * noise for this question and is stubbed to keep the mount cheap.
  */
+const DialogStub = {
+  name: 'Dialog',
+  inheritAttrs: false,
+  props: ['visible', 'header', 'modal'],
+  emits: ['update:visible', 'after-hide'],
+  watch: { visible(this: { $emit: (name: string) => void }, now: boolean) { if (!now) this.$emit('after-hide') } },
+  template: '<div v-if="visible" class="whats-new"><slot /><slot name="footer" /></div>',
+}
+
 async function mountApp() {
   const router = createRouter({
     history: createWebHashHistory(),
@@ -96,6 +105,7 @@ async function mountApp() {
       plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never],
       stubs: {
         UpdateAnnouncementModal: true,
+        Dialog: DialogStub,
         SearchBox: true,
         DownloadTray: true,
         ToastStack: true,
@@ -159,15 +169,15 @@ describe('the page renders whatever else the launch draws', () => {
     expect(wrapper.get('.view').find('.route-page').exists()).toBe(true)
   })
 
-  it('renders the route underneath the changelog card on a version crossing', async () => {
-    // The fix must not trade one blank page for another: the card adds itself
-    // over a page that is already there.
+  it('renders the route underneath the changelog on a version crossing', async () => {
     state.status = ref(baseStatus({ version: '0.20.6', previous_version: '0.20.5' }))
     const wrapper = await mountApp()
     await wrapper.vm.$nextTick()
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.get('.view').find('.whats-new').exists()).toBe(true)
+    // Over the page, not in it.
+    expect(wrapper.find('.whats-new').exists()).toBe(true)
+    expect(wrapper.get('.view').find('.whats-new').exists()).toBe(false)
     expect(wrapper.get('.view').find('.route-page').exists()).toBe(true)
   })
 
@@ -211,16 +221,14 @@ describe('dismissing the card leaves the person somewhere', () => {
     expect(wrapper.get('.view').find('.route-page').exists()).toBe(true)
   })
 
-  it('does not take focus on mount, even when the card is drawn', async () => {
-    // The card is a `role="status"`: it announces without stealing focus. Moving
-    // focus on mount would turn a notice into a modal for every keyboard user.
+  it('stays open when an update is found while it is being read', async () => {
     state.status = crossing()
     const wrapper = await mountApp()
     await nextTick()
+    state.status.value = { ...state.status.value, update: { available: true } }
     await nextTick()
-
+    await nextTick()
     expect(wrapper.find('.whats-new').exists()).toBe(true)
-    expect(document.activeElement).toBe(document.body)
   })
 
   it('leaves focus alone on a launch with no card', async () => {
