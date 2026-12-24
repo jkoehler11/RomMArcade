@@ -257,6 +257,15 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'On KDE Plasma 6, games open on the monitor you chose, whichever emulator plays them.' },
     { text: 'RomMArcade has a new joystick icon.' },
   ],
+  '0.28.0': [
+    { text: 'On a computer, several people can sign in to the same RomM server under Settings, Server, Accounts, and switch from the sidebar. Each added account has its own play history and RetroArch saves; other emulators still share theirs.' },
+    { text: 'RomMArcade asks before it uploads a save that belongs to another RomM account.' },
+    { text: 'On a Steam Deck, far more games start on the first try and the controller is set up for you in most emulators.' },
+    { text: 'The BIOS page checks Switch firmware and downloads it in one go.' },
+    { text: 'Settings, Server shows what RomM lets this machine do, and what pairing again would add.' },
+    { text: 'Games without wide art get a banner drawn from their console\'s controller.' },
+    { text: 'On Linux, links such as Open in RomM now open in your browser.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
