@@ -33,6 +33,15 @@ fn save_server(core: &CoreState, incoming: &Value) -> Result<(), CommandError> {
     };
     let id = active["id"].as_str();
     let url = or_empty(incoming.get("url"));
+    let whose = super::accounts::whose(&active, &url, &auth)?;
+    if let (Some((user, name)), Some(id)) = (whose, id) {
+        // Changing who is signed in is a switch, with what that asks for.
+        super::accounts::between_games(core, || {
+            config
+                .put_account(id, user, &name, &auth)
+                .map_err(CommandError::from_config)
+        })?;
+    }
     let saved = if !url.is_empty() {
         let name = or_empty(incoming.get("name"));
         config.add_server(&url, Some(&auth), &name, true, id)

@@ -126,7 +126,9 @@ impl CoreState {
         let facts = super::status::Facts::at_start(&config);
         let status = Arc::new(StatusService::new(config));
         let data_dir = crate::domain::paths::data_dir();
-        let state = Arc::new(StateStore::new(None));
+        let (players, folder) = (status.clone(), data_dir.clone());
+        let own = move || super::accounts::own_folder(players.config(), &folder);
+        let state = Arc::new(StateStore::new(None).with_own(own));
         let downloads = DownloadManager::new(
             state.clone(),
             Some(crate::domain::paths::log_path()),
@@ -252,6 +254,12 @@ pub fn servers_add_payload(status: &StatusService, body: &Value) -> Result<Value
         .get("activate")
         .map(crate::domain::config::truthy)
         .unwrap_or(true);
+    let kept = status.config().server_at(&url);
+    if kept.is_some_and(|kept| super::accounts::has_accounts(&kept)) {
+        let message = "This server is already set up with several accounts. Change them in \
+                       Settings, Server.";
+        return Err(CommandError::new(409, message));
+    }
     let server = status
         .config()
         .add_server(&url, auth, &name, activate, None)
@@ -375,6 +383,13 @@ pub fn pair_start_payload(state: &CoreState, body: &Value) -> Result<Value, Comm
         return Err(CommandError::new(400, "A server URL is required."));
     }
     ask_for_home_network(&url);
+    if body
+        .get("account")
+        .is_some_and(crate::domain::config::truthy)
+    {
+        // Said now: once the code is approved it is too late to refuse.
+        super::accounts::ready_for_another(state.status.config(), &url)?;
+    }
     let client = RomMClient::new(&url, Some(json!({"mode": "none"})), true, None)
         .map_err(CommandError::from_config)?;
     let name = body
@@ -491,6 +506,16 @@ pub fn pair_poll_payload(state: &CoreState, body: &Value) -> Result<Value, Comma
     }
     let client = RomMClient::new(&url, Some(json!({"mode": "none"})), true, None)
         .map_err(CommandError::from_config)?;
+    // Another player for this server, or a new sign-in for one of several.
+    let kept = state.status.config().server_at(&url);
+    let another = body
+        .get("account")
+        .is_some_and(crate::domain::config::truthy);
+    let players = kept.filter(|kept| another || super::accounts::has_accounts(kept));
+    if players.is_some() {
+        // The code is good for one answer, so nothing may refuse after it.
+        drop(state.play.hold_still()?);
+    }
     let data = match client.device_token(&device_code) {
         Ok(data) => data,
         Err(error) => {
@@ -530,6 +555,13 @@ pub fn pair_poll_payload(state: &CoreState, body: &Value) -> Result<Value, Comma
     )
     .map_err(CommandError::from_config)?;
     let me = auth_client.me().map_err(CommandError::from_romm)?;
+    if let Some(server) = players {
+        let auth = json!({"mode": "token", "token": token});
+        super::accounts::add(state, &server, &auth)?;
+        return Ok(json!({"status": "approved", "user": {
+            "id": me["id"], "username": me["username"], "role": me["role"],
+        }}));
+    }
     let username = me
         .get("username")
         .and_then(Value::as_str)
@@ -4216,11 +4248,17 @@ pub(crate) fn or_empty(value: Option<&Value>) -> String {
     }
 }
 
+/// What is kept per server goes by this.  An account added beside the first
+/// one has a name of its own here, so nothing read as one is shown to another.
 pub(crate) fn active_server_id(config: &ConfigStore) -> String {
-    config
-        .active_server()
-        .and_then(|server| server.get("id").and_then(Value::as_str).map(str::to_string))
-        .unwrap_or_default()
+    let Some(server) = config.active_server() else {
+        return String::new();
+    };
+    let id = or_empty(server.get("id"));
+    match crate::domain::config::own_account(&server) {
+        Some(user) if !id.is_empty() => format!("{id}-u{user}"),
+        _ => id,
+    }
 }
 
 pub(crate) fn active_client(config: &ConfigStore) -> Result<RomMClient, CommandError> {

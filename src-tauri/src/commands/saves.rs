@@ -15,14 +15,16 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
+use super::accounts::own_folder;
 use super::core::{
-    active_client, emulation_core, emulation_status_from, fetch_detail_rom, hostname, int_of,
-    or_empty, CommandError, CoreState,
+    active_client, active_server_id, emulation_core, emulation_status_from, fetch_detail_rom,
+    hostname, int_of, or_empty, CommandError, CoreState,
 };
 use super::emulation::{away, ARCADE_FAMILIES};
 use super::installs::platform_of;
 use super::shelf::{first, Query};
 use crate::domain::config::{truthy, ConfigStore};
+use crate::domain::launching;
 use crate::domain::naming::game_files;
 use crate::domain::romm::{RomMClient, RomMError, RomsQuery, CLIENT_ID};
 use crate::domain::saves::{
@@ -91,7 +93,13 @@ impl SaveState {
         }
     }
 
-    fn one_at_a_time(&self) -> MutexGuard<'_, ()> {
+    /// Remember whose the saves already here are.
+    pub(super) fn meet(&self, server: &str, me: &Account) -> Result<(), CommandError> {
+        let met = self.record.meet(server, me);
+        met.map_err(|error| disk_said("write the sync record", error))
+    }
+
+    pub(super) fn one_at_a_time(&self) -> MutexGuard<'_, ()> {
         let turn = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
         self.turns.fetch_add(1, Ordering::SeqCst);
         turn
@@ -188,7 +196,27 @@ pub(super) fn inventory_of(
         if !emulator.is_empty() {
             payload["emulator"] = json!(emulator);
         }
+        let own = own_folder(core.status.config(), &core.play.data);
+        let own = own.filter(|_| emulator == "retroarch");
+        let own = own.map(|folder| launching::own_saves(&folder));
+        if let Some(folder) = &own {
+            payload["saves_folder"] = json!(folder);
+        }
         let mut saves = call("saves", payload)?;
+        if let Some(folder) = &own {
+            // An EmuLibrary that does not know the question answers with the
+            // first account's folder, which is not this one's to touch.
+            let ours = |row: &Value| Path::new(&or_empty(row.get("path"))).starts_with(folder);
+            let keep = |rows: &mut Value| {
+                if let Some(rows) = rows.as_array_mut() {
+                    rows.retain(ours);
+                }
+            };
+            keep(&mut saves["saves"]);
+            for group in saves["by_emulator"].as_array_mut().into_iter().flatten() {
+                keep(&mut group["locations"]);
+            }
+        }
         let groups = saves["by_emulator"].as_array().cloned().unwrap_or_default();
         let mut locations = Vec::new();
         let mut emulator_name = String::new();
@@ -291,12 +319,16 @@ impl<'a> Game<'a> {
         let server = server_key(config);
         let who = who_is(core, &client, &active);
         if let Some(me) = who.account() {
-            let met = core.saves.record.meet(&server, me);
-            met.map_err(|error| disk_said("write the sync record", error))?;
+            core.saves.meet(&server, me)?;
         }
         let keys = ["platform_fs_slug", "platform_slug", "platform_id"];
         let platform = platform_of(core, &keys.map(|key| or_empty(rom.get(key))))?;
-        let mapping = platform.map_or(Value::Null, |mut row| row["local"].take());
+        let mut mapping = platform.map_or(Value::Null, |mut row| row["local"].take());
+        if let Some(folder) = own_folder(config, &core.play.data) {
+            if mapping["launcher"] == "retroarch" {
+                mapping["states_root"] = json!(launching::own_states(&folder));
+            }
+        }
         Ok(Game {
             core,
             client,
@@ -470,11 +502,12 @@ fn names_of(rows: &[Value], stem: &str) -> HashSet<String> {
 }
 
 fn server_key(config: &ConfigStore) -> String {
-    let server = config.active_server().unwrap_or(Value::Null);
-    let keys = ["id", "url"].map(|key| or_empty(server.get(key)));
-    keys.into_iter()
-        .find(|key| !key.is_empty())
-        .unwrap_or_default()
+    let id = active_server_id(config);
+    if id.is_empty() {
+        let server = config.active_server().unwrap_or(Value::Null);
+        return or_empty(server.get("url"));
+    }
+    id
 }
 
 // -- who owns which save ---------------------------------------------------------------

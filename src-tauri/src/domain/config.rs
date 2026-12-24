@@ -731,6 +731,14 @@ fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+/// The account in use on a server, when it is one that has its own folders.
+pub fn own_account(server: &Value) -> Option<i64> {
+    let user = server["account"].as_i64()?;
+    let mut rows = server["accounts"].as_array()?.iter();
+    rows.any(|row| row["id"] == user && row["own"] == true)
+        .then_some(user)
+}
+
 pub fn auth_headers(auth: &Value) -> Vec<(String, String)> {
     match auth.get("mode").and_then(Value::as_str) {
         Some("token") => vec![(
@@ -914,6 +922,18 @@ impl ConfigStore {
             .cloned()
     }
 
+    /// The saved server at an address, however it was typed.
+    pub fn server_at(&self, url: &str) -> Option<Value> {
+        let wanted = comparable_url(&normalize_url(url).ok()?);
+        let data = self.get();
+        let mut servers = data["servers"].as_array()?.iter();
+        let found = servers.find(|server| {
+            let stored = server["url"].as_str().unwrap_or("");
+            !stored.is_empty() && comparable_url(stored) == wanted
+        });
+        found.cloned()
+    }
+
     /// The config as the browser may see it: secrets masked, PIN absent.
     /// Whether the window opens on Big Picture: the setting is on and there
     /// is a server to show (#623).  A machine still in setup opens the setup
@@ -1021,6 +1041,11 @@ impl ConfigStore {
                 if let Err(error) = normalize_url(&url) {
                     map.insert("url".to_string(), Value::String(url));
                     map.insert("problem".to_string(), Value::String(error.0));
+                }
+                if let Some(Value::Array(rows)) = map.get_mut("accounts") {
+                    for row in rows.iter_mut() {
+                        *row = json!({"id": row["id"], "name": row["name"], "own": row["own"]});
+                    }
                 }
                 let Some(Value::Object(auth)) = map.get_mut("auth") else {
                     continue;
@@ -1283,6 +1308,79 @@ impl ConfigStore {
                 "servers".to_string(),
                 Value::Array(std::mem::take(&mut servers)),
             );
+            Ok(())
+        })
+    }
+
+    fn with_accounts(
+        &self,
+        server_id: &str,
+        change: impl FnOnce(&mut Map<String, Value>, &mut Vec<Value>) -> Result<(), ConfigError>,
+    ) -> Result<(), ConfigError> {
+        self.with_data(|data| {
+            let index = Self::find_server_index(data, server_id);
+            let server = index.and_then(|index| data["servers"][index].as_object_mut());
+            let server =
+                server.ok_or_else(|| ConfigError("No such server profile.".to_string()))?;
+            let mut rows = match server.get("accounts") {
+                Some(Value::Array(rows)) => rows.clone(),
+                _ => Vec::new(),
+            };
+            change(server, &mut rows)?;
+            server.insert("accounts".to_string(), Value::Array(rows));
+            Ok(())
+        })
+    }
+
+    /// Keep an account's sign-in and use it.  The first one kept has the
+    /// folders that were there before; every other gets its own.
+    pub fn put_account(
+        &self,
+        server_id: &str,
+        user: i64,
+        name: &str,
+        auth: &Value,
+    ) -> Result<(), ConfigError> {
+        let auth = validate_auth(Some(auth))?;
+        self.with_accounts(server_id, |server, rows| {
+            let row = match rows.iter().position(|row| row["id"] == user) {
+                Some(at) => &mut rows[at],
+                None => {
+                    let own = !rows.is_empty() || server.contains_key("first_account");
+                    if !own {
+                        server.insert("first_account".to_string(), json!(user));
+                    }
+                    // The first one, back after it was signed out.
+                    let own = own && server["first_account"] != user;
+                    rows.push(json!({"id": user, "own": own}));
+                    rows.last_mut().expect("a row was added")
+                }
+            };
+            row["name"] = json!(name);
+            row["auth"] = auth.clone();
+            server.insert("account".to_string(), json!(user));
+            server.insert("auth".to_string(), auth);
+            Ok(())
+        })
+    }
+
+    pub fn use_account(&self, server_id: &str, user: i64) -> Result<(), ConfigError> {
+        self.with_accounts(server_id, |server, rows| {
+            let row = rows.iter().find(|row| row["id"] == user);
+            let row = row.ok_or_else(|| ConfigError("No such account.".to_string()))?;
+            server.insert("auth".to_string(), row["auth"].clone());
+            server.insert("account".to_string(), json!(user));
+            Ok(())
+        })
+    }
+
+    pub fn remove_account(&self, server_id: &str, user: i64) -> Result<(), ConfigError> {
+        self.with_accounts(server_id, |server, rows| {
+            if server.get("account") == Some(&json!(user)) {
+                let message = "Switch to another account before you remove this one.";
+                return Err(ConfigError(message.to_string()));
+            }
+            rows.retain(|row| row["id"] != user);
             Ok(())
         })
     }

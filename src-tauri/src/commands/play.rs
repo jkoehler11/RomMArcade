@@ -3,12 +3,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use super::accounts::own_folder;
 use super::core::{
     controllers_payload, earned_achievements, emulation_launch_plan_from, forget_progress, int_of,
     log_tail_payload, or_empty, require_emulation_core, CommandError, CoreState,
@@ -40,7 +41,9 @@ type Process = Arc<Mutex<Child>>;
 pub struct PlayState {
     running: Mutex<Option<(Value, Process)>>,
     starting: AtomicBool,
-    data: PathBuf,
+    /// Games that have closed and whose time and saves are still being kept.
+    closing: AtomicUsize,
+    pub(super) data: PathBuf,
     /// On Android the launch returns before the game ends; what after_play
     /// needs is kept here until the page comes back to the foreground.
     #[cfg(target_os = "android")]
@@ -74,6 +77,7 @@ impl PlayState {
         PlayState {
             running: Mutex::default(),
             starting: AtomicBool::new(false),
+            closing: AtomicUsize::new(0),
             data: data.to_path_buf(),
             #[cfg(target_os = "android")]
             after: Mutex::default(),
@@ -90,6 +94,20 @@ impl PlayState {
     #[cfg(target_os = "android")]
     fn take_after(&self) -> Option<PendingAfter> {
         lock(&self.after).take()
+    }
+
+    /// No game starts while this is held, and none is running or closing.
+    pub(super) fn hold_still(&self) -> Result<impl Drop + '_, CommandError> {
+        let busy = "A game is running. Close it, then switch.";
+        let still = Starting::new(&self.starting)?;
+        if lock(&self.running).is_some() {
+            return Err(CommandError::new(409, busy));
+        }
+        if self.closing.load(Ordering::SeqCst) > 0 {
+            let message = "The last game's save is still syncing. Try again in a moment.";
+            return Err(CommandError::new(409, message));
+        }
+        Ok(still)
     }
 
     /// `GET /api/game-session`.
@@ -166,6 +184,21 @@ impl<'a> Starting<'a> {
 impl Drop for Starting<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+struct Closing<'a>(&'a AtomicUsize);
+
+impl<'a> Closing<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Closing(count)
+    }
+}
+
+impl Drop for Closing<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -680,6 +713,17 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
             );
         }
     }
+    if emulator == "retroarch" {
+        if let Some(folder) = own_folder(core.status.config(), &core.play.data) {
+            launching::apply_own_folders(&mut command, &folder, !asked.dry_run).map_err(
+                |error| {
+                    refused(format!(
+                        "Could not prepare this account's saves folder: {error}"
+                    ))
+                },
+            )?;
+        }
+    }
     if asked.dry_run {
         return Ok(json!({
             "dry_run": true, "command": command, "rom": rom_id, "path": installed["path"],
@@ -820,8 +864,13 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         while launching::group_runs(pid) && Instant::now() < until {
             std::thread::sleep(TICK);
         }
+        // Counted before the game is forgotten, so no moment looks idle.
+        let closing = Closing::new(&core.play.closing);
         core.play.finish(&process);
-        after(&core, &Game::of_parts(&core, parts), &synced, since);
+        let game = Game::of_parts(&core, parts);
+        after(&core, &game, &synced, since);
+        drop(closing);
+        awards(&core, &game);
     });
     Ok(answer)
 }
@@ -863,7 +912,7 @@ fn watch_start(core: &Arc<CoreState>, process: &Process) {
     );
 }
 
-/// The emulator has closed: keep the time, send the save, fetch the awards.
+/// The emulator has closed: keep the time and send the save.
 fn after(core: &CoreState, game: &Game, synced: &Synced, since: Duration) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.unwrap_or_default();
@@ -881,6 +930,10 @@ fn after(core: &CoreState, game: &Game, synced: &Synced, since: Duration) {
             game.id, error.error
         )),
     }
+}
+
+/// Not part of closing: RomM can take minutes to answer.
+fn awards(core: &CoreState, game: &Game) {
     if let Err(error) = fetch_awards(game) {
         log(format!("achievements: rom {}: {error}", game.id));
     }

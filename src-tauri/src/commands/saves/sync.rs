@@ -307,9 +307,22 @@ pub(in crate::commands) fn read_ahead(core: &CoreState, rom_id: i64) -> Option<A
 impl Game<'_> {
     /// Whose a save here is, when it is not this account's.
     fn theirs(&self, save: &LocalSave) -> Option<Owner> {
-        let owner = self.record().owner(&self.server, self.id, save)?;
+        let owner = self.record().owner(&self.server, self.id, save);
+        let owner = owner.or_else(|| self.firsts(save))?;
         let mine = self.who.account().is_some_and(|me| owner.account.same(me));
         (!mine).then_some(owner)
+    }
+
+    /// A save outside an added account's own folder was there before it, so
+    /// it is the first account's unless something says otherwise.
+    fn firsts(&self, save: &LocalSave) -> Option<Owner> {
+        let config = self.core.status.config();
+        let own = own_folder(config, &self.core.play.data)?;
+        if save.path.starts_with(own) {
+            return None;
+        }
+        let server = or_empty(config.active_server()?.get("id"));
+        self.record().first_owner(&server, self.id, save)
     }
 
     fn agreed(&self, slot: &str) -> Value {
@@ -1037,6 +1050,41 @@ mod tests {
 
     /// Alice's synced save is here and Bob, who has none on RomM, plays: the
     /// launch that used to upload it to his account.
+    #[test]
+    fn an_added_account_owns_only_what_is_in_its_own_folder() {
+        use crate::commands::core::tests::{core_for, temp_dir};
+        let dir = temp_dir("own-saves");
+        let core = core_for(&dir, "http://127.0.0.1:1");
+        let config = core.status.config();
+        let auth = json!({"mode": "token", "token": "rmm_x"});
+        config.put_account("srv1", 1, "alice", &auth).unwrap();
+        config.put_account("srv1", 2, "bob", &auth).unwrap();
+        let account = |id: i64, name: &str| {
+            Account::new("http://127.0.0.1:1", &json!({"id": id, "username": name})).unwrap()
+        };
+        core.saves.meet("srv1", &account(1, "alice")).unwrap();
+        let mut game = game(&core);
+        assert_eq!(game.server, "srv1-u2");
+        game.who = Who::Known(account(2, "bob"));
+        core.saves.meet(&game.server, &account(2, "bob")).unwrap();
+
+        let shared = dir.join("Shared.mcd");
+        std::fs::write(&shared, "alice").unwrap();
+        let shared = LocalSave::read(&shared, "autosave");
+        let owner = game.theirs(&shared).unwrap();
+        assert_eq!(
+            (owner.account.name.as_str(), owner.synced.as_str()),
+            ("alice", "")
+        );
+
+        let folder = own_folder(config, &core.play.data).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("Game.srm"), "bob").unwrap();
+        let own = LocalSave::read(&folder.join("Game.srm"), "autosave");
+        assert!(game.theirs(&own).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_whole_launch_keeps_two_accounts_apart() {
         use crate::commands::core::tests::{core_for, stub_log, temp_dir};

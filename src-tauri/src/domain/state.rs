@@ -69,8 +69,12 @@ fn clean_sessions(values: &Value) -> Vec<(i64, i64)> {
     out
 }
 
+type Folder = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
+
 pub struct StateStore {
     path: PathBuf,
+    /// Where the player's own history is kept, when it is not in `path`.
+    own: Option<Folder>,
     lock: Mutex<()>,
 }
 
@@ -78,13 +82,38 @@ impl StateStore {
     pub fn new(path: Option<PathBuf>) -> Self {
         StateStore {
             path: path.unwrap_or_else(paths::state_path),
+            own: None,
             lock: Mutex::new(()),
         }
     }
 
+    /// Keep history and play time in the folder this names, while it names one.
+    /// The games on this machine are everyone's.
+    pub fn with_own(
+        mut self,
+        folder: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+    ) -> Self {
+        self.own = Some(Box::new(folder));
+        self
+    }
+
+    fn played_path(&self) -> PathBuf {
+        let own = self.own.as_ref().and_then(|folder| folder());
+        own.map_or_else(|| self.path.clone(), |folder| folder.join("state.json"))
+    }
+
     fn load(&self) -> Value {
+        self.read(&self.path)
+    }
+
+    /// The player's history and play time.
+    fn load_played(&self) -> Value {
+        self.read(&self.played_path())
+    }
+
+    fn read(&self, path: &std::path::Path) -> Value {
         let mut data = json!({"installs": {}, "history": [], "playtime": {}});
-        let Ok(text) = fs::read_to_string(&self.path) else {
+        let Ok(text) = fs::read_to_string(path) else {
             return data;
         };
         let Ok(Value::Object(stored)) = serde_json::from_str::<Value>(&text) else {
@@ -103,14 +132,22 @@ impl StateStore {
     }
 
     fn save(&self, data: &Value) {
-        let directory = self.path.parent().unwrap_or(std::path::Path::new("."));
+        self.write(&self.path, data);
+    }
+
+    fn save_played(&self, data: &Value) {
+        self.write(&self.played_path(), data);
+    }
+
+    fn write(&self, path: &std::path::Path, data: &Value) {
+        let directory = path.parent().unwrap_or(std::path::Path::new("."));
         let _ = fs::create_dir_all(directory);
-        let temp = PathBuf::from(format!("{}.tmp", self.path.display()));
+        let temp = PathBuf::from(format!("{}.tmp", path.display()));
         let mut text = serde_json::to_string_pretty(data).unwrap_or_else(|_| "{}".to_string());
         text.push('\n');
         let written = fs::File::create(&temp)
             .and_then(|mut handle| handle.write_all(text.as_bytes()))
-            .and_then(|_| fs::rename(&temp, &self.path));
+            .and_then(|_| fs::rename(&temp, path));
         let _ = written;
     }
 
@@ -165,7 +202,7 @@ impl StateStore {
     /// `install_for` and `has_playtime` for a whole page in one read.
     pub fn marks(&self, ids: &[i64]) -> Vec<(Option<Value>, bool)> {
         let _guard = self.lock.lock().unwrap();
-        let data = self.load();
+        let (data, mine) = (self.load(), self.load_played());
         ids.iter()
             .map(|id| {
                 let id = id.to_string();
@@ -173,7 +210,7 @@ impl StateStore {
                     let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
                     std::path::Path::new(path).exists()
                 });
-                let played = data["playtime"][&id].get("played_secs").and_then(as_int);
+                let played = mine["playtime"][&id].get("played_secs").and_then(as_int);
                 (installed.cloned(), played.unwrap_or(0) > 0)
             })
             .collect()
@@ -246,7 +283,7 @@ impl StateStore {
     // -- history ----------------------------------------------------------
     pub fn mark_played(&self, rom: &Value, platform: &str) {
         let _guard = self.lock.lock().unwrap();
-        let mut data = self.load();
+        let mut data = self.load_played();
         let rom_id = rom.get("id").and_then(as_int).unwrap_or(0);
         let entry = json!({
             "rom_id": rom_id,
@@ -265,12 +302,12 @@ impl StateStore {
         }
         history.truncate(100);
         data["history"] = Value::Array(history);
-        self.save(&data);
+        self.save_played(&data);
     }
 
     pub fn history(&self, limit: usize) -> Vec<Value> {
         let _guard = self.lock.lock().unwrap();
-        let data = self.load();
+        let data = self.load_played();
         data.get("history")
             .and_then(Value::as_array)
             .map(|rows| rows.iter().take(limit).cloned().collect())
@@ -294,7 +331,7 @@ impl StateStore {
             return self.playtime_summary(rom_id);
         }
         let _guard = self.lock.lock().unwrap();
-        let mut data = self.load();
+        let mut data = self.load_played();
         let key = rom_id.to_string();
         let entry = data
             .get("playtime")
@@ -338,13 +375,13 @@ impl StateStore {
                 }),
             );
         }
-        self.save(&data);
+        self.save_played(&data);
         self.summary_from(&data, rom_id)
     }
 
     pub fn playtime_summary(&self, rom_id: i64) -> Value {
         let _guard = self.lock.lock().unwrap();
-        let data = self.load();
+        let data = self.load_played();
         self.summary_from(&data, rom_id)
     }
 
@@ -399,7 +436,7 @@ impl StateStore {
 
     pub fn has_playtime(&self, rom_id: i64) -> bool {
         let _guard = self.lock.lock().unwrap();
-        let data = self.load();
+        let data = self.load_played();
         data.get("playtime")
             .and_then(|playtime| playtime.get(rom_id.to_string()))
             .and_then(|entry| entry.get("played_secs"))
@@ -410,7 +447,7 @@ impl StateStore {
 
     pub fn reset_playtime(&self, rom_id: i64) -> Value {
         let _guard = self.lock.lock().unwrap();
-        let mut data = self.load();
+        let mut data = self.load_played();
         let mut changed = false;
         if let Some(playtime) = data.get_mut("playtime").and_then(Value::as_object_mut) {
             if playtime.remove(&rom_id.to_string()).is_some() {
@@ -428,7 +465,7 @@ impl StateStore {
             }
         }
         if changed {
-            self.save(&data);
+            self.save_played(&data);
         }
         self.summary_from(&data, rom_id)
     }
@@ -462,6 +499,34 @@ mod tests {
             "path_cover_large": "/assets/romm/resources/nes/box.png",
             "has_multiple_files": false,
         })
+    }
+
+    #[test]
+    fn each_player_has_a_history_and_everyone_has_the_games() {
+        let dir = scratch("players");
+        let player = std::sync::Arc::new(Mutex::new(None::<PathBuf>));
+        let asked = player.clone();
+        let store = StateStore::new(Some(dir.join("state.json")))
+            .with_own(move || asked.lock().unwrap().clone());
+        let game = rom(1, "Game");
+        store.record_install(&game, dir.to_str().unwrap(), 1, "nes");
+        store.mark_played(&game, "nes");
+        store.record_playtime(&game, 100, 60.0, None);
+
+        *player.lock().unwrap() = Some(dir.join("bob"));
+        assert!(store.install_for(1).is_some());
+        assert!(store.history(9).is_empty());
+        let marks = store.marks(&[1]);
+        assert!(marks[0].0.is_some() && !marks[0].1);
+        store.record_playtime(&game, 200, 30.0, None);
+        assert_eq!(store.playtime_summary(1)["played_secs"], 30);
+        store.reset_playtime(1);
+
+        *player.lock().unwrap() = None;
+        assert_eq!(store.playtime_summary(1)["played_secs"], 60);
+        assert_eq!(store.history(9).len(), 1);
+        assert_eq!(store.installs().len(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

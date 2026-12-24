@@ -309,6 +309,17 @@ export interface ServerProfile {
   added_at?: string
   /** Why the stored address can't be used, in a sentence. */
   problem?: string
+  /** Signed in here, once there is more than one; never their secrets. */
+  accounts?: ServerAccount[]
+  /** The RomM user id of the one in use. */
+  account?: number
+}
+
+export interface ServerAccount {
+  id: number
+  name: string
+  /** Has folders of its own: every account but the first. */
+  own?: boolean
 }
 
 export interface WindowConfig {

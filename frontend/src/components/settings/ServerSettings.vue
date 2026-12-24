@@ -13,6 +13,8 @@ import { useFormDraft } from '@/composables/useFormDraft'
 import { hostOf } from '@/lib/format'
 import { describeServer, type ServerNote } from '@/lib/serverError'
 import AppIcon from '../ui/AppIcon.vue'
+import { isAndroidShell } from '@/lib/tauri'
+import AccountSettings from './AccountSettings.vue'
 import RomMPermissions from './RomMPermissions.vue'
 
 const status = useStatusStore()
@@ -163,9 +165,15 @@ function remove(id: string): void {
   })
 }
 
-async function startPairing(): Promise<void> {
+/** The pairing under way signs another account in, beside this one. */
+const another = ref(false)
+
+async function startPairing(account = false): Promise<void> {
   try {
-    const started = await api.pairStart({ url: url.value.trim(), name: name.value.trim() })
+    const started = await api.pairStart(account
+      ? { url: server.value.url, account: true }
+      : { url: url.value.trim(), name: name.value.trim() })
+    another.value = account
     pair.value = started
     pairState.value = 'Waiting for approval…'
     pairStarted = Date.now()
@@ -185,7 +193,7 @@ function schedule(): void {
 async function poll(): Promise<void> {
   if (!pairOpen.value || !pair.value?.device_code) return
   try {
-    const result = await api.pairPoll({ device_code: pair.value.device_code })
+    const result = await api.pairPoll({ device_code: pair.value.device_code, account: another.value })
     if (result.status === 'approved') {
       pairOpen.value = false
       await refresh()
@@ -197,8 +205,10 @@ async function poll(): Promise<void> {
       toasts.toast(result.status === 'denied' ? 'Pairing was denied in RomM' : 'The pairing code expired', 'bad')
       return
     }
-  } catch {
-    /* keep waiting; the code is valid until it expires */
+  } catch (error) {
+    // Keep waiting; the code is valid until it expires.  A second account has
+    // to wait for a running game, so that is said.
+    if (another.value) pairState.value = error instanceof Error ? error.message : String(error)
   }
   if (Date.now() - pairStarted < (Number(pair.value?.expires_in) || 600) * 1000) schedule()
 }
@@ -250,7 +260,7 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
 
         <div v-if="mode === 'pair'" class="field span">
           <div class="hint">Save the address, then start a pairing to approve in RomM. This creates a token dedicated to RomMArcade.</div>
-          <button class="btn" type="button" style="margin-top:10px" @click="startPairing"><AppIcon name="server" /> Start pairing</button>
+          <button class="btn" type="button" style="margin-top:10px" @click="startPairing()"><AppIcon name="server" /> Start pairing</button>
         </div>
         <div v-else-if="mode === 'token'" class="field span">
           <label for="srvToken">Client token</label>
@@ -281,11 +291,14 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
       </div>
     </div>
 
-    <RomMPermissions v-if="server.reachable && server.user" :sign-in="signIn" @pair="startPairing" />
+    <AccountSettings v-if="server.reachable && server.user && !isAndroidShell()" @pair="startPairing(true)" @changed="signIns += 1" />
+
+    <RomMPermissions v-if="server.reachable && server.user" :sign-in="signIn" @pair="startPairing()" />
 
     <Dialog v-model:visible="pairOpen" modal header="Pair with RomM" :style="{ width: 'min(460px, calc(100vw - 28px))' }" :draggable="false">
       <div class="pair-sheet">
-        <p>Open this address in RomM and approve the device. RomMArcade receives its own token.</p>
+        <p v-if="another">Open this address where the other person is signed in to RomM, and approve the device there.</p>
+        <p v-else>Open this address in RomM and approve the device. RomMArcade receives its own token.</p>
         <div class="pair-box">
           <div class="pair-code">{{ pair?.user_code }}</div>
           <a class="pair-url" :href="pair?.verification_url" target="_blank" rel="noreferrer">{{ pair?.verification_url }}</a>
