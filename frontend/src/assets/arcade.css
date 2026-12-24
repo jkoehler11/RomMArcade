@@ -1335,7 +1335,7 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 .server-row .info { flex: 1; min-width: 0; }
 .server-row .name { font-size: 14.5px; font-weight: 650; }
 .server-row .url { font-family: var(--mono); font-size: 12px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.server-row .pillty { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--green); border: 1px solid rgba(85, 242, 164, .3); border-radius: 8px; padding: 2px 7px; }
+.server-row .pillty, .accounts .pillty { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--green); border: 1px solid rgba(85, 242, 164, .3); border-radius: 8px; padding: 2px 7px; }
 
 /* ---------- updates ---------- */
 .update-card .update-notes {

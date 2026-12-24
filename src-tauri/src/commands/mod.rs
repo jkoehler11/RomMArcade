@@ -1,3 +1,4 @@
+pub mod accounts;
 pub mod apk;
 pub mod bios;
 pub mod core;

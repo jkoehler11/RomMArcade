@@ -11,6 +11,7 @@ Every number has an option of its own, and the same numbers give the same
 library each time.
 
 Point RomMArcade at the address it prints, with the client token beside it.
+A second account signs in as bob, password bob.
 Give the app a home of its own, or it changes your settings:
 
     ROMARCADE_HOME=/tmp/rommarcade-dev cargo run --manifest-path src-tauri/Cargo.toml
@@ -36,6 +37,11 @@ from pathlib import Path
 
 
 TOKEN = "rmm_mocktoken"
+# Who each sign-in is: a second account, to try switching with.
+USERS = {
+    f"Bearer {TOKEN}": (1, "james", "admin"),
+    "Basic " + base64.b64encode(b"bob:bob").decode(): (2, "bob", "viewer"),
+}
 
 # Names the mock RomM already holds, so the upload pre-flight and the
 # already-present answer can be exercised without sending a byte.
@@ -582,11 +588,12 @@ class MockRomM(BaseHTTPRequestHandler):
             except Exception:
                 return self._bytes(b"not found", "text/plain", 404)
             return self._bytes(cover_svg(rom).encode(), "image/svg+xml")
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+        if self.headers.get("Authorization") not in USERS:
             return self._json({"detail": "Not authenticated"}, 401)
         if path == "/api/users/me":
+            user, name, role = USERS[self.headers["Authorization"]]
             return self._json({
-                "id": 1, "username": "james", "role": "admin",
+                "id": user, "username": name, "role": role,
                 "ra_username": "mockplayer",
                 "ra_progression": {"total": len(RA_PROGRESS), "results": RA_PROGRESS},
             })
@@ -802,7 +809,7 @@ class MockRomM(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
-        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+        if self.headers.get("Authorization") not in USERS:
             return self._json({"detail": "Not authenticated"}, 401)
         match = re.fullmatch(r"/api/collections/(\d+)/roms", path)
         if match:

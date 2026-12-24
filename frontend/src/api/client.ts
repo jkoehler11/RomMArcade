@@ -191,6 +191,9 @@ export const api = {
       `/api/servers/${encodeURIComponent(id)}/activate`,
       { method: 'POST' },
     ),
+  addAccount: (auth: import('./types').ServerAuth) => request<unknown>('/api/accounts', { method: 'POST', body: { auth }, timeout: 40_000 }),
+  useAccount: (id: number) => request<unknown>(`/api/accounts/${id}/use`, { method: 'POST', timeout: 40_000 }),
+  removeAccount: (id: number) => request<unknown>(`/api/accounts/${id}`, { method: 'DELETE' }),
   removeServer: (id: string) =>
     request<{ servers: import('./types').ServerProfile[] }>(`/api/servers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 

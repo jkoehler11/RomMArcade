@@ -997,6 +997,15 @@ impl SyncRecord {
         Some(Owner { account, synced })
     }
 
+    /// Whose a save is that only the first account can have left.
+    pub fn first_owner(&self, server: &str, rom_id: i64, save: &LocalSave) -> Option<Owner> {
+        self.owner(server, rom_id, save).or_else(|| {
+            let account = Account::read(&self.load()["first"][server])?;
+            let synced = String::new();
+            Some(Owner { account, synced })
+        })
+    }
+
     /// This account's progress is in the save, whether or not RomM gets it.
     pub fn own(&self, save: &LocalSave, me: &Account) -> std::io::Result<()> {
         self.set("owners", &save.path.to_string_lossy(), me.write())

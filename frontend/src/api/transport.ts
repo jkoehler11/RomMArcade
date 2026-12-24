@@ -318,6 +318,15 @@ export function routeToCommand(
       return invocation('core_servers_activate', { id })
     }
   }
+  if (upper === 'POST' && path === '/api/accounts') {
+    return invocation('core_account_add', { body: body ?? {} })
+  }
+  const accountRoute = path.match(/^\/api\/accounts\/(\d+)(\/use)?$/)
+  if (accountRoute) {
+    const id = Number(accountRoute[1])
+    if (upper === 'POST' && accountRoute[2]) return invocation('core_account_use', { id })
+    if (upper === 'DELETE' && !accountRoute[2]) return invocation('core_account_remove', { id })
+  }
   if (upper === 'POST' && path === '/api/config/pair/start') {
     return invocation('core_pair_start', { body: body ?? {} })
   }

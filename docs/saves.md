@@ -73,6 +73,31 @@ A **Download** asks RomM to convert the save for the emulator mapped on this mac
 server supports it (a melonDS DS save arrives as a DeSmuME one). If RomM cannot convert it, the
 stored file is downloaded instead, and the download never fails over the conversion.
 
+## Several accounts on one machine
+
+**Settings, Server, Accounts** signs more RomM accounts in on the active server, by username and
+password or by pairing. Once there are two, the sidebar shows who is playing and switches between
+them. RomMArcade starts as whoever played last. It refuses to switch while a game runs or its save
+is syncing.
+
+The first account keeps everything where it was. Every account added after it has a folder in the
+data directory, `servers/<server id>/users/<RomM user id>/`:
+
+| File | What it is |
+| --- | --- |
+| `state.json` | Play history and play time |
+| `saves/retroarch/`, `states/retroarch/` | RetroArch's saves and states |
+| `retroarch.cfg` | Points RetroArch at those folders for one launch, with `--appendconfig` |
+
+RetroArch's own `retroarch.cfg` is not changed. While an added account plays, settings changed in
+RetroArch's menu are not kept, because saving them would write these folders into it.
+
+Installed games, emulators, BIOS files and the RetroAchievements sign-in are shared. So are the
+saves of every other emulator; the check above keeps one account's from being uploaded to another.
+Removing an account keeps its folder, and signing in again picks it up.
+
+Accounts cannot be switched on Android or from Big Picture yet.
+
 ## Save states
 
 Save states are emulator snapshots, not the battery save a game writes for itself. The game page's

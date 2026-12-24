@@ -483,6 +483,59 @@ pub fn apply_display(
     }
 }
 
+/// An added account's RetroArch saves, below its own folder.
+pub fn own_saves(folder: &Path) -> PathBuf {
+    folder.join("saves").join("retroarch")
+}
+
+pub fn own_states(folder: &Path) -> PathBuf {
+    folder.join("states").join("retroarch")
+}
+
+/// Start RetroArch on an account's own folders, without a change to its
+/// settings: what it is told here must not be saved over the first account's.
+/// `write` is off for a dry run.
+pub fn apply_own_folders(
+    command: &mut Vec<String>,
+    folder: &Path,
+    write: bool,
+) -> std::io::Result<()> {
+    let (saves, states) = (own_saves(folder), own_states(folder));
+    let file = folder.join("retroarch.cfg");
+    if write {
+        std::fs::create_dir_all(&saves)?;
+        std::fs::create_dir_all(&states)?;
+        let mut lines = String::new();
+        for (key, path) in [
+            ("savefile_directory", saves),
+            ("savestate_directory", states),
+        ] {
+            lines += &format!("{key} = \"{}\"\n", path.display());
+        }
+        for key in [
+            "savefiles_in_content_dir",
+            "savestates_in_content_dir",
+            "sort_savefiles_enable",
+            "sort_savestates_enable",
+            "sort_savefiles_by_content_enable",
+            "sort_savestates_by_content_enable",
+            "config_save_on_exit",
+        ] {
+            lines += &format!("{key} = \"false\"\n");
+        }
+        super::saves::write_atomic(&file, lines.as_bytes())?;
+    }
+    // It takes several files in one option.
+    let given = command
+        .iter_mut()
+        .find(|part| part.starts_with("--appendconfig="));
+    match given {
+        Some(part) => *part += &format!("|{}", file.display()),
+        None => command.push(format!("--appendconfig={}", file.display())),
+    }
+    Ok(())
+}
+
 /// What a program started from a service lacks to open a window here.
 #[cfg(target_os = "linux")]
 fn session_env(has: &dyn Fn(&str) -> bool) -> Vec<(&'static str, String)> {
@@ -758,6 +811,28 @@ pub(super) fn merge_ini(text: &str, sections: &[(&str, &[(&str, &str)])]) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_added_account_has_retroarch_on_its_own_folders() {
+        let dir = std::env::temp_dir().join(format!("own-{}", uuid::Uuid::new_v4().simple()));
+        let mut command = vec!["retroarch".to_string(), "--appendconfig=/d.cfg".to_string()];
+        apply_own_folders(&mut command, &dir, false).unwrap();
+        assert!(!dir.exists(), "a dry run writes nothing");
+        assert_eq!(
+            command[1],
+            format!("--appendconfig=/d.cfg|{}/retroarch.cfg", dir.display())
+        );
+        let mut command = vec!["retroarch".to_string()];
+        apply_own_folders(&mut command, &dir, true).unwrap();
+        assert_eq!(command.len(), 2);
+        let written = std::fs::read_to_string(dir.join("retroarch.cfg")).unwrap();
+        let saves = own_saves(&dir);
+        assert!(saves.is_dir() && own_states(&dir).is_dir());
+        assert!(written.contains(&format!("savefile_directory = \"{}\"", saves.display())));
+        // Else RetroArch writes these folders into the first account's settings.
+        assert!(written.contains("config_save_on_exit = \"false\""));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn first_run_settings_fill_an_empty_dolphin_ini() {

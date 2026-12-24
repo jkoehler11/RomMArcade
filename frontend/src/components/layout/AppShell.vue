@@ -22,6 +22,7 @@ import { useStatusStore } from '@/composables/useStatus'
 import { registerEscape } from '@/composables/useEscapeStack'
 import { statusFor } from '@/lib/searchCopy'
 import WindowControls from '@/components/layout/WindowControls.vue'
+import AccountSwitcher from '@/components/layout/AccountSwitcher.vue'
 import MachinePicker from '@/components/layout/MachinePicker.vue'
 import { useArcades } from '@/composables/useArcades'
 import TauriResizeEdges from '@/components/layout/TauriResizeEdges.vue'
@@ -276,6 +277,7 @@ onBeforeUnmount(() => {
           <AppIcon name="bigpicture" :size="16" />
           <span class="nav-label">Big Picture</span>
         </a>
+        <AccountSwitcher v-if="!isAndroidShell()" :rail="rail" />
         <RouterLink
           to="/settings"
           :class="{ active: settingsActive }"
