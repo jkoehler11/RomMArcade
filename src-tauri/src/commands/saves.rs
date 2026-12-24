@@ -28,10 +28,12 @@ use crate::domain::romm::{RomMClient, RomMError, RomsQuery, CLIENT_ID};
 use crate::domain::saves::{
     archived_name, back_up, base_name, clean_slot, context, emulator_name, is_zip, matches_stem,
     md5_hex, restore_folder, restored_name, rom_stem, set_time, tidy_old_backups, write_atomic,
-    zip_folder, Claims, Context, Inventory, LocalSave, SyncRecord, MAX_UPLOAD, SLOT,
+    zip_folder, Account, Claims, Context, Inventory, LocalSave, SyncRecord, MAX_UPLOAD, SLOT,
 };
 
 mod sync;
+#[cfg(target_os = "android")]
+pub(super) use sync::Parts;
 pub(super) use sync::{read_ahead, Ahead, Synced};
 
 const NAMES_TTL: Duration = Duration::from_secs(300);
@@ -54,6 +56,28 @@ pub struct SaveState {
     /// How many such changes have begun: what was read before one is old.
     turns: AtomicU64,
     names: Mutex<NamesCache>,
+    /// Whose each sign-in is, by address and credentials: those never change
+    /// hands.
+    who: Mutex<HashMap<String, Who>>,
+}
+
+/// The account a game is played as.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Who {
+    Known(Account),
+    /// RomM will not say, for a token that may not read its own profile.
+    Hidden,
+    /// RomM did not say this time.
+    Unsure,
+}
+
+impl Who {
+    fn account(&self) -> Option<&Account> {
+        match self {
+            Who::Known(account) => Some(account),
+            _ => None,
+        }
+    }
 }
 
 impl SaveState {
@@ -63,6 +87,7 @@ impl SaveState {
             busy: Mutex::new(()),
             turns: AtomicU64::new(0),
             names: Mutex::default(),
+            who: Mutex::default(),
         }
     }
 
@@ -218,9 +243,30 @@ pub(super) struct Game<'a> {
     core: &'a CoreState,
     pub client: RomMClient,
     server: String,
+    who: Who,
     pub id: i64,
     pub rom: Value,
     pub mapping: Value,
+}
+
+/// Who the active sign-in belongs to.
+fn who_is(core: &CoreState, client: &RomMClient, server: &Value) -> Who {
+    let url = or_empty(server.get("url"));
+    let key = md5_hex(format!("{url} {}", server["auth"]).as_bytes());
+    let cache = || {
+        let who = core.saves.who.lock();
+        who.unwrap_or_else(PoisonError::into_inner)
+    };
+    if let Some(who) = cache().get(&key) {
+        return who.clone();
+    }
+    let who = match client.me() {
+        Ok(me) => Account::new(&url, &me).map_or(Who::Hidden, Who::Known),
+        Err(error) if error.status == 403 => Who::Hidden,
+        Err(_) => return Who::Unsure,
+    };
+    cache().insert(key, who.clone());
+    who
 }
 
 impl<'a> Game<'a> {
@@ -240,14 +286,22 @@ impl<'a> Game<'a> {
             return Err(error);
         }
         let client = active_client(config)?;
+        let active = config.active_server().unwrap_or(Value::Null);
         let rom = fetch_detail_rom(core, &client, rom_id)?;
+        let server = server_key(config);
+        let who = who_is(core, &client, &active);
+        if let Some(me) = who.account() {
+            let met = core.saves.record.meet(&server, me);
+            met.map_err(|error| disk_said("write the sync record", error))?;
+        }
         let keys = ["platform_fs_slug", "platform_slug", "platform_id"];
         let platform = platform_of(core, &keys.map(|key| or_empty(rom.get(key))))?;
         let mapping = platform.map_or(Value::Null, |mut row| row["local"].take());
         Ok(Game {
             core,
             client,
-            server: server_key(config),
+            server,
+            who,
             id: rom_id,
             rom,
             mapping,
@@ -1045,7 +1099,7 @@ impl Game<'_> {
 
     fn agree(&self, save: &LocalSave, hash: &str, id: &Value) -> Result<(), CommandError> {
         self.record()
-            .agree(&self.server, self.id, save, hash, id)
+            .agree(&self.server, self.id, save, hash, id, self.who.account())
             .map_err(|error| disk_said("write the sync record", error))
     }
 

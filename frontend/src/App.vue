@@ -33,6 +33,7 @@ import RouteError from '@/components/layout/RouteError.vue'
 import SearchModal from '@/components/search/SearchModal.vue'
 import SidebarPinned from '@/components/layout/SidebarPinned.vue'
 import GameActionMenu from '@/components/game/GameActionMenu.vue'
+import SaveOwnerPrompt from '@/components/game/SaveOwnerPrompt.vue'
 
 const status = useStatusStore()
 // The shell's boot gate (#461): which first screen this window shows.  Specs
@@ -377,6 +378,7 @@ onBeforeUnmount(() => {
     <UpdateAnnouncementModal />
     <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
     <ConfirmDialog />
+    <SaveOwnerPrompt />
     <GameActionMenu />
     <PlayerBar />
   </template>

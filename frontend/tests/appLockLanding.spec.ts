@@ -86,7 +86,7 @@ async function mountApp() {
         PlayerBar: true,
         SearchModal: true,
         ConfirmDialog: true,
-        GameActionMenu: true,
+        GameActionMenu: true, SaveOwnerPrompt: true,
       },
     },
   })

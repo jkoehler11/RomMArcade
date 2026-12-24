@@ -380,7 +380,7 @@ export const api = {
       body: { remove_saves: Boolean(removeSaves) },
     }),
   repairInstalls: () => request<Record<string, unknown>>('/api/installs/repair', { method: 'POST' }),
-  play: (romId: number, dryRun = false, allowOutdated = false, gameMode = false, signal?: AbortSignal) =>
+  play: (romId: number, dryRun = false, allowOutdated = false, gameMode = false, signal?: AbortSignal, claimSaves = false) =>
     request<Record<string, unknown>>('/api/play', {
       method: 'POST',
       body: {
@@ -388,6 +388,7 @@ export const api = {
         dry_run: dryRun,
         allow_outdated: allowOutdated,
         ...(gameMode ? { game_mode: true } : {}),
+        ...(claimSaves ? { claim_saves: true } : {}),
       },
       signal,
     }),

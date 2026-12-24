@@ -6,7 +6,7 @@
 //! that would replace a different one there is a conflict, never an upload.
 
 use super::*;
-use crate::domain::saves::parse_iso;
+use crate::domain::saves::{parse_iso, Owner};
 
 #[derive(Debug, PartialEq)]
 enum Do {
@@ -17,6 +17,8 @@ enum Do {
         overwrite: bool,
     },
     Conflict,
+    /// Another account's progress, which this one must not take by itself.
+    Theirs,
     Skip,
 }
 
@@ -37,6 +39,7 @@ impl Step {
             Do::Download => "download",
             Do::Upload { .. } => "upload",
             Do::Conflict => "conflict",
+            Do::Theirs => "other_account",
             Do::Skip => "skip",
         };
         let local = self.local.as_ref().map_or("", |save| &save.name);
@@ -54,14 +57,20 @@ impl Step {
 }
 
 /// What this launch does about each slot.  `agreed` is what both sides last
-/// held, `policy` what to do when both have changed.
+/// held, `policy` what to do when both have changed.  `theirs` says a save here
+/// is another account's, and the bytes that account's RomM already holds.
 fn plan(
     saves: &[LocalSave],
     operations: &[Value],
     agreed: &dyn Fn(&str) -> Value,
+    theirs: &dyn Fn(&LocalSave) -> Option<String>,
     policy: &str,
     active: &str,
 ) -> Vec<Step> {
+    // A save its owner has on RomM can make way for this account's own.
+    let another = "This save is another account's.";
+    let spare =
+        |save: &LocalSave| theirs(save).map(|synced| !save.hash.is_empty() && synced == save.hash);
     let mut steps = Vec::new();
     let mut answered = HashSet::new();
     let text = |row: &Value, key: &str| or_empty(row.get(key));
@@ -72,12 +81,27 @@ fn plan(
         }
         answered.insert(slot.clone());
         let local = saves.iter().find(|save| save.slot == slot);
-        let theirs = text(op, "server_content_hash");
+        let there = text(op, "server_content_hash");
         let record = agreed(&slot);
-        let same = local.is_some_and(|save| !theirs.is_empty() && save.hash == theirs);
+        let same = local.is_some_and(|save| !there.is_empty() && save.hash == there);
         let changed = local
             .is_some_and(|save| save.hash.is_empty() || text(&record, "local_hash") != save.hash);
-        let differs = !theirs.is_empty() && !same;
+        let differs = !there.is_empty() && !same;
+        if let Some(spare) = local.and_then(spare).filter(|_| !same) {
+            let ours = differs && int_of(op.get("save_id")) > 0 && text(op, "action") != "delete";
+            steps.push(Step {
+                todo: if spare && ours {
+                    Do::Download
+                } else {
+                    Do::Theirs
+                },
+                slot,
+                local: local.cloned(),
+                op: op.clone(),
+                reason: another.into(),
+            });
+            continue;
+        }
         let mut action = text(op, "action");
         if action.is_empty() || action == "no_op" {
             action = match local {
@@ -149,7 +173,9 @@ fn plan(
     // silently falls behind this machine.
     for save in saves.iter().filter(|save| !answered.contains(&save.slot)) {
         let held = text(&agreed(&save.slot), "server_hash");
-        let (todo, reason) = if !save.hash.is_empty() && held == save.hash {
+        let (todo, reason) = if spare(save).is_some() {
+            (Do::Theirs, another)
+        } else if !save.hash.is_empty() && held == save.hash {
             (Do::Skip, "Already in step with the server.")
         } else {
             let upload = Do::Upload { overwrite: false };
@@ -184,11 +210,17 @@ fn seen(inventory: &Inventory) -> Seen {
     .collect()
 }
 
+/// A game without the app's state, for a thread that outlives its launch.
+pub(in crate::commands) type Parts = (RomMClient, String, Who, Value, Value);
+
 /// What a launch leaves for the sync after it.
 pub(in crate::commands) struct Synced {
     pub summary: Value,
     /// The platform's saves before the emulator ran, when they were read.
     before: Option<Seen>,
+    /// The saves that were another account's when the emulator started, when
+    /// that was found out.
+    others: Option<HashSet<PathBuf>>,
     /// Both sides were in step, so what the emulator writes next is the newest.
     in_step: bool,
 }
@@ -198,6 +230,14 @@ fn settings(config: &ConfigStore) -> (bool, bool, String) {
     let on = |key: &str| section.get(key).is_none_or(truthy);
     let policy = or_empty(section.get("conflicts")).to_lowercase();
     (on("enabled"), on("play_gate"), policy)
+}
+
+/// Whose save stopped a launch, for the page to ask about.
+fn asks(summary: &Value, message: String, owner: &Account, me: &str) -> CommandError {
+    let mut error = held_back(summary, message);
+    let owner = json!({"name": owner.name, "me": me});
+    error.extra.insert("save_owner".into(), owner);
+    error
 }
 
 /// Why a game was not started.
@@ -265,6 +305,28 @@ pub(in crate::commands) fn read_ahead(core: &CoreState, rom_id: i64) -> Option<A
 }
 
 impl Game<'_> {
+    /// Whose a save here is, when it is not this account's.
+    fn theirs(&self, save: &LocalSave) -> Option<Owner> {
+        let owner = self.record().owner(&self.server, self.id, save)?;
+        let mine = self.who.account().is_some_and(|me| owner.account.same(me));
+        (!mine).then_some(owner)
+    }
+
+    fn agreed(&self, slot: &str) -> Value {
+        self.record()
+            .agreed(&self.server, self.id, slot, self.who.account())
+    }
+
+    /// Say whose save it is before it is sent, so one that does not get there
+    /// is not the next account's.
+    fn own(&self, save: &LocalSave) -> Result<(), CommandError> {
+        let Some(me) = self.who.account() else {
+            return Ok(());
+        };
+        let owned = self.record().own(save, me);
+        owned.map_err(|error| disk_said("write the sync record", error))
+    }
+
     /// What was read ahead, if it still holds.  Asked with the turn taken, so
     /// that turn is the only one that may have begun since.
     fn early(&self, ahead: Option<Ahead>) -> Option<Ahead> {
@@ -284,9 +346,11 @@ impl Game<'_> {
     }
 
     /// Bring the game's saves in step before its emulator starts.  An error
-    /// means the game must not start: it would play an old save.
+    /// means the game must not start: it would play an old save.  `claim` takes
+    /// another account's save for this one, as the player answered.
     pub(in crate::commands) fn before_play(
         &self,
+        claim: bool,
         ahead: impl FnOnce() -> Option<Ahead>,
     ) -> Result<Synced, CommandError> {
         let (enabled, gate, policy) = settings(self.config());
@@ -297,6 +361,7 @@ impl Game<'_> {
                 "items": [],
             }),
             before: None,
+            others: None,
             in_step: false,
         };
         if !enabled {
@@ -304,7 +369,9 @@ impl Game<'_> {
         }
         let ahead = ahead();
         let _turn = self.core.saves.one_at_a_time();
-        match self.sync(&mut out, gate, &policy, self.early(ahead)) {
+        match self.sync(&mut out, (gate, &policy, claim), self.early(ahead), || {
+            self.inventory()
+        }) {
             Ok(()) => {}
             // Already says why, with the summary in it.
             Err(error) if error.extra.contains_key("save_conflict") => return Err(error),
@@ -327,9 +394,9 @@ impl Game<'_> {
     fn sync(
         &self,
         out: &mut Synced,
-        gate: bool,
-        policy: &str,
+        (gate, policy, claim): (bool, &str, bool),
         early: Option<Ahead>,
+        inventory: impl FnOnce() -> Inventory,
     ) -> Result<(), CommandError> {
         let summary = &mut out.summary;
         let slot = self.slot();
@@ -346,7 +413,7 @@ impl Game<'_> {
                 Err(error) => return Err(romm_said(error)),
             },
         };
-        let inventory = self.inventory();
+        let inventory = inventory();
         out.before = Some(seen(&inventory));
         let names = names_of(&rows, &rom_stem(&self.rom));
         let find = || context(&self.rom, &inventory, &slot, &self.claims(names.clone()));
@@ -391,8 +458,49 @@ impl Game<'_> {
             .filter(|op| int_of(op.get("rom_id")) == self.id)
             .cloned()
             .collect();
-        let agreed = |slot: &str| self.record().agreed(&self.server, self.id, slot);
-        let steps = plan(&here.saves, &operations, &agreed, policy, &slot);
+        let agreed = |slot: &str| self.agreed(slot);
+        let theirs = |save: &LocalSave| {
+            let owner = self.theirs(save).filter(|_| !claim)?;
+            Some(owner.synced)
+        };
+        let steps = plan(&here.saves, &operations, &agreed, &theirs, policy, &slot);
+
+        let held = steps.iter().filter(|step| step.todo == Do::Theirs);
+        let held = held
+            .filter_map(|step| self.theirs(step.local.as_ref()?))
+            .next();
+        if let Some(owner) = held {
+            if self.who == Who::Unsure {
+                let message = "RomM did not say which account is signed in";
+                return Err(stopped(message, "error"));
+            }
+            let owner = owner.account;
+            let me = self.who.account().map_or("", |me| me.name.as_str());
+            summary["status"] = json!("other_account");
+            summary["reason"] = json!(format!("The save here is {}'s.", owner.name));
+            summary["items"] = steps.iter().map(|step| step.public("", 0)).collect();
+            log(format!(
+                "rom {}: the save here is another account's",
+                self.id
+            ));
+            if gate {
+                let signed_in = if me.is_empty() {
+                    "you're signed in with another login".to_string()
+                } else {
+                    format!("you're signed in as {me}")
+                };
+                let message = format!(
+                    "The save for {} on this machine is {}'s, and {signed_in}. The game didn't \
+                     start and nothing was uploaded. Sign in as {}, or press Play on the game's \
+                     page to use the save yourself.",
+                    self.title("this game"),
+                    owner.name,
+                    owner.name
+                );
+                return Err(asks(summary, message, &owner, me));
+            }
+            summary["items"] = json!([]);
+        }
 
         let conflicts = steps.iter().filter(|step| step.todo == Do::Conflict);
         if let Some(first) = conflicts.clone().next() {
@@ -463,6 +571,7 @@ impl Game<'_> {
             } else {
                 Over::Never
             };
+            self.own(&save)?;
             match self.push(&mut save, &device, over) {
                 Ok((_, bytes)) => {
                     count(summary, "uploaded");
@@ -492,6 +601,8 @@ impl Game<'_> {
                 }
             }
         }
+        let others = here.saves.iter().filter(|save| self.theirs(save).is_some());
+        out.others = Some(others.map(|save| save.path.clone()).collect());
         if summary["status"] == "skipped" {
             summary["status"] = json!("synced");
             out.in_step = true;
@@ -538,6 +649,14 @@ impl Game<'_> {
 
     /// Send what the emulator wrote, once it has closed.
     pub(in crate::commands) fn after_play(&self, synced: &Synced) -> Result<usize, CommandError> {
+        self.send(synced, || self.inventory())
+    }
+
+    fn send(
+        &self,
+        synced: &Synced,
+        inventory: impl FnOnce() -> Inventory,
+    ) -> Result<usize, CommandError> {
         if !settings(self.config()).0 || synced.summary["status"] == "unsupported" {
             return Ok(0);
         }
@@ -546,7 +665,7 @@ impl Game<'_> {
             return Ok(0);
         };
         let rows = self.client.saves(self.id).map_err(romm_said)?;
-        let inventory = self.inventory();
+        let inventory = inventory();
         // Without knowing what was there before, every unclaimed save would
         // look like this game's.
         if let Some(before) = &synced.before {
@@ -563,10 +682,24 @@ impl Game<'_> {
         };
         let (mut sent, mut failed) = (0, None);
         for mut save in here.saves {
-            let agreed = self.record().agreed(&self.server, self.id, &save.slot);
+            // Played without asking, with the play gate off: still theirs.
+            // One written where theirs used to be is not.
+            let theirs = match &synced.others {
+                Some(others) => others.contains(&save.path),
+                None => self.theirs(&save).is_some(),
+            };
+            if theirs {
+                log(format!(
+                    "rom {}: another account's save is not sent",
+                    self.id
+                ));
+                continue;
+            }
+            let agreed = self.agreed(&save.slot);
             if !save.hash.is_empty() && agreed["local_hash"] == save.hash.as_str() {
                 continue;
             }
+            self.own(&save)?;
             match self.push(&mut save, &device, over) {
                 Ok(_) => sent += 1,
                 Err(error) => failed = Some(error),
@@ -610,10 +743,11 @@ impl Game<'_> {
     }
 
     /// The same game for a thread that outlives this launch.
-    pub(in crate::commands) fn parts(&self) -> (RomMClient, String, Value, Value) {
+    pub(in crate::commands) fn parts(&self) -> Parts {
         (
             self.client.clone(),
             self.server.clone(),
+            self.who.clone(),
             self.rom.clone(),
             self.mapping.clone(),
         )
@@ -623,12 +757,13 @@ impl Game<'_> {
 impl<'a> Game<'a> {
     pub(in crate::commands) fn of_parts(
         core: &'a CoreState,
-        (client, server, rom, mapping): (RomMClient, String, Value, Value),
+        (client, server, who, rom, mapping): Parts,
     ) -> Self {
         Game {
             core,
             client,
             server,
+            who,
             id: int_of(rom.get("id")),
             rom,
             mapping,
@@ -662,12 +797,16 @@ mod tests {
             "" => Value::Null,
             hash => json!({"local_hash": hash, "server_hash": hash}),
         };
-        let mut steps = plan(&saves, &[op], &record, policy, "autosave");
+        let mut steps = plan(&saves, &[op], &record, &mine, policy, "autosave");
         assert!(steps.len() <= 1);
         steps.pop().map_or(Do::Skip, |step| step.todo)
     }
 
     const UP: Do = Do::Upload { overwrite: false };
+
+    fn mine(_: &LocalSave) -> Option<String> {
+        None
+    }
 
     #[test]
     fn a_save_never_synced_does_not_replace_a_different_one() {
@@ -714,12 +853,12 @@ mod tests {
         let op = |slot: &str| json!({"slot": slot, "action": "download", "server_content_hash": "x", "save_id": 1});
         let none = |_: &str| Value::Null;
         let operations = ["autosave-rtc", "deck", "autosave2"].map(op);
-        let steps = plan(&[], &operations, &none, "block", "autosave");
+        let steps = plan(&[], &operations, &none, &mine, "block", "autosave");
         let todo: Vec<_> = steps.into_iter().map(|step| step.todo).collect();
         assert_eq!(todo, [Do::Download, Do::Skip, Do::Skip]);
         let held = |_: &str| json!({"server_hash": "a"});
         let alone = |hash: &str, agreed: &dyn Fn(&str) -> Value| {
-            plan(&[save(hash)], &[], agreed, "block", "autosave")
+            plan(&[save(hash)], &[], agreed, &mine, "block", "autosave")
                 .remove(0)
                 .todo
         };
@@ -734,6 +873,7 @@ mod tests {
             core,
             client: active_client(config).unwrap(),
             server: server_key(config),
+            who: Who::Hidden,
             id: 7,
             rom: json!({"id": 7}),
             mapping: Value::Null,
@@ -791,5 +931,200 @@ mod tests {
         let off = json!({"save_sync": {"enabled": false}});
         core.status.config().update(&off).unwrap();
         assert!(read_ahead(&core, 7).is_none());
+    }
+
+    #[test]
+    fn another_accounts_save_makes_way_only_when_it_is_safe_and_replaceable() {
+        let op = |action: &str, there: &str| json!({"slot": "autosave", "action": action, "server_content_hash": there, "save_id": 1});
+        let todo = |operations: &[Value], synced: &str| {
+            let theirs = |_: &LocalSave| Some(synced.to_string());
+            let held = |_: &str| json!({"local_hash": "a", "server_hash": "a"});
+            // Not even the setting that keeps this machine's copy sends it.
+            plan(
+                &[save("a")],
+                operations,
+                &held,
+                &theirs,
+                "local",
+                "autosave",
+            )
+            .remove(0)
+            .todo
+        };
+        // Nothing of this account's on RomM: the case that used to upload.
+        assert_eq!(todo(&[], "a"), Do::Theirs);
+        assert_eq!(todo(&[op("upload", "")], "a"), Do::Theirs);
+        for action in ["upload", "download", "conflict", "no_op"] {
+            assert_eq!(todo(&[op(action, "b")], "a"), Do::Download, "{action}");
+            // Its owner's RomM does not have these bytes.
+            assert_eq!(todo(&[op(action, "b")], "old"), Do::Theirs, "{action}");
+            assert_eq!(todo(&[op(action, "a")], ""), Do::Agree, "{action}");
+        }
+        assert_eq!(todo(&[op("delete", "b")], "a"), Do::Theirs);
+    }
+
+    /// Alice's save, with Bob signed in and nothing of his on RomM.
+    #[test]
+    fn a_launch_asks_before_it_sends_another_accounts_save() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        let dir = temp_dir("other-account");
+        let (url, log) = stub_log(vec![(200, json!({"id": 9, "content_hash": ""}))]);
+        let core = core_for(&dir, &url);
+        let named =
+            |id: i64, name: &str| Account::new(&url, &json!({"id": id, "username": name})).unwrap();
+        let (alice, bob) = (named(1, "alice"), named(2, "bob"));
+        let path = dir.join("Game.srm");
+        std::fs::write(&path, "alice").unwrap();
+        let mut here = LocalSave::read(&path, "autosave");
+        let mut game = game(&core);
+        game.who = Who::Known(alice);
+        game.agree(&here, &here.hash, &json!(3)).unwrap();
+        assert!(game.theirs(&here).is_none());
+
+        game.who = Who::Known(bob.clone());
+        assert_eq!(game.theirs(&here).unwrap().account.name, "alice");
+        assert!(game.agreed("autosave").is_null());
+        let summary = json!({"rom_id": 7, "status": "other_account"});
+        let owner = game.theirs(&here).unwrap().account;
+        let error = asks(&summary, "Whose?".into(), &owner, "bob");
+        assert_eq!(
+            error.extra["save_owner"],
+            json!({"name": "alice", "me": "bob"})
+        );
+        assert_eq!(error.extra["save_conflict"], json!(false));
+        assert!(log.lock().unwrap().is_empty(), "nothing was sent");
+
+        // Bob takes it: sent once, and his from then on.
+        game.own(&here).unwrap();
+        game.push(&mut here, "", Over::Never).unwrap();
+        assert!(game.theirs(&here).is_none());
+        assert_eq!(game.agreed("autosave")["account"]["name"], "bob");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_sign_in_is_asked_for_once_and_a_new_one_again() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        let (url, log) = stub_log(vec![
+            (500, json!({"detail": "busy"})),
+            (200, json!({"id": 1, "username": "alice"})),
+            (200, json!({"id": 2, "username": "bob"})),
+            (403, json!({"detail": "Forbidden"})),
+        ]);
+        let core = core_for(&temp_dir("who"), &url);
+        let config = core.status.config();
+        let ask = || {
+            let client = active_client(config).unwrap();
+            who_is(&core, &client, &config.active_server().unwrap())
+        };
+        let name = |who: Who| who.account().map(|me| me.name.clone());
+        let sign_in = |token: &str| {
+            let auth = json!({"auth": {"mode": "token", "token": token}});
+            config.update_server("srv1", &auth).unwrap();
+        };
+        assert_eq!(ask(), Who::Unsure);
+        assert_eq!(name(ask()).as_deref(), Some("alice"));
+        assert_eq!(name(ask()).as_deref(), Some("alice"));
+        sign_in("rmm_bob");
+        assert_eq!(name(ask()).as_deref(), Some("bob"));
+        sign_in("rmm_small");
+        assert_eq!(ask(), Who::Hidden);
+        assert_eq!(ask(), Who::Hidden);
+        sign_in("rmm_token");
+        assert_eq!(name(ask()).as_deref(), Some("alice"));
+        assert_eq!(log.lock().unwrap().len(), 4);
+    }
+
+    /// Alice's synced save is here and Bob, who has none on RomM, plays: the
+    /// launch that used to upload it to his account.
+    #[test]
+    fn a_whole_launch_keeps_two_accounts_apart() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        let dir = temp_dir("two-accounts");
+        let path = dir.join("Game.srm");
+        std::fs::write(&path, "alice").unwrap();
+        let nothing = json!({"operations": []});
+        let (url, log) = stub_log(vec![
+            // Asked, and held back.
+            (200, json!([])),
+            (200, nothing.clone()),
+            // With the play gate off: played, and not sent after either.
+            (200, json!([])),
+            (200, nothing.clone()),
+            (200, json!([])),
+            // Claimed.
+            (200, json!([])),
+            (200, nothing),
+            (200, json!({"id": 9})),
+        ]);
+        let core = core_for(&dir, &url);
+        let kept = json!({"save_sync": {"devices": {"srv1": {"mode": "token", "device_id": ""}}}});
+        core.status.config().update(&kept).unwrap();
+        let account = |id: i64, name: &str| {
+            Who::Known(Account::new(&url, &json!({"id": id, "username": name})).unwrap())
+        };
+        let mut game = game(&core);
+        game.rom = json!({
+            "id": 7, "name": "Game", "fs_name": "Game.sfc",
+            "files": [{"file_name": "Game.sfc", "is_top_level": true}],
+        });
+        let inventory = || Inventory {
+            artifacts: vec![json!({
+                "id": "a", "kind": "save", "emulator": "retroarch", "format": "",
+                "platform_scope": "shared", "path": path, "filename": "Game.srm", "is_dir": false,
+                "rom_key": "Game", "size_bytes": 5, "mtime": "2026-12-18T03:57:41Z",
+            })],
+            ..Default::default()
+        };
+        let fresh = || Synced {
+            summary: json!({
+                "status": "skipped", "rom_id": 7, "downloaded": 0, "uploaded": 0,
+                "conflicts": 0, "failed": 0, "skipped": 0, "items": [],
+            }),
+            before: None,
+            others: None,
+            in_step: false,
+        };
+        let uploads = || {
+            let log = log.lock().unwrap();
+            let sent = log
+                .iter()
+                .filter(|line| line.starts_with("POST /api/saves"));
+            sent.count()
+        };
+        game.who = account(1, "alice");
+        let mine = LocalSave::read(&path, "autosave");
+        game.agree(&mine, &mine.hash, &json!(3)).unwrap();
+
+        game.who = account(2, "bob");
+        let mut out = fresh();
+        let error = game
+            .sync(&mut out, (true, "block", false), None, inventory)
+            .unwrap_err();
+        assert_eq!(
+            error.extra["save_owner"],
+            json!({"name": "alice", "me": "bob"})
+        );
+        assert!(
+            error.error.contains("nothing was uploaded"),
+            "{}",
+            error.error
+        );
+
+        let mut out = fresh();
+        game.sync(&mut out, (false, "local", false), None, inventory)
+            .unwrap();
+        std::fs::write(&path, "alice, played by bob").unwrap();
+        assert_eq!(game.send(&out, inventory).unwrap(), 0);
+        assert_eq!(uploads(), 0, "{:?}", log.lock().unwrap());
+
+        let mut out = fresh();
+        game.sync(&mut out, (true, "block", true), None, inventory)
+            .unwrap();
+        assert_eq!(out.summary["uploaded"], 1);
+        assert_eq!(out.summary["status"], "synced");
+        assert_eq!(uploads(), 1, "{:?}", log.lock().unwrap());
+        assert!(game.theirs(&LocalSave::read(&path, "autosave")).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

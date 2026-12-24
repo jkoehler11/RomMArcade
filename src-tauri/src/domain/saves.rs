@@ -13,7 +13,7 @@ use md5::{Digest, Md5};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
-use super::config::{format_utc_iso, py_string};
+use super::config::{comparable_url, format_utc_iso, py_string};
 use super::deeplink::local_stamp;
 use super::downloads::safe_member;
 use super::library::splitext;
@@ -832,8 +832,56 @@ pub fn context(rom: &Value, inventory: &Inventory, slot: &str, claims: &Claims) 
 
 // -- what was last agreed -----------------------------------------------------------------
 
-/// `save-sync.json`: what this machine last agreed with each server, and the
-/// slot each game syncs.  The file is the truth, read for every call, because
+/// A RomM account, as far as telling two of them apart goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Account {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+}
+
+impl Account {
+    /// From RomM's answer about the signed-in user.
+    pub fn new(url: &str, me: &Value) -> Option<Self> {
+        let id = me["id"].as_i64().filter(|id| *id > 0)?;
+        Some(Account {
+            id,
+            name: text(me, "username"),
+            url: comparable_url(url),
+        })
+    }
+
+    fn read(stored: &Value) -> Option<Self> {
+        let id = stored["id"].as_i64()?;
+        let (name, url) = (text(stored, "name"), text(stored, "url"));
+        Some(Account { id, name, url })
+    }
+
+    fn write(&self) -> Value {
+        json!({"id": self.id, "name": self.name, "url": self.url})
+    }
+
+    /// One server is often saved twice, by its address at home and the one
+    /// outside, so on another address the name decides.
+    pub fn same(&self, other: &Account) -> bool {
+        if self.url == other.url {
+            self.id == other.id
+        } else {
+            !self.name.is_empty() && self.name.to_lowercase() == other.name.to_lowercase()
+        }
+    }
+}
+
+/// Whose progress a save here is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Owner {
+    pub account: Account,
+    /// The bytes that account's RomM holds; empty when it never got them.
+    pub synced: String,
+}
+
+/// `save-sync.json`: what this machine last agreed with each server, the slot
+/// each game syncs, and which account each save here belongs to.  The file is the truth, read for every call, because
 /// the Python half writes it too while it still starts the emulators.
 pub struct SyncRecord {
     path: PathBuf,
@@ -857,7 +905,7 @@ impl SyncRecord {
         let stored = stored.and_then(|raw| serde_json::from_slice::<Value>(&raw).ok());
         let mut data = Map::new();
         data.insert("version".into(), json!(1));
-        for key in ["saves", "slots", "titles"] {
+        for key in ["saves", "slots", "titles", "owners", "first"] {
             let table = stored.as_ref().map(|stored| stored[key].clone());
             data.insert(
                 key.into(),
@@ -868,9 +916,18 @@ impl SyncRecord {
     }
 
     fn set(&self, table: &str, key: &str, value: Value) -> std::io::Result<()> {
+        self.set_all([(table, key, value)])
+    }
+
+    fn set_all<'a>(
+        &self,
+        rows: impl IntoIterator<Item = (&'a str, &'a str, Value)>,
+    ) -> std::io::Result<()> {
         let _guard = self.guard();
         let mut data = self.load();
-        data[table][key] = value;
+        for (table, key, value) in rows {
+            data[table][key] = value;
+        }
         let text = serde_json::to_string_pretty(&data).unwrap_or_default() + "\n";
         write_atomic(&self.path, text.as_bytes())
     }
@@ -889,9 +946,60 @@ impl SyncRecord {
         self.set("slots", &format!("{server}|{rom_id}"), json!(slot))
     }
 
-    /// What both sides last held in one slot; null when they never agreed.
-    pub fn agreed(&self, server: &str, rom_id: i64, slot: &str) -> Value {
-        self.load()["saves"][format!("{server}|{rom_id}|{slot}")].clone()
+    /// What this account and the machine last held in one slot; null when they
+    /// never agreed.  What another account agreed says nothing about it.
+    pub fn agreed(&self, server: &str, rom_id: i64, slot: &str, me: Option<&Account>) -> Value {
+        let data = self.load();
+        let record = &data["saves"][format!("{server}|{rom_id}|{slot}")];
+        let theirs = Self::account_of(&data, server, record)
+            .zip(me)
+            .is_some_and(|(account, me)| !account.same(me));
+        if theirs {
+            Value::Null
+        } else {
+            record.clone()
+        }
+    }
+
+    /// Records from before accounts were kept are the first account's.
+    fn account_of(data: &Map<String, Value>, server: &str, record: &Value) -> Option<Account> {
+        if record.is_null() {
+            return None;
+        }
+        let named = record.get("account");
+        Account::read(named.unwrap_or(&data["first"][server]))
+    }
+
+    /// The first account seen on a server since accounts are kept.
+    pub fn meet(&self, server: &str, me: &Account) -> std::io::Result<()> {
+        if self.load()["first"][server].is_null() {
+            self.set("first", server, me.write())?;
+        }
+        Ok(())
+    }
+
+    /// Whose save this is, when that is known.
+    pub fn owner(&self, server: &str, rom_id: i64, save: &LocalSave) -> Option<Owner> {
+        let data = self.load();
+        let kept = &data["owners"][save.path.to_string_lossy().as_ref()];
+        if let Some(account) = Account::read(kept) {
+            let synced = text(kept, "synced");
+            return Some(Owner { account, synced });
+        }
+        let record = &data["saves"][format!("{server}|{rom_id}|{}", save.slot)];
+        // Another emulator's save in the same slot is another file.
+        let path = text(record, "path");
+        if !path.is_empty() && Path::new(&path) != save.path {
+            return None;
+        }
+        let account = Self::account_of(&data, server, record)?;
+        let synced = text(record, "local_hash");
+        Some(Owner { account, synced })
+    }
+
+    /// This account's progress is in the save, whether or not RomM gets it.
+    pub fn own(&self, save: &LocalSave, me: &Account) -> std::io::Result<()> {
+        self.set("owners", &save.path.to_string_lossy(), me.write())
     }
 
     /// Both sides hold this save now.
@@ -902,15 +1010,26 @@ impl SyncRecord {
         save: &LocalSave,
         server_hash: &str,
         save_id: &Value,
+        me: Option<&Account>,
     ) -> std::io::Result<()> {
-        let record = json!({
+        let mut record = json!({
             "local_hash": save.hash,
             "server_hash": server_hash,
             "save_id": save_id,
             "path": save.path,
             "synced_at": now_iso(),
+            "account": null,
         });
-        self.set("saves", &format!("{server}|{rom_id}|{}", save.slot), record)
+        // An account RomM did not name leaves no owner, rather than the last one.
+        let mut owner = Value::Null;
+        if let Some(me) = me {
+            record["account"] = me.write();
+            owner = me.write();
+            owner["synced"] = json!(save.hash);
+        }
+        let key = format!("{server}|{rom_id}|{}", save.slot);
+        let path = save.path.to_string_lossy();
+        self.set_all([("saves", key.as_str(), record), ("owners", &path, owner)])
     }
 }
 
@@ -1204,11 +1323,90 @@ mod tests {
             hash: "h".into(),
             ..Default::default()
         };
-        record.agree("s", 1, &save, "g", &json!(4)).unwrap();
+        record.agree("s", 1, &save, "g", &json!(4), None).unwrap();
         assert_eq!(record.slot("s", 1), "run");
         let stored: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(stored["saves"]["s|2|autosave"]["save_id"], 9);
         assert_eq!(stored["saves"]["s|1|run"]["server_hash"], "g");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn account(id: i64, name: &str, url: &str) -> Account {
+        Account::new(url, &json!({"id": id, "username": name})).unwrap()
+    }
+
+    #[test]
+    fn an_account_is_the_same_on_a_servers_other_address() {
+        let alice = account(1, "alice", "http://romm.lan:7676");
+        assert!(alice.same(&account(1, "renamed", "http://romm.lan:7676/")));
+        assert!(!alice.same(&account(2, "alice", "http://romm.lan:7676")));
+        assert!(alice.same(&account(9, "Alice", "https://romm.example.com")));
+        assert!(!alice.same(&account(1, "bob", "https://romm.example.com")));
+        assert_eq!(Account::new("http://romm.lan", &json!({})), None);
+    }
+
+    #[test]
+    fn a_save_has_the_account_that_last_synced_or_played_it() {
+        let root = folder("owners");
+        let record = SyncRecord::new(root.join("save-sync.json"));
+        let save = |name: &str, hash: &str| LocalSave {
+            path: root.join(name),
+            slot: SLOT.into(),
+            hash: hash.into(),
+            ..Default::default()
+        };
+        let alice = account(1, "alice", "http://romm.lan");
+        let bob = account(2, "bob", "http://romm.lan");
+        let who = |save: &LocalSave| record.owner("s", 1, save).map(|owner| owner.account);
+        let mario = save("Mario.srm", "a");
+        assert_eq!(who(&mario), None);
+
+        record
+            .agree("s", 1, &mario, "a", &json!(4), Some(&alice))
+            .unwrap();
+        let owner = record.owner("s", 1, &mario).unwrap();
+        assert_eq!((owner.account, owner.synced.as_str()), (alice.clone(), "a"));
+        // What Alice agreed is not what Bob agreed.
+        assert!(record.agreed("s", 1, SLOT, Some(&bob)).is_null());
+        assert_eq!(record.agreed("s", 1, SLOT, Some(&alice))["save_id"], 4);
+        // The same slot in another emulator's folder is another file.
+        assert_eq!(who(&save("other/Mario.srm", "b")), None);
+
+        // Bob played it: his at once, with nothing of it on RomM yet.
+        record.own(&mario, &bob).unwrap();
+        let owner = record.owner("s", 1, &mario).unwrap();
+        assert_eq!((owner.account, owner.synced.as_str()), (bob, ""));
+
+        // A login RomM does not name takes nobody's place.
+        record.meet("s", &alice).unwrap();
+        record.agree("s", 1, &mario, "a", &json!(5), None).unwrap();
+        assert_eq!(who(&mario), None);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_record_from_before_accounts_is_the_first_accounts() {
+        let root = folder("first");
+        let path = root.join("save-sync.json");
+        let old = json!({"saves": {"s|1|autosave": {"local_hash": "a", "server_hash": "a"}}});
+        fs::write(&path, old.to_string()).unwrap();
+        let record = SyncRecord::new(path);
+        let save = LocalSave {
+            path: root.join("Mario.srm"),
+            slot: SLOT.into(),
+            hash: "a".into(),
+            ..Default::default()
+        };
+        let (alice, bob) = (
+            account(1, "alice", "http://romm.lan"),
+            account(2, "bob", "http://romm.lan"),
+        );
+        record.meet("s", &alice).unwrap();
+        record.meet("s", &bob).unwrap();
+        let owner = record.owner("s", 1, &save).unwrap();
+        assert_eq!((owner.account, owner.synced.as_str()), (alice.clone(), "a"));
+        assert!(record.agreed("s", 1, SLOT, Some(&bob)).is_null());
+        assert_eq!(record.agreed("s", 1, SLOT, Some(&alice))["local_hash"], "a");
         fs::remove_dir_all(root).unwrap();
     }
 }
