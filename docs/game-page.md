@@ -33,8 +33,8 @@ beside it, so the transfer can be stopped without leaving the page.
 
 The hero's background is the game's wide banner art when RomM has any: a `hero` artwork slot once
 the server provides one, otherwise ScreenScraper's `fanart`, otherwise the first screenshot. The
-app caches the picked image. With no wide art, the cover is blurred into the aura instead, and a
-banner that fails to load falls back to that same cover aura.
+app caches the picked image. A game with no wide art, or whose banner fails to load, gets one drawn
+from its console's controller, in the colours of its cover.
 
 ## The rail
 

@@ -22,6 +22,10 @@ state.
 When you switch with **Use**, the form below the list shows that server, and **Save server** changes
 the one marked Active.
 
+One server can also hold several RomM accounts, under **Settings → Server → Accounts**: see
+[Saves](saves.md#several-accounts-on-one-machine). The same page lists what RomM lets this machine
+do, and what pairing again would add.
+
 A saved address that RomMArcade can't use, such as `http://romm..local`, is marked **Needs fixing**
 with the reason. Remove it, or use it and correct the address in the form.
 

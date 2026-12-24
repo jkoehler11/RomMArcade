@@ -270,6 +270,12 @@ export const CHANGES: Record<string, Change[]> = {
   '0.28.1': [],
   // The same app again, built where the macOS package can be made.
   '0.28.2': [],
+  '0.29.0': [
+    { text: 'Eight more emulators to install and play with, where your system has a version: Supermodel (Sega Model 3), shadPS4, Vita3K, Ruffle (Flash), EKA2L1 (N-Gage and Symbian), OpenBOR, Solarus and Visual Pinball.' },
+    { text: 'Xbox 360 games can be played on Linux with Xenia.' },
+    { text: 'RetroArch now covers NUON, HyperScan, Uzebox, Enterprise, Elektronika BK, Cassette Vision, P2000T and the Dreamcast VMU.' },
+    { text: 'RPCS4 is no longer offered for PlayStation 4, because it can\'t be told which game to start. shadPS4 takes its place.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
