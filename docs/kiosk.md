@@ -123,7 +123,7 @@ Start.
 | A / Cross / Enter / Space / Button 1 | open the platform, or play the game |
 | B / Circle / Escape / Backspace / Button 2 | back to the platform wall |
 | LB / RB | switch shelves |
-| Start alone | open the leave sheet; while a game runs, end the emulator |
+| Start alone | open the leave sheet; while a game runs, end the emulator (off on a Steam Deck) |
 | Select + Start held | open the leave sheet |
 | `1` | open the leave sheet from a keyboard-clone arcade encoder |
 | `Ctrl+Alt+Shift+Q` | open the leave sheet (a keyboard cabinet) |
@@ -145,7 +145,8 @@ A game launched from Big Picture runs as a game session. The launcher window
 steps out of the way while the emulator runs, the emulator gets the controller,
 and the cabinet returns when the emulator exits. Press **Start** while the game
 runs to end the emulator and come back to Big Picture. Settings, Controllers has
-the switch for that gesture.
+the switch for that gesture, **Start exits the running game**. On a Steam Deck it is
+off unless you turn it on, so Start goes to the game.
 
 Settings, Controllers lists every controller this machine detects, the hardware
 profile in use, the input for each action, and a layout override for hardware

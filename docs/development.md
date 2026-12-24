@@ -8,13 +8,13 @@ separate service. The same code builds the desktop app and the [Android preview]
 
 | Layer | What it uses |
 | --- | --- |
-| Shell | [Tauri 2](https://v2.tauri.app/): a frameless WebKitGTK (Linux) or WebView2 (Windows) window, Android's WebView on phones; single instance, `rommarcade://` deep links, tray |
+| Shell | [Tauri 2](https://v2.tauri.app/): a frameless WebKitGTK (Linux), WebView2 (Windows) or WKWebView (macOS) window, Android's WebView on phones; single instance, `rommarcade://` deep links, tray |
 | Core | Rust 2021: `reqwest` with rustls for RomM, `serde`, `zip`, `image`, `scrypt`/`sha2` for the kiosk PIN, `libloading` for EmuLibrary |
 | Page | Vue 3 + TypeScript, Vite, Vue Router, TanStack Query, VueUse, PrimeVue 4 and Tailwind CSS 4, pdf.js for manuals |
 | Emulation | [EmuLibrary](emulibrary.md), a C++ library loaded at run time: inventory, BIOS, folders, saves, update checks and launch plans |
 | Android | Tauri's mobile target with a small Kotlin plugin (`src-tauri/gen/android/app/src/main/java/com/rommarcade/app/LaunchPlugin.kt`) for intents, storage access and RetroArch's core modules; Gradle |
 | Tests | `cargo test` and clippy, Vitest with happy-dom and Vue Test Utils, `vue-tsc`, Python `unittest` for packaging and release checks |
-| CI | GitHub Actions: AppImages for Linux x86-64 and aarch64 and the Windows installer (`desktop.yml`), a debug APK (`android.yml`) |
+| CI | GitHub Actions: AppImages for Linux x86-64 and aarch64, the macOS package and the Windows installer (`desktop.yml`), a signed APK (`android.yml`) |
 
 ## Run it
 

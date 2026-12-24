@@ -126,8 +126,7 @@ deleted. **Upload** sends a local state to RomM.
 For RetroArch the folder follows `savestate_directory`, so a machine that moved it in RetroArch's
 own settings is listed where the emulator actually writes; melonDS uses `saves/melonds/states` and
 other launchers fall back to `saves/<platform>/states`. The States tab shows the exact path it used,
-and it is available under either emulation provider — EmuLibrary answers from its catalogue, with
-`retroarch.cfg` on top. Playing directly from a RomM state is currently supported for RetroArch;
+which EmuLibrary answers from its catalogue, with `retroarch.cfg` on top. Playing directly from a RomM state is currently supported for RetroArch;
 other emulators still list and copy states but their launch syntax has not been wired up.
 
 ## Emulator coverage

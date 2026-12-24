@@ -32,6 +32,28 @@ The setting is in the **Emulators** page and in the config file:
 RomM remains the server-side save store;
 EmuLibrary reads the local artefacts that the emulator itself writes.
 
+### Which emulators
+
+EmuLibrary 1.12.0 comes with the app. It knows 168 platforms and 36 emulators, and RetroArch's cores
+cover 138 of the platforms. Its README has
+[the whole table](https://github.com/jkoehler11/emulibrary#what-it-supports), with what each system
+can install. These have an emulator of their own:
+
+| Platform | Emulator | Not on |
+| --- | --- | --- |
+| Sega Model 3 | Supermodel | Intel Macs, Android |
+| PlayStation 4 | shadPS4; BachataS4 on Android | Linux on ARM |
+| PS Vita | Vita3K | |
+| Xbox 360 | Xenia; aX360e on Android | macOS, Linux on ARM |
+| Flash (RomM's Web Browser platform) | Ruffle | |
+| N-Gage, Symbian | EKA2L1 | Intel Macs, Linux on ARM |
+| OpenBOR | OpenBOR | macOS, Linux on ARM |
+| Solarus | Solarus | Android, Linux on ARM |
+| Visual Pinball | Visual Pinball | |
+
+Most of these are new in 0.29.0 and have not been tried with commercial games yet. On Android, EKA2L1
+and OpenBOR only open: pick the game inside them.
+
 ### Choosing the emulator
 
 A platform often has more than one emulator. The game page shows a **Play with** dropdown in the
@@ -85,6 +107,12 @@ for a user-scoped Flatpak, an AppImage or an app in the user's own `~/Applicatio
 RomMArcade can safely remove. Native binaries, distro
 packages and native installs stay under their own owner; the page refuses to remove them.
 
+Some emulators are a plain folder: most of them on Windows, Visual Pinball on Linux, and Supermodel
+and shadPS4 on a Mac. RomMArcade installs and starts these but can't remove or update them yet. To do
+either, delete the emulator's folder in `%LOCALAPPDATA%\emulibrary\portable` (Windows) or
+`~/.local/share/emulibrary/portable` (Linux, macOS), then press **Install** for the newest one. A
+folder can hold that emulator's own saves and settings, so copy those out first.
+
 The same management is one click away where the game is: the **Platform** page has an
 **Emulator** button that opens this platform's emulators, updates, controller, cores, BIOS,
 configs and saves in one sheet. It is scoped to that platform — no host-wide list to filter
@@ -111,7 +139,7 @@ written for a different pad matches no joystick at all and the game opens with a
 That is what a stock EmuDeck profile does after a pad is replaced.
 
 RomMArcade reads the pads SDL itself reports, with SDL's own layout of each pad, and binds the first
-one before a game starts:
+one before a game starts. On Windows and macOS it does this for Azahar and RPCS3 only:
 
 | Emulator | What is written |
 | --- | --- |
@@ -149,11 +177,8 @@ On Linux the app answers them at launch:
 The adapter looks for a bundled core for the running CPU first, at
 `rommarcade/native/<sys>-<machine>/libemulibrary.so` (`linux-aarch64/` on a Raspberry
 Pi), then the flat `rommarcade/native/libemulibrary.so` (or the platform equivalent) and
-the build directories. On ELF platforms a file whose `e_machine` does not match
-`platform.machine()` is skipped rather than loaded, so an x86-64 core on an arm64 host
-costs one log line (`no native core for aarch64`) instead of a dlopen failure at every
-start. `EMULIBRARY_NATIVE_LIB` wins over the search. Build the C++ library from the
-EmuLibrary repo:
+the build directories. On Linux a file for another processor is skipped rather than loaded.
+`EMULIBRARY_NATIVE_LIB` wins over the search. Build the C++ library from the EmuLibrary repo:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -163,8 +188,8 @@ cmake --build build --parallel
 and point the app at it while developing:
 
 ```bash
-export EMULIBRARY_NATIVE_LIB=/home/james/Projects/emulibrary/build/libemulibrary.so
-export EMULIBRARY_DATA_DIR=/home/james/Projects/emulibrary/data
+export EMULIBRARY_NATIVE_LIB="$HOME/emulibrary/build/libemulibrary.so"
+export EMULIBRARY_DATA_DIR="$HOME/emulibrary/data"
 npm run tauri dev
 ```
 
@@ -178,10 +203,10 @@ EmuLibrary's layout is independent of the emulator binaries:
 
 | Preset | Shape |
 | --- | --- |
-| `auto` | `~/EmuLibrary` unless EmuLibrary detects another tree on the machine. |
-| `portable` | A self-contained `<root>/{roms,bios,saves,states,tools}`. |
+| `auto` | The EmuDeck folders when the machine has them, otherwise `~/EmuLibrary`. |
+| `emudeck` | `<root>/{roms,bios,saves,tools}` with EmuDeck's folder names. |
 | `romm` | `<root>/roms/<server fs_slug>`, `bios`, `saves`, `states`. |
-| `portable` | A self-contained `~/EmuLibrary` with the same shape. |
+| `portable` | A self-contained `<root>/{roms,bios,saves,states,tools}`. |
 | `custom` | Independent `roms_root`, `bios_root`, `saves_root`, `states_root` and `tools_root`. |
 
 The chosen layout is written to `~/.config/emulibrary/config.json` (or `EMULIB_CONFIG_FILE`) and is
@@ -293,9 +318,8 @@ credentials already copied into it stay there until you sign that emulator out.
 
 ## The native core from Rust
 
-The Tauri shell calls the same shared library through the same C ABI as the
-Python adapter: `emulibrary_create`, `emulibrary_call`, `emulibrary_free_string`,
-`emulibrary_last_error`, `emulibrary_version`, `emulibrary_abi_version` and
+The Tauri shell calls the shared library through its C ABI: `emulibrary_create`,
+`emulibrary_call`, `emulibrary_free_string`, `emulibrary_last_error`, `emulibrary_version`, `emulibrary_abi_version` and
 `emulibrary_destroy`.  `src-tauri/src/native/emulibrary.rs` loads the library
 with `libloading` and keeps the handle alive for the life of the wrapper.  Calls
 are not locked on this side: the core is thread-safe, and a page reads a job's
@@ -306,6 +330,6 @@ non-JSON reply is an error rather than a panic.
 
 `cargo test` opens the bundled library at
 `rommarcade/native/libemulibrary.so` (`.dll` on Windows, `.dylib` on macOS) and
-asserts `emulibrary_version` (1.11.0), `emulibrary_abi_version` (1), the
+asserts `emulibrary_version` (1.12.0), `emulibrary_abi_version` (1), the
 `status`, `platform_mapping` and `layout` replies, and that an unknown method
 answers with a typed error.  It runs in CI on Linux, macOS and Windows.

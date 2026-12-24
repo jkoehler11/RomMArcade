@@ -65,8 +65,7 @@ it is dismissed.  Every termination, reload, completion and give-up prints a
 WebView2's `ProcessFailed`; when the whole WebView2 browser process is gone
 there is nothing to reload, and the app says so and closes.
 
-The hook is Linux-only today: WebView2 and WKWebView renderer-failure events
-are not wired yet, so Windows and macOS keep the previous behaviour.
+macOS has no such hook yet.
 
 ## Prerequisites
 
@@ -157,7 +156,7 @@ licences accepted, the NDK (`NDK_HOME`), Java 21 and the Rust Android targets:
 ```bash
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 npm ci
-npx tauri android build --apk --target aarch64 --target x86_64
+npx tauri android build --apk --target aarch64 --target armv7 --target x86_64
 ```
 
 The unsigned APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`.

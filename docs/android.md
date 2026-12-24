@@ -53,6 +53,8 @@ melonDS, Azahar, Lime3DS, Eden, Cemu, Vita3K, aPS3e, aX360e, X1 BOX, BachataS4, 
 EKA2L1, OpenBOR and Visual Pinball. Android hides other apps unless an app names them, so this list
 lives in the app's manifest and a test keeps it in step with EmuLibrary.
 
+EKA2L1 and OpenBOR take no game from another app. Play opens the emulator, and you pick the game there.
+
 On a phone or tablet an emulator row whose install method is the Play
 Store or a downloads page says **Play Store** or **Open page**; the button opens that page, and
 the list refreshes when you come back to RomMArcade.

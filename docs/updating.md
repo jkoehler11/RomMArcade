@@ -26,7 +26,8 @@ Every update in one place. The page has two sections:
   is compared with the release its own project publishes, and the **Update** button downloads that
   asset, checks the published SHA-256 and replaces the file only if the bytes match. A native
   package is named as the package manager's business, and a build with no checksum or no release
-  feed is listed as update-by-hand instead of being downloaded blind. An AppImage the release
+  feed is listed as update-by-hand instead of being downloaded blind. An emulator that is a plain
+  folder is not checked yet: [replace it by hand](emulibrary.md#emulator-installs-and-retroarch-cores). An AppImage the release
   cannot name (a rolling stable build) is still offered: the file's hash is not the latest asset's,
   which is the fact the check reports.
 
@@ -66,7 +67,8 @@ What it does depends on how this copy was installed:
 | anywhere | running from source | no install button; it links to the release page |
 
 Progress is a real job: downloading with byte counts, then installing, then
-restarting. If the window has to close for the swap, the app reopens by itself.
+restarting. If the window has to close for the swap, the app reopens by itself. The first start of
+the new version shows **What's new**.
 
 An AppImage keeps its file name, so a file that was downloaded as `RomMArcade-0.22.0-…` still says
 0.22.0 after an update. Renaming it would break menu entries and Steam shortcuts that point at it,

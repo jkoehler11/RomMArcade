@@ -99,7 +99,8 @@ Android emulators EmuLibrary knows. It is a **preview**: each release carries an
 [Read what works and what doesn't yet](docs/android.md).
 
 Link an arcade or a desktop to the phone with a QR code: the machine signs in to RomM without a
-keyboard, and you can install and uninstall its games from the phone while it is online.
+keyboard. Pick it at the top of the phone app, and Install, Play and Uninstall happen on that
+machine, with its saves, emulators and BIOS files, while it is online.
 [The steps are in docs/android.md](docs/android.md#linking-an-arcade-or-a-desktop).
 
 The same APK runs on **Google TV and Android TV**, 32-bit boxes included. It opens in Big Picture and
@@ -179,11 +180,20 @@ Open a section to read the details.
 - **Emulators, handled.** EmuLibrary provides inventory, BIOS, saves, named configs, explicit
   install plans, directory layout and launching. Nothing is installed behind your back — every
   install is a visible job with typed status.
+- **168 platforms, 36 emulators.** From the NES to the PlayStation 4, with arcade boards, Flash,
+  N-Gage, OpenBOR, Solarus and Visual Pinball. Not every one runs on every system:
+  [Which emulators](docs/emulibrary.md#which-emulators) has the list.
+- **Ready for a controller.** On Linux, the Steam Deck included, the first controller is set up in
+  most emulators, and the questions some ask before their first game are answered.
 - **Saves before and after play.** Pull the latest save before the emulator starts, push the new
   one when it closes, and stop rather than choose a winner when both sides changed. EmuLibrary
   exposes local saves on the Emulators page.
-- **Games open on the screen you pick.** One setting for the game display; RetroArch and SDL-based
-  emulators are asked to use it, and Ryujinx's window is placed on it before fullscreen.
+- **Several people, one computer.** Sign more RomM accounts in and switch between them from the
+  sidebar. Each added account has its own play history and RetroArch saves, and RomMArcade asks
+  before it uploads a save that belongs to somebody else.
+  See [docs/saves.md](docs/saves.md#several-accounts-on-one-machine).
+- **Games open on the screen you pick.** One setting for the game display. On KDE Plasma 6 it works
+  for every emulator; elsewhere RetroArch, SDL-based emulators and Ryujinx are asked to use it.
 - **A library either way.** Mirror your server's folder layout or choose your own; EmuLibrary
   needs no pre-existing emulator setup to start.
 - **Links that work.** Open, install and play from a browser, a desktop shortcut, or RomM's own
@@ -224,8 +234,8 @@ Open a section to read the details.
   straight into either one, full screen. A machine that isn't set up yet gets the setup full screen
   first. The sidebar also folds to an icon rail and remembers it.
   Controller prompts follow the attached hardware, games launch as a session that yields the
-  screen and returns when the emulator exits, Start ends a running game, and Settings,
-  Controllers shows the detected hardware and its key bindings.
+  screen and returns when the emulator exits, Start ends a running game (except on a Steam Deck,
+  where the game gets it), and Settings, Controllers shows the detected hardware and its key bindings.
   See [docs/kiosk.md](docs/kiosk.md).
 
 </details>
@@ -308,7 +318,7 @@ tested. Emulators and cores are covered in [On a Raspberry Pi](docs/emulibrary.m
 | **Linux, x86-64** | Run the `-x86_64.AppImage` after `chmod +x`. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins (`gst-plugins-good` on Arch, `gstreamer1.0-plugins-good` on Debian) for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Linux, aarch64** | The `-aarch64.AppImage`, same steps. Needs glibc **2.35 or newer** (Ubuntu 22.04, Debian 12), GStreamer's good plugins for Jukebox audio, and FUSE (`fuse3`) to mount. |
 | **Windows, x86-64** | Run the `-setup.exe`. SmartScreen may warn because the build is unsigned. |
-| **Android (preview)** | Install the `-android-debug.apk`. See [Android](docs/android.md). |
+| **Android (preview)** | Install the `-android.apk`. See [Android](docs/android.md). |
 | **macOS 11 or newer** | Open the `-macos-universal.pkg`. The build is unsigned, so macOS blocks it the first time: open **System Settings → Privacy & Security** and choose **Open Anyway**. See [macOS](docs/macos.md). |
 
 On Windows the installer also adds its folder to your user `PATH`, so a terminal opened after the
@@ -368,7 +378,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 
 | Layer | Built with |
 | --- | --- |
-| **Shell** | [Tauri 2](https://v2.tauri.app/): a frameless native window (WebKitGTK on Linux, WebView2 on Windows, the system WebView on Android) |
+| **Shell** | [Tauri 2](https://v2.tauri.app/): a frameless native window (WebKitGTK on Linux, WebView2 on Windows, WKWebView on macOS, the system WebView on Android) |
 | **Core** | Rust: RomM over `reqwest` + rustls, downloads, save sync, the kiosk lock, a loopback server for covers, audio and uploads |
 | **Page** | Vue 3, TypeScript, Vite, Vue Router, TanStack Query, PrimeVue 4, Tailwind CSS 4 |
 | **Emulation** | [EmuLibrary](docs/emulibrary.md), a C++ library loaded at run time for inventory, BIOS, saves, updates and launch plans |
@@ -382,9 +392,9 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | Guide | What's inside |
 | --- | --- |
 | [Configuration](docs/configuration.md) | Server addresses, pairing, deep links, config paths |
-| [EmuLibrary](docs/emulibrary.md) | Emulation provider, install jobs, update checks, layout and launching |
+| [EmuLibrary](docs/emulibrary.md) | Which emulators there are, installs, update checks, layout and launching |
 | [Adding games](docs/uploads.md) | Uploading from a platform page, what RomM does with the file, scan and limits |
-| [Saves](docs/saves.md) | How sync works, slots, conflicts, emulator coverage |
+| [Saves](docs/saves.md) | How sync works, slots, conflicts, several accounts, emulator coverage |
 | [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
 | [Collections](docs/collections.md) | RomM's lists and smart collections, membership, covers, permissions |
 | [Genres](docs/genres.md) | Home rails from what you play, the pill filter on every game list |
@@ -393,7 +403,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
 | [macOS](docs/macos.md) | Installing the unsigned package, emulators on a Mac, BIOS folders |
-| [Android](docs/android.md) | The phone preview: installing the APK, storage, RetroArch cores, what is missing |
+| [Android](docs/android.md) | Phones, tablets and Google TV: installing the APK, linking a machine, RetroArch cores, what is missing |
 | [Building the app](docs/building-tauri.md) | Packages, CI, Android builds and releasing |
 | [Development](docs/development.md) | Source builds, tests, project layout, design notes |
 
