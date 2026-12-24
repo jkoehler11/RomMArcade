@@ -268,6 +268,8 @@ export const CHANGES: Record<string, Change[]> = {
   ],
   // The same app with EmuLibrary 1.11.0 bundled: nothing a player sees.
   '0.28.1': [],
+  // The same app again, built where the macOS package can be made.
+  '0.28.2': [],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
