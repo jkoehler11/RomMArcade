@@ -30,14 +30,16 @@ and only when its SHA-256 matches:
 
 | Emulator | Apple silicon | Intel |
 | --- | --- | --- |
-| RetroArch, Dolphin, DuckStation, PPSSPP, mGBA, melonDS, Azahar, RPCS3, Flycast, Snes9x, xemu, ares, DeSmuME | yes | yes |
-| PCSX2, Cemu | through Rosetta | yes |
-| Eden (Eglantine) | yes | no Intel build |
+| RetroArch, Dolphin, DuckStation, PPSSPP, mGBA, melonDS, Azahar, RPCS3, Flycast, Snes9x, xemu, ares, DeSmuME, Vita3K, Ruffle, Solarus, Visual Pinball | yes | yes |
+| PCSX2, Cemu, shadPS4 | through Rosetta | yes |
+| Eden (Eglantine), EKA2L1, Supermodel | yes | no Intel build |
 | MAME | through Homebrew | through Homebrew |
 
 An emulator you put in **Applications** yourself is found and used, and RomMArcade never removes it.
-shadPS5, RPCS4, Lime3DS and Ryujinx are found once you install them yourself. Xenia has no macOS
-version.
+Supermodel and shadPS4 are bare programs, not apps, so they go to
+`~/.local/share/emulibrary/portable` instead. RomMArcade can't remove those two: delete the folder.
+shadPS5, Lime3DS and Ryujinx are found once you install them yourself. Xenia and OpenBOR have no
+macOS version.
 
 RetroArch needs a core for each platform. RomMArcade downloads them as it does on Linux and Windows.
 There is no macOS core for Xbox 360, PS Vita or ST-V.

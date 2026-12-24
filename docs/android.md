@@ -46,10 +46,12 @@ RomMArcade asks EmuLibrary for the launch, then starts the emulator the Android 
 intent, not a command line. The game is handed over as a path in the shared folder (RetroArch) or
 as a link RomMArcade shares with that emulator for the launch (Dolphin, PPSSPP and the others).
 
-Every platform in the catalogue has an Android emulator except PlayStation 5 and Taito Type X.
+Every platform in the catalogue has an Android emulator except PlayStation 5, Taito Type X and
+Solarus.
 Most use RetroArch. The others are Dolphin, PPSSPP, DuckStation, ARMSX2, NetherSX2, Flycast,
-melonDS, Azahar, Lime3DS, Eden, Cemu, Vita3K, aPS3e, aX360e, X1 BOX, BachataS4 and MAME4droid. Android hides other apps unless an app
-names them, so this list lives in the app's manifest and a test keeps it in step with EmuLibrary.
+melonDS, Azahar, Lime3DS, Eden, Cemu, Vita3K, aPS3e, aX360e, X1 BOX, BachataS4, MAME4droid, Ruffle,
+EKA2L1, OpenBOR and Visual Pinball. Android hides other apps unless an app names them, so this list
+lives in the app's manifest and a test keeps it in step with EmuLibrary.
 
 On a phone or tablet an emulator row whose install method is the Play
 Store or a downloads page says **Play Store** or **Open page**; the button opens that page, and
@@ -165,9 +167,9 @@ Android 11 closes RomMArcade when you do: open it again and press **Install** on
 For RetroArch, use **Play Store**. Google Play Protect stops its own download ("Unsafe app blocked"),
 because that build targets an old Android; **More details → Install anyway** gets past it.
 
-Many TV boxes run a 32-bit Android even on a 64-bit chip. RetroArch, PPSSPP, Flycast and melonDS have
-32-bit builds. Dolphin, the PlayStation 2, 3 and 4 emulators, Azahar, Vita3K, Eden and Cemu do not, and
-the list says so.
+Many TV boxes run a 32-bit Android even on a 64-bit chip. RetroArch, PPSSPP, Flycast, melonDS, Ruffle
+and OpenBOR have 32-bit builds. Dolphin, the PlayStation 2, 3 and 4 emulators, Azahar, Vita3K, Eden,
+Cemu, EKA2L1 and Visual Pinball do not, and the list says so.
 
 Games go to the TV's own storage, which is small on many boxes.
 
