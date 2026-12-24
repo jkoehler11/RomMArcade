@@ -820,7 +820,10 @@ mod tests {
         assert!(!dir.exists(), "a dry run writes nothing");
         assert_eq!(
             command[1],
-            format!("--appendconfig=/d.cfg|{}/retroarch.cfg", dir.display())
+            format!(
+                "--appendconfig=/d.cfg|{}",
+                dir.join("retroarch.cfg").display()
+            )
         );
         let mut command = vec!["retroarch".to_string()];
         apply_own_folders(&mut command, &dir, true).unwrap();
