@@ -340,7 +340,7 @@ describe('App.vue on /bigpicture', () => {
           SearchModal: true,
           ConfirmDialog: true,
           GameActionMenu: true, SaveOwnerPrompt: true,
-          WhatsNewCard: true,
+          WhatsNewModal: true,
         },
       },
     })

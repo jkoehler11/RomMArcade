@@ -26,7 +26,7 @@ import AppShell, { type NavItem } from '@/components/layout/AppShell.vue'
 import SearchBox from '@/components/layout/SearchBox.vue'
 import StateBView from '@/components/layout/StateBView.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
-import WhatsNewCard from '@/components/layout/WhatsNewCard.vue'
+import WhatsNewModal from '@/components/layout/WhatsNewModal.vue'
 import UpdateAnnouncementModal from '@/components/layout/UpdateAnnouncementModal.vue'
 import PlayerBar from '@/components/jukebox/PlayerBar.vue'
 import RouteError from '@/components/layout/RouteError.vue'
@@ -101,19 +101,20 @@ const whatsNewDismissed = computed<boolean>({
     if (dismissed && version) whatsNewSeen.value = version
   },
 })
-// Dismissing the card unmounts the section holding the focused button, so
-// focus falls to `<body>` and the next Tab starts at the top of the document —
-// on the one launch where the layout moved and the card was the explanation
-// (#343). The shell owns the page region, so it owns the landing spot.
+// Only over the app's own page: not setup, Big Picture or a locked cabinet. An
+// apology beats it, and a waiting update defers it a launch, but one found while
+// it is being read waits instead.
+const whatsNewShowing = ref(false)
+const whatsNewReady = computed(() => booted.value
+  && !bareView.value
+  && route.name !== 'setup'
+  && !status.kioskCabinet.value
+  && !status.fatal.value
+  && (whatsNewShowing.value || !status.status.value?.update?.available))
+// The dialog takes the focused button with it, so focus would fall to `<body>`
+// and the next Tab start at the top of the document (#343). The shell owns the
+// page region, so it owns the landing spot.
 const shell = ref<InstanceType<typeof AppShell> | null>(null)
-
-watch(whatsNewDismissed, async (dismissed, was) => {
-  // Only on the transition the card itself makes, and only after it has gone:
-  // no focus move on mount, and none on a launch that had no card to dismiss.
-  if (!dismissed || was) return
-  await nextTick()
-  shell.value?.focusView()
-})
 const searchSeed = ref('')
 
 function openSearch(query = ''): void {
@@ -339,11 +340,9 @@ onBeforeUnmount(() => {
       <template #pinned>
         <SidebarPinned />
       </template>
-      <!-- These three are siblings, never a chain. `v-if`/`v-else` here is what
-           shipped 0.20.6 and 0.20.7: the card took the `v-else` that belonged to
-           the route, so on every launch with nothing to announce the card drew a
-           comment and the page with it (#335). An apology and a changelog may
-           only *add* themselves above the view. -->
+      <!-- Siblings, never a chain. A `v-else` on the route is what shipped the
+           blank page of 0.20.6 and 0.20.7 (#335): an apology may only *add*
+           itself above the view. -->
       <EmptyState
         v-if="status.fatal.value"
         glyph="alert"
@@ -356,12 +355,6 @@ onBeforeUnmount(() => {
           <button class="btn ghost" type="button" @click="copyFatalDetails">Copy details</button>
         </div>
       </EmptyState>
-      <!-- Precedence: an apology beats a changelog, and the update banner defers
-           the card a launch. The card is never drawn over `fatal`. -->
-      <WhatsNewCard
-        v-if="!status.fatal.value && !status.status.value?.update?.available"
-        v-model:dismissed="whatsNewDismissed"
-      />
       <RouterView v-slot="{ Component }">
         <RouteError>
           <!-- Settings is cached so a refused write survives the trip to unlock
@@ -375,7 +368,13 @@ onBeforeUnmount(() => {
     </AppShell>
 
     <DownloadTray />
-    <UpdateAnnouncementModal />
+    <WhatsNewModal
+      v-model:dismissed="whatsNewDismissed"
+      :ready="whatsNewReady"
+      @showing="whatsNewShowing = $event"
+      @closed="shell?.focusView()"
+    />
+    <UpdateAnnouncementModal :hold="whatsNewShowing" />
     <SearchModal v-model:visible="searchOpen" :seed="searchSeed" />
     <ConfirmDialog />
     <SaveOwnerPrompt />

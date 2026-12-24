@@ -12,6 +12,8 @@ import { useStatusStore } from '@/composables/useStatus'
 import { useUpdatesStore } from '@/composables/useUpdates'
 import UpdateCard from '@/components/settings/UpdateCard.vue'
 
+/** Another dialog is on screen: open once it has gone. */
+const props = defineProps<{ hold?: boolean }>()
 const updates = useUpdatesStore()
 const status = useStatusStore()
 const info = computed(() => updates.info.value)
@@ -34,6 +36,7 @@ watch(
 
 const visible = computed({
   get: () => opened.value
+    && !props.hold
     && !closed.value
     && Boolean(info.value?.available)
     && !info.value?.dismissed
