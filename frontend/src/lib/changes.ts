@@ -266,6 +266,8 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Games without wide art get a banner drawn from their console\'s controller.' },
     { text: 'On Linux, links such as Open in RomM now open in your browser.' },
   ],
+  // The same app with EmuLibrary 1.11.0 bundled: nothing a player sees.
+  '0.28.1': [],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
