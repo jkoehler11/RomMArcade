@@ -16,6 +16,24 @@ pairs with other RomM clients instead of inventing its own storage.
   and the local file have the same content — whether the version came from RomM or was uploaded
   from this machine.
 
+### Signed in with another RomM account
+
+RomMArcade remembers which RomM account last synced or played each save on this machine
+(`save-sync.json` in the data folder), so signing in as somebody else doesn't send their progress to
+your account:
+
+- If your account has its own save on RomM and the other account's is safely on RomM too, yours
+  replaces it here before the game starts. The replaced file is backed up, as in every restore.
+- Otherwise the game doesn't start and RomMArcade asks. **Use This Save** uploads it to your account
+  and plays on from there; the other account's copy on RomM stays as it is.
+- In Big Picture's kiosk there is no question: the game doesn't start, and the message says whose
+  save it is.
+- With `play_gate` off the game starts, but the save stays the other account's and isn't uploaded.
+
+The same server saved under two addresses counts as one account when the username matches. Records
+from before this was kept belong to the first account that is signed in afterwards. A token that
+can't read its own RomM profile has no name, so nothing is remembered for it.
+
 ## The Saves panel
 
 The game page's **Saves** tab lists every version on RomM and every file on this machine.

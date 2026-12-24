@@ -102,7 +102,7 @@ async function mountApp(start: string) {
       plugins: [router, [VueQueryPlugin, { queryClient: createQueryClient() }] as unknown as never],
       stubs: {
         UpdateAnnouncementModal: true, SearchBox: true, DownloadTray: true, ToastStack: true,
-        PlayerBar: true, SearchModal: true, ConfirmDialog: true, GameActionMenu: true,
+        PlayerBar: true, SearchModal: true, ConfirmDialog: true, GameActionMenu: true, SaveOwnerPrompt: true,
       },
     },
   })

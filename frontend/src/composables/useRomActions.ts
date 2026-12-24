@@ -27,6 +27,13 @@ export interface UpdatePrompt {
   pending: Record<string, unknown>
 }
 
+/** The save on the machine is another RomM account's: `me` is empty when RomM doesn't name this one. */
+export interface SaveOwnerPrompt {
+  romId: number
+  owner: string
+  me: string
+}
+
 /**
  * Install and play are one story told from every shelf: a card, a hero, a
  * game page and the kiosk all press the same two verbs.  This keeps the
@@ -39,6 +46,7 @@ export const useRomActions = createGlobalState(() => {
   const busy = ref<Set<number>>(new Set())
   const playError = ref<PlayError | null>(null)
   const updatePrompt = ref<UpdatePrompt | null>(null)
+  const saveOwnerPrompt = ref<SaveOwnerPrompt | null>(null)
   const pendingPlay = new Map<number, boolean>()
 
   // What was waiting to start, or failed to, belongs to the machine left.
@@ -46,6 +54,7 @@ export const useRomActions = createGlobalState(() => {
     pendingPlay.clear()
     playError.value = null
     updatePrompt.value = null
+    saveOwnerPrompt.value = null
   }, { flush: 'sync' })
   const there = () => (machineName.value ? ` on ${machineName.value}` : '')
 
@@ -91,10 +100,10 @@ export const useRomActions = createGlobalState(() => {
     }
   }
 
-  async function playRom(romId: number, { allowOutdated = false } = {}): Promise<void> {
+  async function playRom(romId: number, { allowOutdated = false, claimSaves = false } = {}): Promise<void> {
     setBusy(romId, true)
     try {
-      const result = await api.play(romId, false, allowOutdated)
+      const result = await api.play(romId, false, allowOutdated, false, undefined, claimSaves)
       const saves = (result.saves || {}) as Record<string, number>
       const pulled = Number(saves.downloaded) || 0
       const pushed = Number(saves.uploaded) || 0
@@ -115,6 +124,9 @@ export const useRomActions = createGlobalState(() => {
       const payload = error instanceof ApiError ? error.payload : {}
       if (payload.needs_emulator_update) {
         updatePrompt.value = { romId, pending: payload.needs_emulator_update as Record<string, unknown> }
+      } else if (payload.save_owner) {
+        const { name, me } = payload.save_owner as { name?: string; me?: string }
+        saveOwnerPrompt.value = { romId: Number(romId), owner: name || 'another account', me: me || '' }
       } else if (payload.save_conflict || payload.save_sync) {
         const detail = payload.save_conflict
           ? 'Saves changed in both places. Nothing was overwritten and the emulator was not started.'
@@ -213,6 +225,7 @@ export const useRomActions = createGlobalState(() => {
     busy,
     playError,
     updatePrompt,
+    saveOwnerPrompt,
     installRom,
     cancelInstall,
     playRom,

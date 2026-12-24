@@ -49,7 +49,7 @@ pub struct PlayState {
 
 #[cfg(target_os = "android")]
 struct PendingAfter {
-    parts: (crate::domain::romm::RomMClient, String, Value, Value),
+    parts: super::saves::Parts,
     synced: Synced,
 }
 
@@ -83,11 +83,7 @@ impl PlayState {
     /// Android starts an emulator by intent and does not wait for it to close.
     /// Keep what `after_play` needs on the launch that just started.
     #[cfg(target_os = "android")]
-    fn remember_after(
-        &self,
-        parts: (crate::domain::romm::RomMClient, String, Value, Value),
-        synced: Synced,
-    ) {
+    fn remember_after(&self, parts: super::saves::Parts, synced: Synced) {
         *lock(&self.after) = Some(PendingAfter { parts, synced });
     }
 
@@ -193,6 +189,8 @@ struct Asked {
     dry_run: bool,
     allow_outdated: bool,
     game_mode: bool,
+    /// Play on with a save that is another account's.
+    claim_saves: bool,
     /// A save state to start from.
     state: Option<i64>,
 }
@@ -351,7 +349,7 @@ fn play_intent(
     plan: &Value,
     file: &Path,
     installed: &Value,
-    dry_run: bool,
+    asked: &Asked,
     ahead: impl FnOnce() -> Option<Ahead>,
 ) -> Result<Value, CommandError> {
     let emulator = &or_empty(plan.get("emulator"));
@@ -359,7 +357,7 @@ fn play_intent(
         "command": plan["command"], "path": installed["path"], "play_path": file,
         "launcher": emulator, "core": plan["core"], "provider": "emulibrary", "launch": plan,
     });
-    if dry_run {
+    if asked.dry_run {
         answer["dry_run"] = json!(true);
         return Ok(answer);
     }
@@ -440,7 +438,7 @@ fn play_intent(
             answer["play_path"] = json!(copy_text);
         }
     }
-    let synced = game.before_play(ahead)?;
+    let synced = game.before_play(asked.claim_saves, ahead)?;
     crate::android::push_dolphin_saves().map_err(|error| {
         let mut refused = CommandError::new(
             409,
@@ -633,7 +631,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     phases.mark("plan");
     #[cfg(target_os = "android")]
     if plan["launch"] == "android_intent" {
-        return play_intent(core, &game, &plan, &file, &installed, asked.dry_run, ahead);
+        return play_intent(core, &game, &plan, &file, &installed, asked, ahead);
     }
     let parts = plan["command"].as_array().into_iter().flatten();
     let mut command: Vec<String> = parts.map(|part| or_empty(Some(part))).collect();
@@ -740,7 +738,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         log(format!("play rom {rom_id}: controller: {}", pad["reason"]));
     }
     phases.mark("checks");
-    let synced = game.before_play(ahead)?;
+    let synced = game.before_play(asked.claim_saves, ahead)?;
     phases.mark("saves");
     let staged = match &state {
         Some(state) => Some(states::stage(&game, state, ENTRY_SLOT)?),
@@ -928,6 +926,7 @@ pub fn play_from(core: &Arc<CoreState>, body: &Value) -> Result<Value, CommandEr
         dry_run: on("dry_run"),
         allow_outdated: on("allow_outdated"),
         game_mode: on("game_mode"),
+        claim_saves: on("claim_saves"),
         state: None,
     };
     play(core, rom_id, &asked)
