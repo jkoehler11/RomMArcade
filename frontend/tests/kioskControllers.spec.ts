@@ -111,9 +111,9 @@ describe('Big Picture controller hardware', () => {
     const wrapper = mountCabinet()
     await settle()
     await wrapper.vm.$nextTick()
+    expect(wrapper.get('.kiosk-hint').text()).toBe('Stick to change platform · Button 1 open · Hold Button 2 exit')
+    await wrapper.get('.bp-platform').trigger('click')
     expect(wrapper.get('.kiosk-hint').text()).toBe('Stick to move · Button 1 play · Button 2 back · Hold Button 2 exit')
-    // The focused card carries the same input next to its action.
-    expect(wrapper.find('.kiosk-card-hint .keycap').text()).toBe('Button 1')
   })
 
   it('shows PlayStation labels for a DualSense-style profile', async () => {
@@ -123,31 +123,26 @@ describe('Big Picture controller hardware', () => {
     const wrapper = mountCabinet()
     await settle()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-hint').text()).toBe('D-pad to move · Cross play · Circle back · Hold Circle exit')
+    expect(wrapper.get('.kiosk-hint').text()).toBe('D-pad to change platform · Cross open · Hold Circle exit')
   })
 
   it('takes an arcade keyboard encoder buttons as confirm and back', async () => {
     const wrapper = mountCabinet()
     await settle()
     await wrapper.vm.$nextTick()
-    // Show the platform wall (the cabinet opens on Installed here), then use
-    // the encoder's Ctrl/Alt buttons on its focused tile.
-    const tabs = wrapper.findAll('[data-kiosk-tab]')
-    await tabs[tabs.length - 1]?.trigger('click')
-    await wrapper.vm.$nextTick()
-    const tile = document.querySelector<HTMLElement>('.kiosk-tile')
+    const tile = document.querySelector<HTMLElement>('.bp-platform')
     tile?.focus()
     document.dispatchEvent(new KeyboardEvent('keydown', { code: 'ControlLeft', key: 'Control', bubbles: true, cancelable: true }))
     const accept = new KeyboardEvent('keyup', { code: 'ControlLeft', key: 'Control', bubbles: true, cancelable: true })
     document.dispatchEvent(accept)
     await wrapper.vm.$nextTick()
     expect(accept.defaultPrevented).toBe(true)
-    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
+    expect(wrapper.find('.bp-games').exists()).toBe(true)
     document.dispatchEvent(new KeyboardEvent('keydown', { code: 'AltLeft', key: 'Alt', bubbles: true, cancelable: true }))
     const back = new KeyboardEvent('keyup', { code: 'AltLeft', key: 'Alt', bubbles: true, cancelable: true })
     document.dispatchEvent(back)
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
+    expect(wrapper.find('.bp-stage').exists()).toBe(true)
   })
 
   it('launches in game mode and shows Start next to exit while playing', async () => {
@@ -156,8 +151,8 @@ describe('Big Picture controller hardware', () => {
     const wrapper = mountCabinet()
     await settle()
     pumpFrames()
-    const card = document.querySelector<HTMLElement>('[data-kiosk-item]')
-    card?.click()
+    await wrapper.get('.bp-platform').trigger('click')
+    document.querySelector<HTMLElement>('.bp-game')?.click()
     await flushPromises()
     expect(state.playCalls[0].slice(0, 4)).toEqual([11, false, true, true])
     expect(state.playCalls[0][4]).toBeInstanceOf(AbortSignal)

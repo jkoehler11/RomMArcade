@@ -57,6 +57,7 @@ async function open(): Promise<VueWrapper> {
 describe('Big Picture on a TV', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '/bigpicture?free=1')
+    window.location.hash = ''
     mocks.installs = [{ rom_id: 7, name: 'Chrono Trigger', platform: 'snes', size: 1 }]
     mocks.play.mockResolvedValue({ launcher: 'retroarch' })
     mocks.invoke.mockResolvedValue({ handled: true })
@@ -77,6 +78,7 @@ describe('Big Picture on a TV', () => {
       await vi.advanceTimersByTimeAsync(10_500)
       await flushPromises()
       expect(page.text()).not.toContain('No games on this TV yet')
+      await page.get('.bp-platform').trigger('click')
       expect(page.text()).toContain('Bubble Bobble')
     } finally {
       vi.useRealTimers()
@@ -92,16 +94,16 @@ describe('Big Picture on a TV', () => {
     expect(page.text()).not.toContain('No games on this TV yet')
   })
 
-  it('puts the ring on a game that comes late', async () => {
+  it('puts the ring on a platform that comes late', async () => {
     let answer = (): void => {}
     mocks.wait = new Promise((resolve) => { answer = resolve })
     const page = await open()
     ;(document.activeElement as HTMLElement | null)?.blur()
-    expect(page.find('.kiosk-card').exists()).toBe(false)
+    expect(page.find('.bp-platform').exists()).toBe(false)
     page.findAll('button').find((button) => button.text() === 'Library')!.element.focus()
     answer()
     mocks.wait = undefined
-    await vi.waitFor(() => expect(document.activeElement?.className).toContain('kiosk-card'))
+    await vi.waitFor(() => expect(document.activeElement?.className).toContain('bp-platform'))
   })
 
   it('names the keys of the remote', async () => {
@@ -112,7 +114,8 @@ describe('Big Picture on a TV', () => {
 
   it('hands the screen to the emulator, and sends its save when the player is back', async () => {
     const page = await open()
-    await page.get('.kiosk-card').trigger('click')
+    await page.get('.bp-platform').trigger('click')
+    await page.get('.bp-game').trigger('click')
     await flushPromises()
     expect(mocks.play).toHaveBeenCalledOnce()
     expect(page.find('.kiosk-playing').exists()).toBe(false)
@@ -122,7 +125,7 @@ describe('Big Picture on a TV', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
     expect(mocks.invoke).toHaveBeenCalledWith('core_play_returned')
-    await vi.waitFor(() => expect(document.activeElement?.className).toContain('kiosk-card'))
+    await vi.waitFor(() => expect(document.activeElement?.className).toContain('bp-game'))
     expect(mocks.toast).toHaveBeenCalledWith('Back from Chrono Trigger', 'good')
     // Once per game: another look at the app is not another return.
     document.dispatchEvent(new Event('visibilitychange'))

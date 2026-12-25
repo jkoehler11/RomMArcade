@@ -36,6 +36,7 @@ pub mod scores;
 pub mod start_button;
 pub mod state;
 pub mod status;
+pub mod themes;
 pub mod tls;
 pub mod troubleshoot;
 pub mod update_install;

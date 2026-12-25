@@ -132,7 +132,8 @@ describe('Big Picture scope', () => {
     await new Promise((resolve) => setTimeout(resolve, 30))
     const tiles = wrapper.findAll('[data-kiosk-item]')
     expect(tiles).toHaveLength(1)
-    expect(tiles[0]?.text()).toContain('SNES')
+    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
+    expect(wrapper.findAll('.bp-console')).toHaveLength(1)
   })
 
   it('shows the whole library when the allowlist is empty', async () => {
@@ -141,7 +142,7 @@ describe('Big Picture scope', () => {
     state.roms = ref({ items: [] })
     const wrapper = mountApp()
     await new Promise((resolve) => setTimeout(resolve, 30))
-    expect(wrapper.findAll('[data-kiosk-item]')).toHaveLength(2)
+    expect(wrapper.findAll('.bp-console')).toHaveLength(2)
   })
 })
 

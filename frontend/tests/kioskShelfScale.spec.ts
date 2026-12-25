@@ -35,28 +35,17 @@ function tenFoot(needle: string): string {
 }
 
 describe('the ten-foot shelf type scale (#356)', () => {
-  it('sizes the game name above the tab that describes the shelf', () => {
-    expect(tenFoot('.kiosk-card .n')).toContain('font-size: 22px')
-    // The tab is 18: a tab names the shelf, the card name is the choice.
-    expect(tenFoot('.kiosk-shelf-tab')).toContain('font-size: 18px')
-  })
-
   it('teaches the gestures at a size a person can read from a sofa', () => {
     expect(tenFoot('.kiosk-hint')).toContain('font-size: 18px')
-    expect(tenFoot('.kiosk-sub')).toContain('font-size: 18px')
+    expect(tenFoot('.kiosk-sub')).toContain('font-size: 20px')
   })
 
-  it('drops the file size rather than growing it', () => {
-    // On a desk it sits beside a detail panel; on a cabinet it costs a line
-    // under the title and tells a person with a controller nothing.
-    expect(tenFoot('.kiosk-card .s')).toContain('display: none')
-  })
-
-  it('carries the selected tab with weight and wash, not a 1 px hairline', () => {
-    const on = rules().find((entry) => entry.selector === '.kiosk-shelf-tab.on')
-    expect(on?.body).toContain('font-weight: 700')
-    const alpha = Number(on?.body.match(/rgba\(34, 211, 238, \.(\d+)\)/)?.[1] ?? '0')
-    expect(alpha).toBeGreaterThanOrEqual(14)
+  it('sizes the game, which is the choice, above what stands beside it', () => {
+    const size = (selector: string): number =>
+      Number(rules().find((entry) => entry.selector === selector)?.body.match(/font-size: (\d+)px/)?.[1])
+    expect(size('.bp-game .n')).toBe(22)
+    expect(size('.bp-game .p')).toBe(18)
+    expect(size('.bp-facts')).toBeGreaterThanOrEqual(18)
   })
 
   it('keeps every ten-foot font-size at or above the cabinet floor', () => {
@@ -72,24 +61,19 @@ describe('the ten-foot shelf type scale (#356)', () => {
     expect(offenders).toEqual([])
   })
 
-  it('bounds the card box so a long title cannot set the shelf height', () => {
-    // Measured: a 53-character RomM name grew a 720p card 86 px and put it
-    // under the legend, on a screen with no scroll input.  Every card in a row
-    // is the same height now, whatever the library contains.
-    const card = tenFoot('.kiosk-card .n')
-    expect(card).toContain('-webkit-line-clamp: 3')
-    expect(card).toContain('overflow: hidden')
-    const short = CSS.match(/@media \(max-height: 820px\)\s*\{[^}]*\.kiosk-card \.n[^}]*\}/)?.[0] ?? ''
-    expect(short).toContain('-webkit-line-clamp: 2')
+  it('keeps a long title to one line, so every row is the same height', () => {
+    const name = rules().find((entry) => entry.selector === '.bp-game .n')?.body
+    expect(name).toContain('white-space: nowrap')
+    expect(name).toContain('text-overflow: ellipsis')
   })
 
   it('keeps the legend inside a broadcast safe area', () => {
-    // `top: 14px` is 14 px off the edge of a television,
+    // 14 px off the edge of a television is
     // where most sets overscan and crop it.  Headless 1080p has no overscan,
     // so no rendered row can see this.
     const hint = rules().find((entry) => entry.selector === '.kiosk-hint')
-    expect(hint?.body).toContain('top: max(14px, 4vh)')
-    expect(hint?.body).not.toContain('top: 14px')
+    // The page's own padding, made up to 4% of the height.
+    expect(hint?.body).toContain('margin-bottom: max(0px, 4vh - clamp(16px, 2.4vw, 32px))')
   })
 
   it('shrinks the keypad on short heights instead of letting row four clip', () => {

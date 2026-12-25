@@ -1,11 +1,6 @@
 /**
- * #279: the cabinet opens on shelves rather than on the platform wall, and the
- * pad gains the two keys that walk them (#320) and the one that leaves (#319).
- *
- * The rows here are the ones a plausible shell fails without touching a
- * literal: the landing shelf has content, `RB` moves the grid rather than only
- * the tab style, `B` means back on a tap and leave on a hold, and the shoulders
- * do nothing while the PIN sheet is up.
+ * B is a tap or a hold (#319), and a sheet owns the pad while it is up (#320).
+ * What the screens themselves do is in bigPictureWalk.spec.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -124,10 +119,6 @@ function mountCabinet() {
   return wrapper
 }
 
-function cardNames(): string[] {
-  return Array.from(document.querySelectorAll<HTMLElement>('.kiosk-card .n')).map((node) => node.textContent?.trim() || '')
-}
-
 beforeEach(() => {
   state.pressed = new Set()
   state.installs = [
@@ -171,54 +162,6 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('the cabinet opens on shelves (#279)', () => {
-  it('lands on what was played, in play order, restricted to what is installed', async () => {
-    const wrapper = mountCabinet()
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Recently played')
-    expect(wrapper.get('.kiosk-sub').text()).toBe('Installed only')
-    // History order, and rom 99 drops out because nothing can play it here.
-    expect(cardNames()).toEqual(['Advance Wars', 'Chrono Trigger'])
-    const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs.map((tab) => tab.text())).toEqual(['Recently played', 'Installed', 'Platforms'])
-    expect(tabs[0]?.attributes('aria-selected')).toBe('true')
-  })
-
-  it('opens on Platforms when this machine has never played anything', async () => {
-    state.installs = []
-    state.history = []
-    const wrapper = mountCabinet()
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
-    expect(wrapper.findAll('.kiosk-tile')).toHaveLength(2)
-  })
-
-  it('moves the grid, not only the tab style, when RB is pressed', async () => {
-    const wrapper = mountCabinet()
-    await wrapper.vm.$nextTick()
-    press(5)   // RB
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Installed')
-    // Alphabetical on that shelf, and both games are installed.
-    expect(cardNames()).toEqual(['Advance Wars', 'Chrono Trigger'])
-    const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs[1]?.attributes('aria-selected')).toBe('true')
-
-    press(4)   // LB, back the other way
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Recently played')
-  })
-
-  it('wraps from the first shelf to the last, so one key reaches every shelf', async () => {
-    const wrapper = mountCabinet()
-    await wrapper.vm.$nextTick()
-    press(4)   // LB from Recently played
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
-    expect(wrapper.findAll('.kiosk-tile')).toHaveLength(2)
-  })
-})
-
 describe('B is a tap or a hold (#319)', () => {
   it('leaves on a hold and opens the PIN sheet', async () => {
     const wrapper = mountCabinet()
@@ -237,9 +180,8 @@ describe('B is a tap or a hold (#319)', () => {
     await wrapper.vm.$nextTick()
     const sheet = wrapper.findComponent({ name: 'PinDialog' })
     expect(sheet.props('visible')).toBe(false)
-    // A tap on the top level is "back" with nothing to go back to, so the
-    // shelf is still the shelf rather than a sheet.
-    expect(wrapper.get('.kiosk-title').text()).toBe('Recently played')
+    // A tap on the platforms is "back" with nothing to go back to.
+    expect(wrapper.find('.bp-stage').exists()).toBe(true)
   })
 
   it('dismisses the sheet on either gesture instead of leaving from under it', async () => {
@@ -264,10 +206,11 @@ describe('the shoulders belong to the shelf (#320)', () => {
     await wrapper.vm.$nextTick()
     const sheet = wrapper.findComponent({ name: 'PinDialog' })
     expect(sheet.props('visible')).toBe(true)
+    const before = wrapper.get('.kiosk-title').text()
 
     press(5)   // RB with the sheet up: the page under it must not move
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Recently played')
+    expect(wrapper.get('.kiosk-title').text()).toBe(before)
     expect(sheet.props('visible')).toBe(true)
   })
 

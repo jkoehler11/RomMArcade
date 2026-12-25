@@ -1,0 +1,32 @@
+{
+  "name": "RomMArcade",
+  "author": "RomMArcade",
+  "colors": {
+    "background": "#0b1220",
+    "panel": "#0f1829",
+    "text": "#f4f8fc",
+    "muted": "#a9b4c4",
+    "accent": "#34f2e8",
+    "accent2": "#ff4fd8",
+    "line": "rgba(244, 248, 252, .10)"
+  },
+  "fonts": {
+    "title": "",
+    "text": ""
+  },
+  "images": {
+    "logo": "",
+    "background": "",
+    "platform": "",
+    "platformLogo": "",
+    "platformBackground": ""
+  },
+  "layout": {
+    "listSide": "left",
+    "neighbors": true,
+    "timeline": true,
+    "covers": true
+  },
+  "platforms": {},
+  "css": ""
+}

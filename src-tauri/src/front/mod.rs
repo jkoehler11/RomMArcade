@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use crate::commands::core::{CommandError, CoreState};
 use crate::commands::uploads;
 use crate::domain::lock::LockError;
+use crate::domain::themes;
 
 const HEAD_LIMIT: u64 = 64 * 1024;
 /// An idle keep-alive connection gives its thread back after this long.
@@ -230,11 +231,31 @@ impl Front {
         if request.path == "/api/pad/edges" {
             return Some(Reply::json(200, &self.pad_edges(request)));
         }
+        if let Some(rest) = request.path.strip_prefix("/api/themes") {
+            return self.theme(rest);
+        }
         if request.path.starts_with("/api/") {
             return media::route(&self.core, request)
                 .map(|result| result.unwrap_or_else(Reply::from));
         }
         Some(self.asset(&request.path))
+    }
+
+    /// Big Picture's themes: the list, or one file of a theme.
+    fn theme(&self, rest: &str) -> Option<Reply> {
+        let root = crate::domain::paths::data_dir().join("themes");
+        if rest.is_empty() {
+            return Some(Reply::json(200, &themes::list(&root)));
+        }
+        let (id, name) = rest.strip_prefix('/')?.split_once('/')?;
+        let name = percent_decode(name, false);
+        let found = themes::file(&root, id, &name)
+            .and_then(|(path, kind)| Some((std::fs::read(path).ok()?, kind)));
+        Some(match found {
+            // Someone making a theme reloads to see an edit.
+            Some((bytes, kind)) => Reply::bytes(kind, "no-cache", bytes),
+            None => Reply::from(CommandError::new(404, "The theme has no such file.")),
+        })
     }
 
     /// The controller presses since the page last asked.
@@ -581,6 +602,21 @@ pub(crate) mod tests {
                 get(&front, missing).starts_with("HTTP/1.1 404"),
                 "{missing}"
             );
+        }
+    }
+
+    #[test]
+    fn themes_are_listed_and_a_file_outside_one_is_not_there() {
+        let front = front();
+        let list = get(&front, "/api/themes");
+        assert!(list.starts_with("HTTP/1.1 200"), "{list}");
+        assert!(list.contains("\"folder\"") && list.contains("\"themes\""));
+        for missing in [
+            "/api/themes/none/a.png",
+            "/api/themes/x/%2e%2e/%2e%2e/a.png",
+        ] {
+            let answer = get(&front, missing);
+            assert!(answer.starts_with("HTTP/1.1 404"), "{missing}: {answer}");
         }
     }
 

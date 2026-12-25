@@ -13,6 +13,7 @@ import PlatformNameIcon from '../ui/PlatformNameIcon.vue'
 import PinDialog from './PinDialog.vue'
 import LockTimingCard from './LockTimingCard.vue'
 import MachineSettings from './MachineSettings.vue'
+import BigPictureTheme from './BigPictureTheme.vue'
 import { isPhone } from '@/lib/tauri'
 
 const phone = isPhone()
@@ -196,6 +197,7 @@ async function savePlatforms(next: string[]): Promise<void> {
 <template>
   <div class="kiosk-settings">
     <MachineSettings v-if="!phone" />
+    <BigPictureTheme v-if="!phone" />
     <div class="card">
       <div class="card-head">
         <div class="grow">

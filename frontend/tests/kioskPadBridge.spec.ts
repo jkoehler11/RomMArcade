@@ -149,17 +149,13 @@ describe('pad edges pushed in from the shell (#366)', () => {
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
-    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.kiosk-tile'))
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.bp-platform'))
     expect(tiles.length).toBeGreaterThan(0)
     tiles[0]?.focus()
 
-    // A direction press cannot be asserted here: `move()` is nearest-neighbour
-    // on measured rects and jsdom gives every tile a 0x0 box, so it takes its
-    // no-move branch on a correct tree.  That row is the desktop pass.  A does
-    // travel without layout: it clicks the focused tile.
     bridge('a')
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
+    expect(wrapper.find('.bp-games').exists()).toBe(true)
   })
 
   it('latches the legend to the pad on the first edge', async () => {
@@ -177,13 +173,13 @@ describe('pad edges pushed in from the shell (#366)', () => {
     // Before any pad event the bar teaches the keyboard, and names no chord
     // that Exit on screen makes redundant (#369).
     const keyboardHint = wrapper.get('.kiosk-hint').text()
-    expect(keyboardHint).toContain('Esc to go back')
+    expect(keyboardHint).toBe('Arrows to change platform · Enter to open')
     expect(keyboardHint).not.toContain('Ctrl+Alt+Shift+Q')
     bridge('a')
     await wrapper.vm.$nextTick()
     // The keyboard legend names four keys a cabinet does not have; the pad form
     // is the one that is true once the shell says a pad is in hand.
-    expect(wrapper.get('.kiosk-hint').text()).toContain('D-pad to move · A play')
+    expect(wrapper.get('.kiosk-hint').text()).toContain('D-pad to change platform · A open')
   })
 
   it('treats a hold as leave and a tap as back', async () => {
@@ -203,21 +199,6 @@ describe('pad edges pushed in from the shell (#366)', () => {
     bridge('b-release')
     await wrapper.vm.$nextTick()
     expect(sheet.props('visible'), 'a tap should dismiss, not re-open').toBe(false)
-  })
-
-  it('switches shelves on the shoulders', async () => {
-    const wrapper = mountCabinet()
-    await wrapper.vm.$nextTick()
-    pump()
-    // Nothing installed, so the booking shelf is Platforms (index 2): one step
-    // forward wraps to the first shelf, one step back wraps to the last.
-    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
-    bridge('rb')
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Recently played')
-    bridge('lb')
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
   })
 
   it('takes the hook away with the screen', async () => {
@@ -246,19 +227,19 @@ describe('pad edges pushed in from the shell (#366)', () => {
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
-    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.kiosk-tile'))
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.bp-platform'))
     tiles[0]?.focus()
 
     // The engine reports A held; the router must not act on it.
     state.pressed = new Set([0])
     pump()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('Platforms')
+    expect(wrapper.find('.bp-stage').exists()).toBe(true)
 
     // The bridge's own edge still acts, once.
     bridge('a')
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
+    expect(wrapper.find('.bp-games').exists()).toBe(true)
   })
 
   it('uses the engine when no bridge is attached', async () => {
@@ -267,13 +248,13 @@ describe('pad edges pushed in from the shell (#366)', () => {
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
-    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.kiosk-tile'))
+    const tiles = Array.from(document.querySelectorAll<HTMLElement>('.bp-platform'))
     tiles[0]?.focus()
 
     state.pressed = new Set([0])   // A
     pump()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-title').text()).toBe('SNES')
+    expect(wrapper.find('.bp-games').exists()).toBe(true)
   })
 
   it('installs the hook before the status request answers', async () => {

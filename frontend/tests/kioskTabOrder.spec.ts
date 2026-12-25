@@ -2,7 +2,7 @@
  * #357: Exit is the first tab stop on the games cabinet, ahead of the games.
  *
  * The header precedes the shelf in DOM order, so Tab from page load landed on
- * Exit instead of the shelf tabs.  Exit stays visually top-right and moves
+ * Exit instead of the platform.  Exit stays visually top-right and moves
  * last in DOM order; these rows read the focus sequence from the document's
  * focusable order (jsdom does not move focus on Tab itself, so the walker
  * below is the browser's Tab rule: enabled, tabindex >= 0, DOM order).
@@ -112,26 +112,26 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('the cabinet tab order starts on the shelf, not on Exit (#357)', () => {
-  it('puts the shelf tab first and Exit last, and the first Tab lands on the shelf tab', async () => {
+describe('the cabinet tab order starts on the platform, not on Exit (#357)', () => {
+  it('puts the platform first and Exit last, and the arrows beside it stay out', async () => {
     const wrapper = mountCabinet()
     await wrapper.vm.$nextTick()
     pump()
     const stops = tabStops()
-    expect(stops[0]?.hasAttribute('data-kiosk-tab'), 'first tab stop is not a shelf tab').toBe(true)
+    expect(stops[0]?.classList.contains('bp-platform'), 'first tab stop is not the platform').toBe(true)
     expect(stops[stops.length - 1]?.classList.contains('kiosk-exit'), 'Exit is not last in tab order').toBe(true)
     expect(stops.filter((node) => node.classList.contains('kiosk-exit')).length).toBe(1)
 
     // Walk N Tab presses from the document start: each stop the person reaches
     // is the one activeElement reports.
     const seen: HTMLElement[] = []
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 2; i += 1) {
       const next = stops[i]
       next?.focus()
       seen.push(document.activeElement as HTMLElement)
       await wrapper.vm.$nextTick()
     }
-    expect(seen[0]?.hasAttribute('data-kiosk-tab')).toBe(true)
+    expect(seen[0]?.classList.contains('bp-platform')).toBe(true)
     expect(seen[0]?.textContent?.trim()).not.toBe('Exit')
     wrapper.unmount()
   })

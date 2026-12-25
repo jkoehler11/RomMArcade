@@ -371,6 +371,7 @@ export const api = {
       body: { rom_ids: romIds.map(Number) },
     }),
 
+  themes: (options: Options = {}) => request<import('./types').ThemesResponse>('/api/themes', options),
   installs: (options: Options = {}) => request<import('./types').InstallsResponse>('/api/installs', options),
   install: (romId: number) =>
     request<{ download?: import('./types').InstallJob & { already?: boolean } }>('/api/install', {
