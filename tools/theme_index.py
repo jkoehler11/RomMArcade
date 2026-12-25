@@ -69,6 +69,7 @@ def entry(folder: Path) -> dict:
         "author": manifest["author"],
         "description": manifest["description"],
         "colors": manifest.get("colors", {}),
+        "app": manifest.get("app", {}),
         "preview": manifest["preview"],
         "digest": digest,
         "files": files,

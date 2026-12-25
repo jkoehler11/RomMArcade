@@ -294,28 +294,28 @@ function activate(hit: SearchHit): void {
 .search-banner {
   display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
   border-radius: 6px; padding: 0.5rem 0.75rem;
-  color: var(--text, #e8f1f8); font-size: 0.85rem;
+  color: var(--text); font-size: 0.85rem;
 }
 .search-banner.is-all, .search-banner.is-some {
-  background: color-mix(in srgb, var(--danger, #ff7a59) 12%, var(--panel, #0b1220));
+  background: color-mix(in srgb, var(--red) 12%, var(--panel, var(--bg)));
 }
 .search-banner.is-partial {
-  background: color-mix(in srgb, var(--warn, #ffc857) 14%, var(--panel, #0b1220));
+  background: color-mix(in srgb, var(--warn, var(--amber)) 14%, var(--panel, var(--bg)));
 }
 .search-banner.is-capability {
-  background: color-mix(in srgb, var(--muted, #93a7b8) 12%, var(--panel, #0b1220));
+  background: color-mix(in srgb, var(--muted) 12%, var(--panel, var(--bg)));
 }
-.search-banner-detail { width: 100%; font-size: 0.78rem; color: var(--muted, #93a7b8); }
+.search-banner-detail { width: 100%; font-size: 0.78rem; color: var(--muted); }
 .search-group-note {
   margin-left: 0.4rem; text-transform: none; letter-spacing: 0; font-style: italic;
 }
 .search-capability { padding: 0 0.5rem 0.35rem; }
-.search-capability-text { font-size: 0.8rem; color: var(--muted, #93a7b8); }
+.search-capability-text { font-size: 0.8rem; color: var(--muted); }
 .search-rowgroup { display: contents; }
 .search-group-head { padding: 0.35rem 0.5rem 0.15rem; }
 .search-group-label {
   font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--muted, #93a7b8);
+  color: var(--muted);
 }
 .search-group-count { margin-left: 0.4rem; }
 .search-row {
@@ -323,7 +323,7 @@ function activate(hit: SearchHit): void {
   gap: 0.5rem; align-items: center; padding: 0.4rem 0.5rem;
   border-radius: 6px; cursor: default;
 }
-.search-row.is-active { background: color-mix(in srgb, var(--accent, #34f2e8) 14%, transparent); }
+.search-row.is-active { background: color-mix(in srgb, var(--accent, var(--cyan)) 14%, transparent); }
 .search-cell-main { display: flex; flex-direction: column; min-width: 0; }
 .search-title {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -331,25 +331,25 @@ function activate(hit: SearchHit): void {
 }
 .search-subtitle {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 0.75rem; color: var(--muted, #93a7b8);
+  font-size: 0.75rem; color: var(--muted);
 }
 .search-cell-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .search-action {
   padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--accent, #34f2e8) 50%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent, var(--cyan)) 50%, transparent);
   background: transparent; color: inherit; text-decoration: none;
 }
 .search-action.primary {
-  border-color: transparent; background: var(--accent, #34f2e8); color: #04141a;
+  border-color: transparent; background: var(--accent, var(--cyan)); color: var(--on-accent);
 }
 .search-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem; font-size: 0.75rem; min-width: 0; }
 .search-counts { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; list-style: none; margin: 0; padding: 0; min-width: 0; }
-.count-value { margin-left: 0.25rem; color: var(--text, #e8f1f8); }
-.count-label { color: var(--muted, #93a7b8); }
-.search-counts-line { min-width: 0; overflow-wrap: anywhere; color: var(--muted, #93a7b8); }
+.count-value { margin-left: 0.25rem; color: var(--text); }
+.count-label { color: var(--muted); }
+.search-counts-line { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 .search-recent { list-style: none; margin: 0; padding: 0; }
 .recent-item { background: none; border: 0; color: inherit; padding: 0.25rem 0; }
-.search-hint, .search-empty { margin: 0; color: var(--muted, #93a7b8); font-size: 0.85rem; }
+.search-hint, .search-empty { margin: 0; color: var(--muted); font-size: 0.85rem; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;

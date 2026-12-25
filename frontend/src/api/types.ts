@@ -358,7 +358,9 @@ export interface AppConfig {
     tray_notice_seen?: boolean
     /** Open in Big Picture when RomMArcade starts (#623). */
     start_big_picture?: boolean
-    /** A folder in the themes directory; empty is the built-in theme. */
+    /** The main app's theme: a folder in the themes directory; empty is the built-in look. */
+    app_theme?: string
+    /** The same for Big Picture. */
     big_picture_theme?: string
     /** Play the highlighted game's video in Big Picture; on unless turned off. */
     big_picture_videos?: boolean
@@ -594,6 +596,8 @@ export interface StoreTheme {
   author: string
   description: string
   colors: Record<string, unknown>
+  /** The theme's `app` section, for the main app. */
+  app?: Record<string, unknown>
   preview: boolean
   size: number
   /** `taken`: the person has a folder of their own with this name. */

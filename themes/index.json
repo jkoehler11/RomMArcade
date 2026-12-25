@@ -15,6 +15,7 @@
     "accent2": "#ffb347",
     "line": "rgba(255, 110, 199, .28)"
    },
+   "app": {},
    "preview": "preview.webp",
    "digest": "0e1b9e99d424721889f5f7758440e8682fc093e4ea6aaea2958fa722b967338b",
    "files": [
@@ -54,6 +55,7 @@
     "accent2": "#c9683c",
     "line": "rgba(243, 236, 224, .14)"
    },
+   "app": {},
    "preview": "preview.webp",
    "digest": "64224c486fe318a787d8d67fa8d9ea11bd3db4d9f195f6863f7fdbdfd60ec664",
    "files": [
@@ -88,6 +90,7 @@
     "accent2": "#1f5f8b",
     "line": "rgba(34, 32, 28, .2)"
    },
+   "app": {},
    "preview": "preview.webp",
    "digest": "0142b2e33137d4033447931cb1dfbdd4742b21d79a35af797816eb8d0ac81b81",
    "files": [
@@ -122,6 +125,7 @@
     "accent2": "#ffe0a3",
     "line": "rgba(255, 165, 31, .26)"
    },
+   "app": {},
    "preview": "preview.webp",
    "digest": "8562e89ba9ec42c2ecb161ee0b940c913bdfd08e9e3869144395fac5921c0fd9",
    "files": [
@@ -156,6 +160,7 @@
     "accent2": "#6b7f2e",
     "line": "rgba(28, 42, 20, .3)"
    },
+   "app": {},
    "preview": "preview.webp",
    "digest": "b58251b0964d5b7a7ba0a3b597a461960b54cf89c8fafa869bb3a4e1e8968d8c",
    "files": [

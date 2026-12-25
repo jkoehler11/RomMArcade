@@ -217,6 +217,7 @@ Two settings decide what the app offers on *this* machine:
 ```
 
 `kiosk.platforms` is an allowlist: empty means every platform this device shows.
+`ui.app_theme` names the app's [theme](themes.md); empty is the built-in look.
 `ui.big_picture_theme` names the [Big Picture theme](themes.md); empty is the built-in one.
 `ui.big_picture_videos` (on by default) plays the highlighted game's video there, and
 `ui.big_picture_video_sound` (off by default) plays its sound.

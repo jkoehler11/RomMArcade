@@ -100,7 +100,7 @@ describe('list view stylesheet rules jsdom cannot lay out', () => {
     expect(css).toMatch(/\.game-row \.row-actions \{[^}]*position: sticky; right: 0;/)
     expect(css).toMatch(/\.game-list-head-cell:last-child \{[^}]*position: sticky; right: 0;/)
     expect(css).toMatch(/--row-bg: var\(--panel\);/)
-    expect(css).toMatch(/--row-bg: #121c2f;/)
+    expect(css).toMatch(/--row-bg: color-mix\(in srgb, var\(--panel-2\) 55%, var\(--panel\)\);/)
   })
 
   it('rings the sort header and row icon buttons on keyboard focus', () => {

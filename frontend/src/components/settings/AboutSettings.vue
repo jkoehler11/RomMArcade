@@ -142,11 +142,11 @@ rommarcade://open?rom=168&amp;play=1</pre>
 </template>
 
 <style scoped>
-.log-view { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--muted); background: #08101c; border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; }
+.log-view { max-height: 60vh; overflow: auto; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--muted); background: var(--bg-soft); border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0; }
 .stack { display: grid; gap: 12px; }
 .link-status { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
 .link-status.ok { color: var(--muted); }
-.link-status.bad { color: #f0b34a; }
+.link-status.bad { color: var(--amber); }
 .link-cause { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .hint { margin: 0; }
 </style>

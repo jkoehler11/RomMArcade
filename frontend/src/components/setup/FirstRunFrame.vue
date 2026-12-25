@@ -118,7 +118,7 @@ const dots = computed(() => Array.from({ length: Math.max(0, props.steps) }, (_,
   left: 22%;
   top: -62%;
   width: 56%;
-  background: radial-gradient(closest-side, #1d3f8f, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--cyan) 30%, var(--bg)), transparent);
   animation: first-run-rise 8s ease-in-out infinite alternate;
 }
 @keyframes first-run-rise {
@@ -172,7 +172,7 @@ const dots = computed(() => Array.from({ length: Math.max(0, props.steps) }, (_,
   width: 8px;
   height: 8px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--text) 16%, transparent);
   transition: width 0.3s ease, background 0.3s ease;
 }
 .first-run-dots i.past { background: color-mix(in srgb, var(--cyan) 50%, transparent); }

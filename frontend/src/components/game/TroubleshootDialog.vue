@@ -138,22 +138,22 @@ watch(
 .ts-row {
   display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 10px;
   align-items: start; padding: 11px 12px; border: 1px solid var(--line-soft);
-  border-radius: 10px; background: rgba(15, 24, 41, .5);
+  border-radius: 10px; background: color-mix(in srgb, var(--panel) 50%, transparent);
 }
 .ts-ic {
   width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--line); color: var(--muted);
 }
-.ts-row.ok .ts-ic { color: var(--green); border-color: rgba(85, 242, 164, .35); background: rgba(85, 242, 164, .08); }
-.ts-row.bad .ts-ic { color: var(--red); border-color: rgba(255, 122, 122, .4); background: rgba(255, 122, 122, .08); }
-.ts-row.warn .ts-ic { color: var(--amber); border-color: rgba(245, 184, 61, .4); background: rgba(245, 184, 61, .08); }
-.ts-row.info .ts-ic { color: var(--cyan); border-color: rgba(52, 242, 232, .3); background: rgba(52, 242, 232, .06); }
+.ts-row.ok .ts-ic { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); background: color-mix(in srgb, var(--green) 8%, transparent); }
+.ts-row.bad .ts-ic { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.ts-row.warn .ts-ic { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.ts-row.info .ts-ic { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 30%, transparent); background: color-mix(in srgb, var(--cyan) 6%, transparent); }
 .ts-k { display: grid; gap: 3px; min-width: 0; }
 .ts-k b { font-size: 14px; font-weight: 650; line-height: 1.4; }
 .ts-detail { color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .ts-out {
   margin: 4px 0 0; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 8px;
-  background: #08101c; color: var(--muted); font-family: var(--mono); font-size: 11.5px;
+  background: var(--bg-soft); color: var(--muted); font-family: var(--mono); font-size: 11.5px;
   line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
 }
 .ts-foot { display: flex; justify-content: flex-end; gap: 10px; }

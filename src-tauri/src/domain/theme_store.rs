@@ -184,6 +184,7 @@ impl Store {
             json!({
                 "id": theme["id"], "name": theme["name"], "author": theme["author"],
                 "description": theme["description"], "colors": theme["colors"],
+                "app": theme["app"],
                 "preview": theme["preview"].as_str().is_some_and(|path| !path.is_empty()),
                 "size": size, "state": self.state(theme),
             })
@@ -360,7 +361,7 @@ mod tests {
             .collect();
         let theme = json!({
             "id": "dusk", "name": "Dusk", "author": "Ann", "description": "", "colors": {},
-            "preview": "preview.png", "digest": digest, "files": rows,
+            "app": {"scheme": "light"}, "preview": "preview.png", "digest": digest, "files": rows,
         });
         let index = json!({"format": 1, "themes": [theme]});
         let mut site = lock(site);
@@ -392,6 +393,10 @@ mod tests {
         assert_eq!(
             store.preview("dusk").ok().unwrap(),
             (b"png".to_vec(), "image/png")
+        );
+        assert_eq!(
+            store.list().ok().unwrap()["themes"][0]["app"]["scheme"],
+            "light"
         );
         assert!(store.install("dusk").is_ok());
         assert_eq!(state(&store), "installed");

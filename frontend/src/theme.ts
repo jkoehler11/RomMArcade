@@ -1,11 +1,16 @@
 import { definePreset } from '@primeuix/themes'
 import Aura from '@primeuix/themes/aura'
 
+/** Part text, part page: the greys between the two. */
+const step = (text: number): string => `color-mix(in srgb, var(--text) ${text}%, var(--bg))`
+const floating = { background: 'var(--panel)', borderColor: 'var(--line)', color: 'var(--text)' }
+
 /**
  * PrimeVue carries the controls that need real behaviour — dialogs, selects,
  * tabs, checkboxes, progress.  Its tokens are pointed at the same navy-and-teal
  * palette the hand-written components use so a dropdown and a .btn sit on the
- * same shelf.
+ * same shelf.  They name the page's own tokens (`arcade.css`), so a theme
+ * (`lib/appTheme.ts`) that sets those has set these too.
  *
  * The palette follows RecompLauncher's scale: one accent per screen, art
  * carries the colour, and every surface is a step of the same blue-grey ramp.
@@ -33,52 +38,48 @@ export const RomMArcadePreset = definePreset(Aura, {
         // surface.900. Keeping the palette on that axis is what stops dialogs
         // and selects from inheriting a grey light-theme surface.
         surface: {
-          0: '#f4f8fc',
-          50: '#a9b4c4',
-          100: '#7d8ba1',
-          200: '#647391',
-          300: '#4d5c7c',
-          400: '#3a4866',
-          500: '#2b3752',
-          600: '#1b2842',
-          700: '#141f33',
-          800: '#0f1829',
-          900: '#0b1220',
-          950: '#070d18',
+          0: 'var(--text)',
+          50: 'var(--muted)',
+          100: 'var(--muted-2)',
+          200: step(40),
+          300: step(30),
+          400: step(22),
+          500: step(15),
+          600: 'var(--panel-3)',
+          700: 'var(--panel-2)',
+          800: 'var(--panel)',
+          900: 'var(--bg)',
+          950: 'var(--bg-soft)',
         },
         primary: {
-          color: '{primary.400}',
-          contrastColor: '#04141a',
-          hoverColor: '{primary.300}',
-          activeColor: '{primary.200}',
+          color: 'var(--cyan)',
+          contrastColor: 'var(--on-accent)',
+          hoverColor: 'color-mix(in srgb, var(--cyan) 85%, var(--text))',
+          activeColor: 'color-mix(in srgb, var(--cyan) 70%, var(--text))',
         },
         highlight: {
-          background: 'rgba(52, 242, 232, 0.16)',
-          focusBackground: 'rgba(52, 242, 232, 0.24)',
-          color: '#f4f8fc',
-          focusColor: '#ffffff',
+          background: 'color-mix(in srgb, var(--cyan) 16%, transparent)',
+          focusBackground: 'color-mix(in srgb, var(--cyan) 24%, transparent)',
+          color: 'var(--text)',
+          focusColor: 'var(--text)',
         },
         text: {
-          color: '#f4f8fc',
-          hoverColor: '#ffffff',
-          mutedColor: '#a9b4c4',
-          hoverMutedColor: '#c3ccda',
+          color: 'var(--text)',
+          hoverColor: 'var(--text)',
+          mutedColor: 'var(--muted)',
+          hoverMutedColor: 'color-mix(in srgb, var(--text) 35%, var(--muted))',
         },
-        content: { background: '#0f1829', borderColor: 'rgba(244, 248, 252, 0.10)' },
-        overlay: {
-          select: { background: '#0f1829', borderColor: 'rgba(244, 248, 252, 0.10)', color: '#f4f8fc' },
-          popover: { background: '#0f1829', borderColor: 'rgba(244, 248, 252, 0.10)', color: '#f4f8fc' },
-          modal: { background: '#0f1829', borderColor: 'rgba(244, 248, 252, 0.10)', color: '#f4f8fc' },
-        },
+        content: { background: 'var(--panel)', borderColor: 'var(--line)' },
+        overlay: { select: floating, popover: floating, modal: floating },
         formField: {
-          background: '#08101c',
-          borderColor: 'rgba(244, 248, 252, 0.10)',
-          hoverBorderColor: 'rgba(244, 248, 252, 0.16)',
-          focusBorderColor: '#34f2e8',
-          color: '#f4f8fc',
-          placeholderColor: '#8b97aa',
-          floatLabelColor: '#a9b4c4',
-          floatLabelFocusColor: '#34f2e8',
+          background: 'var(--bg-soft)',
+          borderColor: 'var(--line)',
+          hoverBorderColor: 'var(--line-strong)',
+          focusBorderColor: 'var(--cyan)',
+          color: 'var(--text)',
+          placeholderColor: 'var(--muted-2)',
+          floatLabelColor: 'var(--muted)',
+          floatLabelFocusColor: 'var(--cyan)',
         },
       },
     },

@@ -120,7 +120,7 @@ pub fn default_config() -> Value {
         "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true, "device": ""}},
         "emulation": {"enabled": true, "platform_emulators": {}},
         "library": {"mode": "", "root": "", "bios_root": ""},
-        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "big_picture_theme": "", "big_picture_videos": true, "big_picture_video_sound": false},
+        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "app_theme": "", "big_picture_theme": "", "big_picture_videos": true, "big_picture_video_sound": false},
         "launch": {"detach": true, "keep_open": false, "display": "", "fullscreen": {}},
         "downloads": {"concurrency": 2, "from_romm": true},
         "save_sync": {
@@ -459,10 +459,12 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
                 }
             }
             // A folder in `themes/`; "" is the theme RomMArcade comes with.
-            if let Some(raw) = clean.get("big_picture_theme").cloned() {
-                let id = raw.as_str().unwrap_or("").trim();
-                let id = if super::themes::is_id(id) { id } else { "" };
-                clean.insert("big_picture_theme".to_string(), json!(id));
+            for name in ["app_theme", "big_picture_theme"] {
+                if let Some(raw) = clean.get(name).cloned() {
+                    let id = raw.as_str().unwrap_or("").trim();
+                    let id = if super::themes::is_id(id) { id } else { "" };
+                    clean.insert(name.to_string(), json!(id));
+                }
             }
         }
         "controller" => {
@@ -1601,10 +1603,10 @@ mod tests {
         assert_eq!(store.get()["ui"]["start_big_picture"], json!(true));
         assert_eq!(store.get()["ui"]["theme"], json!("arcade"));
         for (sent, kept) in [("night-2", "night-2"), ("../x", ""), ("", "")] {
-            store
-                .update(&json!({"ui": {"big_picture_theme": sent}}))
-                .unwrap();
-            assert_eq!(store.get()["ui"]["big_picture_theme"], json!(kept));
+            for name in ["app_theme", "big_picture_theme"] {
+                store.update(&json!({"ui": {name: sent}})).unwrap();
+                assert_eq!(store.get()["ui"][name], json!(kept));
+            }
         }
         assert_eq!(store.get()["ui"]["start_big_picture"], json!(true));
         assert_eq!(store.get()["ui"]["big_picture_videos"], json!(true));

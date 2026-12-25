@@ -81,23 +81,23 @@ async function choose(id: number, name: string): Promise<void> {
 /* A row of the sidebar's lower list, beside Settings. */
 .account-button {
   display: flex; align-items: center; gap: .6rem; width: 100%; padding: .4rem .75rem;
-  border: 0; border-radius: 8px; background: none; color: var(--muted, #93a7b8);
+  border: 0; border-radius: 8px; background: none; color: var(--muted);
   font: inherit; font-size: .875rem; font-weight: 600; text-align: left; cursor: pointer;
   transition: color .15s, background .15s;
 }
-.account-button:hover { color: var(--text); background: rgb(255 255 255 / .05); }
+.account-button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
 .account-button .account-face { margin-left: -3px; margin-right: -3px; }
 .account-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-face {
   flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex;
-  align-items: center; justify-content: center; background: var(--cyan); color: #04141a;
+  align-items: center; justify-content: center; background: var(--cyan); color: var(--on-accent);
   font-size: 12px; font-weight: 700;
 }
 .account-list { display: grid; gap: 6px; }
 .account-row {
   display: flex; align-items: center; gap: 12px; padding: 12px; text-align: left; font: inherit;
   font-weight: 600; color: var(--text); cursor: pointer; border-radius: 10px;
-  border: 1px solid var(--line-soft); background: rgba(10, 13, 24, .35);
+  border: 1px solid var(--line-soft); background: color-mix(in srgb, var(--bg) 35%, transparent);
 }
 .account-row:hover:not(:disabled) { border-color: var(--cyan); }
 .account-row[aria-pressed='true'] { color: var(--cyan); }

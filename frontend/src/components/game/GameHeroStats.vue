@@ -69,7 +69,7 @@ const notPlayedYet = computed(() => props.notPlayed
 .hero-stat b { color: var(--text); font-weight: 750; }
 .hero-stat .of { color: var(--muted); }
 .hero-stat.score .icon { color: var(--amber); }
-.hero-stat-bar { width: 84px; height: 5px; margin-left: 4px; border-radius: 8px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+.hero-stat-bar { width: 84px; height: 5px; margin-left: 4px; border-radius: 8px; background: color-mix(in srgb, var(--text) 16%, transparent); overflow: hidden; }
 .hero-stat-bar i { display: block; height: 100%; border-radius: inherit; background: var(--cyan); }
 @media (max-width: 699px) { .hero-stats { gap: 4px 12px; margin: 6px 0 0; font-size: 12.5px; } .hero-stat-bar { width: 48px; } }
 </style>

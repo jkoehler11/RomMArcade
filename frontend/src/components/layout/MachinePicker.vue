@@ -40,8 +40,8 @@ async function choose(id: string): Promise<void> {
 <style scoped>
 .machine-picker select {
   appearance: none;
-  background: rgba(10, 13, 24, .6);
-  color: var(--text, #fff);
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  color: var(--text);
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 6px 28px 6px 10px;

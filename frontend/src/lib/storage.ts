@@ -12,6 +12,7 @@ export const STORAGE_KEYS = {
   player: 'rommarcade.player',
   queue: 'rommarcade.player.queue',
   whatsNew: 'rommarcade.whatsNew.dismissed',
+  appTheme: 'rommarcade.appTheme',
 } as const
 
 export type ViewMode = 'grid' | 'list'

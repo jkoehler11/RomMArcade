@@ -147,7 +147,7 @@ function remove(id: number, name: string): void {
 
 <style scoped>
 .account-rows { display: grid; gap: 6px; }
-.account-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
+.account-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: color-mix(in srgb, var(--bg) 35%, transparent); }
 .account-row .name { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
 .add-form { display: grid; gap: 14px; }
 .add-form p { margin: 0; }

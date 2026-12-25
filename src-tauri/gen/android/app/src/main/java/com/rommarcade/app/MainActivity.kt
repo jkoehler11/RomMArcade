@@ -7,9 +7,11 @@ import android.provider.Settings
 import android.system.Os
 import android.view.KeyEvent
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
@@ -25,8 +27,20 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
+    webView.addJavascriptInterface(Bars(), "rommarcadeBars")
     // Android gives no focus to a view that has no size yet.
     if (Device.isTv(this)) webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> focusPage() }
+  }
+
+  /** The page is drawn under the clock and the gesture bar, and says whether it is light there. */
+  private inner class Bars {
+    @JavascriptInterface
+    fun light(on: Boolean) = runOnUiThread {
+      WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = on
+        isAppearanceLightNavigationBars = on
+      }
+    }
   }
 
   /** A game, the settings or the home screen was in front. */

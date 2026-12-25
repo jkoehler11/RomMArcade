@@ -76,13 +76,13 @@ const facts = computed(() => [
    every width (the column is capped to 72% below, so the edge lands at about
    70% where alpha is still .92). */
 .bp-hero-art + .bp-hero-body {
-  background: linear-gradient(90deg, rgba(7, 12, 22, .95) 0%, rgba(7, 12, 22, .92) 75%, rgba(7, 12, 22, .10) 100%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 95%, transparent) 0%, color-mix(in srgb, var(--bg) 92%, transparent) 75%, color-mix(in srgb, var(--bg) 10%, transparent) 100%);
 }
 /* The stock banner is dim already and keeps its console right of the text
    column, so its scrim is lighter and ends before the console. */
 .bp-hero-stock { --console-x: 87%; }
 .bp-hero-stock + .bp-hero-body {
-  background: linear-gradient(90deg, rgba(7, 12, 22, .78) 0%, rgba(7, 12, 22, .66) 68%, rgba(7, 12, 22, 0) 80%);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 78%, transparent) 0%, color-mix(in srgb, var(--bg) 66%, transparent) 68%, color-mix(in srgb, var(--bg) 0%, transparent) 80%);
 }
 .bp-hero-body {
   position: relative;

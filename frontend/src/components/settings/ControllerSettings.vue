@@ -202,7 +202,7 @@ onMounted(() => { void load() })
   padding: 12px 14px;
   border: 1px solid var(--line-soft);
   border-radius: 12px;
-  background: rgba(10, 13, 24, .35);
+  background: color-mix(in srgb, var(--bg) 35%, transparent);
 }
 .controller-row .nm { font-weight: 650; }
 .controller-row .sub, .start-exit .sub { color: var(--muted); font-size: 13px; }

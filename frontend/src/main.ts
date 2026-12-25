@@ -8,6 +8,7 @@ import App from './App.vue'
 import router, { preloadPages } from './router'
 import { createQueryClient } from './api/queryClient'
 import { RomMArcadePreset } from './theme'
+import { restoreAppTheme } from './lib/appTheme'
 import { startTvBack } from './lib/tvBack'
 import './styles/main.css'
 
@@ -18,6 +19,8 @@ import './styles/main.css'
  * preventDefault themselves, so their handlers keep running.
  */
 document.addEventListener('contextmenu', (event) => event.preventDefault())
+
+restoreAppTheme()
 
 const queryClient = createQueryClient()
 

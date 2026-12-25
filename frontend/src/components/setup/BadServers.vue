@@ -57,7 +57,7 @@ function remove(server: ServerProfile): void {
 
 <style scoped>
 .bad-servers { display: grid; gap: 8px; margin: 14px 0 16px; }
-.bad-server { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(255, 122, 122, .35); border-radius: 10px; background: rgba(255, 122, 122, .06); }
+.bad-server { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--red) 6%, transparent); }
 .info { flex: 1; min-width: 0; }
 .url { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
 </style>

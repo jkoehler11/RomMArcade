@@ -702,9 +702,9 @@ function downloadHref(snapshot: SaveSnapshot): string {
 .save-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
 .save-list-head h3 { margin: 0; font-size: 14px; font-family: var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); }
 .save-list { display: grid; gap: 6px; container-type: inline-size; }
-.save-row { display: grid; grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
-.save-row.current { border-color: rgba(57,230,255,.3); }
-.save-row.fav { border-color: rgba(255,200,87,.25); }
+.save-row { display: grid; grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: color-mix(in srgb, var(--bg) 35%, transparent); }
+.save-row.current { border-color: color-mix(in srgb, var(--cyan) 30%, transparent); }
+.save-row.fav { border-color: color-mix(in srgb, var(--amber) 25%, transparent); }
 .save-main { min-width: 0; }
 .save-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .save-title .n { flex: 1 1 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
@@ -712,17 +712,17 @@ function downloadHref(snapshot: SaveSnapshot): string {
 .acts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .dialog-stack { display: grid; gap: 12px; }
 .chan-list { display: grid; gap: 8px; }
-.chan { border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); overflow: hidden; }
-.chan.open { border-color: rgba(57,230,255,.22); }
+.chan { border: 1px solid var(--line-soft); border-radius: 10px; background: color-mix(in srgb, var(--bg) 35%, transparent); overflow: hidden; }
+.chan.open { border-color: color-mix(in srgb, var(--cyan) 22%, transparent); }
 .chan-head { display: grid; grid-template-columns: 18px minmax(0,1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
-.chan-head:hover { background: rgba(255,255,255,.03); }
+.chan-head:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .chan-chev { display: inline-flex; transition: transform .15s ease; color: var(--muted-2); }
 .chan-chev.open { transform: rotate(90deg); }
 .chan-main { display: grid; gap: 2px; min-width: 0; }
 .chan-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hist { display: grid; gap: 6px; padding: 4px 12px 12px 40px; container-type: inline-size; }
-.snap-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: rgba(6,8,16,.5); }
-.snap-row.current { border-color: rgba(57,230,255,.3); }
+.snap-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: color-mix(in srgb, var(--bg) 50%, transparent); }
+.snap-row.current { border-color: color-mix(in srgb, var(--cyan) 30%, transparent); }
 /* Beside the facts column the buttons covered the badges and the date. */
 @container (max-width: 760px) {
   .save-row { grid-template-columns: 20px minmax(0,1fr); }

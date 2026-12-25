@@ -433,36 +433,36 @@ onMounted(() => {
 .dl-row {
   display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: start; gap: 14px;
   padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: 12px;
-  background: rgba(10, 13, 24, .3);
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
 }
-.dl-row.done { border-color: rgba(85, 242, 164, .2); }
-.dl-row.error { border-color: rgba(255, 122, 122, .28); }
-.dl-row.interrupted { border-color: rgba(245, 184, 61, .28); }
+.dl-row.done { border-color: color-mix(in srgb, var(--green) 20%, transparent); }
+.dl-row.error { border-color: color-mix(in srgb, var(--red) 28%, transparent); }
+.dl-row.interrupted { border-color: color-mix(in srgb, var(--amber) 28%, transparent); }
 .dl-art {
   width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px;
-  border: 1px solid var(--line-soft); background: rgba(52, 242, 232, .06); color: var(--cyan);
+  border: 1px solid var(--line-soft); background: color-mix(in srgb, var(--cyan) 6%, transparent); color: var(--cyan);
 }
-.dl-row.done .dl-art { color: var(--green); background: rgba(85, 242, 164, .08); }
-.dl-row.error .dl-art { color: var(--red); background: rgba(255, 122, 122, .08); }
-.dl-row.interrupted .dl-art { color: var(--amber); background: rgba(245, 184, 61, .08); }
+.dl-row.done .dl-art { color: var(--green); background: color-mix(in srgb, var(--green) 8%, transparent); }
+.dl-row.error .dl-art { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.dl-row.interrupted .dl-art { color: var(--amber); background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .dl-main { min-width: 0; display: grid; gap: 6px; }
 .dl-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .dl-name { font-weight: 650; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .dl-status {
   display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 7px;
-  border: 1px solid var(--line); background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--text) 4%, transparent);
   font-family: var(--mono); font-size: 11px; letter-spacing: .04em; color: var(--muted);
   text-transform: uppercase;
 }
-.dl-status.active { color: var(--cyan); border-color: rgba(52, 242, 232, .35); background: rgba(52, 242, 232, .08); }
-.dl-status.done { color: var(--green); border-color: rgba(85, 242, 164, .3); background: rgba(85, 242, 164, .08); }
-.dl-status.error { color: var(--red); border-color: rgba(255, 122, 122, .35); background: rgba(255, 122, 122, .08); }
-.dl-status.interrupted { color: var(--amber); border-color: rgba(245, 184, 61, .35); background: rgba(245, 184, 61, .08); }
+.dl-status.active { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 35%, transparent); background: color-mix(in srgb, var(--cyan) 8%, transparent); }
+.dl-status.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 30%, transparent); background: color-mix(in srgb, var(--green) 8%, transparent); }
+.dl-status.error { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.dl-status.interrupted { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
 .dl-meta { margin: 0; font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: .02em; }
-.dl-bar { height: 5px; border-radius: 8px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.dl-bar { height: 5px; border-radius: 8px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
 .dl-bar i { display: block; height: 100%; border-radius: inherit; background: var(--cyan); transition: width .2s linear; }
 .dl-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
-.dl-row.error .dl-note { color: #ffb3b3; }
+.dl-row.error .dl-note { color: color-mix(in srgb, var(--red) 60%, var(--text)); }
 .dl-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .dl-foot { margin: 24px 0 0; color: var(--muted-2); font-size: 12.5px; }
 @media (max-width: 620px) {

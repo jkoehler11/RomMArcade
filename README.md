@@ -404,7 +404,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements sign-in and the filter row |
 | [The game page](docs/game-page.md) | Overview metadata, play time, troubleshooting, highscores and patches |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
-| [Big Picture themes](docs/themes.md) | Colors, fonts, pictures and layout, and how to make your own |
+| [Themes](docs/themes.md) | Colors and fonts for the app and Big Picture, the theme store, and how to make your own |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
 | [macOS](docs/macos.md) | Installing the unsigned package, emulators on a Mac, BIOS folders |
 | [Android](docs/android.md) | Phones, tablets and Google TV: installing the APK, linking a machine, RetroArch cores, what is missing |

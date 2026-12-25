@@ -232,13 +232,13 @@ function retry(): void {
 .ach-game {
   display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 14px;
   padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 10px;
-  background: rgba(10, 13, 24, .3); text-decoration: none; color: inherit;
+  background: color-mix(in srgb, var(--bg) 30%, transparent); text-decoration: none; color: inherit;
   transition: border-color .15s, background .15s;
 }
 .ach-game:hover, .ach-game:focus-visible {
-  border-color: rgba(52, 242, 232, .35); background: rgba(52, 242, 232, .05);
+  border-color: color-mix(in srgb, var(--cyan) 35%, transparent); background: color-mix(in srgb, var(--cyan) 5%, transparent);
 }
-.ach-game.completed { border-color: rgba(85, 242, 164, .22); background: rgba(85, 242, 164, .04); }
+.ach-game.completed { border-color: color-mix(in srgb, var(--green) 22%, transparent); background: color-mix(in srgb, var(--green) 4%, transparent); }
 .ach-game-cover {
   width: 44px; height: 58px; display: grid; place-items: center; overflow: hidden;
   border: 1px solid var(--line-soft); border-radius: 6px; background: var(--panel-2); color: var(--muted-2);
@@ -252,12 +252,12 @@ function retry(): void {
 }
 .ach-complete {
   display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 7px; border-radius: 6px;
-  border: 1px solid rgba(85, 242, 164, .3); background: rgba(85, 242, 164, .1);
+  border: 1px solid color-mix(in srgb, var(--green) 30%, transparent); background: color-mix(in srgb, var(--green) 10%, transparent);
   color: var(--green); font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em;
 }
 .ach-complete :deep(.icon) { width: 11px; height: 11px; }
 .ach-game-meta { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ach-game-bar { display: block; height: 4px; border-radius: 6px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.ach-game-bar { display: block; height: 4px; border-radius: 6px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
 .ach-game-bar i { display: block; height: 100%; border-radius: inherit; background: var(--cyan); }
 .ach-game.completed .ach-game-bar i { background: var(--green); }
 .ach-game-facts { display: grid; justify-items: end; gap: 2px; min-width: 86px; }

@@ -70,7 +70,7 @@ function coverUrl(id: number): string {
   flex: none; display: flex; align-items: center; gap: .4rem;
   margin: .35rem .75rem .45rem;
   font-family: var(--mono, ui-monospace, monospace); font-size: 11px;
-  letter-spacing: .12em; text-transform: uppercase; color: var(--muted-2, #68769c);
+  letter-spacing: .12em; text-transform: uppercase; color: var(--muted-2);
 }
 .side-pinned-list {
   display: flex; flex-direction: column; gap: .2rem;
@@ -81,24 +81,24 @@ function coverUrl(id: number): string {
 .side-pin-link {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: .6rem;
   padding: .35rem .75rem; border-radius: 8px; text-decoration: none;
-  color: var(--muted, #93a7b8); font-size: .8125rem; font-weight: 600;
+  color: var(--muted); font-size: .8125rem; font-weight: 600;
   transition: color .15s, background .15s;
 }
 .side-pin-cover {
   flex: none; width: 24px; height: 32px; display: grid; place-items: center;
-  border-radius: 4px; overflow: hidden; border: 1px solid var(--line, #22334d);
-  background: var(--panel-2, #131c2e); color: var(--muted-2, #68769c);
+  border-radius: 4px; overflow: hidden; border: 1px solid var(--line);
+  background: var(--panel-2); color: var(--muted-2);
 }
 .side-pin-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .side-pin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-pin-link:hover { color: var(--text); background: rgb(255 255 255 / .05); }
-.side-pin.active .side-pin-link { color: var(--cyan); background: rgba(52, 242, 232, .12); }
+.side-pin-link:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.side-pin.active .side-pin-link { color: var(--cyan); background: color-mix(in srgb, var(--cyan) 12%, transparent); }
 .side-pin-unpin {
   flex: none; width: 24px; height: 24px; display: grid; place-items: center;
   margin-right: .2rem; border: 0; border-radius: 6px; background: transparent;
-  color: var(--muted-2, #68769c); cursor: pointer; opacity: 0;
+  color: var(--muted-2); cursor: pointer; opacity: 0;
   transition: opacity .15s, color .15s, background .15s;
 }
 .side-pin:hover .side-pin-unpin, .side-pin:focus-within .side-pin-unpin, .side-pin-unpin:focus-visible { opacity: 1; }
-.side-pin-unpin:hover { color: var(--text); background: rgb(255 255 255 / .06); }
+.side-pin-unpin:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 </style>

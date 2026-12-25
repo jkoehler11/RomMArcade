@@ -369,8 +369,8 @@ onBeforeUnmount(() => {
 .shell { display: flex; height: var(--app-height); overflow: hidden; }
 .sidebar {
   flex: 0 0 236px; display: flex; flex-direction: column; gap: 1rem;
-  padding: 1.25rem 1rem; border-right: 1px solid var(--line, #22303d);
-  background: var(--panel, #0b1219); min-width: 0;
+  padding: 1.25rem 1rem; border-right: 1px solid var(--line);
+  background: var(--panel); min-width: 0;
   /* The nav is a rail of its own beside the page, so the destination list and
      the status footer never drift off the bottom of a long catalogue.  The
      sidebar itself never scrolls; the Pinned list scrolls inside its own
@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
 .side-nav a, .side-util a, .side-util button {
   display: flex; align-items: center; gap: .6rem;
   padding: .55rem .75rem; border-radius: 8px; text-decoration: none;
-  color: var(--muted, #93a7b8); font-size: .875rem; font-weight: 600;
+  color: var(--muted); font-size: .875rem; font-weight: 600;
   transition: color .15s, background .15s;
 }
 .side-util button {
@@ -400,33 +400,33 @@ onBeforeUnmount(() => {
 .side-nav .nav-count {
   flex: none; min-width: 18px; height: 18px; padding: 0 5px; display: inline-flex;
   align-items: center; justify-content: center; border-radius: 9px;
-  background: var(--cyan); color: #04141a;
+  background: var(--cyan); color: var(--on-accent);
   font-family: var(--mono); font-size: 11px; font-weight: 700; line-height: 1;
 }
-.side-nav a.active .nav-count { background: var(--cyan); color: #04141a; }
+.side-nav a.active .nav-count { background: var(--cyan); color: var(--on-accent); }
 /* One accent per screen: the row you are on is the tinted one, in the accent
    colour, and everything else is quiet until hovered. */
-.side-nav a:hover, .side-util a:hover, .side-util button:hover { color: var(--text); background: rgb(255 255 255 / .05); }
-.side-nav a.active, .side-util a.active { color: var(--cyan); background: rgba(52, 242, 232, .12); }
+.side-nav a:hover, .side-util a:hover, .side-util button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.side-nav a.active, .side-util a.active { color: var(--cyan); background: color-mix(in srgb, var(--cyan) 12%, transparent); }
 .side-util {
-  flex: none; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line, #22303d);
+  flex: none; margin-top: auto; padding-top: .75rem; border-top: 1px solid var(--line);
   display: flex; flex-direction: column; gap: .25rem;
 }
 .side-status {
   display: flex; align-items: center; gap: .5rem; padding: 0 .75rem;
-  font-size: .75rem; color: var(--muted, #93a7b8);
+  font-size: .75rem; color: var(--muted);
 }
-.side-status i { width: 8px; height: 8px; border-radius: 50%; background: #35d07f; }
-.side-status.bad i { background: #ff6b6b; }
+.side-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.side-status.bad i { background: var(--red); }
 .pane { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; position: relative; }
 .pane.over-art .topbar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 30;
   background: transparent; border-bottom-color: transparent; transition: background .2s, border-color .2s;
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.pane.over-art .topbar.past-art { background: var(--bg, #070c14); border-bottom-color: var(--line, #22303d); }
+.pane.over-art .topbar.past-art { background: var(--bg); border-bottom-color: var(--line); }
 .pane.over-art .topbar :is(.menu-btn, .search-trigger) {
-  background: rgb(11 18 32 / .45); border-color: rgb(244 248 252 / .16);
+  background: color-mix(in srgb, var(--bg) 45%, transparent); border-color: color-mix(in srgb, var(--text) 16%, transparent);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
 /* A column flex item's default min-width is its content's min-content width, so
@@ -441,8 +441,8 @@ onBeforeUnmount(() => {
 /* Programmatic focus only: a ring around the whole page reads as a broken
    layout, and the landmark's own name is what announces the move. */
 .page-scroll:focus { outline: none; }
-.topbar { position: relative; flex: none; display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line, #22303d); }
-.search-trigger { width: 44px; height: 34px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
+.topbar { position: relative; flex: none; display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+.search-trigger { width: 44px; height: 34px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; display: grid; place-items: center; }
 @media (max-width: 699px), (max-height: 499px) {
   /* The field gives way to the trigger; one search control, not two. */
   .topbar :deep(.searchbox) { display: none; }
@@ -453,8 +453,8 @@ onBeforeUnmount(() => {
 .topbar.frameless {
   z-index: 30;
   height: 44px; padding: 4px 8px 4px var(--view-x); gap: .5rem; flex-wrap: nowrap;
-  background: var(--bg, #070c14); backdrop-filter: none;
-  border-bottom: 1px solid var(--line, #22303d);
+  background: var(--bg); backdrop-filter: none;
+  border-bottom: 1px solid var(--line);
   -webkit-app-region: drag; cursor: default; user-select: none;
 }
 .topbar.frameless :is(a, button, input, textarea, .searchbox, .search-trigger) { -webkit-app-region: no-drag; }
@@ -465,7 +465,7 @@ onBeforeUnmount(() => {
 /* The sidebar rail keeps its wordmark at every desktop width: the reference
    has the brand in the rail, and the global 1280px rule hid it there too. */
 .sidebar .brand-text { display: flex; }
-.menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent; color: inherit; cursor: pointer; }
+.menu-btn { width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 /* A finger needs more than a pointer does; the bar gives up its padding, not
    the page its height. */
 @media (pointer: coarse) {
@@ -485,7 +485,7 @@ onBeforeUnmount(() => {
   .sidebar.open { transform: none; }
   .drawer-close {
     position: absolute; top: .75rem; right: .75rem; width: 36px; height: 36px;
-    border-radius: 6px; border: 1px solid var(--line, #22303d); background: transparent;
+    border-radius: 6px; border: 1px solid var(--line); background: transparent;
     color: inherit; cursor: pointer;
   }
 }
@@ -520,5 +520,5 @@ onBeforeUnmount(() => {
 }
 .sidebar.collapsed :deep(.side-pinned) { display: none; }
 .sidebar.collapsed .side-status { justify-content: center; padding: 0; }
-.sidebar.collapsed .side-collapse { color: var(--cyan); box-shadow: inset 0 0 0 1px rgba(52, 242, 232, .45); }
+.sidebar.collapsed .side-collapse { color: var(--cyan); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 45%, transparent); }
 </style>

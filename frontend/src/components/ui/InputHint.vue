@@ -39,9 +39,9 @@ withDefaults(defineProps<{
   height: 24px;
   padding: 0 7px;
   border: 1px solid var(--line);
-  border-bottom-color: rgba(57, 230, 255, 0.35);
+  border-bottom-color: color-mix(in srgb, var(--cyan) 35%, transparent);
   border-radius: 7px;
-  background: color-mix(in srgb, var(--panel-3, #141f33) 82%, transparent);
+  background: color-mix(in srgb, var(--panel-3, var(--panel-2)) 82%, transparent);
   color: var(--text);
   font-family: var(--mono);
   font-size: 11.5px;

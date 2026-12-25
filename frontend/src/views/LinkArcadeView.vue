@@ -367,7 +367,7 @@ onMounted(() => {
 .link-form { display: grid; gap: 12px; }
 .link-scopes .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .link-scopes ul, .link-fewer ul { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 3px; font-size: 14px; }
-.link-fewer { border: 1px solid rgba(255, 110, 110, .35); border-radius: 10px; padding: 10px 12px; }
+.link-fewer { border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); border-radius: 10px; padding: 10px 12px; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 14px; }
 .link-glyph { justify-self: center; color: var(--green); }
 .row.center { justify-content: center; flex-wrap: wrap; }
