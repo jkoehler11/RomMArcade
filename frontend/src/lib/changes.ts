@@ -284,6 +284,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture takes themes: pick one in Settings, Kiosk, or make your own.', bigPicture: true },
     { text: 'RomM lists a newly paired machine by its own name instead of the server\'s.' },
   ],
+  '0.30.0': [
+    { text: 'Big Picture has a theme store: hold A on a platform and choose Themes to get a theme or switch between yours.', bigPicture: true },
+    { text: 'Big Picture shows every platform with games in RomM, so you can install the first game of one from there.', bigPicture: true },
+    { text: 'Big Picture plays a game\'s video when you stay on it, if RomM has one. Settings, Kiosk turns the videos or their sound on and off.', bigPicture: true },
+    { text: 'Settings, Kiosk says when RomM can\'t get videos from ScreenScraper, and why.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
