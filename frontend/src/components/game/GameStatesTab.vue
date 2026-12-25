@@ -213,7 +213,7 @@ function playState(state: ServerState): void {
 .save-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
 .save-list-head h3 { margin: 0; font-size: 14px; font-family: var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); }
 .save-list { display: grid; gap: 6px; container-type: inline-size; }
-.save-row { display: grid; grid-template-columns: 20px auto minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
+.save-row { display: grid; grid-template-columns: 20px auto minmax(0,1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: color-mix(in srgb, var(--bg) 35%, transparent); }
 .save-main { min-width: 0; }
 .save-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .save-title .n { flex: 1 1 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }

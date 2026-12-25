@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { RomMArcadePreset } from '@/theme'
 
@@ -20,8 +21,15 @@ const dark = (RomMArcadePreset as unknown as {
   }
 }).semantic.colorScheme.dark
 
+/** The preset names the page's own tokens; this is what they are without a theme. */
+const css = readFileSync('src/assets/arcade.css', 'utf8')
+const token = (value: string): string => {
+  const name = value.match(/^var\((--[\w-]+)\)$/)?.[1]
+  return name ? css.match(new RegExp(`${name}: (#[0-9a-f]{6});`))?.[1] ?? value : value
+}
+
 function channels(hex: string): [number, number, number] {
-  const value = hex.replace('#', '')
+  const value = token(hex).replace('#', '')
   return [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16)) as [number, number, number]
 }
 
@@ -39,11 +47,11 @@ describe('PrimeVue theme', () => {
 
   it('gives overlays the panel colour and light text, not a grey surface', () => {
     for (const overlay of [dark.overlay.select, dark.overlay.popover, dark.overlay.modal]) {
-      expect(overlay.background).toBe('#0f1829')
-      expect(overlay.color).toBe('#f4f8fc')
+      expect(token(overlay.background)).toBe('#0f1829')
+      expect(token(overlay.color)).toBe('#f4f8fc')
     }
-    expect(dark.text.color).toBe('#f4f8fc')
-    expect(dark.text.mutedColor).toBe('#a9b4c4')
+    expect(token(dark.text.color)).toBe('#f4f8fc')
+    expect(token(dark.text.mutedColor)).toBe('#a9b4c4')
   })
 
   /**

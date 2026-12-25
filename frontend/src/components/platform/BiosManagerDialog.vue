@@ -534,9 +534,9 @@ async function uploadRequired(entry: BiosStatus): Promise<void> {
 
 <style scoped>
 .bios-manager { display: grid; gap: 14px; max-height: 70vh; overflow: auto; }
-.bios-required { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(10, 13, 24, .35); }
+.bios-required { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--line-soft); border-radius: 12px; background: color-mix(in srgb, var(--bg) 35%, transparent); }
 .bios-manager h3 { margin: 0; font-size: 13px; font-family: var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
-.bios-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.bios-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid color-mix(in srgb, var(--text) 6%, transparent); }
 .bios-name { font-weight: 600; overflow-wrap: anywhere; }
 .bios-region { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line-soft); border-radius: 4px; color: var(--muted); font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .04em; vertical-align: 1px; white-space: nowrap; }
 .bios-manager h3 + .bios-banner { margin-top: 7px; }

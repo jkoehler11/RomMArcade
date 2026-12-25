@@ -1,8 +1,18 @@
-# Big Picture themes
+# Themes
 
-A theme changes how Big Picture looks: its colors, fonts, pictures, layout, and the name, year and
-color of each platform. RomMArcade comes with one, the theme store has more, and your own are folders next to
-your settings.
+A theme changes how RomMArcade looks. The same theme works in the app and in Big Picture, and each has its
+own choice. In the app it sets the colors and the font. In Big Picture it also sets the pictures, the layout,
+and the name, year and color of each platform. RomMArcade comes with one look, the theme store has more, and
+your own are folders next to your settings.
+
+In Kiosk mode, getting, removing or picking a theme needs the PIN, like every other change.
+
+## Pick one for the app
+
+Open Settings, Appearance. **Theme** has the themes on this machine, and **Theme store** the ones you can get.
+**Get and use** downloads a theme and puts it on. **Update** gets a newer version, and **Remove** takes away a
+theme that came from the store. The choice is this device's own: a phone and the machine it is linked to can
+differ.
 
 ## Pick one in Big Picture
 
@@ -15,14 +25,15 @@ A cabinet locked with a PIN has no Themes in its menu.
 
 ## Add a theme
 
-1. Open Settings, Kiosk. The **Big Picture theme** card names the folder your themes go in. It is
+1. Open Settings, Appearance. The **Theme** card names the folder your themes go in. It is
    `themes` inside the data folder that `rommarcade where` prints.
 2. Put the theme's folder there, so that you have `themes/night/theme.json`. The folder's name can hold
    letters, digits, `-` and `_`.
-3. Press **Look again**, then pick the theme. Big Picture wears it the next time it opens.
+3. Press **Look again**, then **Use**. For Big Picture, pick it in Settings, Kiosk, and it is on the next time
+   Big Picture opens.
 
 A theme with a mistake in `theme.json` is listed with the reason and can't be picked. If a picked theme
-is broken or removed later, Big Picture goes back to its own look and says so.
+is broken or removed later, the app and Big Picture go back to their own look and say so.
 
 On Android the folder is private to the app, so use the store there.
 
@@ -65,7 +76,12 @@ And this is everything there is:
   "platforms": {
     "snes": { "name": "Super Nintendo", "released": "1990-11", "color": "#5a4fcf" }
   },
-  "css": "theme.css"
+  "css": "theme.css",
+  "app": {
+    "scheme": "dark",
+    "colors": { "accent": "#ffb000", "good": "#55f2a4", "warning": "#f5b83d", "bad": "#ff7a7a" },
+    "css": "app.css"
+  }
 }
 ```
 
@@ -85,9 +101,13 @@ And this is everything there is:
 | `video.delay` | Seconds on a game before its video plays, from 0.5 to 30. |
 | `video.fit` | `contain` shows the whole video, `cover` crops it to fill the banner. |
 | `platforms` | A platform's own name, color, and release date. The date (`1990`, `1990-11` or `1990-11-21`) moves the platform in the order. |
-| `css` | A style sheet, loaded last. |
+| `css` | A style sheet for Big Picture, loaded last. |
+| `app.colors` | Colors for the app alone, over the ones in `colors`. It also takes `good`, `warning` and `bad`. |
+| `app.scheme` | `dark` or `light`. Without it, the app goes by how light the background is, if that is a hex or `rgb()` color. |
+| `app.css` | A style sheet for the app, loaded last. |
 
-A setting that is missing or wrong keeps the built-in value.
+A setting that is missing or wrong keeps the built-in value. The app uses `colors`, `fonts.text` and `app`, and
+works out its other shades from those. Everything else is Big Picture's.
 
 ### Names of platforms
 
@@ -104,7 +124,7 @@ served.
 
 ### Style sheet
 
-These classes stay the same between releases where possible:
+These Big Picture classes stay the same between releases where possible:
 
 | Class | What it is |
 |---|---|
@@ -128,7 +148,7 @@ from somebody you don't know. It can't run code.
 ## The theme store
 
 The store is the [`themes`](../themes) folder of this repository. RomMArcade reads `themes/index.json` from the
-main branch when you open the Store tab, so a theme that is merged there is in the store a few minutes later,
+main branch when you open the store, so a theme that is merged there is in the store a few minutes later,
 without a new release.
 
 To add a theme or change one:

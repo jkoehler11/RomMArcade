@@ -24,6 +24,7 @@ function mountView() {
         AppIcon: true,
         PageHeader: { template: '<div class="header-stub"><slot name="actions" /></div>' },
         ServerSettings: true,
+        AppearanceSettings: true,
         EmulatorSettings: { template: '<div class="emulator-body" />' },
         HighscoreSettings: true,
         ControllerSettings: { template: '<div class="controller-body" />' },
@@ -36,7 +37,7 @@ function mountView() {
 }
 
 describe('SettingsView tab strip', () => {
-  it('renders the eight destinations as one horizontal tablist with the current one marked', () => {
+  it('renders the nine destinations as one horizontal tablist with the current one marked', () => {
     const wrapper = mountView()
     const nav = wrapper.get('nav.tabs[aria-label="Settings"]')
     expect(wrapper.find('nav.tabs[aria-label="Settings"]').exists()).toBe(true)
@@ -45,10 +46,10 @@ describe('SettingsView tab strip', () => {
 
     const links = nav.findAll('a.tab')
     expect(links.map((link) => link.text())).toEqual([
-      'Server', 'Emulators', 'Controllers', 'Highscores', 'Kiosk', 'Platforms', 'Phone', 'About',
+      'Server', 'Appearance', 'Emulators', 'Controllers', 'Highscores', 'Kiosk', 'Platforms', 'Phone', 'About',
     ])
     expect(links.map((link) => link.attributes('href'))).toEqual([
-      '/settings/server', '/settings/emulators', '/settings/controllers',
+      '/settings/server', '/settings/appearance', '/settings/emulators', '/settings/controllers',
       '/settings/highscores', '/settings/kiosk', '/settings/platforms', '/settings/phone', '/settings/about',
     ])
     const active = links.filter((link) => link.classes().includes('active'))

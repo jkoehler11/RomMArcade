@@ -320,14 +320,14 @@ onBeforeUnmount(() => {
 .search-glyph { display: none; }
 .search-close {
   flex: 0 0 44px; width: 44px; height: 44px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--line, #22303d); background: transparent; color: inherit;
+  border: 1px solid var(--line); background: transparent; color: inherit;
   font-size: 1rem; line-height: 1;
 }
 .search-input {
   width: 100%; padding: 0.6rem 0.75rem; border-radius: 6px; font-size: 1rem;
-  border: 1px solid var(--line, #22303d); background: var(--panel, #0b1220); color: inherit;
+  border: 1px solid var(--line); background: var(--panel, var(--bg)); color: inherit;
 }
-.search-skeleton { margin: 0; padding: 0.75rem; color: var(--muted, #93a7b8); }
+.search-skeleton { margin: 0; padding: 0.75rem; color: var(--muted); }
 </style>
 
 <style>
@@ -349,7 +349,7 @@ onBeforeUnmount(() => {
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    background: var(--bg, #0b1220);
+    background: var(--bg, var(--bg));
   }
   .p-dialog.search-modal .p-dialog-content {
     height: 100%;
@@ -361,29 +361,29 @@ onBeforeUnmount(() => {
   }
   /* PrimeVue's fade ends on its own see-through colour and keeps it, and only
      !important outranks an animation. The page showed beside the cutout. */
-  .p-dialog-mask:has(.search-modal) { background: var(--bg, #0b1220) !important; }
+  .p-dialog-mask:has(.search-modal) { background: var(--bg, var(--bg)) !important; }
   .search-modal .search-shell { gap: 14px; }
   .search-modal .search-head {
     position: sticky; top: -12px; z-index: 1;
     margin: -12px -16px 0; padding: 12px 16px;
-    background: var(--bg, #0b1220);
-    border-bottom: 1px solid var(--line, rgba(244, 248, 252, .10));
+    background: var(--bg, var(--bg));
+    border-bottom: 1px solid var(--line, color-mix(in srgb, var(--text) 10%, transparent));
   }
   .search-modal .search-glyph {
     display: block; position: absolute; left: 14px; top: 50%;
-    transform: translateY(-50%); color: var(--muted, #a9b4c4); pointer-events: none;
+    transform: translateY(-50%); color: var(--muted, var(--muted)); pointer-events: none;
   }
   .search-modal .search-input {
     height: 46px; padding: 0 14px 0 42px; border-radius: 12px; font-size: 16px;
-    border: 1px solid var(--line-strong, rgba(244, 248, 252, .16));
-    background: var(--panel, #0f1829);
+    border: 1px solid var(--line-strong, color-mix(in srgb, var(--text) 16%, transparent));
+    background: var(--panel, var(--panel));
   }
-  .search-modal .search-input:focus { outline: none; border-color: var(--cyan, #34f2e8); box-shadow: 0 0 0 3px rgba(52, 242, 232, .14); }
+  .search-modal .search-input:focus { outline: none; border-color: var(--cyan, var(--cyan)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 14%, transparent); }
   .search-modal .search-close {
     flex: 0 0 auto; width: 44px; height: 44px; border: 0; border-radius: 12px;
-    background: var(--panel-2, #141f33); color: var(--muted, #a9b4c4); font-size: 18px;
+    background: var(--panel-2, var(--panel-2)); color: var(--muted, var(--muted)); font-size: 18px;
   }
   .search-modal .search-skeleton,
-  .search-modal .search-hint { padding: 4px 2px; font-size: 14px; color: var(--muted, #a9b4c4); }
+  .search-modal .search-hint { padding: 4px 2px; font-size: 14px; color: var(--muted, var(--muted)); }
 }
 </style>

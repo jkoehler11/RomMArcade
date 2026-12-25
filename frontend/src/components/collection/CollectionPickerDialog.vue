@@ -109,6 +109,6 @@ async function save(): Promise<void> {
 .picker { display: grid; gap: 14px; }
 .picker-list { display: grid; gap: 4px; max-height: 320px; overflow: auto; }
 .picker-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; cursor: pointer; }
-.picker-row:hover { background: rgba(255,255,255,.04); }
+.picker-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .picker-name { display: block; font-weight: 600; }
 </style>

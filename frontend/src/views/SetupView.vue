@@ -820,24 +820,24 @@ onBeforeUnmount(() => {
 .setup-head .boot-mark { font-size: 30px; }
 .setup-steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 6px 0 0; }
 .setup-steps li { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; }
-.setup-steps li.active { color: var(--cyan); border-color: rgba(57,230,255,.4); }
-.setup-steps li.done { color: var(--green); border-color: rgba(85,242,164,.3); }
+.setup-steps li.active { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 40%, transparent); }
+.setup-steps li.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
 .setup-card { padding: 24px; }
 .setup-card h2 { margin: 0 0 4px; font-size: 20px; }
-.pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(10,13,24,.4); }
+.pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--bg) 40%, transparent); }
 .pair-code { font-family: var(--mono); font-size: 30px; letter-spacing: .18em; color: var(--cyan); }
 .pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
 .machine-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; padding: 0; background: none; border: 0; box-shadow: none; }
 .machine-card {
   display: grid; gap: 12px; justify-items: center; align-content: start; text-align: center; padding: 34px 24px 30px;
-  border: 2px solid var(--line); border-radius: 16px; background: rgba(10,13,24,.55); color: inherit; font: inherit; cursor: pointer;
+  border: 2px solid var(--line); border-radius: 16px; background: color-mix(in srgb, var(--bg) 55%, transparent); color: inherit; font: inherit; cursor: pointer;
   transition: border-color .12s, transform .12s, box-shadow .12s;
 }
 .machine-card:hover, .machine-card:focus-visible, .machine-card:focus {
-  outline: none; border-color: var(--cyan); transform: translateY(-2px); box-shadow: 0 0 0 4px rgba(57,230,255,.18);
+  outline: none; border-color: var(--cyan); transform: translateY(-2px); box-shadow: 0 0 0 4px color-mix(in srgb, var(--cyan) 18%, transparent);
 }
-.machine-card.chosen { border-color: rgba(57,230,255,.5); }
-.machine-glyph { color: var(--cyan); display: grid; place-items: center; width: 112px; height: 112px; border-radius: 26px; background: rgba(57,230,255,.08); }
+.machine-card.chosen { border-color: color-mix(in srgb, var(--cyan) 50%, transparent); }
+.machine-glyph { color: var(--cyan); display: grid; place-items: center; width: 112px; height: 112px; border-radius: 26px; background: color-mix(in srgb, var(--cyan) 8%, transparent); }
 .machine-glyph :deep(.icon) { width: 64px; height: 64px; }
 .machine-name { font-size: 26px; font-weight: 700; }
 .machine-line { color: var(--muted); font-size: 14px; line-height: 1.45; max-width: 300px; }
@@ -857,6 +857,6 @@ onBeforeUnmount(() => {
 .tv-wizard .phone-card > * { grid-column: 2; }
 .tv-wizard .phone-card > .phone-qr { grid-column: 1; grid-row: 1 / span 7; width: 290px; margin: 0; align-self: center; }
 .files-card { text-align: center; }
-.files-command { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: rgba(10,13,24,.6); font-size: 15px; overflow-wrap: anywhere; }
+.files-command { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--bg) 60%, transparent); font-size: 15px; overflow-wrap: anywhere; }
 .pair-wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 </style>

@@ -91,10 +91,10 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 
 <style scoped>
 .shot-gallery { display: grid; gap: 10px; }
-.shot-gallery-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 240px; padding: 6px; border: 1px solid var(--line-soft); border-radius: 12px; background: rgba(4,6,12,.6); }
+.shot-gallery-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 240px; padding: 6px; border: 1px solid var(--line-soft); border-radius: 12px; background: color-mix(in srgb, var(--bg) 60%, transparent); }
 .shot-gallery-image { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 8px; }
-.shot-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; border: 1px solid var(--line); border-radius: 8px; background: rgba(11,18,32,.82); color: var(--text); cursor: pointer; }
-.shot-nav:hover { border-color: rgba(52,242,232,.5); color: var(--accent, #34f2e8); }
+.shot-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; margin-top: -20px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); cursor: pointer; }
+.shot-nav:hover { border-color: color-mix(in srgb, var(--cyan) 50%, transparent); color: var(--accent, var(--cyan)); }
 .shot-nav.prev { left: 10px; }
 .shot-nav.next { right: 10px; }
 .shot-gallery-bar { display: flex; align-items: center; gap: 10px; }

@@ -319,13 +319,13 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
 .server-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .server-settings > * { min-width: 0; }
 .server-list { display: grid; gap: 6px; margin-bottom: 6px; }
-.server-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: rgba(10,13,24,.35); }
+.server-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: color-mix(in srgb, var(--bg) 35%, transparent); }
 .server-row .info { flex: 1; min-width: 0; }
 .server-row .fix { color: var(--red); border-color: currentColor; }
 .server-row .name { font-weight: 650; }
 .server-row .url { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .pair-sheet { display: grid; gap: 12px; }
-.pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: rgba(10,13,24,.4); }
+.pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--bg) 40%, transparent); }
 .pair-code { font-family: var(--mono); font-size: 30px; letter-spacing: .18em; color: var(--cyan); }
 .pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
 .pair-wait { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }

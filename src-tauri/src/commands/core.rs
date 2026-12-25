@@ -5998,7 +5998,15 @@ pub(crate) mod tests {
         assert!(gate(&core, "core_servers_remove").is_ok());
         let pin = json!("4821");
         core.operator.enable(core.status.config(), &pin).unwrap();
-        for write in ["core_servers_remove", "core_rom_file_delete", "core_new"] {
+        for write in [
+            "core_servers_remove",
+            "core_rom_file_delete",
+            "core_new",
+            // Every setting, themes included, goes through these.
+            "core_config_save",
+            "core_theme_install",
+            "core_theme_remove",
+        ] {
             assert_eq!(gate(&core, write).unwrap_err().status, 403, "{write}");
         }
         for open in ["core_installs", "core_deeplink_push", "core_lock_unlock"] {

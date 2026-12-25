@@ -63,8 +63,8 @@ const shots = computed(() => shotsOf(mediaQuery.data.value?.media?.screenshots).
 .shots-head .section-title { flex: 1; margin: 0; }
 .shots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .shots-open { display: block; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel-2); cursor: zoom-in; }
-.shots-open:hover { border-color: rgba(52, 242, 232, .5); }
-.shots-open:focus-visible { outline: 2px solid var(--accent, #34f2e8); outline-offset: 2px; }
+.shots-open:hover { border-color: color-mix(in srgb, var(--cyan) 50%, transparent); }
+.shots-open:focus-visible { outline: 2px solid var(--accent, var(--cyan)); outline-offset: 2px; }
 .shots-open img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
 @media (max-width: 520px) { .shots-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
 </style>

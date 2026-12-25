@@ -585,7 +585,7 @@ const android = computed(() => isAndroidShell() && !machineId.value)
 </template>
 
 <style scoped>
-.card { border: 1px solid var(--line); border-radius: 14px; background: rgba(14,18,34,.6); padding: 16px; }
+.card { border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--panel) 60%, transparent); padding: 16px; }
 .card-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 10px; }
 .card-head h3 { margin: 0 0 3px; font-size: 16px; }
 .emu-rows { display: grid; gap: 4px; }

@@ -47,8 +47,8 @@ function maximizeFrom(event: MouseEvent): void {
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: .5rem;
   height: 44px; padding: 4px 8px;
-  background: var(--bg, #070c14);
-  border-bottom: 1px solid var(--line, #22303d);
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
   -webkit-app-region: drag; cursor: default; user-select: none;
 }
 .no-backend {

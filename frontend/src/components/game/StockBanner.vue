@@ -41,7 +41,7 @@ watch(icon, () => { iconFailed.value = false })
 /* A soft lamp behind the console, so that a black one still has an outline. */
 .stock-banner::before {
   content: ""; position: absolute; inset: 0; z-index: 1;
-  background: radial-gradient(ellipse 32% 62% at var(--console-x, 76%) 42%, rgba(255, 255, 255, .26), rgba(255, 255, 255, 0));
+  background: radial-gradient(ellipse 32% 62% at var(--console-x, 76%) 42%, color-mix(in srgb, var(--text) 26%, transparent), color-mix(in srgb, var(--text) 0%, transparent));
 }
 .stock-banner .stock-console {
   position: absolute; z-index: 2; top: 42%; left: var(--console-x, 76%);
@@ -51,6 +51,6 @@ watch(icon, () => { iconFailed.value = false })
 }
 @media (max-width: 699px) {
   .stock-banner .stock-console { top: 40%; left: var(--console-x, 50%); height: 58%; }
-  .stock-banner::before { background: radial-gradient(ellipse 60% 45% at var(--console-x, 50%) 40%, rgba(255, 255, 255, .28), rgba(255, 255, 255, 0)); }
+  .stock-banner::before { background: radial-gradient(ellipse 60% 45% at var(--console-x, 50%) 40%, color-mix(in srgb, var(--text) 28%, transparent), color-mix(in srgb, var(--text) 0%, transparent)); }
 }
 </style>

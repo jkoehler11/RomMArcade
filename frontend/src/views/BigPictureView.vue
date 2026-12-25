@@ -273,7 +273,7 @@ watch([failure, update], returnToGame, { flush: 'post' })
 /* A thin light edge keeps dark art from running into the page; the game you are
    on gets a solid ring, a glow in the accent and a shadow that lifts it. */
 .bp-tile :deep(.cover) {
-  border-color: rgba(244, 248, 252, .12);
+  border-color: color-mix(in srgb, var(--text) 12%, transparent);
   box-shadow: 0 18px 34px -16px rgba(0, 0, 0, .65);
   transition: transform .2s ease, box-shadow .2s ease;
 }
@@ -282,7 +282,7 @@ watch([failure, update], returnToGame, { flush: 'post' })
 }
 .bp-tile:focus :deep(.cover) {
   border-color: transparent;
-  box-shadow: 0 0 0 4px var(--text), 0 18px 44px rgba(0, 0, 0, .5), 0 0 34px rgba(52, 242, 232, .42);
+  box-shadow: 0 0 0 4px var(--text), 0 18px 44px rgba(0, 0, 0, .5), 0 0 34px color-mix(in srgb, var(--cyan) 42%, transparent);
   transform: scale(1.02);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -321,9 +321,9 @@ watch([failure, update], returnToGame, { flush: 'post' })
   gap: 8px 20px;
   align-items: center;
   padding: 8px 18px 8px 10px;
-  border: 1px solid rgba(244, 248, 252, .14);
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent);
   border-radius: 999px;
-  background: rgba(15, 24, 41, .8);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
   color: var(--text);
   font-size: 15px;
 }

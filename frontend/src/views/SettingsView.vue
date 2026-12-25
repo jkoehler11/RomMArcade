@@ -7,6 +7,7 @@ import { useRoute } from 'vue-router'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import AboutSettings from '@/components/settings/AboutSettings.vue'
+import AppearanceSettings from '@/components/settings/AppearanceSettings.vue'
 import ControllerSettings from '@/components/settings/ControllerSettings.vue'
 import EmulatorSettings from '@/components/settings/EmulatorSettings.vue'
 import HighscoreSettings from '@/components/settings/HighscoreSettings.vue'
@@ -22,6 +23,7 @@ const route = useRoute()
 
 const TABS: Array<{ key: string; label: string; icon: IconName }> = [
   { key: 'server', label: 'Server', icon: 'server' },
+  { key: 'appearance', label: 'Appearance', icon: 'image' },
   { key: 'emulators', label: 'Emulators', icon: 'chip' },
   { key: 'controllers', label: 'Controllers', icon: 'controller' },
   { key: 'highscores', label: 'Highscores', icon: 'trophy' },
@@ -42,7 +44,7 @@ const tab = computed(() => {
   <PageHeader
     eyebrow="Setup"
     title="Settings"
-    sub="Server, emulator display, Kiosk mode and how RomMArcade behaves on this machine."
+    sub="Server, appearance, emulator display, Kiosk mode and how RomMArcade behaves on this machine."
   >
     <template #actions>
       <RouterLink class="btn" to="/setup" title="Reopen the first-run wizard for the server, sign-in and game folders">
@@ -67,6 +69,7 @@ const tab = computed(() => {
     </nav>
     <div class="settings-body">
       <ServerSettings v-if="tab === 'server'" />
+      <AppearanceSettings v-else-if="tab === 'appearance'" />
       <EmulatorSettings v-else-if="tab === 'emulators'" />
       <ControllerSettings v-else-if="tab === 'controllers'" />
       <HighscoreSettings v-else-if="tab === 'highscores'" />

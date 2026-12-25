@@ -67,7 +67,7 @@ async function pick(id: string, name: string): Promise<void> {
     </div>
     <p v-if="gone" class="note">The theme {{ picked }} isn't in the folder any more, so Big Picture has its own look. Put it back, or pick another.</p>
     <p v-if="themesQuery.isError.value" class="note">Your own themes didn't load. The built-in one still works. Look again, or restart RomMArcade.</p>
-    <p v-else-if="folder" class="hint">To get more, open Big Picture, hold A or Enter on a platform and choose Themes. To add your own, put its folder in <code>{{ folder }}</code>.</p>
+    <p v-else-if="folder" class="hint">To get more, use the theme store in Settings, Appearance, or hold A or Enter on a platform in Big Picture and choose Themes. To add your own, put its folder in <code>{{ folder }}</code>.</p>
   </div>
 </template>
 

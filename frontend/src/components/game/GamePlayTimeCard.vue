@@ -94,7 +94,7 @@ const rows = computed<Array<[string, string]>>(() => {
 .play-bar-track { width: 100%; height: 100px; display: flex; align-items: flex-end; }
 .play-bar-track i {
   display: block; width: 100%; min-height: 6px; border-radius: 5px 5px 2px 2px;
-  background: linear-gradient(180deg, var(--cyan), rgba(52, 242, 232, .35));
+  background: linear-gradient(180deg, var(--cyan), color-mix(in srgb, var(--cyan) 35%, transparent));
 }
 .play-bar-track i.zero { height: 2px !important; min-height: 2px; background: var(--line-strong); opacity: .55; }
 .play-bar-day {

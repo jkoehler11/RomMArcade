@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { api, ApiError } from '@/api/client'
 import { keys } from '@/api/keys'
 import { machineChanges, machineId } from '@/api/machine'
+import { useAppTheme } from '@/composables/useAppTheme'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useRomActions } from '@/composables/useRomActions'
 import { useStatusStore, type ShellGate } from '@/composables/useStatus'
@@ -40,6 +41,7 @@ const status = useStatusStore()
 // that mock the store without `gate` render the ordinary app tree.
 const gate = computed<ShellGate>(() => status.gate?.value ?? 'app')
 const shellInfo = computed(() => status.shellStatus?.value ?? null)
+useAppTheme()
 const updates = useUpdatesStore()
 const downloads = useDownloadsStore()
 const transfers = useTransferSummary()

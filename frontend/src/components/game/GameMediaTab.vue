@@ -273,8 +273,8 @@ const currentDoc = computed(() => (pane.value === 'manual' ? manualItem.value : 
 .media-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .media-layout { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .media-list { display: grid; gap: 5px; }
-.media-doc { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: rgba(10,13,24,.35); color: var(--text); text-align: left; cursor: pointer; }
-.media-doc.active { border-color: rgba(57,230,255,.4); background: rgba(57,230,255,.06); }
+.media-doc { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px; background: color-mix(in srgb, var(--bg) 35%, transparent); color: var(--text); text-align: left; cursor: pointer; }
+.media-doc.active { border-color: color-mix(in srgb, var(--cyan) 40%, transparent); background: color-mix(in srgb, var(--cyan) 6%, transparent); }
 .doc-kind { font-family: var(--mono); font-size: 10.5px; color: var(--muted-2); }
 .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-size { font-family: var(--mono); font-size: 10.5px; color: var(--muted-2); }
@@ -282,10 +282,10 @@ const currentDoc = computed(() => (pane.value === 'manual' ? manualItem.value : 
 .media-view-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .shot-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 8px; }
-.shot-open:focus-visible { outline: 2px solid var(--accent, #34f2e8); outline-offset: 2px; }
+.shot-open:focus-visible { outline: 2px solid var(--accent, var(--cyan)); outline-offset: 2px; }
 .shot-grid img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .shot-tile { position: relative; }
-.shot-tile .icon-btn { position: absolute; top: 5px; right: 5px; background: rgba(7,9,16,.8); border-radius: 7px; }
+.shot-tile .icon-btn { position: absolute; top: 5px; right: 5px; background: color-mix(in srgb, var(--bg) 80%, transparent); border-radius: 7px; }
 .doc-image img { max-width: 100%; border-radius: 10px; }
 @media (max-width: 760px) { .media-layout { grid-template-columns: 1fr; } }
 </style>

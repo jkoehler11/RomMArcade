@@ -428,31 +428,31 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
 .window-controls { margin-left: auto; display: flex; gap: 2px; flex: none; }
 .preview-chip {
   margin-left: auto; font-family: var(--mono, ui-monospace, monospace); font-size: .6875rem;
-  letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #93a7b8);
-  border: 1px solid var(--line, #22303d); border-radius: 8px; padding: 2px 8px;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px;
 }
 .preview-chip + .window-controls { margin-left: 0; }
 .close-confirm {
   margin-left: auto; display: flex; align-items: center; gap: .5rem;
-  font-size: .75rem; color: var(--muted, #93a7b8);
+  font-size: .75rem; color: var(--muted);
   -webkit-app-region: no-drag;
 }
 .close-confirm .btn { height: 28px; padding: 0 .75rem; font-size: .75rem; }
 .close-alert {
-  margin-left: auto; font-size: .75rem; color: var(--warn, #e8b93f);
+  margin-left: auto; font-size: .75rem; color: var(--amber);
   -webkit-app-region: no-drag;
 }
 .close-alert + .window-controls { margin-left: .25rem; }
 .window-controls button {
   width: 42px; height: 34px; border: 0; border-radius: 10px; cursor: pointer;
-  background: transparent; color: var(--muted, #93a7b8); display: grid; place-items: center;
+  background: transparent; color: var(--muted); display: grid; place-items: center;
   -webkit-app-region: no-drag;
 }
-.window-controls button:hover { color: inherit; background: rgb(244 248 252 / .07); }
+.window-controls button:hover { color: inherit; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .window-controls .close:hover { background: #c42b1c; color: #fff; }
 /* Neutral: no action behind it yet, so no pointer cursor and no hover promise. */
 .window-controls button.is-neutral { cursor: default; }
-.window-controls button.is-neutral:hover { background: transparent; color: var(--muted, #93a7b8); }
+.window-controls button.is-neutral:hover { background: transparent; color: var(--muted); }
 .glyph-min, .glyph-max, .glyph-close, .glyph-restore, .glyph-neutral { display: block; width: 10px; height: 10px; position: relative; }
 .glyph-neutral { width: 12px; height: 12px; }
 .glyph-min { border-top: 1.3px solid currentColor; height: 0; }
@@ -471,7 +471,7 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
     position: absolute; top: 44px; left: 8px; right: 8px; z-index: 31;
     max-width: calc(100% - 16px);
     flex-wrap: wrap; white-space: normal;
-    background: var(--panel, #0b1219); border: 1px solid var(--line, #22303d);
+    background: var(--panel); border: 1px solid var(--line);
     border-radius: 10px; padding: 8px 10px;
   }
 }
