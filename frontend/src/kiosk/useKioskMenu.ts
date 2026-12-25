@@ -1,0 +1,201 @@
+/**
+ * What the menus of Big Picture offer, for a game and for a platform.
+ *
+ * A locked cabinet refuses every change, so it is offered none: its menus play,
+ * open and show the controller.
+ */
+import { computed, ref, shallowRef, type ComputedRef } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
+import { api } from '@/api/client'
+import { keys } from '@/api/keys'
+import { machineLabel } from '@/api/machine'
+import type { Emulator, InstallJob, Rom } from '@/api/types'
+import type { IconName } from '@/components/ui/icons'
+import type { ShelfEntry } from './shelf'
+
+export interface MenuItem {
+  id: string
+  label: string
+  icon: IconName
+  hint?: string
+  danger?: boolean
+  disabled?: boolean
+  run: () => void
+}
+
+export interface Menu {
+  title: string
+  note?: string
+  items: () => MenuItem[]
+}
+
+interface Deps {
+  canChange: ComputedRef<boolean>
+  play: (rom: Rom) => void
+  install: (rom: Rom) => void
+  cancel: (job: InstallJob) => void
+  jobFor: (id: number) => InstallJob | undefined
+  open: (entry: ShelfEntry, tab: 'installed' | 'missing') => void
+  controller: (entry: ShelfEntry | undefined, rom?: Rom) => void
+  /** The games on this machine changed. */
+  changed: () => Promise<unknown>
+  say: (text: string, tone: 'good' | 'bad') => void
+}
+
+const said = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+export function useKioskMenu(deps: Deps) {
+  const client = useQueryClient()
+  const menu = shallowRef<Menu | null>(null)
+  const items = computed(() => menu.value?.items() ?? [])
+
+  function close(): void {
+    menu.value = null
+  }
+
+  /** An item that opens another menu leaves that one up. */
+  function pick(item: MenuItem): void {
+    const from = menu.value
+    item.run()
+    if (menu.value === from) close()
+  }
+
+  async function change(work: () => Promise<unknown>, done: string): Promise<boolean> {
+    try {
+      await work()
+      deps.say(done, 'good')
+      return true
+    } catch (error) {
+      deps.say(said(error), 'bad')
+      return false
+    }
+  }
+
+  function openGame(rom: Rom, entry?: ShelfEntry): void {
+    // An installed game's row doesn't say what lists it is on; RomM does.
+    const lists = ref<{ favorite: boolean; next: boolean } | null>(null)
+    if (deps.canChange.value) {
+      void client.fetchQuery({ queryKey: keys.rom(rom.id), queryFn: () => api.rom(rom.id).then((answer) => answer.rom), staleTime: 30_000 })
+        .then((detail) => { lists.value = { favorite: Boolean(detail?.favorite), next: Boolean(detail?.play_next) } })
+        .catch(() => { /* The two entries stay unavailable. */ })
+    }
+    const mark = (work: () => Promise<unknown>, done: string): void => {
+      void change(work, done).then(() => client.invalidateQueries({ queryKey: keys.rom(rom.id) }))
+    }
+    menu.value = {
+      title: rom.name,
+      items: () => {
+        const out: MenuItem[] = []
+        const job = deps.jobFor(rom.id)
+        if (rom.installed) out.push({ id: 'play', label: 'Play', icon: 'play', run: () => deps.play(rom) })
+        else if (job) out.push({ id: 'cancel', label: 'Cancel install', icon: 'close', run: () => deps.cancel(job) })
+        else if (deps.canChange.value) out.push({ id: 'install', label: 'Install', icon: 'download', run: () => deps.install(rom) })
+        if (deps.canChange.value) {
+          const now = lists.value
+          out.push({
+            id: 'favorite',
+            label: now?.favorite ? 'Remove from favorites' : 'Add to favorites',
+            icon: now?.favorite ? 'heart-filled' : 'heart',
+            disabled: !now,
+            run: () => mark(() => api.setFavorite(rom.id, !now?.favorite), now?.favorite ? `${rom.name} is off your favorites.` : `${rom.name} is in your favorites.`),
+          }, {
+            id: 'next',
+            label: now?.next ? 'Remove from Play Next' : 'Add to Play Next',
+            icon: 'list',
+            disabled: !now,
+            run: () => mark(() => api.setPlayNext(rom.id, !now?.next), now?.next ? `${rom.name} is off Play Next.` : `${rom.name} is in Play Next.`),
+          })
+        }
+        out.push({ id: 'controller', label: 'Controller layout', icon: 'controller', run: () => deps.controller(entry, rom) })
+        if (rom.installed && deps.canChange.value) {
+          out.push({ id: 'uninstall', label: 'Uninstall', icon: 'trash', danger: true, run: () => askUninstall(rom) })
+        }
+        return out
+      },
+    }
+  }
+
+  function askUninstall(rom: Rom): void {
+    menu.value = {
+      title: `Uninstall ${rom.name}?`,
+      note: `This removes the installed game from ${machineLabel.value}. RomM keeps its copy.`,
+      items: () => [
+        { id: 'keep', label: 'Keep it', icon: 'check', run: () => {} },
+        {
+          id: 'remove',
+          label: 'Uninstall',
+          icon: 'trash',
+          danger: true,
+          run: () => {
+            void change(() => api.uninstall(rom.id, true), `${rom.name} is uninstalled.`).then((done) => {
+              if (!done) return
+              void client.invalidateQueries({ queryKey: keys.rom(rom.id) })
+              void deps.changed()
+            })
+          },
+        },
+      ],
+    }
+  }
+
+  function openPlatform(entry: ShelfEntry): void {
+    const slug = entry.platform?.fs_slug || entry.platform?.slug || ''
+    const emulators = ref<Emulator[]>([])
+    const chosen = ref('')
+    const canPick = Boolean(slug) && deps.canChange.value
+    if (canPick) {
+      void api.emulationPlatform(slug).then((answer) => {
+        emulators.value = (answer.emulators ?? []).filter((one) => one.installed)
+        chosen.value = answer.emulator?.id ?? ''
+      }).catch(() => { /* The entry stays unavailable. */ })
+    }
+    const pickEmulator = (): void => {
+      menu.value = {
+        title: `Emulator for ${entry.name}`,
+        items: () => emulators.value.map((one) => ({
+          id: one.id,
+          label: one.name,
+          icon: one.id === chosen.value ? 'check' : 'chip',
+          hint: one.id === chosen.value ? 'In use' : '',
+          run: () => { void change(() => api.emulationChooseEmulator(slug, one.id), `${entry.name} uses ${one.name}.`) },
+        })),
+      }
+    }
+    menu.value = {
+      title: entry.name,
+      items: () => {
+        const out: MenuItem[] = [
+          { id: 'open', label: 'Installed games', icon: 'list', hint: String(entry.games.length), run: () => deps.open(entry, 'installed') },
+        ]
+        if (entry.missing && deps.canChange.value) {
+          out.push({ id: 'missing', label: 'Not installed', icon: 'download', hint: String(entry.missing), run: () => deps.open(entry, 'missing') })
+        }
+        if (entry.games.length > 1) {
+          out.push({
+            id: 'random',
+            label: 'Play a random game',
+            icon: 'shuffle',
+            run: () => {
+              const rom = entry.games[Math.floor(Math.random() * entry.games.length)]
+              if (rom) deps.play(rom)
+            },
+          })
+        }
+        if (canPick) {
+          out.push({
+            id: 'emulator',
+            label: 'Emulator',
+            icon: 'chip',
+            hint: emulators.value.find((one) => one.id === chosen.value)?.name ?? '',
+            disabled: emulators.value.length < 2,
+            run: pickEmulator,
+          })
+        }
+        out.push({ id: 'controller', label: 'Controller layout', icon: 'controller', run: () => deps.controller(entry) })
+        return out
+      },
+    }
+  }
+
+  return { menu, items, openGame, openPlatform, pick, close }
+}

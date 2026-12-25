@@ -17,6 +17,8 @@ export interface ShelfEntry {
   released: string
   count: number
   games: Rom[]
+  /** Games of the platform RomM has and this machine doesn't. */
+  missing: number
   /** The names a theme can call it by. */
   keys: string[]
   color: string
@@ -85,6 +87,7 @@ export function buildShelf(
       released,
       count: list.length || Number(platform.local?.installed_count) || 0,
       games: list,
+      missing: Math.max(0, Number(platform.game_count ?? platform.rom_count ?? 0) - list.length),
       keys,
       color: own.color || '',
       platform,
@@ -103,7 +106,7 @@ export function buildShelf(
     const keys = themeKeys(undefined, kind)
     const own = platformTheme(theme, keys)
     shelf.push({
-      key, kind, name: own.name || name, maker: '', released: '', count: list.length, games: list, keys, color: own.color || '',
+      key, kind, name: own.name || name, maker: '', released: '', count: list.length, games: list, missing: 0, keys, color: own.color || '',
     })
   }
   if (shelf.length) {

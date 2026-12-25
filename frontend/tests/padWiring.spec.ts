@@ -50,7 +50,7 @@ describe('pad wiring (#316)', () => {
     expect(padEdges(pad({ buttons: [0] }), state)).toEqual(['a'])
     // #319: a tap goes back and a hold leaves, so B reports both edges and the
     // screen - the only side with a clock - decides which one it was.
-    expect(padEdges(pad({ buttons: [1] }), state)).toEqual(['b-press'])
+    expect(padEdges(pad({ buttons: [1] }), state)).toEqual(['a-release', 'b-press'])
     expect(padEdges(pad({ buttons: [] }), state)).toEqual(['b-release'])
     expect(padEdges(pad({ buttons: [8, 9] }), state)).toEqual(['exit'])
   })
@@ -66,7 +66,7 @@ describe('pad wiring (#316)', () => {
     const state: Record<string, boolean> = {}
     // Standard-mapping button 1 is the east face button: labelled A on Switch.
     expect(padEdges(pad({ buttons: [1] }), state, 'nintendo')).toEqual(['a'])
-    expect(padEdges(pad({ buttons: [] }), state, 'nintendo')).toEqual([])
+    expect(padEdges(pad({ buttons: [] }), state, 'nintendo')).toEqual(['a-release'])
     expect(padEdges(pad({ buttons: [0] }), state, 'nintendo')).toEqual(['b-press'])
     expect(padEdges(pad({ buttons: [] }), state, 'nintendo')).toEqual(['b-release'])
   })

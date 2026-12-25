@@ -167,6 +167,6 @@ describe('Settings -> Controllers', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('No controller detected')
     expect(wrapper.text()).toContain('Keyboard')
-    expect(wrapper.findAll('.mapping-row .keycap').map((key) => key.text())).toEqual(['Arrows', 'Enter', 'Esc', '[', ']', '1'])
+    expect(wrapper.findAll('.mapping-row .keycap').map((key) => key.text())).toEqual(['Arrows', 'Enter', 'Hold Enter', 'Esc', '[', ']', '1'])
   })
 })

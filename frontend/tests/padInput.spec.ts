@@ -40,7 +40,7 @@ describe('usePadInput', () => {
     api.poll([pad([])])
     api.poll([pad([0])])
     api.poll([pad([], [-0.9, 0])])
-    expect(events).toEqual(['right', 'a', 'left'])
+    expect(events).toEqual(['right', 'a', 'left', 'a-release'])
     wrapper.unmount()
   })
 

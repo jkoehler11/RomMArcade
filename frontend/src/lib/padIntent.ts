@@ -14,10 +14,13 @@ export type PadName = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'lb' | 'rb'
  * press and the release, and the screen - the only place with a clock - decides
  * which intent a short release means.
  */
-export type PadEvent = PadName | 'b-press' | 'b-release'
+export type PadEvent = PadName | 'a-release' | 'b-press' | 'b-release'
 
 /** How long `B` has to be held to leave instead of going back (#319). */
 export const HOLD_B_MS = 800
+
+/** How long `A` has to be held on a game or a platform for its menu. */
+export const HOLD_A_MS = 500
 
 export type PadIntent =
   | 'dialog-focus'   // move focus inside the dialog's own controls
@@ -148,6 +151,7 @@ export function padEdges(
   const fired: PadEvent[] = []
   for (const [name, active] of signals) {
     if (active && !state[name]) fired.push(name)
+    if (name === 'a' && !active && state.a) fired.push('a-release')
     state[name] = active
   }
   // `B` is reported on both edges; the screen turns a short release into a tap.

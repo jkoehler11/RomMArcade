@@ -66,7 +66,7 @@ And this is everything there is:
 | `images.background` | Behind everything. |
 | `images.platform` | In place of the drawing of the console. |
 | `images.platformLogo` | In place of the platform's name in large letters. |
-| `images.platformBackground` | Behind everything while that platform is shown. |
+| `images.platformBackground` | Behind everything on the platform screen, and behind the list on the game screen. |
 | `layout.listSide` | `left` or `right`: the side the list of games is on. |
 | `layout.neighbors` | The platforms before and after, at the sides. |
 | `layout.timeline` | The row of years. |
@@ -99,8 +99,13 @@ These classes stay the same between releases where possible:
 | `.bp-console` | A console, with `.bp-side` for the arrows |
 | `.bp-caption`, `.bp-covers`, `.bp-years` | The name, the covers and the years |
 | `.bp-games` | The game screen |
+| `.bp-games-art` | The platform's picture, behind the list |
+| `.bp-banner` | The highlighted game's banner |
+| `.bp-tabs`, `.bp-tab` | Installed and Not installed |
 | `.bp-list`, `.bp-game`, `.bp-game.on` | The list, a game, and the highlighted game |
 | `.bp-info`, `.bp-facts`, `.bp-info-summary` | What is told about that game |
+| `.bp-menu`, `.bp-menu-item` | The menu a held A opens |
+| `.bp-pad` | The controller layout |
 | `.kiosk-head`, `.kiosk-hint` | The top bar and the legend |
 
 A style sheet can load pictures and fonts from the internet, so look inside a theme before you use one

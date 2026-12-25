@@ -69,28 +69,28 @@ export interface PromptHint {
  * for what works where it is: on the platforms a direction changes the platform
  * and there is nothing to go back to.
  */
-export function shelfHints(profile: string | undefined | null, where: 'platforms' | 'games' = 'games'): PromptHint[] {
+export function shelfHints(profile: string | undefined | null, where: 'platforms' | 'games' | 'missing' = 'games'): PromptHint[] {
   const labels = labelsForProfile(profile)
   const keyboard = String(profile || '').toLowerCase() === 'keyboard'
+  const to = keyboard ? 'to ' : ''
+  const menu: PromptHint = { input: `Hold ${labels.accept}`, action: 'menu', label: `Hold ${labels.accept} ${keyboard ? 'for ' : ''}menu` }
+  const verb = where === 'missing' ? 'install' : 'play'
   if (where === 'platforms') {
-    const to = keyboard ? 'to ' : ''
     const here: PromptHint[] = [
       { input: labels.move, action: 'move', label: `${labels.move} to change platform` },
       { input: labels.accept, action: 'open', label: `${labels.accept} ${to}open` },
+      menu,
     ]
     if (!keyboard) here.push({ input: `Hold ${labels.back}`, action: 'exit', label: `Hold ${labels.back} exit` })
     return here
   }
   const hints: PromptHint[] = [
     { input: labels.move, action: 'move', label: `${labels.move} to move` },
-    { input: labels.accept, action: 'play', label: `${labels.accept} play` },
-    { input: labels.back, action: 'back', label: `${labels.back} back` },
+    { input: labels.accept, action: verb, label: `${labels.accept} ${to}${verb}` },
+    menu,
+    { input: labels.back, action: 'back', label: `${labels.back} ${keyboard ? 'to go back' : 'back'}` },
   ]
-  if (keyboard) {
-    hints[1] = { input: labels.accept, action: 'play', label: `${labels.accept} to play` }
-    hints[2] = { input: labels.back, action: 'back', label: `${labels.back} to go back` }
-    return hints
-  }
+  if (keyboard) return hints
   hints.push({ input: `Hold ${labels.back}`, action: 'exit', label: `Hold ${labels.back} exit` })
   return hints
 }
@@ -105,9 +105,10 @@ export function mappingRows(profile: string | undefined | null): Array<{ action:
   const rows = [
     { action: 'Move', input: labels.move },
     { action: 'Play or select', input: labels.accept },
+    { action: 'Menu of a game or platform', input: `Hold ${labels.accept}` },
     { action: 'Back', input: labels.back },
-    { action: 'Previous shelf', input: labels.prev || '' },
-    { action: 'Next shelf', input: labels.next || '' },
+    { action: 'Previous tab', input: labels.prev || '' },
+    { action: 'Next tab', input: labels.next || '' },
     { action: 'Exit game or leave', input: labels.start },
   ]
   return rows.filter((row) => row.input)

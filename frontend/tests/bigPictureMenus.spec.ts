@@ -1,0 +1,274 @@
+/** The tabs of a platform, the menus a held A opens, and the picture of the controller. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { ref } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  play: vi.fn(), rom: vi.fn(), themes: vi.fn(), toast: vi.fn(),
+  config: {} as Record<string, unknown>,
+  gbaGames: 3, lock: { enabled: false, platforms: [], has_pin: false } as Record<string, unknown>,
+  roms: vi.fn(), install: vi.fn(), uninstall: vi.fn(), cancelDownload: vi.fn(), setFavorite: vi.fn(), setPlayNext: vi.fn(),
+  emulationPlatform: vi.fn(), emulationChooseEmulator: vi.fn(),
+  gone: new Set<number>(), jobs: [] as Array<Record<string, unknown>>,
+}))
+vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: mocks.toast }) }))
+vi.mock('@/composables/useStatus', () => ({
+  useStatusStore: () => ({
+    status: ref({ configured: true, server: {}, controller_info: { profile: 'xbox' }, pad: { bridge: true, pads: 1 }, lock: mocks.lock }),
+    fatal: ref(''), config: ref(mocks.config), load: async () => {}, refreshStatus: async () => {},
+  }),
+}))
+vi.mock('@/api/client', () => ({
+  api: {
+    platforms: async () => ({ platforms: [
+      { id: 1, slug: 'gba', fs_slug: 'gba', display_name: 'Game Boy Advance', family_name: 'Nintendo', game_count: 40, local: { installed_count: mocks.gbaGames } },
+      { id: 2, slug: 'nes', fs_slug: 'nes', display_name: 'NES', family_name: 'Nintendo', game_count: 9, local: { installed_count: 2 } },
+      { id: 3, slug: 'ps2', fs_slug: 'ps2', display_name: 'PlayStation 2', game_count: 9, local: { installed_count: 0 } },
+    ] }),
+    installs: async () => ({
+      installs: [
+        { rom_id: 1, name: 'Metroid', platform: 'nes', platform_slug: 'nes' },
+        { rom_id: 2, name: 'Contra', platform: 'nes', platform_slug: 'nes' },
+        ...Array.from({ length: mocks.gbaGames }, (_, at) => ({ rom_id: 100 + at, name: `Game ${String(at).padStart(2, '0')}`, platform: 'gba', platform_slug: 'gba' })),
+      ].filter((game) => !mocks.gone.has(game.rom_id)),
+      history: [{ rom_id: 1, played_at: '' }],
+    }),
+    roms: mocks.roms, install: mocks.install, uninstall: mocks.uninstall, cancelDownload: mocks.cancelDownload,
+    setFavorite: mocks.setFavorite, setPlayNext: mocks.setPlayNext,
+    emulationPlatform: mocks.emulationPlatform, emulationChooseEmulator: mocks.emulationChooseEmulator,
+    downloads: async () => ({ downloads: mocks.jobs.map((job) => ({ ...job })) }),
+    rom: mocks.rom, play: mocks.play, themes: mocks.themes,
+    romPlaytime: async () => ({ playtime: { last_played: 0 } }),
+    windowFullscreen: async () => ({ supported: true }),
+  },
+}))
+
+import KioskApp from '@/kiosk/KioskApp.vue'
+
+let page: VueWrapper
+async function open(): Promise<void> {
+  page = mount(KioskApp, {
+    attachTo: document.body,
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+      stubs: { CoverImage: true, PlatformArt: true, PinDialog: true, ToastStack: true, AppIcon: true, StockBanner: true },
+    },
+  })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(200)
+}
+async function key(name: string, repeat = false): Promise<boolean> {
+  const event = new KeyboardEvent('keydown', { key: name, repeat, bubbles: true, cancelable: true })
+  document.dispatchEvent(event)
+  await vi.advanceTimersByTimeAsync(40)
+  return event.defaultPrevented
+}
+async function pad(name: string): Promise<void> {
+  ;(window as unknown as { __rommarcadePad: (name: string) => void }).__rommarcadePad(name)
+  await flushPromises()
+}
+const title = (): string => page.get('.kiosk-title').text()
+const ring = (): string => document.activeElement?.textContent?.trim() || ''
+const PAGE = [1, 2, 11, 12, 13].map((id) => ({ id, name: `Rom ${id}`, size: 2048, installed: id < 3 }))
+const tabs = (): string[] => page.findAll('.bp-games .bp-tab').map((tab) => `${tab.text()}${tab.attributes('aria-selected') === 'true' ? ' *' : ''}`)
+const menu = (): string[] => page.findAll('.bp-menu-item').map((item) => item.get('.n').text())
+async function hold(ms = 600): Promise<void> {
+  await pad('a')
+  await vi.advanceTimersByTimeAsync(ms)
+  await pad('a-release')
+  await vi.advanceTimersByTimeAsync(40)
+}
+async function pick(id: string): Promise<void> {
+  await page.get(`[data-item=${id}]`).trigger('click')
+  await vi.advanceTimersByTimeAsync(40)
+}
+/** The NES games, on the tab that isn't installed. */
+async function openMissing(): Promise<void> {
+  await open()
+  await press()
+  await pad('rb')
+  await vi.advanceTimersByTimeAsync(40)
+}
+const press = async (): Promise<void> => {
+  (document.activeElement as HTMLElement).click()
+  await vi.advanceTimersByTimeAsync(40)
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] })
+  window.history.replaceState(null, '', '/kiosk.html?free=1')
+  // The app's own reader is there, with nothing to tell.
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  mocks.config = {}
+  mocks.lock = { enabled: false, platforms: [], has_pin: false }
+  mocks.gone.clear()
+  mocks.jobs = []
+  mocks.roms.mockImplementation(async ({ offset }: { offset: number }) => ({ items: PAGE.slice(offset, offset + 2), total: PAGE.length }))
+  mocks.uninstall.mockResolvedValue({})
+  mocks.setFavorite.mockResolvedValue({})
+  mocks.cancelDownload.mockResolvedValue({})
+  mocks.emulationChooseEmulator.mockResolvedValue({})
+  mocks.emulationPlatform.mockResolvedValue({ emulator: { id: 'retroarch' }, emulators: [
+    { id: 'retroarch', name: 'RetroArch', installed: true }, { id: 'ares', name: 'ares', installed: true }, { id: 'x', name: 'Other', installed: false }] })
+  mocks.rom.mockImplementation(async (id: number) => ({ rom: {
+    id, name: 'x', summary: `About ${id}`, release_year: '1986', developers: ['Nintendo'], publishers: ['Nintendo'], genres: ['Action'], players: '1',
+  } }))
+  mocks.play.mockImplementation(() => new Promise(() => {}))
+})
+afterEach(() => {
+  page.unmount()
+  window.history.replaceState(null, '', '/')
+  document.body.innerHTML = ''
+  document.head.innerHTML = ''
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+
+describe('installed and not installed', () => {
+  it('has a tab for each, and the shoulders turn them', async () => {
+    await openMissing()
+    expect(tabs()).toEqual(['Installed 2', 'Not installed 3 *'])
+    // Read in pages until all are here, without the ones on this machine.
+    expect(mocks.roms.mock.calls.map(([query]) => query.offset)).toEqual([0, 2, 4])
+    expect(page.findAll('.bp-game .n').map((row) => row.text())).toEqual(['Rom 11', 'Rom 12', 'Rom 13'])
+    expect(ring()).toBe('Rom 11')
+    await pad('lb')
+    expect(tabs()[0]).toBe('Installed 2 *')
+  })
+
+  it('reaches the tabs from the top of the list, and Exit from the tabs', async () => {
+    await open()
+    await press()
+    await key('ArrowUp')
+    expect(ring()).toContain('Installed')
+    await key('ArrowRight')
+    expect(tabs()[1]).toContain('*')
+    expect(document.activeElement?.getAttribute('role')).toBe('tab')
+    await key('ArrowUp')
+    expect(ring()).toBe('Exit')
+    await key('ArrowDown')
+    await key('ArrowDown')
+    expect(ring()).toBe('Rom 11')
+  })
+
+  it('installs with A, shows how far it is, and says when it is done', async () => {
+    mocks.install.mockImplementation(async (id: number) => {
+      mocks.jobs = [{ id: 'j', rom_id: id, name: 'Rom 11', status: 'downloading', progress: 0.42 }]
+      return { download: mocks.jobs[0] }
+    })
+    await openMissing()
+    await hold(60)
+    expect(mocks.install).toHaveBeenCalledWith(11)
+    expect(mocks.play).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(page.get('.bp-game .p').text()).toBe('42%')
+    // A second press doesn't install twice: it offers to stop.
+    await hold(60)
+    expect(menu()[0]).toBe('Cancel install')
+    await pick('cancel')
+    expect(mocks.cancelDownload).toHaveBeenCalledWith('j')
+    mocks.jobs = [{ ...mocks.jobs[0], status: 'done' }]
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(mocks.toast).toHaveBeenCalledWith('Rom 11 is installed.', 'good')
+  })
+
+  it('says so when the games cannot be read, and tries again', async () => {
+    mocks.roms.mockRejectedValue(new Error('no'))
+    await openMissing()
+    expect(page.get('.bp-list-empty').text()).toContain('RomM didn\'t send')
+    await key('ArrowRight')
+    expect(title()).toBe('Game Boy Advance')
+  })
+
+  it('shows a locked cabinet its installed games only', async () => {
+    mocks.lock = { enabled: true, platforms: [], has_pin: true }
+    await open()
+    await press()
+    expect(tabs()).toEqual([])
+    await hold()
+    expect(menu()).toEqual(['Play', 'Controller layout'])
+    expect(mocks.roms).not.toHaveBeenCalled()
+  })
+})
+
+describe('a held A', () => {
+  it('opens the menu of a game, and a short press plays it', async () => {
+    await open()
+    await press()
+    await hold()
+    expect(mocks.play).not.toHaveBeenCalled()
+    expect(menu()).toEqual(['Play', 'Add to favorites', 'Add to Play Next', 'Controller layout', 'Uninstall'])
+    expect(ring()).toBe('Play')
+    await pad('down')
+    await pad('a')
+    await vi.advanceTimersByTimeAsync(40)
+    expect(mocks.setFavorite).toHaveBeenCalledWith(2, true)
+    expect(page.find('.bp-menu').exists()).toBe(false)
+    expect(ring()).toBe('Contra')
+    await hold(100)
+    expect(mocks.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('works from the keyboard, where the held key repeats', async () => {
+    await open()
+    await key('Enter')
+    for (let at = 0; at < 15; at += 1) await key('Enter', true)
+    expect(menu()).toEqual(['Installed games', 'Not installed', 'Play a random game', 'Emulator', 'Controller layout'])
+    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    expect(page.find('.bp-menu').exists()).toBe(true)
+    await key('Escape')
+    expect(page.find('.bp-menu').exists()).toBe(false)
+    expect(title()).toBe('NES')
+  })
+
+  it('asks before it uninstalls, with Keep it first', async () => {
+    await open()
+    await press()
+    await hold()
+    await pick('uninstall')
+    expect(ring()).toBe('Keep it')
+    expect(mocks.uninstall).not.toHaveBeenCalled()
+    mocks.uninstall.mockImplementation(async (id: number) => { mocks.gone.add(id) })
+    await pick('remove')
+    await vi.advanceTimersByTimeAsync(100)
+    expect(mocks.uninstall).toHaveBeenCalledWith(2, true)
+    expect(page.findAll('.bp-game .n').map((row) => row.text())).toEqual(['Metroid'])
+    expect(ring()).toBe('Metroid')
+  })
+
+  it('opens the menu of a platform, and picks its emulator there', async () => {
+    await open()
+    await hold()
+    await pick('emulator')
+    expect(menu()).toEqual(['RetroArch', 'ares'])
+    await pick('ares')
+    expect(mocks.emulationChooseEmulator).toHaveBeenCalledWith('nes', 'ares')
+    await hold()
+    await pick('missing')
+    expect(tabs()[1]).toContain('*')
+  })
+})
+
+describe('the controller layout', () => {
+  it('fills the screen with the pad, for the games and for Big Picture', async () => {
+    await open()
+    await hold()
+    await pick('controller')
+    const words = (): string => page.get('.bp-pad ul').text()
+    expect(page.get('.bp-pad').attributes('data-pad')).toBe('xbox')
+    expect(page.get('.bp-pad [aria-selected=true]').text()).toBe('NES games')
+    // An NES pad has A on the right: B on this one.
+    expect(words()).toContain('B: A')
+    expect(words()).toContain('Start: Ends the game')
+    await pad('rb')
+    expect(page.get('.bp-pad [aria-selected=true]').text()).toBe('Big Picture')
+    expect(words()).toContain('A: Open or play. Hold: menu')
+    await pad('b-press')
+    await pad('b-release')
+    await vi.advanceTimersByTimeAsync(40)
+    expect(page.find('.bp-pad').exists()).toBe(false)
+    expect(document.activeElement?.className).toBe('bp-platform')
+  })
+})

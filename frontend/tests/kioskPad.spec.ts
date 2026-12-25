@@ -172,7 +172,7 @@ describe('hint bar follows the device (#321)', () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
     pump()
     const hint = wrapper.get('.kiosk-hint').text()
-    expect(hint).toBe('Arrows to change platform · Enter to open')
+    expect(hint).toBe('Arrows to change platform · Enter to open · Hold Enter for menu')
     expect(hint).not.toContain('D-pad')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
   })
@@ -187,7 +187,7 @@ describe('hint bar follows the device (#321)', () => {
     const hint = wrapper.get('.kiosk-hint').text()
     // #319/#320 are wired in this build, so the bar names them - and still
     // does not name the four keyboard keys.
-    expect(hint).toBe('D-pad to change platform · A open · Hold B exit')
+    expect(hint).toBe('D-pad to change platform · A open · Hold A menu · Hold B exit')
     expect(hint).not.toContain('LB/RB')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
   })
