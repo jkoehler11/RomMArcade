@@ -98,8 +98,8 @@ fn shown_list(data: &Value) -> Value {
     json!({"arcades": arcades, "selected": data["selected"]})
 }
 
-/// The name this phone gives the machines it links.
-fn phone_name() -> String {
+/// The name this phone gives the machines it links, and RomM.
+pub(crate) fn phone_name() -> String {
     #[cfg(target_os = "android")]
     {
         let model = std::process::Command::new("getprop")

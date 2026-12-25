@@ -248,6 +248,9 @@ Open a section to read the details.
   downloads and uploads, so the number disappears when nothing is moving. **Clear All**, on the page
   and the Activities tray, removes completed and cancelled rows only; active work and failures stay.
   Unfinished work still resumes after a restart.
+- **Installs sent from RomM.** Choose **Install on device** in a game's menu in RomM, from any
+  browser, and it downloads on this machine. It needs RomM 5.4 or newer and a machine that was
+  paired with it. [How to set it up](docs/configuration.md#installs-sent-from-romm).
 - **Updates, in the sidebar.** The **Updates** page holds RomMArcade and emulator updates,
   including live install progress. Its sidebar entry carries a count badge of everything waiting
   (the app release plus emulator updates) and clears when there is nothing to install. On launch,

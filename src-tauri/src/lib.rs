@@ -234,6 +234,7 @@ pub fn run() {
             commands::core::core_pair_start,
             commands::core::core_pair_poll,
             permissions::core_server_permissions,
+            commands::requests::core_requests,
             link::core_link_open,
             link::core_link_status,
             link::core_link_close,
@@ -462,6 +463,7 @@ pub fn run() {
             // What was still coming in when the app last closed.
             let resuming = core_setup.clone();
             std::thread::spawn(move || commands::installs::resume(&resuming));
+            commands::requests::watch(&core_setup);
             // Off the window's thread: a session bus that does not answer must
             // not hold up the start.
             #[cfg(target_os = "linux")]

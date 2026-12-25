@@ -56,7 +56,7 @@ const PARTIALS: [&str; 6] = [
     ".extracting",
 ];
 /// What a job keeps on disk: enough to ask RomM for the rest again.
-const SAVED: [&str; 12] = [
+const SAVED: [&str; 13] = [
     "id",
     "kind",
     "name",
@@ -69,6 +69,7 @@ const SAVED: [&str; 12] = [
     "bios_set",
     "platform_id",
     "bios_root",
+    "sent",
 ];
 /// Left free on the disk after an install.
 const HEADROOM: u64 = 64 * 1024 * 1024;
@@ -664,7 +665,8 @@ impl DownloadManager {
         }
     }
 
-    fn row(&self, id: &str) -> Value {
+    /// One job as the page reads it; null when it is not in the list.
+    pub fn row(&self, id: &str) -> Value {
         let mut queue = lock(&self.0.queue);
         queue.job(id).map_or(Value::Null, |job| job.public())
     }
@@ -728,6 +730,13 @@ impl DownloadManager {
     /// Say that a job goes on from an earlier run.
     pub fn mark_resumed(&self, id: &str) {
         self.update(id, json!({"resumed": true}));
+    }
+
+    /// Say which of RomM's requests a job answers, so canceling the request
+    /// there ends this job and no other.
+    pub fn mark_sent(&self, id: &str, request: &str) {
+        self.update(id, json!({"sent": request}));
+        self.save();
     }
 
     fn add(&self, queue: &mut Queue, mut row: Value, work: Work, client: RomMClient) -> Value {

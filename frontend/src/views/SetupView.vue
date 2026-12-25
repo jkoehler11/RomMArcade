@@ -442,7 +442,7 @@ async function startPairing(): Promise<void> {
   problem.value = ''
   try {
     await api.saveConfig({ server: { url: url.value.trim(), name: name.value.trim() }, ...started.value })
-    pair.value = await api.pairStart({ url: url.value.trim(), name: name.value.trim() })
+    pair.value = await api.pairStart({ url: url.value.trim() })
     pairState.value = 'Waiting for approval…'
     pairOver.value = false
     pairStarted = Date.now()

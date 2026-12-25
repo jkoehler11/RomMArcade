@@ -48,6 +48,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_lock_unlock",
     // Reads.
     "core_server_permissions",
+    "core_requests",
     "core_achievements",
     "core_collection_get",
     "core_collection_roms",

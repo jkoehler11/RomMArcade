@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const pulse = vi.hoisted(() => ({
   jobs: [] as Record<string, unknown>[],
   phones: [] as Record<string, unknown>[],
+  requests: [] as Record<string, unknown>[],
   calls: 0,
 }))
 const tauri = vi.hoisted(() => ({
@@ -32,7 +33,7 @@ vi.mock('@/api/client', () => ({
   api: {
     pulse: async () => {
       pulse.calls += 1
-      return { downloads: pulse.jobs, phones: pulse.phones.splice(0) }
+      return { downloads: pulse.jobs, phones: pulse.phones.splice(0), requests: pulse.requests.splice(0) }
     },
     deeplink: async () => {
       tauri.lookups += 1
@@ -66,6 +67,20 @@ describe('the install pulse', () => {
     await store.pollPulse()
     expect(said.toasts).toEqual(['Zelda was uninstalled from Pixel'])
     expect(invalidated.keys.length).toBeGreaterThan(0)
+  })
+
+  it('says once what RomM sent here, and why something cannot be installed', async () => {
+    const store = useDownloadsStore()
+    pulse.requests = [
+      { action: 'install', game: 'Zelda', reason: '' },
+      { action: 'refused', game: '', reason: 'No game folder is set for Xbox.' },
+    ]
+    await store.pollPulse()
+    await store.pollPulse()
+    expect(said.toasts).toEqual([
+      'Zelda was sent from RomM and is downloading',
+      "A game was sent from RomM, but it can't be installed here. No game folder is set for Xbox.",
+    ])
   })
 
   it('invalidates the library when the queue empties, not on every idle pulse', async () => {

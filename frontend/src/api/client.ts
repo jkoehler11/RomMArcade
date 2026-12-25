@@ -176,6 +176,9 @@ export const api = {
   /** Ask a linked machine something; `phones.rs` has what it answers to. */
   machine: <T = unknown>(id: string, request_: Record<string, unknown>) =>
     request<T>('/api/arcades/manage', { method: 'POST', body: { id, request: request_ }, timeout: 75_000 }),
+  /** Asks RomM now, so it can take as long as RomM does. */
+  remoteInstalls: () =>
+    request<import('./types').RemoteInstallStatus>('/api/requests', { timeout: 60_000 }),
   phones: () => request<{ phones: import('./types').LinkedPhone[] }>('/api/phones'),
   phoneForget: (id: string) =>
     request<{ phones: import('./types').LinkedPhone[] }>(`/api/phones/${encodeURIComponent(id)}`, { method: 'DELETE' }),

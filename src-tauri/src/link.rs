@@ -681,19 +681,29 @@ pub fn default_route_address() -> Option<IpAddr> {
 
 /// The name this machine goes by on the network.
 pub fn machine_name() -> String {
-    let from_env = std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .ok();
-    let from_file = || {
-        ["/etc/hostname", "/proc/sys/kernel/hostname"]
-            .iter()
-            .find_map(|path| std::fs::read_to_string(path).ok())
-    };
+    let from_env = ["HOSTNAME", "COMPUTERNAME"].map(|key| std::env::var(key).ok());
     from_env
-        .or_else(from_file)
-        .map(|name| name.trim().to_string())
-        .filter(|name| !name.is_empty())
+        .into_iter()
+        .flatten()
+        .chain(system_name())
+        // A Mac adds what its network calls it by.
+        .map(|name| name.trim().trim_end_matches(".local").to_string())
+        .find(|name| !name.is_empty())
         .unwrap_or_else(|| "RomMArcade".to_string())
+}
+
+#[cfg(unix)]
+fn system_name() -> Option<String> {
+    let mut name = [0u8; 256];
+    let read = unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } == 0;
+    let end = name.iter().position(|byte| *byte == 0)?;
+    read.then(|| String::from_utf8_lossy(&name[..end]).into_owned())
+}
+
+/// Windows has it in the environment.
+#[cfg(not(unix))]
+fn system_name() -> Option<String> {
+    None
 }
 
 // -- the phone's side -------------------------------------------------------
@@ -861,6 +871,15 @@ mod tests {
             200,
             json!({"device_code": "dc1", "user_code": "WXYZ-1234", "expires_in": 600, "interval": 1}),
         )
+    }
+
+    /// A desktop session has no HOSTNAME, and every machine used to be called
+    /// RomMArcade in RomM because of it.
+    #[cfg(unix)]
+    #[test]
+    fn the_system_knows_this_machines_name() {
+        let name = system_name().unwrap();
+        assert!(!name.is_empty() && !name.contains('\0'), "{name:?}");
     }
 
     #[test]

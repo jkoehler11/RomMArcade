@@ -122,7 +122,7 @@ pub fn default_config() -> Value {
         "library": {"mode": "", "root": "", "bios_root": ""},
         "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "big_picture_theme": ""},
         "launch": {"detach": true, "keep_open": false, "display": "", "fullscreen": {}},
-        "downloads": {"concurrency": 2},
+        "downloads": {"concurrency": 2, "from_romm": true},
         "save_sync": {
             "enabled": true,
             "play_gate": true,
@@ -472,6 +472,11 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
             let start_exits = start_exits.unwrap_or_else(start_exits_game);
             return json!({"profile": profile, "start_exits_game": start_exits});
         }
+        "downloads" => {
+            if let Some(raw) = clean.get("from_romm").cloned() {
+                clean.insert("from_romm".to_string(), Value::Bool(truthy(&raw)));
+            }
+        }
         "launch" => {
             if let Some(Value::Object(table)) = clean.get("fullscreen").cloned() {
                 let mut out = Map::new();
@@ -743,6 +748,22 @@ pub fn own_account(server: &Value) -> Option<i64> {
     let mut rows = server["accounts"].as_array()?.iter();
     rows.any(|row| row["id"] == user && row["own"] == true)
         .then_some(user)
+}
+
+/// A short name for a sign-in that gives away neither token nor password:
+/// what RomM knows this machine as depends on how it signed in.
+pub fn sign_in_name(auth: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let mode = auth["mode"].as_str().unwrap_or("none");
+    let who = ["token", "username"]
+        .iter()
+        .find_map(|key| auth[*key].as_str())
+        .unwrap_or("");
+    let digest = Sha256::digest(format!("{mode}:{who}"));
+    digest[..6]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 pub fn auth_headers(auth: &Value) -> Vec<(String, String)> {
