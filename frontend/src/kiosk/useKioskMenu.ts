@@ -164,9 +164,10 @@ export function useKioskMenu(deps: Deps) {
     menu.value = {
       title: entry.name,
       items: () => {
-        const out: MenuItem[] = [
-          { id: 'open', label: 'Installed games', icon: 'list', hint: String(entry.games.length), run: () => deps.open(entry, 'installed') },
-        ]
+        const out: MenuItem[] = []
+        if (entry.count || !entry.missing) {
+          out.push({ id: 'open', label: 'Installed games', icon: 'list', hint: String(entry.games.length), run: () => deps.open(entry, 'installed') })
+        }
         if (entry.missing && deps.canChange.value) {
           out.push({ id: 'missing', label: 'Not installed', icon: 'download', hint: String(entry.missing), run: () => deps.open(entry, 'missing') })
         }

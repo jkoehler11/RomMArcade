@@ -1,8 +1,8 @@
 /**
- * What Big Picture walks through: the platforms with games on this machine,
- * oldest first, then everything played lately and every game.
+ * What Big Picture walks through: the platforms, oldest first, then everything played lately and every game.
  */
 import type { HistoryEntry, InstalledRom, Platform, Rom } from '@/api/types'
+import { plural } from '@/lib/format'
 import { companyName, OTHER_COMPANY } from '@/lib/platforms'
 import { byRelease, platformKeys, platformName, releasedOn } from '@/lib/platformReleases'
 import { platformTheme, themeKeys, type Theme } from './theme'
@@ -15,6 +15,7 @@ export interface ShelfEntry {
   maker: string
   /** `1991-08`; empty when nobody knows. */
   released: string
+  /** Games on this machine. */
   count: number
   games: Rom[]
   /** Games of the platform RomM has and this machine doesn't. */
@@ -23,6 +24,11 @@ export interface ShelfEntry {
   keys: string[]
   color: string
   platform?: Platform
+}
+
+/** How many games, for the line under the name. */
+export function tally(entry: ShelfEntry): string {
+  return entry.count || !entry.missing ? plural(entry.count, 'game') : `${plural(entry.missing, 'game')} to install`
 }
 
 /** An install row as the cards and the detail panel read it. */

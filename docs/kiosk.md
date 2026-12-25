@@ -32,8 +32,9 @@ typed by hand.
 
 **Platforms.** One platform fills the screen, and left and right go to the one before and the one
 after. They stand in the order they were first sold, so a shelf starts with the Atari 2600 and ends
-with the Switch. Only platforms with a game installed on this device are there. Recently played and
-All games come after the last platform.
+with the Switch. Every platform with games in RomM is there. One with nothing installed on this
+device says how many games it has to install, and opens on them. Recently played and All games come after the
+last platform.
 
 **Games.** Opening a platform lists its games. The highlighted game's banner fills most of the screen, with
 its cover, rating, release year, developer, genre, players and summary along the bottom. The platform's
@@ -50,7 +51,8 @@ RomM doesn't collect videos by default, because they take a lot of space. To get
 `video_normalized` (smaller files) or `video` to `scan.media` in RomM's `config.yml` and scan again. RomM also
 imports the videos ES-DE and LaunchBox have saved. RomMArcade streams them from RomM and keeps no copy. It
 plays `mp4`, `m4v` and `webm` files. On Linux it needs the same GStreamer plugins as the Jukebox, with an
-H.264 decoder, and Settings, Kiosk says when they are missing.
+H.264 decoder, and Settings, Kiosk says when they are missing. It also says when RomM can't use
+ScreenScraper.
 
 **Menus.** Holding A (or Enter, or the right mouse button) on a platform or a game opens its menu:
 
@@ -62,7 +64,7 @@ H.264 decoder, and Settings, Kiosk says when they are missing.
 that platform's games and in Big Picture. It shows the usual layout, so buttons changed in an emulator are
 not in it. Platforms whose games differ too much, such as arcade boards, show Big Picture's buttons only.
 
-A cabinet locked with a PIN shows installed games only. Its menus have Play and Controller layout, but
+A cabinet locked with a PIN shows only installed games, and the platforms that have some. Its menus have Play and Controller layout, but
 nothing that installs, removes or changes anything.
 
 The dates are RomMArcade's own table of first releases. A platform without one comes last, by name. A

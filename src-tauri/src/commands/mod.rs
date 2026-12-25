@@ -11,6 +11,7 @@ pub mod play;
 pub mod remote;
 pub mod requests;
 pub mod saves;
+pub mod scraper;
 pub mod search;
 pub mod settings;
 pub mod shelf;

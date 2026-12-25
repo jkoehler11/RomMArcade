@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /** Whether Big Picture plays the highlighted game's video, and with its sound. */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import ToggleSwitch from 'primevue/toggleswitch'
+import { api } from '@/api/client'
+import type { ScreenScraperStatus } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 
@@ -13,6 +15,19 @@ const sound = computed(() => Boolean(status.config.value?.ui?.big_picture_video_
 /** Linux plays through GStreamer, which can lack the pieces. */
 const lacking = computed(() => status.jukebox.value.video === false)
 const packages = computed(() => (status.jukebox.value.missing_packages || []).join(', ') || 'the GStreamer libav plugins')
+
+/** Why a scan in RomM brings no videos from ScreenScraper. */
+const SCRAPER: Partial<Record<ScreenScraperStatus['state'], string>> = {
+  off: 'RomM has no ScreenScraper account, so scans can\'t get videos from there. Add one in RomM\'s settings.',
+  credentials: 'RomM can\'t use ScreenScraper, so scans get no videos from there. It was built without ScreenScraper\'s developer credentials: set SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD for it, or use the official RomM image.',
+  unreachable: 'ScreenScraper refuses RomM or doesn\'t answer, so scans get no videos from there now. Check the ScreenScraper account in RomM.',
+}
+const scraper = ref('')
+onMounted(async () => {
+  try {
+    scraper.value = SCRAPER[(await api.screenscraper()).state] ?? ''
+  } catch { /* The rest of the card works without it. */ }
+})
 
 async function save(ui: Record<string, boolean>): Promise<void> {
   busy.value = true
@@ -44,6 +59,7 @@ async function save(ui: Record<string, boolean>): Promise<void> {
       <span>Play their sound</span>
     </label>
     <p v-if="lacking" class="note">This computer can't play videos yet. Install {{ packages }}, then restart RomMArcade.</p>
+    <p v-if="scraper" class="note" data-test="screenscraper-note">{{ scraper }} Videos from ES-DE or LaunchBox don't need it.</p>
     <p class="hint">The videos come from RomM, which doesn't collect them by default. To get them, add <code>video_normalized</code> to <code>scan.media</code> in RomM's <code>config.yml</code> and scan again.</p>
   </div>
 </template>

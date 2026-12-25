@@ -179,12 +179,35 @@ describe('installed and not installed', () => {
     await openMissing()
     expect(page.get('.bp-list-empty').text()).toContain('RomM didn\'t send')
     await key('ArrowRight')
+    expect(title()).toBe('PlayStation 2')
+  })
+
+  it('has the platforms with nothing installed, open on what can be installed', async () => {
+    await open()
+    await key('ArrowRight')
+    expect(title()).toBe('PlayStation 2')
+    expect(page.get('.kiosk-sub').text()).toContain('9 games to install')
+    await hold()
+    expect(menu()).toEqual(['Not installed', 'Emulator', 'Controller layout'])
+    await key('Escape')
+    await press()
+    expect(tabs()[1]).toContain('*')
+    expect(page.findAll('.bp-game').length).toBeGreaterThan(0)
+    // The next one has games here, so it is back on the tab that was picked.
+    await key('ArrowRight')
     expect(title()).toBe('Game Boy Advance')
+    expect(tabs()[0]).toContain('*')
+    // The empty tab can still be looked at.
+    await key('ArrowLeft')
+    await pad('lb')
+    expect(tabs()[0]).toContain('*')
+    expect(page.get('.bp-list-empty').text()).toContain('Nothing from this platform')
   })
 
   it('shows a locked cabinet its installed games only', async () => {
     mocks.lock = { enabled: true, platforms: [], has_pin: true }
     await open()
+    expect(page.get('.bp-years').text()).not.toContain('2000')
     await press()
     expect(tabs()).toEqual([])
     await hold()

@@ -235,6 +235,7 @@ pub fn run() {
             commands::core::core_pair_poll,
             permissions::core_server_permissions,
             commands::requests::core_requests,
+            commands::scraper::core_screenscraper,
             link::core_link_open,
             link::core_link_status,
             link::core_link_close,
