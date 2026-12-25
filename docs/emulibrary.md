@@ -65,6 +65,10 @@ names the same emulator and shows that emulator's account state, so switching fr
 RetroArch changes the account the tab reports — and switching RetroArch's core changes whether
 that account can earn anything.
 
+One game can have an emulator of its own, chosen in Big Picture's game menu and kept in
+`emulation.game_emulators`. Everything above then follows that one for this game, and the dropdown on its
+page changes it for the game alone.
+
 The dropdown lists every candidate, with `(not installed)` beside a build this machine does not
 have. Picking one before installing it is allowed and honest: the page then says it is missing and
 links to the Emulators page instead of silently launching a different one. **Automatic** clears the

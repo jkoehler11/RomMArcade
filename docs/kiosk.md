@@ -56,7 +56,8 @@ ScreenScraper.
 
 **Menus.** Holding A (or Enter, or the right mouse button) on a platform or a game opens its menu:
 
-- **A game:** play or install it, add it to favorites or Play Next, see the controller layout, uninstall it.
+- **A game:** play or install it, add it to favorites or Play Next, choose its emulator, see the controller
+  layout, uninstall it. The emulator is for that game only, on this device; **Same as the platform** undoes it.
   Uninstalling asks first.
 - **A platform:** open either tab, play a random game, choose the emulator, see the controller layout, choose
   Big Picture's theme or get one from the [theme store](themes.md).

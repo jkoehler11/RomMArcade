@@ -222,7 +222,7 @@ describe('a held A', () => {
     await press()
     await hold()
     expect(mocks.play).not.toHaveBeenCalled()
-    expect(menu()).toEqual(['Play', 'Add to favorites', 'Add to Play Next', 'Controller layout', 'Uninstall'])
+    expect(menu()).toEqual(['Play', 'Add to favorites', 'Add to Play Next', 'Emulator', 'Controller layout', 'Uninstall'])
     expect(ring()).toBe('Play')
     await pad('down')
     await pad('a')
@@ -259,6 +259,27 @@ describe('a held A', () => {
     expect(mocks.uninstall).toHaveBeenCalledWith(2, true)
     expect(page.findAll('.bp-game .n').map((row) => row.text())).toEqual(['Metroid'])
     expect(ring()).toBe('Metroid')
+  })
+
+  it('gives one game an emulator of its own, and takes it back', async () => {
+    let own = ''
+    mocks.rom.mockImplementation(async (id: number) => ({ rom: { id, name: 'x', platform_fs_slug: 'nes', mapping: { game_emulator: own } } }))
+    await open()
+    await press()
+    await hold()
+    expect(page.get('[data-item=emulator] .h').text()).toBe('RetroArch')
+    await pick('emulator')
+    expect(menu()).toEqual(['Same as the platform', 'RetroArch', 'ares'])
+    own = 'ares'
+    await pick('ares')
+    expect(mocks.emulationChooseEmulator).toHaveBeenLastCalledWith('nes', 'ares', 2)
+    expect(mocks.toast).toHaveBeenCalledWith('Contra uses ares.', 'good', 3500)
+    await hold()
+    expect(page.get('[data-item=emulator] .h').text()).toBe('ares')
+    await pick('emulator')
+    expect(page.get('[data-item=ares] .h').text()).toBe('In use')
+    await pick('platform')
+    expect(mocks.emulationChooseEmulator).toHaveBeenLastCalledWith('nes', '', 2)
   })
 
   it('opens the menu of a platform, and picks its emulator there', async () => {

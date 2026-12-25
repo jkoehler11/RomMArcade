@@ -52,7 +52,7 @@ const hasEmulatorIcon = computed(() => Boolean(
 ))
 const emulatorName = computed(() => `Plays with ${launcherName.value}`)
 const emulatorTitle = computed(() => (
-  mapping.value.emulator_choice
+  mapping.value.game_emulator || mapping.value.emulator_choice
     ? emulatorName.value
     : `Plays with ${launcherName.value} (Automatic)`
 ))

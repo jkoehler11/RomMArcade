@@ -20,7 +20,7 @@ use super::core::{
     active_client, active_server_id, emulation_core, emulation_status_from, fetch_detail_rom,
     hostname, int_of, or_empty, CommandError, CoreState,
 };
-use super::emulation::{away, ARCADE_FAMILIES};
+use super::emulation::{apply_game_emulator, away, ARCADE_FAMILIES};
 use super::installs::platform_of;
 use super::shelf::{first, Query};
 use crate::domain::config::{sign_in_name, truthy, ConfigStore};
@@ -324,6 +324,14 @@ impl<'a> Game<'a> {
         let keys = ["platform_fs_slug", "platform_slug", "platform_id"];
         let platform = platform_of(core, &keys.map(|key| or_empty(rom.get(key))))?;
         let mut mapping = platform.map_or(Value::Null, |mut row| row["local"].take());
+        let slug = or_empty(rom.get("platform_fs_slug"));
+        let slug = if slug.is_empty() {
+            or_empty(rom.get("platform_slug"))
+        } else {
+            slug
+        };
+        let own = config.game_emulators().remove(&rom_id).unwrap_or_default();
+        apply_game_emulator(core, &own, &slug, &mut mapping);
         if let Some(folder) = own_folder(config, &core.play.data) {
             if mapping["launcher"] == "retroarch" {
                 mapping["states_root"] = json!(launching::own_states(&folder));
@@ -1759,6 +1767,52 @@ mod tests {
         assert_eq!(head_of(&rows, "autosave").unwrap()["id"], 2);
         assert_eq!(head_of(&rows, "").unwrap()["id"], 3);
         assert!(head_of(&rows, "deck").is_none());
+    }
+
+    /// Launches, saves and states all start from what this opens.
+    #[test]
+    fn a_game_opens_with_the_emulator_chosen_for_it() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buffer = [0u8; 8192];
+                let read = stream.read(&mut buffer).unwrap_or(0);
+                let asked = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                let path = asked.split(' ').nth(1).unwrap_or("");
+                let answer = if path.starts_with("/api/platforms") {
+                    json!([{"id": 3, "slug": "psx", "fs_slug": "psx", "name": "PlayStation"}])
+                } else if path.starts_with("/api/users/me") {
+                    json!({"id": 1, "username": "me"})
+                } else {
+                    let id = if path.contains("/8") { 8 } else { 7 };
+                    json!({"id": id, "name": "Game", "platform_id": 3, "platform_slug": "psx",
+                        "platform_fs_slug": "psx", "fs_name": "Game.chd",
+                        "files": [{"file_name": "Game.chd", "is_top_level": true, "category": "game"}]})
+                };
+                let body = answer.to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let dir = super::super::core::tests::temp_dir("game-opens");
+        let core = std::sync::Arc::new(super::super::core::tests::core_for(&dir, &url));
+        let choose = |body: Value| {
+            super::super::emulation::choose_emulator_from(&core, "psx", &body).unwrap();
+        };
+        choose(json!({"emulator": "retroarch"}));
+        choose(json!({"emulator": "duckstation", "rom": 7}));
+        let opened = |id| Game::open(&core, id).unwrap().mapping;
+        assert_eq!(opened(7)["launcher"], "duckstation");
+        assert_eq!(opened(8)["launcher"], "retroarch");
+        choose(json!({"emulator": "", "rom": 7}));
+        assert_eq!(opened(7)["launcher"], "retroarch");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

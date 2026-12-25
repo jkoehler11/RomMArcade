@@ -134,13 +134,14 @@ RomMArcade has one emulator-management provider: **EmuLibrary**. It supplies emu
 BIOS/system-file checks, local save discovery, named configs, explicit install plans, directory
 layout, update checks and launch argv. It ships inside the app.
 
-The per-installation config carries one switch and the emulator remembered per platform:
+The per-installation config carries one switch and the emulators remembered per platform and per game:
 
 ```json
 {
   "emulation": {
     "enabled": true,
-    "platform_emulators": { "psx": "retroarch", "gc": "dolphin" }
+    "platform_emulators": { "psx": "retroarch", "gc": "dolphin" },
+    "game_emulators": { "srv1:42": "duckstation" }
   }
 }
 ```
@@ -154,6 +155,10 @@ platform offers more than one emulator).
 An empty or missing entry means EmuLibrary's own choice: the platform's default when installed,
 otherwise the first installed build. Keys are EmuLibrary platform ids, so RomM's `ngc` is stored as
 `gc`. Clearing the last entry removes the key; the switch's payload cannot erase the table.
+
+`emulation.game_emulators` holds the games that have an emulator of their own, chosen in Big Picture's game
+menu. Keys are the server's id and RomM's game id. It wins over the platform's for launches, save sync and
+save states. While a game has one, **Play with** on its page changes that one.
 
 **Settings → About** and `rommarcade status` say whether EmuLibrary is running, and why not.
 

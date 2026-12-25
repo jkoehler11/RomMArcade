@@ -402,14 +402,25 @@ impl Shelf {
 
     fn rows(&self, core: &CoreState, roms: &[&Value]) -> Vec<Value> {
         let ids: Vec<i64> = roms.iter().map(|rom| int_of(rom.get("id"))).collect();
+        let own = core.status.config().game_emulators();
         roms.iter()
             .zip(core.state.marks(&ids))
-            .map(|(rom, (installed, played))| self.row(rom, installed, played))
+            .map(|(rom, (installed, played))| {
+                let emulator = own.get(&int_of(rom.get("id"))).map_or("", String::as_str);
+                self.row(core, rom, installed, played, emulator)
+            })
             .collect()
     }
 
     /// `enrich_rom` without its detail half.
-    fn row(&self, rom: &Value, installed: Option<Value>, played: bool) -> Value {
+    fn row(
+        &self,
+        core: &CoreState,
+        rom: &Value,
+        installed: Option<Value>,
+        played: bool,
+        emulator: &str,
+    ) -> Value {
         let slug = or_empty(rom.get("platform_fs_slug"));
         let slug = if slug.is_empty() {
             or_empty(rom.get("platform_slug"))
@@ -422,7 +433,16 @@ impl Shelf {
             self.platform(&slug)
         };
         let platform = platform.unwrap_or(&Value::Null);
-        let mapping = &platform["local"];
+        let mut own = Value::Null;
+        if !emulator.is_empty() {
+            own = platform["local"].clone();
+            super::emulation::apply_game_emulator(core, emulator, &slug, &mut own);
+        }
+        let mapping = if own.is_null() {
+            &platform["local"]
+        } else {
+            &own
+        };
         let file = rom_file(rom).unwrap_or(Value::Null);
         let id = int_of(rom.get("id"));
         let either = |left: String, right: String| if left.is_empty() { right } else { left };
@@ -488,6 +508,7 @@ fn public_mapping(mapping: &Value) -> Value {
         "storage_folder",
         "core",
         "emulator_choice",
+        "game_emulator",
         "states_root",
         "source",
     ] {

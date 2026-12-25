@@ -459,6 +459,8 @@ export interface PlatformMapping {
   /** Android: installed, but as the build that has no core for this platform. */
   other_build?: boolean
   emulator_choice?: string
+  /** Chosen for this game alone; `launcher` is then this one. */
+  game_emulator?: string
   emulators?: EmulatorCandidate[]
   states_root?: string
   source?: string

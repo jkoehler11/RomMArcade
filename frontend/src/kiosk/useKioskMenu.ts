@@ -75,13 +75,45 @@ export function useKioskMenu(deps: Deps) {
   function openGame(rom: Rom, entry?: ShelfEntry): void {
     // An installed game's row doesn't say what lists it is on; RomM does.
     const lists = ref<{ favorite: boolean; next: boolean } | null>(null)
+    const emulators = ref<{ slug: string; own: string; platform: string; offered: Emulator[] } | null>(null)
     if (deps.canChange.value) {
       void client.fetchQuery({ queryKey: keys.rom(rom.id), queryFn: () => api.rom(rom.id).then((answer) => answer.rom), staleTime: 30_000 })
-        .then((detail) => { lists.value = { favorite: Boolean(detail?.favorite), next: Boolean(detail?.play_next) } })
-        .catch(() => { /* The two entries stay unavailable. */ })
+        .then(async (detail) => {
+          lists.value = { favorite: Boolean(detail?.favorite), next: Boolean(detail?.play_next) }
+          const slug = detail?.platform_fs_slug || detail?.platform_slug || rom.platform_fs_slug || rom.platform_slug || ''
+          if (!slug) return
+          const answer = await api.emulationPlatform(slug)
+          const offered = (answer.emulators ?? []).filter((one) => one.installed)
+          emulators.value = {
+            slug,
+            own: detail?.mapping?.game_emulator ?? '',
+            platform: offered.find((one) => one.id === answer.emulator?.id)?.name ?? answer.emulator?.name ?? '',
+            offered,
+          }
+        })
+        .catch(() => { /* What they fill in stays unavailable. */ })
     }
     const mark = (work: () => Promise<unknown>, done: string): void => {
       void change(work, done).then(() => client.invalidateQueries({ queryKey: keys.rom(rom.id) }))
+    }
+    const pickEmulator = (): void => {
+      const now = emulators.value
+      if (!now) return
+      const row = (id: string, label: string, hint: string, done: string): MenuItem => ({
+        id: id || 'platform',
+        label,
+        icon: id === now.own ? 'check' : 'chip',
+        hint: id && id === now.own ? 'In use' : hint,
+        run: () => mark(() => api.emulationChooseEmulator(now.slug, id, rom.id), done),
+      })
+      menu.value = {
+        title: `Emulator for ${rom.name}`,
+        note: 'Another emulator may not see the saves this game already has.',
+        items: () => [
+          row('', 'Same as the platform', now.platform, `${rom.name} uses its platform's emulator.`),
+          ...now.offered.map((one) => row(one.id, one.name, '', `${rom.name} uses ${one.name}.`)),
+        ],
+      }
     }
     menu.value = {
       title: rom.name,
@@ -105,6 +137,18 @@ export function useKioskMenu(deps: Deps) {
             icon: 'list',
             disabled: !now,
             run: () => mark(() => api.setPlayNext(rom.id, !now?.next), now?.next ? `${rom.name} is off Play Next.` : `${rom.name} is in Play Next.`),
+          })
+        }
+        if (deps.canChange.value) {
+          const now = emulators.value
+          out.push({
+            id: 'emulator',
+            label: 'Emulator',
+            icon: 'chip',
+            hint: now ? now.offered.find((one) => one.id === now.own)?.name ?? (now.own || now.platform) : '',
+            // One emulator is no choice, unless there is an old one to undo.
+            disabled: !now || (now.offered.length < 2 && !now.own),
+            run: pickEmulator,
           })
         }
         out.push({ id: 'controller', label: 'Controller layout', icon: 'controller', run: () => deps.controller(entry, rom) })

@@ -13,8 +13,8 @@ use serde_json::{json, Map, Value};
 
 use super::bios::add_bios_regions;
 use super::core::{
-    emulation_core, emulation_status_from, emulator_choice, require_emulation_core, CommandError,
-    CoreState,
+    emulation_core, emulation_status_from, emulator_choice, int_of, require_emulation_core,
+    CommandError, CoreState,
 };
 use crate::domain::cheevos::AccountStore;
 use crate::domain::config::{py_string, truthy, ConfigStore};
@@ -192,6 +192,48 @@ pub fn platform_mapping(
     Ok(Some(mapping))
 }
 
+/// Make a platform row's `local` block this game's: the emulator chosen for the
+/// game, when it has one, with the core, BIOS and folders that go with it.
+/// `emulator_choice` stays the platform's.
+pub fn apply_game_emulator(core: &CoreState, chosen: &str, slug: &str, local: &mut Value) {
+    let config = core.status.config();
+    if chosen.is_empty() || !local.is_object() || local["enabled"] == false {
+        return;
+    }
+    let mapping = match platform_mapping(&core.native, config, slug, Some(chosen)) {
+        Ok(Some(mapping)) => mapping,
+        Ok(None) => return,
+        Err(error) => {
+            println!("rommarcade: EmuLibrary mapping failed for {slug}: {error}");
+            return;
+        }
+    };
+    // An emulator the library stopped listing leaves the platform's in place.
+    if mapping["emulator"]["id"] != chosen {
+        return;
+    }
+    let Value::Object(own) = public_mapping(&mapping, true) else {
+        return;
+    };
+    for (key, value) in own {
+        // The game's folder is the platform's, whatever plays it.
+        if ![
+            "emulator_choice",
+            "installed_count",
+            "exists",
+            "dir",
+            "path",
+        ]
+        .contains(&key.as_str())
+        {
+            local[key] = value;
+        }
+    }
+    local["game_emulator"] = json!(chosen);
+    local["fullscreen_flag"] = json!(!launching::flags_for(chosen).is_empty());
+    local["ready"] = json!(truthy(&local["exists"]) && truthy(&local["launcher"]));
+}
+
 /// The mapping fields a page may rely on.
 pub fn public_mapping(mapping: &Value, enabled: bool) -> Value {
     let string = |key: &str| json!(mapping[key].as_str().unwrap_or(""));
@@ -292,6 +334,8 @@ pub fn platform_from(core: &CoreState, platform: &str) -> Result<Value, CommandE
 }
 
 /// Remember one platform's emulator, or clear it back to the library's pick.
+/// With a `rom` it is that game's alone, and clearing it goes back to the
+/// platform's.
 pub fn choose_emulator_from(
     core: &CoreState,
     platform: &str,
@@ -319,6 +363,16 @@ pub fn choose_emulator_from(
             400,
             format!("{requested} is not an emulator EmuLibrary lists for {name}."),
         ));
+    }
+    if body.get("rom").is_some_and(|rom| !rom.is_null()) {
+        let rom = int_of(body.get("rom"));
+        if rom <= 0 {
+            return Err(CommandError::new(400, "That is not a game."));
+        }
+        config
+            .set_game_emulator(rom, &requested)
+            .map_err(CommandError::from_config)?;
+        return Ok(json!({"platform": id, "rom": rom, "game_emulator": requested}));
     }
     config
         .set_platform_emulator(id, &requested)
@@ -810,6 +864,50 @@ mod tests {
         assert_eq!(
             platform_from(&core, "no-such-console").unwrap()["known"],
             false
+        );
+    }
+
+    #[test]
+    fn a_games_own_emulator_replaces_its_platforms_for_that_game() {
+        let core = core("game-emulator");
+        let choose = |body: Value| choose_emulator_from(&core, "psx", &body);
+        choose(json!({"emulator": "retroarch"})).unwrap();
+        let answer = choose(json!({"emulator": "duckstation", "rom": 7})).unwrap();
+        assert_eq!(answer["game_emulator"], "duckstation");
+        assert_eq!(
+            platform_from(&core, "psx").unwrap()["emulator"]["id"],
+            "retroarch"
+        );
+
+        let chosen = core.status.config().game_emulators();
+        let config = core.status.config();
+        let row = platform_mapping(&core.native, config, "psx", None)
+            .unwrap()
+            .unwrap();
+        let platform = public_mapping(&row, true);
+        let mut local = platform.clone();
+        apply_game_emulator(&core, &chosen[&7], "psx", &mut local);
+        assert_eq!(local["launcher"], "duckstation");
+        assert_eq!(local["game_emulator"], "duckstation");
+        assert_eq!(local["emulator_choice"], "retroarch");
+        assert_eq!(local["path"], platform["path"]);
+
+        // One the platform doesn't list leaves the platform's in place.
+        let mut local = platform.clone();
+        apply_game_emulator(&core, "azahar", "psx", &mut local);
+        assert_eq!(local, platform);
+
+        for body in [
+            json!({"emulator": "azahar", "rom": 7}),
+            json!({"emulator": "", "rom": 0}),
+        ] {
+            assert_eq!(choose(body).unwrap_err().status, 400);
+        }
+        choose(json!({"emulator": "", "rom": 7})).unwrap();
+        assert!(config.game_emulators().is_empty());
+        assert_eq!(
+            platform_from(&core, "psx").unwrap()["emulator_choice"],
+            "retroarch"
         );
     }
 
