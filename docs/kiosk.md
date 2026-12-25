@@ -160,8 +160,8 @@ to summon.
 
 A game launched from Big Picture runs as a game session. The launcher window
 steps out of the way while the emulator runs, the emulator gets the controller,
-and the cabinet returns when the emulator exits. Press **Start** while the game
-runs to end the emulator and come back to Big Picture. Settings, Controllers has
+and the cabinet is back in front, full screen, when the emulator exits. Press
+**Start** while the game runs to end the emulator and come back to Big Picture. Settings, Controllers has
 the switch for that gesture, **Start exits the running game**. On a Steam Deck it is
 off unless you turn it on, so Start goes to the game.
 
