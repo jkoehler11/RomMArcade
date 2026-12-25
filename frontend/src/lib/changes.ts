@@ -276,6 +276,14 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'RetroArch now covers NUON, HyperScan, Uzebox, Enterprise, Elektronika BK, Cassette Vision, P2000T and the Dreamcast VMU.' },
     { text: 'RPCS4 is no longer offered for PlayStation 4, because it can\'t be told which game to start. shadPS4 takes its place.' },
   ],
+  '0.29.1': [
+    { text: 'Games can be sent here from RomM: choose Install on device in a game\'s menu there. It needs RomM 5.4 and a paired machine; Settings, Server shows if this one is ready.' },
+    { text: 'Big Picture comes back in front, full screen, when a game ends.', bigPicture: true },
+    { text: 'Big Picture shows one platform at a time, with its installed games and the ones you can still install.', bigPicture: true },
+    { text: 'In Big Picture, hold A on a platform or a game for its menu, which can also show what each controller button does.', bigPicture: true },
+    { text: 'Big Picture takes themes: pick one in Settings, Kiosk, or make your own.', bigPicture: true },
+    { text: 'RomM lists a newly paired machine by its own name instead of the server\'s.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
