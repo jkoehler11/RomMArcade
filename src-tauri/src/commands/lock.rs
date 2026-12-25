@@ -49,6 +49,7 @@ const OPEN_COMMANDS: &[&str] = &[
     // Reads.
     "core_server_permissions",
     "core_requests",
+    "core_screenscraper",
     "core_achievements",
     "core_collection_get",
     "core_collection_roms",

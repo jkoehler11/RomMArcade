@@ -7,7 +7,7 @@ import { ref } from 'vue'
 const mocks = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   jukebox: { ready: true, video: true } as Record<string, unknown> | undefined,
-  saveConfig: vi.fn(async () => {}), play: vi.fn(),
+  saveConfig: vi.fn(async () => {}), play: vi.fn(), screenscraper: vi.fn(async () => ({ state: 'ok' })),
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
 vi.mock('@/composables/useStatus', () => ({
@@ -25,6 +25,7 @@ vi.mock('@/api/client', () => ({
     // The third has none.
     rom: async (id: number) => ({ rom: { id, name: `Game ${id}`, hero: `/api/hero/${id}`, video: Number(id) < 3 ? `/api/video/${id}` : '' } }),
     romPlaytime: async () => ({ playtime: {} }), windowFullscreen: async () => ({ supported: true }), play: mocks.play,
+    screenscraper: mocks.screenscraper,
   },
 }))
 
@@ -180,4 +181,20 @@ it('Settings saves both choices and names what Linux lacks', async () => {
   await flushPromises()
   await card.get('[data-test=big-picture-video-sound]').trigger('click')
   expect(mocks.saveConfig).toHaveBeenLastCalledWith({ ui: { big_picture_video_sound: true } })
+})
+
+it('Settings says why RomM gets no videos from ScreenScraper, and nothing when it can', async () => {
+  mocks.jukebox = { ready: true, video: true }
+  const note = async (state: string): Promise<string> => {
+    mocks.screenscraper.mockResolvedValueOnce({ state })
+    const card = mount(BigPictureVideo, { global: { stubs: { ToggleSwitch: true } } })
+    await flushPromises()
+    const found = card.find('[data-test=screenscraper-note]')
+    return found.exists() ? found.text() : ''
+  }
+  expect(await note('credentials')).toContain('SCREENSCRAPER_DEV_ID')
+  expect(await note('off')).toContain('no ScreenScraper account')
+  expect(await note('unreachable')).toContain('Check the ScreenScraper account')
+  expect(await note('ok')).toBe('')
+  expect(await note('')).toBe('')
 })

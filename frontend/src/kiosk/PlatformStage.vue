@@ -10,8 +10,7 @@ import { computed, ref, watch } from 'vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import CoverImage from '@/components/ui/CoverImage.vue'
 import PlatformArt from '@/components/ui/PlatformArt.vue'
-import { plural } from '@/lib/format'
-import type { ShelfEntry } from './shelf'
+import { tally, type ShelfEntry } from './shelf'
 import { imageUrl, type Theme } from './theme'
 
 const props = defineProps<{ shelf: ShelfEntry[]; index: number; theme: Theme }>()
@@ -23,7 +22,7 @@ const current = computed(() => props.shelf[props.index] as ShelfEntry)
 const facts = computed(() => [
   current.value.released.slice(0, 4),
   current.value.maker,
-  plural(current.value.count, 'game'),
+  tally(current.value),
 ].filter(Boolean))
 const spoken = computed(() => `${current.value.name}, ${facts.value.join(', ')}. ${props.index + 1} of ${props.shelf.length}.`)
 
@@ -91,7 +90,7 @@ watch(() => props.index, () => {
         class="bp-platform"
         type="button"
         data-kiosk-item
-        :aria-label="`Open ${current.name}, ${plural(current.count, 'game')}`"
+        :aria-label="`Open ${current.name}, ${tally(current)}`"
         @click="emit('open')"
         @contextmenu.prevent="emit('menu')"
       >

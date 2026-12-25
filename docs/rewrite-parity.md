@@ -231,6 +231,7 @@ an existing cache is used.
 | POST | `/api/player` | ported | `core_player_update` | `domain/player.rs`: `PlayerState::update`; `mpris.rs` publishes it on the session bus (Linux). Open while locked: it is sent every second and would keep an unlock alive |
 | GET | `/api/player/command` | ported | `core_player_command` | `domain/player.rs`: `PlayerState::take_command` |
 | GET | `/api/requests` | ported | `core_requests` | `commands/requests.rs`: whether RomM can send games here (`enabled`, `state`, `device`); not in the Python app |
+| GET | `/api/screenscraper` | ported | `core_screenscraper` | `commands/scraper.rs`: whether RomM can use ScreenScraper (`state`); not in the Python app |
 | GET | `/api/pulse` | ported | `core_pulse` | `commands/installs.rs`, `domain/downloads.rs` |
 | GET | `/api/roms` | ported | `core_roms` | `commands/shelf.rs`: `roms_from` |
 | GET | `/api/roms/({id})` | ported | `core_rom` | `commands/platforms.rs`: `rom_from` |

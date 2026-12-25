@@ -347,6 +347,7 @@ export function routeToCommand(
     return invocation(`core_arcade_${arcadeRoute[1]}`, { body: body ?? {} })
   }
   if (upper === 'GET' && path === '/api/requests') return invocation('core_requests', {})
+  if (upper === 'GET' && path === '/api/screenscraper') return invocation('core_screenscraper', {})
   if (upper === 'GET' && path === '/api/phones') return invocation('core_phones', {})
   const phoneRoute = path.match(/^\/api\/phones\/([^/]+)$/)
   if (upper === 'DELETE' && phoneRoute) {

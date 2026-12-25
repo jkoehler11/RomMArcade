@@ -179,6 +179,9 @@ export const api = {
   /** Asks RomM now, so it can take as long as RomM does. */
   remoteInstalls: () =>
     request<import('./types').RemoteInstallStatus>('/api/requests', { timeout: 60_000 }),
+  /** Asks RomM now, and RomM asks ScreenScraper. */
+  screenscraper: () =>
+    request<import('./types').ScreenScraperStatus>('/api/screenscraper', { timeout: 60_000 }),
   phones: () => request<{ phones: import('./types').LinkedPhone[] }>('/api/phones'),
   phoneForget: (id: string) =>
     request<{ phones: import('./types').LinkedPhone[] }>(`/api/phones/${encodeURIComponent(id)}`, { method: 'DELETE' }),

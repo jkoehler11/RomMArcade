@@ -843,6 +843,11 @@ export interface RemoteInstallStatus {
   device?: string | null
 }
 
+/** `GET /api/screenscraper`: what keeps RomM from ScreenScraper; empty when RomM doesn't say. */
+export interface ScreenScraperStatus {
+  state: '' | 'ok' | 'off' | 'credentials' | 'unreachable'
+}
+
 export interface PhoneNotice {
   action: 'uninstall' | 'unlink'
   phone: string

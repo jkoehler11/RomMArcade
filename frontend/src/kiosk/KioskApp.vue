@@ -145,7 +145,8 @@ const playable = computed<Platform[]>(() => {
   return (platformsQuery.data.value?.platforms || []).filter((platform) =>
     platform.is_game_platform !== false
     && Number(platform.game_count ?? platform.rom_count) > 0
-    && Number(platform.local?.installed_count) > 0
+    // One with nothing installed is there to install from.
+    && (canChange.value || Number(platform.local?.installed_count) > 0)
     && (!allow.value.size || allow.value.has(platform.fs_slug || platform.slug)),
   )
 })
@@ -208,9 +209,16 @@ const canChange = computed(() => {
   const lock = status.status.value?.lock ?? status.status.value?.kiosk
   return Boolean(lock) && (!lock?.enabled || !lock.has_pin || lock.authorized === true)
 })
+/** The tab a person is going through the platforms on. */
 const pickedTab = ref<ListTab>('installed')
+/** The tab this platform is on: one with nothing installed opens on the other. */
+const openTab = ref<ListTab>('installed')
+watch(() => opened.value?.key, () => {
+  const entry = opened.value
+  openTab.value = entry?.platform && !entry.count ? 'missing' : pickedTab.value
+}, { immediate: true })
 const hasTabs = computed(() => Boolean(opened.value?.platform) && canChange.value)
-const tab = computed<ListTab>(() => (hasTabs.value ? pickedTab.value : 'installed'))
+const tab = computed<ListTab>(() => (hasTabs.value ? openTab.value : 'installed'))
 
 const LIBRARY_PAGE = 500
 const missingSlug = computed(() => (tab.value === 'missing' ? opened.value?.key ?? '' : ''))
@@ -333,6 +341,7 @@ function openMenu(): void {
 function showTab(which: ListTab, onTab = false): boolean {
   if (!hasTabs.value || which === tab.value) return false
   pickedTab.value = which
+  openTab.value = which
   void nextTick(() => (onTab ? focusTab() : focusFirst()))
   return true
 }
@@ -1732,9 +1741,13 @@ onBeforeUnmount(() => {
         <h2>This Big Picture is limited to platforms your RomM library no longer has.</h2>
         <p>Change it in Settings on the desktop.</p>
       </div>
+      <div v-else-if="canChange && platformsQuery.data.value" class="kiosk-empty">
+        <h2>There are no games in your RomM library yet.</h2>
+        <p>Add some in RomM and scan them, and their platforms show up here.</p>
+      </div>
       <div v-else class="kiosk-empty">
         <h2>{{ tv ? 'No games on this TV yet.' : 'This cabinet has no games installed yet.' }}</h2>
-        <p v-if="tv">Install them from the RomMArcade app on the phone that set up this TV, or press OK to open the library here.</p>
+        <p v-if="tv">Install them from the RomMArcade app on the phone that set up this TV, or leave Big Picture and do it here.</p>
         <p v-else>An operator can install them from the library, or leave Big Picture and do it here.</p>
       </div>
     </section>

@@ -102,6 +102,7 @@ commands.allow = [
   "core_pair_poll",
   "core_server_permissions",
   "core_requests",
+  "core_screenscraper",
   "core_link_open",
   "core_link_status",
   "core_link_close",

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   toast: vi.fn(),
   installs: [] as Array<Record<string, unknown>>,
+  library: true, lock: { enabled: false } as Record<string, unknown>,
   wait: undefined as Promise<void> | undefined,
 }))
 vi.mock('@/lib/tauri', async (original) => ({
@@ -20,15 +21,15 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: mocks.toast }) }))
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
-    status: ref({ configured: true, server: {}, lock: { enabled: false } }),
+    status: ref({ configured: true, server: {}, lock: mocks.lock }),
     fatal: ref(''), config: ref({}), load: async () => {}, refreshStatus: async () => {},
   }),
 }))
 vi.mock('@/api/client', () => ({
   api: {
     platforms: async () => (await mocks.wait, {
-      platforms: mocks.installs.length
-        ? [{ id: 1, fs_slug: 'snes', display_name: 'SNES', game_count: 9, local: { installed_count: 1 } }] : [],
+      platforms: mocks.library
+        ? [{ id: 1, fs_slug: 'snes', display_name: 'SNES', game_count: 9, local: { installed_count: mocks.installs.length } }] : [],
     }),
     roms: async () => ({ items: [] }),
     installs: async () => ({ installs: mocks.installs, history: [] }),
@@ -59,6 +60,8 @@ describe('Big Picture on a TV', () => {
     window.history.replaceState(null, '', '/bigpicture?free=1')
     window.location.hash = ''
     mocks.installs = [{ rom_id: 7, name: 'Chrono Trigger', platform: 'snes', size: 1 }]
+    mocks.library = true
+    mocks.lock = { enabled: false }
     mocks.play.mockResolvedValue({ launcher: 'retroarch' })
     mocks.invoke.mockResolvedValue({ handled: true })
   })
@@ -73,11 +76,12 @@ describe('Big Picture on a TV', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout', 'clearInterval', 'clearTimeout'] })
     try {
       const page = await open()
-      expect(page.text()).toContain('No games on this TV yet')
+      expect(page.get('.kiosk-sub').text()).toContain('9 games to install')
       mocks.installs = [{ rom_id: 7, name: 'Bubble Bobble', platform: 'snes', size: 1 }]
       await vi.advanceTimersByTimeAsync(10_500)
       await flushPromises()
-      expect(page.text()).not.toContain('No games on this TV yet')
+      expect(page.get('.kiosk-sub').text()).toContain('1 game')
+      expect(page.get('.kiosk-sub').text()).not.toContain('install')
       await page.get('.bp-platform').trigger('click')
       expect(page.text()).toContain('Bubble Bobble')
     } finally {
@@ -145,10 +149,18 @@ describe('Big Picture on a TV', () => {
     expect(pressTvBack()).toBe(false)
   })
 
-  it('points a TV with no games at the phone and the library', async () => {
+  it('points a locked TV with no games at the phone', async () => {
     mocks.installs = []
+    mocks.lock = { enabled: true, has_pin: true }
     const page = await open()
     expect(page.text()).toContain('No games on this TV yet.')
+  })
+
+  it('says so when RomM itself has no games', async () => {
+    mocks.installs = []
+    mocks.library = false
+    const page = await open()
+    expect(page.text()).toContain('no games in your RomM library yet')
     expect(page.get('[data-kiosk-exit]').text()).toBe('Library')
   })
 })
