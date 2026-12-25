@@ -16,6 +16,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useEventListener, useLocalStorage, useElementSize } from '@vueuse/core'
+// The icon the app is installed with, so that there is only one.
+import appIcon from '../../../../src-tauri/icons/128x128.png'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useStatusStore } from '@/composables/useStatus'
@@ -228,7 +230,7 @@ onBeforeUnmount(() => {
       <!-- The rail owns the brand in every width, level with the window
            controls (RecompLaunches arrangement; no separate strip). -->
       <RouterLink class="brand" to="/" aria-label="RomMArcade library">
-        <span class="brand-glyph"><AppIcon name="cart" :size="18" /></span>
+        <img class="brand-glyph" :src="appIcon" alt="">
         <span class="brand-text"><b>RomM</b><em>Arcade</em></span>
       </RouterLink>
       <button

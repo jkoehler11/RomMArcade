@@ -107,13 +107,7 @@ a { color: inherit; text-decoration: none; }
   backdrop-filter: var(--panel-blur) saturate(1.2);
 }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; }
-.brand-glyph {
-  width: 34px; height: 34px; border-radius: 8px;
-  display: grid; place-items: center;
-  color: var(--on-accent);
-  background: linear-gradient(140deg, var(--cyan), color-mix(in srgb, var(--cyan) 72%, var(--amber)) 55%, var(--magenta));
-}
-.brand-glyph svg { width: 19px; height: 19px; fill: currentColor; }
+.brand-glyph { width: 34px; height: 34px; flex: none; }
 .brand-text { display: flex; align-items: baseline; font-size: 19px; letter-spacing: -.02em; }
 .brand-text b { font-weight: 800; }
 .brand-text em { font-style: normal; font-weight: 800; color: var(--cyan); }
