@@ -58,6 +58,29 @@ else. Servers you added stay in the list, and installed games are never touched.
 RomM's device flow gives this machine its own revocable token. A pasted client token or HTTP Basic
 credentials are also supported. Tokens are stored in the per-installation config directory.
 
+## Installs sent from RomM
+
+RomM 5.4 and newer can send a game to a device: open the game's menu in RomM, choose **Install on
+device** and pick the machine. RomMArcade downloads it like any other game, and RomM tells you when it
+is installed, or why it couldn't be.
+
+1. Pair this machine with RomM. RomM only sends games to a paired device, so a machine that signs in
+   with a password or a pasted token has to be paired once. **Settings → Server → Installs from RomM**
+   has the button when it is needed.
+2. Leave **Accept games sent from RomM** on. It is on by default, and the line under it says whether
+   RomM can reach this machine.
+
+- RomMArcade has to be running. Its window can be closed to the tray. It asks RomM every 30 seconds.
+- RomM keeps a request for 2 days unless the server sets another time, so a machine that is off gets
+  the game when it starts again.
+- Games go to the account that is signed in now. A request sent to another account waits until that
+  account is signed in here.
+- Cancel the request in RomM and the download stops here within about 10 seconds. Cancel it here and
+  RomM is told.
+- RomM doesn't offer this for Windows games unless the server allows them.
+
+The setting is `downloads.from_romm` in `config.json`.
+
 ## Deep links
 
 ```text

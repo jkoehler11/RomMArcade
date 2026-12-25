@@ -367,7 +367,11 @@ export interface AppConfig {
   /** How this machine is played, chosen on the first screen (#623). */
   setup?: { machine?: 'arcade' | 'desktop' | ''; finished?: boolean }
   launch?: { detach?: boolean; keep_open?: boolean; display?: string; fullscreen?: Record<string, boolean> }
-  downloads?: { concurrency?: number }
+  downloads?: {
+    concurrency?: number
+    /** Take games sent from RomM's own page; on unless it was turned off. */
+    from_romm?: boolean
+  }
   save_sync?: { enabled?: boolean; play_gate?: boolean; conflicts?: string; states_enabled?: boolean; devices?: Record<string, unknown> }
   highscores?: {
     enabled?: boolean
@@ -820,6 +824,23 @@ export interface Pulse {
   installs?: InstalledRom[]
   /** What linked phones did on this machine since the last pulse. */
   phones?: PhoneNotice[]
+  /** Games RomM sent to this machine since the last pulse. */
+  requests?: RequestNotice[]
+}
+
+export interface RequestNotice {
+  action: 'install' | 'refused'
+  game?: string
+  /** Why it can't be installed here. */
+  reason?: string
+}
+
+/** `GET /api/requests`: whether RomM can send games to this machine. */
+export interface RemoteInstallStatus {
+  enabled: boolean
+  state: 'unknown' | 'off' | 'on' | 'pair' | 'old' | 'disabled' | 'offline' | 'storage'
+  /** What RomM calls this machine. */
+  device?: string | null
 }
 
 export interface PhoneNotice {

@@ -291,6 +291,8 @@ describe('SetupView, signing in', () => {
     expect(primary(wrapper).text()).toBe('New code')
     await press(wrapper)
     expect(api.pairStart).toHaveBeenCalledTimes(2)
+    // RomM lists the device by the computer's own name, not the server's.
+    expect(Object.keys(api.pairStart.mock.calls[0]![0])).toEqual(['url'])
   })
 
   it('a client token is tried, then saved', async () => {

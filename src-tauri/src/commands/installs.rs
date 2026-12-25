@@ -14,6 +14,7 @@ use super::emulation::away;
 use super::platforms::platforms;
 use crate::domain::config::truthy;
 use crate::domain::naming::InstallError;
+use crate::domain::romm::RomMClient;
 
 fn refused(error: InstallError) -> CommandError {
     let mut out = CommandError::new(409, error.message);
@@ -49,6 +50,15 @@ pub fn install_from(core: &CoreState, body: &Value) -> Result<Value, CommandErro
     }
     let client = active_client(core.status.config())?;
     let rom = fetch_detail_rom(core, &client, rom_id)?;
+    install_rom(core, client, &rom)
+}
+
+/// Put a game RomM described in the download queue.
+pub(super) fn install_rom(
+    core: &CoreState,
+    client: RomMClient,
+    rom: &Value,
+) -> Result<Value, CommandError> {
     let keys = ["platform_fs_slug", "platform_slug", "platform_id"];
     let platform = platform_of(core, &keys.map(|key| or_empty(rom.get(key))))?;
     let mapping = platform.map_or(Value::Null, |mut row| row["local"].take());
@@ -65,7 +75,7 @@ pub fn install_from(core: &CoreState, body: &Value) -> Result<Value, CommandErro
         );
         return Err(CommandError::new(409, message));
     }
-    let job = core.downloads.add_rom(&rom, &mapping, client);
+    let job = core.downloads.add_rom(rom, &mapping, client);
     Ok(json!({"download": job.map_err(refused)?}))
 }
 
@@ -217,7 +227,12 @@ pub fn resume(core: &CoreState) {
         };
         match asked {
             Ok(job) => {
-                core.downloads.mark_resumed(&or_empty(job.get("id")));
+                let id = or_empty(job.get("id"));
+                core.downloads.mark_resumed(&id);
+                let request = or_empty(entry.get("sent"));
+                if !request.is_empty() {
+                    core.downloads.mark_sent(&id, &request);
+                }
                 let note = format!("resumed {name:?} after a restart");
                 core.downloads.log(&note);
             }
@@ -283,6 +298,7 @@ pub fn core_pulse(
 ) -> Value {
     let mut out = pulse_from(&core);
     out["phones"] = serde_json::json!(link.phones.take_notices());
+    out["requests"] = serde_json::json!(core.requests.take_notices());
     if truthy(&out["deeplink"]) {
         focus_main_window(&app);
     }

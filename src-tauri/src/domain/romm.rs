@@ -988,6 +988,48 @@ impl RomMClient {
         self.write("POST", "/api/devices", payload)
     }
 
+    /// The devices this sign-in may see: its own, when it belongs to one.
+    pub fn devices(&self) -> Result<Vec<Value>, RomMError> {
+        self.rows("/api/devices", &[])
+    }
+
+    pub fn device(&self, device_id: &str) -> Result<Value, RomMError> {
+        let path = format!("/api/devices/{}", quote_segment(device_id));
+        self.json("GET", &path, &[], None, None)
+    }
+
+    pub fn change_device(&self, device_id: &str, body: &Value) -> Result<Value, RomMError> {
+        let path = format!("/api/devices/{}", quote_segment(device_id));
+        self.write("PUT", &path, body)
+    }
+
+    /// Take what was sent to this device, and list all it holds.
+    pub fn claim_installs(&self, device_id: &str) -> Result<Vec<Value>, RomMError> {
+        let path = format!("/api/devices/{}/installs/claim", quote_segment(device_id));
+        let mut held = self.write("POST", &path, &json!({}))?;
+        match held.take() {
+            Value::Array(rows) => Ok(rows),
+            _ => Err(RomMError::new(
+                "RomM did not list what was sent to this device.",
+                502,
+                Value::Null,
+                "",
+            )),
+        }
+    }
+
+    /// Say how one of those ended.
+    pub fn report_install(
+        &self,
+        device_id: &str,
+        request: &str,
+        body: &Value,
+    ) -> Result<Value, RomMError> {
+        let (device, request) = (quote_segment(device_id), quote_segment(request));
+        let path = format!("/api/devices/{device}/installs/{request}");
+        self.write("PUT", &path, body)
+    }
+
     pub fn sync_negotiate(&self, payload: &Value) -> Result<Value, RomMError> {
         self.write("POST", "/api/sync/negotiate", payload)
     }

@@ -23,7 +23,7 @@ use super::core::{
 use super::emulation::{away, ARCADE_FAMILIES};
 use super::installs::platform_of;
 use super::shelf::{first, Query};
-use crate::domain::config::{truthy, ConfigStore};
+use crate::domain::config::{sign_in_name, truthy, ConfigStore};
 use crate::domain::launching;
 use crate::domain::naming::game_files;
 use crate::domain::romm::{RomMClient, RomMError, RomsQuery, CLIENT_ID};
@@ -392,10 +392,13 @@ impl<'a> Game<'a> {
 
     /// The device this machine syncs as, empty for a paired token: the server
     /// knows the device from that.  A personal token is refused without one,
-    /// and gets a device of its own, kept in the config.
+    /// and gets a device of its own, kept in the config for that sign-in: RomM
+    /// has no such device for the next one.
     fn device(&self) -> Result<Option<String>, CommandError> {
         let config = self.config();
-        let kept = &config.get()["save_sync"]["devices"][&self.server];
+        let devices = &config.get()["save_sync"]["devices"];
+        let key = format!("{}:{}", self.server, sign_in_name(&self.client.auth));
+        let kept = &devices[&key];
         let id = or_empty(kept.get("device_id"));
         if kept["mode"] == "token" || !id.is_empty() {
             return Ok(Some(id));
@@ -406,7 +409,11 @@ impl<'a> Game<'a> {
         let record = match asked {
             Ok(_) => json!({"mode": "token", "device_id": ""}),
             Err(error) if error.status == 400 && detail_of(&error).contains("device_id") => {
-                json!({"mode": "explicit", "device_id": self.register()?})
+                // Kept by server alone until 0.29.0, whoever it was made for.
+                let before = or_empty(devices[&self.server].get("device_id"));
+                let still = !before.is_empty() && self.client.device(&before).is_ok();
+                let id = if still { before } else { self.register()? };
+                json!({"mode": "explicit", "device_id": id})
             }
             Err(error) if no_such_route(&error) => return Ok(None),
             Err(error) => return Err(romm_said(error)),
@@ -414,7 +421,7 @@ impl<'a> Game<'a> {
         let id = or_empty(record.get("device_id"));
         if !self.server.is_empty() {
             config
-                .update(&json!({"save_sync": {"devices": {&self.server: record}}}))
+                .update(&json!({"save_sync": {"devices": {&key: record}}}))
                 .map_err(CommandError::from_config)?;
         }
         Ok(Some(id))
