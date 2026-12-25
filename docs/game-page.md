@@ -78,6 +78,8 @@ Below the summary, the page shows what RomM scraped:
   name without one is plain text.
 - **How long to beat** (main story, main + extra, completionist, all styles) when RomM has
   HLTB data for the title.
+- **Video**: the gameplay video, when RomM keeps one. It streams from RomM once you press play, and the
+  Jukebox pauses for it. RomM doesn't collect videos by default; [kiosk.md](kiosk.md) says how to get them.
 - **Screenshots**, right above **Similar games**: RomM's scraped ones and your own, up to eight,
   opening in a gallery with next and previous. **Show all** leads to the **Media** tab, where they
   are uploaded and deleted.

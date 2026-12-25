@@ -145,7 +145,7 @@ Open a section to read the details.
   earned/locked filters RomM has, the soundtrack with its player, the collections it belongs to,
   the manual, the walkthrough, the screenshots, every version and every file. Genres, developers,
   publishers, companies, franchises, collections, age ratings, players and How Long To Beat sit on
-  the Overview, with the screenshots and **Similar games** from RomM's own index or IGDB below them.
+  the Overview, with the video, the screenshots and **Similar games** from RomM's own index or IGDB below them.
   See [docs/game-page.md](docs/game-page.md).
 - **Your play time, and a way to diagnose a game that won't start.** A game page's **Your Play
   Time** card charts the last two weeks and lists played, this week, this month, sessions and the
