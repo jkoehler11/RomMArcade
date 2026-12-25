@@ -15,6 +15,7 @@ import { describeServer, type ServerNote } from '@/lib/serverError'
 import AppIcon from '../ui/AppIcon.vue'
 import { isAndroidShell } from '@/lib/tauri'
 import AccountSettings from './AccountSettings.vue'
+import RemoteInstalls from './RemoteInstalls.vue'
 import RomMPermissions from './RomMPermissions.vue'
 
 const status = useStatusStore()
@@ -172,7 +173,7 @@ async function startPairing(account = false): Promise<void> {
   try {
     const started = await api.pairStart(account
       ? { url: server.value.url, account: true }
-      : { url: url.value.trim(), name: name.value.trim() })
+      : { url: url.value.trim() })
     another.value = account
     pair.value = started
     pairState.value = 'Waiting for approval…'
@@ -292,6 +293,8 @@ onBeforeUnmount(() => clearTimeout(pairTimer))
     </div>
 
     <AccountSettings v-if="server.reachable && server.user && !isAndroidShell()" @pair="startPairing(true)" @changed="signIns += 1" />
+
+    <RemoteInstalls v-if="server.reachable && server.user" :sign-in="signIn" @pair="startPairing()" />
 
     <RomMPermissions v-if="server.reachable && server.user" :sign-in="signIn" @pair="startPairing()" />
 

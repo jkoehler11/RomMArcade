@@ -1106,7 +1106,9 @@ mod tests {
             (200, json!({"id": 9})),
         ]);
         let core = core_for(&dir, &url);
-        let kept = json!({"save_sync": {"devices": {"srv1": {"mode": "token", "device_id": ""}}}});
+        let auth = json!({"mode": "token", "token": "rmm_token"});
+        let key = format!("srv1:{}", crate::domain::config::sign_in_name(&auth));
+        let kept = json!({"save_sync": {"devices": {key: {"mode": "token", "device_id": ""}}}});
         core.status.config().update(&kept).unwrap();
         let account = |id: i64, name: &str| {
             Who::Known(Account::new(&url, &json!({"id": id, "username": name})).unwrap())
@@ -1173,6 +1175,53 @@ mod tests {
         assert_eq!(out.summary["status"], "synced");
         assert_eq!(uploads(), 1, "{:?}", log.lock().unwrap());
         assert!(game.theirs(&LocalSave::read(&path, "autosave")).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn each_sign_in_syncs_as_its_own_device() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        let refused = || (400, json!({"detail": "device_id is required"}));
+        let (url, log) = stub_log(vec![
+            // By hand, with a device an older version kept: still there.
+            refused(),
+            (200, json!({"id": "old"})),
+            // Paired: RomM knows the device from the token.
+            (200, json!({"operations": []})),
+            // Another player's password: that device is not theirs.
+            refused(),
+            (404, json!({"detail": "Device with ID old not found"})),
+            (201, json!({"device_id": "new"})),
+        ]);
+        let dir = temp_dir("sign-in-device");
+        let core = core_for(&dir, &url);
+        let config = core.status.config();
+        let kept =
+            json!({"save_sync": {"devices": {"srv1": {"mode": "explicit", "device_id": "old"}}}});
+        config.update(&kept).unwrap();
+        let device = |auth: Value| {
+            config
+                .update_server("srv1", &json!({"auth": auth}))
+                .unwrap();
+            let mut game = game(&core);
+            game.client = crate::commands::core::active_client(config).unwrap();
+            game.device().unwrap().unwrap()
+        };
+        let by_hand = json!({"mode": "password", "username": "james", "password": "a"});
+        let paired = json!({"mode": "token", "token": "rmm_paired"});
+        let other = json!({"mode": "password", "username": "bob", "password": "b"});
+        assert_eq!(device(by_hand.clone()), "old");
+        assert_eq!(device(paired.clone()), "");
+        assert_eq!(device(other), "new");
+        // Each is asked once, and a new password is still the same player.
+        let changed = json!({"mode": "password", "username": "james", "password": "c"});
+        assert_eq!(
+            (device(by_hand), device(changed), device(paired)),
+            ("old".into(), "old".into(), String::new())
+        );
+        assert_eq!(log.lock().unwrap().len(), 6);
+        let saved = config.get()["save_sync"]["devices"].to_string();
+        assert!(!saved.contains("rmm_") && !saved.contains("bob"), "{saved}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -232,6 +232,8 @@ encrypted, so someone on your network could see which games are listed, and what
 
 ## What is not there yet
 
+- Games sent from RomM with **Install on device** arrive only while the app is open. RomM keeps them
+  for 2 days, so they start when you open it. [How it works](configuration.md#installs-sent-from-romm).
 - Changing a linked machine's settings from the phone (#627).
 - Managing a machine from another network.
 - On a TV: Dolphin's save folder, which is connected with a file picker TVs do not have.

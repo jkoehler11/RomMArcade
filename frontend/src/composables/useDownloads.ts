@@ -117,6 +117,11 @@ export const useDownloadsStore = createGlobalState(() => {
         toast(`${notice.phone} no longer manages this machine`, 'info', 7000)
       }
     }
+    for (const notice of data.requests || []) {
+      const game = notice.game || 'A game'
+      if (notice.action === 'install') toast(`${game} was sent from RomM and is downloading`, 'info', 7000)
+      else toast(`${game} was sent from RomM, but it can't be installed here. ${notice.reason || ''}`.trim(), 'bad', 9000)
+    }
     if (data.deeplink && onDeeplink) onDeeplink(data.deeplink)
     // The desktop shell keeps its own URL queue in the Rust core (the sidecar
     // pulse's deeplink is always empty in a Tauri window), so ask it too.

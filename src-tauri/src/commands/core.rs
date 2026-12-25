@@ -90,6 +90,8 @@ pub struct CoreState {
     pub search: super::search::SearchState,
     pub saves: super::saves::SaveState,
     pub play: super::play::PlayState,
+    /// Games sent here from RomM's own page.
+    pub requests: super::requests::RequestState,
     /// The controllers, for the Big Picture page.
     pub pads: crate::domain::pads::PadBridge,
     pub facts: super::status::Facts,
@@ -112,12 +114,14 @@ fn now() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// What RomM lists this device as: a phone's or TV's model, or the computer's
+/// name.
 pub(super) fn hostname() -> String {
-    std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "RomMArcade".to_string())
+    if cfg!(target_os = "android") {
+        crate::arcades::phone_name()
+    } else {
+        crate::link::machine_name()
+    }
 }
 
 impl CoreState {
@@ -174,6 +178,7 @@ impl CoreState {
             search: Default::default(),
             saves: super::saves::SaveState::new(&data_dir),
             play: super::play::PlayState::new(&data_dir),
+            requests: Default::default(),
             pads: Default::default(),
             facts,
         }
@@ -5770,6 +5775,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
             play: crate::commands::play::PlayState::new(&dir),
+            requests: Default::default(),
             pads: Default::default(),
             facts: Default::default(),
         };
@@ -5833,6 +5839,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(&dir),
             play: crate::commands::play::PlayState::new(&dir),
+            requests: Default::default(),
             pads: Default::default(),
             facts: Default::default(),
         };
@@ -5977,6 +5984,7 @@ pub(crate) mod tests {
             search: Default::default(),
             saves: crate::commands::saves::SaveState::new(dir),
             play: crate::commands::play::PlayState::new(dir),
+            requests: Default::default(),
             pads: Default::default(),
             facts: Default::default(),
         }
