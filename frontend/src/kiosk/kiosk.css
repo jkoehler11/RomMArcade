@@ -365,6 +365,19 @@ html[data-tv] .bp-console img { filter: none; }
 }
 .bp-banner.waiting { opacity: .35; }
 .bp-info .bp-info-art { --console-x: 62%; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+/* As large as fits whole; its lower edge melts into the banner under it. */
+.bp-banner { container-type: size; }
+.bp-banner .bp-video {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(100cqw, 100cqh * var(--shape)); aspect-ratio: var(--shape);
+  -webkit-mask-image: linear-gradient(0deg, transparent, #000 22%); mask-image: linear-gradient(0deg, transparent, #000 22%);
+  opacity: 0; transition: opacity .6s ease;
+}
+.bp-banner[data-video-fit="cover"] .bp-video { left: 0; transform: none; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; -webkit-mask-image: none; mask-image: none; }
+.bp-banner .bp-video.playing { opacity: 1; }
+/* What a 4:3 clip leaves free at its sides. */
+.bp-banner .bp-info-art { transition: filter .6s ease, opacity .45s ease; }
+.bp-banner.playing .bp-info-art { filter: blur(36px) brightness(.45); }
+html[data-tv] .bp-banner.playing .bp-info-art { filter: brightness(.3); }
 .bp-banner::after {
   content: ""; position: absolute; inset: 0;
   background:

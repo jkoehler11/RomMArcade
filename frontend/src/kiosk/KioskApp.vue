@@ -524,6 +524,12 @@ const launchingName = ref('')
 const launchSlow = ref(false)
 /** What is under the launch overlay or a menu takes no input. */
 const covered = computed(() => (launching.value || menuOpen.value ? true : undefined))
+/** A video plays only while the list is what the player is looking at. */
+const pageHidden = ref(document.visibilityState === 'hidden')
+const videosOn = computed(() => status.config.value?.ui?.big_picture_videos !== false
+  // Linux locks the window up when it plays without the pieces: only on a yes.
+  && status.status.value?.jukebox?.video === true
+  && !covered.value && !activeGame.value && !exitOpen.value && !pageHidden.value)
 let launchAttempt: LaunchAttempt | undefined
 
 function clearLaunchTimers(attempt: LaunchAttempt): void {
@@ -1469,6 +1475,7 @@ function unlatchEnginePad(): void {
  * window did.
  */
 function onVisibilityChange(): void {
+  pageHidden.value = document.visibilityState === 'hidden'
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
     bPressedAt = 0
     pressCancel()
@@ -1673,6 +1680,8 @@ onBeforeUnmount(() => {
       :tabs="hasTabs"
       :tab-keys="tabKeys"
       :jobs="jobs"
+      :videos="videosOn"
+      :sound="Boolean(status.config.value?.ui?.big_picture_video_sound)"
       :selected="selectedGame"
       :loading="tab === 'missing' ? libraryQuery.isPending.value : installsQuery.isPending.value"
       :failed="tab === 'missing' && libraryQuery.isError.value"

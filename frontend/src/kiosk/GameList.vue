@@ -25,6 +25,9 @@ const props = defineProps<{
   loading: boolean
   failed: boolean
   jobs: Map<number, InstallJob>
+  /** Whether the highlighted game's video may play now, and how. */
+  videos: boolean
+  sound: boolean
 }>()
 const emit = defineEmits<{ select: [id: number]; act: [rom: Rom]; menu: [rom: Rom]; tab: [tab: ListTab]; back: []; retry: [] }>()
 
@@ -60,7 +63,7 @@ function hover(event: PointerEvent): void {
       <img v-else-if="art" class="bp-games-console" :src="art" alt="">
       <div v-else-if="entry.platform" class="bp-games-console"><PlatformArt :platform="entry.platform" /></div>
     </div>
-    <GameInfo v-if="game" :game="game" />
+    <GameInfo v-if="game" :game="game" :videos="videos" :sound="sound" :video="theme.video" />
     <div class="bp-side-list">
       <header class="bp-games-head">
         <h1 class="kiosk-title">{{ entry.name }}</h1>

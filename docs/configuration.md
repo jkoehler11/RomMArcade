@@ -218,6 +218,8 @@ Two settings decide what the app offers on *this* machine:
 
 `kiosk.platforms` is an allowlist: empty means every platform this device shows.
 `ui.big_picture_theme` names the [Big Picture theme](themes.md); empty is the built-in one.
+`ui.big_picture_videos` (on by default) plays the highlighted game's video there, and
+`ui.big_picture_video_sound` (off by default) plays its sound.
 `hardware.tier` (`auto`, `pi4`, `pi5`, `desktop`) only drives the suggestion
 button in Settings, Platforms; it never hides anything by itself. The PIN is
 stored as a scrypt hash, and saving other settings cannot set it or clear it.

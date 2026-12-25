@@ -51,6 +51,7 @@ And this is everything there is:
     "platformBackground": "art/backgrounds/{platform}.webp"
   },
   "layout": { "listSide": "left", "neighbors": true, "timeline": true, "covers": true },
+  "video": { "delay": 1.5, "fit": "contain" },
   "platforms": {
     "snes": { "name": "Super Nintendo", "released": "1990-11", "color": "#5a4fcf" }
   },
@@ -71,6 +72,8 @@ And this is everything there is:
 | `layout.neighbors` | The platforms before and after, at the sides. |
 | `layout.timeline` | The row of years. |
 | `layout.covers` | The row of covers under a platform's name. |
+| `video.delay` | Seconds on a game before its video plays, from 0.5 to 30. |
+| `video.fit` | `contain` shows the whole video, `cover` crops it to fill the banner. |
 | `platforms` | A platform's own name, color, and release date. The date (`1990`, `1990-11` or `1990-11-21`) moves the platform in the order. |
 | `css` | A style sheet, loaded last. |
 
@@ -101,6 +104,7 @@ These classes stay the same between releases where possible:
 | `.bp-games` | The game screen |
 | `.bp-games-art` | The platform's picture, behind the list |
 | `.bp-banner` | The highlighted game's banner |
+| `.bp-video` | The game's video, over the banner. `.bp-banner.playing` while it plays |
 | `.bp-tabs`, `.bp-tab` | Installed and Not installed |
 | `.bp-list`, `.bp-game`, `.bp-game.on` | The list, a game, and the highlighted game |
 | `.bp-info`, `.bp-facts`, `.bp-info-summary` | What is told about that game |

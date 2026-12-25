@@ -731,6 +731,8 @@ pub fn rom_from(core: &CoreState, rom_id: i64) -> Result<Value, CommandError> {
     };
     out["hero"] = json!(hero);
     out["hero_source"] = json!(source);
+    let video = crate::front::media::video_of(&rom).map(|_| format!("/api/video/{rom_id}"));
+    out["video"] = json!(video.unwrap_or_default());
     out["files"] = json!(detail_files(&rom));
     out["target_name"] = json!(rom_target_name(&rom));
     out["media"] = rom_media_payload(&rom);

@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -64,6 +64,7 @@ pub fn route(core: &CoreState, request: &Request) -> Option<Answer> {
         ["music", "stream", track] => {
             music_stream(core, id(track)?, request.header("range").unwrap_or(""))
         }
+        ["video", rom] => video(core, id(rom)?, request.header("range").unwrap_or("")),
         ["music", "cover", track] => music_cover(core, id(track)?),
         ["collections", "virtual", "cover"] => virtual_cover(
             core,
@@ -367,12 +368,17 @@ fn music_stream(core: &CoreState, file_id: i64, range: &str) -> Answer {
                 "That track is not loaded any more: open the album again.",
             )
         })?;
+    stream(core, &path, range, "audio/mpeg")
+}
+
+/// A file of RomM's for the page's player, a `Range` at a time.
+fn stream(core: &CoreState, path: &str, range: &str, fallback: &str) -> Answer {
     let headers: Vec<(String, String)> = (!range.is_empty())
         .then(|| ("Range".to_string(), range.to_string()))
         .into_iter()
         .collect();
     let response = active_client(core.status.config())?
-        .open_stream(&path, Duration::from_secs(120), &headers)
+        .open_stream(path, Duration::from_secs(120), &headers)
         .map_err(|error| {
             CommandError::new(if error.status == 404 { 404 } else { 502 }, error.message)
         })?;
@@ -383,7 +389,7 @@ fn music_stream(core: &CoreState, file_id: i64, range: &str) -> Answer {
     let mut headers = vec![
         (
             "Content-Type",
-            header("content-type").unwrap_or_else(|| "audio/mpeg".to_string()),
+            header("content-type").unwrap_or_else(|| fallback.to_string()),
         ),
         ("Accept-Ranges", "bytes".to_string()),
         ("Cache-Control", "private, max-age=3600".to_string()),
@@ -401,6 +407,58 @@ fn music_stream(core: &CoreState, file_id: i64, range: &str) -> Answer {
         headers,
         body: Body::Stream(Box::new(response), length),
     })
+}
+
+/// A game's gameplay video as RomM keeps it, when the page can play its format.
+///
+/// `path_video` is RomM's own pick; an older RomM has only the scraped paths.
+pub(crate) fn video_of(rom: &Value) -> Option<(String, &'static str)> {
+    let picked = [
+        "/path_video",
+        "/ss_metadata/video_path",
+        "/ss_metadata/video_normalized_path",
+        "/gamelist_metadata/video_path",
+        "/launchbox_metadata/video_path",
+    ]
+    .into_iter()
+    .map(|pointer| or_empty(rom.pointer(pointer)).trim().to_string())
+    .find(|path| !path.is_empty())?;
+    let file = picked.split(['?', '#']).next().unwrap_or("");
+    let kind = match file.rsplit('.').next()?.to_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        _ => return None,
+    };
+    let path = if picked.starts_with('/') {
+        picked
+    } else {
+        format!("/assets/romm/resources/{picked}")
+    };
+    crate::domain::media::is_media_asset_path(&path).then_some((path, kind))
+}
+
+/// The game's video.  A player asks for it in pieces, and again at every loop,
+/// so where the last one is stored is kept rather than asked of RomM each time.
+fn video(core: &CoreState, rom_id: i64, range: &str) -> Answer {
+    type Kept = (String, i64, Instant, (String, &'static str));
+    static LAST: Mutex<Option<Kept>> = Mutex::new(None);
+    const KEPT: Duration = Duration::from_secs(300);
+    let server = server_id(core)?;
+    let last = || LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = last().as_ref().and_then(|(of, id, at, found)| {
+        (*of == server && *id == rom_id && at.elapsed() < KEPT).then(|| found.clone())
+    });
+    let (path, kind) = match known {
+        Some(found) => found,
+        None => {
+            let client = active_client(core.status.config())?;
+            let found = video_of(&fetch_detail_rom(core, &client, rom_id)?)
+                .ok_or_else(|| CommandError::new(404, "This game has no video."))?;
+            *last() = Some((server, rom_id, Instant::now(), found.clone()));
+            found
+        }
+    };
+    stream(core, &path, range, kind)
 }
 
 /// Wide artwork for a game's banner, best first (`_hero_candidates`).
@@ -1318,5 +1376,59 @@ mod tests {
             assert_eq!(cover.body, PNG);
         }
         assert_eq!(seen.lock().unwrap().len(), 3, "the cover was fetched once");
+    }
+    #[test]
+    fn a_games_video_is_romms_pick_in_a_format_the_page_plays() {
+        let of = |rom: Value| video_of(&rom).map(|(path, kind)| (path, kind.to_string()));
+        let at = |path: &str, kind: &str| Some((path.to_string(), kind.to_string()));
+        assert_eq!(
+            of(
+                json!({"path_video": "roms/1/7/video/video.mp4", "ss_metadata": {"video_path": "x.mp4"}})
+            ),
+            at(
+                "/assets/romm/resources/roms/1/7/video/video.mp4",
+                "video/mp4"
+            )
+        );
+        assert_eq!(
+            of(json!({"ss_metadata": {"video_path": null, "video_normalized_path": "n.WEBM"}})),
+            at("/assets/romm/resources/n.WEBM", "video/webm")
+        );
+        assert_eq!(of(json!({"path_video": "old.avi"})), None);
+        assert_eq!(of(json!({"path_video": "../../secret.mp4"})), None);
+        assert_eq!(of(json!({"path_video": "/api/users/1.mp4"})), None);
+        assert_eq!(of(json!({"path_video": null, "ss_metadata": null})), None);
+    }
+
+    #[test]
+    fn a_video_streams_and_romm_is_asked_once_where_it_is() {
+        let mut game = rom();
+        game["path_video"] = json!("roms/1/7/video/video.mp4");
+        let detail = serde_json::to_vec(&game).unwrap();
+        let mut plain = rom();
+        plain["id"] = json!(8);
+        let plain = serde_json::to_vec(&plain).unwrap();
+        let (url, seen) = romm(&[
+            ("/api/roms/7", "application/json", &detail),
+            ("/api/roms/8", "application/json", &plain),
+            (
+                "/assets/romm/resources/roms/1/7/video/video.mp4",
+                "video/mp4",
+                b"moving",
+            ),
+        ]);
+        let core = core_for(&temp_dir("media-video"), &url);
+        for _ in 0..2 {
+            let got = get(&core, "/api/video/7");
+            assert_eq!((got.status, got.body.as_slice()), (200, &b"moving"[..]));
+            assert_eq!(header(&got, "Content-Type"), "video/mp4");
+            assert_eq!(header(&got, "Accept-Ranges"), "bytes");
+        }
+        let asked = seen.lock().unwrap().clone();
+        assert_eq!(
+            asked.iter().filter(|path| *path == "/api/roms/7").count(),
+            1
+        );
+        assert_eq!(get(&core, "/api/video/8").status, 404);
     }
 }

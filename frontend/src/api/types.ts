@@ -224,6 +224,8 @@ export interface HardwareStatus {
  *  plugins and locks the window up when the audio sink is missing. */
 export interface JukeboxStatus {
   ready: boolean
+  /** Whether H.264 video plays here too. */
+  video?: boolean
   /** GStreamer elements WebKitGTK could not resolve. */
   missing_elements?: string[]
   /** Packages that supply the missing pieces, named for this distribution. */
@@ -358,6 +360,9 @@ export interface AppConfig {
     start_big_picture?: boolean
     /** A folder in the themes directory; empty is the built-in theme. */
     big_picture_theme?: string
+    /** Play the highlighted game's video in Big Picture; on unless turned off. */
+    big_picture_videos?: boolean
+    big_picture_video_sound?: boolean
   }
   /** How this machine is played, chosen on the first screen (#623). */
   setup?: { machine?: 'arcade' | 'desktop' | ''; finished?: boolean }
@@ -706,6 +711,8 @@ export interface RomDetail extends Rom {
   hero?: string
   /** What `hero` resolved to: `hero`, `fanart`, `screenshot`, or `cover`. */
   hero_source?: string
+  /** Local proxy URL for the gameplay video RomM keeps, when there is one. */
+  video?: string
   files?: RomFile[]
   target_name?: string
   media?: Media

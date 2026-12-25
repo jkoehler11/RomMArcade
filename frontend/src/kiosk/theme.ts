@@ -43,6 +43,8 @@ export interface Theme {
   fonts: { title: string; text: string }
   images: Record<ImageName, string>
   layout: { listSide: 'left' | 'right'; neighbors: boolean; timeline: boolean; covers: boolean }
+  /** Seconds on a game before its video plays, and whether it is cropped to fill. */
+  video: { delay: number; fit: 'contain' | 'cover' }
   platforms: Record<string, PlatformTheme>
   css: string
   files: ReadonlySet<string>
@@ -70,6 +72,7 @@ export function resolveTheme(entry?: ThemeEntry | null): Theme {
   const images = { ...builtIn.images } as Record<ImageName, string>
   for (const name of IMAGES) images[name] = text(section(own.images)[name], images[name])
   const layout = section(own.layout)
+  const video = section(own.video)
   const platforms: Record<string, PlatformTheme> = {}
   for (const [slug, raw] of Object.entries(section(own.platforms))) {
     const from = section(raw)
@@ -93,6 +96,10 @@ export function resolveTheme(entry?: ThemeEntry | null): Theme {
       neighbors: flag(layout.neighbors, builtIn.layout.neighbors),
       timeline: flag(layout.timeline, builtIn.layout.timeline),
       covers: flag(layout.covers, builtIn.layout.covers),
+    },
+    video: {
+      delay: typeof video.delay === 'number' ? Math.min(30, Math.max(0.5, video.delay)) : builtIn.video.delay,
+      fit: video.fit === 'cover' ? 'cover' : 'contain',
     },
     platforms,
     css: text(own.css),
