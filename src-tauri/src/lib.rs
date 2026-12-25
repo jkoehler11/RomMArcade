@@ -446,6 +446,12 @@ pub fn run() {
             if let Err(error) = tray::start(app.handle()) {
                 eprintln!("rommarcade: no tray icon: {error}");
             }
+            #[cfg(desktop)]
+            {
+                let app = app.handle().clone();
+                let share = move |playing| commands::window::share_screen(&app, playing);
+                core_setup.play.on_screen(share);
+            }
             core_setup.updates.watch();
             // A linked phone manages a computer or a TV, never another phone.
             if cfg!(desktop) || is_tv() {

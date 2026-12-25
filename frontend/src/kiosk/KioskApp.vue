@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import type { Platform, Rom, ControllerStatus, GameSession, InstallJob } from '@/api/types'
-import { isAndroidShell, isTauri, isTv, tauriWindowMinimize, tauriWindowRestore } from '@/lib/tauri'
+import { isAndroidShell, isTv } from '@/lib/tauri'
 import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
@@ -481,7 +481,6 @@ async function launch(rom: Rom): Promise<void> {
     const label = result.core ? `${result.launcher} (${result.core})` : result.launcher || 'the emulator'
     activeGame.value = { active: true, rom_id: rom.id, name: rom.name, game_mode: true }
     gameWasActive = true
-    if (isTauri()) void tauriWindowMinimize().catch(() => {})
     if (!attempt.overlayCleared) toasts.toast(`Launching ${label}`, 'good')
     void refreshGameSession()
   } catch (error) {
@@ -810,7 +809,6 @@ async function refreshGameSession(): Promise<void> {
     const name = activeGame.value?.name || 'the game'
     activeGame.value = null
     gameWasActive = false
-    if (isTauri()) void tauriWindowRestore().catch(() => {})
     toasts.toast(`Back from ${name}`, 'good')
     void installsQuery.refetch()
     void platformsQuery.refetch()

@@ -306,9 +306,11 @@ html[data-tv] .bp-console img { filter: none; }
 .bp-games-back { width: 100%; height: 100%; object-fit: cover; opacity: .55; }
 .bp-games-console {
   position: absolute; left: 50%; top: 56%; width: 96%; height: 82%; object-fit: contain;
-  transform: translate(-54%, -50%) rotate(-8deg); opacity: .2; transition: opacity .3s ease;
+  transform: translate(-54%, -50%); opacity: .2; transition: opacity .3s ease;
 }
-.bp-games[data-side="right"] .bp-games-console { transform: translate(-46%, -50%) rotate(8deg); }
+.bp-games[data-side="right"] .bp-games-console { transform: translate(-46%, -50%); }
+/* Consoles stand straight here; the game page tilts them. */
+.bp-games .bp-info .stock-banner .stock-console { transform: translate(-50%, -50%); }
 /* A game with no banner of its own shows the console there: once is enough. */
 .bp-games:has(.stock-banner) .bp-games-console { opacity: 0; }
 .bp-games-console .plat-art { width: 100%; height: 100%; grid-template: minmax(0, 1fr) / minmax(0, 1fr); border: 0; background: none; overflow: visible; }
