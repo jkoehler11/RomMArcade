@@ -356,6 +356,8 @@ export interface AppConfig {
     tray_notice_seen?: boolean
     /** Open in Big Picture when RomMArcade starts (#623). */
     start_big_picture?: boolean
+    /** A folder in the themes directory; empty is the built-in theme. */
+    big_picture_theme?: string
   }
   /** How this machine is played, chosen on the first screen (#623). */
   setup?: { machine?: 'arcade' | 'desktop' | ''; finished?: boolean }
@@ -514,6 +516,8 @@ export interface InstalledRom {
   rom_id: number
   name: string
   platform: string
+  /** RomM's own slug, where the emulator's folder has another name. */
+  platform_slug?: string
   /** Platform display name from the library index (added to the installs payload, #267). */
   platform_name?: string
   size?: number
@@ -560,6 +564,21 @@ export interface TroubleshootCheck {
 
 export interface TroubleshootResponse {
   checks: TroubleshootCheck[]
+}
+
+/** One folder in the themes directory (`GET /api/themes`). */
+export interface ThemeEntry {
+  id: string
+  manifest: Record<string, unknown>
+  /** The pictures, fonts and style sheets in it, as paths inside the folder. */
+  files: string[]
+  /** Why `theme.json` can't be used; empty when it can. */
+  error: string
+}
+
+export interface ThemesResponse {
+  folder: string
+  themes: ThemeEntry[]
 }
 
 export interface InstallsResponse {

@@ -64,10 +64,23 @@ export interface PromptHint {
   label: string
 }
 
-/** Footer prompts, each input next to the action it performs. */
-export function shelfHints(profile: string | undefined | null): PromptHint[] {
+/**
+ * Footer prompts, each input next to the action it performs.  Big Picture asks
+ * for what works where it is: on the platforms a direction changes the platform
+ * and there is nothing to go back to.
+ */
+export function shelfHints(profile: string | undefined | null, where: 'platforms' | 'games' = 'games'): PromptHint[] {
   const labels = labelsForProfile(profile)
   const keyboard = String(profile || '').toLowerCase() === 'keyboard'
+  if (where === 'platforms') {
+    const to = keyboard ? 'to ' : ''
+    const here: PromptHint[] = [
+      { input: labels.move, action: 'move', label: `${labels.move} to change platform` },
+      { input: labels.accept, action: 'open', label: `${labels.accept} ${to}open` },
+    ]
+    if (!keyboard) here.push({ input: `Hold ${labels.back}`, action: 'exit', label: `Hold ${labels.back} exit` })
+    return here
+  }
   const hints: PromptHint[] = [
     { input: labels.move, action: 'move', label: `${labels.move} to move` },
     { input: labels.accept, action: 'play', label: `${labels.accept} play` },

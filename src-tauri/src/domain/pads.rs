@@ -122,14 +122,17 @@ impl Held {
         }
     }
 
-    /// Two sources of one direction, a hat and a d-pad, are one press.
+    /// Two sources of one direction, a hat and a d-pad, are one press.  Letting
+    /// go is told too: Big Picture walks a long list while a direction is held.
     fn point(&mut self, source: (u16, u16), to: Option<&'static str>) -> Option<&'static str> {
         let fresh = to.filter(|to| !self.directions.values().any(|held| held == to));
-        match to {
+        let before = match to {
             Some(to) => self.directions.insert(source, to),
             None => self.directions.remove(&source),
         };
-        fresh
+        let let_go = to.is_none()
+            && before.is_some_and(|was| !self.directions.values().any(|held| *held == was));
+        fresh.or(let_go.then_some("release"))
     }
 }
 
@@ -319,6 +322,7 @@ mod linux {
                 if event.0 == 0 && event.1 == 3 {
                     // SYN_DROPPED: a release may be among what was lost.
                     self.held = Held::default();
+                    emit("release");
                     continue;
                 }
                 let range = self.ranges[usize::from(event.1 == ABS_Y)];
@@ -391,6 +395,7 @@ mod linux {
                     }
                 });
                 if !stays {
+                    shared.deliver("release", at);
                     println!("rommarcade: pad: {} is gone", device.path);
                 }
                 stays
@@ -434,7 +439,7 @@ mod tests {
             .collect();
         assert_eq!(
             feed(&mut Held::default(), "generic", &events),
-            ["up", "down", "left", "right", "a"]
+            ["up", "release", "down", "release", "left", "release", "right", "release", "a"]
         );
     }
 
@@ -442,7 +447,7 @@ mod tests {
     fn a_hat_and_a_direction_button_held_together_are_one_press() {
         let mut held = Held::default();
         let events = [(1, 0x221, 1), (3, 0x11, 1), (1, 0x221, 0), (3, 0x11, 0)];
-        assert_eq!(feed(&mut held, "xbox", &events), ["down"]);
+        assert_eq!(feed(&mut held, "xbox", &events), ["down", "release"]);
         let events = [(3, 0x10, -1), (3, 0x10, -1), (3, 0x10, 1)];
         assert_eq!(feed(&mut held, "xbox", &events), ["left", "right"]);
     }
@@ -457,6 +462,7 @@ mod tests {
         assert_eq!(at(ABS_X, 250), None);
         assert_eq!(at(ABS_X, 0), Some("left"));
         assert_eq!(at(ABS_Y, 0), Some("up"));
+        assert_eq!(at(ABS_Y, 140), Some("release"));
         assert_eq!(at(ABS_Y, 140), None);
         assert_eq!(at(2, 255), None, "a trigger is no direction");
         // An axis at the ends of what an integer holds must not overflow.

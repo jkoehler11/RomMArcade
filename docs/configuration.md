@@ -175,7 +175,7 @@ appeared. The full child output is in `<data>/launcher.log`.
 
 Two settings decide what the app offers on *this* machine:
 
-- **Kiosk mode** (`kiosk`): a wall of platforms and Play, with every write route
+- **Kiosk mode** (`kiosk`): platforms, their games and Play, with every write route
   refused until the four-digit PIN unlocks it. `rommarcade kiosk` starts it for
   one launch; `rommarcade bigpicture` opens the same screen without the lock. Full detail, including its limits, in [kiosk.md](kiosk.md).
 - **Platform visibility** (`platforms.hidden`): platforms this device does not
@@ -194,6 +194,7 @@ Two settings decide what the app offers on *this* machine:
 ```
 
 `kiosk.platforms` is an allowlist: empty means every platform this device shows.
+`ui.big_picture_theme` names the [Big Picture theme](themes.md); empty is the built-in one.
 `hardware.tier` (`auto`, `pi4`, `pi5`, `desktop`) only drives the suggestion
 button in Settings, Platforms; it never hides anything by itself. The PIN is
 stored as a scrypt hash, and saving other settings cannot set it or clear it.

@@ -1,7 +1,7 @@
 # Kiosk mode
 
-Kiosk mode turns a RomMArcade window into a cabinet: a wall of platforms, a wall
-of covers, a Play button, and nothing else. Turning it off needs a four-digit
+Kiosk mode turns a RomMArcade window into a cabinet: one platform at a time, the
+games on it, and nothing else. Turning it off needs a four-digit
 PIN.
 
 ## What it is, and what it is not
@@ -28,6 +28,20 @@ that screen, and it lives only under Settings → Kiosk; enabling it still requi
 PIN, and a kiosk-locked machine keeps its PIN rules even if the Big Picture link is
 typed by hand.
 
+## The two screens
+
+**Platforms.** One platform fills the screen, and left and right go to the one before and the one
+after. They stand in the order they were first sold, so a shelf starts with the Atari 2600 and ends
+with the Switch. Only platforms with a game installed on this device are there. Recently played and
+All games come after the last platform.
+
+**Games.** Opening a platform lists its installed games. The highlighted game's cover, artwork, rating,
+release year, developer, genre, players and summary are beside the list. Pressing it starts it. Left
+and right change the platform here too.
+
+The dates are RomMArcade's own table of first releases. A platform without one comes last, by name. A
+theme can change a date, and everything else about how the screens look: see [themes.md](themes.md).
+
 ## The cabinet page
 
 Kiosk mode is a page, not a state of the library app: `/kiosk` serves
@@ -46,7 +60,7 @@ What follows from that:
   cabinet page is still one click away in Settings, Kiosk. A restart re-locks.
 - **Leaving kiosk** asks for the PIN and turns the mode off; the page then
   returns to the library app.
-- **A launch that fails** says so in one sentence on the wall
+- **A launch that fails** says so in one sentence on the screen
   (`RetroArch stopped right after starting (exit 127).`). The argv and the child
   output are in `<data>/launcher.log`, where an operator can read them.
 
@@ -79,7 +93,7 @@ disk) and kiosk stays on for the life of that process. A launch flag can turn
 kiosk *on*; it cannot turn a persisted kiosk *off* — that needs the PIN, exactly
 like the app.
 
-**Leaving:** the Exit button on the cabinet wall, the PIN, and the machine is a
+**Leaving:** the Exit button at the top right, the PIN, and the machine is a
 normal desktop app again. The same unlock covers changing the PIN and turning
 kiosk off in Settings, so there is one gate rather than three.
 
@@ -90,7 +104,7 @@ around it. The counter resets when the right PIN is entered.
 ## Attract mode
 
 A cabinet nobody is touching should not sit on a game page. `kiosk.idle_seconds`
-(default 120, `0` turns it off) returns the screen to the platform wall after
+(default 120, `0` turns it off) returns the screen to the platforms after
 that long with no input — keyboard, pointer or gamepad. Any input cancels it.
 
 ## Deep links on a cabinet
@@ -119,14 +133,17 @@ Start.
 
 | Input | Does |
 |---|---|
-| D-pad / stick / arrow keys | move the focus ring to the nearest tile in that direction |
+| Left / right | the platform before or after, on both screens |
+| Up / down | move through the games; up from the top reaches Exit |
 | A / Cross / Enter / Space / Button 1 | open the platform, or play the game |
-| B / Circle / Escape / Backspace / Button 2 | back to the platform wall |
-| LB / RB | switch shelves |
+| B / Circle / Escape / Backspace / Button 2 | back to the platforms |
+| LB / RB, Page Up / Page Down | ten games at a time in a list; the platform before or after otherwise |
 | Start alone | open the leave sheet; while a game runs, end the emulator (off on a Steam Deck) |
 | Select + Start held | open the leave sheet |
 | `1` | open the leave sheet from a keyboard-clone arcade encoder |
 | `Ctrl+Alt+Shift+Q` | open the leave sheet (a keyboard cabinet) |
+
+Hold a direction to keep moving.
 
 On Linux the app reads the controllers itself, because the page's engine does not know every
 one of them. That leaves two keys in `config.json`, for a controller it does not pick up:
@@ -156,14 +173,16 @@ arcade joystick or a keyboard encoder can also be chosen by hand.
 ### The legend
 
 The hint along the bottom names the input next to its action for the controller
-in use:
+in use. In a list of games:
 
 - Xbox pad: `D-pad to move · A play · B back · Hold B exit`
 - PlayStation pad: `D-pad to move · Cross play · Circle back · Hold Circle exit`
 - Arcade stick: `Stick to move · Button 1 play · Button 2 back · Hold Button 2 exit`
 - Keyboard: `Arrows to move · Enter to play · Esc to go back`
 
-Exit is reachable by direction from the shelf strip and by click.
+On the platforms it says `D-pad to change platform · A open · Hold B exit`.
+
+Exit is reached with up, and by click.
 
 ## What the cabinet shows
 
@@ -206,7 +225,7 @@ override it.
 
 ## Starting it at boot
 
-A cabinet should boot into the wall with no desktop in the way.
+A cabinet should boot into Big Picture with no desktop in the way.
 `packaging/rommarcade-kiosk.service` puts `cage` in front of `rommarcade kiosk`, so the window is the
 whole screen. Put the AppImage, or a link to it, at `~/.local/bin/rommarcade`, then:
 

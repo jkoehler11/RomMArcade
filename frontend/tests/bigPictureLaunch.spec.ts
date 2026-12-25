@@ -105,13 +105,16 @@ async function settle(): Promise<void> {
 
 async function clickCard(wrapper: ReturnType<typeof mountApp>): Promise<void> {
   await settle()
-  const card = document.querySelector<HTMLElement>('[data-kiosk-item]')
+  document.querySelector<HTMLElement>('.bp-platform')?.click()
+  await settle()
+  const card = document.querySelector<HTMLElement>('.bp-game')
   expect(card).toBeTruthy()
   card!.click()
   await wrapper.vm.$nextTick()
 }
 
 beforeEach(() => {
+  window.location.hash = ''
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   state.status = ref({ configured: true, lock: { enabled: true, platforms: [] } })
   state.fatal = ref('')
@@ -225,9 +228,11 @@ describe('Big Picture launch feedback (#525)', () => {
     state.status = ref({ configured: true, lock: { enabled: true, idle_seconds: 1, platforms: [] } })
     const wrapper = mountApp()
     await settle()
+    document.querySelector<HTMLElement>('.bp-platform')!.click()
+    await vi.advanceTimersByTimeAsync(60)
     // A key on the shelf arms the idle timer; the launch must clear it.
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
-    const card = document.querySelector<HTMLElement>('[data-kiosk-item]')!
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    const card = document.querySelector<HTMLElement>('.bp-game')!
     card.click()
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.kiosk-launch').exists()).toBe(true)

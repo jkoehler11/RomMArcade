@@ -77,8 +77,8 @@ so the setup you have is the setup that plays.
 
 | Collections from RomM | Big Picture for the couch |
 | --- | --- |
-| <img src="docs/images/readme-collections.webp" alt="Collections: your lists and RomM's generated ones" width="100%"> | <img src="docs/images/readme-bigpicture.webp" alt="Big Picture: large covers for a controller" width="100%"> |
-| Your lists, RomM's smart ones, and collages for both. | A controller-first view of what's installed, free or PIN-locked as a kiosk. |
+| <img src="docs/images/readme-collections.webp" alt="Collections: your lists and RomM's generated ones" width="100%"> | <img src="docs/images/readme-bigpicture.webp" alt="Big Picture: one platform at a time, in the order they came out" width="100%"> |
+| Your lists, RomM's smart ones, and collages for both. | Your installed platforms one at a time, oldest first, then their games. [Themes](docs/themes.md) change the look. |
 
 <p align="center">
   <img src="docs/images/readme-jukebox.webp" alt="The Jukebox with a soundtrack open" width="100%">
@@ -227,7 +227,7 @@ Open a section to read the details.
 <details>
 <summary><b>Cabinets and big screens</b></summary>
 
-- **A cabinet mode.** Kiosk mode turns the window into a wall of platforms and Play, with every
+- **A cabinet mode.** Kiosk mode turns the window into platforms, their games and Play, with every
   change behind a four-digit PIN, and it can hide the platforms this machine cannot run.
   **Big Picture** in the lower-left sidebar opens the same cabinet view freely, with no PIN;
   **Kiosk** under Settings is the PIN lock. `rommarcade bigpicture` and `rommarcade kiosk` start
@@ -401,6 +401,7 @@ manual because they are tied to a particular emulator/core version. [Read the de
 | [Notes and achievements](docs/notes-and-achievements.md) | Per-game notes, RetroAchievements sign-in and the filter row |
 | [The game page](docs/game-page.md) | Overview metadata, play time, troubleshooting, highscores and patches |
 | [Updating](docs/updating.md) | The update button's states, install paths per platform, failures |
+| [Big Picture themes](docs/themes.md) | Colors, fonts, pictures and layout, and how to make your own |
 | [Kiosk mode](docs/kiosk.md) | Cabinet page, PIN, attract mode, hides, boot service |
 | [macOS](docs/macos.md) | Installing the unsigned package, emulators on a Mac, BIOS folders |
 | [Android](docs/android.md) | Phones, tablets and Google TV: installing the APK, linking a machine, RetroArch cores, what is missing |

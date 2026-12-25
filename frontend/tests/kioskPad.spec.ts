@@ -172,8 +172,8 @@ describe('hint bar follows the device (#321)', () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
     pump()
     const hint = wrapper.get('.kiosk-hint').text()
-    expect(hint).toBe('Arrows to move · Enter to play · Esc to go back')
-    expect(hint).not.toContain('D-pad to move')
+    expect(hint).toBe('Arrows to change platform · Enter to open')
+    expect(hint).not.toContain('D-pad')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
   })
 
@@ -187,7 +187,7 @@ describe('hint bar follows the device (#321)', () => {
     const hint = wrapper.get('.kiosk-hint').text()
     // #319/#320 are wired in this build, so the bar names them - and still
     // does not name the four keyboard keys.
-    expect(hint).toBe('D-pad to move · A play · B back · Hold B exit')
+    expect(hint).toBe('D-pad to change platform · A open · Hold B exit')
     expect(hint).not.toContain('LB/RB')
     expect(hint).not.toContain('Ctrl+Alt+Shift+Q')
   })
@@ -204,7 +204,7 @@ describe('hint bar follows the device (#321)', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.kiosk-hint').text()).toBe(onPad)
-    expect(onPad).toContain('D-pad to move · A play · B back')
+    expect(onPad).toContain('D-pad to change platform · A open')
   })
 })
 
@@ -370,7 +370,7 @@ describe('presence, not the latch (#375)', () => {
     state.pressed = new Set([15])
     pump()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-hint').text()).toContain('D-pad to move · A play')
+    expect(wrapper.get('.kiosk-hint').text()).toContain('D-pad to change platform · A open')
 
     // The pad is gone and the engine says so: the bar named `A play · B back`
     // on a cabinet with nothing in hand, which is the status block's lie one
@@ -380,6 +380,6 @@ describe('presence, not the latch (#375)', () => {
     window.dispatchEvent(new Event('gamepaddisconnected'))
     pump()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-hint').text()).toContain('Arrows to move')
+    expect(wrapper.get('.kiosk-hint').text()).toContain('Arrows to change platform')
   })
 })

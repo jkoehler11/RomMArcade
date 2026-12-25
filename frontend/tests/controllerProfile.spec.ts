@@ -30,6 +30,12 @@ describe('controller prompt labels', () => {
     expect(shelfHintText('keyboard')).toBe('Arrows to move · Enter to play · Esc to go back')
   })
 
+  it('names what works on the platforms, where there is nothing to go back to', () => {
+    const text = (profile: string) => shelfHints(profile, 'platforms').map((hint) => hint.label).join(' · ')
+    expect(text('xbox')).toBe('D-pad to change platform · A open · Hold B exit')
+    expect(text('keyboard')).toBe('Arrows to change platform · Enter to open')
+  })
+
   it('builds mapping rows from the profile labels', () => {
     const rows = mappingRows('arcade')
     expect(rows).toContainEqual({ action: 'Play or select', input: 'Button 1' })
