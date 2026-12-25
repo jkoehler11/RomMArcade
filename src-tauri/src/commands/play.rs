@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -36,6 +36,7 @@ const ENTRY_SLOT: u8 = 9;
 const NKIT: [&str; 3] = [".nkit.iso", ".nkit.gcz", ".nkit.rvz"];
 
 type Process = Arc<Mutex<Child>>;
+type Screen = Box<dyn Fn(bool) + Send + Sync>;
 
 /// The game this app started, while it runs.
 pub struct PlayState {
@@ -44,6 +45,8 @@ pub struct PlayState {
     /// Games that have closed and whose time and saves are still being kept.
     closing: AtomicUsize,
     pub(super) data: PathBuf,
+    /// Told `true` as a game takes the screen, and `false` once it has ended.
+    screen: OnceLock<Screen>,
     /// On Android the launch returns before the game ends; what after_play
     /// needs is kept here until the page comes back to the foreground.
     #[cfg(target_os = "android")]
@@ -79,6 +82,7 @@ impl PlayState {
             starting: AtomicBool::new(false),
             closing: AtomicUsize::new(0),
             data: data.to_path_buf(),
+            screen: OnceLock::new(),
             #[cfg(target_os = "android")]
             after: Mutex::default(),
         }
@@ -117,8 +121,21 @@ impl PlayState {
         session.unwrap_or_else(|| json!({"active": false}))
     }
 
+    /// Who gives a game the screen, and takes it back.
+    #[cfg(desktop)]
+    pub fn on_screen(&self, tell: impl Fn(bool) + Send + Sync + 'static) {
+        let _ = self.screen.set(Box::new(tell));
+    }
+
+    fn tell_screen(&self, playing: bool) {
+        if let Some(tell) = self.screen.get() {
+            tell(playing);
+        }
+    }
+
     fn begin(&self, session: Value, process: &Process) {
         *lock(&self.running) = Some((session, process.clone()));
+        self.tell_screen(true);
     }
 
     /// Forget this game, unless another has started since.
@@ -129,6 +146,8 @@ impl PlayState {
             .is_some_and(|(_, held)| Arc::ptr_eq(held, process))
         {
             *running = None;
+            drop(running);
+            self.tell_screen(false);
         }
     }
 
@@ -1064,14 +1083,19 @@ mod tests {
             Arc::new(Mutex::new(child))
         };
         let (old, new) = (start(), start());
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let tells = told.clone();
+        play.on_screen(move |playing| lock(&tells).push(playing));
         play.begin(json!({"active": true, "rom_id": 1}), &old);
         play.begin(json!({"active": true, "rom_id": 2}), &new);
         play.finish(&old);
         assert_eq!(play.session()["rom_id"], 2);
+        assert_eq!(*lock(&told), [true, true]);
         assert_eq!(play.stop("test")["stopped"], true);
         assert!(ended(&new).is_some() && ended(&old).is_none());
         play.finish(&new);
         assert_eq!(play.session(), json!({"active": false}));
+        assert_eq!(*lock(&told), [true, true, false]);
         launching::end(&mut lock(&old), true);
         lock(&old).wait().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
