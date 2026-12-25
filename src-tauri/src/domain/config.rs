@@ -120,7 +120,7 @@ pub fn default_config() -> Value {
         "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true, "device": ""}},
         "emulation": {"enabled": true, "platform_emulators": {}},
         "library": {"mode": "", "root": "", "bios_root": ""},
-        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "big_picture_theme": ""},
+        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "big_picture_theme": "", "big_picture_videos": true, "big_picture_video_sound": false},
         "launch": {"detach": true, "keep_open": false, "display": "", "fullscreen": {}},
         "downloads": {"concurrency": 2},
         "save_sync": {
@@ -449,8 +449,14 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
             return Value::Object(out);
         }
         "ui" => {
-            if let Some(raw) = clean.get("start_big_picture").cloned() {
-                clean.insert("start_big_picture".to_string(), Value::Bool(truthy(&raw)));
+            for flag in [
+                "start_big_picture",
+                "big_picture_videos",
+                "big_picture_video_sound",
+            ] {
+                if let Some(raw) = clean.get(flag).cloned() {
+                    clean.insert(flag.to_string(), Value::Bool(truthy(&raw)));
+                }
             }
             // A folder in `themes/`; "" is the theme RomMArcade comes with.
             if let Some(raw) = clean.get("big_picture_theme").cloned() {
@@ -1580,6 +1586,12 @@ mod tests {
             assert_eq!(store.get()["ui"]["big_picture_theme"], json!(kept));
         }
         assert_eq!(store.get()["ui"]["start_big_picture"], json!(true));
+        assert_eq!(store.get()["ui"]["big_picture_videos"], json!(true));
+        store
+            .update(&json!({"ui": {"big_picture_videos": 0, "big_picture_video_sound": 1}}))
+            .unwrap();
+        assert_eq!(store.get()["ui"]["big_picture_videos"], json!(false));
+        assert_eq!(store.get()["ui"]["big_picture_video_sound"], json!(true));
         // Not a server yet: setup comes first.
         assert!(!store.start_big_picture());
         store

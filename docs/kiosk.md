@@ -43,6 +43,15 @@ A platform has two tabs: **Installed**, where pressing a game starts it, and **N
 rest of the platform's games in RomM, where pressing a game installs it. The row shows how far the install
 is. Recently played and All games hold installed games only, so they have no tabs.
 
+**Videos.** Stay on a game for a second and a half and its video plays over the banner, if RomM has one. It
+stops when you move on, open a menu or start a game. Settings, Kiosk turns videos off, or their sound on.
+
+RomM doesn't collect videos by default, because they take a lot of space. To get them from ScreenScraper, add
+`video_normalized` (smaller files) or `video` to `scan.media` in RomM's `config.yml` and scan again. RomM also
+imports the videos ES-DE and LaunchBox have saved. RomMArcade streams them from RomM and keeps no copy. It
+plays `mp4`, `m4v` and `webm` files. On Linux it needs the same GStreamer plugins as the Jukebox, with an
+H.264 decoder, and Settings, Kiosk says when they are missing.
+
 **Menus.** Holding A (or Enter, or the right mouse button) on a platform or a game opens its menu:
 
 - **A game:** play or install it, add it to favorites or Play Next, see the controller layout, uninstall it.

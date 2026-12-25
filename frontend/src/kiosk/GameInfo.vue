@@ -7,17 +7,19 @@
  * moment: a held direction does not ask about every game it passes.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
-import { refDebounced } from '@vueuse/core'
+import { refDebounced, useTimeoutFn } from '@vueuse/core'
 import type { Rom, RomDetail } from '@/api/types'
 import GameHeroStats from '@/components/game/GameHeroStats.vue'
 import StockBanner from '@/components/game/StockBanner.vue'
 import CoverImage from '@/components/ui/CoverImage.vue'
 import { useRomQuery } from '@/composables/queries'
 import { fmtBytes } from '@/lib/format'
+import GameVideo from './GameVideo.vue'
+import type { Theme } from './theme'
 
 const REST_MS = 250
 
-const props = defineProps<{ game: Rom }>()
+const props = defineProps<{ game: Rom; videos: boolean; sound: boolean; video: Theme['video'] }>()
 const rested = refDebounced(computed(() => props.game.id), REST_MS)
 const { rom: loaded } = useRomQuery(() => rested.value)
 /** The last answer can still be the game before. */
@@ -37,6 +39,14 @@ watch(detail, (rom) => {
 const waiting = computed(() => Number(banner.value?.id) !== Number(props.game.id))
 const art = computed(() => (banner.value?.hero && !artFailed.value ? banner.value.hero : ''))
 
+/** The game the ring has stayed on long enough for its video. */
+const stayed = ref<Rom['id'] | null>(null)
+const { start: wait } = useTimeoutFn(() => { stayed.value = props.game.id }, () => props.video.delay * 1000)
+watch(() => props.game.id, () => { stayed.value = null; wait() })
+const clip = computed(() => (props.videos && stayed.value === props.game.id && detail.value?.video) || '')
+const playing = ref(false)
+watch(clip, () => { playing.value = false })
+
 const facts = computed(() => {
   const rom = detail.value
   const developer = (rom?.developers || [])[0]
@@ -54,11 +64,12 @@ const facts = computed(() => {
 
 <template>
   <article class="bp-info" :aria-label="game.name">
-    <div class="bp-banner" :class="{ waiting }" aria-hidden="true">
+    <div class="bp-banner" :class="{ waiting, playing }" :data-video-fit="video.fit" aria-hidden="true">
       <Transition name="bp-fade">
         <img v-if="art" :key="art" class="bp-info-art" :src="art" alt="" @error="artFailed = true">
         <StockBanner v-else-if="banner" :key="`stock-${banner.id}`" class="bp-info-art" :rom="banner" />
       </Transition>
+      <GameVideo v-if="clip" :key="clip" :src="clip" :sound="sound" @playing="(on) => { playing = on }" />
     </div>
     <div class="bp-info-body">
       <CoverImage :key="game.id" :rom="game" size="large" loading="eager" />

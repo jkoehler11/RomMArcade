@@ -42,6 +42,16 @@ const DECODERS: [(&str, &[&str], usize); 3] = [
     ("AAC decoder", &["avdec_aac", "faad", "fdkaacdec"], LIBAV),
     ("FLAC decoder", &["avdec_flac", "flacdec"], GOOD),
 ];
+/// A game's video is H.264 as a rule.  Any of these, on top of the above.
+const VIDEO: [&str; 7] = [
+    "avdec_h264",
+    "openh264dec",
+    "vah264dec",
+    "vaapih264dec",
+    "v4l2h264dec",
+    "v4l2slh264dec",
+    "nvh264dec",
+];
 const BASE: usize = 0;
 const GOOD: usize = 1;
 const LIBAV: usize = 2;
@@ -112,6 +122,7 @@ fn evaluate(has: &dyn Fn(&str) -> bool, manager: &Manager) -> Value {
     };
     json!({
         "ready": missing.is_empty(),
+        "video": missing.is_empty() && VIDEO.iter().any(|decoder| has(decoder)),
         "missing_elements": missing.iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "missing_packages": wanted,
         "install_command": command,
@@ -141,6 +152,9 @@ fn from_files(names: &[String], element: &str) -> bool {
     match family(&ELEMENTS) {
         Some(BASE) => base,
         Some(_) => good,
+        None if VIDEO.contains(&element) => {
+            libav || (element == "openh264dec" && has("libgstopenh264"))
+        }
         None => DECODERS
             .iter()
             .filter(|(_, options, _)| options.contains(&element))
@@ -212,7 +226,7 @@ fn inspect() -> Value {
 pub fn check(fresh: bool) -> Value {
     static KEEP: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
     if !cfg!(target_os = "linux") {
-        return json!({"ready": true});
+        return json!({"ready": true, "video": true});
     }
     let mut keep = KEEP.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some((at, answer)) = keep.as_ref() {
@@ -241,11 +255,20 @@ mod tests {
         let all = evaluate(&|_| true, &MANAGERS[0]);
         assert_eq!(all["ready"], true);
         assert_eq!(all["install_command"], "");
+        assert_eq!(all["video"], true);
+        let deaf = evaluate(&|element| !VIDEO.contains(&element), &MANAGERS[0]);
+        assert_eq!(
+            (&deaf["ready"], &deaf["video"]),
+            (&json!(true), &json!(false))
+        );
         let has = |element: &str| {
             !["autoaudiosink", "avdec_mp3", "mpg123audiodec", "mad"].contains(&element)
         };
         let some = evaluate(&has, &MANAGERS[1]);
-        assert_eq!(some["ready"], false);
+        assert_eq!(
+            (&some["ready"], &some["video"]),
+            (&json!(false), &json!(false))
+        );
         assert_eq!(
             some["missing_elements"],
             json!(["autoaudiosink", "MP3 decoder"])
@@ -267,7 +290,7 @@ mod tests {
         let files = ["libgstplayback.so", "libgstapp.so", "libgstautodetect.so"].map(String::from);
         let has = |element: &str| from_files(&files, element);
         assert!(has("playbin") && has("qtdemux") && has("flacdec"));
-        assert!(!has("avdec_mp3") && !has("no-such-element"));
+        assert!(!has("avdec_h264") && !has("avdec_mp3") && !has("no-such-element"));
         assert!(!from_files(&files[..1], "playbin"));
     }
 }

@@ -1,0 +1,183 @@
+/** The highlighted game's video in Big Picture, and its settings. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { ref } from 'vue'
+
+const mocks = vi.hoisted(() => ({
+  config: {} as Record<string, unknown>,
+  jukebox: { ready: true, video: true } as Record<string, unknown> | undefined,
+  saveConfig: vi.fn(async () => {}), play: vi.fn(),
+}))
+vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: () => {} }) }))
+vi.mock('@/composables/useStatus', () => ({
+  useStatusStore: () => ({
+    status: ref({ configured: true, server: {}, controller_info: { profile: 'xbox' }, pad: { bridge: true, pads: 1 }, lock: {}, jukebox: mocks.jukebox }),
+    jukebox: ref(mocks.jukebox || { ready: true }),
+    fatal: ref(''), config: ref(mocks.config), load: async () => {}, refreshStatus: async () => {}, saveConfig: mocks.saveConfig,
+  }),
+}))
+vi.mock('@/api/client', () => ({
+  api: {
+    platforms: async () => ({ platforms: [{ id: 2, slug: 'nes', fs_slug: 'nes', display_name: 'NES', game_count: 3, local: { installed_count: 3 } }] }),
+    installs: async () => ({ installs: [1, 2, 3].map((id) => ({ rom_id: id, name: `Game ${id}`, platform: 'nes', platform_slug: 'nes' })), history: [] }),
+    roms: async () => ({ items: [], total: 0 }), downloads: async () => ({ downloads: [] }),
+    // The third has none.
+    rom: async (id: number) => ({ rom: { id, name: `Game ${id}`, hero: `/api/hero/${id}`, video: Number(id) < 3 ? `/api/video/${id}` : '' } }),
+    romPlaytime: async () => ({ playtime: {} }), windowFullscreen: async () => ({ supported: true }), play: mocks.play,
+  },
+}))
+
+import KioskApp from '@/kiosk/KioskApp.vue'
+import BigPictureVideo from '@/components/settings/BigPictureVideo.vue'
+import { resolveTheme } from '@/kiosk/theme'
+
+let page: VueWrapper | undefined
+const starts: boolean[] = []
+let refuseSound = false
+
+async function openList(): Promise<void> {
+  page = mount(KioskApp, {
+    attachTo: document.body,
+    global: {
+      plugins: [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+      stubs: { CoverImage: true, PlatformArt: true, PinDialog: true, ToastStack: true, AppIcon: true, StockBanner: true },
+    },
+  })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(200)
+  ;(document.activeElement as HTMLElement).click()
+  await vi.advanceTimersByTimeAsync(400)
+}
+async function pad(name: string, wait = 40): Promise<void> {
+  ;(window as unknown as { __rommarcadePad: (name: string) => void }).__rommarcadePad(name)
+  await vi.advanceTimersByTimeAsync(wait)
+}
+async function arrow(name: string, wait: number): Promise<void> {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
+  await vi.advanceTimersByTimeAsync(wait)
+}
+const src = (): string => page!.find('.bp-video').exists() ? page!.get('.bp-video').attributes('src') || '' : ''
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] })
+  window.history.replaceState(null, '', '/kiosk.html?free=1')
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  mocks.config = {}
+  mocks.jukebox = { ready: true, video: true }
+  mocks.saveConfig.mockClear()
+  starts.length = 0
+  refuseSound = false
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) {
+    starts.push(this.muted)
+    if (refuseSound && !this.muted) throw new DOMException('no', 'NotAllowedError')
+  })
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+})
+afterEach(() => {
+  page?.unmount()
+  page = undefined
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('in a list of games', () => {
+  it('plays, muted, once the ring has stayed on a game, and is seen when frames arrive', async () => {
+    await openList()
+    expect(src()).toBe('')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(src()).toBe('/api/video/1')
+    expect(starts).toEqual([true])
+    expect(page!.find('.bp-banner.playing').exists()).toBe(false)
+    await page!.get('.bp-video').trigger('playing')
+    expect(page!.find('.bp-banner.playing .bp-video.playing').exists()).toBe(true)
+    await page!.get('.bp-video').trigger('error')
+    expect(page!.find('.playing').exists()).toBe(false)
+  })
+
+  it('stops at the next game, asks nothing for the ones passed, and leaves a game without one alone', async () => {
+    await openList()
+    await vi.advanceTimersByTimeAsync(1500)
+    await page!.get('.bp-video').trigger('playing')
+    await arrow('ArrowDown', 300)
+    expect(src()).toBe('')
+    expect(page!.find('.bp-banner.playing').exists()).toBe(false)
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled()
+    await arrow('ArrowDown', 3000)
+    expect(src()).toBe('')
+    expect(starts).toHaveLength(1)
+    await arrow('ArrowUp', 2500)
+    expect(src()).toBe('/api/video/2')
+  })
+
+  it('stops under a menu, while a game starts and runs, and in a hidden window', async () => {
+    await openList()
+    await vi.advanceTimersByTimeAsync(1500)
+    await pad('a', 700)
+    expect(page!.find('.bp-menu').exists()).toBe(true)
+    expect(src()).toBe('')
+    await pad('a-release')
+    await pad('b')
+    expect(src()).toBe('/api/video/1')
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(src()).toBe('')
+    hidden.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(src()).toBe('/api/video/1')
+    mocks.play.mockReturnValue(new Promise(() => {}))
+    ;(document.activeElement as HTMLElement).click()
+    await vi.advanceTimersByTimeAsync(40)
+    expect(mocks.play).toHaveBeenCalled()
+    expect(src()).toBe('')
+  })
+
+  it('never plays when turned off, or before the app says this computer can', async () => {
+    for (const [config, jukebox] of [
+      [{ ui: { big_picture_videos: false } }, { ready: true, video: true }],
+      [{}, { ready: true, video: false }],
+      [{}, undefined],
+    ] as const) {
+      mocks.config = config
+      mocks.jukebox = jukebox
+      await openList()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(src()).toBe('')
+      page!.unmount()
+    }
+    expect(starts).toEqual([])
+  })
+
+  it('plays with sound when asked to, and without where the engine refuses it', async () => {
+    mocks.config = { ui: { big_picture_video_sound: true } }
+    await openList()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(starts).toEqual([false])
+    refuseSound = true
+    await arrow('ArrowDown', 2500)
+    expect(starts).toEqual([false, false, true])
+  })
+})
+
+it('a theme sets the delay and the fit, within reason', () => {
+  const video = (own: unknown) => resolveTheme({ id: 'x', manifest: { video: own }, files: [], error: '' }).video
+  expect(video(undefined)).toEqual({ delay: 1.5, fit: 'contain' })
+  expect(video({ delay: 4, fit: 'cover' })).toEqual({ delay: 4, fit: 'cover' })
+  expect(video({ delay: 0, fit: 'zoom' })).toEqual({ delay: 0.5, fit: 'contain' })
+  expect(video({ delay: 'soon' })).toEqual({ delay: 1.5, fit: 'contain' })
+})
+
+it('Settings saves both choices and names what Linux lacks', async () => {
+  mocks.jukebox = { ready: false, video: false, missing_packages: ['gst-libav'] }
+  const card = mount(BigPictureVideo, { global: { stubs: { ToggleSwitch: { props: ['modelValue', 'disabled'], emits: ['update:modelValue'], template: '<button :disabled="disabled" @click="$emit(\'update:modelValue\', !modelValue)" />' } } } })
+  expect(card.get('.note').text()).toContain('Install gst-libav')
+  await card.get('[data-test=big-picture-videos]').trigger('click')
+  expect(mocks.saveConfig).toHaveBeenLastCalledWith({ ui: { big_picture_videos: false } })
+  await flushPromises()
+  await card.get('[data-test=big-picture-video-sound]').trigger('click')
+  expect(mocks.saveConfig).toHaveBeenLastCalledWith({ ui: { big_picture_video_sound: true } })
+})

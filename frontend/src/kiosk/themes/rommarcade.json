@@ -27,6 +27,10 @@
     "timeline": true,
     "covers": true
   },
+  "video": {
+    "delay": 1.5,
+    "fit": "contain"
+  },
   "platforms": {},
   "css": ""
 }
