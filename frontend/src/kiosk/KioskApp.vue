@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
-import type { Platform, Rom, ControllerStatus, GameSession } from '@/api/types'
+import type { Platform, Rom, ControllerStatus, GameSession, InstallJob } from '@/api/types'
 import { isAndroidShell, isTv } from '@/lib/tauri'
 import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
@@ -11,14 +11,18 @@ import { usePinWait } from '@/composables/usePinWait'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
 import type { PadName } from '@/lib/padIntent'
-import { HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
+import { HOLD_A_MS, HOLD_B_MS, KEYPAD_DIGITS, directionOf, nextIndex, nextKeyIndex, padEdges, padIntent } from '@/lib/padIntent'
 import { shelfHints, labelsForProfile } from '@/lib/controllerProfile'
 import { takeMessage } from '@/lib/handoff'
 import InputHint from '@/components/ui/InputHint.vue'
-import GameList from './GameList.vue'
+import { padLayout } from '@/lib/padLayouts'
+import ControllerView from './ControllerView.vue'
+import GameList, { type ListTab } from './GameList.vue'
+import KioskMenu from './KioskMenu.vue'
 import PlatformStage from './PlatformStage.vue'
-import { buildShelf } from './shelf'
+import { buildShelf, type ShelfEntry } from './shelf'
 import { applyTheme, imageUrl, resolveTheme } from './theme'
+import { useKioskMenu } from './useKioskMenu'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -198,12 +202,153 @@ const opened = computed(() => {
   if (!slug) return undefined
   return shelf.value.find((entry) => entry.key === slug || entry.platform?.slug === slug)
 })
+// ------------------------------------------------------- installed or not ---
+/** Whether this screen may install, remove and mark games: a lock with a PIN refuses all of it. */
+const canChange = computed(() => {
+  const lock = status.status.value?.lock ?? status.status.value?.kiosk
+  return Boolean(lock) && (!lock?.enabled || !lock.has_pin || lock.authorized === true)
+})
+const pickedTab = ref<ListTab>('installed')
+const hasTabs = computed(() => Boolean(opened.value?.platform) && canChange.value)
+const tab = computed<ListTab>(() => (hasTabs.value ? pickedTab.value : 'installed'))
+
+const LIBRARY_PAGE = 500
+const missingSlug = computed(() => (tab.value === 'missing' ? opened.value?.key ?? '' : ''))
+/** Every game RomM has of the platform; the installed ones are taken out below. */
+const libraryQuery = useQuery({
+  queryKey: computed(() => ['kiosk', 'library', missingSlug.value]),
+  queryFn: async () => {
+    const platform = missingSlug.value
+    const games: Rom[] = []
+    for (;;) {
+      const answer = await api.roms({ platform, sort: 'name', limit: LIBRARY_PAGE, offset: games.length })
+      games.push(...answer.items)
+      if (!answer.items.length || games.length >= answer.total) return { games }
+    }
+  },
+  enabled: computed(() => Boolean(missingSlug.value)),
+  staleTime: 60_000,
+})
+const here = computed(() => new Set(installs.value.map((game) => Number(game.rom_id))))
+const games = computed<Rom[]>(() => {
+  if (tab.value === 'installed') return opened.value?.games ?? []
+  return (libraryQuery.data.value?.games ?? [])
+    .filter((rom) => !here.value.has(Number(rom.id)))
+    .map((rom) => ({ ...rom, installed: false }))
+})
+
+const FINISHED = new Set(['done', 'error', 'canceled'])
+const downloadsQuery = useQuery({
+  queryKey: ['kiosk', 'downloads'],
+  queryFn: () => api.downloads(),
+  enabled: canChange,
+  refetchInterval: (query) => ((query.state.data?.downloads ?? []).some((job) => !FINISHED.has(job.status)) ? 1200 : 10_000),
+})
+const jobs = computed(() => new Map((downloadsQuery.data.value?.downloads ?? [])
+  .filter((job) => job.kind !== 'bios' && !FINISHED.has(job.status))
+  .map((job) => [Number(job.rom_id), job])))
+/** The installs this screen has seen going, to say how each one ended. */
+const going = new Set<string>()
+watch(() => downloadsQuery.data.value?.downloads, (list) => {
+  let ended = false
+  for (const job of list ?? []) {
+    if (!FINISHED.has(job.status)) {
+      going.add(job.id)
+      continue
+    }
+    if (!going.delete(job.id)) continue
+    ended = true
+    const name = job.name || 'The game'
+    if (job.status === 'done') toasts.toast(`${name} is installed.`, 'good')
+    else if (job.status === 'error') toasts.toast(firstLine(job.error || `${name} did not install. Try again.`), 'bad', 8000)
+  }
+  if (ended) void refreshGames()
+})
+const refreshGames = (): Promise<unknown> => Promise.all([installsQuery.refetch(), platformsQuery.refetch()])
+
+async function installGame(rom: Rom): Promise<void> {
+  try {
+    const { download } = await api.install(rom.id)
+    toasts.toast(download?.already ? `${rom.name} is installed already.` : `Installing ${rom.name}.`, 'good')
+    if (download?.id && !download.already) going.add(download.id)
+    else void refreshGames()
+    void downloadsQuery.refetch()
+  } catch (error) {
+    toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 8000)
+  }
+}
+
+async function cancelInstall(job: InstallJob): Promise<void> {
+  try {
+    await api.cancelDownload(job.id)
+    toasts.toast(`Stopped installing ${job.name || 'the game'}.`, 'good')
+  } catch (error) {
+    toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 8000)
+  }
+  void downloadsQuery.refetch()
+}
+
+/** A on a game: play it, or install it, or see to the install that is going. */
+function act(rom: Rom): void {
+  if (rom.installed) void launch(rom)
+  else if (jobs.value.has(Number(rom.id))) menus.openGame(rom, opened.value)
+  else void installGame(rom)
+}
+
+const controllerFor = shallowRef<{ name: string; keys: string[] } | null>(null)
+const controllerView = ref<{ turn: () => void } | null>(null)
+/** Recently played and All games hold every platform: the game says which. */
+function showController(entry?: ShelfEntry, rom?: Rom): void {
+  const own = entry?.platform ? entry : shelf.value.find((one) => one.platform && one.games.some((game) => game.id === rom?.id))
+  controllerFor.value = { name: own?.name ?? '', keys: own?.keys ?? [] }
+}
+
+const menus = useKioskMenu({
+  canChange,
+  play: (rom) => { void launch(rom) },
+  install: (rom) => { void installGame(rom) },
+  cancel: (job) => { void cancelInstall(job) },
+  jobFor: (id) => jobs.value.get(Number(id)),
+  open: (entry, which) => {
+    pickedTab.value = which
+    go(entry.key, true)
+  },
+  controller: showController,
+  changed: refreshGames,
+  say: (text, tone) => { toasts.toast(firstLine(text), tone, tone === 'bad' ? 8000 : 3500) },
+})
+const menuOpen = computed(() => Boolean(menus.menu.value || controllerFor.value))
+
+function openMenu(): void {
+  if (launching.value || dialogIsOpen()) return
+  if (!route.value.slug) {
+    const entry = shelf.value[shelfIndex.value]
+    if (entry) menus.openPlatform(entry)
+    return
+  }
+  const rom = games.value.find((game) => game.id === selectedGame.value)
+  if (rom) menus.openGame(rom, opened.value)
+}
+
+function showTab(which: ListTab, onTab = false): boolean {
+  if (!hasTabs.value || which === tab.value) return false
+  pickedTab.value = which
+  void nextTick(() => (onTab ? focusTab() : focusFirst()))
+  return true
+}
+
 /** Where the ring was in each list, for the way back to it. */
-const lastGame = ref<Record<string, number>>({})
-const selectedGame = computed(() => (opened.value ? lastGame.value[opened.value.key] ?? opened.value.games[0]?.id ?? 0 : 0))
+const lastGame = ref<Record<string, { id: number; at: number }>>({})
+const listKey = computed(() => (opened.value ? `${tab.value} ${opened.value.key}` : ''))
+const selectedGame = computed(() => {
+  const last = lastGame.value[listKey.value]
+  if (last && games.value.some((game) => game.id === last.id)) return last.id
+  // A game that left the list leaves the ring to the one that took its place.
+  return games.value[Math.min(last?.at ?? 0, games.value.length - 1)]?.id ?? 0
+})
 
 function selectGame(id: number): void {
-  if (opened.value) lastGame.value[opened.value.key] = id
+  if (listKey.value) lastGame.value[listKey.value] = { id, at: games.value.findIndex((game) => game.id === id) }
 }
 
 /** Show the platform `by` steps along, wrapping; its games if a list is open. */
@@ -228,7 +373,13 @@ function openPlatform(): void {
   if (entry) go(entry.key)
 }
 
-/** The shoulders: a page of games, or the next platform. */
+/** The shoulders: the other tab, or the next platform; a page of games where there are no tabs. */
+function shoulder(step: 1 | -1): boolean {
+  if (route.value.slug && hasTabs.value) return showTab(tab.value === 'installed' ? 'missing' : 'installed')
+  return page(step)
+}
+
+/** A page of games, or the next platform. */
 const PAGE = 10
 function page(step: 1 | -1): boolean {
   if (!route.value.slug) return stepPlatform(step)
@@ -263,7 +414,8 @@ function parseHash(): { slug: string; romId: number } {
   return { slug: decodeURIComponent(raw), romId: 0 }
 }
 
-function go(slug: string): void {
+function go(slug: string, keepTab = false): void {
+  if (!keepTab) pickedTab.value = 'installed'
   if (slug) currentKey.value = slug
   location.hash = slug ? `#/${encodeURIComponent(slug)}` : '#/'
   route.value = { slug, romId: 0 }
@@ -370,6 +522,8 @@ const LAUNCH_TIMEOUT_MS = 60000
 const launching = ref(false)
 const launchingName = ref('')
 const launchSlow = ref(false)
+/** What is under the launch overlay or a menu takes no input. */
+const covered = computed(() => (launching.value || menuOpen.value ? true : undefined))
 let launchAttempt: LaunchAttempt | undefined
 
 function clearLaunchTimers(attempt: LaunchAttempt): void {
@@ -458,10 +612,14 @@ function focusState(): boolean {
 
 // The shelves can come seconds after the page, from a slow machine or server:
 // the first press of OK then has a game to play.
-watch(() => showShelves.value && (!opened.value || opened.value.games.length > 0), (here) => {
+watch(() => showShelves.value && (!opened.value || games.value.length > 0) && listKey.value, (now, before) => {
+  const here = now !== false && before === false
   // While there was nothing to play, the way out had the ring.
   if (here) later(() => (document.activeElement === exitButton.value ? focusFirst() : focusAgain(null)), 30)
 }, { flush: 'post' })
+
+// A game that was installed or removed takes its row, and the ring, with it.
+watch([games, () => libraryQuery.isError.value], () => { if (!dialogIsOpen()) focusAgain(null) }, { flush: 'post' })
 
 /** The ring back where it was, if nothing else has it by now. */
 function focusAgain(from: HTMLElement | null): void {
@@ -484,6 +642,12 @@ function focusRow(element: HTMLElement | undefined): boolean {
   return true
 }
 
+function focusTab(): boolean {
+  const target = document.querySelector<HTMLElement>('.bp-games [role=tab][aria-selected=true]')
+  target?.focus({ preventScroll: true })
+  return Boolean(target)
+}
+
 /** Put the ring on Exit, above the platforms and the games. */
 function focusExit(): boolean {
   const target = exitButton.value
@@ -500,19 +664,30 @@ function focusExit(): boolean {
  * got no movement *and* no default - the shape that reads as a dead control and
  * invites a second press.  The default is now gated on the answer.
  */
-function move(direction: Direction, repeated = false): boolean {
+function move(direction: Direction, repeated = false, stride = 1): boolean {
   const active = document.activeElement as HTMLElement | null
   // Exit is above everything (#369): down is the way back from it.
-  if (active?.hasAttribute('data-kiosk-exit')) return direction === 'down' ? focusFirst() : false
+  if (active?.hasAttribute('data-kiosk-exit')) return direction === 'down' ? focusTab() || focusFirst() : false
+  if (active?.closest('.bp-games [role=tablist]')) {
+    if (direction === 'down') return focusFirst()
+    if (direction === 'up') return !repeated && focusExit()
+    return showTab(direction === 'left' ? 'installed' : 'missing', true)
+  }
   const list = items()
-  if (!list.length) return false
+  if (!list.length) {
+    // A list with nothing in it still has its neighbours, its tabs and Exit.
+    if (!opened.value) return false
+    if (direction === 'left' || direction === 'right') return stepPlatform(direction === 'left' ? -1 : 1)
+    return direction === 'up' && !repeated && (focusTab() || focusExit())
+  }
   const index = list.indexOf(active as HTMLElement)
-  if (index < 0) return focusFirst()
-  if (direction === 'left' || direction === 'right') return stepPlatform(direction === 'left' ? -1 : 1)
-  const next = list[index + (direction === 'up' ? -1 : 1)]
-  if (next) return focusRow(next)
+  const sideways = direction === 'left' || direction === 'right'
+  if (index < 0 && !(sideways && opened.value && !games.value.length)) return focusFirst()
+  if (sideways) return stepPlatform(direction === 'left' ? -1 : 1)
+  const next = Math.min(list.length - 1, Math.max(0, index + (direction === 'up' ? -stride : stride)))
+  if (next !== index) return focusRow(list[next])
   // A held direction stops at the top of the list instead of running on to Exit.
-  return direction === 'up' && !repeated ? focusExit() : false
+  return direction === 'up' && !repeated ? focusTab() || focusExit() : false
 }
 
 type Direction = 'left' | 'right' | 'up' | 'down'
@@ -537,8 +712,12 @@ function hold(direction: Direction): void {
   heldDirection = direction
   const until = performance.now() + REPEAT_LIMIT_MS
   const gap = direction === 'up' || direction === 'down' ? REPEAT_GAMES_MS : REPEAT_PLATFORMS_MS
+  let steps = 0
   const again = (): void => {
-    if (unmounted || launching.value || dialogIsOpen() || document.hidden || performance.now() > until || !move(direction, true)) {
+    // A long list goes by faster the longer the direction is held.
+    steps += 1
+    const stride = steps > 60 ? 10 : steps > 25 ? 3 : 1
+    if (unmounted || launching.value || dialogIsOpen() || document.hidden || performance.now() > until || !move(direction, true, stride)) {
       letGo()
       return
     }
@@ -602,7 +781,8 @@ const remote = computed(() => tv && activeProfile.value === 'keyboard')
 const promptLabels = computed(() => !remote.value && controllerSummary.value?.profile === activeProfile.value && controllerSummary.value?.labels
   ? controllerSummary.value.labels
   : labelsForProfile(activeProfile.value))
-const hints = computed(() => shelfHints(activeProfile.value, showShelves.value && !route.value.slug ? 'platforms' : 'games'))
+const hints = computed(() => shelfHints(activeProfile.value, showShelves.value && !route.value.slug ? 'platforms' : tab.value === 'missing' ? 'missing' : 'games'))
+const tabKeys = computed<[string, string]>(() => (remote.value ? ['', ''] : [promptLabels.value.prev, promptLabels.value.next].map((key) => String(key || '').replace(' button', '')) as [string, string]))
 
 async function loadController(): Promise<void> {
   const fn = (api as unknown as { controllers?: (fresh?: boolean) => Promise<ControllerStatus> }).controllers
@@ -679,7 +859,7 @@ let clockTimer: number | undefined
 // Informs, never acts: the old name promised a close it did not perform, and
 // the early returns written against it cancelled the idle lock entirely (#287).
 function dialogIsOpen(): boolean {
-  return exitOpen.value
+  return exitOpen.value || menuOpen.value
 }
 
 /**
@@ -689,6 +869,53 @@ function dialogIsOpen(): boolean {
  */
 function dismissDialog(): void {
   exitOpen.value = false
+  menus.close()
+  controllerFor.value = null
+}
+
+// Out of a menu, the ring goes back to what the menu was about.
+watch(menuOpen, (open) => {
+  touch()
+  if (open) letGo()
+  else later(() => { if (!dialogIsOpen() && !launching.value) focusAgain(null) }, 0)
+}, { flush: 'post' })
+
+// ------------------------------------------------------------------ hold A ---
+/** A press of A that is still down, on something with a menu. */
+let press: { target: HTMLElement; since: number; timer: number } | undefined
+
+function pressCancel(): void {
+  if (press) window.clearTimeout(press.timer)
+  press = undefined
+}
+
+/** A goes down.  What has no menu is pressed at once; the rest waits for the release. */
+function pressStart(ageMs = 0, byKey = false): void {
+  pressCancel()
+  const target = document.activeElement as HTMLElement | null
+  if (!target || target === document.body) return
+  if (!target.matches('.bp-platform, .bp-game')) {
+    target.click()
+    return
+  }
+  const timer = window.setTimeout(() => {
+    press = undefined
+    if (unmounted) return
+    heldOpen = byKey
+    openMenu()
+  }, Math.max(0, HOLD_A_MS - ageMs))
+  press = { target, since: performance.now() - Math.max(0, ageMs), timer }
+}
+
+/** A comes up: a short press was a press, a long one has its menu already. */
+function pressEnd(ageMs = 0): boolean {
+  const ended = press
+  pressCancel()
+  if (!ended) return false
+  // Both ends can arrive together, late, from the app's reader.
+  if (performance.now() - Math.max(0, ageMs) - ended.since >= HOLD_A_MS) openMenu()
+  else if (ended.target.isConnected) ended.target.click()
+  return true
 }
 
 function touch(): void {
@@ -874,6 +1101,8 @@ useTvBack(() => {
 })
 
 let chordUsed = false
+/** A key hold opened the menu that is up, and the key is still down. */
+let heldOpen = false
 
 function onKey(event: KeyboardEvent): void {
   touch()
@@ -881,6 +1110,23 @@ function onKey(event: KeyboardEvent): void {
   // Escape, Backspace, 1, F11 and the operator chord cannot reach the shelf,
   // a dialog or the exit path underneath (#525).
   if (launching.value) {
+    event.preventDefault()
+    return
+  }
+  const accept = event.key === 'Enter' || event.key === ' ' || event.key.toLowerCase() === 'z'
+  // The key that opened a menu is still down: it must not press what is in it.
+  if (accept && event.repeat && (press || menuOpen.value)) {
+    event.preventDefault()
+    return
+  }
+  if (menuOpen.value) {
+    const direction = DIRECTIONS[event.key]
+    const back = ['Escape', 'Backspace', 'x', 'X'].includes(event.key)
+    if (direction) moveInDialog(direction)
+    else if (event.key === '[' || event.key === ']') controllerView.value?.turn()
+    else if (event.key.toLowerCase() === 'z') (document.activeElement as HTMLElement | null)?.click()
+    else if (back) dismissDialog()
+    else return
     event.preventDefault()
     return
   }
@@ -908,8 +1154,23 @@ function onKey(event: KeyboardEvent): void {
   if (event.key.toLowerCase() === 'z') {
     // An I-PAC-style encoder's 1P Button 1 also maps to Z.
     event.preventDefault()
-    const active = document.activeElement as HTMLElement | null
-    if (active && active !== document.body) active.click()
+    pressStart(0, true)
+    return
+  }
+  if (accept && document.activeElement?.matches('.bp-platform, .bp-game')) {
+    event.preventDefault()
+    pressStart(0, true)
+    return
+  }
+  if (event.key === 'Control' && !event.repeat && !event.altKey && !event.shiftKey
+    && document.activeElement?.matches('.bp-platform, .bp-game')) {
+    // Button 1 of the same encoder, or the start of the operator's chord.
+    pressStart(0, true)
+    return
+  }
+  if (event.key !== 'Control') pressCancel()
+  if (event.key === '[' || event.key === ']') {
+    if (shoulder(event.key === '[' ? -1 : 1)) event.preventDefault()
     return
   }
   if (event.key.toLowerCase() === 'x') {
@@ -951,16 +1212,36 @@ function onKeyUp(event: KeyboardEvent): void {
   // A launch in flight owns the cabinet and consumes the release too, so an
   // encoder's Ctrl/Alt release cannot click or go back under the overlay.
   if (launching.value) {
+    pressCancel()
+    event.preventDefault()
+    return
+  }
+  const control = event.code === 'ControlLeft' || event.code === 'ControlRight'
+  if (heldOpen) {
+    // The release of the hold that opened the menu.
+    heldOpen = false
+    if (control) return
+  }
+  if (menuOpen.value) {
+    if (control) (document.activeElement as HTMLElement | null)?.click()
+    else if (event.code === 'AltLeft' || event.code === 'AltRight') dismissDialog()
+    else return
     event.preventDefault()
     return
   }
   if (dialogIsOpen()) return
+  if ((event.key === 'Enter' || event.key === ' ' || event.key.toLowerCase() === 'z') && press) {
+    event.preventDefault()
+    pressEnd()
+    return
+  }
   if (chordUsed) {
     if (!event.ctrlKey && !event.altKey && !event.shiftKey) chordUsed = false
     return
   }
-  if (event.code === 'ControlLeft' || event.code === 'ControlRight') {
+  if (control) {
     event.preventDefault()
+    if (pressEnd()) return
     const active = document.activeElement as HTMLElement | null
     if (active && active !== document.body) active.click()
     return
@@ -982,7 +1263,8 @@ function onKeyUp(event: KeyboardEvent): void {
 const DIALOG_FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
 function dialogControls(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(`.p-dialog ${DIALOG_FOCUSABLE}`))
+  const inside = controllerFor.value ? '.bp-pad button' : menus.menu.value ? '.bp-menu button' : `.p-dialog ${DIALOG_FOCUSABLE}`
+  return Array.from(document.querySelectorAll<HTMLElement>(inside))
     .filter((element) => !(element as HTMLButtonElement).disabled
       && !element.hidden
       && element.getAttribute('aria-hidden') !== 'true')
@@ -992,6 +1274,8 @@ function dialogControls(): HTMLElement[] {
 function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
   const controls = dialogControls()
   if (!controls.length) return
+  // A menu is one column: only up and down mean anything in it.
+  if (menus.menu.value && (direction === 'left' || direction === 'right')) return
   const current = controls.indexOf(document.activeElement as HTMLElement)
   // The keypad's own grid rules where it applies; a dialog without one falls
   // back to plain row-major order.
@@ -1015,7 +1299,12 @@ function applyPadEvent(name: string, ageMs = 0): void {
   padSeen.value = true
   touch()
   letGo()
+  if (name === 'a-release') {
+    if (!launching.value) pressEnd(ageMs)
+    return
+  }
   if (name === 'release') return
+  pressCancel()
   // Nothing a pad sends reaches the shelf, a dialog or the exit sheet while a
   // launch overlay owns the screen; the presence flag above still updates so
   // the legend knows a controller is attached (#525).
@@ -1046,6 +1335,10 @@ function applyPadEvent(name: string, ageMs = 0): void {
     return
   }
   const padName = name as PadName
+  if (controllerFor.value && (padName === 'lb' || padName === 'rb')) {
+    controllerView.value?.turn()
+    return
+  }
   // The keyboard was guarded in #292 and the pad was not: while a dialog is
   // up, the dialog owns every press and nothing reaches the shelf.
   const intent = padIntent(padName, dialogIsOpen())
@@ -1054,12 +1347,12 @@ function applyPadEvent(name: string, ageMs = 0): void {
   if (intent === 'dialog-focus' && direction) moveInDialog(direction)
   else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
   else if (intent === 'dialog-cancel') dismissDialog()
-  else if (intent === 'shelf-open') (document.activeElement as HTMLElement | null)?.click()
+  else if (intent === 'shelf-open') pressStart(ageMs)
   else if (intent === 'shelf-back' && route.value.slug) go('')
   else if (intent === 'shelf-move' && direction) {
     if (move(direction)) hold(direction)
-  } else if (intent === 'shelf-prev') page(-1)
-  else if (intent === 'shelf-next') page(1)
+  } else if (intent === 'shelf-prev') shoulder(-1)
+  else if (intent === 'shelf-next') shoulder(1)
   else if (intent === 'exit-sheet') void requestExit()
 }
 
@@ -1176,7 +1469,10 @@ function unlatchEnginePad(): void {
  * window did.
  */
 function onVisibilityChange(): void {
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') bPressedAt = 0
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    bPressedAt = 0
+    pressCancel()
+  }
   if (android) void backFromAndroidGame()
 }
 
@@ -1302,6 +1598,7 @@ onBeforeUnmount(() => {
   // and the three pointer listeners were added and never removed, which meant a
   // navigation after unmount re-entered a component whose document was gone.
   unmounted = true
+  pressCancel()
   letGo()
   for (const id of timers) window.clearTimeout(id)
   timers.clear()
@@ -1340,7 +1637,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="kiosk-view">
     <img v-if="imageUrl(theme, 'background')" class="bp-wallpaper" :src="imageUrl(theme, 'background')" alt="">
-    <header class="kiosk-head" :inert="launching ? true : undefined">
+    <header class="kiosk-head" :inert="covered">
       <img v-if="imageUrl(theme, 'logo')" class="bp-brand" :src="imageUrl(theme, 'logo')" :alt="theme.name">
       <div v-else class="brand"><span>RomM</span><span>Arcade</span></div>
       <div class="clock">{{ clock }}</div>
@@ -1361,8 +1658,9 @@ onBeforeUnmount(() => {
       :shelf="shelf"
       :index="shelfIndex"
       :theme="theme"
-      :inert="launching ? true : undefined"
+      :inert="covered"
       @open="openPlatform"
+      @menu="openMenu"
       @step="stepPlatform"
       @pick="(at) => stepPlatform(at - shelfIndex)"
     />
@@ -1370,16 +1668,25 @@ onBeforeUnmount(() => {
     <GameList
       v-else-if="showShelves && opened"
       :entry="opened"
+      :games="games"
+      :tab="tab"
+      :tabs="hasTabs"
+      :tab-keys="tabKeys"
+      :jobs="jobs"
       :selected="selectedGame"
-      :loading="installsQuery.isPending.value"
+      :loading="tab === 'missing' ? libraryQuery.isPending.value : installsQuery.isPending.value"
+      :failed="tab === 'missing' && libraryQuery.isError.value"
       :theme="theme"
-      :inert="launching ? true : undefined"
+      :inert="covered"
       @select="selectGame"
-      @play="launch"
+      @act="act"
+      @menu="(rom) => { selectGame(rom.id); openMenu() }"
+      @tab="showTab"
+      @retry="libraryQuery.refetch()"
       @back="go('')"
     />
 
-    <section v-else-if="showShelves" class="kiosk-shell" :inert="launching ? true : undefined">
+    <section v-else-if="showShelves" class="kiosk-shell" :inert="covered">
       <div class="kiosk-empty">
         <h1>Nothing from this platform is installed.</h1>
         <p>Pick another platform, or let an operator install a game from the library.</p>
@@ -1387,7 +1694,7 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section v-else class="kiosk-shell" :inert="launching ? true : undefined">
+    <section v-else class="kiosk-shell" :inert="covered">
       <div v-if="serviceDown" class="kiosk-empty kiosk-offline">
         <h2>The RomMArcade service is not answering.</h2>
         <p>It may be restarting. Your games are still on the RomM server.</p>
@@ -1437,12 +1744,12 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <div v-if="activeGame" class="kiosk-playing" role="status" :inert="launching ? true : undefined">
+    <div v-if="activeGame" class="kiosk-playing" role="status" :inert="covered">
       <span class="kiosk-playing-name">Playing {{ activeGame.name || 'game' }}</span>
       <InputHint :input="promptLabels.start" label="exit game" />
     </div>
 
-    <div v-if="lockFailed" class="kiosk-banner" role="alert" :inert="launching ? true : undefined">
+    <div v-if="lockFailed" class="kiosk-banner" role="alert" :inert="covered">
       <span>Locking did not go through. The PIN is still active.</span>
       <button class="btn small" type="button" @click="relock()">Try again</button>
     </div>
@@ -1458,7 +1765,17 @@ onBeforeUnmount(() => {
       :available="exitWaitExpired"
       @clear-refusal="clearExitRefusal"
       @submit="confirmExit"
-      :inert="launching ? true : undefined"
+      :inert="covered"
+    />
+    <KioskMenu v-if="menus.menu.value" :menu="menus.menu.value" :items="menus.items.value" @pick="menus.pick" @close="menus.close" />
+    <ControllerView
+      v-if="controllerFor"
+      ref="controllerView"
+      :profile="activeProfile"
+      :platform="controllerFor.name"
+      :layout="padLayout(controllerFor.keys)"
+      :start-ends="!android && controllerInfo?.start_exits_game !== false"
+      @close="controllerFor = null"
     />
     <ToastStack variant="cabinet" />
     <!-- Last in DOM order, so the keyboard reaches the games before the way
@@ -1469,7 +1786,7 @@ onBeforeUnmount(() => {
       type="button"
       data-kiosk-exit
       :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
-      :inert="launching ? true : undefined"
+      :inert="covered"
       @click="requestExit"
     >{{ exitLabel }}</button>
     <div v-if="launching" class="kiosk-launch" role="status" aria-live="polite">

@@ -111,9 +111,9 @@ describe('Big Picture controller hardware', () => {
     const wrapper = mountCabinet()
     await settle()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-hint').text()).toBe('Stick to change platform · Button 1 open · Hold Button 2 exit')
+    expect(wrapper.get('.kiosk-hint').text()).toBe('Stick to change platform · Button 1 open · Hold Button 1 menu · Hold Button 2 exit')
     await wrapper.get('.bp-platform').trigger('click')
-    expect(wrapper.get('.kiosk-hint').text()).toBe('Stick to move · Button 1 play · Button 2 back · Hold Button 2 exit')
+    expect(wrapper.get('.kiosk-hint').text()).toBe('Stick to move · Button 1 play · Hold Button 1 menu · Button 2 back · Hold Button 2 exit')
   })
 
   it('shows PlayStation labels for a DualSense-style profile', async () => {
@@ -123,7 +123,7 @@ describe('Big Picture controller hardware', () => {
     const wrapper = mountCabinet()
     await settle()
     await wrapper.vm.$nextTick()
-    expect(wrapper.get('.kiosk-hint').text()).toBe('D-pad to change platform · Cross open · Hold Circle exit')
+    expect(wrapper.get('.kiosk-hint').text()).toBe('D-pad to change platform · Cross open · Hold Cross menu · Hold Circle exit')
   })
 
   it('takes an arcade keyboard encoder buttons as confirm and back', async () => {

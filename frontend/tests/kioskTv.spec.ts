@@ -108,7 +108,7 @@ describe('Big Picture on a TV', () => {
 
   it('names the keys of the remote', async () => {
     const { shelfHintText } = await import('@/lib/controllerProfile')
-    expect(shelfHintText('keyboard')).toBe('Arrows to move · OK to play · Back to go back')
+    expect(shelfHintText('keyboard')).toBe('Arrows to move · OK to play · Hold OK for menu · Back to go back')
     expect(shelfHintText('xbox')).toContain('A play')
   })
 

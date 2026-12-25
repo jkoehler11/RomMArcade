@@ -107,14 +107,14 @@ impl Held {
             }
             0x136 => down.then_some("lb"),
             0x137 => down.then_some("rb"),
+            // A tap and a hold of these differ, so the page gets both ends.
             // Below, above, left and right on a pad; Nintendo prints A and B
             // the other way round.  The first two are a joystick's buttons.
             0x130 | 0x131 | 0x120..=0x123 => {
                 let first = code % 2 == 0;
                 if first != (nintendo && code >= 0x130) {
-                    down.then_some("a")
+                    Some(if down { "a" } else { "a-release" })
                 } else {
-                    // A tap and a hold of B differ, so the page gets both ends.
                     Some(if down { "b-press" } else { "b-release" })
                 }
             }
@@ -419,10 +419,10 @@ mod tests {
     }
 
     #[test]
-    fn a_press_counts_once_and_b_reports_both_ends() {
+    fn a_press_counts_once_and_a_and_b_report_both_ends() {
         let mut held = Held::default();
         let events = [(1, 0x130, 1), (1, 0x130, 2), (1, 0x130, 0), (1, 0x130, 1)];
-        assert_eq!(feed(&mut held, "xbox", &events), ["a", "a"]);
+        assert_eq!(feed(&mut held, "xbox", &events), ["a", "a-release", "a"]);
         let events = [(1, 0x131, 1), (1, 0x131, 2), (1, 0x131, 0), (1, 0x131, 0)];
         assert_eq!(feed(&mut held, "xbox", &events), ["b-press", "b-release"]);
         let events = [(1, 0x136, 1), (1, 0x137, 1), (1, 0x136, 0), (1, 30, 1)];
@@ -439,7 +439,18 @@ mod tests {
             .collect();
         assert_eq!(
             feed(&mut Held::default(), "generic", &events),
-            ["up", "release", "down", "release", "left", "release", "right", "release", "a"]
+            [
+                "up",
+                "release",
+                "down",
+                "release",
+                "left",
+                "release",
+                "right",
+                "release",
+                "a",
+                "a-release"
+            ]
         );
     }
 

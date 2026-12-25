@@ -15,7 +15,7 @@ import type { ShelfEntry } from './shelf'
 import { imageUrl, type Theme } from './theme'
 
 const props = defineProps<{ shelf: ShelfEntry[]; index: number; theme: Theme }>()
-const emit = defineEmits<{ open: []; step: [by: number]; pick: [index: number] }>()
+const emit = defineEmits<{ open: []; menu: []; step: [by: number]; pick: [index: number] }>()
 
 const COVERS = 7
 
@@ -93,6 +93,7 @@ watch(() => props.index, () => {
         data-kiosk-item
         :aria-label="`Open ${current.name}, ${plural(current.count, 'game')}`"
         @click="emit('open')"
+        @contextmenu.prevent="emit('menu')"
       >
         <span
           v-for="{ entry, place } in standing"

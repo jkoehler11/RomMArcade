@@ -613,12 +613,17 @@ fn labels_for(profile: &str) -> Value {
 fn mapping_rows(profile: &str) -> Vec<Value> {
     let labels = labels_for(profile);
     let get = |key: &str| text(labels.get(key));
+    let menu = match get("accept") {
+        accept if accept.is_empty() => accept,
+        accept => format!("Hold {accept}"),
+    };
     let rows = [
         ("Move", get("move")),
         ("Play or select", get("accept")),
+        ("Menu of a game or platform", menu),
         ("Back", get("back")),
-        ("Previous shelf", get("prev")),
-        ("Next shelf", get("next")),
+        ("Previous tab", get("prev")),
+        ("Next tab", get("next")),
         ("Exit game or leave", get("start")),
     ];
     rows.into_iter()
@@ -855,7 +860,11 @@ mod tests {
             json!({"action": "Move", "input": "D-pad"})
         );
         assert_eq!(
-            payload["mappings"][5],
+            payload["mappings"][2],
+            json!({"action": "Menu of a game or platform", "input": "Hold A"})
+        );
+        assert_eq!(
+            payload["mappings"][6],
             json!({"action": "Exit game or leave", "input": "Start"})
         );
         assert_eq!(

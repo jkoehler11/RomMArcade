@@ -17,7 +17,7 @@ describe('controller prompt labels', () => {
     expect(labelsForProfile('xbox')).toMatchObject({ move: 'D-pad', accept: 'A', back: 'B', start: 'Start' })
     const arcade = labelsForProfile('arcade')
     expect(arcade).toMatchObject({ move: 'Stick', accept: 'Button 1', back: 'Button 2', start: 'Start' })
-    expect(shelfHintText('arcade')).toBe('Stick to move · Button 1 play · Button 2 back · Hold Button 2 exit')
+    expect(shelfHintText('arcade')).toBe('Stick to move · Button 1 play · Hold Button 1 menu · Button 2 back · Hold Button 2 exit')
   })
 
   it('names PlayStation shapes and Switch physical labels', () => {
@@ -26,14 +26,14 @@ describe('controller prompt labels', () => {
   })
 
   it('keeps the keyboard legend short and true', () => {
-    expect(shelfHints('keyboard').map((hint) => hint.input)).toEqual(['Arrows', 'Enter', 'Esc'])
-    expect(shelfHintText('keyboard')).toBe('Arrows to move · Enter to play · Esc to go back')
+    expect(shelfHints('keyboard').map((hint) => hint.input)).toEqual(['Arrows', 'Enter', 'Hold Enter', 'Esc'])
+    expect(shelfHintText('keyboard')).toBe('Arrows to move · Enter to play · Hold Enter for menu · Esc to go back')
   })
 
   it('names what works on the platforms, where there is nothing to go back to', () => {
     const text = (profile: string) => shelfHints(profile, 'platforms').map((hint) => hint.label).join(' · ')
-    expect(text('xbox')).toBe('D-pad to change platform · A open · Hold B exit')
-    expect(text('keyboard')).toBe('Arrows to change platform · Enter to open')
+    expect(text('xbox')).toBe('D-pad to change platform · A open · Hold A menu · Hold B exit')
+    expect(text('keyboard')).toBe('Arrows to change platform · Enter to open · Hold Enter for menu')
   })
 
   it('builds mapping rows from the profile labels', () => {

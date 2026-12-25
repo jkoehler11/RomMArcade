@@ -35,9 +35,26 @@ after. They stand in the order they were first sold, so a shelf starts with the 
 with the Switch. Only platforms with a game installed on this device are there. Recently played and
 All games come after the last platform.
 
-**Games.** Opening a platform lists its installed games. The highlighted game's cover, artwork, rating,
-release year, developer, genre, players and summary are beside the list. Pressing it starts it. Left
-and right change the platform here too.
+**Games.** Opening a platform lists its games. The highlighted game's banner fills most of the screen, with
+its cover, rating, release year, developer, genre, players and summary along the bottom. The platform's
+own picture is behind the list. Left and right change the platform here too.
+
+A platform has two tabs: **Installed**, where pressing a game starts it, and **Not installed**, with the
+rest of the platform's games in RomM, where pressing a game installs it. The row shows how far the install
+is. Recently played and All games hold installed games only, so they have no tabs.
+
+**Menus.** Holding A (or Enter, or the right mouse button) on a platform or a game opens its menu:
+
+- **A game:** play or install it, add it to favorites or Play Next, see the controller layout, uninstall it.
+  Uninstalling asks first.
+- **A platform:** open either tab, play a random game, choose the emulator, see the controller layout.
+
+**Controller layout** fills the screen with a picture of the controller in use and what each button does, in
+that platform's games and in Big Picture. It shows the usual layout, so buttons changed in an emulator are
+not in it. Platforms whose games differ too much, such as arcade boards, show Big Picture's buttons only.
+
+A cabinet locked with a PIN shows installed games only. Its menus have Play and Controller layout, but
+nothing that installs, removes or changes anything.
 
 The dates are RomMArcade's own table of first releases. A platform without one comes last, by name. A
 theme can change a date, and everything else about how the screens look: see [themes.md](themes.md).
@@ -134,10 +151,12 @@ Start.
 | Input | Does |
 |---|---|
 | Left / right | the platform before or after, on both screens |
-| Up / down | move through the games; up from the top reaches Exit |
-| A / Cross / Enter / Space / Button 1 | open the platform, or play the game |
+| Up / down | move through the games; up from the top reaches the tabs, then Exit |
+| A / Cross / Enter / Space / Button 1 | open the platform, or play or install the game |
+| Hold A / Cross / Enter / Button 1 | the menu of the platform or the game |
 | B / Circle / Escape / Backspace / Button 2 | back to the platforms |
-| LB / RB, Page Up / Page Down | ten games at a time in a list; the platform before or after otherwise |
+| LB / RB, `[` / `]` | the other tab; ten games at a time where there are no tabs; the platform before or after on the platforms |
+| Page Up / Page Down | ten games at a time in a list; the platform before or after otherwise |
 | Start alone | open the leave sheet; while a game runs, end the emulator (off on a Steam Deck) |
 | Select + Start held | open the leave sheet |
 | `1` | open the leave sheet from a keyboard-clone arcade encoder |
@@ -175,12 +194,12 @@ arcade joystick or a keyboard encoder can also be chosen by hand.
 The hint along the bottom names the input next to its action for the controller
 in use. In a list of games:
 
-- Xbox pad: `D-pad to move · A play · B back · Hold B exit`
-- PlayStation pad: `D-pad to move · Cross play · Circle back · Hold Circle exit`
-- Arcade stick: `Stick to move · Button 1 play · Button 2 back · Hold Button 2 exit`
-- Keyboard: `Arrows to move · Enter to play · Esc to go back`
+- Xbox pad: `D-pad to move · A play · Hold A menu · B back · Hold B exit`
+- PlayStation pad: `D-pad to move · Cross play · Hold Cross menu · Circle back · Hold Circle exit`
+- Arcade stick: `Stick to move · Button 1 play · Hold Button 1 menu · Button 2 back · Hold Button 2 exit`
+- Keyboard: `Arrows to move · Enter to play · Hold Enter for menu · Esc to go back`
 
-On the platforms it says `D-pad to change platform · A open · Hold B exit`.
+On the platforms it says `D-pad to change platform · A open · Hold A menu · Hold B exit`.
 
 Exit is reached with up, and by click.
 

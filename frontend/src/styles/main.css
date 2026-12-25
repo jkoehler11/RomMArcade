@@ -113,4 +113,5 @@ html[data-tv] aside :focus-visible { outline-offset: -3px; }
 /* Room for the ring when the page scrolls to a control. */
 html[data-tv] :is(a, button, input, select, textarea, [tabindex]) { scroll-margin: 18px; }
 html[data-tv] .bp-platform:focus-visible,
-html[data-tv] .bp-game:focus-visible { outline: none; }
+html[data-tv] .bp-game:focus-visible,
+html[data-tv] .bp-menu-item:focus-visible { outline: none; }

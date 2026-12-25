@@ -154,6 +154,7 @@ describe('pad edges pushed in from the shell (#366)', () => {
     tiles[0]?.focus()
 
     bridge('a')
+    bridge('a-release')
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.bp-games').exists()).toBe(true)
   })
@@ -173,7 +174,7 @@ describe('pad edges pushed in from the shell (#366)', () => {
     // Before any pad event the bar teaches the keyboard, and names no chord
     // that Exit on screen makes redundant (#369).
     const keyboardHint = wrapper.get('.kiosk-hint').text()
-    expect(keyboardHint).toBe('Arrows to change platform · Enter to open')
+    expect(keyboardHint).toBe('Arrows to change platform · Enter to open · Hold Enter for menu')
     expect(keyboardHint).not.toContain('Ctrl+Alt+Shift+Q')
     bridge('a')
     await wrapper.vm.$nextTick()
@@ -238,6 +239,7 @@ describe('pad edges pushed in from the shell (#366)', () => {
 
     // The bridge's own edge still acts, once.
     bridge('a')
+    bridge('a-release')
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.bp-games').exists()).toBe(true)
   })
@@ -252,6 +254,8 @@ describe('pad edges pushed in from the shell (#366)', () => {
     tiles[0]?.focus()
 
     state.pressed = new Set([0])   // A
+    pump()
+    state.pressed = new Set()
     pump()
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.bp-games').exists()).toBe(true)
