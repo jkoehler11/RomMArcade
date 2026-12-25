@@ -25,7 +25,7 @@ pub fn is_id(name: &str) -> bool {
 }
 
 /// What a file is served as; `None` for one a theme has no use for.
-fn kind(path: &str) -> Option<&'static str> {
+pub fn kind(path: &str) -> Option<&'static str> {
     let (_, extension) = path.rsplit_once('.')?;
     Some(match extension.to_ascii_lowercase().as_str() {
         "css" => "text/css; charset=utf-8",
@@ -69,7 +69,7 @@ fn collect(folder: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) {
     }
 }
 
-fn manifest(folder: &Path) -> Result<Value, String> {
+pub fn manifest(folder: &Path) -> Result<Value, String> {
     let path = folder.join(MANIFEST);
     let size = std::fs::metadata(&path)
         .map_err(|_| format!("There is no {MANIFEST} in this folder."))?
@@ -108,20 +108,27 @@ pub fn list(root: &Path) -> Value {
                     let mut files = Vec::new();
                     collect(&folder, "", 0, &mut files);
                     files.sort();
-                    json!({"id": id, "manifest": manifest, "files": files, "error": ""})
+                    json!({"id": id, "manifest": manifest, "files": files, "error": "",
+                        "store": super::theme_store::is_from_store(&folder)})
                 }
-                Err(error) => json!({"id": id, "manifest": {}, "files": [], "error": error}),
+                Err(error) => json!({"id": id, "manifest": {}, "files": [], "error": error,
+                    "store": super::theme_store::is_from_store(&folder)}),
             }
         })
         .collect();
     json!({"folder": root.to_string_lossy(), "themes": themes})
 }
 
+/// A path inside a theme, of a file a theme can use.
+pub fn is_file_name(name: &str) -> bool {
+    let plain = |part: &str| !part.is_empty() && !part.starts_with('.') && !part.contains(':');
+    kind(name).is_some() && !name.contains('\\') && name.split('/').all(plain)
+}
+
 /// One file of a theme and what it is; `None` for anything outside the theme.
 pub fn file(root: &Path, id: &str, name: &str) -> Option<(PathBuf, &'static str)> {
     let kind = kind(name)?;
-    let plain = |part: &str| !part.is_empty() && !part.starts_with('.') && !part.contains(':');
-    if !is_id(id) || name.contains('\\') || !name.split('/').all(plain) {
+    if !is_id(id) || !is_file_name(name) {
         return None;
     }
     let folder = root.join(id).canonicalize().ok()?;

@@ -1,0 +1,19 @@
+{
+  "name": "Paper",
+  "author": "RomMArcade",
+  "description": "Bright and quiet: ink on warm paper, for a room with the lights on.",
+  "colors": {
+    "background": "#f5f0e6",
+    "panel": "#fffaf0",
+    "text": "#22201c",
+    "muted": "#665f54",
+    "accent": "#b3361e",
+    "accent2": "#1f5f8b",
+    "line": "rgba(34, 32, 28, .2)"
+  },
+  "layout": {
+    "neighbors": false
+  },
+  "preview": "preview.webp",
+  "css": "theme.css"
+}

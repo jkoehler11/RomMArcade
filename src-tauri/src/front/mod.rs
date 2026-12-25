@@ -231,6 +231,9 @@ impl Front {
         if request.path == "/api/pad/edges" {
             return Some(Reply::json(200, &self.pad_edges(request)));
         }
+        if let Some(rest) = request.path.strip_prefix("/api/theme-store") {
+            return self.theme_store(rest);
+        }
         if let Some(rest) = request.path.strip_prefix("/api/themes") {
             return self.theme(rest);
         }
@@ -256,6 +259,20 @@ impl Front {
             Some((bytes, kind)) => Reply::bytes(kind, "no-cache", bytes),
             None => Reply::from(CommandError::new(404, "The theme has no such file.")),
         })
+    }
+
+    /// The themes that can be got: the list, or the picture of one.
+    fn theme_store(&self, rest: &str) -> Option<Reply> {
+        let store = crate::commands::themes::store();
+        let answer = if rest.is_empty() {
+            store.list().map(|list| Reply::json(200, &list))
+        } else {
+            let id = rest.strip_prefix('/')?.strip_suffix("/preview")?;
+            store
+                .preview(id)
+                .map(|(bytes, kind)| Reply::bytes(kind, "max-age=300", bytes))
+        };
+        Some(answer.unwrap_or_else(|failure| Reply::from(CommandError::from(failure))))
     }
 
     /// The controller presses since the page last asked.

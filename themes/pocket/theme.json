@@ -1,0 +1,16 @@
+{
+  "name": "Pocket",
+  "author": "RomMArcade",
+  "description": "Four shades of green, like the small screen in your hand.",
+  "colors": {
+    "background": "#c4cf96",
+    "panel": "#d3dcaa",
+    "text": "#1c2a14",
+    "muted": "#465735",
+    "accent": "#2f5d2a",
+    "accent2": "#6b7f2e",
+    "line": "rgba(28, 42, 20, .3)"
+  },
+  "preview": "preview.webp",
+  "css": "theme.css"
+}

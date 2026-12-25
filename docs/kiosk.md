@@ -58,7 +58,8 @@ ScreenScraper.
 
 - **A game:** play or install it, add it to favorites or Play Next, see the controller layout, uninstall it.
   Uninstalling asks first.
-- **A platform:** open either tab, play a random game, choose the emulator, see the controller layout.
+- **A platform:** open either tab, play a random game, choose the emulator, see the controller layout, choose
+  Big Picture's theme or get one from the [theme store](themes.md).
 
 **Controller layout** fills the screen with a picture of the controller in use and what each button does, in
 that platform's games and in Big Picture. It shows the usual layout, so buttons changed in an emulator are

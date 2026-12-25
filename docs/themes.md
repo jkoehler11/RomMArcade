@@ -1,7 +1,17 @@
 # Big Picture themes
 
 A theme changes how Big Picture looks: its colors, fonts, pictures, layout, and the name, year and
-color of each platform. RomMArcade comes with one, and your own are folders next to your settings.
+color of each platform. RomMArcade comes with one, the theme store has more, and your own are folders next to
+your settings.
+
+## Pick one in Big Picture
+
+Hold A (or Enter, or the right mouse button) on a platform and choose **Themes**. **Yours** has the themes on
+this machine and **Store** the ones you can get. Pressing a theme puts it on at once, after getting it if it
+isn't here yet. A theme with a newer version in the store says **Update** there. Right goes to **Remove**,
+for a theme that came from the store.
+
+A cabinet locked with a PIN has no Themes in its menu.
 
 ## Add a theme
 
@@ -14,7 +24,7 @@ color of each platform. RomMArcade comes with one, and your own are folders next
 A theme with a mistake in `theme.json` is listed with the reason and can't be picked. If a picked theme
 is broken or removed later, Big Picture goes back to its own look and says so.
 
-On Android the folder is private to the app, so only the built-in theme is practical there.
+On Android the folder is private to the app, so use the store there.
 
 ## Make one
 
@@ -112,5 +122,28 @@ These classes stay the same between releases where possible:
 | `.bp-pad` | The controller layout |
 | `.kiosk-head`, `.kiosk-hint` | The top bar and the legend |
 
-A style sheet can load pictures and fonts from the internet, so look inside a theme before you use one
+A style sheet of your own can load pictures and fonts from the internet, so look inside a theme before you use one
 from somebody you don't know. It can't run code.
+
+## The theme store
+
+The store is the [`themes`](../themes) folder of this repository. RomMArcade reads `themes/index.json` from the
+main branch when you open the Store tab, so a theme that is merged there is in the store a few minutes later,
+without a new release.
+
+To add a theme or change one:
+
+1. Put its folder in `themes/`, named with lower case letters, digits and `-`.
+2. Give its `theme.json` a `name`, an `author`, a one-line `description` and a `preview`: the path of a 16:9
+   picture of the platform screen in the folder, about 960 by 540.
+3. Run `python3 tools/theme_index.py`, which writes the list, and open a pull request with both.
+
+Every file needs a license that lets it be shared here. A theme in the store can't load anything from outside its
+folder, and `theme_index.py` refuses one that does.
+
+RomMArcade takes only the files on the list, checks each against its checksum, and puts a theme in place whole or
+not at all. It marks the folders it makes with `.store.json` and never changes or removes one without it. An
+update replaces the whole folder, so copy a store theme to a new folder before you change it.
+
+To try a theme before it is merged, serve the folder with `python3 -m http.server` in `themes/` and start
+RomMArcade with `ROMMARCADE_THEME_STORE=http://127.0.0.1:8000`.

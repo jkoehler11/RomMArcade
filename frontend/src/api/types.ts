@@ -583,6 +583,21 @@ export interface ThemeEntry {
   files: string[]
   /** Why `theme.json` can't be used; empty when it can. */
   error: string
+  /** It came from the theme store. */
+  store?: boolean
+}
+
+/** One theme of the store (`GET /api/theme-store`). */
+export interface StoreTheme {
+  id: string
+  name: string
+  author: string
+  description: string
+  colors: Record<string, unknown>
+  preview: boolean
+  size: number
+  /** `taken`: the person has a folder of their own with this name. */
+  state: '' | 'installed' | 'update' | 'taken'
 }
 
 export interface ThemesResponse {

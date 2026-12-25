@@ -1,0 +1,5 @@
+.bp-backdrop-glow { filter: blur(100px) saturate(1.6) brightness(.5); opacity: .5; }
+.bp-caption { padding-bottom: 3vh; }
+.bp-caption .kiosk-title { font-weight: 600; letter-spacing: -.01em; }
+.bp-game { border-radius: 14px; }
+.bp-info .cover, .bp-covers .cover { border-radius: 16px; }

@@ -1,0 +1,19 @@
+{
+  "name": "Afterglow",
+  "author": "RomMArcade",
+  "description": "A purple dusk over a neon grid, with pink and orange lights.",
+  "colors": {
+    "background": "#170b2b",
+    "panel": "#241340",
+    "text": "#fff3fb",
+    "muted": "#c5a8dc",
+    "accent": "#ff6ec7",
+    "accent2": "#ffb347",
+    "line": "rgba(255, 110, 199, .28)"
+  },
+  "images": {
+    "background": "horizon.svg"
+  },
+  "preview": "preview.webp",
+  "css": "theme.css"
+}
