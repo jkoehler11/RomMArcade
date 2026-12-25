@@ -347,6 +347,9 @@ export function routeToCommand(
     return invocation(`core_arcade_${arcadeRoute[1]}`, { body: body ?? {} })
   }
   if (upper === 'GET' && path === '/api/requests') return invocation('core_requests', {})
+  const storeTheme = path.match(/^\/api\/theme-store\/([\w.-]+)$/)
+  if (storeTheme && upper === 'POST') return invocation('core_theme_install', { id: storeTheme[1] })
+  if (storeTheme && upper === 'DELETE') return invocation('core_theme_remove', { id: storeTheme[1] })
   if (upper === 'GET' && path === '/api/screenscraper') return invocation('core_screenscraper', {})
   if (upper === 'GET' && path === '/api/phones') return invocation('core_phones', {})
   const phoneRoute = path.match(/^\/api\/phones\/([^/]+)$/)

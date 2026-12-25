@@ -1,0 +1,19 @@
+{
+  "name": "Phosphor",
+  "author": "RomMArcade",
+  "description": "An amber terminal in a dark room, scan lines and all.",
+  "colors": {
+    "background": "#0d0903",
+    "panel": "#181006",
+    "text": "#ffc766",
+    "muted": "#c08a3a",
+    "accent": "#ffa51f",
+    "accent2": "#ffe0a3",
+    "line": "rgba(255, 165, 31, .26)"
+  },
+  "layout": {
+    "covers": false
+  },
+  "preview": "preview.webp",
+  "css": "theme.css"
+}

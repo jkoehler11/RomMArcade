@@ -236,6 +236,8 @@ pub fn run() {
             permissions::core_server_permissions,
             commands::requests::core_requests,
             commands::scraper::core_screenscraper,
+            commands::themes::core_theme_install,
+            commands::themes::core_theme_remove,
             link::core_link_open,
             link::core_link_status,
             link::core_link_close,

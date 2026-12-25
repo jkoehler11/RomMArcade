@@ -1,0 +1,5 @@
+.bp-caption .kiosk-title { text-shadow: 0 0 34px rgba(255, 110, 199, .55); }
+.bp-backdrop-glow { opacity: .3; }
+.bp-backdrop::after { background: linear-gradient(180deg, transparent 55%, rgba(23, 11, 43, .72) 96%); }
+.bp-games-art { background: linear-gradient(90deg, rgba(23, 11, 43, .82) 60%, transparent); }
+.bp-games[data-side="right"] .bp-games-art { background: linear-gradient(270deg, rgba(23, 11, 43, .82) 60%, transparent); }

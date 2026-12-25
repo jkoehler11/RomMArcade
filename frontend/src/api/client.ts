@@ -378,6 +378,10 @@ export const api = {
     }),
 
   themes: (options: Options = {}) => request<import('./types').ThemesResponse>('/api/themes', options),
+  themeStore: () => request<{ themes: import('./types').StoreTheme[] }>('/api/theme-store', { timeout: 45_000 }),
+  /** Get a theme from the store, or its newer version. */
+  themeInstall: (id: string) => request<{ ok: boolean }>(`/api/theme-store/${encodeURIComponent(id)}`, { method: 'POST', timeout: 180_000 }),
+  themeRemove: (id: string) => request<{ ok: boolean }>(`/api/theme-store/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   installs: (options: Options = {}) => request<import('./types').InstallsResponse>('/api/installs', options),
   install: (romId: number) =>
     request<{ download?: import('./types').InstallJob & { already?: boolean } }>('/api/install', {

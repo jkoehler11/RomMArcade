@@ -1,0 +1,11 @@
+:root { --bp-title-font: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+.kiosk-view::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(28, 42, 20, .07) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(28, 42, 20, .07) 0 1px, transparent 1px 4px);
+}
+.bp-backdrop-glow { display: none; }
+.bp-console .plat-art img, .bp-console-art, .bp-games-console img { filter: grayscale(1) sepia(1) hue-rotate(42deg) saturate(1.5) contrast(1.1); }
+.bp-covers .cover, .bp-info .cover, .bp-game, .bp-tab, .bp-menu, .bp-menu-item { border-radius: 2px; }
+.bp-covers .cover img, .bp-info .cover img, .bp-info-art { filter: grayscale(1) sepia(1) hue-rotate(42deg) saturate(1.6); }
+.bp-year i { border-radius: 0; }
+.bp-banner::after { background: linear-gradient(0deg, #c4cf96 12%, rgba(196, 207, 150, .9) 38%, transparent 70%); }

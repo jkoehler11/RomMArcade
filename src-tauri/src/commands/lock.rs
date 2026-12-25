@@ -298,6 +298,8 @@ mod tests {
             "core_config_save",
             "core_bios_fetch",
             "core_install",
+            "core_theme_install",
+            "core_theme_remove",
             "core_uninstall",
             "core_account_add",
             "core_account_remove",

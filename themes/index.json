@@ -1,0 +1,180 @@
+{
+ "format": 1,
+ "themes": [
+  {
+   "id": "afterglow",
+   "name": "Afterglow",
+   "author": "RomMArcade",
+   "description": "A purple dusk over a neon grid, with pink and orange lights.",
+   "colors": {
+    "background": "#170b2b",
+    "panel": "#241340",
+    "text": "#fff3fb",
+    "muted": "#c5a8dc",
+    "accent": "#ff6ec7",
+    "accent2": "#ffb347",
+    "line": "rgba(255, 110, 199, .28)"
+   },
+   "preview": "preview.webp",
+   "digest": "0e1b9e99d424721889f5f7758440e8682fc093e4ea6aaea2958fa722b967338b",
+   "files": [
+    {
+     "path": "horizon.svg",
+     "size": 1810,
+     "sha256": "b8789d95fa9ce26bfe05ad490993f3e3b490c42fe6d433b56157be75709fddf5"
+    },
+    {
+     "path": "preview.webp",
+     "size": 30752,
+     "sha256": "77a1a2527dc5cb655f8a81694d34aa662a5dff6d48307eae41fbc2f33b948e7b"
+    },
+    {
+     "path": "theme.css",
+     "size": 435,
+     "sha256": "10492ffc9988b8981ce719e9a4e9b9f94c462e6a8463209aa33a640ac8200ce5"
+    },
+    {
+     "path": "theme.json",
+     "size": 444,
+     "sha256": "f59adcda0af825d84031cfabcbb25ab0837365d72a8aa1159b0ca4c812830a78"
+    }
+   ]
+  },
+  {
+   "id": "living-room",
+   "name": "Living Room",
+   "author": "RomMArcade",
+   "description": "Charcoal and brass, with the list on the right and nothing extra on screen.",
+   "colors": {
+    "background": "#1b1a18",
+    "panel": "#262421",
+    "text": "#f3ece0",
+    "muted": "#b3a894",
+    "accent": "#e0b354",
+    "accent2": "#c9683c",
+    "line": "rgba(243, 236, 224, .14)"
+   },
+   "preview": "preview.webp",
+   "digest": "64224c486fe318a787d8d67fa8d9ea11bd3db4d9f195f6863f7fdbdfd60ec664",
+   "files": [
+    {
+     "path": "preview.webp",
+     "size": 19452,
+     "sha256": "7e2ecd5c5ebfaaf14c8823e9c57b4764a42359ac5ee8969bfdefb5a456aea489"
+    },
+    {
+     "path": "theme.css",
+     "size": 287,
+     "sha256": "69890b8669209f98c93be59ac2219adada1a1ec5c356e28b841c555502b48219"
+    },
+    {
+     "path": "theme.json",
+     "size": 500,
+     "sha256": "452dab319255268696b322e4084a27734e9dd796f89744a53e436f871cca638d"
+    }
+   ]
+  },
+  {
+   "id": "paper",
+   "name": "Paper",
+   "author": "RomMArcade",
+   "description": "Bright and quiet: ink on warm paper, for a room with the lights on.",
+   "colors": {
+    "background": "#f5f0e6",
+    "panel": "#fffaf0",
+    "text": "#22201c",
+    "muted": "#665f54",
+    "accent": "#b3361e",
+    "accent2": "#1f5f8b",
+    "line": "rgba(34, 32, 28, .2)"
+   },
+   "preview": "preview.webp",
+   "digest": "0142b2e33137d4033447931cb1dfbdd4742b21d79a35af797816eb8d0ac81b81",
+   "files": [
+    {
+     "path": "preview.webp",
+     "size": 21734,
+     "sha256": "c8d32a09206e701c0eb0b51975766fe0846e36387a36cf1395ca4e367b22496f"
+    },
+    {
+     "path": "theme.css",
+     "size": 397,
+     "sha256": "14e5564559ad786005957ce7a55526971e9eb45b133c9522d7186d2d726ce740"
+    },
+    {
+     "path": "theme.json",
+     "size": 434,
+     "sha256": "fd27e2ebf0ead53196d694ef78a0d96426a52b9b15e57134e077e84b29654770"
+    }
+   ]
+  },
+  {
+   "id": "phosphor",
+   "name": "Phosphor",
+   "author": "RomMArcade",
+   "description": "An amber terminal in a dark room, scan lines and all.",
+   "colors": {
+    "background": "#0d0903",
+    "panel": "#181006",
+    "text": "#ffc766",
+    "muted": "#c08a3a",
+    "accent": "#ffa51f",
+    "accent2": "#ffe0a3",
+    "line": "rgba(255, 165, 31, .26)"
+   },
+   "preview": "preview.webp",
+   "digest": "8562e89ba9ec42c2ecb161ee0b940c913bdfd08e9e3869144395fac5921c0fd9",
+   "files": [
+    {
+     "path": "preview.webp",
+     "size": 21630,
+     "sha256": "92c99e003b39eaf17573e5611ac60a57771f0f2d95dd9a7b25d57e20a2e4e580"
+    },
+    {
+     "path": "theme.css",
+     "size": 907,
+     "sha256": "0f2d8b8f9534f970fb5ef8ad026482c95c0ff332134d8418e766ed48a4598632"
+    },
+    {
+     "path": "theme.json",
+     "size": 423,
+     "sha256": "e6b6e8680f11a85fcb40fccde1227193321c968b2847fb514c3593399eeac803"
+    }
+   ]
+  },
+  {
+   "id": "pocket",
+   "name": "Pocket",
+   "author": "RomMArcade",
+   "description": "Four shades of green, like the small screen in your hand.",
+   "colors": {
+    "background": "#c4cf96",
+    "panel": "#d3dcaa",
+    "text": "#1c2a14",
+    "muted": "#465735",
+    "accent": "#2f5d2a",
+    "accent2": "#6b7f2e",
+    "line": "rgba(28, 42, 20, .3)"
+   },
+   "preview": "preview.webp",
+   "digest": "b58251b0964d5b7a7ba0a3b597a461960b54cf89c8fafa869bb3a4e1e8968d8c",
+   "files": [
+    {
+     "path": "preview.webp",
+     "size": 24636,
+     "sha256": "feb40ebf3f9a78719f49dde2fd9ee4ef2cace599f3151784a31ca35b8c85a139"
+    },
+    {
+     "path": "theme.css",
+     "size": 932,
+     "sha256": "580be2d7476eaa3392595840e0623093d98b31ef99dcb4587e054e404fffa89e"
+    },
+    {
+     "path": "theme.json",
+     "size": 383,
+     "sha256": "727074e2b28647872f0a8a08d4d0f389e212a0da362fdc0ba3dedd845ef06bf2"
+    }
+   ]
+  }
+ ]
+}

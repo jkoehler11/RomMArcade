@@ -103,6 +103,8 @@ commands.allow = [
   "core_server_permissions",
   "core_requests",
   "core_screenscraper",
+  "core_theme_install",
+  "core_theme_remove",
   "core_link_open",
   "core_link_status",
   "core_link_close",

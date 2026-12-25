@@ -1,0 +1,21 @@
+{
+  "name": "Living Room",
+  "author": "RomMArcade",
+  "description": "Charcoal and brass, with the list on the right and nothing extra on screen.",
+  "colors": {
+    "background": "#1b1a18",
+    "panel": "#262421",
+    "text": "#f3ece0",
+    "muted": "#b3a894",
+    "accent": "#e0b354",
+    "accent2": "#c9683c",
+    "line": "rgba(243, 236, 224, .14)"
+  },
+  "layout": {
+    "listSide": "right",
+    "neighbors": false,
+    "timeline": false
+  },
+  "preview": "preview.webp",
+  "css": "theme.css"
+}

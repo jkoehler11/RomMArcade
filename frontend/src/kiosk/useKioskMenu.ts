@@ -37,6 +37,7 @@ interface Deps {
   jobFor: (id: number) => InstallJob | undefined
   open: (entry: ShelfEntry, tab: 'installed' | 'missing') => void
   controller: (entry: ShelfEntry | undefined, rom?: Rom) => void
+  themes: () => void
   /** The games on this machine changed. */
   changed: () => Promise<unknown>
   say: (text: string, tone: 'good' | 'bad') => void
@@ -193,6 +194,7 @@ export function useKioskMenu(deps: Deps) {
           })
         }
         out.push({ id: 'controller', label: 'Controller layout', icon: 'controller', run: () => deps.controller(entry) })
+        if (deps.canChange.value) out.push({ id: 'themes', label: 'Themes', icon: 'image', run: deps.themes })
         return out
       },
     }

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
-import type { Platform, Rom, ControllerStatus, GameSession, InstallJob } from '@/api/types'
+import type { Platform, ThemeEntry, Rom, ControllerStatus, GameSession, InstallJob } from '@/api/types'
 import { isAndroidShell, isTv } from '@/lib/tauri'
 import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
@@ -17,6 +17,7 @@ import { takeMessage } from '@/lib/handoff'
 import InputHint from '@/components/ui/InputHint.vue'
 import { padLayout } from '@/lib/padLayouts'
 import ControllerView from './ControllerView.vue'
+import ThemesView from './ThemesView.vue'
 import GameList, { type ListTab } from './GameList.vue'
 import KioskMenu from './KioskMenu.vue'
 import PlatformStage from './PlatformStage.vue'
@@ -155,6 +156,20 @@ const playable = computed<Platform[]>(() => {
 // game.  `GET /api/installs` carries the games and the history, `/api/platforms`
 // the platforms; `shelf.ts` puts them together and in order.
 const theme = shallowRef(resolveTheme())
+
+/** Put on the theme picked in Big Picture, and keep it. */
+async function wearTheme(entry: ThemeEntry | null): Promise<boolean> {
+  try {
+    await status.saveConfig({ ui: { big_picture_theme: entry?.id ?? '' } })
+  } catch (error) {
+    toasts.toast(firstLine(error instanceof Error ? error.message : String(error)), 'bad', 8000)
+    return false
+  }
+  if (unmounted) return true
+  theme.value = resolveTheme(entry)
+  applyTheme(theme.value)
+  return true
+}
 
 /** The theme picked in Settings.  A broken one costs its look, not the screen. */
 async function loadTheme(): Promise<void> {
@@ -304,6 +319,8 @@ function act(rom: Rom): void {
 }
 
 const controllerFor = shallowRef<{ name: string; keys: string[] } | null>(null)
+const themesOpen = ref(false)
+const themesView = ref<{ turn: () => void; move: (direction: Direction) => void } | null>(null)
 const controllerView = ref<{ turn: () => void } | null>(null)
 /** Recently played and All games hold every platform: the game says which. */
 function showController(entry?: ShelfEntry, rom?: Rom): void {
@@ -322,10 +339,11 @@ const menus = useKioskMenu({
     go(entry.key, true)
   },
   controller: showController,
+  themes: () => { themesOpen.value = true },
   changed: refreshGames,
   say: (text, tone) => { toasts.toast(firstLine(text), tone, tone === 'bad' ? 8000 : 3500) },
 })
-const menuOpen = computed(() => Boolean(menus.menu.value || controllerFor.value))
+const menuOpen = computed(() => Boolean(menus.menu.value || controllerFor.value || themesOpen.value))
 
 function openMenu(): void {
   if (launching.value || dialogIsOpen()) return
@@ -886,6 +904,7 @@ function dismissDialog(): void {
   exitOpen.value = false
   menus.close()
   controllerFor.value = null
+  themesOpen.value = false
 }
 
 // Out of a menu, the ring goes back to what the menu was about.
@@ -1138,7 +1157,7 @@ function onKey(event: KeyboardEvent): void {
     const direction = DIRECTIONS[event.key]
     const back = ['Escape', 'Backspace', 'x', 'X'].includes(event.key)
     if (direction) moveInDialog(direction)
-    else if (event.key === '[' || event.key === ']') controllerView.value?.turn()
+    else if (event.key === '[' || event.key === ']') (themesView.value ?? controllerView.value)?.turn()
     else if (event.key.toLowerCase() === 'z') (document.activeElement as HTMLElement | null)?.click()
     else if (back) dismissDialog()
     else return
@@ -1287,6 +1306,10 @@ function dialogControls(): HTMLElement[] {
 
 /** D-pad inside a dialog: row-major through its own controls, wrapping. */
 function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
+  if (themesView.value) {
+    themesView.value.move(direction)
+    return
+  }
   const controls = dialogControls()
   if (!controls.length) return
   // A menu is one column: only up and down mean anything in it.
@@ -1350,8 +1373,8 @@ function applyPadEvent(name: string, ageMs = 0): void {
     return
   }
   const padName = name as PadName
-  if (controllerFor.value && (padName === 'lb' || padName === 'rb')) {
-    controllerView.value?.turn()
+  if ((controllerFor.value || themesOpen.value) && (padName === 'lb' || padName === 'rb')) {
+    ;(themesView.value ?? controllerView.value)?.turn()
     return
   }
   // The keyboard was guarded in #292 and the pad was not: while a dialog is
@@ -1798,6 +1821,15 @@ onBeforeUnmount(() => {
       :layout="padLayout(controllerFor.keys)"
       :start-ends="!android && controllerInfo?.start_exits_game !== false"
       @close="controllerFor = null"
+    />
+    <ThemesView
+      v-if="themesOpen"
+      ref="themesView"
+      :worn="theme.id"
+      :tab-keys="tabKeys"
+      :wear="wearTheme"
+      :say="(problem) => toasts.toast(problem, 'bad', 8000)"
+      @close="themesOpen = false"
     />
     <ToastStack variant="cabinet" />
     <!-- Last in DOM order, so the keyboard reaches the games before the way
