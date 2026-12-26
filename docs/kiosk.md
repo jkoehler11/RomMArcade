@@ -67,6 +67,10 @@ ScreenScraper.
 that platform's games and in Big Picture. It shows the usual layout, so buttons changed in an emulator are
 not in it. Platforms whose games differ too much, such as arcade boards, show Big Picture's buttons only.
 
+On a TV without a controller it shows the remote, with what it does in RetroArch's usual setup: the arrows are
+the D-pad, OK is Start and Back is the right face button, such as A on the NES. It also names the buttons a
+remote can't press.
+
 A cabinet locked with a PIN shows only installed games, and the platforms that have some. Its menus have Play and Controller layout, but
 nothing that installs, removes or changes anything.
 
