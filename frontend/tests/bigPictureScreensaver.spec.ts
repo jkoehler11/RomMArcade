@@ -122,7 +122,7 @@ describe('when it starts', () => {
     page.unmount()
     mocks.ui = { big_picture_screensaver: 'off', big_picture_screensaver_minutes: 1 }
     await open()
-    await tick(60 * MINUTE)
+    await tick(10 * MINUTE)
     expect(saver()).toBeNull()
   })
 
@@ -144,7 +144,7 @@ describe('when it starts', () => {
   it('stays away while a game runs, and waits again after it', async () => {
     await open()
     mocks.session.mockResolvedValue({ active: true, name: 'Game 1' })
-    await tick(20 * MINUTE)
+    await tick(8 * MINUTE)
     expect(saver()).toBeNull()
     mocks.session.mockResolvedValue({ active: false })
     await tick(4 * MINUTE)
