@@ -210,5 +210,12 @@ describe('GameRail', () => {
     await Promise.resolve()
     expect(apiMock.emulationChooseEmulator).toHaveBeenCalledWith('snes', '')
     expect(toastMock).toHaveBeenCalledWith('EmuLibrary picks the emulator again', 'good', 3500)
+
+    // A game with an emulator of its own: the picker shows and changes that one.
+    await wrapper.setProps({ rom: rom({ installed: undefined, mapping: { ...mapping, launcher: 'bsnes', game_emulator: 'bsnes' } }) })
+    expect(wrapper.get('.select-stub').text()).toContain('bsnes')
+    await wrapper.get('.choose-auto').trigger('click')
+    await Promise.resolve()
+    expect(apiMock.emulationChooseEmulator).toHaveBeenLastCalledWith('snes', '', 116)
   })
 })

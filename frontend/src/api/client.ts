@@ -484,10 +484,11 @@ export const api = {
     request<import('./types').EmulationPlatform>(`/api/emulation/platform/${encodeURIComponent(platform)}`, {
       timeout: 60_000,
     }),
-  emulationChooseEmulator: (platform: string, emulator: string) =>
+  /** With a `rom`, the choice is that game's alone. */
+  emulationChooseEmulator: (platform: string, emulator: string, rom?: number) =>
     request<Record<string, unknown>>(`/api/emulation/platform/${encodeURIComponent(platform)}/emulator`, {
       method: 'POST',
-      body: { emulator },
+      body: rom === undefined ? { emulator } : { emulator, rom },
       timeout: 60_000,
     }),
   emulationBios: (platform: string, emulator = '') =>

@@ -7,6 +7,7 @@
 //! the file, so a write made by the Python service (or the browser UI) is seen
 //! by the next Rust read without a restart.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -314,6 +315,12 @@ fn emulator_key_matches(key: &str) -> bool {
     slug_matches(key)
 }
 
+/// `<server id>:<rom id>`: two servers give different games the same id.
+fn game_key_matches(key: &str) -> bool {
+    key.rsplit_once(':')
+        .is_some_and(|(_, rom)| rom.parse::<i64>().is_ok_and(|id| id > 0))
+}
+
 fn emulator_value_matches(value: &str) -> bool {
     let mut chars = value.chars();
     match chars.next() {
@@ -367,6 +374,18 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
                 }
                 if !choices.is_empty() {
                     out.insert("platform_emulators".to_string(), Value::Object(choices));
+                }
+            }
+            if let Some(Value::Object(table)) = value.get("game_emulators") {
+                let mut choices = Map::new();
+                for (game, emulator) in table {
+                    let chosen = py_string(emulator).trim().to_string();
+                    if game_key_matches(game) && emulator_value_matches(&chosen) {
+                        choices.insert(game.clone(), Value::String(chosen));
+                    }
+                }
+                if !choices.is_empty() {
+                    out.insert("game_emulators".to_string(), Value::Object(choices));
                 }
             }
             return Value::Object(out);
@@ -1505,6 +1524,50 @@ impl ConfigStore {
         platform: &str,
         emulator: &str,
     ) -> Result<Value, ConfigError> {
+        self.set_emulator(
+            "platform_emulators",
+            platform.trim().to_lowercase(),
+            emulator,
+        )
+    }
+
+    fn game_key(&self, rom: &str) -> String {
+        let server = self.active_server().unwrap_or(Value::Null);
+        format!("{}:{rom}", server["id"].as_str().unwrap_or(""))
+    }
+
+    /// The emulators chosen for single games of the active server, by game.
+    /// A game that isn't here plays with its platform's.
+    pub fn game_emulators(&self) -> HashMap<i64, String> {
+        let config = self.get();
+        let Some(table) = config["emulation"]["game_emulators"].as_object() else {
+            return HashMap::new();
+        };
+        let server = self.game_key("");
+        table
+            .iter()
+            .filter_map(|(key, chosen)| {
+                let rom = key.strip_prefix(&server)?.parse().ok()?;
+                Some((rom, chosen.as_str()?.to_string()))
+            })
+            .collect()
+    }
+
+    pub fn set_game_emulator(&self, rom_id: i64, emulator: &str) -> Result<Value, ConfigError> {
+        self.set_emulator(
+            "game_emulators",
+            self.game_key(&rom_id.to_string()),
+            emulator,
+        )
+    }
+
+    /// Remember an emulator under `emulation.<table>`; an empty one forgets it.
+    fn set_emulator(
+        &self,
+        table_name: &str,
+        key: String,
+        emulator: &str,
+    ) -> Result<Value, ConfigError> {
         self.with_data(|data| {
             let root = data.as_object_mut().unwrap();
             let section = root
@@ -1512,11 +1575,10 @@ impl ConfigStore {
                 .or_insert_with(|| json!({}));
             let section_map = section.as_object_mut().unwrap();
             let mut table = section_map
-                .get("platform_emulators")
+                .get(table_name)
                 .and_then(Value::as_object)
                 .cloned()
                 .unwrap_or_default();
-            let key = platform.trim().to_lowercase();
             let chosen = emulator.trim().to_string();
             if !key.is_empty() {
                 if chosen.is_empty() {
@@ -1525,7 +1587,7 @@ impl ConfigStore {
                     table.insert(key, Value::String(chosen));
                 }
             }
-            section_map.insert("platform_emulators".to_string(), Value::Object(table));
+            section_map.insert(table_name.to_string(), Value::Object(table));
             Ok(())
         })?;
         Ok(self.get())
@@ -1960,6 +2022,26 @@ mod tests {
         assert_eq!(store.get()["save_sync"]["bindings"]["7"], json!(["a", "b"]));
         store.set_save_bindings(7, &[]).unwrap();
         assert!(store.get()["save_sync"]["bindings"].get("7").is_none());
+    }
+
+    #[test]
+    fn a_games_emulator_is_kept_by_server_and_survives_a_settings_save() {
+        let dir = scratch_dir("game-emulator");
+        let store = ConfigStore::new(Some(dir.join("config.json")));
+        store.set_game_emulator(7, "ares").unwrap();
+        store
+            .update(&json!({"emulation": {"enabled": true}}))
+            .unwrap();
+        assert_eq!(store.game_emulators(), HashMap::from([(7, "ares".into())]));
+        store
+            .update(&json!({"emulation": {"game_emulators": {"other:7": "mesen", "x": "ares"}}}))
+            .unwrap();
+        assert_eq!(store.game_emulators().get(&7).unwrap(), "ares");
+        assert!(store.get()["emulation"]["game_emulators"]
+            .get("x")
+            .is_none());
+        store.set_game_emulator(7, "").unwrap();
+        assert!(store.game_emulators().is_empty());
     }
 
     #[test]

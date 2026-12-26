@@ -97,14 +97,16 @@ const rommUrl = computed(() => status.server.value.url
 const installPath = computed(() => props.rom.target || '')
 const gameFolder = computed(() => mapping.value.dir || '')
 
+/** Big Picture can give one game its own emulator; this picker then changes that one. */
+const ownEmulator = computed(() => mapping.value.game_emulator || '')
 const emulatorOptions = computed(() => {
   const rows = (mapping.value.emulators || []).map((row) => ({
     label: `${row.name}${row.installed ? '' : ' (not installed)'}`,
     value: row.id,
   }))
-  return [{ label: 'Automatic', value: 'auto' }, ...rows]
+  return [{ label: ownEmulator.value ? 'Same as the platform' : 'Automatic', value: 'auto' }, ...rows]
 })
-const chosenEmulator = computed(() => mapping.value.emulator_choice || 'auto')
+const chosenEmulator = computed(() => ownEmulator.value || mapping.value.emulator_choice || 'auto')
 
 async function toggleFavorite(): Promise<void> {
   if (starBusy.value) return
@@ -145,12 +147,15 @@ function uninstall(): void {
 
 async function chooseEmulator(value: string): Promise<void> {
   const emulator = value === 'auto' ? '' : value
+  const forGame = Boolean(ownEmulator.value)
   try {
-    await api.emulationChooseEmulator(props.platformSlug, emulator)
+    if (forGame) await api.emulationChooseEmulator(props.platformSlug, emulator, props.rom.id)
+    else await api.emulationChooseEmulator(props.platformSlug, emulator)
     await queryClient.invalidateQueries({ queryKey: keys.rom(props.rom.id) })
     await queryClient.invalidateQueries({ queryKey: keys.platforms })
     await queryClient.invalidateQueries({ queryKey: keys.emulationPlatform(props.platformSlug) })
-    toasts.toast(emulator ? 'Emulator choice saved for this platform' : 'EmuLibrary picks the emulator again', 'good', 3500)
+    if (forGame) toasts.toast(emulator ? 'Emulator choice saved for this game' : 'This game uses its platform\'s emulator again', 'good', 3500)
+    else toasts.toast(emulator ? 'Emulator choice saved for this platform' : 'EmuLibrary picks the emulator again', 'good', 3500)
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
   }
