@@ -83,8 +83,8 @@ const { height: wordsHeight } = useElementSize(words, undefined, { box: 'border-
         <dl v-if="facts.length" class="bp-facts">
           <div v-for="fact in facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>
         </dl>
+        <p v-if="detail?.summary" class="bp-info-summary">{{ detail.summary }}</p>
       </div>
-      <p v-if="detail?.summary" class="bp-info-summary">{{ detail.summary }}</p>
     </div>
   </article>
 </template>
