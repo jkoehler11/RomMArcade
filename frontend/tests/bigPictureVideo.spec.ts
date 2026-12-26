@@ -67,6 +67,7 @@ beforeEach(() => {
   mocks.config = {}
   mocks.jukebox = { ready: true, video: true }
   mocks.saveConfig.mockClear()
+  sessionStorage.clear()
   starts.length = 0
   refuseSound = false
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) {
@@ -161,6 +162,39 @@ describe('in a list of games', () => {
     refuseSound = true
     await arrow('ArrowDown', 2500)
     expect(starts).toEqual([false, false, true])
+    // The engine's refusal is not the person's choice.
+    await page!.get('.bp-video').trigger('volumechange')
+    refuseSound = false
+    await arrow('ArrowUp', 2500)
+    expect(starts).toEqual([false, false, true, false])
+  })
+
+  it.each([false, true])('keeps what was chosen in the desktop for the next game, with the sound setting %s', async (sound) => {
+    mocks.config = { ui: { big_picture_video_sound: sound } }
+    await openList()
+    await vi.advanceTimersByTimeAsync(1500)
+    const video = page!.get('.bp-video')
+    // The page's own change is announced as well.
+    await video.trigger('volumechange')
+    await arrow('ArrowDown', 2500)
+    expect(starts).toEqual([!sound, !sound])
+    // WebKitGTK passes the desktop's mute on to the element.
+    ;(page!.get('.bp-video').element as HTMLVideoElement).muted = sound
+    await page!.get('.bp-video').trigger('volumechange')
+    await arrow('ArrowUp', 2500)
+    expect(starts).toEqual([!sound, !sound, sound])
+    // Back in Big Picture later, still so.  Changing the setting ends it, and
+    // changing it back does not bring it back.
+    for (const [setting, muted] of [[sound, sound], [!sound, sound], [sound, !sound]] as const) {
+      page!.unmount()
+      window.history.replaceState(null, '', '/kiosk.html?free=1')
+      mocks.play.mockClear()
+      mocks.config = { ui: { big_picture_video_sound: setting } }
+      starts.length = 0
+      await openList()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(starts).toEqual([muted])
+    }
   })
 })
 

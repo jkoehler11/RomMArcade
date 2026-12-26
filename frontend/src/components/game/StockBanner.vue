@@ -46,7 +46,7 @@ watch(icon, () => { iconFailed.value = false })
 .stock-banner .stock-console {
   position: absolute; z-index: 2; top: 42%; left: var(--console-x, 76%);
   width: auto; height: 72%; aspect-ratio: 1; object-fit: contain;
-  transform: translate(-50%, -50%) rotate(-10deg);
+  transform: translate(-50%, -50%);
   filter: drop-shadow(0 26px 34px rgba(0, 0, 0, .55)); opacity: 1;
 }
 @media (max-width: 699px) {
