@@ -486,6 +486,10 @@ html[data-tv] .bp-banner.playing .bp-info-art { filter: brightness(.3); }
 .bp-pad svg .face.used circle:first-child, .bp-pad svg .tag[data-face] { fill: var(--panel); stroke: var(--face, var(--text)); stroke-width: 4; }
 .bp-pad-plain { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-items: center; gap: 5vw; }
 .bp-pad-plain svg { width: 100%; max-height: 100%; }
+.bp-pad svg.remote { height: 100%; min-height: 0; }
+.bp-pad svg.remote .ok { fill: var(--panel); stroke: var(--cyan); stroke-width: 4; }
+.bp-pad svg.remote .idle { fill: none; stroke: color-mix(in srgb, var(--text) 18%, transparent); stroke-width: 2.5; }
+.bp-pad svg.remote .arrow { fill: none; stroke: var(--text); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
 .bp-pad-plain dl { margin: 0; display: grid; gap: 16px; font-size: 22px; }
 .bp-pad-plain dl div { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 14px; }
 .bp-pad-plain dd { margin: 0; }
