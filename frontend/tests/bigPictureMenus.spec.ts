@@ -61,6 +61,8 @@ async function open(): Promise<void> {
 async function key(name: string, repeat = false): Promise<boolean> {
   const event = new KeyboardEvent('keydown', { key: name, repeat, bubbles: true, cancelable: true })
   document.dispatchEvent(event)
+  // An arrow that isn't held is let go.
+  if (!repeat && name.startsWith('Arrow')) document.dispatchEvent(new KeyboardEvent('keyup', { key: name, bubbles: true }))
   await vi.advanceTimersByTimeAsync(40)
   return event.defaultPrevented
 }
@@ -244,6 +246,31 @@ describe('a held A', () => {
     await key('Escape')
     expect(page.find('.bp-menu').exists()).toBe(false)
     expect(title()).toBe('NES')
+  })
+
+  it('works from a TV remote, whose repeats are not marked as such', async () => {
+    const held = async (): Promise<void> => {
+      await key('Enter')
+      for (let at = 0; at < 20; at += 1) {
+        await vi.advanceTimersByTimeAsync(at ? 50 : 400)
+        await key('Enter')
+      }
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+      await vi.advanceTimersByTimeAsync(40)
+    }
+    await open()
+    await held()
+    expect(title()).toBe('NES')
+    expect(menu()[0]).toBe('Installed games')
+    // Let go, a new press is a press again.
+    await key('Escape')
+    await key('Enter')
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+    await vi.advanceTimersByTimeAsync(40)
+    expect(ring()).toBe('Contra')
+    await held()
+    expect(menu()[0]).toBe('Play')
+    expect(mocks.play).not.toHaveBeenCalled()
   })
 
   it('asks before it uninstalls, with Keep it first', async () => {

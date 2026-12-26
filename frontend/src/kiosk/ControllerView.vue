@@ -5,7 +5,8 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { CONTROLLER_PROFILE_NAMES, type ControllerProfile } from '@/lib/controllerProfile'
-import type { PadLayout, PadPlace } from '@/lib/padLayouts'
+import { remoteKeys, type PadLayout, type PadPlace } from '@/lib/padLayouts'
+import { isTv } from '@/lib/tauri'
 
 const props = defineProps<{
   profile: string
@@ -19,11 +20,14 @@ const emit = defineEmits<{ close: [] }>()
 
 type Tab = 'game' | 'app'
 const kind = computed<ControllerProfile>(() => (Object.hasOwn(CONTROLLER_PROFILE_NAMES, props.profile) ? props.profile as ControllerProfile : 'generic'))
+/** A TV without a controller has its remote, whose keys arrive as a keyboard's. */
+const remote = computed(() => kind.value === 'keyboard' && isTv())
 const gamepad = computed(() => !['arcade', 'keyboard'].includes(kind.value))
 const nintendo = computed(() => kind.value === 'nintendo')
 const playstation = computed(() => kind.value === 'playstation')
 // A stick's and a keyboard's buttons differ from one to the next.
-const known = computed(() => Boolean(gamepad.value && props.layout))
+const known = computed(() => Boolean(remote.value ? props.platform : gamepad.value && props.layout))
+const inGame = computed(() => remoteKeys(props.layout))
 const tab = ref<Tab>(known.value ? 'game' : 'app')
 
 const NAMES: Record<'xbox' | 'playstation' | 'nintendo', Record<PadPlace, string>> = {
@@ -82,6 +86,11 @@ const firstFace = computed(() => rightRows.value.filter((one) => faces.includes(
 const wide = (text: string): number => Math.max(44, text.length * 15 + 26)
 /** The plain list, for a stick or a keyboard, and for whoever listens to it. */
 const list = computed<Array<{ name: string; does: string }>>(() => {
+  if (remote.value) {
+    return tab.value === 'game'
+      ? inGame.value.keys
+      : [{ name: 'Arrows', does: 'Move' }, { name: 'OK', does: 'Open or play. Hold: menu' }, { name: 'Back', does: 'Back' }]
+  }
   if (kind.value === 'arcade') {
     return [
       { name: 'Stick', does: 'Move' }, { name: 'Button 1', does: 'Open or play. Hold: menu' }, { name: 'Button 2', does: 'Back. Hold: exit' },
@@ -97,6 +106,10 @@ const list = computed<Array<{ name: string; does: string }>>(() => {
   return [...topRows.value, ...leftRows.value, ...rightRows.value, ...bottomRows.value]
 })
 const note = computed(() => {
+  if (remote.value) {
+    if (tab.value === 'app') return ''
+    return `${inGame.value.missing} RetroArch's usual setup: other emulators, and buttons you changed, can differ.`
+  }
   if (tab.value === 'game') return 'The usual layout. Buttons you changed in the emulator or a game are not shown here.'
   if (!gamepad.value) return `What the buttons do in a game depends on how your ${kind.value === 'arcade' ? 'joystick' : 'keyboard'} is set up, so only Big Picture's are shown.`
   if (props.platform && !known.value) return `What the buttons do in ${props.platform} games differs, so only Big Picture's are shown.`
@@ -113,9 +126,9 @@ defineExpose({ turn })
 </script>
 
 <template>
-  <section ref="root" class="bp-pad" role="dialog" aria-modal="true" aria-label="Controller layout" :data-pad="kind">
+  <section ref="root" class="bp-pad" role="dialog" aria-modal="true" aria-label="Controller layout" :data-pad="remote ? 'remote' : kind">
     <header class="bp-pad-head">
-      <h2>{{ CONTROLLER_PROFILE_NAMES[kind] }}</h2>
+      <h2>{{ remote ? 'TV remote' : CONTROLLER_PROFILE_NAMES[kind] }}</h2>
       <div v-if="known" class="bp-tabs" role="tablist">
         <button type="button" class="bp-tab" role="tab" :aria-selected="tab === 'game'" @focus="tab = 'game'" @click="tab = 'game'">{{ platform }} games</button>
         <button type="button" class="bp-tab" role="tab" :aria-selected="tab === 'app'" @focus="tab = 'app'" @click="tab = 'app'">Big Picture</button>
@@ -200,6 +213,15 @@ defineExpose({ turn })
           <circle r="37" /><text v-if="n < 3" y="10" text-anchor="middle">{{ n }}</text>
         </g>
         <rect class="small used" x="590" y="84" width="60" height="22" rx="11" />
+      </svg>
+      <svg v-else-if="remote" class="remote" viewBox="0 0 300 640" aria-hidden="true">
+        <rect class="body" x="40" y="10" width="220" height="620" rx="64" />
+        <circle class="well" cx="150" cy="170" r="88" /><circle class="ok" cx="150" cy="170" r="42" />
+        <text x="150" y="179" text-anchor="middle">OK</text>
+        <path v-for="turn in [0, 90, 180, 270]" :key="turn" class="arrow" d="M-11 6 L0 -6 L11 6" :transform="`translate(150 170) rotate(${turn}) translate(0 -65)`" />
+        <circle class="ok" cx="98" cy="320" r="34" /><path class="arrow" d="M106 304 L88 320 L106 336" />
+        <circle class="idle" cx="202" cy="320" r="34" />
+        <circle v-for="n in 4" :key="n" class="idle" :cx="n % 2 ? 98 : 202" :cy="n < 3 ? 412 : 504" r="34" />
       </svg>
       <svg v-else viewBox="0 0 700 420" aria-hidden="true">
         <rect class="body" x="20" y="40" width="660" height="350" rx="26" />

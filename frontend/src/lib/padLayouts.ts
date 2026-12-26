@@ -73,3 +73,23 @@ export function padLayout(keys: string[]): PadLayout | undefined {
   for (const key of keys) if (Object.hasOwn(PAD_LAYOUTS, key)) return PAD_LAYOUTS[key]
   return undefined
 }
+
+/**
+ * What a TV remote does in RetroArch, which takes it for a keyboard: OK is Enter,
+ * its Start, and Back is also its X key, the right face button.  The other
+ * buttons sit on keys a remote doesn't have (RetroArch's android_key_state.h).
+ */
+export function remoteKeys(layout?: PadLayout): { keys: Array<{ name: string; does: string }>; missing: string } {
+  const start = layout ? layout.start : 'Start'
+  const back = layout ? layout.east : 'A on a RetroArch controller'
+  const pressed = [layout?.dpad, start, back]
+  const missing = layout ? [...new Set(Object.values(layout))].filter((one) => !pressed.includes(one)) : []
+  return {
+    keys: [
+      { name: 'Arrows', does: 'D-pad' },
+      { name: 'OK', does: start ?? 'Nothing' },
+      { name: 'Back', does: back ?? 'Nothing' },
+    ],
+    missing: !layout ? 'Every other button needs a controller.' : missing.length ? `Needs a controller: ${missing.join(', ')}.` : '',
+  }
+}
