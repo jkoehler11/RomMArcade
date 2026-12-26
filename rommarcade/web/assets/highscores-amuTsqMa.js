@@ -1,0 +1,1 @@
+function e(e,t){return e[t]?.id||(e.length>1?`Table ${t+1}`:`High scores`)}function t(e,t){let n=e.rows.slice(0,10).map(e=>(e[t]||``).trim()).filter(Boolean);return n.length>0&&n.every(e=>/^[-+]?\d+$/.test(e))}export{e as n,t};

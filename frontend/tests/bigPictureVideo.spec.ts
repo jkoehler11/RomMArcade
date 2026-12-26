@@ -99,6 +99,17 @@ describe('in a list of games', () => {
     expect(page!.find('.playing').exists()).toBe(false)
   })
 
+  it('takes the shape of a video whose size comes late', async () => {
+    await openList()
+    await vi.advanceTimersByTimeAsync(1500)
+    const video = page!.get('.bp-video')
+    await video.trigger('loadedmetadata')
+    expect(video.attributes('style')).toContain('--shape: 2')
+    Object.defineProperties(video.element, { videoWidth: { value: 640 }, videoHeight: { value: 480 } })
+    await video.trigger('resize')
+    expect(video.attributes('style')).toContain('--shape: 1.333')
+  })
+
   it('stops at the next game, asks nothing for the ones passed, and leaves a game without one alone', async () => {
     await openList()
     await vi.advanceTimersByTimeAsync(1500)

@@ -1,17 +1,22 @@
 <script setup lang="ts">
 /**
- * The highlighted game's own video, over its banner.
+ * A game's own video, over its banner: again and again, or `once`.
  *
  * It is unseen until frames arrive, so a slow server or a clip this machine
  * can't decode leaves the banner as it was.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-const props = defineProps<{ src: string; sound: boolean }>()
-const emit = defineEmits<{ playing: [on: boolean] }>()
+const props = defineProps<{ src: string; sound: boolean; once?: boolean }>()
+const emit = defineEmits<{ playing: [on: boolean]; ended: [] }>()
 const player = ref<HTMLVideoElement | null>(null)
 const playing = ref(false)
-const shape = ref(16 / 9)
+/**
+ * WebKitGTK can learn a video's size after `loadedmetadata`, and goes on drawing
+ * it 2:1, the shape of one it knows nothing of, until its box changes.  Starting
+ * from that shape, any other is a change.
+ */
+const shape = ref(2)
 
 /**
  * On Linux an element's mute is the app's own in the desktop's volume control,
@@ -86,15 +91,17 @@ onBeforeUnmount(() => {
     :class="{ playing }"
     :style="{ '--shape': shape }"
     :src="src"
-    loop
+    :loop="!once"
     playsinline
     disablepictureinpicture
     disableremoteplayback
     preload="auto"
     tabindex="-1"
     @loadedmetadata="measure"
+    @resize="measure"
     @playing="show(true)"
     @volumechange="heard"
+    @ended="emit('ended')"
     @error="show(false)"
   />
 </template>
