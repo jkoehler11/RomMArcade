@@ -13,6 +13,38 @@ const player = ref<HTMLVideoElement | null>(null)
 const playing = ref(false)
 const shape = ref(16 / 9)
 
+/**
+ * On Linux an element's mute is the app's own in the desktop's volume control,
+ * both ways.  Whoever changes it there means it for the next game's video too:
+ * it holds until the app closes or the setting is changed.
+ */
+const CHOICE = 'rommarcade.videoSound'
+
+function wantsSound(): boolean {
+  try {
+    const choice = JSON.parse(sessionStorage.getItem(CHOICE) || '{}') as { setting?: boolean; sound?: boolean }
+    if (choice.setting === props.sound) return Boolean(choice.sound)
+    sessionStorage.removeItem(CHOICE)
+  } catch {
+    /* the setting it is */
+  }
+  return props.sound
+}
+
+/** What this page set last; anything else was set in the desktop. */
+let muted = true
+function mute(video: HTMLVideoElement, on: boolean): void {
+  muted = on
+  video.muted = on
+}
+
+function heard(): void {
+  const video = player.value
+  if (!video || video.muted === muted) return
+  muted = video.muted
+  sessionStorage.setItem(CHOICE, JSON.stringify({ setting: props.sound, sound: !muted }))
+}
+
 function show(on: boolean): void {
   playing.value = on
   emit('playing', on)
@@ -27,13 +59,13 @@ onMounted(async () => {
   const video = player.value
   if (!video) return
   // The attribute alone doesn't mute an element Vue made.
-  video.muted = !props.sound
+  mute(video, !wantsSound())
   try {
     await video.play()
   } catch {
     // An engine may refuse sound nobody pressed anything for: play without.
     if (!video.isConnected || video.muted || video.error) return
-    video.muted = true
+    mute(video, true)
     await video.play().catch(() => {})
   }
 })
@@ -62,6 +94,7 @@ onBeforeUnmount(() => {
     tabindex="-1"
     @loadedmetadata="measure"
     @playing="show(true)"
+    @volumechange="heard"
     @error="show(false)"
   />
 </template>

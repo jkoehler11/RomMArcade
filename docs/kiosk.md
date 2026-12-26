@@ -46,6 +46,7 @@ is. Recently played and All games hold installed games only, so they have no tab
 
 **Videos.** Stay on a game for a second and a half and its video plays over the banner, if RomM has one. It
 stops when you move on, open a menu or start a game. Settings, Kiosk turns videos off, or their sound on.
+On Linux, muting or unmuting RomMArcade in the desktop's volume control holds for the next videos too, until the app closes.
 
 RomM doesn't collect videos by default, because they take a lot of space. To get them from ScreenScraper, add
 `video_normalized` (smaller files) or `video` to `scan.media` in RomM's `config.yml` and scan again. RomM also
