@@ -9,8 +9,10 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import { machineLabel } from '@/api/machine'
-import type { Emulator, HighScoresResponse, InstallJob, Rom } from '@/api/types'
+import type { Emulator, HighScoresResponse, InstallJob, Rom, ScreensaverKind } from '@/api/types'
 import type { IconName } from '@/components/ui/icons'
+import { plural } from '@/lib/format'
+import { SCREENSAVERS, screensaverWaits, type ScreensaverChoice } from '@/lib/screensaver'
 import type { ShelfEntry } from './shelf'
 
 export interface MenuItem {
@@ -39,6 +41,8 @@ interface Deps {
   controller: (entry: ShelfEntry | undefined, rom?: Rom) => void
   scores: (rom: Rom, scores: HighScoresResponse) => void
   themes: () => void
+  screensaver: () => ScreensaverChoice
+  setScreensaver: (choice: Partial<ScreensaverChoice>) => Promise<unknown>
   /** The games on this machine changed. */
   changed: () => Promise<unknown>
   say: (text: string, tone: 'good' | 'bad') => void
@@ -46,6 +50,9 @@ interface Deps {
 
 /** Why a game whose scores can be read has none to show. */
 const NO_SCORES: Partial<Record<HighScoresResponse['state'], string>> = { 'no-file': 'None yet', 'no-decoder': 'Needs hi2txt' }
+
+const SAVER_ICONS: Record<ScreensaverKind, IconName> = { art: 'image', videos: 'play', off: 'close' }
+const SAVER_HINTS: Record<ScreensaverKind, string> = { art: 'Game art', videos: 'Game videos', off: 'Off' }
 
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -212,6 +219,41 @@ export function useKioskMenu(deps: Deps) {
     }
   }
 
+  function openScreensaver(): void {
+    const now = deps.screensaver()
+    const wait = plural(now.minutes, 'minute')
+    menu.value = {
+      title: 'Screensaver',
+      note: 'What Big Picture shows when nobody has touched it for a while.',
+      items: () => [
+        ...SCREENSAVERS.map(({ value, label }): MenuItem => ({
+          id: value,
+          label,
+          icon: value === now.shows ? 'check' : SAVER_ICONS[value],
+          hint: value === now.shows ? 'In use' : '',
+          run: () => {
+            void change(() => deps.setScreensaver({ shows: value }), value === 'off' ? 'The screensaver is off.' : `The screensaver starts after ${wait}.`)
+          },
+        })),
+        { id: 'wait', label: 'Start after', icon: 'clock', hint: wait, disabled: now.shows === 'off', run: openWait },
+      ],
+    }
+  }
+
+  function openWait(): void {
+    const now = deps.screensaver()
+    menu.value = {
+      title: 'Start the screensaver after',
+      items: () => screensaverWaits(now.minutes).map(({ value, label }) => ({
+        id: `wait-${value}`,
+        label,
+        icon: value === now.minutes ? 'check' : 'clock',
+        hint: value === now.minutes ? 'In use' : '',
+        run: () => { void change(() => deps.setScreensaver({ minutes: value }), `The screensaver starts after ${label}.`) },
+      })),
+    }
+  }
+
   function openPlatform(entry: ShelfEntry): void {
     const slug = entry.platform?.fs_slug || entry.platform?.slug || ''
     const emulators = ref<Emulator[]>([])
@@ -267,7 +309,13 @@ export function useKioskMenu(deps: Deps) {
           })
         }
         out.push({ id: 'controller', label: 'Controller layout', icon: 'controller', run: () => deps.controller(entry) })
-        if (deps.canChange.value) out.push({ id: 'themes', label: 'Themes', icon: 'image', run: deps.themes })
+        if (deps.canChange.value) {
+          const { shows } = deps.screensaver()
+          out.push(
+            { id: 'themes', label: 'Themes', icon: 'image', run: deps.themes },
+            { id: 'screensaver', label: 'Screensaver', icon: 'bigpicture', hint: SAVER_HINTS[shows], run: openScreensaver },
+          )
+        }
         return out
       },
     }

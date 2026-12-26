@@ -61,7 +61,7 @@ ScreenScraper.
   layout, uninstall it. The emulator is for that game only, on this device; **Same as the platform** undoes it.
   Uninstalling asks first.
 - **A platform:** open either tab, play a random game, choose the emulator, see the controller layout, choose
-  Big Picture's theme or get one from the [theme store](themes.md).
+  Big Picture's theme or get one from the [theme store](themes.md), set the [screensaver](#screensaver).
 
 **Controller layout** fills the screen with a picture of the controller in use and what each button does, in
 that platform's games and in Big Picture. It shows the usual layout, so buttons changed in an emulator are
@@ -146,7 +146,8 @@ After five minutes without input, Big Picture goes through the installed games i
 a time. A game without a banner shows its cover. Any button, key, click or mouse movement ends it, and does nothing
 else. It never starts while a game runs or starts.
 
-Settings, Kiosk has the wait, from one minute to an hour, and what is shown: game art, game videos, or nothing. Videos
+Hold A on a platform and choose **Screensaver** to pick what is shown (game art, game videos, or nothing) and the wait,
+from one minute to an hour. Settings, Kiosk has the same choices. A cabinet locked with a PIN doesn't offer them. Videos
 play to their end, with sound if **Play their sound** is on. Games without a video are left out, unless none has one.
 A computer that can't play videos shows the art instead.
 
