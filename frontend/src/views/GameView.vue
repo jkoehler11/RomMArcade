@@ -38,6 +38,7 @@ import GameSoundtrackTab from '@/components/game/GameSoundtrackTab.vue'
 import GameStatesTab from '@/components/game/GameStatesTab.vue'
 import HltbStrip from '@/components/game/HltbStrip.vue'
 import PageSkeleton from '@/components/ui/PageSkeleton.vue'
+import GameVideoBlock from '@/components/game/GameVideoBlock.vue'
 import SimilarGames from '@/components/game/SimilarGames.vue'
 import { scrollPageToElement } from '@/lib/pageScroll'
 import { vScrollFade } from '@/lib/scrollFade'
@@ -432,6 +433,7 @@ watch(id, () => {
             <p v-if="rom.summary" class="game-summary">{{ rom.summary }}</p>
             <GameInfoBlock :rom="rom" />
             <HltbStrip :rom="rom" />
+            <GameVideoBlock :rom="rom" />
             <GameScreenshots :rom="rom" />
             <SimilarGames :rom="rom" />
             <GameCollections :rom="rom" />
