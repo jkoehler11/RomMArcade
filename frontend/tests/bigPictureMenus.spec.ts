@@ -9,14 +9,14 @@ const mocks = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   gbaGames: 3, lock: { enabled: false, platforms: [], has_pin: false } as Record<string, unknown>,
   roms: vi.fn(), install: vi.fn(), uninstall: vi.fn(), cancelDownload: vi.fn(), setFavorite: vi.fn(), setPlayNext: vi.fn(),
-  emulationPlatform: vi.fn(), emulationChooseEmulator: vi.fn(), romHighscores: vi.fn(),
+  emulationPlatform: vi.fn(), emulationChooseEmulator: vi.fn(), romHighscores: vi.fn(), save: vi.fn(),
   gone: new Set<number>(), jobs: [] as Array<Record<string, unknown>>,
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: mocks.toast }) }))
 vi.mock('@/composables/useStatus', () => ({
   useStatusStore: () => ({
     status: ref({ configured: true, server: {}, controller_info: { profile: 'xbox' }, pad: { bridge: true, pads: 1 }, lock: mocks.lock }),
-    fatal: ref(''), config: ref(mocks.config), load: async () => {}, refreshStatus: async () => {},
+    fatal: ref(''), config: ref(mocks.config), saveConfig: mocks.save, load: async () => {}, refreshStatus: async () => {},
   }),
 }))
 vi.mock('@/api/client', () => ({
@@ -190,7 +190,7 @@ describe('installed and not installed', () => {
     expect(title()).toBe('PlayStation 2')
     expect(page.get('.kiosk-sub').text()).toContain('9 games to install')
     await hold()
-    expect(menu()).toEqual(['Not installed', 'Emulator', 'Controller layout', 'Themes'])
+    expect(menu()).toEqual(['Not installed', 'Emulator', 'Controller layout', 'Themes', 'Screensaver'])
     await key('Escape')
     await press()
     expect(tabs()[1]).toContain('*')
@@ -240,7 +240,7 @@ describe('a held A', () => {
     await open()
     await key('Enter')
     for (let at = 0; at < 15; at += 1) await key('Enter', true)
-    expect(menu()).toEqual(['Installed games', 'Not installed', 'Play a random game', 'Emulator', 'Controller layout', 'Themes'])
+    expect(menu()).toEqual(['Installed games', 'Not installed', 'Play a random game', 'Emulator', 'Controller layout', 'Themes', 'Screensaver'])
     document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
     expect(page.find('.bp-menu').exists()).toBe(true)
     await key('Escape')
@@ -319,6 +319,49 @@ describe('a held A', () => {
     await hold()
     await pick('missing')
     expect(tabs()[1]).toContain('*')
+  })
+})
+
+describe('the screensaver', () => {
+  const hints = (): string[] => page.findAll('.bp-menu-item').map((item) => `${item.get('.n').text()}: ${item.find('.h').exists() ? item.get('.h').text() : ''}`)
+
+  it('is picked in the menu of a platform', async () => {
+    mocks.save.mockResolvedValue({})
+    await open()
+    await hold()
+    expect(hints()).toContain('Screensaver: Game art')
+    await pick('screensaver')
+    expect(hints()).toEqual(['Game art and banners: In use', 'Game videos: ', 'Nothing (off): ', 'Start after: 5 minutes'])
+    await pick('videos')
+    expect(mocks.save).toHaveBeenLastCalledWith({ ui: { big_picture_screensaver: 'videos' } })
+    expect(page.find('.bp-menu').exists()).toBe(false)
+    expect(mocks.toast.mock.lastCall?.[0]).toBe('The screensaver starts after 5 minutes.')
+    await hold()
+    await pick('screensaver')
+    await pick('wait')
+    expect(menu()).toContain('10 minutes')
+    await pick('wait-10')
+    expect(mocks.save).toHaveBeenLastCalledWith({ ui: { big_picture_screensaver_minutes: 10 } })
+  })
+
+  it('has no wait to pick while it is off, and says why a change was refused', async () => {
+    mocks.config = { ui: { big_picture_screensaver: 'off' } }
+    mocks.save.mockRejectedValue(new Error('Kiosk mode is on.'))
+    await open()
+    await hold()
+    expect(hints()).toContain('Screensaver: Off')
+    await pick('screensaver')
+    expect(page.get('[data-item=wait]').attributes('disabled')).toBeDefined()
+    await pick('art')
+    expect(mocks.toast.mock.lastCall?.slice(0, 2)).toEqual(['Kiosk mode is on.', 'bad'])
+  })
+
+  it('is not in the menu of a locked cabinet', async () => {
+    mocks.lock = { enabled: true, platforms: [], has_pin: true }
+    await open()
+    await hold()
+    expect(menu()).toContain('Controller layout')
+    expect(menu()).not.toContain('Screensaver')
   })
 })
 

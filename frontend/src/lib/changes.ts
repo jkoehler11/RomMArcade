@@ -303,6 +303,9 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture no longer mutes the app each time you move to another game.', bigPicture: true },
     { text: 'On a TV, holding OK on the remote opens the menu in Big Picture.', bigPicture: true },
   ],
+  '0.32.1': [
+    { text: 'Big Picture\'s own menu has the screensaver: hold A on a platform and choose Screensaver.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

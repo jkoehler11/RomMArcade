@@ -5,23 +5,16 @@ import Select from 'primevue/select'
 import type { ScreensaverKind } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
-import { plural } from '@/lib/format'
+import { screensaverChoice, SCREENSAVERS, screensaverWaits } from '@/lib/screensaver'
 
 const status = useStatusStore()
 const toasts = useToasts()
 const busy = ref(false)
 const ui = computed(() => status.config.value?.ui)
-const shows = computed<ScreensaverKind>(() => ui.value?.big_picture_screensaver ?? 'art')
-const minutes = computed(() => Number(ui.value?.big_picture_screensaver_minutes) || 5)
-
-const KINDS: Array<{ value: ScreensaverKind; label: string }> = [
-  { value: 'art', label: 'Game art and banners' },
-  { value: 'videos', label: 'Game videos' },
-  { value: 'off', label: 'Nothing (off)' },
-]
-/** One set in the file by hand is there too. */
-const times = computed(() => [...new Set([1, 2, 3, 5, 10, 15, 30, 60, minutes.value])].sort((a, b) => a - b)
-  .map((value) => ({ value, label: plural(value, 'minute') })))
+const choice = computed(() => screensaverChoice(ui.value))
+const shows = computed(() => choice.value.shows)
+const minutes = computed(() => choice.value.minutes)
+const times = computed(() => screensaverWaits(minutes.value))
 const note = computed(() => {
   if (shows.value !== 'videos') return ''
   if (status.jukebox.value.video === false) return 'This computer can\'t play videos yet, so the screensaver shows game art until it can.'
@@ -54,7 +47,7 @@ async function save(change: { big_picture_screensaver?: ScreensaverKind; big_pic
     <div class="saver-fields">
       <div class="field">
         <label for="bpSaverShows">Show</label>
-        <Select id="bpSaverShows" :model-value="shows" :options="KINDS" option-label="label" option-value="value" :disabled="busy" data-test="screensaver-shows" @update:model-value="(value: ScreensaverKind) => save({ big_picture_screensaver: value })" />
+        <Select id="bpSaverShows" :model-value="shows" :options="[...SCREENSAVERS]" option-label="label" option-value="value" :disabled="busy" data-test="screensaver-shows" @update:model-value="(value: ScreensaverKind) => save({ big_picture_screensaver: value })" />
       </div>
       <div class="field">
         <label for="bpSaverAfter">Start after</label>
@@ -68,6 +61,6 @@ async function save(change: { big_picture_screensaver?: ScreensaverKind; big_pic
 <style scoped>
 .bp-saver-card { margin-bottom: 16px; }
 .saver-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 14px; }
-.saver-fields .p-select { width: 100%; }
+.saver-fields > .field + .field { margin-top: 0; }
 .hint { margin-top: 14px; }
 </style>

@@ -27,6 +27,7 @@ import { buildShelf, type ShelfEntry } from './shelf'
 import { applyTheme, imageUrl, resolveTheme } from './theme'
 import { useKioskMenu } from './useKioskMenu'
 import { useScreensaver } from './useScreensaver'
+import { screensaverChoice } from '@/lib/screensaver'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -346,6 +347,10 @@ const menus = useKioskMenu({
   controller: showController,
   scores: (rom, scores) => { scoresFor.value = { name: rom.name, scores } },
   themes: () => { themesOpen.value = true },
+  screensaver: () => saverChoice.value,
+  setScreensaver: ({ shows, minutes }) => status.saveConfig({ ui: {
+    ...(shows && { big_picture_screensaver: shows }), ...(minutes && { big_picture_screensaver_minutes: minutes }),
+  } }),
   changed: refreshGames,
   say: (text, tone) => { toasts.toast(firstLine(text), tone, tone === 'bad' ? 8000 : 3500) },
 })
@@ -567,11 +572,11 @@ const videosOn = computed(() => status.config.value?.ui?.big_picture_videos !== 
 const videoSound = computed(() => Boolean(status.config.value?.ui?.big_picture_video_sound))
 
 // ---------------------------------------------------------- screensaver ---
-const SAVER_MINUTES = 5
-const saverShows = computed(() => status.config.value?.ui?.big_picture_screensaver ?? 'art')
+const saverChoice = computed(() => screensaverChoice(status.config.value?.ui))
+const saverShows = computed(() => saverChoice.value.shows)
 const saverGames = computed(() => shelf.value.filter((entry) => entry.platform).flatMap((entry) => entry.games))
 const saver = useScreensaver(
-  () => (saverShows.value === 'off' ? 0 : (Number(status.config.value?.ui?.big_picture_screensaver_minutes) || SAVER_MINUTES) * 60_000),
+  () => (saverShows.value === 'off' ? 0 : saverChoice.value.minutes * 60_000),
   () => showShelves.value && saverGames.value.length > 0 && !launching.value && !activeGame.value && !pageHidden.value,
 )
 // A PIN sheet somebody walked away from is not there when they come back.
