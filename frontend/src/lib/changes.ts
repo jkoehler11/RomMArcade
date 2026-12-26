@@ -296,6 +296,13 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'In Big Picture, one game can have its own emulator: hold A on it and choose Emulator.', bigPicture: true },
     { text: 'Big Picture shows the whole video, just above the game\'s cover. Its lower part was hidden.', bigPicture: true },
   ],
+  '0.32.0': [
+    { text: 'Pinned games, sort order and layout stay after an update. On Linux, pins you lost come back.' },
+    { text: 'Big Picture has a screensaver of game art or videos. Settings, Kiosk changes it or turns it off.', bigPicture: true },
+    { text: 'In Big Picture, hold A on an installed arcade game and choose High scores to see its table.', bigPicture: true },
+    { text: 'Big Picture no longer mutes the app each time you move to another game.', bigPicture: true },
+    { text: 'On a TV, holding OK on the remote opens the menu in Big Picture.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
