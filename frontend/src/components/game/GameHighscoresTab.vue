@@ -5,6 +5,7 @@ import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { RomDetail } from '@/api/types'
 import { shortDate } from '@/lib/format'
+import { numericColumn, tableTitle } from '@/lib/highscores'
 import AppIcon from '../ui/AppIcon.vue'
 import EmptyState from '../ui/EmptyState.vue'
 
@@ -23,25 +24,6 @@ const tables = computed(() => data.value?.tables || [])
 const fields = computed(() => data.value?.fields || [])
 const state = computed(() => data.value?.state || '')
 const source = computed(() => data.value?.source || {})
-
-/**
- * Table titles are optional in a description: a game with one board has none,
- * a game with a main and a beginner table names both.
- */
-function titleFor(id: string, index: number): string {
-  return id || (tables.value.length > 1 ? `Table ${index + 1}` : 'High scores')
-}
-
-/**
- * A column of numbers is right-aligned, so its header has to be too — otherwise
- * RANK sits over the left edge of a right-aligned column.  The first rows say
- * what the column holds; a level name like "1" is still text, so only a column
- * whose every sampled cell is a plain number is treated as numbers.
- */
-function numericColumn(table: { rows: string[][] }, position: number): boolean {
-  const sample = table.rows.slice(0, 10).map((row) => (row[position] || '').trim()).filter(Boolean)
-  return sample.length > 0 && sample.every((cell) => /^[-+]?\d+$/.test(cell))
-}
 
 function sourceLine(): string {
   const parts: string[] = []
@@ -130,7 +112,7 @@ async function refresh(): Promise<void> {
       </div>
 
       <section v-for="(table, index) in tables" :key="`${table.id}-${index}`" class="highscore-table">
-        <h3>{{ titleFor(table.id, index) }}</h3>
+        <h3>{{ tableTitle(tables, index) }}</h3>
         <div class="highscore-scroll">
           <table>
             <thead>

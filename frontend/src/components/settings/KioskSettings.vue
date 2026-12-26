@@ -15,6 +15,7 @@ import LockTimingCard from './LockTimingCard.vue'
 import MachineSettings from './MachineSettings.vue'
 import BigPictureTheme from './BigPictureTheme.vue'
 import BigPictureVideo from './BigPictureVideo.vue'
+import BigPictureScreensaver from './BigPictureScreensaver.vue'
 import { isPhone } from '@/lib/tauri'
 
 const phone = isPhone()
@@ -200,6 +201,7 @@ async function savePlatforms(next: string[]): Promise<void> {
     <MachineSettings v-if="!phone" />
     <BigPictureTheme v-if="!phone" />
     <BigPictureVideo v-if="!phone" />
+    <BigPictureScreensaver v-if="!phone" />
     <div class="card">
       <div class="card-head">
         <div class="grow">

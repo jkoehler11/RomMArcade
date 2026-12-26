@@ -365,6 +365,8 @@ export interface AppConfig {
     /** Play the highlighted game's video in Big Picture; on unless turned off. */
     big_picture_videos?: boolean
     big_picture_video_sound?: boolean
+    big_picture_screensaver?: ScreensaverKind
+    big_picture_screensaver_minutes?: number
   }
   /** How this machine is played, chosen on the first screen (#623). */
   setup?: { machine?: 'arcade' | 'desktop' | ''; finished?: boolean }
@@ -747,6 +749,9 @@ export interface RomDetail extends Rom {
   highscore_supported?: boolean
   highscore_game?: string
 }
+
+/** What Big Picture's screensaver shows. */
+export type ScreensaverKind = 'off' | 'art' | 'videos'
 
 /** One table a hi2txt description extracted: the header and its rows. */
 export interface HiScoreTable {

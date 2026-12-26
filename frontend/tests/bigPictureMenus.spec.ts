@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   gbaGames: 3, lock: { enabled: false, platforms: [], has_pin: false } as Record<string, unknown>,
   roms: vi.fn(), install: vi.fn(), uninstall: vi.fn(), cancelDownload: vi.fn(), setFavorite: vi.fn(), setPlayNext: vi.fn(),
-  emulationPlatform: vi.fn(), emulationChooseEmulator: vi.fn(),
+  emulationPlatform: vi.fn(), emulationChooseEmulator: vi.fn(), romHighscores: vi.fn(),
   gone: new Set<number>(), jobs: [] as Array<Record<string, unknown>>,
 }))
 vi.mock('@/composables/useToasts', () => ({ useToasts: () => ({ toast: mocks.toast }) }))
@@ -38,7 +38,7 @@ vi.mock('@/api/client', () => ({
     setFavorite: mocks.setFavorite, setPlayNext: mocks.setPlayNext,
     emulationPlatform: mocks.emulationPlatform, emulationChooseEmulator: mocks.emulationChooseEmulator,
     downloads: async () => ({ downloads: mocks.jobs.map((job) => ({ ...job })) }),
-    rom: mocks.rom, play: mocks.play, themes: mocks.themes,
+    rom: mocks.rom, play: mocks.play, themes: mocks.themes, romHighscores: mocks.romHighscores,
     romPlaytime: async () => ({ playtime: { last_played: 0 } }),
     windowFullscreen: async () => ({ supported: true }),
   },
@@ -314,5 +314,91 @@ describe('the controller layout', () => {
     await vi.advanceTimersByTimeAsync(40)
     expect(page.find('.bp-pad').exists()).toBe(false)
     expect(document.activeElement?.className).toBe('bp-platform')
+  })
+})
+
+describe('high scores', () => {
+  const board = (id: string, names: string[]) => ({ id, columns: ['RANK', 'SCORE', 'NAME'], rows: names.map((name, at) => [String(at + 1), String(9000 - at), name]) })
+  const answer = (over: Record<string, unknown> = {}) => ({ state: 'ok', reason: '', tables: [board('', ['ACE', 'BEE'])], fields: [], ...over })
+  const scores = () => page.get('[data-item=scores]')
+  async function openNes(): Promise<void> {
+    await open()
+    await press()
+    await hold()
+  }
+  beforeEach(() => {
+    mocks.rom.mockImplementation(async (id: number) => ({ rom: { id, name: 'x', highscore_supported: true } }))
+    mocks.romHighscores.mockResolvedValue(answer())
+  })
+
+  it('are in the menu of a game that has them, and fill the screen', async () => {
+    await openNes()
+    expect(menu().slice(0, 2)).toEqual(['Play', 'High scores'])
+    expect(scores().attributes('disabled')).toBeUndefined()
+    await pick('scores')
+    expect(page.find('.bp-menu').exists()).toBe(false)
+    const view = page.get('.bp-scores')
+    expect(view.get('h2').text()).toBe('Contra')
+    expect(view.findAll('th').map((cell) => cell.text())).toEqual(['RANK', 'SCORE', 'NAME'])
+    expect(view.findAll('tbody tr').map((row) => row.text())).toEqual(['19000ACE', '28999BEE'])
+    expect(ring()).toBe('Close')
+    await pad('b-press')
+    await pad('b-release')
+    await vi.advanceTimersByTimeAsync(40)
+    expect(page.find('.bp-scores').exists()).toBe(false)
+    expect(ring()).toContain('Contra')
+  })
+
+  it('go from table to table with the shoulders, both ways', async () => {
+    mocks.romHighscores.mockResolvedValue(answer({ tables: [board('MAIN', ['ACE']), board('', ['BEE']), board('BEGINNER', ['CAT'])] }))
+    await openNes()
+    await pick('scores')
+    const tab = (): string => page.get('.bp-scores [role=tab][aria-selected=true]').text()
+    expect(page.findAll('.bp-scores [role=tab]').map((one) => one.text())).toEqual(['MAIN', 'Table 2', 'BEGINNER'])
+    await pad('lb')
+    expect(tab()).toBe('BEGINNER')
+    expect(page.get('.bp-scores tbody').text()).toContain('CAT')
+    await pad('rb')
+    expect(tab()).toBe('MAIN')
+    await key('ArrowRight')
+    expect(tab()).toBe('Table 2')
+    // The ring stays on Close, so A is a way out too.
+    await pad('a')
+    await vi.advanceTimersByTimeAsync(40)
+    expect(page.find('.bp-scores').exists()).toBe(false)
+  })
+
+  it('are gray, with the reason, when there are none to show', async () => {
+    for (const [state, hint] of [['no-file', 'None yet'], ['no-decoder', 'Needs hi2txt'], ['unreadable', 'Can\'t be read']] as const) {
+      mocks.romHighscores.mockResolvedValue(answer({ state, tables: [] }))
+      await openNes()
+      expect(scores().attributes('disabled')).toBeDefined()
+      expect(scores().get('.h').text()).toBe(hint)
+      page.unmount()
+      window.history.replaceState(null, '', '/kiosk.html?free=1')
+    }
+    mocks.romHighscores.mockRejectedValue(new Error('no'))
+    await openNes()
+    expect(scores().get('.h').text()).toBe('Can\'t be read')
+  })
+
+  it('are not in the menu of a game hi2txt cannot read, or one that is not installed', async () => {
+    mocks.rom.mockImplementation(async (id: number) => ({ rom: { id, name: 'x', highscore_supported: false } }))
+    await openNes()
+    expect(menu()).not.toContain('High scores')
+    page.unmount()
+    window.history.replaceState(null, '', '/kiosk.html?free=1')
+    mocks.rom.mockImplementation(async (id: number) => ({ rom: { id, name: 'x', highscore_supported: true } }))
+    await openMissing()
+    await hold()
+    expect(menu()).toContain('Install')
+    expect(menu()).not.toContain('High scores')
+    expect(mocks.romHighscores).not.toHaveBeenCalled()
+  })
+
+  it('are there on a locked cabinet too', async () => {
+    mocks.lock = { enabled: true, platforms: [], has_pin: true, authorized: false, idle_seconds: 0 }
+    await openNes()
+    expect(menu()).toEqual(['Play', 'High scores', 'Controller layout'])
   })
 })

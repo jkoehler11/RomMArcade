@@ -140,6 +140,8 @@ These Big Picture classes stay the same between releases where possible:
 | `.bp-info`, `.bp-facts`, `.bp-info-summary` | What is told about that game |
 | `.bp-menu`, `.bp-menu-item` | The menu a held A opens |
 | `.bp-pad` | The controller layout |
+| `.bp-scores` | A game's high scores |
+| `.bp-saver`, `.bp-saver-name` | The screensaver, and the name of the game it shows |
 | `.kiosk-head`, `.kiosk-hint` | The top bar and the legend |
 
 A style sheet of your own can load pictures and fonts from the internet, so look inside a theme before you use one

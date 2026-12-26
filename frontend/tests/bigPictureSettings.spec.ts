@@ -76,7 +76,7 @@ function mountView(kiosk: Record<string, unknown>) {
   return mount(KioskSettings, {
     global: {
       plugins: [[VueQueryPlugin, { queryClient }] as [typeof VueQueryPlugin, { queryClient: QueryClient }]],
-      stubs: { ToggleSwitch: true, PinDialog: true, LockTimingCard: true, MachineSettings: true, BigPictureTheme: true, BigPictureVideo: true },
+      stubs: { ToggleSwitch: true, PinDialog: true, LockTimingCard: true, MachineSettings: true, BigPictureTheme: true, BigPictureVideo: true, BigPictureScreensaver: true },
     },
   })
 }

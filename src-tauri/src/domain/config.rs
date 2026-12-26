@@ -39,6 +39,9 @@ pub const CONFIG_SECTIONS: [&str; 13] = [
 /// How a machine is played: the two cards of the first screen (#623).
 pub const MACHINES: [&str; 2] = ["arcade", "desktop"];
 
+/// What Big Picture's screensaver shows.
+const SCREENSAVERS: [&str; 3] = ["off", "art", "videos"];
+
 pub const KIOSK_SECRET_FIELDS: [&str; 3] = ["pin_salt", "pin_hash", "pin_set_at"];
 pub const LOCK_FIELDS: [&str; 10] = [
     "enabled",
@@ -121,7 +124,7 @@ pub fn default_config() -> Value {
         "web": {"port": DEFAULT_PORT, "bind": "127.0.0.1", "window": {}, "pad": {"bridge": true, "device": ""}},
         "emulation": {"enabled": true, "platform_emulators": {}},
         "library": {"mode": "", "root": "", "bios_root": ""},
-        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "app_theme": "", "big_picture_theme": "", "big_picture_videos": true, "big_picture_video_sound": false},
+        "ui": {"theme": "arcade", "sort": "name", "view": "grid", "last_seen_version": "", "start_big_picture": false, "app_theme": "", "big_picture_theme": "", "big_picture_videos": true, "big_picture_video_sound": false, "big_picture_screensaver": "art", "big_picture_screensaver_minutes": 5},
         "launch": {"detach": true, "keep_open": false, "display": "", "fullscreen": {}},
         "downloads": {"concurrency": 2, "from_romm": true},
         "save_sync": {
@@ -476,6 +479,21 @@ pub fn sanitize(section: &str, value: &Value) -> Value {
                 if let Some(raw) = clean.get(flag).cloned() {
                     clean.insert(flag.to_string(), Value::Bool(truthy(&raw)));
                 }
+            }
+            if let Some(raw) = clean.get("big_picture_screensaver").cloned() {
+                let shows = raw.as_str().unwrap_or("").trim().to_lowercase();
+                let known = SCREENSAVERS.contains(&shows.as_str());
+                let shows = if known { &shows } else { "art" };
+                clean.insert("big_picture_screensaver".into(), json!(shows));
+            }
+            if let Some(raw) = clean.get("big_picture_screensaver_minutes").cloned() {
+                match as_clamped_int(&raw) {
+                    Some(number) => clean.insert(
+                        "big_picture_screensaver_minutes".into(),
+                        json!(number.clamp(1, 240)),
+                    ),
+                    None => clean.remove("big_picture_screensaver_minutes"),
+                };
             }
             // A folder in `themes/`; "" is the theme RomMArcade comes with.
             for name in ["app_theme", "big_picture_theme"] {
@@ -1677,6 +1695,28 @@ mod tests {
             .unwrap();
         assert_eq!(store.get()["ui"]["big_picture_videos"], json!(false));
         assert_eq!(store.get()["ui"]["big_picture_video_sound"], json!(true));
+        let saver = |store: &ConfigStore| {
+            let ui = store.get()["ui"].clone();
+            (
+                ui["big_picture_screensaver"].clone(),
+                ui["big_picture_screensaver_minutes"].clone(),
+            )
+        };
+        assert_eq!(saver(&store), (json!("art"), json!(5)));
+        for (sent, kept) in [
+            (json!(["Videos", 0]), (json!("videos"), json!(1))),
+            (json!(["off", "15"]), (json!("off"), json!(15))),
+            (json!(["pipes", 9999]), (json!("art"), json!(240))),
+            (json!([null, "soon"]), (json!("art"), json!(240))),
+        ] {
+            store
+                .update(&json!({"ui": {
+                    "big_picture_screensaver": sent[0],
+                    "big_picture_screensaver_minutes": sent[1],
+                }}))
+                .unwrap();
+            assert_eq!(saver(&store), kept);
+        }
         // Not a server yet: setup comes first.
         assert!(!store.start_big_picture());
         store

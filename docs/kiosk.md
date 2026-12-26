@@ -57,7 +57,7 @@ ScreenScraper.
 
 **Menus.** Holding A (or Enter, or the right mouse button) on a platform or a game opens its menu:
 
-- **A game:** play or install it, add it to favorites or Play Next, choose its emulator, see the controller
+- **A game:** play or install it, see its high scores, add it to favorites or Play Next, choose its emulator, see the controller
   layout, uninstall it. The emulator is for that game only, on this device; **Same as the platform** undoes it.
   Uninstalling asks first.
 - **A platform:** open either tab, play a random game, choose the emulator, see the controller layout, choose
@@ -67,7 +67,11 @@ ScreenScraper.
 that platform's games and in Big Picture. It shows the usual layout, so buttons changed in an emulator are
 not in it. Platforms whose games differ too much, such as arcade boards, show Big Picture's buttons only.
 
-A cabinet locked with a PIN shows only installed games, and the platforms that have some. Its menus have Play and Controller layout, but
+**High scores** is in the menu of an installed arcade game that hi2txt can read. It fills the screen with the game's
+table, and LB and RB go through the tables of a game that keeps several. The entry is gray while there is nothing to
+show, and says why: no score saved yet, or hi2txt is missing. [Highscores](game-page.md#highscores) has the set-up.
+
+A cabinet locked with a PIN shows only installed games, and the platforms that have some. Its menus have Play, High scores and Controller layout, but
 nothing that installs, removes or changes anything.
 
 The dates are RomMArcade's own table of first releases. A platform without one comes last, by name. A
@@ -131,6 +135,16 @@ kiosk off in Settings, so there is one gate rather than three.
 **Wrong PINs** are counted and persisted. Three free tries, then 30 seconds, two
 minutes, ten minutes, thirty minutes. Power-cycling the cabinet is not a way
 around it. The counter resets when the right PIN is entered.
+
+## Screensaver
+
+After five minutes without input, Big Picture goes through the installed games in random order, one full-screen banner at
+a time. A game without a banner shows its cover. Any button, key, click or mouse movement ends it, and does nothing
+else. It never starts while a game runs or starts.
+
+Settings, Kiosk has the wait, from one minute to an hour, and what is shown: game art, game videos, or nothing. Videos
+play to their end, with sound if **Play their sound** is on. Games without a video are left out, unless none has one.
+A computer that can't play videos shows the art instead.
 
 ## Attract mode
 

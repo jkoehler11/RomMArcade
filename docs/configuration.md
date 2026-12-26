@@ -226,6 +226,8 @@ Two settings decide what the app offers on *this* machine:
 `ui.big_picture_theme` names the [Big Picture theme](themes.md); empty is the built-in one.
 `ui.big_picture_videos` (on by default) plays the highlighted game's video there, and
 `ui.big_picture_video_sound` (off by default) plays its sound.
+`ui.big_picture_screensaver` is what [Big Picture's screensaver](kiosk.md#screensaver) shows: `art` (the default),
+`videos` or `off`. `ui.big_picture_screensaver_minutes` (5 by default, 1 to 240) is how long it waits.
 `hardware.tier` (`auto`, `pi4`, `pi5`, `desktop`) only drives the suggestion
 button in Settings, Platforms; it never hides anything by itself. The PIN is
 stored as a scrypt hash, and saving other settings cannot set it or clear it.

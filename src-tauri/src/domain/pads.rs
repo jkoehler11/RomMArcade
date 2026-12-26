@@ -101,8 +101,10 @@ impl Held {
             BTN_SELECT | BTN_START if down => {
                 if self.buttons.contains(&BTN_SELECT) && self.buttons.contains(&BTN_START) {
                     Some("exit")
+                } else if code == BTN_START {
+                    Some("start")
                 } else {
-                    (code == BTN_START).then_some("start")
+                    Some("other")
                 }
             }
             0x136 => down.then_some("lb"),
@@ -118,6 +120,8 @@ impl Held {
                     Some(if down { "b-press" } else { "b-release" })
                 }
             }
+            // It has no part in Big Picture, but it ends the screensaver.
+            0x120..=0x2ff => down.then_some("other"),
             _ => None,
         }
     }
@@ -427,6 +431,9 @@ mod tests {
         assert_eq!(feed(&mut held, "xbox", &events), ["b-press", "b-release"]);
         let events = [(1, 0x136, 1), (1, 0x137, 1), (1, 0x136, 0), (1, 30, 1)];
         assert_eq!(feed(&mut held, "xbox", &events), ["lb", "rb"]);
+        // X, and the trigger of a pad that has it as a button.
+        let events = [(1, 0x133, 1), (1, 0x133, 0), (1, 0x138, 1)];
+        assert_eq!(feed(&mut held, "xbox", &events), ["other", "other"]);
     }
 
     #[test]
@@ -499,7 +506,7 @@ mod tests {
     fn select_and_start_together_leave() {
         let mut held = Held::default();
         let events = [(1, BTN_SELECT, 1), (1, BTN_START, 1), (1, BTN_START, 0)];
-        assert_eq!(feed(&mut held, "xbox", &events), ["exit"]);
+        assert_eq!(feed(&mut held, "xbox", &events), ["other", "exit"]);
         let events = [(1, BTN_SELECT, 0), (1, BTN_START, 1), (1, BTN_START, 2)];
         assert_eq!(feed(&mut held, "xbox", &events), ["start"]);
     }

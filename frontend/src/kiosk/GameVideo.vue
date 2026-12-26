@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /**
- * The highlighted game's own video, over its banner.
+ * A game's own video, over its banner: again and again, or `once`.
  *
  * It is unseen until frames arrive, so a slow server or a clip this machine
  * can't decode leaves the banner as it was.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-const props = defineProps<{ src: string; sound: boolean }>()
-const emit = defineEmits<{ playing: [on: boolean] }>()
+const props = defineProps<{ src: string; sound: boolean; once?: boolean }>()
+const emit = defineEmits<{ playing: [on: boolean]; ended: [] }>()
 const player = ref<HTMLVideoElement | null>(null)
 const playing = ref(false)
 const shape = ref(16 / 9)
@@ -86,7 +86,7 @@ onBeforeUnmount(() => {
     :class="{ playing }"
     :style="{ '--shape': shape }"
     :src="src"
-    loop
+    :loop="!once"
     playsinline
     disablepictureinpicture
     disableremoteplayback
@@ -95,6 +95,7 @@ onBeforeUnmount(() => {
     @loadedmetadata="measure"
     @playing="show(true)"
     @volumechange="heard"
+    @ended="emit('ended')"
     @error="show(false)"
   />
 </template>

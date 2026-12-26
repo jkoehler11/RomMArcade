@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '@/api/client'
-import type { Platform, ThemeEntry, Rom, ControllerStatus, GameSession, InstallJob } from '@/api/types'
+import type { Platform, ThemeEntry, Rom, ControllerStatus, GameSession, HighScoresResponse, InstallJob } from '@/api/types'
 import { isAndroidShell, isTv } from '@/lib/tauri'
 import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
@@ -19,11 +19,14 @@ import { padLayout } from '@/lib/padLayouts'
 import ControllerView from './ControllerView.vue'
 import ThemesView from './ThemesView.vue'
 import GameList, { type ListTab } from './GameList.vue'
+import HighScoresView from './HighScoresView.vue'
 import KioskMenu from './KioskMenu.vue'
 import PlatformStage from './PlatformStage.vue'
+import ScreenSaver from './ScreenSaver.vue'
 import { buildShelf, type ShelfEntry } from './shelf'
 import { applyTheme, imageUrl, resolveTheme } from './theme'
 import { useKioskMenu } from './useKioskMenu'
+import { useScreensaver } from './useScreensaver'
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -322,6 +325,8 @@ const controllerFor = shallowRef<{ name: string; keys: string[] } | null>(null)
 const themesOpen = ref(false)
 const themesView = ref<{ turn: () => void; move: (direction: Direction) => void } | null>(null)
 const controllerView = ref<{ turn: () => void } | null>(null)
+const scoresFor = shallowRef<{ name: string; scores: HighScoresResponse } | null>(null)
+const scoresView = ref<{ turn: (step: 1 | -1) => void; move: (direction: Direction) => void } | null>(null)
 /** Recently played and All games hold every platform: the game says which. */
 function showController(entry?: ShelfEntry, rom?: Rom): void {
   const own = entry?.platform ? entry : shelf.value.find((one) => one.platform && one.games.some((game) => game.id === rom?.id))
@@ -339,11 +344,12 @@ const menus = useKioskMenu({
     go(entry.key, true)
   },
   controller: showController,
+  scores: (rom, scores) => { scoresFor.value = { name: rom.name, scores } },
   themes: () => { themesOpen.value = true },
   changed: refreshGames,
   say: (text, tone) => { toasts.toast(firstLine(text), tone, tone === 'bad' ? 8000 : 3500) },
 })
-const menuOpen = computed(() => Boolean(menus.menu.value || controllerFor.value || themesOpen.value))
+const menuOpen = computed(() => Boolean(menus.menu.value || controllerFor.value || scoresFor.value || themesOpen.value))
 
 function openMenu(): void {
   if (launching.value || dialogIsOpen()) return
@@ -553,10 +559,61 @@ const launchSlow = ref(false)
 const covered = computed(() => (launching.value || menuOpen.value ? true : undefined))
 /** A video plays only while the list is what the player is looking at. */
 const pageHidden = ref(document.visibilityState === 'hidden')
+/** Linux locks the window up when it plays without the pieces: only on a yes. */
+const canPlayVideo = computed(() => status.status.value?.jukebox?.video === true)
 const videosOn = computed(() => status.config.value?.ui?.big_picture_videos !== false
-  // Linux locks the window up when it plays without the pieces: only on a yes.
-  && status.status.value?.jukebox?.video === true
+  && canPlayVideo.value && !saver.on.value
   && !covered.value && !activeGame.value && !exitOpen.value && !pageHidden.value)
+const videoSound = computed(() => Boolean(status.config.value?.ui?.big_picture_video_sound))
+
+// ---------------------------------------------------------- screensaver ---
+const SAVER_MINUTES = 5
+const saverShows = computed(() => status.config.value?.ui?.big_picture_screensaver ?? 'art')
+const saverGames = computed(() => shelf.value.filter((entry) => entry.platform).flatMap((entry) => entry.games))
+const saver = useScreensaver(
+  () => (saverShows.value === 'off' ? 0 : (Number(status.config.value?.ui?.big_picture_screensaver_minutes) || SAVER_MINUTES) * 60_000),
+  () => showShelves.value && saverGames.value.length > 0 && !launching.value && !activeGame.value && !pageHidden.value,
+)
+// A PIN sheet somebody walked away from is not there when they come back.
+watch(saver.on, (on) => {
+  letGo()
+  if (on) exitOpen.value = false
+})
+
+/** The key that ended the screensaver does nothing else until it is let go. */
+let woke: { key: string; at: number } | undefined
+/** Android sends a held key as new presses; this is longer than any wait between them. */
+const WOKE_MS = 1200
+
+function wokenBy(event: KeyboardEvent): boolean {
+  const key = event.code || event.key
+  const now = performance.now()
+  const again = woke?.key === key && (event.repeat || now - woke.at < WOKE_MS)
+  if (!saver.stir() && !again) {
+    woke = undefined
+    return false
+  }
+  woke = { key, at: now }
+  event.preventDefault()
+  event.stopPropagation()
+  return true
+}
+
+/** Where the pointer was: WebKit reports a move when the page changes under a still one. */
+let pointer: { x: number; y: number } | undefined
+const POINTER_MOVED = 10
+function onPointerMove(event: PointerEvent): void {
+  if (pointer && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) < POINTER_MOVED) return
+  const first = !pointer
+  pointer = { x: event.clientX, y: event.clientY }
+  if (!first) saver.stir()
+}
+/** A press on the screensaver ends it with its click, so that the click lands on nothing else. */
+function onPointer(event: Event): void {
+  touch()
+  if (!saver.on.value || event.type === 'wheel') saver.stir()
+}
+let padButtonsDown = 0
 let launchAttempt: LaunchAttempt | undefined
 
 function clearLaunchTimers(attempt: LaunchAttempt): void {
@@ -904,6 +961,7 @@ function dismissDialog(): void {
   exitOpen.value = false
   menus.close()
   controllerFor.value = null
+  scoresFor.value = null
   themesOpen.value = false
 }
 
@@ -1127,7 +1185,7 @@ function onFullscreenChange(): void {
 
 // Back on a remote: out of a sheet, out of a platform, then out of the app.
 useTvBack(() => {
-  if (launching.value) return true
+  if (launching.value || saver.stir()) return true
   if (dialogIsOpen()) dismissDialog()
   else if (route.value.slug) go('')
   else return false
@@ -1140,6 +1198,7 @@ let heldOpen = false
 
 function onKey(event: KeyboardEvent): void {
   touch()
+  if (wokenBy(event)) return
   // While a launch is in flight every key is consumed: arrows, A/Z, B/X,
   // Escape, Backspace, 1, F11 and the operator chord cannot reach the shelf,
   // a dialog or the exit path underneath (#525).
@@ -1157,7 +1216,7 @@ function onKey(event: KeyboardEvent): void {
     const direction = DIRECTIONS[event.key]
     const back = ['Escape', 'Backspace', 'x', 'X'].includes(event.key)
     if (direction) moveInDialog(direction)
-    else if (event.key === '[' || event.key === ']') (themesView.value ?? controllerView.value)?.turn()
+    else if (event.key === '[' || event.key === ']') turnView(event.key === '[' ? -1 : 1)
     else if (event.key.toLowerCase() === 'z') (document.activeElement as HTMLElement | null)?.click()
     else if (back) dismissDialog()
     else return
@@ -1243,6 +1302,12 @@ function onKey(event: KeyboardEvent): void {
 /** I-PAC-style encoder buttons on Ctrl/Alt act on release, so the operator
  *  exit chord (Ctrl+Alt+Shift+Q) never turns into a confirm/back press. */
 function onKeyUp(event: KeyboardEvent): void {
+  if (woke?.key === (event.code || event.key)) {
+    woke = undefined
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
   // A launch in flight owns the cabinet and consumes the release too, so an
   // encoder's Ctrl/Alt release cannot click or go back under the overlay.
   if (launching.value) {
@@ -1304,10 +1369,17 @@ function dialogControls(): HTMLElement[] {
       && element.getAttribute('aria-hidden') !== 'true')
 }
 
+/** The shoulders on a screen with tabs of its own. */
+function turnView(step: 1 | -1): void {
+  if (scoresView.value) scoresView.value.turn(step)
+  else (themesView.value ?? controllerView.value)?.turn()
+}
+
 /** D-pad inside a dialog: row-major through its own controls, wrapping. */
 function moveInDialog(direction: 'up' | 'down' | 'left' | 'right'): void {
-  if (themesView.value) {
-    themesView.value.move(direction)
+  const view = themesView.value ?? scoresView.value
+  if (view) {
+    view.move(direction)
     return
   }
   const controls = dialogControls()
@@ -1337,6 +1409,12 @@ function applyPadEvent(name: string, ageMs = 0): void {
   padSeen.value = true
   touch()
   letGo()
+  // The press that ends the screensaver does nothing else, and neither does its release.
+  if (saver.stir()) {
+    pressCancel()
+    bPressedAt = 0
+    return
+  }
   if (name === 'a-release') {
     if (!launching.value) pressEnd(ageMs)
     return
@@ -1373,8 +1451,8 @@ function applyPadEvent(name: string, ageMs = 0): void {
     return
   }
   const padName = name as PadName
-  if ((controllerFor.value || themesOpen.value) && (padName === 'lb' || padName === 'rb')) {
-    ;(themesView.value ?? controllerView.value)?.turn()
+  if ((controllerFor.value || scoresFor.value || themesOpen.value) && (padName === 'lb' || padName === 'rb')) {
+    turnView(padName === 'lb' ? -1 : 1)
     return
   }
   // The keyboard was guarded in #292 and the pad was not: while a dialog is
@@ -1529,6 +1607,10 @@ function pollPad(pads: Array<Gamepad | null> = Array.from(navigator.getGamepads?
       for (const name of padEdges(pad, padStateFor(pad), activeProfile.value)) applyPadEvent(name)
     }
     enginePadInHand.value = present.size > 0
+    // The buttons Big Picture has no use for count as input too.
+    const down = pads.reduce((sum, pad) => sum + Array.from(pad?.buttons ?? []).filter((button) => button.pressed).length, 0)
+    if (down > padButtonsDown) saver.stir()
+    padButtonsDown = down
     const direction = heldDirection
     if (direction && !Array.from(padStates.values()).some((held) => held[direction])) letGo()
   }
@@ -1590,7 +1672,8 @@ onMounted(async () => {
   document.addEventListener('keydown', onKey, true)
   document.addEventListener('keyup', onKeyUp, true)
   document.addEventListener('fullscreenchange', onFullscreenChange)
-  for (const type of POINTER_TYPES) document.addEventListener(type, touch, { passive: true })
+  for (const type of POINTER_TYPES) document.addEventListener(type, onPointer, { passive: true })
+  document.addEventListener('pointermove', onPointerMove, { passive: true })
   watch(() => status.status.value, () => {
     touch()
     stopBootClock()
@@ -1646,7 +1729,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   if (fullscreenTimer !== undefined) window.clearInterval(fullscreenTimer)
   fullscreenTimer = undefined
-  for (const type of POINTER_TYPES) document.removeEventListener(type, touch)
+  for (const type of POINTER_TYPES) document.removeEventListener(type, onPointer)
+  document.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('gamepadconnected', latchPadSeen)
   window.removeEventListener('gamepaddisconnected', unlatchEnginePad)
@@ -1713,7 +1797,7 @@ onBeforeUnmount(() => {
       :tab-keys="tabKeys"
       :jobs="jobs"
       :videos="videosOn"
-      :sound="Boolean(status.config.value?.ui?.big_picture_video_sound)"
+      :sound="videoSound"
       :selected="selectedGame"
       :loading="tab === 'missing' ? libraryQuery.isPending.value : installsQuery.isPending.value"
       :failed="tab === 'missing' && libraryQuery.isError.value"
@@ -1822,6 +1906,14 @@ onBeforeUnmount(() => {
       :start-ends="!android && controllerInfo?.start_exits_game !== false"
       @close="controllerFor = null"
     />
+    <HighScoresView
+      v-if="scoresFor"
+      ref="scoresView"
+      :name="scoresFor.name"
+      :scores="scoresFor.scores"
+      :tab-keys="tabKeys"
+      @close="scoresFor = null"
+    />
     <ThemesView
       v-if="themesOpen"
       ref="themesView"
@@ -1848,5 +1940,11 @@ onBeforeUnmount(() => {
       <p class="kiosk-launch-title">Starting {{ launchingName }}</p>
       <p v-if="launchSlow" class="kiosk-launch-note">Still starting. The first launch of an emulator can take a little while.</p>
     </div>
+    <!-- Over everything, the PIN sheet at the end of the body included. -->
+    <Teleport to="body">
+      <Transition name="bp-saver">
+        <ScreenSaver v-if="saver.on.value" :games="saverGames" :videos="saverShows === 'videos' && canPlayVideo" :sound="videoSound" @click="saver.stir()" @auxclick="saver.stir()" @contextmenu.prevent />
+      </Transition>
+    </Teleport>
   </main>
 </template>

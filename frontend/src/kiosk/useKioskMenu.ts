@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import { machineLabel } from '@/api/machine'
-import type { Emulator, InstallJob, Rom } from '@/api/types'
+import type { Emulator, HighScoresResponse, InstallJob, Rom } from '@/api/types'
 import type { IconName } from '@/components/ui/icons'
 import type { ShelfEntry } from './shelf'
 
@@ -37,11 +37,15 @@ interface Deps {
   jobFor: (id: number) => InstallJob | undefined
   open: (entry: ShelfEntry, tab: 'installed' | 'missing') => void
   controller: (entry: ShelfEntry | undefined, rom?: Rom) => void
+  scores: (rom: Rom, scores: HighScoresResponse) => void
   themes: () => void
   /** The games on this machine changed. */
   changed: () => Promise<unknown>
   say: (text: string, tone: 'good' | 'bad') => void
 }
+
+/** Why a game whose scores can be read has none to show. */
+const NO_SCORES: Partial<Record<HighScoresResponse['state'], string>> = { 'no-file': 'None yet', 'no-decoder': 'Needs hi2txt' }
 
 const said = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
@@ -76,9 +80,23 @@ export function useKioskMenu(deps: Deps) {
     // An installed game's row doesn't say what lists it is on; RomM does.
     const lists = ref<{ favorite: boolean; next: boolean } | null>(null)
     const emulators = ref<{ slug: string; own: string; platform: string; offered: Emulator[] } | null>(null)
+    /** Only for a game whose scores can be read; without `found` while they are, and when there are none. */
+    const scores = shallowRef<{ found?: HighScoresResponse; hint: string } | null>(null)
+    const known = deps.canChange.value || rom.installed
+      ? client.fetchQuery({ queryKey: keys.rom(rom.id), queryFn: () => api.rom(rom.id).then((answer) => answer.rom), staleTime: 30_000 })
+      : undefined
+    if (rom.installed) {
+      void known?.then(async (detail) => {
+        if (!detail?.highscore_supported) return
+        scores.value = { hint: '' }
+        // The last game may have changed them.
+        const found = await client.fetchQuery({ queryKey: keys.romHighscores(rom.id), queryFn: () => api.romHighscores(rom.id), staleTime: 0 })
+        scores.value = found.state === 'ok' && found.tables.length ? { found, hint: '' } : { hint: NO_SCORES[found.state] ?? 'Can\'t be read' }
+      }).catch(() => { if (scores.value) scores.value = { hint: 'Can\'t be read' } })
+    }
     if (deps.canChange.value) {
-      void client.fetchQuery({ queryKey: keys.rom(rom.id), queryFn: () => api.rom(rom.id).then((answer) => answer.rom), staleTime: 30_000 })
-        .then(async (detail) => {
+      void known
+        ?.then(async (detail) => {
           lists.value = { favorite: Boolean(detail?.favorite), next: Boolean(detail?.play_next) }
           const slug = detail?.platform_fs_slug || detail?.platform_slug || rom.platform_fs_slug || rom.platform_slug || ''
           if (!slug) return
@@ -123,6 +141,17 @@ export function useKioskMenu(deps: Deps) {
         if (rom.installed) out.push({ id: 'play', label: 'Play', icon: 'play', run: () => deps.play(rom) })
         else if (job) out.push({ id: 'cancel', label: 'Cancel install', icon: 'close', run: () => deps.cancel(job) })
         else if (deps.canChange.value) out.push({ id: 'install', label: 'Install', icon: 'download', run: () => deps.install(rom) })
+        const board = scores.value
+        if (board) {
+          out.push({
+            id: 'scores',
+            label: 'High scores',
+            icon: 'leaderboard',
+            hint: board.hint,
+            disabled: !board.found,
+            run: () => { if (board.found) deps.scores(rom, board.found) },
+          })
+        }
         if (deps.canChange.value) {
           const now = lists.value
           out.push({
