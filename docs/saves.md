@@ -147,9 +147,11 @@ Save sync currently supports these save shapes:
   **This one** in the Saves tab. Switch save states are not a Ryujinx feature, so the States tab has
   no local folder to read.
 
-Structured emulators — Dolphin, Azahar, Xenia, Flycast, PPSSPP, RPCS3 and similar — still
-store saves in title-ID trees, not `<rom>.<ext>` files. RomMArcade marks save sync as unavailable
-for those rather than writing into a folder the emulator ignores. Save states are handled separately
+Some emulators name a save after the disc or title instead of the game file: Flycast's VMUs, PPSSPP's
+`SAVEDATA` folders, and Azahar's and RPCS3's. RomMArcade doesn't guess which game such a save belongs to.
+When EmuLibrary finds one, the Saves tab lists it under **Unclaimed saves for this platform**; press
+**This one** once and it syncs with that game from then on. For an emulator whose saves EmuLibrary doesn't
+report, the tab says that save sync is not available. Save states are handled separately
 in the **States** tab as manual copies/uploads; they are not auto-synced.
 
 ## Settings
