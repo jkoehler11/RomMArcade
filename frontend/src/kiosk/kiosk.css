@@ -502,7 +502,7 @@ html[data-tv] .bp-banner.playing .bp-info-art { filter: brightness(.3); }
 .bp-scores-title { margin: 0; font-size: 20px; color: var(--muted); }
 .bp-scores-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
 .bp-scores-body::-webkit-scrollbar { display: none; }
-.bp-scores table { min-width: min(100%, 520px); border-collapse: collapse; font-size: clamp(20px, 3.4vh, 38px); line-height: 1.3; font-variant-numeric: tabular-nums; }
+.bp-scores table { border-collapse: collapse; font-size: clamp(20px, 3.4vh, 38px); line-height: 1.3; font-variant-numeric: tabular-nums; }
 .bp-scores table.wide { font-size: clamp(18px, 2.6vh, 28px); }
 .bp-scores :is(th, td) { padding: clamp(6px, 1.2vh, 14px) clamp(14px, 1.8vw, 34px); text-align: left; white-space: nowrap; }
 .bp-scores .num { text-align: right; }
@@ -524,7 +524,6 @@ html[data-tv] .bp-saver-back { filter: brightness(.25); }
 .bp-saver-art { object-fit: cover; object-position: 50% 25%; animation: bp-saver-drift 16s linear both; }
 .bp-saver-slide.cover .bp-saver-art { inset: 9vh 0 0; height: 70vh; object-fit: contain; object-position: center; }
 .bp-saver-slide.playing .bp-saver-art { opacity: 0; transition: opacity .6s ease; }
-/* Sized to its own shape: WebKitGTK stretches one that is only told to fit. */
 .bp-saver-slide .bp-video {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(100vw, 100vh * var(--shape)); aspect-ratio: var(--shape); opacity: 0; transition: opacity .6s ease;

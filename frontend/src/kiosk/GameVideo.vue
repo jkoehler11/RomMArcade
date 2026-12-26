@@ -11,7 +11,12 @@ const props = defineProps<{ src: string; sound: boolean; once?: boolean }>()
 const emit = defineEmits<{ playing: [on: boolean]; ended: [] }>()
 const player = ref<HTMLVideoElement | null>(null)
 const playing = ref(false)
-const shape = ref(16 / 9)
+/**
+ * WebKitGTK can learn a video's size after `loadedmetadata`, and goes on drawing
+ * it 2:1, the shape of one it knows nothing of, until its box changes.  Starting
+ * from that shape, any other is a change.
+ */
+const shape = ref(2)
 
 /**
  * On Linux an element's mute is the app's own in the desktop's volume control,
@@ -93,6 +98,7 @@ onBeforeUnmount(() => {
     preload="auto"
     tabindex="-1"
     @loadedmetadata="measure"
+    @resize="measure"
     @playing="show(true)"
     @volumechange="heard"
     @ended="emit('ended')"
