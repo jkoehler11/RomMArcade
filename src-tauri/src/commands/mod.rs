@@ -6,6 +6,7 @@ pub mod emulation;
 pub mod installs;
 pub mod lock;
 pub mod music;
+pub mod page;
 pub mod platforms;
 pub mod play;
 pub mod remote;

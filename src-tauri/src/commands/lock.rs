@@ -127,6 +127,10 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_pulse",
 ];
 
+/// Writes the page makes by itself, as when the next track starts: they need
+/// the operator, but must not keep an unlocked session open.
+const QUIET_COMMANDS: &[&str] = &["core_page_settings_save"];
+
 impl From<LockError> for CommandError {
     fn from(error: LockError) -> Self {
         let mut out = CommandError::new(error.status, error.message);
@@ -137,7 +141,14 @@ impl From<LockError> for CommandError {
 
 /// Refuse a mutating command while Big Picture is locked.
 pub fn gate(core: &CoreState, command: &str) -> Result<(), CommandError> {
-    if OPEN_COMMANDS.contains(&command) || core.operator.writes_allowed(core.status.config()) {
+    let config = core.status.config();
+    let allowed = OPEN_COMMANDS.contains(&command)
+        || if QUIET_COMMANDS.contains(&command) {
+            core.operator.quiet_writes_allowed(config)
+        } else {
+            core.operator.writes_allowed(config)
+        };
+    if allowed {
         return Ok(());
     }
     Err(LockError::locked().into())
@@ -300,6 +311,7 @@ mod tests {
             "core_install",
             "core_theme_install",
             "core_theme_remove",
+            "core_page_settings_save",
             "core_uninstall",
             "core_account_add",
             "core_account_remove",

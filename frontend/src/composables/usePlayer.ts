@@ -1,9 +1,10 @@
-import { createGlobalState, useLocalStorage } from '@vueuse/core'
+import { createGlobalState } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { api } from '@/api/client'
 import type { Track } from '@/api/types'
 import { useStatusStore } from '@/composables/useStatus'
 import { toast } from '@/composables/useToasts'
+import { useKept } from '@/lib/kept'
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
@@ -15,16 +16,16 @@ export type RepeatMode = 'off' | 'all' | 'one'
 export const usePlayer = createGlobalState(() => {
   const status = useStatusStore()
   const blocked = computed(() => !status.jukeboxReady.value)
-  const queue = useLocalStorage<Track[]>('rommarcade.player.queue', [])
-  const index = useLocalStorage<number>('rommarcade.player.index', 0)
-  const volume = useLocalStorage<number>('rommarcade.player.volume', 0.85)
-  const shuffle = useLocalStorage<boolean>('rommarcade.player.shuffle', false)
-  const repeat = useLocalStorage<RepeatMode>('rommarcade.player.repeat', 'off')
+  const queue = useKept<Track[]>('rommarcade.player.queue', [])
+  const index = useKept<number>('rommarcade.player.index', 0)
+  const volume = useKept<number>('rommarcade.player.volume', 0.85)
+  const shuffle = useKept<boolean>('rommarcade.player.shuffle', false)
+  const repeat = useKept<RepeatMode>('rommarcade.player.repeat', 'off')
   // The queue outlives a reload, so "the listener closed the bar" has to as
   // well: kept in memory it reset to false on every start and put the bar back
   // for a queue nobody had on screen when they quit.
-  const label = useLocalStorage<string>('rommarcade.player.label', '')
-  const dismissed = useLocalStorage<boolean>('rommarcade.player.dismissed', false)
+  const label = useKept<string>('rommarcade.player.label', '')
+  const dismissed = useKept<boolean>('rommarcade.player.dismissed', false)
   const playing = ref(false)
   const position = ref(0)
   const duration = ref(0)

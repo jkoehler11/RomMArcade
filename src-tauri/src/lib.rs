@@ -238,6 +238,7 @@ pub fn run() {
             commands::scraper::core_screenscraper,
             commands::themes::core_theme_install,
             commands::themes::core_theme_remove,
+            commands::page::core_page_settings_save,
             link::core_link_open,
             link::core_link_status,
             link::core_link_close,

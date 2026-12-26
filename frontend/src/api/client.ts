@@ -382,6 +382,9 @@ export const api = {
   /** Get a theme from the store, or its newer version. */
   themeInstall: (id: string) => request<{ ok: boolean }>(`/api/theme-store/${encodeURIComponent(id)}`, { method: 'POST', timeout: 180_000 }),
   themeRemove: (id: string) => request<{ ok: boolean }>(`/api/theme-store/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** What the page keeps between starts; null forgets a key. */
+  savePageSettings: (settings: Record<string, string | null>) =>
+    request<{ ok: boolean }>('/api/page-settings', { method: 'POST', body: { settings } }),
   installs: (options: Options = {}) => request<import('./types').InstallsResponse>('/api/installs', options),
   install: (romId: number) =>
     request<{ download?: import('./types').InstallJob & { already?: boolean } }>('/api/install', {

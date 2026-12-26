@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { useKept } from '@/lib/kept'
 import { useRouter } from 'vue-router'
 import { useDownloadsStore } from '@/composables/useDownloads'
 import { useUploadsStore } from '@/composables/useUploads'
@@ -18,7 +18,7 @@ const router = useRouter()
  * straight back, and a reload brings them back too. Keep the dismissed ids in
  * local storage; a new transfer has a new id and still gets its own row.
  */
-const hiddenKeys = useLocalStorage<string[]>('rommarcade:hidden-transfers', [])
+const hiddenKeys = useKept<string[]>('rommarcade:hidden-transfers', [])
 const hidden = computed(() => new Set(hiddenKeys.value))
 const rows = computed(() => downloads.jobs.value.filter((job) => !hidden.value.has(`d:${job.id}`)))
 const uploadRows = computed(() => uploads.items.value.filter((item) => !hidden.value.has(`u:${item.id}`)))

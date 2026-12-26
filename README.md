@@ -119,7 +119,7 @@ Open a section to read the details.
 - **A catalog with the whole library in one grid.** **Home** is the shelf view — the featured game,
   continued plays, platform and genre rails. **Library** opens the whole catalog as one cover grid
   with a filter strip above it: platform pills, a genre picker with counts, and sort, remembered
-  per browser.
+  on this machine.
 - **Shelves that follow what you play.** Below the platform rails, the library groups itself by
   genre — fighting, role-playing, platformer — ordered by the genres this machine actually
   launches, and topped up from the library when there is little history. Every list of games
@@ -132,8 +132,8 @@ Open a section to read the details.
   ones the page has no button for.
 - **Pinned games in the sidebar.** **Pin to sidebar** (from the action menu or the game page's
   rail) keeps a game under a **Pinned** section in the left nav, with its cover and a one-click
-  unpin. The row for the game you are looking at is highlighted. Pins are local to this browser
-  profile.
+  unpin. The row for the game you are looking at is highlighted. Pins stay on this
+  machine, through updates too.
 - **Collections, from RomM.** Your lists, its smart collections, cover collages, and a picker on
   every game to add or remove it. See [docs/collections.md](docs/collections.md).
 

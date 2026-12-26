@@ -105,6 +105,7 @@ commands.allow = [
   "core_screenscraper",
   "core_theme_install",
   "core_theme_remove",
+  "core_page_settings_save",
   "core_link_open",
   "core_link_status",
   "core_link_close",

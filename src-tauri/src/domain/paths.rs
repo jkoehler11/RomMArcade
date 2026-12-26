@@ -75,6 +75,14 @@ fn home_override() -> Option<PathBuf> {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
+        .or_else(test_home)
+}
+
+/// A test that names no folder gets one of its own: the test run used to move
+/// the installed app to another port by writing its `front-port`.
+fn test_home() -> Option<PathBuf> {
+    cfg!(test)
+        .then(|| std::env::temp_dir().join(format!("rommarcade-tests-{}", std::process::id())))
 }
 
 pub fn config_dir() -> PathBuf {
@@ -127,17 +135,12 @@ mod tests {
         std::env::set_var("XDG_CONFIG_HOME", "/tmp/cfg-home");
         std::env::set_var("XDG_DATA_HOME", "/tmp/data-home");
         if !cfg!(target_os = "windows") && !cfg!(target_os = "macos") {
-            assert_eq!(config_dir(), PathBuf::from("/tmp/cfg-home/rommarcade"));
-            assert_eq!(data_dir(), PathBuf::from("/tmp/data-home/rommarcade"));
-            assert_eq!(
-                config_path(),
-                PathBuf::from("/tmp/cfg-home/rommarcade/config.json")
-            );
-            assert_eq!(
-                state_path(),
-                PathBuf::from("/tmp/data-home/rommarcade/state.json")
-            );
+            assert_eq!(config_base(), PathBuf::from("/tmp/cfg-home/rommarcade"));
+            assert_eq!(data_base(), PathBuf::from("/tmp/data-home/rommarcade"));
         }
+        // No test may touch the real ones.
+        assert_ne!(config_dir(), config_base());
+        assert_ne!(data_dir(), data_base());
         match previous_cfg {
             Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
             None => std::env::remove_var("XDG_CONFIG_HOME"),
@@ -161,6 +164,7 @@ mod tests {
         assert_eq!(config_dir(), expected);
         assert_eq!(data_dir(), expected);
         assert_eq!(config_path(), expected.join("config.json"));
+        assert_eq!(state_path(), expected.join("state.json"));
         assert_eq!(log_path(), expected.join("rommarcade.log"));
         match previous_home {
             Some(value) => std::env::set_var("ROMARCADE_HOME", value),

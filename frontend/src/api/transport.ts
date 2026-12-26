@@ -350,6 +350,10 @@ export function routeToCommand(
   const storeTheme = path.match(/^\/api\/theme-store\/([\w.-]+)$/)
   if (storeTheme && upper === 'POST') return invocation('core_theme_install', { id: storeTheme[1] })
   if (storeTheme && upper === 'DELETE') return invocation('core_theme_remove', { id: storeTheme[1] })
+  if (upper === 'POST' && path === '/api/page-settings') {
+    const settings = (body as { settings?: unknown } | undefined)?.settings
+    return invocation('core_page_settings_save', { settings: settings ?? {} })
+  }
   if (upper === 'GET' && path === '/api/screenscraper') return invocation('core_screenscraper', {})
   if (upper === 'GET' && path === '/api/phones') return invocation('core_phones', {})
   const phoneRoute = path.match(/^\/api\/phones\/([^/]+)$/)

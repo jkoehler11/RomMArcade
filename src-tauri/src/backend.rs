@@ -26,6 +26,11 @@ impl Service {
 
     /// Start the server, and answer its address.
     fn start(&self, app: &AppHandle) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        if let Ok(data) = app.path().app_local_data_dir() {
+            let settings = crate::domain::page_settings::path();
+            crate::domain::old_storage::import(&data.join("localstorage"), &settings);
+        }
         let resolver = app.asset_resolver();
         let core = app.state::<Arc<CoreState>>().inner().clone();
         let front = Front::start(

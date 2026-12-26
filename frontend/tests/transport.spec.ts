@@ -457,6 +457,8 @@ describe('Rust core transport mapping', () => {
     expect(routeToCommand('GET', '/api/requests')).toEqual({ command: 'core_requests', args: {} })
     expect(routeToCommand('POST', '/api/theme-store/dusk')).toEqual({ command: 'core_theme_install', args: { id: 'dusk' } })
     expect(routeToCommand('DELETE', '/api/theme-store/dusk')).toEqual({ command: 'core_theme_remove', args: { id: 'dusk' } })
+    expect(routeToCommand('POST', '/api/page-settings', { settings: { 'rommarcade.sort': null } }))
+      .toEqual({ command: 'core_page_settings_save', args: { settings: { 'rommarcade.sort': null } } })
     expect(routeToCommand('GET', '/api/screenscraper')).toEqual({ command: 'core_screenscraper', args: {} })
     expect(routeToCommand('GET', '/api/phones')).toEqual({ command: 'core_phones', args: {} })
     expect(routeToCommand('DELETE', '/api/phones/a%20b')).toEqual({ command: 'core_phone_forget', args: { id: 'a b' } })

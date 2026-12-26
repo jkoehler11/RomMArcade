@@ -334,13 +334,23 @@ impl OperatorLock {
     /// The one predicate every mutating command consults.  An allowed write
     /// slides the idle window.
     pub fn writes_allowed(&self, config: &ConfigStore) -> bool {
+        self.allowed(config, true)
+    }
+
+    /// The same answer for a write nobody asked for just now: it does not
+    /// slide the window.
+    pub fn quiet_writes_allowed(&self, config: &ConfigStore) -> bool {
+        self.allowed(config, false)
+    }
+
+    fn allowed(&self, config: &ConfigStore, slide: bool) -> bool {
         let lock = LockConfig::read(config);
         // A lock with no key cannot be enforced: refusing every write would
         // offer a remedy that does not exist.
         if !lock.enabled() || !lock.has_pin() {
             return true;
         }
-        self.session_live(&lock, true)
+        self.session_live(&lock, slide)
     }
 
     /// Check a PIN against the stored one, keeping the shared attempt ladder.
@@ -673,6 +683,18 @@ mod tests {
             .unwrap();
         assert!(!lock.writes_allowed(&config));
         assert!(!lock.writes_allowed(&config), "and it stays ended");
+    }
+
+    #[test]
+    fn a_quiet_write_needs_the_session_and_does_not_lengthen_it() {
+        let (config, lock) = enabled("quiet");
+        assert!(!lock.quiet_writes_allowed(&config));
+        lock.unlock(&config, &json!(PIN)).unwrap();
+        let ends = guard(&lock.session).expires;
+        assert!(lock.quiet_writes_allowed(&config));
+        assert_eq!(guard(&lock.session).expires, ends);
+        assert!(lock.writes_allowed(&config));
+        assert!(guard(&lock.session).expires > ends);
     }
 
     #[test]

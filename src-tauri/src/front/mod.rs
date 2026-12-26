@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use crate::commands::core::{CommandError, CoreState};
 use crate::commands::uploads;
 use crate::domain::lock::LockError;
-use crate::domain::themes;
+use crate::domain::{page_settings, themes};
 
 const HEAD_LIMIT: u64 = 64 * 1024;
 /// An idle keep-alive connection gives its thread back after this long.
@@ -119,11 +119,11 @@ impl From<CommandError> for Reply {
     }
 }
 
-/// A loopback port that stays the same from launch to launch.  The page's
-/// saved settings (pinned games, the music queue, sorts) belong to its
-/// address, port included, so a new port each launch started it with none.
-/// The last port is kept in `memo` and taken again; only when another program
-/// holds it is a new one picked, and remembered.
+/// A loopback port that stays the same from launch to launch.  The webview
+/// keeps a page's storage by address, port included, and leaves a file behind
+/// for each one.  What the page has to keep is in `page_settings`, so another
+/// port costs nothing.  The last port is kept in `memo` and taken again; only
+/// when another program holds it is a new one picked, and remembered.
 fn steady_listener(memo: &std::path::Path) -> std::io::Result<TcpListener> {
     let last = std::fs::read_to_string(memo)
         .ok()
@@ -355,8 +355,13 @@ impl Front {
         } else {
             mime
         };
-        let bytes = if crate::is_tv() && name_is_page(name, is_file) {
-            mark_tv(bytes)
+        let bytes = if name_is_page(name, is_file) {
+            let page = page_settings::put_in(bytes, page_settings::read(&page_settings::path()));
+            if crate::is_tv() {
+                mark_tv(page)
+            } else {
+                page
+            }
         } else {
             bytes
         };
@@ -541,7 +546,7 @@ pub(crate) mod tests {
         let assets: Assets = Box::new(|name| {
             let html = || (b"<html>".to_vec(), "text/html".to_string());
             Some(match name {
-                "kiosk.html" => (b"cabinet".to_vec(), "text/html".to_string()),
+                "kiosk.html" => (b"<head></head>cabinet".to_vec(), "text/html".to_string()),
                 "assets/app.js" => (b"js".to_vec(), "text/javascript".to_string()),
                 _ => html(),
             })
@@ -611,7 +616,9 @@ pub(crate) mod tests {
         assert!(page.contains("X-Content-Type-Options: nosniff"));
         assert!(page.ends_with("<html>"));
         for path in ["/kiosk", "/bigpicture/"] {
-            assert!(get(&front, path).ends_with("cabinet"), "{path}");
+            let page = get(&front, path);
+            assert!(page.ends_with("</script></head>cabinet"), "{page}");
+            assert!(page.contains("id=\"kept\">"), "{page}");
         }
         assert!(get(&front, "/assets/app.js").ends_with("js"));
         for missing in ["/assets/gone.js", "/%2e%2e/secret.txt", "/..%5cx.txt"] {

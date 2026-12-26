@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useEventListener, useLocalStorage } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { useQueryClient } from '@tanstack/vue-query'
 import { api, ApiError } from '@/api/client'
@@ -20,6 +20,7 @@ import { setupThen } from '@/lib/setupThen'
 import { pageKey } from '@/router'
 import { useTvNavigation } from '@/composables/useTvNavigation'
 import { isPhone, isTauri, isTv, tauriOnTrayNavigate } from '@/lib/tauri'
+import { useKept } from '@/lib/kept'
 import { STORAGE_KEYS } from '@/lib/storage'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import DownloadTray from '@/components/layout/DownloadTray.vue'
@@ -88,11 +89,11 @@ useTvNavigation({
     return true
   },
 })
-// Remembered per announced version in localStorage, not in a ref: a reloaded
+// Remembered per announced version with useKept, not in a ref: a reloaded
 // window (or a webprocess restart) mounted a fresh App with the dismissal
 // forgotten, so the card came back every few minutes.  A newer version has a
 // different string and gets its own card once.
-const whatsNewSeen = useLocalStorage<string>(STORAGE_KEYS.whatsNew, '')
+const whatsNewSeen = useKept<string>(STORAGE_KEYS.whatsNew, '')
 const whatsNewDismissed = computed<boolean>({
   get: () => {
     const version = status.status.value?.version ?? ''
