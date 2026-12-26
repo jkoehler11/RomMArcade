@@ -7,7 +7,7 @@
  * moment: a held direction does not ask about every game it passes.
  */
 import { computed, ref, shallowRef, watch } from 'vue'
-import { refDebounced, useTimeoutFn } from '@vueuse/core'
+import { refDebounced, useElementSize, useTimeoutFn } from '@vueuse/core'
 import type { Rom, RomDetail } from '@/api/types'
 import GameHeroStats from '@/components/game/GameHeroStats.vue'
 import StockBanner from '@/components/game/StockBanner.vue'
@@ -60,10 +60,14 @@ const facts = computed(() => {
     ['Size', props.game.installed ? '' : fmtBytes(props.game.size)],
   ].map(([label, value]) => ({ label: String(label), value: String(value || '').trim() })).filter((fact) => fact.value)
 })
+
+/** The video ends where the words begin, and how tall they are differs by game. */
+const words = ref<HTMLElement | null>(null)
+const { height: wordsHeight } = useElementSize(words, undefined, { box: 'border-box' })
 </script>
 
 <template>
-  <article class="bp-info" :aria-label="game.name">
+  <article class="bp-info" :aria-label="game.name" :style="wordsHeight ? { '--words': `${Math.ceil(wordsHeight)}px` } : undefined">
     <div class="bp-banner" :class="{ waiting, playing }" :data-video-fit="video.fit" aria-hidden="true">
       <Transition name="bp-fade">
         <img v-if="art" :key="art" class="bp-info-art" :src="art" alt="" @error="artFailed = true">
@@ -71,7 +75,7 @@ const facts = computed(() => {
       </Transition>
       <GameVideo v-if="clip" :key="clip" :src="clip" :sound="sound" @playing="(on) => { playing = on }" />
     </div>
-    <div class="bp-info-body">
+    <div ref="words" class="bp-info-body">
       <CoverImage :key="game.id" :rom="game" size="large" loading="eager" />
       <div class="bp-info-text">
         <h2>{{ game.name }}</h2>
