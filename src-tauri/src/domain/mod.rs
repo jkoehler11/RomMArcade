@@ -22,8 +22,11 @@ pub mod lock;
 pub mod media;
 pub mod music;
 pub mod naming;
+#[cfg(target_os = "linux")]
+pub mod old_storage;
 pub mod pad_bindings;
 pub mod pads;
+pub mod page_settings;
 pub mod paths;
 #[cfg(target_os = "linux")]
 pub mod placement;

@@ -1,6 +1,7 @@
-import { createGlobalState, useLocalStorage } from '@vueuse/core'
+import { createGlobalState } from '@vueuse/core'
 import { computed } from 'vue'
 import type { Rom } from '@/api/types'
+import { useKept } from '@/lib/kept'
 import { STORAGE_KEYS } from '@/lib/storage'
 
 /** The small snapshot the sidebar needs to draw a pinned game. */
@@ -25,11 +26,11 @@ function snapshot(rom: Rom): PinnedGame {
 /**
  * Games pinned to the sidebar, in the order they were pinned (newest last, so
  * the list grows downward under the nav).  One reactive store for the menu that
- * writes it and the sidebar section that reads it; the list lives in this
- * browser's localStorage, like the other view preferences.
+ * writes it and the sidebar section that reads it; the list is kept
+ * on this machine, like the other view preferences.
  */
 export const usePinnedGames = createGlobalState(() => {
-  const stored = useLocalStorage<PinnedGame[]>(STORAGE_KEYS.pinned, [])
+  const stored = useKept<PinnedGame[]>(STORAGE_KEYS.pinned, [])
   const pinned = computed<PinnedGame[]>(() => (Array.isArray(stored.value)
     ? stored.value.filter((entry) => entry && Number(entry.id) > 0 && Boolean(entry.name))
     : []))

@@ -235,6 +235,7 @@ an existing cache is used.
 | GET | `/api/theme-store` | ported | `front/mod.rs` | `domain/theme_store.rs`: the themes that can be got, for the app and Big Picture, with `/{id}/preview` for a picture; not in the Python app |
 | POST | `/api/theme-store/{id}` | ported | `core_theme_install` | `domain/theme_store.rs`: `Store::install`, for a new theme or a newer version; not in the Python app |
 | DELETE | `/api/theme-store/{id}` | ported | `core_theme_remove` | `domain/theme_store.rs`: `Store::remove`, only what the store put there; not in the Python app |
+| POST | `/api/page-settings` | ported | `core_page_settings_save` | `domain/page_settings.rs`: what the page keeps (pinned games, sorts, the music queue), served back inside the page; not in the Python app |
 | GET | `/api/pulse` | ported | `core_pulse` | `commands/installs.rs`, `domain/downloads.rs` |
 | GET | `/api/roms` | ported | `core_roms` | `commands/shelf.rs`: `roms_from` |
 | GET | `/api/roms/({id})` | ported | `core_rom` | `commands/platforms.rs`: `rom_from` |

@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/vue-query'
 import { keys } from '@/api/keys'
+import { kept } from '@/lib/kept'
 import { isTv } from '@/lib/tauri'
 
 /**
@@ -103,8 +104,8 @@ const SETUP_DONE = 'rommarcade.emulatorSetupDone'
 
 function setupDone(): string[] {
   try {
-    const kept = JSON.parse(localStorage.getItem(SETUP_DONE) || '[]')
-    return Array.isArray(kept) ? kept : []
+    const steps = JSON.parse(kept.getItem(SETUP_DONE) || '[]')
+    return Array.isArray(steps) ? steps : []
   } catch {
     return []
   }
@@ -118,7 +119,7 @@ export function pendingSetup(steps: string[] | null | undefined): string[] {
 
 export function finishSetup(steps: string[]): void {
   try {
-    localStorage.setItem(SETUP_DONE, JSON.stringify([...new Set([...setupDone(), ...steps])]))
+    kept.setItem(SETUP_DONE, JSON.stringify([...new Set([...setupDone(), ...steps])]))
   } catch {
     // Without storage the steps show again, which is harmless.
   }

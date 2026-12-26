@@ -76,6 +76,9 @@ function coverUrl(id: number): string {
   display: flex; flex-direction: column; gap: .2rem;
   min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; padding-bottom: .35rem;
+  /* Out to the sidebar's edge: WebKitGTK draws the scrollbar over the rows,
+     and widened under the pointer it covered the unpin buttons. */
+  margin-right: -1rem; padding-right: 1rem;
 }
 .side-pin { display: flex; align-items: center; gap: .15rem; min-width: 0; border-radius: 8px; }
 .side-pin-link {
@@ -95,7 +98,7 @@ function coverUrl(id: number): string {
 .side-pin.active .side-pin-link { color: var(--cyan); background: color-mix(in srgb, var(--cyan) 12%, transparent); }
 .side-pin-unpin {
   flex: none; width: 24px; height: 24px; display: grid; place-items: center;
-  margin-right: .2rem; border: 0; border-radius: 6px; background: transparent;
+  margin-right: .5rem; border: 0; border-radius: 6px; background: transparent;
   color: var(--muted-2); cursor: pointer; opacity: 0;
   transition: opacity .15s, color .15s, background .15s;
 }

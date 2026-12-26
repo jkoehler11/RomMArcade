@@ -1,4 +1,5 @@
-import { useLocalStorage } from '@vueuse/core'
+import { computed } from 'vue'
+import { useKept } from './kept'
 
 /** Keys are namespaced under the product, like the original `rommarcade.*`. */
 export const STORAGE_KEYS = {
@@ -18,9 +19,9 @@ export const STORAGE_KEYS = {
 export type ViewMode = 'grid' | 'list'
 export type SimilarSource = 'romm' | 'igdb'
 
-/** Layout is per shelf and per browser, and stays put across reloads. */
+/** Layout is per shelf and per machine, and stays put across starts. */
 export function useViewMode(key: string, fallback: ViewMode = 'grid') {
-  const store = useLocalStorage<Record<string, ViewMode>>(STORAGE_KEYS.view, {})
+  const store = useKept<Record<string, ViewMode>>(STORAGE_KEYS.view, {})
   const mode = computed<ViewMode>(() => store.value[key] ?? fallback)
   function setMode(next: ViewMode): void {
     store.value = { ...store.value, [key]: next }
@@ -29,7 +30,7 @@ export function useViewMode(key: string, fallback: ViewMode = 'grid') {
 }
 
 export function useSortKey(key: string, fallback = 'name') {
-  const store = useLocalStorage<Record<string, string>>(STORAGE_KEYS.sort, {})
+  const store = useKept<Record<string, string>>(STORAGE_KEYS.sort, {})
   const sort = computed(() => store.value[key] ?? fallback)
   function setSort(next: string): void {
     store.value = { ...store.value, [key]: next }
@@ -43,7 +44,7 @@ export function useSortKey(key: string, fallback = 'name') {
  * should not silently show the whole library again.
  */
 export function useGenreKeys(key: string) {
-  const store = useLocalStorage<Record<string, string[]>>(STORAGE_KEYS.genres, {})
+  const store = useKept<Record<string, string[]>>(STORAGE_KEYS.genres, {})
   const genres = computed<string[]>(() => store.value[key] ?? [])
   function setGenres(next: string[]): void {
     store.value = { ...store.value, [key]: next }
@@ -52,7 +53,7 @@ export function useGenreKeys(key: string) {
 }
 
 export function useSimilarSource() {
-  const source = useLocalStorage<SimilarSource>(STORAGE_KEYS.similarSource, 'romm')
+  const source = useKept<SimilarSource>(STORAGE_KEYS.similarSource, 'romm')
   return source
 }
 
@@ -66,13 +67,13 @@ interface CatalogFilters {
 type StoredCatalog = Partial<CatalogFilters> & { platform?: string; genre?: string }
 
 /**
- * The catalog's filter state: platforms, genres and sort, per browser.  Like
+ * The catalog's filter state: platforms, genres and sort, per machine.  Like
  * the platform shelf's pills, the choice survives a reload and a trip to a game
  * page and back.  Changing the platforms keeps the genres: both are on screen
  * as pills, so an empty grid says why and either can be taken off.
  */
 export function useCatalogFilters() {
-  const store = useLocalStorage<StoredCatalog>(STORAGE_KEYS.catalog, {})
+  const store = useKept<StoredCatalog>(STORAGE_KEYS.catalog, {})
   const list = (many?: string[], one?: string): string[] => many ?? (one ? [one] : [])
   const platforms = computed(() => list(store.value.platforms, store.value.platform))
   const genres = computed(() => list(store.value.genres, store.value.genre))
@@ -90,5 +91,3 @@ export function useCatalogFilters() {
     clearFilters: () => save({ platforms: [], genres: [] }),
   }
 }
-
-import { computed } from 'vue'

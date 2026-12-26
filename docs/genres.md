@@ -43,7 +43,7 @@ pick. A picked label stays ticked in the list and shows as a **pill** beside the
 - **×** on a pill removes just that one; **Clear** appears once there are two;
 - the catalog has a **Platforms** dropdown that works the same way. Its genre list follows the
   platforms picked, both sets of pills sit under the strip, and **Clear filters** drops them all;
-- the choice is remembered per shelf in this browser, the way the layout and the sort are,
+- the choice is remembered per shelf on this machine, the way the layout and the sort are,
   so coming back to a platform does not silently show the whole library again;
 - a pick with no matches says so and offers one button to clear the filter, rather than
   looking like an empty library.

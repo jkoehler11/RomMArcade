@@ -8,6 +8,7 @@
  */
 import type { ThemeEntry } from '@/api/types'
 import { fileUrl, isColor, resolveTheme } from '@/kiosk/theme'
+import { kept } from '@/lib/kept'
 import { STORAGE_KEYS } from '@/lib/storage'
 
 const STATUS = ['good', 'warning', 'bad'] as const
@@ -144,8 +145,8 @@ export function applyAppTheme(theme: AppTheme): void {
   const worn = theme.id ? { id: theme.id, style: appThemeStyle(theme), css: theme.css, light: theme.scheme === 'light' } : null
   put(worn)
   try {
-    if (worn) localStorage.setItem(STORAGE_KEYS.appTheme, JSON.stringify(worn))
-    else localStorage.removeItem(STORAGE_KEYS.appTheme)
+    if (worn) kept.setItem(STORAGE_KEYS.appTheme, JSON.stringify(worn))
+    else kept.removeItem(STORAGE_KEYS.appTheme)
   } catch {
     /* the next start shows the built-in look until the settings are read */
   }
@@ -154,7 +155,7 @@ export function applyAppTheme(theme: AppTheme): void {
 /** The look the app had when it closed, before anything is drawn. */
 export function restoreAppTheme(): void {
   try {
-    const worn = JSON.parse(localStorage.getItem(STORAGE_KEYS.appTheme) || 'null') as Worn | null
+    const worn = JSON.parse(kept.getItem(STORAGE_KEYS.appTheme) || 'null') as Worn | null
     put(worn?.id && worn.style ? worn : null)
   } catch {
     /* the settings say which theme it is in a moment */

@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/vue-query'
-import { createGlobalState, useLocalStorage } from '@vueuse/core'
+import { createGlobalState } from '@vueuse/core'
 import { computed, markRaw, reactive, ref, watch } from 'vue'
 import { api } from '@/api/client'
 import type { Platform } from '@/api/types'
 import { keys } from '@/api/keys'
+import { useKept } from '@/lib/kept'
 import { SpeedMeter } from '@/lib/speed'
 import { toast } from '@/composables/useToasts'
 
@@ -63,7 +64,7 @@ const run = Date.now().toString(36)
  */
 export const useUploadsStore = createGlobalState(() => {
   const queryClient = useQueryClient()
-  const pending = useLocalStorage<PendingUpload[]>('rommarcade:pending-uploads', [])
+  const pending = useKept<PendingUpload[]>('rommarcade:pending-uploads', [])
   const items = ref<UploadItem[]>(restore() as UploadItem[])
 
   /** Unfinished uploads from a previous session, as "interrupted" rows. */

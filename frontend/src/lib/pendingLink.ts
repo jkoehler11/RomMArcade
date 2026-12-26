@@ -1,3 +1,5 @@
+import { kept } from './kept'
+
 /**
  * A code scanned before the phone was signed in: kept through signing in, so
  * nobody has to scan it twice.  This window only, and no longer than the code
@@ -11,10 +13,10 @@ export function keepPendingLink(url: string): void {
 }
 
 export function takePendingLink(): string {
-  const kept = sessionStorage.getItem(KEY)
+  const stored = sessionStorage.getItem(KEY)
   sessionStorage.removeItem(KEY)
   try {
-    const { url, at } = JSON.parse(kept || '{}') as { url?: string; at?: number }
+    const { url, at } = JSON.parse(stored || '{}') as { url?: string; at?: number }
     return url && Date.now() - Number(at) < LIFE_MS ? url : ''
   } catch {
     return ''
@@ -26,11 +28,11 @@ const LINKED = 'rommarcade.lastLinked'
 
 export function rememberLinked(url: string): void {
   // The host and key name the code; the secret in it is not stored here.
-  localStorage.setItem(LINKED, codeName(url))
+  kept.setItem(LINKED, codeName(url))
 }
 
 export function linkedAlready(url: string): boolean {
-  return localStorage.getItem(LINKED) === codeName(url)
+  return kept.getItem(LINKED) === codeName(url)
 }
 
 function codeName(url: string): string {

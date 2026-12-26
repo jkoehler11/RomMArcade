@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { useKept } from '@/lib/kept'
 import { useRouter } from 'vue-router'
 import { usePlatformsQuery } from '@/composables/queries'
 import type { Platform } from '@/api/types'
@@ -19,7 +19,7 @@ const filter = ref<'games' | 'empty'>('games')
 const addOpen = ref(false)
 /** One flat grid, or one shelf per company. By company is the default,
  *  and the choice is remembered. */
-const layout = useLocalStorage<'shelf' | 'company'>('rommarcade.platforms.layout', 'company')
+const layout = useKept<'shelf' | 'company'>('rommarcade.platforms.layout', 'company')
 
 const gameCount = (platform: Platform): number => Number(platform.game_count ?? platform.rom_count) || 0
 const family = (platform: Platform): string => String(platform.slug || platform.fs_slug || '').toLowerCase()

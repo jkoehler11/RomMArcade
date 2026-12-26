@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { useLocalStorage } from '@vueuse/core'
+import { useKept } from '@/lib/kept'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import type { Collection } from '@/api/types'
@@ -27,7 +27,7 @@ const VIRTUAL_KINDS = [
   ['all', 'All'],
 ] as const
 
-const kind = useLocalStorage<string>('rommarcade.virtualKind', 'collection')
+const kind = useKept<string>('rommarcade.virtualKind', 'collection')
 const virtual = useQuery({
   queryKey: computed(() => keys.virtualCollections(kind.value)),
   queryFn: () => api.virtualCollections(kind.value),

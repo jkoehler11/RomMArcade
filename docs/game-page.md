@@ -47,7 +47,7 @@ the Overview never takes Play off screen.
   **Pin to sidebar**, **Play next**, **Uninstall** when installed, **Manage emulator**, and
   full-width rows for **Open in RomM** and **Open in Steam** when RomM has a Steam match. Favorites
   and Play Next are RomM collections, so a press only flips the button once RomM has answered.
-  Pins are local browser shortcuts: the pinned game appears under **Pinned** in the left sidebar
+  Pins stay on this machine: the pinned game appears under **Pinned** in the left sidebar
   with a small cover (and can be unpinned from that row). A card's right-click (or its `…` button)
   opens the full action menu, because a card shows none of these: Play/Install, Game page,
   Add/Remove from Favorites, Pin to/Unpin from sidebar, Queue in/Remove from Play Next, Saves,
@@ -102,9 +102,8 @@ The section has two sources behind one toggle:
   in your library. Clicking one asks RomM whether the IGDB id belongs to a local game; if it
   does, you land on that game's page, otherwise the IGDB page opens in a new tab.
 
-The toggle remembers the last source in this browser (`localStorage`, key
-`rommarcade.similar.source`). The section disappears when neither source has a result, and
-an older RomM without the similarity route simply leaves the RomM source empty — it is not an
+The toggle remembers the last source on this machine. The section disappears when neither
+source has a result, and an older RomM without the similarity route simply leaves the RomM source empty — it is not an
 error.
 
 ## Patcher

@@ -15,7 +15,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { useEventListener, useLocalStorage, useElementSize } from '@vueuse/core'
+import { useEventListener, useElementSize } from '@vueuse/core'
+import { useKept } from '@/lib/kept'
 // The icon the app is installed with, so that there is only one.
 import appIcon from '../../../../src-tauri/icons/128x128.png'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -166,7 +167,7 @@ media.addEventListener('change', onMedia)
 // The desktop rail folds to icons only and remembers that choice.  A phone
 // keeps the full drawer labels even if the rail was folded on the desktop:
 // the drawer opens rarely, and only getting icons would make it a guessing game.
-const collapsed = useLocalStorage<boolean>('rommarcade.sidebar.collapsed', false)
+const collapsed = useKept<boolean>('rommarcade.sidebar.collapsed', false)
 const rail = computed(() => collapsed.value && wide.value)
 function toggleCollapsed(): void {
   collapsed.value = !collapsed.value
@@ -504,7 +505,7 @@ onBeforeUnmount(() => {
 }
 
 /* The folded rail: icons only, labels hidden, badges tucked onto the icon's
-   corner, tooltips naming each destination.  Persisted in localStorage and
+   corner, tooltips naming each destination.  Kept between starts and
    applied only while wide, so the mobile drawer keeps its labels. */
 .sidebar.collapsed { flex-basis: 68px; padding: 1.25rem .55rem; }
 .sidebar.collapsed .brand { justify-content: center; }
