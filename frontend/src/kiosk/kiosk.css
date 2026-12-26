@@ -365,14 +365,17 @@ html[data-tv] .bp-console img { filter: none; }
 }
 .bp-banner.waiting { opacity: .35; }
 .bp-info .bp-info-art { --console-x: 62%; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
-/* As large as fits whole; its lower edge melts into the banner under it. */
+/* As large as fits whole between the top and the words, clear of the faded edge. */
+.bp-info { --words: 44vh; }
 .bp-banner { container-type: size; }
 .bp-banner .bp-video {
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(100cqw, 100cqh * var(--shape)); aspect-ratio: var(--shape);
-  -webkit-mask-image: linear-gradient(0deg, transparent, #000 22%); mask-image: linear-gradient(0deg, transparent, #000 22%);
+  --free: calc(100cqh - var(--words) - 14px);
+  position: absolute; bottom: calc(var(--words) + 14px); left: 57%; transform: translateX(-50%);
+  width: min(86cqw, var(--free) * var(--shape)); aspect-ratio: var(--shape);
   opacity: 0; transition: opacity .6s ease;
 }
-.bp-banner[data-video-fit="cover"] .bp-video { left: 0; transform: none; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; -webkit-mask-image: none; mask-image: none; }
+.bp-games[data-side="right"] .bp-banner .bp-video { left: 43%; }
+.bp-games .bp-banner[data-video-fit="cover"] .bp-video { bottom: 0; left: 0; transform: none; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; }
 .bp-banner .bp-video.playing { opacity: 1; }
 /* What a 4:3 clip leaves free at its sides. */
 .bp-banner .bp-info-art { transition: filter .6s ease, opacity .45s ease; }
@@ -384,13 +387,19 @@ html[data-tv] .bp-banner.playing .bp-info-art { filter: brightness(.3); }
     linear-gradient(180deg, color-mix(in srgb, var(--bg) 62%, transparent), transparent 16%),
     linear-gradient(0deg, var(--bg) 6%, color-mix(in srgb, var(--bg) 88%, transparent) 30%, transparent 66%);
 }
+/* The shade under the words stops at them, so the video keeps its own colors. */
+.bp-banner.playing[data-video-fit="contain"]::after {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 62%, transparent), transparent 16%),
+    linear-gradient(0deg, var(--bg) 6%, color-mix(in srgb, var(--bg) 88%, transparent) calc(var(--words) * .7), transparent var(--words));
+}
 .bp-info-body {
   position: absolute; inset: auto 0 0; padding: 0 var(--edge) clamp(72px, 10.5vh, 120px) calc(3vw + 28px);
-  display: grid; grid-template: 1fr auto / auto minmax(0, 1fr); align-items: end; gap: 0 clamp(18px, 2vw, 36px);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: clamp(18px, 2vw, 36px);
 }
 .bp-games[data-side="right"] .bp-info-body { padding-left: var(--edge); padding-right: calc(3vw + 28px); }
 .bp-info .cover {
-  position: relative; grid-row: 1 / span 2; --cover: clamp(150px, 33vh, 420px); height: var(--cover); width: calc(var(--cover) * .75); overflow: hidden; border-radius: 12px;
+  position: relative; --cover: clamp(150px, 33vh, 420px); height: var(--cover); width: calc(var(--cover) * .75); overflow: hidden; border-radius: 12px;
   background: var(--panel); box-shadow: 0 0 0 1px rgba(244, 248, 252, .14), 0 22px 44px rgba(0, 0, 0, .55);
 }
 .bp-info .cover img { width: 100%; height: 100%; object-fit: cover; }
@@ -406,7 +415,7 @@ html[data-tv] .bp-banner.playing .bp-info-art { filter: brightness(.3); }
 .bp-facts dt { color: var(--muted); font-size: 16px; }
 .bp-facts dd { margin: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bp-info-summary {
-  grid-column: 2; margin: 12px 0 0; max-width: 78ch; font-size: 19px; line-height: 1.45; color: color-mix(in srgb, var(--text) 82%, transparent);
+  margin: 2px 0 0; max-width: 78ch; font-size: 19px; line-height: 1.45; color: color-mix(in srgb, var(--text) 82%, transparent);
   display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
 }
 @media (max-height: 820px) { .bp-info-summary { -webkit-line-clamp: 3; font-size: 18px; } }
