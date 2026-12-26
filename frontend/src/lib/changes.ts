@@ -290,6 +290,12 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture plays a game\'s video when you stay on it, if RomM has one. Settings, Kiosk turns the videos or their sound on and off.', bigPicture: true },
     { text: 'Settings, Kiosk says when RomM can\'t get videos from ScreenScraper, and why.' },
   ],
+  '0.31.0': [
+    { text: 'The app has themes: pick one in Settings, Appearance, or get more from the store there.' },
+    { text: 'Game pages play the game\'s video, if RomM has one.' },
+    { text: 'In Big Picture, one game can have its own emulator: hold A on it and choose Emulator.', bigPicture: true },
+    { text: 'Big Picture shows the whole video, just above the game\'s cover. Its lower part was hidden.', bigPicture: true },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],
