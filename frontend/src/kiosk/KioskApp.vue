@@ -1138,8 +1138,25 @@ let chordUsed = false
 /** A key hold opened the menu that is up, and the key is still down. */
 let heldOpen = false
 
+/**
+ * Keys that are down, and when each was last heard.  Android's web view sends a
+ * held key as new presses, so `event.repeat` alone misses a remote's.
+ */
+const keysDown = new Map<string, number>()
+/** Longer than any wait between repeats; past it, the release was missed. */
+const KEY_LOST_MS = 1200
+
+function isRepeat(event: KeyboardEvent): boolean {
+  const key = event.code || event.key
+  const now = performance.now()
+  const heard = keysDown.get(key)
+  keysDown.set(key, now)
+  return event.repeat || (heard !== undefined && now - heard < KEY_LOST_MS)
+}
+
 function onKey(event: KeyboardEvent): void {
   touch()
+  const repeat = isRepeat(event)
   // While a launch is in flight every key is consumed: arrows, A/Z, B/X,
   // Escape, Backspace, 1, F11 and the operator chord cannot reach the shelf,
   // a dialog or the exit path underneath (#525).
@@ -1149,7 +1166,7 @@ function onKey(event: KeyboardEvent): void {
   }
   const accept = event.key === 'Enter' || event.key === ' ' || event.key.toLowerCase() === 'z'
   // The key that opened a menu is still down: it must not press what is in it.
-  if (accept && event.repeat && (press || menuOpen.value)) {
+  if (accept && repeat && (press || menuOpen.value)) {
     event.preventDefault()
     return
   }
@@ -1196,7 +1213,7 @@ function onKey(event: KeyboardEvent): void {
     pressStart(0, true)
     return
   }
-  if (event.key === 'Control' && !event.repeat && !event.altKey && !event.shiftKey
+  if (event.key === 'Control' && !repeat && !event.altKey && !event.shiftKey
     && document.activeElement?.matches('.bp-platform, .bp-game')) {
     // Button 1 of the same encoder, or the start of the operator's chord.
     pressStart(0, true)
@@ -1225,7 +1242,7 @@ function onKey(event: KeyboardEvent): void {
   if (direction) {
     // Only consume the key when the ring actually moved: swallowing an arrow
     // that had nowhere to go is the dead-control shape (#368).
-    if (move(direction, event.repeat)) event.preventDefault()
+    if (move(direction, repeat)) event.preventDefault()
     return
   }
   if (event.key === 'PageUp' || event.key === 'PageDown') {
@@ -1243,6 +1260,7 @@ function onKey(event: KeyboardEvent): void {
 /** I-PAC-style encoder buttons on Ctrl/Alt act on release, so the operator
  *  exit chord (Ctrl+Alt+Shift+Q) never turns into a confirm/back press. */
 function onKeyUp(event: KeyboardEvent): void {
+  keysDown.delete(event.code || event.key)
   // A launch in flight owns the cabinet and consumes the release too, so an
   // encoder's Ctrl/Alt release cannot click or go back under the overlay.
   if (launching.value) {

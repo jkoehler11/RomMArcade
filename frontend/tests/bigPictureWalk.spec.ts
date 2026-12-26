@@ -57,6 +57,8 @@ async function open(): Promise<void> {
 async function key(name: string, repeat = false): Promise<boolean> {
   const event = new KeyboardEvent('keydown', { key: name, repeat, bubbles: true, cancelable: true })
   document.dispatchEvent(event)
+  // An arrow that isn't held is let go.
+  if (!repeat && name.startsWith('Arrow')) document.dispatchEvent(new KeyboardEvent('keyup', { key: name, bubbles: true }))
   await vi.advanceTimersByTimeAsync(40)
   return event.defaultPrevented
 }
@@ -204,6 +206,7 @@ describe('the games', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(ring()).toBe('Game 00')
     expect(await key('ArrowUp', true)).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', bubbles: true }))
     await key('ArrowUp')
     expect(ring()).toBe('Exit')
   })
