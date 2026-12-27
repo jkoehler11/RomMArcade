@@ -1271,6 +1271,10 @@ export interface InstallMethod {
   apk?: { package?: string; version?: string } | null
   /** Android TV: the page needs a web browser, which a TV has not. */
   needs_browser?: boolean
+  /** What the install adds to the system first: `flatpak`, or `libraries` for an AppImage. */
+  setup?: string
+  /** The desktop asks for an administrator's password before it starts. */
+  needs_admin?: boolean
   /** The install page for a manual method (Play Store or the emulator's downloads). */
   source?: string | null
   notes?: string[]
@@ -1461,8 +1465,7 @@ export interface EmulationJob {
   phase?: string
   progress?: number
   message?: string
-  error?: string | { message?: string }
-  remediation?: string
+  error?: string | { code?: string; message?: string; remediation?: string | null }
   [key: string]: unknown
 }
 

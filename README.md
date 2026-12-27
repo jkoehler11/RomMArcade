@@ -252,6 +252,10 @@ too. If the token isn't allowed to do something, the page that needs it says so.
 RomMArcade shows the folders EmuLibrary found, or suggests `~/EmuLibrary`. Keep them, copy your server's layout, or
 choose a folder. **Emulators** is where you install emulators and check BIOS files.
 
+On Linux most emulators come from Flathub. If your system has no Flatpak yet, as with a new Ubuntu, the first install
+adds it and your system asks for your password once. That first install is also the longest: it brings about a
+gigabyte of files that the others share.
+
 ## Tech stack
 
 | Layer | Built with |

@@ -13,11 +13,12 @@ import type { EmulationJob, Emulator, Platform } from '@/api/types'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
+import { useInstallSetup } from '@/composables/useInstallSetup'
 import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, fmtMinutes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { apkMethod, installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
+import { apkMethod, installLabel, installSource, installable, invalidateEmulatorState, jobError, notInstallableLine, uninstallable } from '@/lib/emulatorState'
 import { androidSignInStep } from '@/lib/achievementsSignIn'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -30,6 +31,7 @@ import PlatformNameIcon from '@/components/ui/PlatformNameIcon.vue'
 const status = useStatusStore()
 const toasts = useToasts()
 const confirm = useConfirm()
+const systemReady = useInstallSetup()
 const queryClient = useQueryClient()
 const updates = useUpdatesStore()
 const platformsQuery = usePlatformsQuery()
@@ -197,10 +199,6 @@ async function refreshAll(): Promise<void> {
   invalidateEmulatorState(queryClient)
 }
 
-function jobError(job: EmulationJob): string {
-  return typeof job.error === 'string' ? job.error : job.error?.message || 'The install failed.'
-}
-
 async function choose(row: Emulator): Promise<void> {
   busy.value = `choose-${row.id}`
   try {
@@ -249,6 +247,7 @@ async function install(row: Emulator, own = false): Promise<void> {
     toasts.toast(`No install method is available for ${row.name} on ${machineLabel.value}.`, 'bad')
     return
   }
+  if (!(await systemReady(row.name, method))) return
   busy.value = `install-${row.id}`
   try {
     const result = await api.emulationInstall({ emulator: row.id, method: method.id, dry_run: false })
@@ -258,7 +257,7 @@ async function install(row: Emulator, own = false): Promise<void> {
       toasts.toast(`${row.name} installed`, 'good')
       await refreshAll()
     } else if (job?.state === 'failed') {
-      toasts.toast(own ? jobError(job) : `${row.name} install failed`, 'bad', 7000)
+      toasts.toast(own ? jobError(job, 'The install failed.') : `${row.name} install failed`, 'bad', 7000)
     }
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
@@ -532,6 +531,7 @@ const android = computed(() => isAndroidShell() && !machineId.value)
               <div v-if="jobs[row.id] && !['succeeded', 'failed', 'canceled'].includes(jobs[row.id]!.state)" class="update-progress">
                 <i :style="{ width: `${Math.max(4, Number(jobs[row.id]!.progress || 0))}%` }" />
               </div>
+              <Banner v-if="jobs[row.id]?.state === 'failed'" tone="bad" compact :text="jobError(jobs[row.id], 'The install failed.')" />
             </div>
             <div class="row">
               <span v-if="row.installed && row.id === inUse" class="chip ok" data-test="in-use">In use</span>

@@ -460,9 +460,6 @@ mod tests {
         let (seven, zip) = (dir.join("Game.7z"), dir.join("Other.zip"));
         fs::write(&seven, bytes).unwrap();
         zipped(&zip, &["Other.sfc"]);
-        if members(&seven).is_err() {
-            return; // no 7z or bsdtar on this machine
-        }
         let ask = |emulator: &str, path: &Path, unpack: bool| {
             readable_by(emulator, path.to_path_buf(), unpack)
         };

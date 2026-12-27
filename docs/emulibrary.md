@@ -34,7 +34,7 @@ EmuLibrary reads the local artefacts that the emulator itself writes.
 
 ### Which emulators
 
-EmuLibrary 1.12.0 comes with the app. It knows 168 platforms and 36 emulators, and RetroArch's cores
+EmuLibrary 1.13.0 comes with the app. It knows 168 platforms and 36 emulators, and RetroArch's cores
 cover 138 of the platforms. Its README has
 [the whole table](https://github.com/jkoehler11/emulibrary#what-it-supports), with what each system
 can install. These have an emulator of their own:
@@ -42,6 +42,7 @@ can install. These have an emulator of their own:
 | Platform | Emulator | Not on |
 | --- | --- | --- |
 | Sega Model 3 | Supermodel | Intel Macs, Android |
+| Nintendo Switch, Switch 2 | Eden | Intel Macs |
 | PlayStation 4 | shadPS4; BachataS4 on Android | Linux on ARM |
 | PS Vita | Vita3K | |
 | Xbox 360 | Xenia; aX360e on Android | macOS, Linux on ARM |
@@ -110,6 +111,14 @@ The Emulators page offers **Install** for a missing Flatpak, AppImage or Mac app
 for a user-scoped Flatpak, an AppImage or an app in the user's own `~/Applications` that
 RomMArcade can safely remove. Native binaries, distro
 packages and native installs stay under their own owner; the page refuses to remove them.
+
+A Linux without Flatpak, such as a new Ubuntu, gets it with the first install. RomMArcade says so first, then the
+desktop asks for an administrator's password and the distribution's own `flatpak` package is installed. Everything
+after that is installed for your user alone. RPCS3, Eden and EKA2L1 are AppImages that need a system library Ubuntu
+leaves out (`libopengl0`), so the first of them asks once more. OpenBOR needs another (`libfuse2t64`). Without a desktop that can ask (a session over SSH,
+or no `pkexec`), the row says **Needs Flatpak**: install the `flatpak` package yourself, then refresh.
+
+PlayStation 5 has no **Install** button on any system: get shadPS5 from its own site, and RomMArcade finds it.
 
 Some emulators are a plain folder: most of them on Windows, Visual Pinball on Linux, and Supermodel
 and shadPS4 on a Mac. RomMArcade installs and starts these but can't remove or update them yet. To do
@@ -334,6 +343,6 @@ non-JSON reply is an error rather than a panic.
 
 `cargo test` opens the bundled library at
 `rommarcade/native/libemulibrary.so` (`.dll` on Windows, `.dylib` on macOS) and
-asserts `emulibrary_version` (1.12.0), `emulibrary_abi_version` (1), the
+asserts `emulibrary_version` (1.13.0), `emulibrary_abi_version` (1), the
 `status`, `platform_mapping` and `layout` replies, and that an unknown method
 answers with a typed error.  It runs in CI on Linux, macOS and Windows.
