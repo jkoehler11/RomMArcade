@@ -2,7 +2,7 @@
  * What the menus of Big Picture offer, for a game and for a platform.
  *
  * A locked cabinet refuses every change, so it is offered none: its menus play,
- * open and show the controller.
+ * open and show the controller.  The system menu is the exception, behind the PIN.
  */
 import { computed, ref, shallowRef, type ComputedRef } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -22,6 +22,8 @@ export interface MenuItem {
   hint?: string
   danger?: boolean
   disabled?: boolean
+  /** The menu stays up when it is picked, as for a switch. */
+  stays?: boolean
   run: () => void
 }
 
@@ -29,6 +31,10 @@ export interface Menu {
   title: string
   note?: string
   items: () => MenuItem[]
+  /** The menu this one was opened from, for the way back to it. */
+  back?: () => void
+  /** The item the ring starts on, if not the first. */
+  at?: string
 }
 
 interface Deps {
@@ -43,6 +49,9 @@ interface Deps {
   themes: () => void
   screensaver: () => ScreensaverChoice
   setScreensaver: (choice: Partial<ScreensaverChoice>) => Promise<unknown>
+  /** Whether the highlighted game's video plays, and whether this computer can play one. */
+  videos: () => { on: boolean; able: boolean }
+  setVideos: (on: boolean) => Promise<unknown>
   /** The games on this machine changed. */
   changed: () => Promise<unknown>
   say: (text: string, tone: 'good' | 'bad') => void
@@ -69,17 +78,31 @@ export function useKioskMenu(deps: Deps) {
   function pick(item: MenuItem): void {
     const from = menu.value
     item.run()
-    if (menu.value === from) close()
+    if (menu.value === from && !item.stays) close()
   }
 
+  /** Back to the menu this one came from, or out of it. */
+  function back(): void {
+    if (menu.value?.back) menu.value.back()
+    else close()
+  }
+
+  /** The changes still being saved: a lock must not get in before them. */
+  const saving = new Set<Promise<unknown>>()
+  const settled = (): Promise<unknown> => Promise.allSettled([...saving])
+
   async function change(work: () => Promise<unknown>, done: string): Promise<boolean> {
+    const doing = work()
+    saving.add(doing)
     try {
-      await work()
+      await doing
       deps.say(done, 'good')
       return true
     } catch (error) {
       deps.say(said(error), 'bad')
       return false
+    } finally {
+      saving.delete(doing)
     }
   }
 
@@ -219,11 +242,41 @@ export function useKioskMenu(deps: Deps) {
     }
   }
 
-  function openScreensaver(): void {
+  /** What Big Picture itself does; from here a pick goes back to it, not out. */
+  function openSystem(at?: string): void {
+    menu.value = {
+      title: 'System',
+      at,
+      items: () => {
+        const videos = deps.videos()
+        return [
+          {
+            id: 'videos',
+            label: 'Game videos',
+            icon: 'play',
+            hint: !videos.able ? 'Can\'t play here' : videos.on ? 'On' : 'Off',
+            disabled: !videos.able,
+            stays: true,
+            run: () => { void change(() => deps.setVideos(!videos.on), videos.on ? 'Game videos are off.' : 'Game videos are on.') },
+          },
+          {
+            id: 'screensaver',
+            label: 'Screensaver',
+            icon: 'bigpicture',
+            hint: SAVER_HINTS[deps.screensaver().shows],
+            run: () => openScreensaver(() => openSystem('screensaver')),
+          },
+        ]
+      },
+    }
+  }
+
+  function openScreensaver(back?: () => void): void {
     const now = deps.screensaver()
     const wait = plural(now.minutes, 'minute')
     menu.value = {
       title: 'Screensaver',
+      back,
       note: 'What Big Picture shows when nobody has touched it for a while.',
       items: () => [
         ...SCREENSAVERS.map(({ value, label }): MenuItem => ({
@@ -233,23 +286,28 @@ export function useKioskMenu(deps: Deps) {
           hint: value === now.shows ? 'In use' : '',
           run: () => {
             void change(() => deps.setScreensaver({ shows: value }), value === 'off' ? 'The screensaver is off.' : `The screensaver starts after ${wait}.`)
+            back?.()
           },
         })),
-        { id: 'wait', label: 'Start after', icon: 'clock', hint: wait, disabled: now.shows === 'off', run: openWait },
+        { id: 'wait', label: 'Start after', icon: 'clock', hint: wait, disabled: now.shows === 'off', run: () => openWait(back) },
       ],
     }
   }
 
-  function openWait(): void {
+  function openWait(back?: () => void): void {
     const now = deps.screensaver()
     menu.value = {
       title: 'Start the screensaver after',
+      back: back && (() => openScreensaver(back)),
       items: () => screensaverWaits(now.minutes).map(({ value, label }) => ({
         id: `wait-${value}`,
         label,
         icon: value === now.minutes ? 'check' : 'clock',
         hint: value === now.minutes ? 'In use' : '',
-        run: () => { void change(() => deps.setScreensaver({ minutes: value }), `The screensaver starts after ${label}.`) },
+        run: () => {
+          void change(() => deps.setScreensaver({ minutes: value }), `The screensaver starts after ${label}.`)
+          back?.()
+        },
       })),
     }
   }
@@ -313,7 +371,7 @@ export function useKioskMenu(deps: Deps) {
           const { shows } = deps.screensaver()
           out.push(
             { id: 'themes', label: 'Themes', icon: 'image', run: deps.themes },
-            { id: 'screensaver', label: 'Screensaver', icon: 'bigpicture', hint: SAVER_HINTS[shows], run: openScreensaver },
+            { id: 'screensaver', label: 'Screensaver', icon: 'bigpicture', hint: SAVER_HINTS[shows], run: () => openScreensaver() },
           )
         }
         return out
@@ -321,5 +379,5 @@ export function useKioskMenu(deps: Deps) {
     }
   }
 
-  return { menu, items, openGame, openPlatform, pick, close }
+  return { menu, items, openGame, openPlatform, openSystem, pick, back, close, settled }
 }

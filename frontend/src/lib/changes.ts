@@ -306,6 +306,10 @@ export const CHANGES: Record<string, Change[]> = {
   '0.32.1': [
     { text: 'Big Picture\'s own menu has the screensaver: hold A on a platform and choose Screensaver.', bigPicture: true },
   ],
+  '0.32.2': [
+    { text: 'Big Picture has a System menu, next to Exit: turn game videos on or off and set the screensaver. A locked cabinet asks for the PIN.', bigPicture: true },
+    { text: 'On Linux, game videos that had sound but no picture, such as The Simpsons for arcade, show their picture.' },
+  ],
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
   '0.20.7': [],

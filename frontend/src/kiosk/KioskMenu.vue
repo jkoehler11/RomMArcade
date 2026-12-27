@@ -7,7 +7,10 @@ import type { Menu, MenuItem } from './useKioskMenu'
 const props = defineProps<{ menu: Menu; items: MenuItem[] }>()
 const emit = defineEmits<{ pick: [item: MenuItem]; close: [] }>()
 const root = ref<HTMLElement | null>(null)
-const focus = (): void => root.value?.querySelector<HTMLElement>('[role=menuitem]:not([disabled])')?.focus({ preventScroll: true })
+function focus(): void {
+  const items = [...root.value?.querySelectorAll<HTMLElement>('[role=menuitem]:not([disabled])') ?? []]
+  ;(items.find((item) => item.dataset.item === props.menu.at) ?? items[0])?.focus({ preventScroll: true })
+}
 onMounted(focus)
 watch(() => props.menu, () => { void nextTick(focus) })
 </script>
