@@ -53,8 +53,6 @@ const freeMode = computed(() => freeEntry && !kioskEnabled.value)
 // On a TV the button is the way to the library; Back is the way out.
 const exitLabel = computed(() => (tv && freeMode.value ? 'Library' : 'Exit'))
 const busy = ref(false)
-// The Exit sheet is the only dialog the cabinet can raise: it belongs to a
-// live operator session, so `dialogIsOpen()` is the same fact as `exitOpen`.
 const exitOpen = ref(false)
 const exitBusy = ref(false)
 // The exit sheet spends the refusal the same way the settings sheet does: the
@@ -66,6 +64,18 @@ const {
   engageFrom: engageExitWait,
   clear: clearExitWait,
 } = usePinWait()
+/** The PIN sheet in front of the system menu of a locked cabinet. */
+const systemOpen = ref(false)
+const systemBusy = ref(false)
+const systemRefusal = ref('')
+const {
+  seconds: systemWaitSeconds,
+  expired: systemWaitExpired,
+  engageFrom: engageSystemWait,
+  clear: clearSystemWait,
+} = usePinWait()
+/** The PIN was entered for the system menu alone: the shelf stays a locked one. */
+const systemUnlocked = ref(false)
 const clock = ref(clockText())
 const unlockedAt = Date.now()
 
@@ -226,7 +236,7 @@ const opened = computed(() => {
 /** Whether this screen may install, remove and mark games: a lock with a PIN refuses all of it. */
 const canChange = computed(() => {
   const lock = status.status.value?.lock ?? status.status.value?.kiosk
-  return Boolean(lock) && (!lock?.enabled || !lock.has_pin || lock.authorized === true)
+  return Boolean(lock) && !systemUnlocked.value && (!lock?.enabled || !lock.has_pin || lock.authorized === true)
 })
 /** The tab a person is going through the platforms on. */
 const pickedTab = ref<ListTab>('installed')
@@ -351,6 +361,8 @@ const menus = useKioskMenu({
   setScreensaver: ({ shows, minutes }) => status.saveConfig({ ui: {
     ...(shows && { big_picture_screensaver: shows }), ...(minutes && { big_picture_screensaver_minutes: minutes }),
   } }),
+  videos: () => ({ on: videosWanted.value, able: canPlayVideo.value }),
+  setVideos: (on) => status.saveConfig({ ui: { big_picture_videos: on } }),
   changed: refreshGames,
   say: (text, tone) => { toasts.toast(firstLine(text), tone, tone === 'bad' ? 8000 : 3500) },
 })
@@ -566,9 +578,10 @@ const covered = computed(() => (launching.value || menuOpen.value ? true : undef
 const pageHidden = ref(document.visibilityState === 'hidden')
 /** Linux locks the window up when it plays without the pieces: only on a yes. */
 const canPlayVideo = computed(() => status.status.value?.jukebox?.video === true)
-const videosOn = computed(() => status.config.value?.ui?.big_picture_videos !== false
+const videosWanted = computed(() => status.config.value?.ui?.big_picture_videos !== false)
+const videosOn = computed(() => videosWanted.value
   && canPlayVideo.value && !saver.on.value
-  && !covered.value && !activeGame.value && !exitOpen.value && !pageHidden.value)
+  && !covered.value && !activeGame.value && !exitOpen.value && !systemOpen.value && !pageHidden.value)
 const videoSound = computed(() => Boolean(status.config.value?.ui?.big_picture_video_sound))
 
 // ---------------------------------------------------------- screensaver ---
@@ -582,7 +595,11 @@ const saver = useScreensaver(
 // A PIN sheet somebody walked away from is not there when they come back.
 watch(saver.on, (on) => {
   letGo()
-  if (on) exitOpen.value = false
+  if (!on) return
+  exitOpen.value = false
+  systemOpen.value = false
+  // Nor is a menu the PIN opened.
+  if (systemUnlocked.value) menus.close()
 })
 
 /** The key that ended the screensaver does nothing else until it is let go. */
@@ -677,6 +694,7 @@ function items(): HTMLElement[] {
 // 400 ms, which is a floor on the *press*, not a phase on the screen (#333).
 const retryBusy = ref(false)
 const exitButton = ref<HTMLButtonElement | null>(null)
+const systemButton = ref<HTMLButtonElement | null>(null)
 const retryButton = ref<HTMLButtonElement | null>(null)
 
 async function retryConnection(): Promise<void> {
@@ -757,7 +775,13 @@ function focusExit(): boolean {
 function move(direction: Direction, repeated = false, stride = 1): boolean {
   const active = document.activeElement as HTMLElement | null
   // Exit is above everything (#369): down is the way back from it.
-  if (active?.hasAttribute('data-kiosk-exit')) return direction === 'down' ? focusTab() || focusFirst() : false
+  if (active?.closest('.kiosk-corner')) {
+    if (direction === 'down') return focusTab() || focusFirst()
+    const target = direction === 'left' ? systemButton.value : direction === 'right' ? exitButton.value : null
+    if (!target || target === active) return false
+    target.focus({ preventScroll: true })
+    return true
+  }
   if (active?.closest('.bp-games [role=tablist]')) {
     if (direction === 'down') return focusFirst()
     if (direction === 'up') return !repeated && focusExit()
@@ -949,16 +973,22 @@ let clockTimer: number | undefined
 // Informs, never acts: the old name promised a close it did not perform, and
 // the early returns written against it cancelled the idle lock entirely (#287).
 function dialogIsOpen(): boolean {
-  return exitOpen.value || menuOpen.value
+  return exitOpen.value || systemOpen.value || menuOpen.value
+}
+
+/** Back, from a person: one menu up where there is one, out of the sheet otherwise. */
+function backOut(): void {
+  if (menus.menu.value) menus.back()
+  else dismissDialog()
 }
 
 /**
- * Close the sheet a press or the idle timer dismissed.  The Exit sheet is the
- * only sheet; the idle timer closes it too, so a dialog left open cannot keep
- * asserting a session the cabinet no longer has.
+ * Close whatever is up.  The idle timer does it too, so a dialog left open
+ * cannot keep asserting a session the cabinet no longer has.
  */
 function dismissDialog(): void {
   exitOpen.value = false
+  systemOpen.value = false
   menus.close()
   controllerFor.value = null
   scoresFor.value = null
@@ -1035,14 +1065,27 @@ function touch(): void {
 }
 
 const lockFailed = ref(false)
+let relocking = false
 
-async function relock(): Promise<void> {
+/** `quiet` when the system menu closes: nobody left, so the shelf stays where it is. */
+async function relock(quiet = false): Promise<void> {
+  if (relocking) return
+  relocking = true
+  try {
+    await lockAgain(quiet)
+  } finally {
+    systemUnlocked.value = false
+    relocking = false
+  }
+}
+
+async function lockAgain(quiet: boolean): Promise<void> {
   if (freeMode.value) return
   // Another path may have locked the cabinet since this timer was armed: the
   // transition did not happen here, so skip the POST and its toast rather
   // than announcing a lock over a screen that is already locked (#551).
   const current = status.status.value?.lock ?? status.status.value?.kiosk
-  if (current?.authorized === false) return
+  if (current?.authorized === false && !systemUnlocked.value) return
   lockFailed.value = false
   let answered: boolean | undefined
   try {
@@ -1072,6 +1115,7 @@ async function relock(): Promise<void> {
     return
   }
   lockFailed.value = false
+  if (quiet) return
   toasts.toast('Big Picture locked after inactivity.', 'good', 4000)
   if (route.value.slug) go('')
 }
@@ -1130,6 +1174,55 @@ function clearExitRefusal(): void {
   clearExitWait()
 }
 
+// ---------------------------------------------------------- system menu ---
+/** What Big Picture itself does.  A locked cabinet asks for the PIN first. */
+function openSystem(): void {
+  if (launching.value || dialogIsOpen()) return
+  if (canChange.value) {
+    menus.openSystem()
+    return
+  }
+  // The last visit is still being locked behind.
+  if (systemUnlocked.value) return
+  systemRefusal.value = systemWaitSeconds.value > 0 ? systemRefusal.value : ''
+  systemOpen.value = true
+}
+
+async function confirmSystem(pin: string): Promise<void> {
+  systemBusy.value = true
+  systemRefusal.value = ''
+  try {
+    await api.kioskUnlock(pin)
+    systemUnlocked.value = true
+    clearSystemWait()
+    await status.refreshStatus().catch(() => { /* the unlock went through */ })
+    // Dismissed while the PIN was checked: what it opened is shut again.
+    if (!systemOpen.value || unmounted) {
+      void relock(true)
+      return
+    }
+    menus.openSystem()
+    systemOpen.value = false
+  } catch (error) {
+    systemRefusal.value = error instanceof Error ? error.message : String(error)
+    engageSystemWait(error)
+  } finally {
+    systemBusy.value = false
+  }
+}
+
+function clearSystemRefusal(): void {
+  if (systemWaitSeconds.value > 0) return
+  systemRefusal.value = ''
+  clearSystemWait()
+}
+
+// The PIN was for this menu: out of it, the cabinet is locked, once what was
+// changed in it is saved.
+watch(() => Boolean(menus.menu.value), (open) => {
+  if (!open && systemUnlocked.value) void menus.settled().then(() => relock(true))
+})
+
 // Big Picture owns the screen (#528): entering asserts fullscreen, the timer
 // re-asserts it if a WM shortcut drops it, and only an exit path releases it
 // before navigating back to the windowed shell.
@@ -1186,7 +1279,7 @@ function onFullscreenChange(): void {
 // Back on a remote: out of a sheet, out of a platform, then out of the app.
 useTvBack(() => {
   if (launching.value || saver.stir()) return true
-  if (dialogIsOpen()) dismissDialog()
+  if (dialogIsOpen()) backOut()
   else if (route.value.slug) go('')
   else return false
   return true
@@ -1235,7 +1328,7 @@ function onKey(event: KeyboardEvent): void {
     if (direction) moveInDialog(direction)
     else if (event.key === '[' || event.key === ']') turnView(event.key === '[' ? -1 : 1)
     else if (event.key.toLowerCase() === 'z') (document.activeElement as HTMLElement | null)?.click()
-    else if (back) dismissDialog()
+    else if (back) backOut()
     else return
     event.preventDefault()
     return
@@ -1341,7 +1434,7 @@ function onKeyUp(event: KeyboardEvent): void {
   }
   if (menuOpen.value) {
     if (control) (document.activeElement as HTMLElement | null)?.click()
-    else if (event.code === 'AltLeft' || event.code === 'AltRight') dismissDialog()
+    else if (event.code === 'AltLeft' || event.code === 'AltRight') backOut()
     else return
     event.preventDefault()
     return
@@ -1463,7 +1556,7 @@ function applyPadEvent(name: string, ageMs = 0): void {
     // as a 0 ms tap and turn a real hold into back-navigation (#375).
     const held = performance.now() - Math.max(0, ageMs) - bPressedAt
     bPressedAt = 0
-    if (dialogIsOpen()) dismissDialog()
+    if (dialogIsOpen()) backOut()
     else if (held >= HOLD_B_MS) void requestExit()
     else if (route.value.slug) go('')
     return
@@ -1480,7 +1573,7 @@ function applyPadEvent(name: string, ageMs = 0): void {
   const direction = directionOf(padName)
   if (intent === 'dialog-focus' && direction) moveInDialog(direction)
   else if (intent === 'dialog-press') (document.activeElement as HTMLElement | null)?.click()
-  else if (intent === 'dialog-cancel') dismissDialog()
+  else if (intent === 'dialog-cancel') backOut()
   else if (intent === 'shelf-open') pressStart(ageMs)
   else if (intent === 'shelf-back' && route.value.slug) go('')
   else if (intent === 'shelf-move' && direction) {
@@ -1699,7 +1792,7 @@ onMounted(async () => {
   }, { flush: 'post' })
   // A dialog that was open froze the clock; closing it re-arms instead of
   // leaving the cabinet with no timer at all.
-  watch(exitOpen, () => touch())
+  watch([exitOpen, systemOpen], () => touch())
   window.addEventListener('hashchange', onHashChange)
   touch()
   // A pad the engine does report (Windows, macOS, a browser) means the person
@@ -1791,7 +1884,10 @@ onBeforeUnmount(() => {
            while the strip keeps its top-right Exit and the clock keeps the
            same spacing.  A span, not a button, so the cabinet still has exactly
            one Exit control. -->
-      <span class="btn small ghost kiosk-exit-slot" aria-hidden="true">{{ exitLabel }}</span>
+      <span class="kiosk-exit-slot" aria-hidden="true">
+        <span v-if="showShelves" class="btn small ghost">System</span>
+        <span class="btn small ghost">{{ exitLabel }}</span>
+      </span>
     </header>
 
     <PlatformStage
@@ -1914,6 +2010,19 @@ onBeforeUnmount(() => {
       @submit="confirmExit"
       :inert="covered"
     />
+    <PinDialog
+      v-model:visible="systemOpen"
+      title="System menu"
+      note="Enter the PIN to change how Big Picture works. It locks again when you close the menu."
+      submit-label="Open"
+      busy-label="Opening…"
+      :busy="systemBusy"
+      :wait="systemWaitSeconds"
+      :refusal="systemRefusal"
+      :available="systemWaitExpired"
+      @clear-refusal="clearSystemRefusal"
+      @submit="confirmSystem"
+    />
     <KioskMenu v-if="menus.menu.value" :menu="menus.menu.value" :items="menus.items.value" @pick="menus.pick" @close="menus.close" />
     <ControllerView
       v-if="controllerFor"
@@ -1944,15 +2053,26 @@ onBeforeUnmount(() => {
     <ToastStack variant="cabinet" />
     <!-- Last in DOM order, so the keyboard reaches the games before the way
          out (#357); the absolute position keeps it where it always was. -->
-    <button
-      ref="exitButton"
-      class="btn small ghost kiosk-exit"
-      type="button"
-      data-kiosk-exit
-      :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
-      :inert="covered"
-      @click="requestExit"
-    >{{ exitLabel }}</button>
+    <div class="kiosk-corner">
+      <button
+        v-if="showShelves"
+        ref="systemButton"
+        class="btn small ghost kiosk-system"
+        type="button"
+        aria-haspopup="menu"
+        :inert="covered"
+        @click="openSystem"
+      >System</button>
+      <button
+        ref="exitButton"
+        class="btn small ghost kiosk-exit"
+        type="button"
+        data-kiosk-exit
+        :title="freeMode ? 'Leave Big Picture and return to the app' : undefined"
+        :inert="covered"
+        @click="requestExit"
+      >{{ exitLabel }}</button>
+    </div>
     <div v-if="launching" class="kiosk-launch" role="status" aria-live="polite">
       <span class="kiosk-launch-ring" aria-hidden="true" />
       <p class="kiosk-launch-title">Starting {{ launchingName }}</p>
