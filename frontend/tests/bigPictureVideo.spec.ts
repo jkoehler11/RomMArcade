@@ -36,6 +36,8 @@ import { resolveTheme } from '@/kiosk/theme'
 let page: VueWrapper | undefined
 const starts: boolean[] = []
 let refuseSound = false
+/** The size the engine learns; 0 where it can't decode the picture. */
+let width = 640
 
 async function openList(): Promise<void> {
   page = mount(KioskApp, {
@@ -70,6 +72,10 @@ beforeEach(() => {
   sessionStorage.clear()
   starts.length = 0
   refuseSound = false
+  width = 640
+  Object.defineProperties(HTMLVideoElement.prototype, {
+    videoWidth: { configurable: true, get: () => width }, videoHeight: { configurable: true, get: () => width * 0.75 },
+  })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function (this: HTMLMediaElement) {
     starts.push(this.muted)
     if (refuseSound && !this.muted) throw new DOMException('no', 'NotAllowedError')
@@ -103,11 +109,27 @@ describe('in a list of games', () => {
     await openList()
     await vi.advanceTimersByTimeAsync(1500)
     const video = page!.get('.bp-video')
+    width = 0
     await video.trigger('loadedmetadata')
     expect(video.attributes('style')).toContain('--shape: 2')
-    Object.defineProperties(video.element, { videoWidth: { value: 640 }, videoHeight: { value: 480 } })
+    await video.trigger('playing')
+    expect(page!.find('.bp-banner.playing').exists()).toBe(false)
+    width = 640
     await video.trigger('resize')
     expect(video.attributes('style')).toContain('--shape: 1.333')
+    expect(page!.find('.bp-banner.playing').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled()
+  })
+
+  it('leaves the banner up and goes quiet when only the sound can be decoded', async () => {
+    width = 0
+    await openList()
+    await vi.advanceTimersByTimeAsync(1500)
+    await page!.get('.bp-video').trigger('playing')
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(page!.find('.playing').exists()).toBe(false)
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(1)
   })
 
   it('stops at the next game, asks nothing for the ones passed, and leaves a game without one alone', async () => {

@@ -78,6 +78,9 @@ beforeEach(() => {
       queueMicrotask(() => (url.includes('/hero/') && mocks.noArt.has(id) ? this.onerror() : this.onload()))
     }
   })
+  Object.defineProperties(HTMLVideoElement.prototype, {
+    videoWidth: { configurable: true, get: () => 640 }, videoHeight: { configurable: true, get: () => 480 },
+  })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue()
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue()
