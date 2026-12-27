@@ -45,7 +45,8 @@ rest of the platform's games in RomM, where pressing a game installs it. The row
 is. Recently played and All games hold installed games only, so they have no tabs.
 
 **Videos.** Stay on a game for a second and a half and its video plays over the banner, if RomM has one. It
-stops when you move on, open a menu or start a game. Settings, Kiosk turns videos off, or their sound on.
+stops when you move on, open a menu or start a game. The [System menu](#the-system-menu) and Settings, Kiosk turn videos
+off; Settings, Kiosk also turns their sound on. A video whose picture this computer can't decode doesn't play.
 On Linux, muting or unmuting RomMArcade in the desktop's volume control holds for the next videos too, until the app closes.
 
 RomM doesn't collect videos by default, because they take a lot of space. To get them from ScreenScraper, add
@@ -77,6 +78,14 @@ show, and says why: no score saved yet, or hi2txt is missing. [Highscores](game-
 
 A cabinet locked with a PIN shows only installed games, and the platforms that have some. Its menus have Play, High scores and Controller layout, but
 nothing that installs, removes or changes anything.
+
+### The System menu
+
+**System**, next to Exit at the top right, has what Big Picture itself does: **Game videos** on or off, and the
+[screensaver](#screensaver). With a controller, go up to Exit and then left. B goes back one menu.
+
+A cabinet locked with a PIN asks for it first. The PIN opens this menu only: the shelf behind it stays locked, and the
+cabinet locks again when the menu closes, when nobody touches it, or when the screensaver starts.
 
 The dates are RomMArcade's own table of first releases. A platform without one comes last, by name. A
 theme can change a date, and everything else about how the screens look: see [themes.md](themes.md).
@@ -147,7 +156,8 @@ a time. A game without a banner shows its cover. Any button, key, click or mouse
 else. It never starts while a game runs or starts.
 
 Hold A on a platform and choose **Screensaver** to pick what is shown (game art, game videos, or nothing) and the wait,
-from one minute to an hour. Settings, Kiosk has the same choices. A cabinet locked with a PIN doesn't offer them. Videos
+from one minute to an hour. The [System menu](#the-system-menu) and Settings, Kiosk have the same choices. On a cabinet locked with a PIN
+they are in the System menu only. Videos
 play to their end, with sound if **Play their sound** is on. Games without a video are left out, unless none has one.
 A computer that can't play videos shows the art instead.
 
@@ -184,7 +194,7 @@ Start.
 | Input | Does |
 |---|---|
 | Left / right | the platform before or after, on both screens |
-| Up / down | move through the games; up from the top reaches the tabs, then Exit |
+| Up / down | move through the games; up from the top reaches the tabs, then Exit, with System to its left |
 | A / Cross / Enter / Space / Button 1 | open the platform, or play or install the game |
 | Hold A / Cross / Enter / Button 1 | the menu of the platform or the game |
 | B / Circle / Escape / Backspace / Button 2 | back to the platforms |

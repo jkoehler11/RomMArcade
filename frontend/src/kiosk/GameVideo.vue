@@ -3,9 +3,12 @@
  * A game's own video, over its banner: again and again, or `once`.
  *
  * It is unseen until frames arrive, so a slow server or a clip this machine
- * can't decode leaves the banner as it was.
+ * can't decode leaves the banner as it was.  An engine without a decoder for the
+ * picture says it is playing all the same, and plays the sound: the size it never
+ * learns gives it away.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { useTimeoutFn } from '@vueuse/core'
 
 const props = defineProps<{ src: string; sound: boolean; once?: boolean }>()
 const emit = defineEmits<{ playing: [on: boolean]; ended: [] }>()
@@ -55,9 +58,29 @@ function show(on: boolean): void {
   emit('playing', on)
 }
 
+/** How long a clip may sound before its picture has a size. */
+const PICTURE_MS = 1500
+const { start: awaitPicture, stop: pictureCame } = useTimeoutFn(() => player.value?.pause(), PICTURE_MS, { immediate: false })
+let started = false
+
 function measure(): void {
   const { videoWidth, videoHeight } = player.value ?? {}
-  if (videoWidth && videoHeight) shape.value = videoWidth / videoHeight
+  if (!videoWidth || !videoHeight) return
+  shape.value = videoWidth / videoHeight
+  pictureCame()
+  if (started) show(true)
+}
+
+function begun(): void {
+  started = true
+  if (player.value?.videoWidth) measure()
+  else awaitPicture()
+}
+
+function failed(): void {
+  started = false
+  pictureCame()
+  show(false)
 }
 
 onMounted(async () => {
@@ -99,9 +122,9 @@ onBeforeUnmount(() => {
     tabindex="-1"
     @loadedmetadata="measure"
     @resize="measure"
-    @playing="show(true)"
+    @playing="begun"
     @volumechange="heard"
     @ended="emit('ended')"
-    @error="show(false)"
+    @error="failed"
   />
 </template>

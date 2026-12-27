@@ -24,12 +24,13 @@
 }
 .kiosk-head .brand span:first-child { font-weight: 800; }
 .kiosk-head .brand span:last-child { color: var(--cyan); font-style: italic; }
-.kiosk-exit {
+.kiosk-corner {
   position: absolute;
   top: clamp(16px, 2.4vw, 32px);
   right: clamp(16px, 2.4vw, 32px);
 }
-.kiosk-exit { z-index: 3; }
+.kiosk-corner { z-index: 3; }
+.kiosk-corner, .kiosk-exit-slot { display: flex; gap: 10px; }
 .kiosk-exit-slot { visibility: hidden; pointer-events: none; }
 .kiosk-head .clock {
   margin-left: auto;
@@ -443,7 +444,7 @@ html[data-tv] .bp-banner.playing .bp-info-art { filter: brightness(.3); }
 .bp-menu-item .icon { flex: none; }
 .bp-menu-item.danger { color: var(--red, #ff6b7a); }
 .bp-menu-item:disabled { opacity: .4; cursor: default; }
-.bp-menu-item:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.bp-menu-item:hover:not(:disabled):not(:focus) { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .bp-menu-item:focus, .bp-menu-item:focus-visible { outline: none; box-shadow: none; background: var(--cyan); color: var(--bg); font-weight: 700; }
 .bp-menu-item:focus .h { color: inherit; }
 
