@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/vue-query'
 import { keys } from '@/api/keys'
+import type { EmulationJob } from '@/api/types'
 import { kept } from '@/lib/kept'
 import { isTv } from '@/lib/tauri'
 
@@ -29,9 +30,15 @@ export interface InstallMethodLike {
   apk?: unknown
   /** A TV has no web browser to open `source` with. */
   needs_browser?: boolean
+  /** Why it is not `available`, as a code. */
+  reason?: string | null
+  /** What the install adds to the system first: `flatpak`, or `libraries` for an AppImage. */
+  setup?: string
+  /** The desktop asks for an administrator's password before it starts. */
+  needs_admin?: boolean
 }
 
-type InstallableRow = { install_methods?: InstallMethodLike[] | null; install_state?: string }
+type InstallableRow = { install_methods?: InstallMethodLike[] | null; install_state?: string; homepage?: string }
 
 /**
  * The install method that can run here without the player leaving the app.
@@ -125,9 +132,46 @@ export function finishSetup(steps: string[]): void {
   }
 }
 
+function hostName(url: string | undefined): string {
+  try {
+    return new URL(url || '').hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
 /** The row's line when nothing can install it here. */
 export function notInstallableLine(android: boolean, row: InstallableRow = {}): string {
   if (row.install_state === 'unsupported_cpu') return `Not made for this ${isTv() ? 'TV' : 'device'}'s processor`
   if (isTv()) return 'No version for TVs'
-  return android ? 'No Android version' : 'Not available for this system'
+  if (android) return 'No Android version'
+  if ((row.install_methods || []).some((method) => method.applicable && method.reason === 'FLATPAK_NOT_AVAILABLE')) {
+    return 'Needs Flatpak. Install the flatpak package, then refresh.'
+  }
+  if (row.install_state === 'manual_required') {
+    const site = hostName(row.homepage)
+    return site ? `Install it yourself from ${site}` : 'Install it yourself'
+  }
+  return 'Not available for this system'
+}
+
+/** What an install adds to the system first, or '' when it adds nothing. */
+export function setupText(name: string, method: InstallMethodLike): string {
+  const password = method.needs_admin ? ', and your system asks for your password' : ''
+  if (method.setup === 'flatpak') {
+    return `${name} is installed through Flatpak, and this system doesn't have it yet. RomMArcade adds Flatpak first${password}. This happens once.`
+  }
+  if (method.setup === 'libraries') {
+    return `${name} needs a system library that isn't installed yet. RomMArcade adds it first${password}.`
+  }
+  return ''
+}
+
+/** Why a job failed, with what to do about it when EmuLibrary knows. */
+export function jobError(job: EmulationJob | undefined, fallback: string): string {
+  const error = job?.error
+  if (typeof error === 'string') return error
+  if (!error?.message) return fallback
+  const message = error.message.trim().replace(/[.]?$/, '.')
+  return error.remediation ? `${message[0]!.toUpperCase()}${message.slice(1)} ${error.remediation}` : error.message
 }

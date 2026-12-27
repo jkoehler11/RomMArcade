@@ -14,11 +14,12 @@ import { machineId, machineLabel } from '@/api/machine'
 import type { Core, EmulationJob, Emulator, Platform } from '@/api/types'
 import { usePlatformsQuery } from '@/composables/queries'
 import { useToasts } from '@/composables/useToasts'
+import { useInstallSetup } from '@/composables/useInstallSetup'
 import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { OTHER_BUILD_TEXT, apkMethod, installLabel, installSource, installable, invalidateEmulatorState, notInstallableLine, uninstallable } from '@/lib/emulatorState'
+import { OTHER_BUILD_TEXT, apkMethod, installLabel, installSource, installable, invalidateEmulatorState, jobError, notInstallableLine, uninstallable } from '@/lib/emulatorState'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
@@ -30,6 +31,7 @@ const props = defineProps<{ visible: boolean; platform: Platform; initialTab?: s
 const emit = defineEmits<{ 'update:visible': [visible: boolean] }>()
 
 const confirm = useConfirm()
+const systemReady = useInstallSetup()
 const toasts = useToasts()
 const queryClient = useQueryClient()
 const platformsQuery = usePlatformsQuery()
@@ -118,11 +120,6 @@ const controllerText = computed(() => (padCount.value
   : input.value?.reason || 'No pad is connected.'))
 const controllerTone = computed<'ok' | 'warn' | 'info'>(() => (padCount.value ? 'ok' : input.value?.supported === false ? 'info' : 'warn'))
 
-function jobError(job: EmulationJob | undefined): string {
-  if (!job) return ''
-  return typeof job.error === 'string' ? job.error : job.error?.message || 'The job failed.'
-}
-
 function busyKey(value: string): boolean {
   return busy.value === value
 }
@@ -190,6 +187,7 @@ async function install(row: Emulator, own = false): Promise<void> {
     toasts.toast(`No install method is available for ${row.name} on ${machineLabel.value}.`, 'bad')
     return
   }
+  if (!(await systemReady(row.name, method))) return
   busy.value = `install-${row.id}`
   try {
     const result = await api.emulationInstall({ emulator: row.id, method: method.id, dry_run: false })
@@ -199,7 +197,7 @@ async function install(row: Emulator, own = false): Promise<void> {
       toasts.toast(`${row.name} installed`, 'good')
       await refreshAll()
     } else if (job?.state === 'failed') {
-      toasts.toast(own ? jobError(job) : `${row.name} install failed`, 'bad', 7000)
+      toasts.toast(own ? jobError(job, 'The install failed.') : `${row.name} install failed`, 'bad', 7000)
     }
   } catch (error) {
     toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
@@ -390,7 +388,7 @@ const android = computed(() => isAndroidShell() && !machineId.value)
                     v-if="jobs[row.id]?.state === 'failed'"
                     tone="bad"
                     compact
-                    :text="jobError(jobs[row.id])"
+                    :text="jobError(jobs[row.id], 'The install failed.')"
                   />
                 </div>
                 <div class="row">
@@ -444,7 +442,7 @@ const android = computed(() => isAndroidShell() && !machineId.value)
                   v-if="jobs[row.emulator]?.state === 'failed'"
                   tone="bad"
                   compact
-                  :text="jobError(jobs[row.emulator])"
+                  :text="jobError(jobs[row.emulator], 'The update failed.')"
                 />
               </div>
               <button class="btn small primary" type="button" :disabled="Boolean(busy)" @click="update(row)">

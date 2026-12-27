@@ -1,1 +1,0 @@
-function e(e){let t=new Set(e?.preferred||[]);return(e?.installed||[]).filter(e=>t.has(e.name))}export{e as t};

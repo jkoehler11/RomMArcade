@@ -307,6 +307,8 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'Big Picture\'s own menu has the screensaver: hold A on a platform and choose Screensaver.', bigPicture: true },
   ],
   '0.32.2': [
+    { text: 'Emulators install on a new Ubuntu: the first install adds Flatpak, and your system asks for your password.' },
+    { text: 'When an emulator can\'t be installed, its row says why and what to do.' },
     { text: 'Big Picture has a System menu, next to Exit: turn game videos on or off and set the screensaver. A locked cabinet asks for the PIN.', bigPicture: true },
     { text: 'On Linux, game videos that had sound but no picture, such as The Simpsons for arcade, show their picture.' },
   ],

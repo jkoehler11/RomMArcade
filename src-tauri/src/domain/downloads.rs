@@ -181,6 +181,63 @@ fn open_zip(archive: &Path) -> Result<zip::ZipArchive<File>, String> {
         .ok_or_else(|| format!("{name} is not a readable zip archive."))
 }
 
+/// The app's own 7z reader, for a system without a tool that opens one: a new
+/// Ubuntu, and every phone.  Nothing where the archive is not a 7z.
+fn open_seven_zip(archive: &Path) -> Option<sevenz_rust2::ArchiveReader<File>> {
+    let mut head = [0u8; 6];
+    File::open(archive).ok()?.read_exact(&mut head).ok()?;
+    if head != *b"7z\xbc\xaf\x27\x1c" {
+        return None;
+    }
+    sevenz_rust2::ArchiveReader::open(archive, sevenz_rust2::Password::empty()).ok()
+}
+
+fn seven_zip_members(archive: &Path) -> Option<Vec<(String, u64)>> {
+    let reader = open_seven_zip(archive)?;
+    let files = reader.archive().files.iter();
+    Some(
+        files
+            .filter(|file| !file.is_directory() && !file.is_anti_item())
+            .map(|file| (file.name().to_string(), file.size()))
+            .collect(),
+    )
+}
+
+fn extract_seven_zip(
+    mut reader: sevenz_rust2::ArchiveReader<File>,
+    target: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), Stop> {
+    let mut stopped = None;
+    let done = reader.for_each_entries(|file, data| {
+        if file.is_anti_item() {
+            return Ok(true);
+        }
+        let mut write = || {
+            if cancel.load(Ordering::SeqCst) {
+                return Err(Stop::Canceled);
+            }
+            let failed = |error: std::io::Error| Stop::Failed(error.to_string());
+            let path = target.join(safe_member(file.name())?);
+            if file.is_directory() {
+                return fs::create_dir_all(&path).map_err(failed);
+            }
+            fs::create_dir_all(path.parent().unwrap_or(target)).map_err(failed)?;
+            let mut out = File::create(&path).map_err(failed)?;
+            std::io::copy(data, &mut out).map(|_| ()).map_err(failed)
+        };
+        write().map(|()| true).map_err(|stop| {
+            stopped = Some(stop);
+            std::io::Error::other("stopped").into()
+        })
+    });
+    match (stopped, done) {
+        (Some(stop), _) => Err(stop),
+        (None, Err(error)) => Err(Stop::Failed(error.to_string())),
+        (None, Ok(())) => Ok(()),
+    }
+}
+
 /// The 7-Zip tools or bsdtar, whichever is here; Windows ships the latter as
 /// `tar`, and it reads 7z and rar.
 fn run_tool(seven: &[&str], tar: &[&str], archive: &Path) -> Result<(bool, String), String> {
@@ -193,10 +250,16 @@ fn run_tool(seven: &[&str], tar: &[&str], archive: &Path) -> Result<(bool, Strin
             return Ok((is_seven, ran.out));
         }
         if ran.code.is_some() {
+            let name = archive.file_name().unwrap_or_default().to_string_lossy();
+            // The tar of a Linux reads neither format, whatever the archive.
+            if tool == "tar" && cfg!(target_os = "linux") {
+                return Err(format!(
+                    "This system has nothing that opens {name}. Install 7-Zip and try again."
+                ));
+            }
             let said = format!("{}\n{}", ran.out, ran.err);
             return Err(format!(
-                "{tool} could not read {}: {}",
-                archive.file_name().unwrap_or_default().to_string_lossy(),
+                "{tool} could not read {name}: {}",
                 said.trim().lines().last().unwrap_or("no output"),
             ));
         }
@@ -221,7 +284,11 @@ pub(super) fn members(archive: &Path) -> Result<Vec<(String, u64)>, String> {
         return Ok(out);
     }
     let path = archive.to_string_lossy();
-    let (seven, listing) = run_tool(&["l", "-slt", "-ba", &path], &["-tf", &path], archive)?;
+    let listed = run_tool(&["l", "-slt", "-ba", &path], &["-tf", &path], archive);
+    let (seven, listing) = match listed {
+        Ok(listed) => listed,
+        Err(error) => return seven_zip_members(archive).ok_or(error),
+    };
     let listing = listing.replace("\r\n", "\n");
     if !seven {
         let names = listing.lines().map(str::trim);
@@ -281,12 +348,16 @@ pub(super) fn extract(archive: &Path, target: &Path, cancel: &AtomicBool) -> Res
     if !is_zip(archive) {
         let (path, out) = (archive.to_string_lossy(), target.to_string_lossy());
         let into = format!("-o{out}");
-        run_tool(
+        let unpacked = run_tool(
             &["x", "-y", &into, &path],
             &["-xf", &path, "-C", &out],
             archive,
-        )?;
-        return Ok(());
+        );
+        return match (unpacked, open_seven_zip(archive)) {
+            (Ok(_), _) => Ok(()),
+            (Err(_), Some(reader)) => extract_seven_zip(reader, target, cancel),
+            (Err(error), None) => Err(error.into()),
+        };
     }
     let mut bundle = open_zip(archive)?;
     for index in 0..bundle.len() {
@@ -1844,6 +1915,59 @@ mod tests {
         let zip = make_zip(&[("Game.cue", b"FILE"), ("Game.bin", b"data")]);
         fs::write(dir.join("Game.7z"), zip).unwrap();
         assert!(holds_a_disc(&members(&dir.join("Game.7z")).unwrap()));
+    }
+
+    /// A 7z of one stored file holding "rom", under a name of 14 letters.
+    fn stored_7z(name: &str) -> Vec<u8> {
+        const SEVEN: &str = "377abcaf271c00048da2699603000000000000004a00000000000000e5dd76d1\
+            726f6d0104060001090300070b01000101000c0300080a01a10f527900000501111f0047\
+            0061006d0065002000280055005300410029002e0073006600630000001900150601002080a4810000";
+        let mut bytes: Vec<u8> = (0..SEVEN.len() / 2)
+            .map(|at| u8::from_str_radix(&SEVEN[at * 2..at * 2 + 2], 16).unwrap())
+            .collect();
+        let wide: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let was: Vec<u8> = "Game (USA).sfc"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(wide.len(), was.len());
+        let at = bytes.windows(was.len()).position(|part| part == was);
+        bytes.splice(at.unwrap()..at.unwrap() + was.len(), wide);
+        // The checksums of the header, and of the part that names it.
+        let crc = |bytes: &[u8]| {
+            let bit = |crc: u32, _| (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+            let sum = bytes
+                .iter()
+                .fold(!0u32, |crc, byte| (0..8).fold(crc ^ u32::from(*byte), bit));
+            (!sum).to_le_bytes()
+        };
+        let header = crc(&bytes[35..]);
+        bytes.splice(28..32, header);
+        let start = crc(&bytes[12..32]);
+        bytes.splice(8..12, start);
+        bytes
+    }
+
+    #[test]
+    fn a_7z_opens_without_any_tool() {
+        let dir = temp_dir("seven");
+        let (good, bad) = (dir.join("Game.zip"), dir.join("Bad.7z"));
+        fs::write(&good, stored_7z("Game (USA).sfc")).unwrap();
+        fs::write(&bad, stored_7z("../escape.sfc1")).unwrap();
+        let listed = seven_zip_members(&good).unwrap();
+        assert_eq!(listed, [("Game (USA).sfc".to_string(), 3)]);
+        let unpack = |archive: &Path, cancel: bool| {
+            let reader = open_seven_zip(archive).unwrap();
+            extract_seven_zip(reader, &dir.join("out"), &AtomicBool::new(cancel))
+        };
+        assert!(matches!(unpack(&good, true), Err(Stop::Canceled)));
+        assert!(!dir.join("out/Game (USA).sfc").exists());
+        assert!(unpack(&good, false).is_ok());
+        assert_eq!(fs::read(dir.join("out/Game (USA).sfc")).unwrap(), b"rom");
+        assert!(matches!(unpack(&bad, false), Err(Stop::Failed(_))));
+        assert!(!dir.join("escape.sfc1").exists());
+        fs::write(&bad, b"Rar!\x1a\x07\x01\x00").unwrap();
+        assert!(open_seven_zip(&bad).is_none() && seven_zip_members(&bad).is_none());
     }
 
     #[test]
