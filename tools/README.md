@@ -34,7 +34,7 @@ fewer than 19 ids, a referenced asset is missing or empty, or any icon yields
 no solid glyph pixels at 18px. `nameicon_contrast.py` raises on a blank render
 the same way, so a 0-byte raster fails loudly instead of dropping a row.
 
-The `checks` workflow runs the source table (diffed against `table.txt`) and,
+The `checks` job in `.github/workflows/desktop.yml` runs the source table (diffed against `table.txt`) and,
 when the tree contains a bundled `EmulatorNameIcon-*.js` chunk, the extractor
 with `--write-json` and `--manifest`, uploading both as the `nameicon-bundle`
 artifact. A run on another machine diffs its own JSON/manifest against the

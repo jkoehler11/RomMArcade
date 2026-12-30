@@ -1,8 +1,12 @@
 # Kiosk mode
 
-Kiosk mode turns a RomMArcade window into a cabinet: one platform at a time, the
-games on it, and nothing else. Turning it off needs a four-digit
-PIN.
+**Big Picture** is RomMArcade for a TV, a cabinet or a Steam Deck: one platform at a time, full screen, all of it from
+a controller. **Kiosk mode** is Big Picture with a lock. It shows the games and nothing else, and leaving it needs a
+four-digit PIN.
+
+- To use Big Picture, press **Big Picture** at the bottom of the sidebar, or run `rommarcade bigpicture`. To open in it
+  every time, choose **Arcade** in **Settings → Kiosk**.
+- To lock it, [set a PIN and turn on Kiosk mode](#turning-it-on-and-off).
 
 ## What it is, and what it is not
 
@@ -13,8 +17,8 @@ on; the page also hides the controls, but the refusal is what makes it a lock
 (`curl` does not run JavaScript).
 
 It is **not** a security boundary. Anyone who can read this computer's files can
-edit `config.json` and remove the `kiosk` block, and the API is localhost-only
-with no login of its own. If you need a real boundary, run the cabinet as a
+edit `config.json` and [take the lock out](#locked-out). RomMArcade's own server answers only its own window on this
+computer, and has no login of its own. If you need a real boundary, run the cabinet as a
 separate OS user with a locked display session and a read-only config directory.
 
 It is also not a lock on RomM. RomM's own permissions, collections and age
@@ -103,9 +107,10 @@ What follows from that:
 - **A locked cabinet boots onto `/kiosk`.** Loading `/` — from a bookmark, from
   the desktop window, from RomM's Play button — hands over to the cabinet page.
   There is no route in the app that a locked cabinet can reach.
-- **An unlocked operator gets the app back.** The PIN sets a short-lived cookie;
-  while it is valid, `/` opens normally so the machine can be repaired, and the
-  cabinet page is still one click away in Settings, Kiosk. A restart re-locks.
+- **An unlocked operator gets the app back.** The PIN unlocks the app for 10 minutes, and using it starts the 10
+  minutes again. While it is unlocked, `/` opens normally so the machine can be repaired, and the cabinet page is still
+  one click away in Settings, Kiosk. The time is `lock.unlock_minutes`, from 1 to 240. Nothing about it is saved, so a
+  restart locks the cabinet again.
 - **Leaving kiosk** asks for the PIN and turns the mode off; the page then
   returns to the library app.
 - **A launch that fails** says so in one sentence on the screen
@@ -145,8 +150,8 @@ like the app.
 normal desktop app again. The same unlock covers changing the PIN and turning
 kiosk off in Settings, so there is one gate rather than three.
 
-**Wrong PINs** are counted and persisted. Three free tries, then 30 seconds, two
-minutes, ten minutes, thirty minutes. Power-cycling the cabinet is not a way
+**Wrong PINs** are counted, and the count is saved. The first two cost nothing. After the third you wait 30
+seconds, after the fourth two minutes, after the fifth ten minutes, and after every one from then on thirty. Power-cycling the cabinet is not a way
 around it. The counter resets when the right PIN is entered.
 
 ## Screensaver
@@ -163,7 +168,7 @@ A computer that can't play videos shows the art instead.
 
 ## Attract mode
 
-A cabinet nobody is touching should not sit on a game page. `kiosk.idle_seconds`
+A cabinet nobody is touching should not sit on a game page. `lock.idle_seconds`
 (default 120, `0` turns it off) returns the screen to the platforms after
 that long with no input — keyboard, pointer or gamepad. Any input cancels it.
 
@@ -181,8 +186,6 @@ the window that goes fullscreen, because the window owns the screen, not the doc
 title bar behind on some backends. A kiosk launch starts fullscreen, and on a
 cabinet F11 is allowed while kiosk is on: it changes no setting.
 
-Settings, Display has the same button, with F11 as its title.
-
 ## Driving it without a keyboard
 
 A cabinet has a stick and a few buttons, so the cabinet view is built for that.
@@ -198,6 +201,7 @@ Start.
 | A / Cross / Enter / Space / Button 1 | open the platform, or play or install the game |
 | Hold A / Cross / Enter / Button 1 | the menu of the platform or the game |
 | B / Circle / Escape / Backspace / Button 2 | back to the platforms |
+| Hold B / Circle / Button 2 | leave Big Picture, or open the leave sheet on a locked cabinet |
 | LB / RB, `[` / `]` | the other tab; ten games at a time where there are no tabs; the platform before or after on the platforms |
 | Page Up / Page Down | ten games at a time in a list; the platform before or after otherwise |
 | Start alone | open the leave sheet; while a game runs, end the emulator (off on a Steam Deck) |
@@ -205,7 +209,7 @@ Start.
 | `1` | open the leave sheet from a keyboard-clone arcade encoder |
 | `Ctrl+Alt+Shift+Q` | open the leave sheet (a keyboard cabinet) |
 
-Hold a direction to keep moving.
+Hold a direction to keep moving. Holding A takes half a second, and holding B a little longer.
 
 On Linux the app reads the controllers itself, because the page's engine does not know every
 one of them. That leaves two keys in `config.json`, for a controller it does not pick up:
@@ -315,8 +319,19 @@ used the background service that ended with 0.21.27: run
   Start+Select on a gamepad, or `Ctrl+Alt+Shift+Q`.
 - **"Kiosk mode is on. Enter the PIN to change anything."** in the log means a
   route refused a write; that is the lock working, not a failure.
-- **Locked out.** Quit the app and delete the `kiosk` block from `config.json`
-  (`rommarcade where` prints the directory). This is the documented way out and
-  it is why kiosk mode is not a security boundary.
+- **You forgot the PIN.** See [Locked out](#locked-out).
 - **A platform vanished.** Settings, Platforms lists every platform with a
   "Show" checkbox; the hidden ones are dimmed.
+
+### Locked out
+
+If nobody knows the PIN, take the lock out of the settings file:
+
+1. Quit RomMArcade. If a service starts it, stop the service first:
+   `systemctl --user stop rommarcade-kiosk.service`.
+2. Open `config.json`. `rommarcade where` prints its folder.
+3. Delete two sections, `"lock"` and `"kiosk"`, each with everything between its braces. `"kiosk"` is a copy for
+   versions up to 0.20. If you leave either one, the PIN comes back from it.
+4. Start RomMArcade. There is no PIN now, and Kiosk mode is off.
+
+`rommarcade kiosk` still locks the run it starts, so start it without that, or set a new PIN first.

@@ -5,6 +5,19 @@ EmuLibrary installed. Both live on the **Updates** page in the left sidebar. Whe
 waiting, the sidebar entry carries a count badge — the app release plus any emulator updates —
 and the badge disappears when there is nothing to install.
 
+## Which releases you are offered
+
+Every new version starts out marked **Pre-release** on the
+[Releases](https://github.com/jkoehler11/RomMArcade/releases) page. It becomes **Latest** once it has been tried on real
+machines, and only then is it offered to copies that are already installed. If a newer version is on the page and your
+copy says it is up to date, that is why. You can install a pre-release by hand over the one you have. Your settings and
+games stay.
+
+RomMArcade looks when it starts, and keeps the answer for 6 hours. If GitHub didn't answer, it tries again after 15
+minutes.
+
+## When one is waiting
+
 On launch, if a RomMArcade release is waiting, a modal announces it with the version route, the
 release notes, the install action and live download progress. **Dismiss** (or the close control)
 hides it and records the same "Remind me later" decision as the card, so the next launch does not
@@ -38,7 +51,7 @@ A build whose bytes differ from the latest asset is offered with its version lef
 guessed at. The answer is cached with the file's size and mtime, so a check does not hash 600 MB of
 AppImages every time.
 
-The **Check** buttons ask again now; the rest of the time the answer is cached for five minutes so
+The **Check** buttons ask again now. The rest of the time the answer about emulators is kept for five minutes, so
 opening the page is instant.
 
 ## Updating an emulator before playing
@@ -89,41 +102,6 @@ The About pane says why instead of failing quietly:
 - **GitHub rate-limited the check** — an unauthenticated check can be throttled; it
   tries again later.
 
-### RomMArcade 0.20.2 installed the wrong CPU's build
-
-0.20.2 offers the aarch64 AppImage to every Linux machine, x86_64 included. It replaces the file you
-launch, reports the update as installed, and keeps no copy of the old file. Nothing says so at the
-time, so this normally reaches you as **RomMArcade will not start**: a service or autostart copy
-keeps running the old code until its next start, and a window closes and does not reopen.
-
-Either way, the same two things are true: the process that was running was the working 0.20.2, and
-the file on disk is now the aarch64 build. Each release publishes a `-linux-x86_64.AppImage` for
-x86_64 machines, so the fix is a download and a copy.
-
-**If it will not start.** None of this needs RomMArcade running.
-
-1. Find the file you launch: the AppImage named in the shortcut, in the autostart entry, or in the
-   service's `ExecStart`. Confirm it is the aarch64 build:
-   `od -An -tx1 -j18 -N2 /path/to/RomMArcade.AppImage` prints `b7 00` for aarch64 and `3e 00` for
-   x86_64.
-2. From the release page, download the newest AppImage whose name ends `-linux-x86_64.AppImage`
-   (`RomMArcade-0.20.3-linux-x86_64.AppImage` at the time of writing).
-3. Put it at the same path as the file from step 1, `chmod +x`, then start RomMArcade the way you
-   started it before.
-4. Nothing else to remove: RomMArcade deletes the downloaded file when an install finishes, so
-   `~/.local/share/rommarcade/updates/` is empty afterwards. A download that was killed can leave a
-   `.part` file there, safe to delete. Configuration, servers, library and saves live under
-   `~/.config/rommarcade/` and `~/.local/share/rommarcade/`, and none of this touches them.
-
-**If it has not restarted yet.** Settings → About → Updates still names 0.20.2 after an install that
-said it installed: that is the same swap, seen before the failure. Replace the file now, using the
-steps above, rather than waiting for the reboot to prove it.
-
-**Before you press Install update** on a 0.20.2 copy: the line under the buttons names the file it
-will download. If it contains `aarch64` while `uname -m` prints `x86_64`, press **Remind me later**
-and install the x86_64 AppImage by hand. 0.20.3 and later do not offer a build that names another
-CPU, so this section is about 0.20.2 only.
-
 ## The AppImage will not mount
 
 An AppImage is a filesystem image and mounts itself at startup, so it needs a `fusermount` on `PATH`.
@@ -150,6 +128,23 @@ APPIMAGE_EXTRACT_AND_RUN=1 ./RomMArcade-….AppImage
 
 That is how the aarch64 build was run on a Raspberry Pi 4 in the README's Linux row: the mount failed on
 that box, the extraction did not.
+
+## 0.20.2 installed the wrong CPU's build
+
+This is about 0.20.2 only. It offers the aarch64 AppImage to every Linux machine, x86-64 included, and reports it as
+installed. The copy that was running keeps working, and the next start fails.
+
+To see whether it happened to you, look at the file you launch:
+
+```bash
+od -An -tx1 -j18 -N2 /path/to/RomMArcade.AppImage     # 3e 00 is x86-64, b7 00 is aarch64
+```
+
+If it says `b7 00` and `uname -m` says `x86_64`, download the newest `-linux-x86_64.AppImage` from the
+[Releases](https://github.com/jkoehler11/RomMArcade/releases) page, put it in the same place under the same name, and
+run `chmod +x` on it. Your settings, servers, games and saves are not touched.
+
+If you still run 0.20.2, press **Remind me later** on its update and install the new AppImage by hand.
 
 ## Two builds of one version
 
@@ -187,6 +182,13 @@ history stay where they are.
 curl -s https://api.github.com/repos/jkoehler11/RomMArcade/releases/latest \
   | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])"
 rommarcade --version
+```
+
+On Windows, use PowerShell. RomMArcade isn't a console program there, so its answer has to be passed on to show up:
+
+```powershell
+(Invoke-RestMethod https://api.github.com/repos/jkoehler11/RomMArcade/releases/latest).tag_name
+rommarcade --version | Out-String
 ```
 
 `rommarcade status` prints the version, the RomM server and EmuLibrary.

@@ -8,7 +8,7 @@ history.
 
 ## Genre rows on the home page
 
-Below **Platforms**, the library shows a rail per genre, in Netflix's shape:
+Below **Platforms**, **Home** shows a rail per genre, in Netflix's shape:
 
 - the **genres you play most lead**. A play is counted per genre each time a game is
   launched, so two plays of a Role-playing game put **Role-playing (RPG) games** above a

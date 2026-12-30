@@ -14,6 +14,9 @@ Flatpaks are behind their remote. The C++ core ships with a stable C ABI, and th
 If the library is missing, the app still starts, and every action that needs it says why it cannot
 run.
 
+[Finding and playing games](library.md) covers installing and playing from the app's side, and [BIOS files](bios.md) the
+files some emulators need. This page is about the emulators themselves.
+
 ## The switch
 
 The setting is in the **Emulators** page and in the config file:
@@ -35,9 +38,8 @@ EmuLibrary reads the local artefacts that the emulator itself writes.
 ### Which emulators
 
 EmuLibrary 1.14.0 comes with the app. It knows 168 platforms and 36 emulators, and RetroArch's cores
-cover 138 of the platforms. Its README has
-[the whole table](https://github.com/jkoehler11/emulibrary#what-it-supports), with what each system
-can install. These have an emulator of their own:
+cover 138 of the platforms. [Every emulator](#every-emulator) has the whole list. These platforms have an emulator of
+their own:
 
 | Platform | Emulator | Not on |
 | --- | --- | --- |
@@ -54,6 +56,55 @@ can install. These have an emulator of their own:
 
 Most of these are new in 0.29.0 and have not been tried with commercial games yet. On Android, EKA2L1
 and OpenBOR only open: pick the game inside them.
+
+### Every emulator
+
+| Emulator | Plays | Linux | Windows | macOS | Android |
+| --- | --- | --- | --- | --- | --- |
+| RetroArch | 138 systems | yes | yes | yes | APK |
+| aPS3e | Sony PlayStation 3 | no | no | no | APK |
+| ares | SNES, N64, Game Boy, Game Boy Color, Game Boy Advance, Genesis / Mega Drive, Saturn | yes | yes | yes | no |
+| ARMSX2 | Sony PlayStation 2 | no | no | no | APK |
+| aX360e | Xbox 360 | no | no | no | web page |
+| Azahar | Nintendo 3DS, New Nintendo 3DS | yes | yes | yes | APK |
+| BachataS4 | Sony PlayStation 4 | no | no | no | APK |
+| Cemu | Nintendo Wii U | yes, x86-64 only | yes | yes | APK |
+| DeSmuME | Nintendo DS | yes | yes | yes | no |
+| Dolphin | Nintendo GameCube, Nintendo Wii, Namco-Sega-Nintendo Triforce | yes | yes | yes | web page |
+| DuckStation | Sony PlayStation | yes | yes | yes | web page |
+| Eden | Nintendo Switch, Nintendo Switch 2 | yes | yes | yes, Apple silicon only | web page |
+| EKA2L1 | Nokia N-Gage, Symbian | yes, x86-64 only | yes | yes, Apple silicon only | APK |
+| Flycast | Sega Dreamcast, Arcade, Sammy Atomiswave, Sega NAOMI, Sega NAOMI 2, Sega NAOMI GD-ROM | yes | yes | yes | APK |
+| Lime3DS | Nintendo 3DS, New Nintendo 3DS | you install it | you install it | you install it | no |
+| MAME | 20 systems | yes | yes | yes | no |
+| MAME4droid | 27 systems | no | no | no | APK |
+| melonDS | Nintendo DS, Nintendo DSi | yes | yes | yes | APK |
+| mGBA | Game Boy, Game Boy Color, Game Boy Advance | yes | yes | yes | no |
+| NetherSX2 | Sony PlayStation 2 | no | no | no | APK |
+| OpenBOR | OpenBOR | yes, x86-64 only | yes | no | APK |
+| PCSX2 | Sony PlayStation 2 | yes, x86-64 only | yes | yes | no |
+| PPSSPP | Sony PSP | yes | yes | yes | APK |
+| RPCS3 | Sony PlayStation 3 | yes | yes | yes | no |
+| Ruffle | Web Browser (Flash) | yes | yes | yes | APK |
+| Ryujinx | Nintendo Switch | you install it | you install it | you install it | no |
+| shadPS4 | Sony PlayStation 4 | yes, x86-64 only | yes | yes | no |
+| shadPS5 | Sony PlayStation 4, Sony PlayStation 5 | you install it | you install it | you install it | no |
+| Snes9x | Super Nintendo Entertainment System | yes | you install it | yes | no |
+| Solarus | Solarus | yes, x86-64 only | yes | yes | no |
+| Supermodel | Sega Model 3 | yes | yes | yes, Apple silicon only | no |
+| Visual Pinball | Visual Pinball | yes | yes | yes | web page |
+| Vita3K | PlayStation Vita | yes | yes | yes | APK |
+| X1 BOX | Microsoft Xbox | no | no | no | web page |
+| xemu | Microsoft Xbox | yes | yes | yes | no |
+| Xenia | Xbox 360 | yes, x86-64 only | yes | no | no |
+
+- **yes**: RomMArcade installs it, from the emulator's own project, Flathub, winget, Homebrew or your distribution.
+- **you install it**: RomMArcade has no download for it. Once it is there, RomMArcade finds and starts it.
+- **APK**: RomMArcade opens it in the Play Store, or downloads it on a TV. **web page**: it opens the page you get it
+  from.
+- **no**: there is no version for that system that RomMArcade can start.
+
+An emulator on this list doesn't play every game of its platform. Its own site has a compatibility list.
 
 ### Choosing the emulator
 
@@ -146,7 +197,7 @@ banner that says a core or a BIOS file is missing links to the platform page ins
 
 A platform that maps to a folder always offers **BIOS files**, because its BIOS folder can hold
 optional sets (Dreamcast's `dc_boot.bin` pair, Saturn's regional dumps) and stray files whether or
-not the catalogue lists a required one. Only RomM's virtual rows — cloud, emulators, remote play —
+not the catalogue lists a required one. [BIOS files](bios.md) goes through that window. Only RomM's virtual rows (cloud, emulators, remote play)
 have no folder, so they have no BIOS button.
 
 RetroArch is a frontend, not a per-platform emulator. Its useful unit is the **libretro core**, so

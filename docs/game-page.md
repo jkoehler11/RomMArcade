@@ -4,6 +4,18 @@ Everything RomM knows about a title lives on one page: a hero across the top, th
 with the tabs and a rail on the right that never scrolls away. Three surfaces are worth knowing in
 detail: the rail, the Overview's metadata grid, and the Patcher.
 
+| Tab | What's on it |
+| --- | --- |
+| **Overview** | Play time, the summary, what RomM scraped, the video, screenshots and similar games |
+| **Saves**, **States** | [Every version of your save](saves.md), and save states |
+| **Notes** | [Your notes](notes-and-achievements.md#notes) |
+| **Achievements** | [The game's RetroAchievements](notes-and-achievements.md#achievements), when it has any |
+| **Highscores** | [An arcade game's score table](#highscores), when hi2txt can read it |
+| **Soundtrack** | [The game's music](jukebox.md#managing-a-games-soundtrack) |
+| **Files** | [Every file RomM holds for it](#files) |
+| **Media** | [Manuals, walkthroughs and your screenshots](#media) |
+| **Patcher** | [Applying a patch](#patcher) |
+
 The page uses two columns wherever the window can hold them (`--side-w` rail plus a reading column,
 so from about 1100px wide). Below that the rail stacks under the hero, because a 320px column beside
 a 400px one is two columns of nothing.
@@ -139,6 +151,16 @@ refusal is shown and the local file stays. Off by default.
 
 Patching is an operator action: in kiosk mode the apply request is refused like every other
 write, while the rest of the page stays readable.
+
+## Media
+
+- **Manual** shows the game's manual inside the app. **Redownload** has RomM fetch it again, and you can upload one of
+  your own.
+- **Walkthrough** takes a file you upload or the address of a guide on GameFAQs, which RomM fetches.
+- **Screenshots** has your own. Upload them here, open one to see it large, or delete it.
+
+PDF, Markdown, text and picture files open in the app. Anything else has a link that opens it in your browser. All of it
+is kept in RomM, so it is there on your other machines.
 
 ## Files
 

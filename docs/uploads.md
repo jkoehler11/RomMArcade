@@ -114,7 +114,7 @@ What that means in practice:
 
 ## Limits and permissions
 
-- One file per upload, up to **32 GB**. Several files can be queued at once and are
+- One file per upload, up to **512 GB**, if your RomM server and any proxy in front of it take that. Several files can be queued at once and are
   sent one after another.
 - Writing needs RomM's `roms.write` scope on a client token, or a paired account with
   RomM's own permission to add games. With a token that only reads, the button reports

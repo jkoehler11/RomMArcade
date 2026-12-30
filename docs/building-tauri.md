@@ -29,7 +29,7 @@ and answers only the app's own window.
 | `rommarcade bigpicture` | opens in Big Picture, full screen, this time; the setting stays as it is |
 | `rommarcade kiosk [--platform nes,snes]` | opens the cabinet full screen and locks it for this run |
 | `rommarcade open <url>` | opens a `rommarcade://` link, in the running app if there is one |
-| `rommarcade status` | prints the server and the emulators |
+| `rommarcade status` | prints the version, the server, who is signed in, and the emulators |
 | `rommarcade where` | prints the config and data folders |
 | `rommarcade version` | prints the version |
 
@@ -38,14 +38,14 @@ both open the setup full screen and go on to what was asked for when it is done.
 PIN stays on the cabinet page instead. Started any other way, the setup is in its own window.
 
 On Windows the app is not a console program, so a terminal shows none of this output
-unless it is sent to a file.
+unless it is passed on or sent to a file: `rommarcade status | Out-String` in PowerShell.
 
 ## Tray and closing the window
 
 A tray icon (`src-tauri/src/tray.rs`) stays beside the clock. Closing the main
 window hides it to the tray instead of quitting, so any
-running installs, downloads or uploads keep going; a left click on the icon
-brings the window back. The tray menu opens Home, Library, Installed,
+running installs, downloads or uploads keep going; a left click on the icon, or
+**Open RomMArcade** in its menu, brings the window back. The tray menu also opens Home, Library, Installed,
 Activities, Emulators or Settings in the window, and **Quit RomMArcade** exits
 for real. The webview receives tray destinations as the
 `tray-navigate` event and routes to them.
