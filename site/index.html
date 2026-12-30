@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RomMArcade</title>
+<meta name="description" content="Browse, install and play your RomM library on Windows, macOS, Linux and Android. Emulators, saves, achievements and Big Picture included.">
+<meta name="theme-color" content="#0b1220">
+<meta property="og:type" content="website">
+<meta property="og:title" content="RomMArcade: your RomM library, in an arcade shell">
+<meta property="og:description" content="A free, open source app that installs and plays the games on your own RomM server.">
+<meta property="og:url" content="https://jkoehler11.github.io/RomMArcade/">
+<meta property="og:image" content="https://jkoehler11.github.io/RomMArcade/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="band top">
+  <a class="brand" href="#main"><img src="img/icon.png" alt="" width="36" height="36"><span>RomM<b>Arcade</b></span></a>
+  <nav aria-label="Main">
+    <a href="#look">The app</a>
+    <a href="#big-picture">Big Picture</a>
+    <a href="#android">Android</a>
+    <a href="#saves">Saves</a>
+    <a href="https://github.com/jkoehler11/RomMArcade">GitHub</a>
+    <a class="btn small" href="#download">Download</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="band hero">
+  <div class="intro">
+    <h1>Your RomM library, in an arcade shell.</h1>
+    <div>
+      <p class="lead">RomMArcade shows the games on your RomM server, installs the ones you pick, sets up the emulator and keeps your saves in RomM.</p>
+      <p class="actions"><a class="btn" id="get" href="#download">Download</a><a class="btn ghost" href="https://github.com/jkoehler11/RomMArcade">View on GitHub</a></p>
+      <p class="fine">Free and open source. Windows, macOS, Linux and an Android preview.</p>
+    </div>
+  </div>
+  <div class="stage">
+    <img class="window" src="img/game.webp" width="1440" height="900" alt="The page of Crazy Taxi in RomMArcade: the game's art across the top, its cover, a Play button, and tabs for saves, notes, achievements and the soundtrack" fetchpriority="high">
+    <img class="phone" src="img/phone-game.webp" width="378" height="842" alt="RomMArcade on an Android phone, with the page of 1080 Snowboarding open">
+  </div>
+</section>
+
+<section class="band steps" aria-labelledby="play-h">
+  <h2 id="play-h">Press Play. The rest is done for you.</h2>
+  <ol>
+    <li><h3>The game downloads</h3><p>It comes from your RomM server and goes into the right folder. Close the app halfway and it goes on from there next time.</p></li>
+    <li><h3>The emulator is ready</h3><p>On a computer, RomMArcade installs most emulators for you, and uses the ones you have. If a core or BIOS file is missing, it says which.</p></li>
+    <li><h3>Your save arrives first</h3><p>The newest save is pulled from RomM before the game starts, and pushed back when you quit.</p></li>
+  </ol>
+</section>
+
+<section class="band" id="look" aria-labelledby="look-h">
+  <div class="head"><h2 id="look-h">A shelf for everything on your server</h2>
+  <p>Home starts with what you were playing. Search finds games, soundtracks, saves and BIOS files, and any game can be pinned to the sidebar.</p></div>
+  <figure class="wide"><a href="img/home.webp"><img loading="lazy" src="img/home.webp" width="1440" height="900" alt="Home: a featured game across the banner, then the games you were playing"></a></figure>
+  <div class="duo">
+    <figure><a href="img/library.webp"><img loading="lazy" src="img/library.webp" width="1440" height="900" alt="The library: every game in one grid of covers, with menus for platform, genre and sort"></a><figcaption><h3>The library</h3><p>Every game in one grid or list. Filter by platform and genre, and sort it seven ways.</p></figcaption></figure>
+    <figure><a href="img/collections.webp"><img loading="lazy" src="img/collections.webp" width="1440" height="900" alt="Collections, with your own lists and the ones RomM generates"></a><figcaption><h3>Collections</h3><p>Your lists and RomM's own. Play Next is a queue that follows your account to every machine.</p></figcaption></figure>
+    <figure><a href="img/soundtrack.webp"><img loading="lazy" src="img/soundtrack.webp" width="1440" height="900" alt="The soundtrack tab of a game, with Play all and Shuffle"></a><figcaption><h3>The whole game page</h3><p>Notes, manual, screenshots, achievements, patches and the soundtrack, all in one place.</p></figcaption></figure>
+    <figure><a href="img/jukebox.webp"><img loading="lazy" src="img/jukebox.webp" width="1440" height="900" alt="The Jukebox with a soundtrack open"></a><figcaption><h3>Jukebox</h3><p>Play every soundtrack on the server by game, album, artist or playlist, with your media keys.</p></figcaption></figure>
+  </div>
+</section>
+
+<section class="band bp" id="big-picture" data-theme="default" aria-labelledby="bp-h">
+  <div class="head"><h2 id="bp-h">Big Picture, for the couch and the cabinet</h2>
+  <p>Full screen, and all of it works from a controller. Pick a theme to see it here.</p></div>
+  <fieldset class="themes"><legend>Theme</legend>
+    <label><input type="radio" name="theme" value="default" checked><span>RomMArcade</span></label>
+    <label><input type="radio" name="theme" value="afterglow"><span>Afterglow</span></label>
+    <label><input type="radio" name="theme" value="living-room"><span>Living Room</span></label>
+    <label><input type="radio" name="theme" value="paper"><span>Paper</span></label>
+    <label><input type="radio" name="theme" value="phosphor"><span>Phosphor</span></label>
+    <label><input type="radio" name="theme" value="pocket"><span>Pocket</span></label>
+  </fieldset>
+  <div class="tv"><img id="shot" src="img/bigpicture.webp" width="1440" height="900" alt="Big Picture in the RomMArcade theme, showing the Super Nintendo Entertainment System and its games"></div>
+  <div class="trio text">
+    <div><h3>A screensaver from your games</h3><p>Leave it alone and it goes through your games' art or videos.</p></div>
+    <div><h3>Kiosk mode</h3><p>A four-digit PIN locks a cabinet that other people use.</p></div>
+    <div><h3>Make your own theme</h3><p>Colors, layout and a bit of CSS. <a href="https://github.com/jkoehler11/RomMArcade/blob/main/docs/themes.md#make-one">How to make one</a></p></div>
+  </div>
+</section>
+
+<section class="band android" id="android" aria-labelledby="and-h">
+  <div>
+    <h2 id="and-h">On your phone and your TV</h2>
+    <p class="lead">The same app runs on Android, as a preview. Games start in RetroArch, Dolphin, PPSSPP and other Android emulators.</p>
+    <h3>Run your other machines from the phone</h3>
+    <p>Link an arcade or a desktop with a QR code. Then install, play and uninstall games on it from the phone while it is online.</p>
+    <h3>Google TV and Android TV</h3>
+    <p>The same file opens in Big Picture and works with the remote.</p>
+    <p><a href="https://github.com/jkoehler11/RomMArcade/blob/main/docs/android.md">What works on Android, and what doesn't yet</a></p>
+  </div>
+  <div class="phones">
+    <img loading="lazy" src="img/phone-home.webp" width="378" height="842" alt="Home on a phone, with a featured game and Continue playing">
+    <img loading="lazy" src="img/phone-search.webp" width="378" height="842" alt="Search on a phone, with games and soundtracks for the word zelda">
+  </div>
+</section>
+
+<section class="band range" aria-labelledby="range-h">
+  <h2 id="range-h"><span><b>168</b> platforms</span> <span><b>36</b> emulators</span></h2>
+  <p class="names">Arcade, Atari 2600, NES, Genesis, Super Nintendo, Game Boy, Saturn, PlayStation, Nintendo 64, Dreamcast, PlayStation 2, GameCube, Xbox, Game Boy Advance, Nintendo DS, PSP, Wii, PlayStation 3, Flash, Visual Pinball</p>
+  <p>And many more. Not every emulator runs on every system, and many of the newest platforms haven't been tried with commercial games yet. <a href="https://github.com/jkoehler11/RomMArcade/blob/main/docs/emulibrary.md#which-emulators">See the list</a></p>
+</section>
+
+<section class="band saves" id="saves" aria-labelledby="saves-h">
+  <h2 id="saves-h">Your save is where you left it</h2>
+  <div class="pair">
+    <div><h3>It never picks a side for you</h3><p>If a save changed both here and in RomM, the game waits until you choose which one to keep.</p></div>
+    <div><h3>Every version is there</h3><p>The Saves tab lists them all. Use one, upload, rename, download or delete.</p></div>
+    <div><h3>One sign-in for achievements</h3><p>On a computer, sign in to RetroAchievements once and RomMArcade signs in RetroArch, Dolphin, PCSX2, PPSSPP, Flycast and DuckStation.</p></div>
+    <div><h3>Several people, one computer</h3><p>Each RomM account keeps its own play history and RetroArch saves.</p></div>
+  </div>
+  <p>Some emulators need one click to match a save to its game. <a href="https://github.com/jkoehler11/RomMArcade/blob/main/docs/saves.md#emulator-coverage">Which emulators sync</a></p>
+</section>
+
+<section class="band download" id="download" aria-labelledby="dl-h">
+  <div class="head"><h2 id="dl-h">Download RomMArcade</h2><p id="ver">The newest tested version is on GitHub.</p></div>
+  <div class="files">
+    <a data-os="windows" data-file="-windows-x64-setup.exe" href="https://github.com/jkoehler11/RomMArcade/releases/latest"><b>Windows</b><span>64-bit installer. It isn't signed, so SmartScreen may warn.</span></a>
+    <a data-os="mac" data-file="-macos-universal.pkg" href="https://github.com/jkoehler11/RomMArcade/releases/latest"><b>macOS</b><span>macOS 11 or newer. It isn't signed: choose Open Anyway in Privacy &amp; Security.</span></a>
+    <a data-os="linux" data-file="-linux-x86_64.AppImage" href="https://github.com/jkoehler11/RomMArcade/releases/latest"><b>Linux</b><span>AppImage for x86-64. It needs FUSE and GStreamer's good plugins.</span></a>
+    <a data-os="arm" data-file="-linux-aarch64.AppImage" href="https://github.com/jkoehler11/RomMArcade/releases/latest"><b>Linux on ARM</b><span>AppImage for a Raspberry Pi 4 or newer with a 64-bit system.</span></a>
+    <a data-os="android" data-file="-android.apk" href="https://github.com/jkoehler11/RomMArcade/releases/latest"><b>Android preview</b><span>APK for phones, tablets and TVs.</span></a>
+  </div>
+  <div class="need">
+    <h3>What you need</h3>
+    <ul>
+      <li>Your own <a href="https://github.com/rommapp/romm">RomM</a> server, on RomM 5.x. It has to be on while you browse and start games.</li>
+      <li>Your own games, and BIOS files for the consoles that need them. RomMArcade comes with neither.</li>
+    </ul>
+    <p><a href="https://github.com/jkoehler11/RomMArcade#quick-start">Install steps for each system</a></p>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div>
+    <h2>Built in the open</h2>
+    <p>RomMArcade is MIT licensed. If you like it, a star on GitHub helps other people find it.</p>
+    <p class="actions"><a class="btn" href="https://github.com/jkoehler11/RomMArcade">Star it on GitHub</a></p>
+  </div>
+  <ul>
+    <li><a href="https://github.com/jkoehler11/RomMArcade#documentation">Documentation</a></li>
+    <li><a href="https://github.com/jkoehler11/RomMArcade/issues">Report a bug or suggest an idea</a></li>
+    <li><a href="https://chat.koehlerkilleen.org/signup_user_complete/?id=8y5fzfzz9tdaxkw8ypo93f1ezo">Join the Mattermost team</a></li>
+    <li><a href="https://github.com/jkoehler11/RomMArcade/releases">All releases</a></li>
+  </ul>
+  <p class="fine">RomMArcade is an independent app that uses RomM's API. It isn't part of RomM. Game titles and artwork in the screenshots belong to their owners.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

@@ -95,3 +95,11 @@ dev/             # the fake RomM server
 - API responses are `no-store`; a stale status panel would otherwise lie about the filesystem.
 - Save sync resolves the emulator's real save folder, not the per-platform sibling that looks
   tempting.
+
+## The website
+
+`site/` is the public page: plain HTML, CSS and a little JavaScript, with no build step. Look at it with
+`python3 -m http.server --directory site`. The `pages` workflow publishes it to GitHub Pages when a change to `site/`
+reaches `main`. The folder needs nothing else, so any web server can host it.
+
+Its screenshots are copies of the ones in `docs/images/` and `themes/`. Update both when the app changes.
