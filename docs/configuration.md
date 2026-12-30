@@ -1,6 +1,10 @@
 # Configuration
 
-RomMArcade keeps configuration per installation. There is no database and no cloud account.
+RomMArcade keeps its settings on each machine. There is no database and no RomMArcade account: the only account you
+need is the one on your RomM server.
+
+Almost everything here has a switch in **Settings**. [Every setting](#every-setting) lists what `config.json` holds, for
+the few that don't.
 
 ## Server addresses
 
@@ -13,8 +17,16 @@ https://romm.example.com/romm/     → https://romm.example.com/romm
 http://host:7676/api               → http://host:7676
 ```
 
-A trailing `/api` is stripped, so the address from RomM's API docs works too. Local and private
-hosts default to `http://`; public hostnames default to `https://`.
+A trailing `/api` is stripped, so the address from RomM's API docs works too.
+
+Without `http://` or `https://` in front, RomMArcade picks one:
+
+| Address | It tries |
+| --- | --- |
+| `localhost`, an IPv4 address such as `192.168.1.20:7676`, or a name ending in `.local` | `http://` |
+| Every other name, such as `romm.example.com`, `romm.lan` or `nas:7676` | `https://` |
+
+A server on your own network with a name like `romm.lan` often has no certificate. Type `http://` in front of it.
 
 You can keep several servers and switch between them. Each server gets its own library and save
 state.
@@ -24,7 +36,7 @@ the one marked Active.
 
 One server can also hold several RomM accounts, under **Settings → Server → Accounts**: see
 [Saves](saves.md#several-accounts-on-one-machine). The same page lists what RomM lets this machine
-do, and what pairing again would add.
+do, and what pairing again would add ([Permissions](#permissions)).
 
 A saved address that RomMArcade can't use, such as `http://romm..local`, is marked **Needs fixing**
 with the reason. Remove it, or use it and correct the address in the form.
@@ -55,8 +67,39 @@ else. Servers you added stay in the list, and installed games are never touched.
 
 ## Pairing and credentials
 
-RomM's device flow gives this machine its own revocable token. A pasted client token or HTTP Basic
-credentials are also supported. Tokens are stored in the per-installation config directory.
+There are three ways to sign in:
+
+| Way | What happens |
+| --- | --- |
+| **Pair** | RomM gives this machine a token of its own. You approve it in RomM, or by [scanning a QR code with the Android app](android.md#linking-an-arcade-or-a-desktop). |
+| **Client token** | You make a token in RomM and paste it here. |
+| **Username and password** | RomMArcade signs in with them each time. |
+
+Pairing is the one to use. You can revoke its token in RomM without changing your password, and
+[installs sent from RomM](#installs-sent-from-romm) only reach a paired machine.
+
+The token or password is kept in `config.json`, in the config folder below. On Linux and macOS only your own user can
+read that file.
+
+### Permissions
+
+Pairing asks RomM for these scopes:
+
+| Scope | What it is for |
+| --- | --- |
+| `me.read` | Your name, and which account a save belongs to |
+| `platforms.read`, `platforms.write` | Showing platforms, and **Add platform** |
+| `roms.read`, `roms.write` | Showing and installing games, and uploading games, soundtracks and patched files |
+| `roms.user.read`, `roms.user.write` | Notes |
+| `assets.read`, `assets.write` | Saves, save states and screenshots |
+| `firmware.read`, `firmware.write` | BIOS files |
+| `devices.read`, `devices.write` | Save sync, and installs sent from RomM |
+| `collections.read`, `collections.write` | Collections, Favorites and Play Next |
+| `tasks.run` | Asking RomM to scan after an upload |
+
+**Settings → Server → Permissions** shows what you have. **Missing until you pair again** means the token is older than
+the feature. **Not allowed for your RomM account** means your account's role in RomM doesn't include it, and pairing
+again doesn't change that.
 
 ## Installs sent from RomM
 
@@ -103,7 +146,10 @@ already running, or starts the app.
 
 The plugin that adds **Play in RomMArcade** to RomM's Play menu lives in
 [jkoehler11/rommarcade-plugin](https://github.com/jkoehler11/rommarcade-plugin), together with the
-`rommarcade://` handler for desktop installs that did not register one. Install it in RomM under
+`rommarcade://` handler for desktop installs that did not register one.
+
+It needs a RomM server that takes plugins. Today that is [ROMulus](https://github.com/jkoehler11/ROMulus), a version of
+RomM with a plugin page. RomM itself has no such page and answers 404. On a server that has it, install the plugin under
 **Settings → Plugins**, or point the server at the raw manifest:
 
 ```text
@@ -116,17 +162,42 @@ Nothing in it runs on the RomM server, and the app works without it.
 
 ## Files and data
 
-Config and data are per installation:
+`rommarcade where` prints both folders:
 
 - **Linux:** `~/.config/rommarcade` and `~/.local/share/rommarcade`
 - **macOS:** `~/Library/Application Support/RomMArcade`
 - **Windows:** `%APPDATA%\RomMArcade` and `%LOCALAPPDATA%\RomMArcade`
 
-The data directory holds the install list, play history, cached covers and — when a
-RetroAchievements account has been signed in — `cheevos.json`, a 0600 file with the
-username and Connect API login token the app offers to emulators installed later. Deleting it
-forgets the saved account; the credentials already written into an emulator's own
-settings stay until that emulator is signed out.
+On Linux, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` move them. `ROMARCADE_HOME` puts both in one folder, on every system.
+
+The config folder has `config.json`. The data folder has the rest:
+
+| File or folder | What it is |
+| --- | --- |
+| `state.json` | The list of installed games, play history and play time |
+| `page-settings.json` | Pinned games, how each list is sorted, and the Jukebox's queue |
+| `cache/` | Covers and other pictures. You can delete it; they are fetched again |
+| `rommarcade.log` | What RomMArcade did. **Settings → About → Service log** shows it |
+| `launcher.log` | What the emulators printed |
+| `transfers.json` | Downloads that weren't finished, so they can go on after a restart |
+| `save-sync.json` | Which account and version each save here came from |
+| `input-profiles.json` | The controller settings RomMArcade wrote into emulators |
+| `phones.json`, `arcades.json` | [Linked phones and machines](android.md#linking-an-arcade-or-a-desktop) |
+| `cheevos.json` | Your RetroAchievements username and login token, once you signed in |
+| `servers/` | The saves and history of [accounts you added](saves.md#several-accounts-on-one-machine) |
+| `themes/` | [Themes](themes.md) |
+| `hi2txt/` | Where you can put [hi2txt](game-page.md#highscores) |
+| `updates/` | An update while it downloads. Empty otherwise |
+
+Only your own user can read `cheevos.json` on Linux and macOS. Deleting it forgets the account. Emulators that are
+signed in stay signed in until you sign them out.
+
+Games, BIOS files and emulators are not here. They are in [EmuLibrary's folders](emulibrary.md#directory-structures).
+
+**To back up a machine**, quit RomMArcade and copy both folders. Keep the copy private: it holds your RomM token.
+
+**To start over**, quit RomMArcade and move both folders away. Installed games stay on the disk, but RomMArcade no
+longer knows that they are there.
 
 ## Emulator provider
 
@@ -203,15 +274,15 @@ appeared. The full child output is in `<data>/launcher.log`.
 
 Two settings decide what the app offers on *this* machine:
 
-- **Kiosk mode** (`kiosk`): platforms, their games and Play, with every write route
+- **Kiosk mode** (`lock`): platforms, their games and Play, with every write route
   refused until the four-digit PIN unlocks it. `rommarcade kiosk` starts it for
   one launch; `rommarcade bigpicture` opens the same screen without the lock. Full detail, including its limits, in [kiosk.md](kiosk.md).
 - **Platform visibility** (`platforms.hidden`): platforms this device does not
-  show anywhere — the shelf, search, Continue playing, the game page and Play.
+  show anywhere: the shelf, search, Continue playing, the game page and Play.
   A Pi that cannot run a GameCube game should not advertise one.
 
 ```json
-"kiosk": {
+"lock": {
   "enabled": false,
   "unlock_minutes": 10,
   "idle_seconds": 120,
@@ -221,7 +292,9 @@ Two settings decide what the app offers on *this* machine:
 "hardware": { "tier": "auto" }
 ```
 
-`kiosk.platforms` is an allowlist: empty means every platform this device shows.
+`lock.platforms` is an allowlist: empty means every platform this device shows. Versions up to 0.20 called this section
+`kiosk`, and RomMArcade still writes a copy under that name for them. [Locked out](kiosk.md#locked-out) says why that
+matters.
 `ui.app_theme` names the app's [theme](themes.md); empty is the built-in look.
 `ui.big_picture_theme` names the [Big Picture theme](themes.md); empty is the built-in one.
 `ui.big_picture_videos` (on by default) plays the highlighted game's video there, and
@@ -236,9 +309,82 @@ RomM's own permissions are a different axis: they decide what the *account* may
 see (collections, age limits, hidden platforms per user) and they apply on every
 machine that account signs in from.
 
+## Every setting
+
+`config.json` is plain JSON. Quit RomMArcade before you edit it, or it writes over your change. A key you leave out has
+its default, and a value that isn't allowed is ignored or refused.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `servers`, `active_server` | none | Your RomM servers and which one is in use. Change these in **Settings → Server** |
+| `web.port` | `8790` | The port the app's own page uses on this computer |
+| `web.pad.bridge`, `web.pad.device` | `true`, `""` | [Reading controllers on Linux](kiosk.md#driving-it-without-a-keyboard) |
+| `emulation.enabled` | `true` | Installs, launches and save sync |
+| `emulation.platform_emulators`, `emulation.game_emulators` | none | The emulator you chose for a platform or a game |
+| `library.mode`, `library.root`, `library.bios_root` | `""` | The game folders chosen in the setup |
+| `ui.view`, `ui.sort` | `grid`, `name` | How lists of games open |
+| `ui.app_theme`, `ui.big_picture_theme` | `""` | [Themes](themes.md). Empty is the built-in look |
+| `ui.start_big_picture` | `false` | Open in Big Picture every time |
+| `ui.big_picture_videos`, `ui.big_picture_video_sound` | `true`, `false` | Game videos in Big Picture, and their sound |
+| `ui.big_picture_screensaver` | `art` | `art`, `videos` or `off` |
+| `ui.big_picture_screensaver_minutes` | `5` | How long it waits, 1 to 240 |
+| `launch.display`, `launch.fullscreen` | `""`, none | [Launching](#launching) |
+| `downloads.concurrency` | `2` | How many downloads run at once |
+| `downloads.from_romm` | `true` | [Installs sent from RomM](#installs-sent-from-romm) |
+| `save_sync.enabled` | `true` | [Save sync](saves.md) |
+| `save_sync.play_gate` | `true` | Hold a game back when its save didn't sync |
+| `save_sync.conflicts` | `block` | `block`, `local`, `server` or `newest` |
+| `save_sync.states_enabled` | `true` | The **States** tab |
+| `save_sync.bindings` | none | Saves you matched to a game by hand |
+| `highscores.enabled` | `true` | The **Highscores** tab |
+| `highscores.decoder`, `highscores.definitions`, `highscores.java`, `highscores.hiscore_dat` | `""` | [Paths for hi2txt](game-page.md#highscores) |
+| `lock.enabled` | `false` | [Kiosk mode](kiosk.md). It also needs a PIN |
+| `lock.unlock_minutes` | `10` | How long the PIN unlocks the app, 1 to 240 |
+| `lock.idle_seconds` | `120` | When an untouched cabinet goes back to its platforms, 0 to 3600. 0 is never |
+| `lock.platforms` | `[]` | The platforms a cabinet shows. Empty is all of them |
+| `platforms.hidden` | `[]` | Platforms this machine doesn't show |
+| `hardware.tier` | `auto` | `auto`, `pi4`, `pi5` or `desktop` |
+| `controller.profile` | `auto` | `auto`, `xbox`, `playstation`, `nintendo`, `arcade`, `keyboard` or `generic` |
+| `controller.start_exits_game` | `true`, or `false` on a Steam Deck | Start ends a game that was started from Big Picture |
+| `setup.machine` | `""` | `arcade` or `desktop`, from the first question of the setup |
+
+The game folders themselves are in EmuLibrary's own file, `~/.config/emulibrary/config.json` on Linux.
+
+### Environment variables
+
+For testing, packaging and unusual setups:
+
+| Variable | What it does |
+| --- | --- |
+| `ROMARCADE_HOME` | One folder for config and data |
+| `ROMARCADE_HI2TXT` | The path to hi2txt, over the setting |
+| `EMULIB_CONFIG_FILE` | EmuLibrary's config file |
+| `EMULIBRARY_NATIVE_LIB`, `EMULIBRARY_DATA_DIR` | [Another build of EmuLibrary](emulibrary.md#installing-the-native-core-during-development) |
+| `EMULIBRARY_LIBRETRO_DIR` | Where to look for RetroArch's cores |
+| `ROMMARCADE_THEME_STORE` | Another address for the [theme store](themes.md#the-theme-store) |
+
+The names that start with `ROMARCADE_` have one M. That is how the app reads them.
+
+## What RomMArcade connects to
+
+RomMArcade has no server of its own, and the app has no code that reports what you do with it. It connects to:
+
+| Where | When |
+| --- | --- |
+| Your RomM server | All the time: the library, downloads, saves, notes, music |
+| `api.github.com` and GitHub's downloads | Looking for a new version of RomMArcade, every 6 hours while it runs, and getting it. Also for emulators that are released there |
+| `raw.githubusercontent.com` | When you open the theme store |
+| Flathub, winget, Homebrew, the Play Store and the emulators' own sites | When you install or update an emulator, and to look for updates |
+| `buildbot.libretro.com` | When you download a RetroArch core |
+| `retroachievements.org` | When you sign in to RetroAchievements here |
+| A linked phone or machine on your network | Only once you [link one](android.md#how-it-is-protected) |
+
+Your RomM server connects to other services by itself, for example to look up games. An emulator can do the same. Neither
+is under RomMArcade's control.
+
 ## One app, one machine
 
-Because this is a desktop app, each computer runs its own copy and uses its own provider, ROM
+Each computer runs its own copy and uses its own provider, ROM
 folders and emulators. There is no shared browser profile and no remote service to point at. Two
 desktops can browse the same RomM library while installing and playing against their own local
 emulators.

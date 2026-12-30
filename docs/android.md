@@ -237,8 +237,9 @@ encrypted, so someone on your network could see which games are listed, and what
 - Changing a linked machine's settings from the phone (#627).
 - Managing a machine from another network.
 - On a TV: Dolphin's save folder, which is connected with a file picker TVs do not have.
-- Kiosk mode, the tray, window controls and the Windows/Linux updater are desktop features and
-  are left out.
+- The tray, window controls and `rommarcade` commands are desktop features and are left out.
+- Kiosk mode locks RomMArcade, not the device: Android's Home button still leaves the app.
+- Switching between [several accounts](saves.md#several-accounts-on-one-machine).
 
 ## Building it
 

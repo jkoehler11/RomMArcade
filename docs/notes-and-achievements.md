@@ -13,6 +13,9 @@ Notes are RomM's notes for that game and that account — the same notes you see
 RomM's web UI. Write one in the app and it appears there; write one there and it is
 here next time the tab opens. Each note can be edited in place or deleted.
 
+A note is **Private** unless you tick **Share with everyone on RomM**. Then it says **Shared**, and everyone with an
+account on the server can read it.
+
 Create, edit and delete need RomM's `roms.user.write` scope. Without it the tab is
 read-only and says so.
 
@@ -45,6 +48,9 @@ The account itself lives on the **Emulators** page: one username and password. T
 password is traded once for a login token at retroachievements.org, and only that
 token is written into every installed emulator whose settings EmuLibrary can name.
 See [emulibrary.md](emulibrary.md#retroachievements).
+
+**Turn hardcore mode on** in the same card asks the emulators for RetroAchievements' hardcore mode, which counts
+separately and doesn't allow save states or cheats. It is off unless you tick it.
 
 ### RetroArch: the core decides
 

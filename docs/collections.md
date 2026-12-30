@@ -17,6 +17,9 @@ RomM has.
 - how many games it holds,
 - badges for **Favourite**, **Smart**, **Virtual** and **Private**.
 
+Below your own come the ones RomM **generates** from its metadata: series, franchises, genres, modes, companies,
+publishers and developers. They update with the library and can't be edited.
+
 Favourites sort first; the rest sort by name. Opening one shows its games in the same
 grid/list views as the rest of the app, with the usual Play buttons, so a collection
 works as a shelf of its own.

@@ -7,8 +7,8 @@
 <p align="center">
   <b>Your RomM library, in an arcade shell.</b><br>
   A <a href="https://github.com/rommapp/romm">RomM</a> client and game launcher for Windows, macOS, Linux and Android.<br>
-  Browse the shelf. Install in one click. Play through EmuLibrary.<br>
-  Saves, notes, achievements, soundtracks and collections come with it.
+  Browse your games, install one with a click and play it. Your save is in RomM before you play and after.<br>
+  Notes, achievements, soundtracks and collections come with it.
 </p>
 
 <p align="center">
@@ -44,18 +44,26 @@
   <a href="#on-your-phone-and-your-tv">Android and TV</a> ·
   <a href="#what-it-does">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#tech-stack">Tech stack</a> ·
-  <a href="#documentation">Documentation</a>
+  <a href="#questions">Questions</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#development">Development</a>
 </p>
 
 <p align="center">
   <img src="docs/images/readme-home.webp" alt="RomMArcade's home page: the featured game's art across the banner, then the games you were playing" width="100%">
 </p>
 
-RomM is the library. **EmuLibrary** runs the emulators. RomMArcade is the front door between them: a
-native app that makes your RomM collection feel like a shelf instead of a server directory. EmuLibrary
-looks after emulators, game folders, BIOS files and launching, so the setup you have is the setup that
-plays.
+[RomM](https://github.com/rommapp/romm) keeps your games on a server of your own, with covers and everything known about
+them. RomMArcade is an app for the machines you play on. It shows that library, installs the games you pick, sets up the
+emulator each one needs, starts it, and keeps your saves in RomM.
+
+**What you need**
+
+- A RomM server you can sign in to, on RomM 5.x. RomMArcade comes with no games.
+- A computer with Windows, macOS or Linux, or an Android phone, tablet or TV.
+- BIOS files, for the consoles whose emulators ask for them. RomMArcade [tells you which](docs/bios.md).
+
+You don't have to set up emulators first. RomMArcade installs them, and uses the ones you have.
 
 ## A look around
 
@@ -68,7 +76,7 @@ plays.
 | The whole catalog | Every platform, by maker |
 | --- | --- |
 | <img src="docs/images/readme-library.webp" alt="The library: one cover grid with platform and genre filters" width="100%"> | <img src="docs/images/readme-platforms.webp" alt="The Platforms page, grouped by company" width="100%"> |
-| One grid, with platform pills, a genre picker and sort. | Grouped by company, with how many games are on this machine. |
+| One grid, with filters for platforms and genres, and a sort. | Grouped by company, with how many games are on this machine. |
 
 | Achievements, filtered like RomM | The soundtrack, one tap away |
 | --- | --- |
@@ -115,11 +123,15 @@ Dolphin, PPSSPP and the other Android emulators EmuLibrary knows.
 
 ### Browse
 
-- **Home** has the games you were playing, your platforms, and rows for the genres you play most.
-  **Library** is everything in one grid, filtered by platform and genre.
+- **Home** has the games you were playing, what is ready to play, what is new, your platforms, and rows for the genres
+  you play most. **Library** is everything in one grid or list, filtered by platform and genre and sorted seven ways.
+- **Search** with `/` or `Ctrl+K` (`Cmd+K` on a Mac). It finds games, soundtracks, saves, states and BIOS files.
 - Right-click a game, or press its `…` button, to play, install, favorite, pin or troubleshoot it.
 - **Pin to sidebar** keeps a game one click away. Pins stay on this machine, through updates too.
-- [Collections](docs/collections.md) are RomM's own: add a game to one from its page.
+- [Collections](docs/collections.md) are RomM's own: add a game to one from its page. **Play Next** is a queue that
+  follows your account to every machine.
+
+[Finding and playing games](docs/library.md) goes through all of it.
 
 ### The game page
 
@@ -138,6 +150,8 @@ Dolphin, PPSSPP and the other Android emulators EmuLibrary knows.
 - **168 platforms, 36 emulators.** From the Atari 2600 to the PlayStation 4, with arcade boards, Flash and
   Visual Pinball. Not every emulator runs on every system: [the list](docs/emulibrary.md#which-emulators).
 - **Your choice of emulator**, for a platform or for one game.
+- **BIOS files** are checked by name and checksum. A platform's page says which are missing and downloads the ones RomM
+  has. [BIOS files](docs/bios.md).
 - **Ready for a controller.** On Linux and the Steam Deck, the first controller is set up in most emulators.
 - **Send a game from RomM.** Choose **Install on device** in RomM's own page, from any browser. It needs RomM
   5.4 or newer. [Set it up](docs/configuration.md#installs-sent-from-romm).
@@ -189,9 +203,9 @@ the game in EmuLibrary's folders and starts the right emulator.
 
 ### 1. Install
 
-Everything is on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page. The newest version is at
-the top, and new versions start out marked **Pre-release**. The one marked **Latest** has been tested the longest,
-but can be several versions behind this page.
+Everything is on the [Releases](https://github.com/jkoehler11/RomMArcade/releases) page. Take the version marked
+**Latest**. A newer one marked **Pre-release** hasn't been tried on as many machines yet. Installed copies are offered
+each version once it becomes Latest, and `SHA256SUMS` has the checksum of every file.
 
 | System | File | Then |
 | --- | --- | --- |
@@ -210,8 +224,8 @@ sudo apt install gstreamer1.0-plugins-good fuse3      # Debian, Ubuntu
 Without the GStreamer plugins, the Jukebox stays off and says which package is missing. Game videos also need an
 H.264 decoder (`gst-libav` on Arch, `gstreamer1.0-libav` on Debian).
 
-On Windows, the installer adds `rommarcade` to your `PATH`, so `rommarcade --version` and `rommarcade status` work
-in a new terminal.
+On Windows, the installer adds `rommarcade` to your `PATH`. It isn't a console program, so in PowerShell pass its answer
+on to see it: `rommarcade status | Out-String`. [Every command](docs/building-tauri.md#command-line).
 
 <details>
 <summary>Linux: when it doesn't start, and Raspberry Pi</summary>
@@ -243,6 +257,9 @@ The first start asks how you'll play: **Arcade** opens in Big Picture every time
 enter your RomM address and pair this machine, or scan the QR code with the Android app. You can stop halfway and go
 on later.
 
+If your server has no certificate, type `http://` in front of its address, as in `http://romm.lan:7676`. Without it,
+RomMArcade tries `https://` for every name that doesn't end in `.local`.
+
 Pairing gives RomMArcade its own token, which you can revoke in RomM. A pasted token or a username and password work
 too. If the token isn't allowed to do something, the page that needs it says so.
 [Configuration](docs/configuration.md#pairing-and-credentials).
@@ -250,11 +267,71 @@ too. If the token isn't allowed to do something, the page that needs it says so.
 ### 3. Choose where games go
 
 RomMArcade shows the folders EmuLibrary found, or suggests `~/EmuLibrary`. Keep them, copy your server's layout, or
-choose a folder. **Emulators** is where you install emulators and check BIOS files.
+choose a folder. **Emulators** is where you install emulators and RetroArch's cores.
 
 On Linux most emulators come from Flathub. If your system has no Flatpak yet, as with a new Ubuntu, the first install
 adds it and your system asks for your password once. That first install is also the longest: it brings about a
 gigabyte of files that the others share.
+
+### 4. Play something
+
+Open a game and press **Install & play**. If its emulator, core or BIOS file is missing, the page says so and links to
+where you get it. When you quit the game, its save goes to RomM.
+
+If it doesn't start, open the `…` menu on the game's page and choose **Troubleshoot**.
+[Troubleshooting](docs/troubleshooting.md) has the rest.
+
+## What works where
+
+| | Windows | macOS | Linux | Android |
+| --- | --- | --- | --- | --- |
+| Browse, install and play | yes | yes | yes | yes |
+| Installs emulators for you | yes | yes | yes | opens the store or download page; on a TV, installs some |
+| Save sync | yes | yes | yes | yes, [except where Android hides an emulator's saves](docs/android.md#flycast) |
+| Big Picture | yes | yes | yes | yes, made for a TV |
+| Kiosk mode | yes | yes | yes | not made for it |
+| Controller set up for you | Azahar and RPCS3 | Azahar and RPCS3 | [ten emulators](docs/emulibrary.md#controller-input) | no |
+| Signs emulators in to RetroAchievements | yes | yes | yes | [you do it in each one](docs/android.md#retroachievements) |
+| Several accounts on one machine | yes | yes | yes | no |
+| Updates itself | yes | downloads the package, you finish it | yes | yes, Android may ask |
+
+**Known limits**
+
+- The Windows and macOS packages aren't signed, so both systems warn you the first time.
+- RomMArcade needs RomM to answer. It doesn't browse or start games while the server is off.
+- Many of the newest platforms were added in 0.29.0 and haven't been tried with commercial games yet.
+  [Which ones](docs/emulibrary.md#which-emulators).
+- A Raspberry Pi with a real display hasn't been tested.
+- Android is a preview. [What is not there yet](docs/android.md#what-is-not-there-yet).
+
+## Questions
+
+**Does it come with games or BIOS files?** No. It shows what is on your own RomM server.
+
+**Is this part of RomM?** No. It is an independent app that uses RomM's API.
+
+**Does it replace RomM's web page?** No. RomM still scans, matches and organizes your library. RomMArcade is for playing
+it on a machine of yours, and links to RomM for the rest.
+
+**Will it touch the emulators I have?** It finds and uses them. It binds your controller only where nobody has, and keeps
+the original file.
+
+**Can it lose my save?** It never picks a side by itself: when a save changed here and in RomM, the game waits until you
+choose. A save it replaces is backed up first. [How sync works](docs/saves.md).
+
+**What does it send, and where?** It talks to your RomM server, and to GitHub and the emulators' own sites for updates
+and installs. It has no server of its own and no code that reports what you do.
+[The whole list](docs/configuration.md#what-rommarcade-connects-to).
+
+[More questions](docs/troubleshooting.md#questions)
+
+## Getting help
+
+- [Troubleshooting](docs/troubleshooting.md) covers what usually goes wrong.
+- [Open an issue](https://github.com/jkoehler11/RomMArcade/issues) for a bug or an idea.
+  [What to put in it](docs/troubleshooting.md#reporting-a-problem).
+- [The Mattermost team](https://chat.koehlerkilleen.org/signup_user_complete/?id=8y5fzfzz9tdaxkw8ypo93f1ezo) is for
+  questions and talk.
 
 ## Tech stack
 
@@ -273,8 +350,11 @@ gigabyte of files that the others share.
 
 | Guide | What's inside |
 | --- | --- |
-| [Configuration](docs/configuration.md) | Server addresses, pairing, installs sent from RomM, links that open a game, where files are |
-| [EmuLibrary](docs/emulibrary.md) | Which emulators there are, installs, update checks, layout and launching |
+| [Finding and playing games](docs/library.md) | Home, the library, search, installing, what happens when you press Play |
+| [Troubleshooting](docs/troubleshooting.md) | What to do when something doesn't work, questions, reporting a problem |
+| [Configuration](docs/configuration.md) | Server addresses, pairing and permissions, installs sent from RomM, where files are, every setting, what the app connects to |
+| [EmuLibrary](docs/emulibrary.md) | Every emulator and where it runs, installs, controllers, folders and launching |
+| [BIOS files](docs/bios.md) | Which are missing, getting them from RomM, fixing misplaced ones |
 | [Adding games](docs/uploads.md) | Uploading from a platform page, what RomM does with the file, scan and limits |
 | [Saves](docs/saves.md) | How sync works, slots, conflicts, several accounts, emulator coverage |
 | [Jukebox](docs/jukebox.md) | Soundtracks, uploading and retagging rips, multi-disc sets, OS media keys |
@@ -302,9 +382,11 @@ npm ci && npm --prefix frontend ci
 npm run tauri dev
 ```
 
+`python3 dev/mock_romm.py` starts a fake RomM server with invented games, so you don't need a real one to try a change.
 [Development](docs/development.md) has the tests and the layout, and
 [Building the app](docs/building-tauri.md) has the packages.
 
 ## License
 
-MIT. RomMArcade is an independent client; RomM, ROMulus and EmuLibrary remain their authors' work.
+MIT. RomMArcade is an independent client; RomM, [ROMulus](https://github.com/jkoehler11/ROMulus) and EmuLibrary remain
+their authors' work.

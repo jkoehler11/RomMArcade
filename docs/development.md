@@ -53,6 +53,12 @@ A command the page can call is listed in four places: the function in `src-tauri
 handler list in `lib.rs`, the permission in `src-tauri/permissions/app.toml`, and the kiosk lock's
 tests in `commands/lock.rs`, which say whether a locked cabinet may use it.
 
+## Documentation
+
+The guides are in `docs/`, and `README.md` links every one. When a change alters what somebody sees or types, change the
+guide in the same pull request. `tests/test_doc_citations.py` fails when a file named in backticks is gone.
+`docs/rewrite-parity.md` and `audit/` are records of finished work and stay as they were.
+
 ## Copy
 
 Every string a user reads is governed by `docs/voice.md`: the eight rules, the three-part error formula, the banned
@@ -69,7 +75,7 @@ release: download, checksum, install, the bare `RomMArcade` name, and uninstall.
 
 ```text
 src-tauri/src/
-├── cli.rs       # app, kiosk, open, status, where, version
+├── cli.rs       # app, bigpicture, kiosk, open, status, where, version
 ├── backend.rs   # starts the pieces below and opens the window
 ├── commands/    # what the page can ask for
 ├── domain/      # config, RomM, downloads, saves, updates, kiosk lock
@@ -81,6 +87,9 @@ src-tauri/gen/android/  # the Android project: manifest, Kotlin plugin, icons
 frontend/        # the page: src/views, src/components, src/kiosk (the cabinet)
 rommarcade/      # what the packages carry: web/ (built page), native/, data/
 packaging/       # icons, the Windows installer, the kiosk unit, CI checks
+themes/          # the theme store
+tests/           # packaging, release and documentation checks
+tools/           # the theme list and the icon checks
 dev/             # the fake RomM server
 ```
 
