@@ -24,7 +24,8 @@ Every update in one place. The page has two sections:
 - **Emulators** — every emulator EmuLibrary installed, with the version this machine has and the
   version upstream publishes. A **user Flatpak** is updated with `flatpak update`; an **AppImage**
   is compared with the release its own project publishes, and the **Update** button downloads that
-  asset, checks the published SHA-256 and replaces the file only if the bytes match. A native
+  asset, checks the published SHA-256 and replaces the file only if the bytes match. On Windows, an
+  emulator installed with **winget** is updated with winget. A native
   package is named as the package manager's business, and a build with no checksum or no release
   feed is listed as update-by-hand instead of being downloaded blind. An emulator that is a plain
   folder is not checked yet: [replace it by hand](emulibrary.md#emulator-installs-and-retroarch-cores). An AppImage the release

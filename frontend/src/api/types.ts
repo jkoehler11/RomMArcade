@@ -1291,6 +1291,8 @@ export interface EmulatorInstall {
   evidence?: string
   /** A Mac app in the user's own Applications folder, which EmuLibrary may remove. */
   removable?: boolean
+  /** What removes it, where that is another program: winget on Windows. */
+  manager?: string
 }
 
 export interface Emulator {

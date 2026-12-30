@@ -19,7 +19,7 @@ import { useUpdatesStore, watchEmulationJob } from '@/composables/useUpdates'
 import { fmtBytes, timeAgo } from '@/lib/format'
 import { saveArtifactDate, saveArtifactEmulator, saveArtifactName, saveArtifactSize } from '@/lib/saveArtifact'
 import { coresForPlatform } from '@/lib/cores'
-import { OTHER_BUILD_TEXT, apkMethod, installLabel, installSource, installable, invalidateEmulatorState, jobError, notInstallableLine, uninstallable } from '@/lib/emulatorState'
+import { OTHER_BUILD_TEXT, apkMethod, installLabel, installSource, installable, invalidateEmulatorState, jobError, notInstallableLine, uninstallQuestion, uninstallable } from '@/lib/emulatorState'
 import { isAndroidShell } from '@/lib/tauri'
 import AppIcon from '../ui/AppIcon.vue'
 import Banner from '../ui/Banner.vue'
@@ -208,7 +208,7 @@ async function install(row: Emulator, own = false): Promise<void> {
 
 function uninstall(row: Emulator): void {
   confirm.require({
-    message: `Remove ${row.name} from ${machineLabel.value}? Its saves and settings stay where they are.`,
+    message: uninstallQuestion(row, machineLabel.value),
     header: `Uninstall ${row.name}`,
     icon: 'pi pi-exclamation-triangle',
     acceptLabel: 'Uninstall',
