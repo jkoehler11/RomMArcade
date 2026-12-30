@@ -124,7 +124,7 @@ onMounted(async () => {
         </div>
         <span class="badge local">Ready</span>
       </div>
-      <p v-else class="hint">EmuLibrary is not installed. Set EMULIBRARY_PATH to a checkout, or install the package.</p>
+      <p v-else class="hint">EmuLibrary didn't load, so installs and Play are off. Install RomMArcade again. If that doesn't help, Service log in Settings, About has the reason.</p>
     </div>
 
     <div class="card">

@@ -448,7 +448,7 @@ const android = computed(() => isAndroidShell() && !machineId.value)
       </template>
     </PageHeader>
 
-    <Banner v-if="!available" tone="warn" title="EmuLibrary is not installed." :text="emulation?.reason || 'Set EMULIBRARY_PATH to a checkout, or install the package.'" />
+    <Banner v-if="!available" tone="warn" title="EmuLibrary didn't load." :text="emulation?.reason || 'Installs and Play are off. Install RomMArcade again. If it still fails, Service log in Settings, About has the reason.'" />
     <div class="emu-status">
       <div class="glyph"><AppIcon name="chip" :size="22" /></div>
       <div class="txt">

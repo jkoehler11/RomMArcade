@@ -311,11 +311,14 @@ export const CHANGES: Record<string, Change[]> = {
     { text: 'When an emulator can\'t be installed, its row says why and what to do.' },
     { text: 'Big Picture has a System menu, next to Exit: turn game videos on or off and set the screensaver. A locked cabinet asks for the PIN.', bigPicture: true },
     { text: 'On Linux, game videos that had sound but no picture, such as The Simpsons for arcade, show their picture.' },
-  ],  '0.32.3': [
+  ],
+  '0.32.3': [
     { text: 'Windows: emulators that winget installed have an Uninstall button. RetroArch and MAME do not.' },
     { text: 'Windows: PPSSPP is found after it is installed, and Cemu and MAME installs no longer say they failed.' },
     { text: 'Windows: Ruffle is installed with winget, so it gets updates.' },
   ],
+  // The guides, and advice shown only when EmuLibrary is missing.
+  '0.32.4': [],
 
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
