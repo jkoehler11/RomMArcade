@@ -45,18 +45,21 @@ nav a:not(.btn):hover{color:var(--accent)}
 figure img{width:100%;border-radius:12px;box-shadow:0 0 0 1px var(--line)}
 figure a{display:block}
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px 32px;margin-top:36px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:44px 32px;margin-top:44px}
 figcaption{margin-top:16px}
-figcaption p,.trio.text p,.pair p{margin-top:6px;color:var(--muted)}
+figcaption p,.trio p,.pair p{margin-top:6px;color:var(--muted)}
 
-.bp{--bg:#170b2b;--panel:#241340;--ink:#fff3fb;--muted:#c5a8dc;--accent:#ff6ec7;--on:#170b2b;--line:rgba(255,110,199,.4);background:var(--bg);color:var(--ink);transition:background-color .3s,color .3s}
+.bp{--bg:#1b2842;--panel:#0b1220;background:var(--bg);color:var(--ink);transition:background-color .3s,color .3s}
+.bp[data-theme=afterglow]{--bg:#170b2b;--panel:#241340;--ink:#fff3fb;--muted:#c5a8dc;--accent:#ff6ec7;--on:#170b2b;--line:rgba(255,110,199,.4)}
 .bp[data-theme=living-room]{--bg:#1b1a18;--panel:#262421;--ink:#f3ece0;--muted:#b3a894;--accent:#e0b354;--on:#1b1a18;--line:rgba(243,236,224,.26)}
 .bp[data-theme=paper]{--bg:#f5f0e6;--panel:#fffaf0;--ink:#22201c;--muted:#665f54;--accent:#b3361e;--on:#fffaf0;--line:rgba(34,32,28,.3);--title:Georgia,"Noto Serif",serif}
 .bp[data-theme=phosphor]{--bg:#0d0903;--panel:#181006;--ink:#ffc766;--muted:#c08a3a;--accent:#ffa51f;--on:#0d0903;--line:rgba(255,165,31,.4);--title:ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace}
 .bp[data-theme=pocket]{--bg:#c4cf96;--panel:#d3dcaa;--ink:#1c2a14;--muted:#465735;--accent:#2f5d2a;--on:#eef3d4;--line:rgba(28,42,20,.4);--title:ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace}
 .bp[data-theme=phosphor] h2,.bp[data-theme=pocket] h2{font-size:clamp(26px,3.1vw,40px);letter-spacing:-.04em}
 .tv{max-width:1040px;margin:0 auto;padding:12px;background:#07070a;border-radius:16px;box-shadow:0 26px 60px rgba(0,0,0,.35)}
+.trio{margin-top:48px}
 .tv img{width:100%;border-radius:6px}
-.themes{border:0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:28px 0 48px}
+.themes{border:0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:0 0 28px}
 legend{float:left;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .themes label{position:relative;cursor:pointer}
 .themes input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer}
@@ -101,7 +104,7 @@ footer .fine{grid-column:1/-1;max-width:none}
 
 @media(max-width:860px){
   .intro,.head,.android,footer{grid-template-columns:minmax(0,1fr)}
-  .steps ol,.trio{grid-template-columns:minmax(0,1fr)}
+  .steps ol,.trio,.duo{grid-template-columns:minmax(0,1fr)}
   .files a,.files a:nth-child(n+4){grid-column:1/-1}
   .need{grid-template-columns:minmax(0,1fr)}.need p{grid-column:1}
   nav a:not(.btn){display:none}

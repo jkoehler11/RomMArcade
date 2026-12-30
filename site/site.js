@@ -5,8 +5,9 @@
   const show = (input) => {
     const name = input.nextElementSibling.textContent
     band.dataset.theme = input.value
-    shot.src = `img/theme-${input.value}.webp`
-    shot.alt = `Big Picture in the ${name} theme, showing the Nintendo Entertainment System and its games`
+    const own = input.value === 'default'
+    shot.src = own ? 'img/bigpicture.webp' : `img/theme-${input.value}.webp`
+    shot.alt = `Big Picture in the ${name} theme, showing the ${own ? 'Super ' : ''}Nintendo Entertainment System and its games`
   }
   band.addEventListener('change', (e) => show(e.target))
   // A reload can bring back an earlier choice.
