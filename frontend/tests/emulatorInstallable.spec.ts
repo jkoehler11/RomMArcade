@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { apkMethod, finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup, uninstallable } from '@/lib/emulatorState'
+import { apkMethod, finishSetup, installLabel, installSource, installable, notInstallableLine, pendingSetup, uninstallQuestion, uninstallable } from '@/lib/emulatorState'
 
 describe('installable', () => {
   it('is true only when an install method applies to this machine', () => {
@@ -74,6 +74,13 @@ describe('uninstallable', () => {
     expect(uninstallable(row({ kind: 'native', removable: false }))).toBe(false)
     expect(uninstallable(row({ kind: 'native' }))).toBe(false)
     expect(uninstallable({ installed: false, installs: [] })).toBe(false)
+  })
+})
+
+describe('uninstallQuestion', () => {
+  it('says that Windows may ask, for what winget removes', () => {
+    expect(uninstallQuestion({ name: 'Ruffle', installs: [{ manager: 'winget' }] }, 'this PC')).toContain('Windows may ask for permission.')
+    expect(uninstallQuestion({ name: 'Dolphin', installs: [{}] }, 'this PC')).toBe('Remove Dolphin from this PC? Its saves and settings stay where they are.')
   })
 })
 

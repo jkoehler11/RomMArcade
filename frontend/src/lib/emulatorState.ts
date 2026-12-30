@@ -86,10 +86,16 @@ export function installable(row: InstallableRow, android = false): boolean {
   return Boolean(installJobMethod(row) || installSource(row, android) || apkMethod(row))
 }
 
-/** Whether EmuLibrary can remove this install: a user Flatpak, an AppImage or the user's own Mac app. */
+/** Whether EmuLibrary can remove this install: a user Flatpak, an AppImage, the user's own Mac app or a winget install. */
 export function uninstallable(row: { installed?: boolean; installs?: { kind?: string; removable?: boolean }[] }): boolean {
   const install = row.installed ? row.installs?.[0] : undefined
   return ['flatpak', 'appimage'].includes(String(install?.kind || '')) || install?.removable === true
+}
+
+/** What the Uninstall dialog asks. */
+export function uninstallQuestion(row: { name?: string; installs?: { manager?: string }[] }, machine: string): string {
+  const windows = row.installs?.[0]?.manager === 'winget' ? ' Windows may ask for permission.' : ''
+  return `Remove ${row.name} from ${machine}? Its saves and settings stay where they are.${windows}`
 }
 
 /** The button's word: Install for a job, Play Store for Google Play, Open page otherwise. */

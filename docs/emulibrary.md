@@ -34,7 +34,7 @@ EmuLibrary reads the local artefacts that the emulator itself writes.
 
 ### Which emulators
 
-EmuLibrary 1.13.0 comes with the app. It knows 168 platforms and 36 emulators, and RetroArch's cores
+EmuLibrary 1.14.0 comes with the app. It knows 168 platforms and 36 emulators, and RetroArch's cores
 cover 138 of the platforms. Its README has
 [the whole table](https://github.com/jkoehler11/emulibrary#what-it-supports), with what each system
 can install. These have an emulator of their own:
@@ -107,9 +107,9 @@ emulator in the library opens those sets, and naming one that cannot would be wo
 
 ### Emulator installs and RetroArch cores
 
-The Emulators page offers **Install** for a missing Flatpak, AppImage or Mac app and **Uninstall**
-for a user-scoped Flatpak, an AppImage or an app in the user's own `~/Applications` that
-RomMArcade can safely remove. Native binaries, distro
+The Emulators page offers **Install** for a missing Flatpak, AppImage, Mac app or winget package and
+**Uninstall** for a user-scoped Flatpak, an AppImage, an app in the user's own `~/Applications` or a
+winget package that RomMArcade can safely remove. Native binaries, distro
 packages and native installs stay under their own owner; the page refuses to remove them.
 
 A Linux without Flatpak, such as a new Ubuntu, gets it with the first install. RomMArcade says so first, then the
@@ -120,7 +120,18 @@ or no `pkexec`), the row says **Needs Flatpak**: install the `flatpak` package y
 
 PlayStation 5 has no **Install** button on any system: get shadPS5 from its own site, and RomMArcade finds it.
 
-Some emulators are a plain folder: most of them on Windows, Visual Pinball on Linux, and Supermodel
+On Windows, these 15 are installed, updated and removed with winget, which comes with Windows 11: RetroArch, PCSX2,
+DuckStation, PPSSPP, mGBA, melonDS, Azahar, Cemu, MAME, xemu, ares, DeSmuME, Xenia, shadPS4 and Ruffle. Windows may ask
+for permission. There are three exceptions:
+
+- **RetroArch** has no **Uninstall** button, because its own uninstaller deletes your cores, saves and states with it.
+  Copy those out of `C:\RetroArch-Win64` before you remove it in Windows Settings.
+- **MAME** is only unpacked by winget, so nothing updates or removes it. Delete
+  `%LOCALAPPDATA%\emulibrary\winget\mame` yourself, after copying out anything of yours.
+- **Cemu** and **ares**, when you set them up as portable, keep saves in the folder winget would delete. RomMArcade then
+  refuses to update or remove them.
+
+Some emulators are a plain folder: the others on Windows, Visual Pinball on Linux, and Supermodel
 and shadPS4 on a Mac. RomMArcade installs and starts these but can't remove or update them yet. To do
 either, delete the emulator's folder in `%LOCALAPPDATA%\emulibrary\portable` (Windows) or
 `~/.local/share/emulibrary/portable` (Linux, macOS), then press **Install** for the newest one. A
@@ -343,6 +354,6 @@ non-JSON reply is an error rather than a panic.
 
 `cargo test` opens the bundled library at
 `rommarcade/native/libemulibrary.so` (`.dll` on Windows, `.dylib` on macOS) and
-asserts `emulibrary_version` (1.13.0), `emulibrary_abi_version` (1), the
+asserts `emulibrary_version` (1.14.0), `emulibrary_abi_version` (1), the
 `status`, `platform_mapping` and `layout` replies, and that an unknown method
 answers with a typed error.  It runs in CI on Linux, macOS and Windows.
