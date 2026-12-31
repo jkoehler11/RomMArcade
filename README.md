@@ -212,7 +212,7 @@ each version once it becomes Latest, and `SHA256SUMS` has the checksum of every 
 | **Linux**, x86-64 or ARM | `-x86_64.AppImage` or `-aarch64.AppImage` | `chmod +x` it and run it. It needs FUSE and GStreamer's good plugins (below). |
 | **Windows**, x86-64 | `-setup.exe` | Run it. It isn't signed, so SmartScreen may warn. |
 | **macOS** 11 or newer | `-macos-universal.pkg` | Open it. It isn't signed, so macOS blocks it the first time: open **System Settings, Privacy & Security** and choose **Open Anyway**. [macOS](docs/macos.md). |
-| **Android** (preview), phones and TVs | `-android.apk` | Open it on the device. [Android](docs/android.md). |
+| **Android** (preview), phones and TVs | `-android.apk` | Open it on the device, or [add the F-Droid repository](docs/android.md#with-f-droid). [Android](docs/android.md). |
 
 On Linux, install what the AppImage needs:
 

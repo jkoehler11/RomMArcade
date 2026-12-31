@@ -1,32 +1,88 @@
 name: pages
 
-# Publishes site/ to GitHub Pages. Settings, Pages, Source has to be
-# "GitHub Actions" first, or the deploy fails.
+# Publishes site/ to GitHub Pages, with the F-Droid repository beside it at
+# /fdroid/repo. Settings, Pages, Source has to be "GitHub Actions" first, or
+# the deploy fails.
+#
+# The F-Droid repository has the release marked Latest. fdroid.yml starts this
+# workflow when that changes.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "packaging/fdroid/**", ".github/workflows/pages.yml"]
+  pull_request:
+    paths: ["site/**", "packaging/fdroid/**", ".github/workflows/pages.yml"]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  # A pull request only builds, so it must not hold back a deploy.
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Pinned with hashes: these packages run beside the release key.
+      - name: F-Droid's server tools
+        run: pip install --require-hashes -r packaging/fdroid/requirements.txt
+
+      - name: Fetch the latest release's APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir apk \
+            --pattern '*-android.apk' --pattern SHA256SUMS
+          cd apk
+          sha256sum --check --strict --ignore-missing SHA256SUMS
+
+      - name: Build the site and the F-Droid repository
+        env:
+          # A pull request gets a key made for the run, never the release key.
+          KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || 'pull-request' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          export PATH="$tools:$PATH"
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          if [ "$EVENT" = pull_request ]; then
+            keytool -genkeypair -keystore "$ANDROID_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -alias rommarcade -keyalg RSA -keysize 2048 -validity 30 -dname CN=pull-request
+          else
+            base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE"
+          fi
+          cp -r site _site
+          packaging/fdroid/build.sh apk/*-android.apk _site/fdroid/repo
+          if [ "$EVENT" != pull_request ]; then
+            # The address in the docs carries this fingerprint.
+            grep -q "$(cat packaging/android/release-cert.sha256)" _site/fdroid/repo/index-v2.json
+          fi
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
       - id: deploy
         uses: actions/deploy-pages@v5

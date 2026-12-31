@@ -111,4 +111,9 @@ dev/             # the fake RomM server
 `python3 -m http.server --directory site`. The `pages` workflow publishes it to GitHub Pages when a change to `site/`
 reaches `main`. The folder needs nothing else, so any web server can host it.
 
+The same workflow puts RomMArcade's F-Droid repository beside the page, at `/fdroid/repo`. `packaging/fdroid/build.sh`
+makes it from the APK of the release marked **Latest**, and the `fdroid` workflow publishes it again when a release
+becomes that. Its texts are in `packaging/fdroid/metadata/`. The release key signs its index too, so a new key would mean
+a new address for everyone who added it. A pull request builds it with a throwaway key and publishes nothing.
+
 Its screenshots are copies of the ones in `docs/images/` and `themes/`. Update both when the app changes.
