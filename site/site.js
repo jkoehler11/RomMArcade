@@ -21,7 +21,7 @@
   const mine = os && document.querySelector(`[data-os="${os}"]`)
   if (mine) {
     mine.classList.add('mine')
-    document.getElementById('get').textContent = `Download for ${mine.querySelector('b').textContent}`
+    document.getElementById('get').textContent = `Download for ${mine.querySelector('b').textContent.replace(' preview', '')}`
   }
 
   // File names carry the version, so ask GitHub for the release marked Latest.
