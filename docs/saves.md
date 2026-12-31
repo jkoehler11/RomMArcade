@@ -96,7 +96,8 @@ Installed games, emulators, BIOS files and the RetroAchievements sign-in are sha
 saves of every other emulator; the check above keeps one account's from being uploaded to another.
 Removing an account keeps its folder, and signing in again picks it up.
 
-Accounts cannot be switched on Android or from Big Picture yet.
+In Big Picture, the switch is **Who's playing** in the [System menu](kiosk.md#the-system-menu). Accounts cannot be
+switched on Android yet.
 
 ## Save states
 

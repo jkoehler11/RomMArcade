@@ -8,6 +8,7 @@ import { useTvBack } from '@/lib/tvBack'
 import { useStatusStore } from '@/composables/useStatus'
 import { useToasts } from '@/composables/useToasts'
 import { usePinWait } from '@/composables/usePinWait'
+import { useAccounts } from '@/composables/useAccounts'
 import PinDialog from '@/components/settings/PinDialog.vue'
 import ToastStack from '@/components/layout/ToastStack.vue'
 import type { PadName } from '@/lib/padIntent'
@@ -31,6 +32,7 @@ import { screensaverChoice } from '@/lib/screensaver'
 
 const status = useStatusStore()
 const toasts = useToasts()
+const players = useAccounts()
 
 const route = ref(parseHash())
 // Android gives the screen to the emulator by itself, and tells the app nothing
@@ -363,6 +365,8 @@ const menus = useKioskMenu({
   } }),
   videos: () => ({ on: videosWanted.value, able: canPlayVideo.value }),
   setVideos: (on) => status.saveConfig({ ui: { big_picture_videos: on } }),
+  accounts: () => ({ all: players.accounts.value, current: players.current.value, switching: players.switching.value }),
+  useAccount: players.use,
   changed: refreshGames,
   say: (text, tone) => { toasts.toast(firstLine(text), tone, tone === 'bad' ? 8000 : 3500) },
 })

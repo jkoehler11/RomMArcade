@@ -1137,7 +1137,7 @@ impl Game<'_> {
         let hash = or_empty(stored.get("content_hash"));
         let hash = if hash.is_empty() { &save.hash } else { &hash };
         self.agree(save, hash, &stored["id"])?;
-        log(format!(
+        self.log(format!(
             "uploaded {name} ({}) for rom {}",
             save.slot, self.id
         ));

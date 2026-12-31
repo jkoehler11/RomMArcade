@@ -67,6 +67,12 @@ fn log(line: String) {
     println!("rommarcade: {line}");
 }
 
+/// In the app's log too, not only on a console nobody has open (#439).
+fn note(core: &CoreState, line: String) {
+    core.downloads.log(&line);
+    log(line);
+}
+
 /// The exit code once the process has ended; `None` while it runs.
 fn ended(process: &Process) -> Option<i32> {
     match lock(process).try_wait() {
@@ -808,9 +814,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         None => None,
     };
     phases.mark("state");
-    // In the app's log, not only on a console nobody has open.
-    let told = format!("play rom {rom_id}: {}", phases.1.join(", "));
-    core.downloads.log(&told);
+    note(core, format!("play rom {rom_id}: {}", phases.1.join(", ")));
 
     let started = SystemTime::now();
     let cwd = or_empty(plan.get("cwd"));
@@ -859,8 +863,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         "play rom {rom_id} with {} pid={pid}, saves {status}",
         command[0]
     );
-    core.downloads.log(&told);
-    log(told);
+    note(core, told);
     let mut answer = json!({
         "launched": true, "pid": pid, "command": command, "path": installed["path"],
         "play_path": file, "launcher": emulator,
@@ -939,15 +942,21 @@ fn after(core: &CoreState, game: &Game, synced: &Synced, since: Duration) {
     let start = since.as_secs() as i64;
     core.state
         .record_playtime(&game.rom, start, played, Some(now.as_secs() as i64));
-    log(format!("rom {} closed after {played:.0}s", game.id));
+    note(core, format!("rom {} closed after {played:.0}s", game.id));
     std::thread::sleep(WRITING);
     match game.after_play(synced) {
         Ok(0) => {}
-        Ok(sent) => log(format!("save sync: sent {sent} save(s) of rom {}", game.id)),
-        Err(error) => log(format!(
-            "save sync: rom {} is not sent yet: {}",
-            game.id, error.error
-        )),
+        Ok(sent) => note(
+            core,
+            format!("save sync: sent {sent} save(s) of rom {}", game.id),
+        ),
+        Err(error) => note(
+            core,
+            format!(
+                "save sync: rom {} is not sent yet: {}",
+                game.id, error.error
+            ),
+        ),
     }
 }
 
