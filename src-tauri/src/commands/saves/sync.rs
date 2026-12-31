@@ -211,7 +211,7 @@ fn seen(inventory: &Inventory) -> Seen {
 }
 
 /// A game without the app's state, for a thread that outlives its launch.
-pub(in crate::commands) type Parts = (RomMClient, String, Who, Value, Value);
+pub(in crate::commands) type Parts = (RomMClient, String, Vec<String>, Who, Value, Value);
 
 /// What a launch leaves for the sync after it.
 pub(in crate::commands) struct Synced {
@@ -305,6 +305,12 @@ pub(in crate::commands) fn read_ahead(core: &CoreState, rom_id: i64) -> Option<A
 }
 
 impl Game<'_> {
+    /// What a sync did is in the app's log, where Settings shows it (#439).
+    pub(super) fn log(&self, line: String) {
+        self.core.downloads.log(&format!("save sync: {line}"));
+        log(line);
+    }
+
     /// Whose a save here is, when it is not this account's.
     fn theirs(&self, save: &LocalSave) -> Option<Owner> {
         let owner = self.record().owner(&self.server, self.id, save);
@@ -391,7 +397,7 @@ impl Game<'_> {
             Err(error) => {
                 out.summary["status"] = json!("error");
                 out.summary["reason"] = json!(error.error);
-                log(format!("rom {} failed: {}", self.id, error.error));
+                self.log(format!("rom {} failed: {}", self.id, error.error));
                 if gate {
                     let message = format!(
                         "Saves did not sync ({}). The emulator was not started.",
@@ -492,7 +498,7 @@ impl Game<'_> {
             summary["status"] = json!("other_account");
             summary["reason"] = json!(format!("The save here is {}'s.", owner.name));
             summary["items"] = steps.iter().map(|step| step.public("", 0)).collect();
-            log(format!(
+            self.log(format!(
                 "rom {}: the save here is another account's",
                 self.id
             ));
@@ -521,7 +527,7 @@ impl Game<'_> {
             summary["status"] = json!("conflict");
             summary["reason"] = json!(first.reason);
             summary["items"] = steps.iter().map(|step| step.public("", 0)).collect();
-            log(format!("conflict for rom {} ({})", self.id, first.slot));
+            self.log(format!("conflict for rom {} ({})", self.id, first.slot));
             if gate {
                 let message = format!(
                     "Your save for {} changed here and on the server. \
@@ -553,7 +559,7 @@ impl Game<'_> {
                     summary["status"] = json!("error");
                     let why = error.error.trim_end_matches('.');
                     summary["reason"] = json!(format!("Could not restore the server save: {why}"));
-                    log(format!("download failed for rom {}: {why}", self.id));
+                    self.log(format!("download failed for rom {}: {why}", self.id));
                     if gate {
                         let message = format!(
                             "{}'s save could not be restored from RomM ({why}). \
@@ -594,7 +600,7 @@ impl Game<'_> {
                     count(summary, "conflicts");
                     summary["status"] = json!("conflict");
                     summary["reason"] = json!("The server copy changed while syncing.");
-                    log(format!("upload conflict for rom {}", self.id));
+                    self.log(format!("upload conflict for rom {}", self.id));
                     if gate {
                         let message = format!(
                             "{}'s save changed on the server while syncing. \
@@ -610,7 +616,7 @@ impl Game<'_> {
                     let why = &error.error;
                     summary["reason"] =
                         json!(format!("The local save could not be uploaded: {why}"));
-                    log(format!("upload failed for rom {}: {why}", self.id));
+                    self.log(format!("upload failed for rom {}: {why}", self.id));
                 }
             }
         }
@@ -702,7 +708,7 @@ impl Game<'_> {
                 None => self.theirs(&save).is_some(),
             };
             if theirs {
-                log(format!(
+                self.log(format!(
                     "rom {}: another account's save is not sent",
                     self.id
                 ));
@@ -724,10 +730,10 @@ impl Game<'_> {
     /// Bind the saves the emulator wrote for the game that just closed: a card
     /// or folder named by a product code says nothing else about its game.
     /// Only ones that changed meanwhile and that no other game has.
-    fn learn(&self, inventory: &Inventory, before: &Seen) -> Result<(), CommandError> {
-        let config = self.config();
-        let mut mine = owned(config, "bindings", self.id);
-        let elsewhere = owned_elsewhere(config, self.id);
+    pub(super) fn learn(&self, inventory: &Inventory, before: &Seen) -> Result<(), CommandError> {
+        let mut mine = self.owned("bindings", self.id);
+        let mut elsewhere = self.owned_elsewhere();
+        elsewhere.extend(self.owned_abroad());
         let now = seen(inventory);
         let written: Vec<String> = inventory
             .artifacts
@@ -745,10 +751,8 @@ impl Game<'_> {
         }
         let count = written.len();
         mine.extend(written);
-        config
-            .set_save_bindings(self.id, &sorted(mine))
-            .map_err(CommandError::from_config)?;
-        log(format!(
+        self.set_owned("bindings", self.id, mine)?;
+        self.log(format!(
             "rom {} now owns {count} save(s) its emulator wrote",
             self.id
         ));
@@ -760,6 +764,7 @@ impl Game<'_> {
         (
             self.client.clone(),
             self.server.clone(),
+            self.names.clone(),
             self.who.clone(),
             self.rom.clone(),
             self.mapping.clone(),
@@ -770,12 +775,13 @@ impl Game<'_> {
 impl<'a> Game<'a> {
     pub(in crate::commands) fn of_parts(
         core: &'a CoreState,
-        (client, server, who, rom, mapping): Parts,
+        (client, server, names, who, rom, mapping): Parts,
     ) -> Self {
         Game {
             core,
             client,
             server,
+            names,
             who,
             id: int_of(rom.get("id")),
             rom,
@@ -886,6 +892,7 @@ mod tests {
             core,
             client: active_client(config).unwrap(),
             server: server_key(config),
+            names: vec![server_key(config)],
             who: Who::Hidden,
             id: 7,
             rom: json!({"id": 7}),
@@ -933,6 +940,21 @@ mod tests {
         let read = read_ahead(&core, 7).map(|read| Ahead { id: 8, ..read });
         let _turn = core.saves.one_at_a_time();
         assert!(game.early(read).is_none(), "another game's saves");
+    }
+
+    #[test]
+    fn a_sync_that_fails_is_in_the_apps_log() {
+        use crate::commands::core::tests::{core_for, stub_log, temp_dir};
+        use crate::domain::downloads::DownloadManager;
+        let dir = temp_dir("sync-log");
+        let (url, _log) = stub_log(vec![(500, json!({"detail": "busy"})); 4]);
+        let mut core = core_for(&dir, &url);
+        let file = dir.join("rommarcade.log");
+        core.downloads = DownloadManager::new(core.state.clone(), Some(file.clone()), None, 1);
+        assert!(game(&core).before_play(false, || None).is_err());
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains("save sync: rom 7 failed: "), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

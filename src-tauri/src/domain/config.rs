@@ -1498,41 +1498,53 @@ impl ConfigStore {
         Ok(self.get())
     }
 
-    pub fn set_save_bindings(&self, rom_id: i64, ids: &[String]) -> Result<(), ConfigError> {
-        self.set_table("bindings", rom_id, ids)
+    /// Store what `decide` makes of the matches kept by game number alone;
+    /// nothing when it has nothing to say.
+    pub fn settle_save_matches(
+        &self,
+        decide: impl FnOnce(&Value) -> Option<Value>,
+    ) -> Result<(), ConfigError> {
+        self.with_data(|data| {
+            if let Some(matches) = decide(data) {
+                data["save_sync"]["by_server"] = matches;
+            }
+            Ok(())
+        })
     }
 
-    pub fn set_save_refusals(&self, rom_id: i64, ids: &[String]) -> Result<(), ConfigError> {
-        self.set_table("refused", rom_id, ids)
-    }
-
-    fn set_table(&self, table_name: &str, rom_id: i64, ids: &[String]) -> Result<(), ConfigError> {
+    /// The saves of one game under `save_sync.by_server.<table>`, the same for
+    /// every id its server goes by; an empty list forgets them.
+    pub fn set_save_matches(
+        &self,
+        table_name: &str,
+        servers: &[String],
+        rom_id: i64,
+        ids: &[String],
+    ) -> Result<(), ConfigError> {
         self.with_data(|data| {
             let root = data.as_object_mut().unwrap();
             let section = root
                 .entry("save_sync".to_string())
                 .or_insert_with(|| json!({}));
             let section_map = section.as_object_mut().unwrap();
-            let mut table = section_map
-                .get(table_name)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            let key = rom_id.to_string();
+            let kept = section_map
+                .entry("by_server".to_string())
+                .or_insert_with(|| json!({}));
+            let mut table = kept[table_name].as_object().cloned().unwrap_or_default();
             let values: Vec<String> = ids
                 .iter()
                 .map(|item| item.trim().to_string())
                 .filter(|item| !item.is_empty())
                 .collect();
-            if values.is_empty() {
-                table.remove(&key);
-            } else {
-                table.insert(
-                    key,
-                    Value::Array(values.into_iter().map(Value::String).collect()),
-                );
+            for server in servers {
+                let key = format!("{server}:{rom_id}");
+                if values.is_empty() {
+                    table.remove(&key);
+                } else {
+                    table.insert(key, json!(values));
+                }
             }
-            section_map.insert(table_name.to_string(), Value::Object(table));
+            kept[table_name] = Value::Object(table);
             Ok(())
         })
     }
@@ -2056,12 +2068,13 @@ mod tests {
     fn save_bindings_can_be_removed_by_an_empty_list() {
         let dir = scratch_dir("bindings");
         let store = ConfigStore::new(Some(dir.join("config.json")));
-        store
-            .set_save_bindings(7, &["a".to_string(), "b".to_string()])
-            .unwrap();
-        assert_eq!(store.get()["save_sync"]["bindings"]["7"], json!(["a", "b"]));
-        store.set_save_bindings(7, &[]).unwrap();
-        assert!(store.get()["save_sync"]["bindings"].get("7").is_none());
+        let servers = ["s".to_string()];
+        let set = |ids: &[String]| store.set_save_matches("bindings", &servers, 7, ids);
+        let kept = || store.get()["save_sync"]["by_server"]["bindings"].clone();
+        set(&["a".to_string(), "b".to_string()]).unwrap();
+        assert_eq!(kept(), json!({"s:7": ["a", "b"]}));
+        set(&[]).unwrap();
+        assert_eq!(kept(), json!({}));
     }
 
     #[test]

@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { api } from '@/api/client'
 import { keys } from '@/api/keys'
 import { machineLabel } from '@/api/machine'
-import type { Emulator, HighScoresResponse, InstallJob, Rom, ScreensaverKind } from '@/api/types'
+import type { Emulator, HighScoresResponse, InstallJob, Rom, ScreensaverKind, ServerAccount } from '@/api/types'
 import type { IconName } from '@/components/ui/icons'
 import { plural } from '@/lib/format'
 import { SCREENSAVERS, screensaverWaits, type ScreensaverChoice } from '@/lib/screensaver'
@@ -52,6 +52,9 @@ interface Deps {
   /** Whether the highlighted game's video plays, and whether this computer can play one. */
   videos: () => { on: boolean; able: boolean }
   setVideos: (on: boolean) => Promise<unknown>
+  /** The RomM accounts signed in here, and which one plays (#679). */
+  accounts: () => { all: ServerAccount[]; current?: ServerAccount; switching: boolean }
+  useAccount: (id: number) => Promise<unknown>
   /** The games on this machine changed. */
   changed: () => Promise<unknown>
   say: (text: string, tone: 'good' | 'bad') => void
@@ -249,7 +252,18 @@ export function useKioskMenu(deps: Deps) {
       at,
       items: () => {
         const videos = deps.videos()
+        const { all, current, switching } = deps.accounts()
         return [
+          // One player has nobody to switch to.
+          ...(all.length > 1 ? [{
+            id: 'account',
+            label: 'Who\'s playing',
+            icon: 'people',
+            hint: switching ? 'Switching…' : current?.name ?? '',
+            // Not disabled meanwhile: the ring is on it, and would be lost.
+            stays: true,
+            run: () => { if (!switching) openAccounts(() => openSystem('account')) },
+          } satisfies MenuItem] : []),
           {
             id: 'videos',
             label: 'Game videos',
@@ -268,6 +282,25 @@ export function useKioskMenu(deps: Deps) {
           },
         ]
       },
+    }
+  }
+
+  function openAccounts(back: () => void): void {
+    const { all, current } = deps.accounts()
+    menu.value = {
+      title: 'Who\'s playing?',
+      back,
+      at: `account-${current?.id}`,
+      items: () => all.map(({ id, name }): MenuItem => ({
+        id: `account-${id}`,
+        label: name,
+        icon: id === current?.id ? 'check' : 'people',
+        hint: id === current?.id ? 'Playing' : '',
+        run: () => {
+          if (id !== current?.id) void change(() => deps.useAccount(id), `Now playing as ${name}.`)
+          back()
+        },
+      })),
     }
   }
 

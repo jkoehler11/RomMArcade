@@ -88,6 +88,9 @@ nothing that installs, removes or changes anything.
 **System**, next to Exit at the top right, has what Big Picture itself does: **Game videos** on or off, and the
 [screensaver](#screensaver). With a controller, go up to Exit and then left. B goes back one menu.
 
+With [several RomM accounts](saves.md#several-accounts-on-one-machine) signed in, **Who's playing** is there too, and
+switches between them. Accounts are added in the app, under Settings, Server.
+
 A cabinet locked with a PIN asks for it first. The PIN opens this menu only: the shelf behind it stays locked, and the
 cabinet locks again when the menu closes, when nobody touches it, or when the screensaver starts.
 

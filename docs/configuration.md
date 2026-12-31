@@ -28,8 +28,12 @@ Without `http://` or `https://` in front, RomMArcade picks one:
 
 A server on your own network with a name like `romm.lan` often has no certificate. Type `http://` in front of it.
 
-You can keep several servers and switch between them. Each server gets its own library and save
-state.
+You can keep several servers and switch between them. Each server gets its own library, save
+state, installed games, play history and play time.
+
+Installs from before RomMArcade kept servers apart go to the server in use when it is first
+updated. On another server, press **Install** on such a game: when the file is here already, with the same name and
+size, it is not downloaded again.
 
 When you switch with **Use**, the form below the list shows that server, and **Save server** changes
 the one marked Active.
@@ -174,7 +178,7 @@ The config folder has `config.json`. The data folder has the rest:
 
 | File or folder | What it is |
 | --- | --- |
-| `state.json` | The list of installed games, play history and play time |
+| `state.json` | The list of installed games, play history and play time, for the first RomM server |
 | `page-settings.json` | Pinned games, how each list is sorted, and the Jukebox's queue |
 | `cache/` | Covers and other pictures. You can delete it; they are fetched again |
 | `rommarcade.log` | What RomMArcade did. **Settings → About → Service log** shows it |
@@ -184,7 +188,7 @@ The config folder has `config.json`. The data folder has the rest:
 | `input-profiles.json` | The controller settings RomMArcade wrote into emulators |
 | `phones.json`, `arcades.json` | [Linked phones and machines](android.md#linking-an-arcade-or-a-desktop) |
 | `cheevos.json` | Your RetroAchievements username and login token, once you signed in |
-| `servers/` | The saves and history of [accounts you added](saves.md#several-accounts-on-one-machine) |
+| `servers/` | The same lists for each other server, and the saves and history of [accounts you added](saves.md#several-accounts-on-one-machine) |
 | `themes/` | [Themes](themes.md) |
 | `hi2txt/` | Where you can put [hi2txt](game-page.md#highscores) |
 | `updates/` | An update while it downloads. Empty otherwise |
@@ -335,7 +339,7 @@ its default, and a value that isn't allowed is ignored or refused.
 | `save_sync.play_gate` | `true` | Hold a game back when its save didn't sync |
 | `save_sync.conflicts` | `block` | `block`, `local`, `server` or `newest` |
 | `save_sync.states_enabled` | `true` | The **States** tab |
-| `save_sync.bindings` | none | Saves you matched to a game by hand |
+| `save_sync.by_server` | none | Which saves belong to which game, for each RomM server. Older versions kept this in `save_sync.bindings` and `save_sync.refused`, which stay as they were |
 | `highscores.enabled` | `true` | The **Highscores** tab |
 | `highscores.decoder`, `highscores.definitions`, `highscores.java`, `highscores.hiscore_dat` | `""` | [Paths for hi2txt](game-page.md#highscores) |
 | `lock.enabled` | `false` | [Kiosk mode](kiosk.md). It also needs a PIN |

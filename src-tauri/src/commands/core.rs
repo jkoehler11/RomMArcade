@@ -132,7 +132,9 @@ impl CoreState {
         let data_dir = crate::domain::paths::data_dir();
         let (players, folder) = (status.clone(), data_dir.clone());
         let own = move || super::accounts::own_folder(players.config(), &folder);
-        let state = Arc::new(StateStore::new(None).with_own(own));
+        let known = status.clone();
+        let servers = move || super::accounts::saved_servers(known.config());
+        let state = Arc::new(StateStore::new(None).with_own(own).with_servers(servers));
         let downloads = DownloadManager::new(
             state.clone(),
             Some(crate::domain::paths::log_path()),
@@ -157,6 +159,8 @@ impl CoreState {
             data_dir.join("update-state.json"),
         ));
         let device_identifier = crate::domain::status::load_device_identifier(&data_dir);
+        let saves = super::saves::SaveState::new(&data_dir);
+        saves.settle(status.config());
         CoreState {
             status,
             state,
@@ -176,7 +180,7 @@ impl CoreState {
             platforms: Default::default(),
             uploads: Default::default(),
             search: Default::default(),
-            saves: super::saves::SaveState::new(&data_dir),
+            saves,
             play: super::play::PlayState::new(&data_dir),
             requests: Default::default(),
             pads: Default::default(),

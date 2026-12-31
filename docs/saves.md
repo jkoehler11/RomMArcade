@@ -96,7 +96,8 @@ Installed games, emulators, BIOS files and the RetroAchievements sign-in are sha
 saves of every other emulator; the check above keeps one account's from being uploaded to another.
 Removing an account keeps its folder, and signing in again picks it up.
 
-Accounts cannot be switched on Android or from Big Picture yet.
+In Big Picture, the switch is **Who's playing** in the [System menu](kiosk.md#the-system-menu). Accounts cannot be
+switched on Android yet.
 
 ## Save states
 
@@ -153,6 +154,14 @@ When EmuLibrary finds one, the Saves tab lists it under **Unclaimed saves for th
 **This one** once and it syncs with that game from then on. For an emulator whose saves EmuLibrary doesn't
 report, the tab says that save sync is not available. Save states are handled separately
 in the **States** tab as manual copies/uploads; they are not auto-synced.
+
+Each RomM server has its own matches, because two servers can give the same number to different games.
+A save matched to a game on one server is still listed on the other, but only **This one** adds it there.
+The same RomM saved under two addresses shares its matches once a game has synced the same save through both.
+
+Matches from before they were kept by server go to the server the game was synced with. With several
+servers, RomMArcade can't always tell whose a match was. It then stays with neither game: the save file
+isn't touched, and the Saves tab lists it again so you can press **This one** on the right server.
 
 ## Settings
 
