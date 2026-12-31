@@ -2,7 +2,7 @@
 //! `rommarcade/saves.py`: which file belongs to which game, the hash RomM
 //! knows it by, and writing a save without losing the one it replaces.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -616,6 +616,9 @@ pub struct Claims {
     pub bound: HashSet<String>,
     /// Bound to other games.
     pub elsewhere: HashSet<String>,
+    /// Bound on another server.  They can still be chosen here, but a file
+    /// name RomM holds does not make one this game's.
+    pub abroad: HashSet<String>,
     /// What RomM calls the saves it holds for this game.
     pub server_names: HashSet<String>,
 }
@@ -736,7 +739,8 @@ pub fn context(rom: &Value, inventory: &Inventory, slot: &str, claims: &Claims) 
         matches_stem(&text(item, "rom_key"), &stem)
             || (item["format"] == "switch-title-save"
                 && title_id.as_deref() == Some(text(item, "title_id").to_uppercase().as_str()))
-            || claims.server_names.contains(&text(item, "filename"))
+            || (claims.server_names.contains(&text(item, "filename"))
+                && !claims.abroad.contains(&id(item)))
     };
     let chosen: Vec<&Value> = usable.iter().filter(mine).copied().collect();
     let mut saves: Vec<_> = chosen
@@ -888,7 +892,72 @@ pub struct SyncRecord {
     lock: Mutex<()>,
 }
 
+/// One save as a server last agreed on it: game, slot, RomM's id, bytes.
+type Agreed = (String, String, String, String);
+
+/// What `save-sync.json` says about the servers themselves.
+#[derive(Default)]
+pub struct Sightings {
+    pub servers: BTreeSet<String>,
+    /// The addresses each was signed in to at.
+    pub urls: HashMap<String, HashSet<String>>,
+    agreed: HashMap<String, HashSet<Agreed>>,
+}
+
+impl Sightings {
+    /// The servers a game of this number was synced with.
+    pub fn synced<'a>(&'a self, rom: &'a str) -> impl Iterator<Item = &'a String> {
+        let held = move |id: &&String| {
+            let rows = self.agreed.get(*id);
+            rows.is_some_and(|rows| rows.iter().any(|row| row.0 == rom))
+        };
+        self.servers.iter().filter(held)
+    }
+
+    /// Whether both hold the same save: one game number, id and content.
+    pub fn agree(&self, one: &str, other: &str) -> bool {
+        let rows = self.agreed.get(one).zip(self.agreed.get(other));
+        rows.is_some_and(|(one, other)| {
+            one.intersection(other)
+                .any(|(_, _, id, hash)| !id.is_empty() && !hash.is_empty())
+        })
+    }
+}
+
 impl SyncRecord {
+    /// The servers this machine synced with, `name` making one of a key.
+    pub fn sightings(&self, name: impl Fn(&str) -> &str) -> Sightings {
+        let data = self.load();
+        let mut out = Sightings::default();
+        let mut at = |server: &str, account: &Value| {
+            let url = text(account, "url");
+            if !url.is_empty() {
+                out.urls.entry(server.into()).or_default().insert(url);
+            }
+            out.servers.insert(server.into());
+        };
+        for (key, account) in data["first"].as_object().into_iter().flatten() {
+            at(name(key), account);
+        }
+        for (key, row) in data["saves"].as_object().into_iter().flatten() {
+            let mut parts = key.splitn(3, '|');
+            let (Some(server), Some(rom), Some(slot)) = (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            let server = name(server);
+            at(server, &row["account"]);
+            let agreed = (
+                rom.to_string(),
+                slot.to_string(),
+                text(row, "save_id"),
+                text(row, "server_hash"),
+            );
+            out.agreed.entry(server.into()).or_default().insert(agreed);
+        }
+        out
+    }
+
     pub fn new(path: PathBuf) -> Self {
         SyncRecord {
             path,

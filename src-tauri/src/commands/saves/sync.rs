@@ -211,7 +211,7 @@ fn seen(inventory: &Inventory) -> Seen {
 }
 
 /// A game without the app's state, for a thread that outlives its launch.
-pub(in crate::commands) type Parts = (RomMClient, String, Who, Value, Value);
+pub(in crate::commands) type Parts = (RomMClient, String, Vec<String>, Who, Value, Value);
 
 /// What a launch leaves for the sync after it.
 pub(in crate::commands) struct Synced {
@@ -730,10 +730,10 @@ impl Game<'_> {
     /// Bind the saves the emulator wrote for the game that just closed: a card
     /// or folder named by a product code says nothing else about its game.
     /// Only ones that changed meanwhile and that no other game has.
-    fn learn(&self, inventory: &Inventory, before: &Seen) -> Result<(), CommandError> {
-        let config = self.config();
-        let mut mine = owned(config, "bindings", self.id);
-        let elsewhere = owned_elsewhere(config, self.id);
+    pub(super) fn learn(&self, inventory: &Inventory, before: &Seen) -> Result<(), CommandError> {
+        let mut mine = self.owned("bindings", self.id);
+        let mut elsewhere = self.owned_elsewhere();
+        elsewhere.extend(self.owned_abroad());
         let now = seen(inventory);
         let written: Vec<String> = inventory
             .artifacts
@@ -751,9 +751,7 @@ impl Game<'_> {
         }
         let count = written.len();
         mine.extend(written);
-        config
-            .set_save_bindings(self.id, &sorted(mine))
-            .map_err(CommandError::from_config)?;
+        self.set_owned("bindings", self.id, mine)?;
         self.log(format!(
             "rom {} now owns {count} save(s) its emulator wrote",
             self.id
@@ -766,6 +764,7 @@ impl Game<'_> {
         (
             self.client.clone(),
             self.server.clone(),
+            self.names.clone(),
             self.who.clone(),
             self.rom.clone(),
             self.mapping.clone(),
@@ -776,12 +775,13 @@ impl Game<'_> {
 impl<'a> Game<'a> {
     pub(in crate::commands) fn of_parts(
         core: &'a CoreState,
-        (client, server, who, rom, mapping): Parts,
+        (client, server, names, who, rom, mapping): Parts,
     ) -> Self {
         Game {
             core,
             client,
             server,
+            names,
             who,
             id: int_of(rom.get("id")),
             rom,
@@ -892,6 +892,7 @@ mod tests {
             core,
             client: active_client(config).unwrap(),
             server: server_key(config),
+            names: vec![server_key(config)],
             who: Who::Hidden,
             id: 7,
             rom: json!({"id": 7}),

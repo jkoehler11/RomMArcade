@@ -33,7 +33,9 @@ use crate::domain::saves::{
     zip_folder, Account, Claims, Context, Inventory, LocalSave, SyncRecord, MAX_UPLOAD, SLOT,
 };
 
+mod matches;
 mod sync;
+use matches::settle;
 #[cfg(target_os = "android")]
 pub(super) use sync::Parts;
 pub(super) use sync::{read_ahead, Ahead, Synced};
@@ -83,6 +85,16 @@ impl Who {
 }
 
 impl SaveState {
+    /// Before another server can be added: with one, every match is its.
+    pub fn settle(&self, config: &ConfigStore) {
+        if let Err(error) = settle(config, &self.record) {
+            log(format!(
+                "the save matches were not updated: {}",
+                error.error
+            ));
+        }
+    }
+
     pub fn new(data_dir: &Path) -> Self {
         SaveState {
             record: SyncRecord::new(data_dir.join("save-sync.json")),
@@ -271,6 +283,8 @@ pub(super) struct Game<'a> {
     core: &'a CoreState,
     pub client: RomMClient,
     server: String,
+    /// Every id the server's save matches may be under.
+    names: Vec<String>,
     who: Who,
     pub id: i64,
     pub rom: Value,
@@ -317,6 +331,8 @@ impl<'a> Game<'a> {
         let active = config.active_server().unwrap_or(Value::Null);
         let rom = fetch_detail_rom(core, &client, rom_id)?;
         let server = server_key(config);
+        settle(config, &core.saves.record)?;
+        let names = matches::names_of_server(config, &core.saves.record, &server);
         let who = who_is(core, &client, &active);
         if let Some(me) = who.account() {
             core.saves.meet(&server, me)?;
@@ -341,6 +357,7 @@ impl<'a> Game<'a> {
             core,
             client,
             server,
+            names,
             who,
             id: rom_id,
             rom,
@@ -379,10 +396,10 @@ impl<'a> Game<'a> {
     }
 
     fn claims(&self, server_names: HashSet<String>) -> Claims {
-        let config = self.config();
         Claims {
-            bound: owned(config, "bindings", self.id),
-            elsewhere: owned_elsewhere(config, self.id),
+            bound: self.owned("bindings", self.id),
+            elsewhere: self.owned_elsewhere(),
+            abroad: self.owned_abroad(),
             server_names,
         }
     }
@@ -533,20 +550,6 @@ fn ids(value: &Value) -> impl Iterator<Item = String> + '_ {
         .filter(|id| !id.is_empty())
 }
 
-/// The ids kept for one game under `bindings` or `refused`.
-fn owned(config: &ConfigStore, table: &str, rom_id: i64) -> HashSet<String> {
-    ids(&config.get()["save_sync"][table][rom_id.to_string()]).collect()
-}
-
-fn owned_elsewhere(config: &ConfigStore, rom_id: i64) -> HashSet<String> {
-    let config = config.get();
-    let Some(table) = config["save_sync"]["bindings"].as_object() else {
-        return HashSet::new();
-    };
-    let others = table.iter().filter(|(key, _)| **key != rom_id.to_string());
-    others.flat_map(|(_, value)| ids(value)).collect()
-}
-
 fn sorted(ids: impl IntoIterator<Item = String>) -> Vec<String> {
     ids.into_iter()
         .collect::<BTreeSet<_>>()
@@ -623,10 +626,13 @@ impl Game<'_> {
     /// Bind the unclaimed cards whose own game name is certain, the same click
     /// an operator would make.
     fn claim_named(&self, offered: &[Value]) -> Result<Vec<Value>, CommandError> {
+        let abroad = self.owned_abroad();
         let titled: Vec<_> = offered
             .iter()
             .map(|row| (or_empty(row.get("id")), or_empty(row.get("title"))))
             .filter(|(id, title)| !id.is_empty() && !title.is_empty())
+            // Another server's game has it, so only a click may add this one.
+            .filter(|(id, _)| !abroad.contains(id))
             .collect();
         let platform = int_of(self.rom.get("platform_id"));
         if titled.is_empty() || platform == 0 {
@@ -639,29 +645,26 @@ impl Game<'_> {
                 return Ok(Vec::new());
             }
         };
-        let config = self.config();
         let mut wanted: BTreeMap<i64, Vec<(String, String)>> = BTreeMap::new();
         for (id, title) in titled {
             let Some(owner) = named_game(&title, &names) else {
                 continue;
             };
             // Taken off that game by hand: a claim would undo it.
-            if !owned(config, "refused", owner).contains(&id) {
+            if !self.owned("refused", owner).contains(&id) {
                 wanted.entry(owner).or_default().push((id, title));
             }
         }
         let mut claimed = Vec::new();
         for (owner, mut cards) in wanted {
-            let mut bound = owned(config, "bindings", owner);
+            let mut bound = self.owned("bindings", owner);
             cards.retain(|(id, _)| !bound.contains(id));
             if cards.is_empty() {
                 continue;
             }
             cards.sort();
             bound.extend(cards.iter().map(|(id, _)| id.clone()));
-            config
-                .set_save_bindings(owner, &sorted(bound))
-                .map_err(CommandError::from_config)?;
+            self.set_owned("bindings", owner, bound)?;
             log(format!("rom {owner} now owns {} more save(s)", cards.len()));
             claimed.push(json!({
                 "rom_id": owner,
@@ -698,16 +701,13 @@ pub fn bind_from(core: &CoreState, rom_id: i64, body: &Value) -> Result<Value, C
         let message = format!("Not a save this machine has: {}.", unknown.join(", "));
         return Err(CommandError::new(400, message));
     }
-    let config = core.status.config();
-    let before = owned(config, "bindings", rom_id);
+    let before = game.owned("bindings", rom_id);
     // Taking a save off a game must outlast the next claim by name.
-    let mut refused = owned(config, "refused", rom_id);
+    let mut refused = game.owned("refused", rom_id);
     refused.extend(before.difference(&chosen).cloned());
     refused.retain(|id| !chosen.contains(id));
-    config
-        .set_save_bindings(rom_id, &sorted(chosen))
-        .and_then(|()| config.set_save_refusals(rom_id, &sorted(refused)))
-        .map_err(CommandError::from_config)?;
+    game.set_owned("bindings", rom_id, chosen)?;
+    game.set_owned("refused", rom_id, refused)?;
     panel(&game)
 }
 
@@ -863,7 +863,7 @@ fn panel(game: &Game) -> Result<Value, CommandError> {
     if !claimed.is_empty() {
         here = find();
     }
-    let bound = owned(config, "bindings", game.id);
+    let bound = game.owned("bindings", game.id);
     let binding = inventory
         .artifacts
         .iter()

@@ -339,7 +339,7 @@ its default, and a value that isn't allowed is ignored or refused.
 | `save_sync.play_gate` | `true` | Hold a game back when its save didn't sync |
 | `save_sync.conflicts` | `block` | `block`, `local`, `server` or `newest` |
 | `save_sync.states_enabled` | `true` | The **States** tab |
-| `save_sync.bindings` | none | Saves you matched to a game by hand |
+| `save_sync.by_server` | none | Which saves belong to which game, for each RomM server. Older versions kept this in `save_sync.bindings` and `save_sync.refused`, which stay as they were |
 | `highscores.enabled` | `true` | The **Highscores** tab |
 | `highscores.decoder`, `highscores.definitions`, `highscores.java`, `highscores.hiscore_dat` | `""` | [Paths for hi2txt](game-page.md#highscores) |
 | `lock.enabled` | `false` | [Kiosk mode](kiosk.md). It also needs a PIN |
