@@ -20,6 +20,7 @@ a{color:var(--accent);text-underline-offset:.2em}
 .btn{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border-radius:12px;background:var(--accent);color:var(--on);font-weight:600;text-decoration:none}
 .btn:hover{filter:brightness(1.1)}
 .ghost{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
+.romm{background:#8b74e8;color:#0b1220} /* RomM's own purple, the theme-color of romm.app */
 .small{min-height:44px;padding:0 18px}
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0 14px}
 
@@ -112,6 +113,7 @@ footer .fine{grid-column:1/-1;max-width:none}
   .phones img+img{margin-bottom:0}
 }
 @media(max-width:600px){
+  .hero .actions{gap:10px}.hero .btn{padding:0 16px}
   .stage{padding-right:0;padding-bottom:64px}
   .phone{width:29%;right:4px}
   .pair{grid-template-columns:minmax(0,1fr)}
