@@ -265,6 +265,8 @@ pub fn run() {
             commands::shelf::core_collection_roms,
             commands::shelf::core_virtual_collection_roms,
             commands::shelf::core_library_refresh,
+            commands::shelf::core_library_read,
+            commands::shelf::core_library_progress,
             commands::core::core_emulation_status,
             commands::core::core_emulation_input,
             commands::core::core_emulation_prepare_input,

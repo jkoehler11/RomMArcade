@@ -17,6 +17,8 @@ import { setupThen } from '@/lib/setupThen'
 import { takePendingLink } from '@/lib/pendingLink'
 import BadServers from '@/components/setup/BadServers.vue'
 import FirstRunFrame from '@/components/setup/FirstRunFrame.vue'
+import LibraryStep from '@/components/setup/LibraryStep.vue'
+import { said } from '@/lib/said'
 
 const props = withDefaults(defineProps<{
   /** The first run: setup is the whole window, in its own frame. */
@@ -31,7 +33,11 @@ const route = useRoute()
 const status = useStatusStore()
 const toasts = useToasts()
 
+// 1 is the server and 2 signing in; the first screens are -1 and 0.
+const LIBRARY = 3
+const FOLDERS = 4
 const step = ref(1)
+const onLibrary = computed(() => step.value === LIBRARY)
 // A code scanned before signing in names the machine's RomM server.
 const url = ref(status.server.value.url || String(route.query.server || ''))
 const name = ref(status.server.value.name || '')
@@ -70,11 +76,12 @@ const machine = ref<Machine | ''>('')
 const tv = isTv()
 const machineOffered = !isPhone() && !tv
 // Where the setup is, for the first-run window's dots: how this machine is
-// played, the server (or the phone, which stands in for it), signing in and
-// game folders.
-const dotCount = computed(() => (machineOffered ? 4 : 3))
+// played, the server (or the phone, which stands in for it), signing in, the
+// library and game folders.  A TV goes on by itself, so it reads its library
+// in Big Picture and has no step for it.
+const dotCount = computed(() => (machineOffered ? 5 : tv ? 3 : 4))
 const dotIndex = computed(() => {
-  const at = step.value === -1 ? 0 : step.value === 0 ? 1 : step.value
+  const at = step.value === -1 ? 0 : step.value === 0 ? 1 : tv && step.value === FOLDERS ? 3 : step.value
   return machineOffered ? at : at - 1
 })
 const wizard = ref<HTMLElement | null>(null)
@@ -112,7 +119,8 @@ function back(): void {
   else if (step.value === 1 && tv && !status.status.value?.configured) void usePhone()
   else if (step.value === 1 && machineOffered && !status.status.value?.configured) void showMachine()
   else if (step.value === 2) step.value = 1
-  else if (step.value === 3) step.value = 2
+  else if (step.value === LIBRARY) step.value = 2
+  else if (step.value === FOLDERS) step.value = tv ? 2 : LIBRARY
 }
 
 function onMachineKey(event: KeyboardEvent): void {
@@ -228,7 +236,7 @@ async function pollLink(): Promise<void> {
     await loadLayout()
     url.value = status.server.value.url || url.value
     setTimeout(() => {
-      if (step.value === 0) void showFolders()
+      if (step.value === 0) void signedInNow()
     }, 1500)
     return
   }
@@ -277,11 +285,16 @@ async function readFilesAllowed(): Promise<void> {
   }
 }
 
+async function signedInNow(): Promise<void> {
+  if (tv) await showFolders()
+  else step.value = LIBRARY
+}
+
 async function showFolders(): Promise<void> {
   await readFilesAllowed()
   if (tv && filesAllowed.value) await finish()
   // Finishing leaves this page; the step is there for when it could not.
-  step.value = 3
+  step.value = FOLDERS
 }
 
 async function allowFiles(): Promise<void> {
@@ -300,7 +313,7 @@ async function allowFiles(): Promise<void> {
 
 /** Back from Android's page, or a computer allowed it meanwhile. */
 async function filesAnswered(): Promise<void> {
-  if (!tv || step.value !== 3 || document.hidden || busy.value || filesAllowed.value) return
+  if (!tv || step.value !== FOLDERS || document.hidden || busy.value || filesAllowed.value) return
   await readFilesAllowed()
   if (filesAllowed.value) await finish()
 }
@@ -356,10 +369,6 @@ async function test(): Promise<void> {
   } finally {
     testing.value = false
   }
-}
-
-function said(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).trim().replace(/[.\s]*$/, '.')
 }
 
 /**
@@ -423,7 +432,7 @@ async function signIn(): Promise<void> {
     await api.saveConfig({ server: { url: url.value.trim(), name: name.value.trim(), auth }, ...started.value })
     await status.load()
     await loadLayout()
-    await showFolders()
+    await signedInNow()
   } catch (error) {
     const refused = error instanceof ApiError && [401, 403].includes(error.status)
     const what = mode.value === 'token'
@@ -467,7 +476,7 @@ async function poll(): Promise<void> {
       pairState.value = `Paired as ${result.user?.username || 'a RomM user'}`
       await status.load()
       await loadLayout()
-      await showFolders()
+      await signedInNow()
       return
     }
     if (result.status === 'denied' || result.status === 'expired') {
@@ -563,9 +572,12 @@ onMounted(async () => {
     url.value = status.server.value.url || url.value
     name.value = status.server.value.name || name.value
     // An address that can't be used comes first.  Closed half way: on to
-    // signing in, unless that was done.
-    step.value = activeServer()?.problem ? 1 : props.firstRun && !signedIn() ? 2 : 3
-    if (step.value === 3) {
+    // signing in, unless that was done, and then the library.  Run again from
+    // Settings, it opens on the folders.
+    if (activeServer()?.problem) step.value = 1
+    else if (props.firstRun && !signedIn()) step.value = 2
+    else step.value = props.firstRun && !tv ? LIBRARY : FOLDERS
+    if (step.value >= LIBRARY) {
       await loadLayout()
       if (tv && props.firstRun) await showFolders()
       else await readFilesAllowed()
@@ -608,11 +620,12 @@ onBeforeUnmount(() => {
       <div v-if="!props.firstRun" class="boot-mark"><span>RomM</span><span>Arcade</span></div>
       <h1 class="page-title">{{ step === -1 ? 'How will you play?' : 'Let\'s connect your library' }}</h1>
       <p v-if="step === -1" class="page-sub">Pick one with the mouse, the keyboard or a controller. You can change it later in Settings.</p>
-      <p v-else class="page-sub">Three steps: the RomM address, how RomMArcade signs in, and where games live on this machine.</p>
+      <p v-else class="page-sub">Four steps: the RomM address, how RomMArcade signs in, your library, and where games live on this machine.</p>
       <ol v-if="step !== -1" class="setup-steps">
         <li :class="{ active: step <= 1, done: step > 1 }">Server</li>
         <li :class="{ active: step === 2, done: step > 2 }">Sign in</li>
-        <li :class="{ active: step === 3 }">Game folders</li>
+        <li :class="{ active: onLibrary, done: step > LIBRARY }">Library</li>
+        <li :class="{ active: step === FOLDERS }">Game folders</li>
       </ol>
     </header>
 
@@ -752,6 +765,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <LibraryStep v-else-if="onLibrary" @back="back" @next="showFolders" />
+
     <div v-else-if="isTv()" class="card setup-card files-card" data-test="tv-files">
       <h2>Let emulators open your games</h2>
       <template v-if="!filesAllowed">
@@ -776,7 +791,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="card setup-card">
-      <h2>3 · Where games live</h2>
+      <h2>4 · Where games live</h2>
       <p class="sub">EmuLibrary keeps ROMs, BIOS, saves, states and tools in one root. Its defaults follow your OS; change them here if you keep a library elsewhere.</p>
 
       <template v-if="layout">
@@ -798,11 +813,10 @@ onBeforeUnmount(() => {
           <div class="fact wide"><div class="k">States</div><div class="v mono" :title="layout.states_root">{{ layout.states_root }}</div></div>
         </div>
       </template>
-      <p v-if="emptyLibrary" class="hint" data-test="empty-library">RomM is connected, but it has no games yet. Finish here, then add games in RomM; they show up in RomMArcade by themselves.</p>
       <p v-if="!layout" class="note">EmuLibrary is not available, so game folders cannot be chosen here. The library still browses; installs stay off until a provider is installed.</p>
 
       <div class="row end" style="margin-top:18px">
-        <button class="btn ghost" type="button" @click="step = 2">Back</button>
+        <button class="btn ghost" type="button" @click="back">Back</button>
         <button class="btn primary" type="button" :disabled="busy" @click="finish">
           <span v-if="busy" class="spinner" /><AppIcon v-else name="play" /> Enter the arcade
         </button>

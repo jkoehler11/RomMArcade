@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
   linkClose: vi.fn(),
   emulationLayout: vi.fn(),
   saveConfig: vi.fn(),
+  readLibrary: vi.fn(async () => ({ games: 3, platforms: 1 })),
+  libraryProgress: vi.fn(),
 }))
 vi.mock('@/api/client', () => ({ api }))
 
@@ -87,7 +89,7 @@ describe('SetupView, set up with your phone', () => {
     expect(wrapper.find('#setupUrl').exists()).toBe(true)
   })
 
-  it('follows the pairing to linked and goes on to the game folders', async () => {
+  it('follows the pairing to linked and goes on to the library and the game folders', async () => {
     route.query = { phone: '1' }
     api.linkStatus
       .mockResolvedValueOnce({ phase: 'pairing', server: 'https://romm.home', user_code: 'WXYZ-1234' })
@@ -101,7 +103,10 @@ describe('SetupView, set up with your phone', () => {
     expect(wrapper.get('[data-test="link-line"]').text()).toBe('Linked to https://romm.home as james')
     expect(load).toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1500)
-    expect(wrapper.text()).toContain('3 · Where games live')
+    expect(wrapper.get('[data-test="library-total"]').text()).toBe('3 games on 1 platform')
+    await wrapper.get('[data-test="library-next"]').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.text()).toContain('4 · Where games live')
   })
 
   it('says when the phone declined and offers a new code', async () => {

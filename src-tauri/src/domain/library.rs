@@ -569,10 +569,12 @@ pub struct FetchReport {
 /// Build the games-only library snapshot with the same request pattern as
 /// Python's `_build_library`: 500-row pages, `with_files=true`, provider
 /// metadata off.  One page first; only when RomM reports more does it fetch the
-/// remaining offsets (a 2,300-game library is five requests).
+/// remaining offsets (a 2,300-game library is five requests).  `progress` hears
+/// how many entries were read, and of how many, after each page.
 pub fn fetch_library(
     client: &RomMClient,
     max_library: usize,
+    progress: &dyn Fn(usize, usize),
     log: Option<&mut dyn FnMut(&str)>,
 ) -> Result<FetchReport, RomMError> {
     let started = Instant::now();
@@ -605,8 +607,10 @@ pub fn fetch_library(
         .unwrap_or(first_items.len() as u64) as usize;
     let step = first_items.len();
     let mut batches: Vec<(u32, Vec<Value>)> = vec![(0, first_items)];
+    let limit = total.min(max_library);
+    let mut read = step;
+    progress(read.min(limit), limit);
     if step > 0 && total > 0 {
-        let limit = total.min(max_library);
         let mut offset = step;
         while offset < limit {
             let page = fetch_page(client, offset as u32, &mut requests)?;
@@ -615,6 +619,8 @@ pub fn fetch_library(
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
+            read += items.len();
+            progress(read.min(limit), limit);
             batches.push((offset as u32, items));
             offset += step;
         }
@@ -1250,7 +1256,10 @@ mod tests {
         let client = RomMClient::new(&base, None, true, None).unwrap();
         let mut logged: Vec<String> = Vec::new();
         let mut logger = |message: &str| logged.push(message.to_string());
-        let report = fetch_library(&client, MAX_LIBRARY, Some(&mut logger)).unwrap();
+        let steps = std::cell::RefCell::new(Vec::new());
+        let progress = |read, total| steps.borrow_mut().push((read, total));
+        let report = fetch_library(&client, MAX_LIBRARY, &progress, Some(&mut logger)).unwrap();
+        assert_eq!(steps.take(), [(500, 1234), (1000, 1234), (1234, 1234)]);
         let requests = seen.lock().unwrap().clone();
         assert_eq!(requests.len(), 3, "one page plus two offsets: {requests:?}");
         assert_eq!(report.requests, 3);
@@ -1270,7 +1279,7 @@ mod tests {
     fn a_short_library_is_one_request() {
         let (base, seen) = stub_romm(3);
         let client = RomMClient::new(&base, None, true, None).unwrap();
-        let report = fetch_library(&client, MAX_LIBRARY, None).unwrap();
+        let report = fetch_library(&client, MAX_LIBRARY, &|_, _| (), None).unwrap();
         assert_eq!(report.requests, 1);
         assert_eq!(seen.lock().unwrap().len(), 1);
         assert_eq!(report.total, 3);

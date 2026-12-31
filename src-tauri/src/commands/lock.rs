@@ -83,6 +83,7 @@ const OPEN_COMMANDS: &[&str] = &[
     "core_history",
     "core_installs",
     "core_library",
+    "core_library_progress",
     "core_lock_status",
     "core_log_tail",
     "core_music_facets",
@@ -371,6 +372,7 @@ mod tests {
             "core_update_dismiss",
             "core_update_install",
             "core_library_refresh",
+            "core_library_read",
             "core_window_action",
         ]
         .into_iter()

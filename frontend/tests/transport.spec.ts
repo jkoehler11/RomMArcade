@@ -148,6 +148,8 @@ describe('Rust core transport mapping', () => {
       command: 'core_library_refresh',
       args: {},
     })
+    expect(routeToCommand('GET', '/api/library/read')).toEqual({ command: 'core_library_read', args: {} })
+    expect(routeToCommand('GET', '/api/library/progress')).toEqual({ command: 'core_library_progress', args: {} })
     expect(routeToCommand('GET', '/api/update')).toEqual({ command: 'core_update_get', args: {} })
     expect(routeToCommand('POST', '/api/update/check', { force: false })).toEqual({
       command: 'core_update_check',

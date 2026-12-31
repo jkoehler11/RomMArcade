@@ -569,6 +569,12 @@ export function routeToCommand(
   if (upper === 'GET' && path === '/api/genre-shelves') {
     return invocation('core_genre_shelves', { query: pairs(url) })
   }
+  if (upper === 'GET' && path === '/api/library/read') {
+    return invocation('core_library_read', {})
+  }
+  if (upper === 'GET' && path === '/api/library/progress') {
+    return invocation('core_library_progress', {})
+  }
   if (upper === 'POST' && path === '/api/library/refresh') {
     return invocation('core_library_refresh', {})
   }
