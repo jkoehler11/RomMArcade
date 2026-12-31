@@ -319,6 +319,12 @@ export const CHANGES: Record<string, Change[]> = {
   ],
   // The guides, and advice shown only when EmuLibrary is missing.
   '0.32.4': [],
+  '0.33.0': [
+    { text: 'Each RomM server has its own installed games, play time and save matches. Games installed before this update are on the server that was in use when it first started.' },
+    { text: 'Big Picture can switch RomM accounts: open System, next to Exit, and choose Who\'s playing. It is there when several accounts are signed in.', bigPicture: true },
+    { text: 'The first-run setup shows your library being read, and lets you pick a theme and how much the app moves. Settings, Run setup again opens it.' },
+    { text: 'A save sync that failed is in the service log, under Settings, About.' },
+  ],
 
   // Shipped with no user-visible change: a suppressed card, a release fixture
   // and a migration fix.  The empty list is the point (#325).
