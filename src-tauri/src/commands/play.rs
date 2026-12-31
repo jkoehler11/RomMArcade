@@ -18,6 +18,7 @@ use super::emulation::away;
 use super::saves::{read_ahead, Ahead, Game, Synced};
 use super::states;
 use crate::domain::config::truthy;
+use crate::domain::state::Files;
 use crate::domain::{discs, displays, inputs, launching, start_button};
 use crate::native::emulibrary::EmuLibrary;
 
@@ -564,6 +565,8 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
     });
     let ahead = move || -> Option<Ahead> { ahead?.join().ok()? };
     let game = Game::open(core, rom_id)?;
+    // The time goes to whoever started it, whatever server is in use by then.
+    let files = core.state.here();
     let refused = |message: String| {
         let mut error = CommandError::new(409, message);
         error.extra.insert("rom_id".into(), json!(rom_id));
@@ -890,7 +893,7 @@ fn play(core: &Arc<CoreState>, rom_id: i64, asked: &Asked) -> Result<Value, Comm
         let closing = Closing::new(&core.play.closing);
         core.play.finish(&process);
         let game = Game::of_parts(&core, parts);
-        after(&core, &game, &synced, since);
+        after(&core, &game, &synced, &files, since);
         drop(closing);
         awards(&core, &game);
     });
@@ -935,13 +938,13 @@ fn watch_start(core: &Arc<CoreState>, process: &Process) {
 }
 
 /// The emulator has closed: keep the time and send the save.
-fn after(core: &CoreState, game: &Game, synced: &Synced, since: Duration) {
+fn after(core: &CoreState, game: &Game, synced: &Synced, files: &Files, since: Duration) {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.unwrap_or_default();
     let played = now.saturating_sub(since).as_secs_f64();
     let start = since.as_secs() as i64;
     core.state
-        .record_playtime(&game.rom, start, played, Some(now.as_secs() as i64));
+        .record_playtime_in(files, &game.rom, start, played, Some(now.as_secs() as i64));
     note(core, format!("rom {} closed after {played:.0}s", game.id));
     std::thread::sleep(WRITING);
     match game.after_play(synced) {

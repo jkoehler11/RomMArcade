@@ -132,7 +132,9 @@ impl CoreState {
         let data_dir = crate::domain::paths::data_dir();
         let (players, folder) = (status.clone(), data_dir.clone());
         let own = move || super::accounts::own_folder(players.config(), &folder);
-        let state = Arc::new(StateStore::new(None).with_own(own));
+        let known = status.clone();
+        let servers = move || super::accounts::saved_servers(known.config());
+        let state = Arc::new(StateStore::new(None).with_own(own).with_servers(servers));
         let downloads = DownloadManager::new(
             state.clone(),
             Some(crate::domain::paths::log_path()),

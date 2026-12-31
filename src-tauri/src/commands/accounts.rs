@@ -15,18 +15,34 @@ use super::uploads::forget_lists;
 use crate::domain::config::{own_account, truthy, ConfigStore};
 use crate::domain::romm::{RomMClient, RomMError};
 use crate::domain::saves::Account;
+use crate::domain::state::{folder_name, Servers};
 
 /// The active account's own folder; `None` for the first account, which uses
 /// the app's and the emulators' usual ones.
 pub fn own_folder(config: &ConfigStore, data: &Path) -> Option<PathBuf> {
     let server = config.active_server()?;
     let user = own_account(&server)?;
-    let id: String = or_empty(server.get("id"))
-        .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
-        .collect();
+    let id = folder_name(&or_empty(server.get("id")));
     let folder = data.join("servers").join(id).join("users");
     Some(folder.join(user.to_string()))
+}
+
+/// The saved servers, for what is kept apart for each.
+pub fn saved_servers(config: &ConfigStore) -> Servers {
+    let config = config.get();
+    let active = or_empty(config.get("active_server"));
+    let rows = config["servers"].as_array().into_iter().flatten();
+    let rows: Vec<(String, String)> = rows
+        .map(|server| (or_empty(server.get("id")), or_empty(server.get("url"))))
+        .collect();
+    Servers {
+        active: rows
+            .iter()
+            .find(|(id, _)| *id == active)
+            .cloned()
+            .unwrap_or_default(),
+        ids: rows.into_iter().map(|(id, _)| id).collect(),
+    }
 }
 
 fn client_for(server: &Value, auth: &Value) -> Result<RomMClient, CommandError> {

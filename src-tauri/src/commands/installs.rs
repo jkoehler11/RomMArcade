@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use super::accounts::saved_servers;
 use super::core::{
     active_client, deeplink_take_payload, downloads_list_payload, emulation_bios_root,
     emulation_core, fetch_detail_rom, firmware_list, focus_main_window, int_of, or_empty,
@@ -218,7 +219,17 @@ pub fn uninstall_from(core: &CoreState, rom_id: i64) -> Result<Value, CommandErr
 /// Ask again for what an earlier run left unfinished.  A game or file that is
 /// gone is dropped; while RomM cannot be reached it waits for the next run.
 pub fn resume(core: &CoreState) {
+    let servers = saved_servers(core.status.config());
     for entry in core.downloads.left() {
+        let server = or_empty(entry.get("server"));
+        if !server.is_empty() && server != servers.active.0 {
+            // Its numbers mean other games on this server.  It waits for its
+            // own, unless that one is gone.
+            if !servers.ids.contains(&server) {
+                core.downloads.settle_left(&or_empty(entry.get("id")));
+            }
+            continue;
+        }
         let name = or_empty(entry.get("name"));
         let asked = if entry["kind"] == "rom" {
             install_from(core, &entry).map(|mut answer| answer["download"].take())
@@ -317,6 +328,30 @@ mod tests {
         assert!(
             glob("a*b*c", "aXbYc") && !glob("a*b*c", "acb") && glob("a", "A") && !glob("a", "ab")
         );
+    }
+
+    #[test]
+    fn an_install_left_by_another_server_waits_for_it() {
+        use crate::commands::core::tests::{core_for, stub_log};
+        use crate::domain::downloads::DownloadManager;
+        let dir = temp_dir("resume-servers");
+        let (url, asked) = stub_log(vec![]);
+        let mut core = core_for(&dir, &url);
+        let config = core.status.config();
+        config
+            .add_server("http://two", None, "", false, Some("srv2"))
+            .unwrap();
+        let file = dir.join("transfers.json");
+        let left = |id: &str, server: &str| json!({"id": id, "kind": "rom", "rom_id": 7, "name": "Game", "server": server});
+        let rows = json!([left("j-1", "srv2"), left("j-2", "gone")]);
+        std::fs::write(&file, rows.to_string()).unwrap();
+        core.downloads = DownloadManager::new(core.state.clone(), None, Some(file), 1);
+        resume(&core);
+        let left = core.downloads.left();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0]["id"], "j-1");
+        assert!(core.downloads.list().is_empty() && asked.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

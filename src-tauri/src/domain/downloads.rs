@@ -22,7 +22,7 @@ use crate::domain::naming::{bios_target, install_path, is_multi_file, rom_file, 
 use crate::domain::program::run;
 use crate::domain::romm::{RomMClient, RomMError};
 use crate::domain::saves::parse_iso;
-use crate::domain::state::StateStore;
+use crate::domain::state::{Files, StateStore};
 
 /// A job in one of these states owns its destination.
 const ACTIVE: [&str; 4] = ["queued", "downloading", "verifying", "extracting"];
@@ -56,8 +56,9 @@ const PARTIALS: [&str; 6] = [
     ".extracting",
 ];
 /// What a job keeps on disk: enough to ask RomM for the rest again.
-const SAVED: [&str; 13] = [
+const SAVED: [&str; 14] = [
     "id",
+    "server",
     "kind",
     "name",
     "platform",
@@ -569,6 +570,8 @@ enum Work {
     Rom {
         rom: Value,
         platform: String,
+        /// The list it goes on: the server's it was asked of.
+        files: Files,
     },
     Firmware(Value),
     /// Firmware that is many files, fetched and shown as one.
@@ -744,8 +747,17 @@ impl DownloadManager {
 
     /// The newest jobs first.
     pub fn list(&self) -> Vec<Value> {
+        let here = self.0.state.server();
         let queue = lock(&self.0.queue);
-        queue.jobs.iter().rev().take(50).map(Job::public).collect()
+        let row = |job: &Job| {
+            let mut row = job.public();
+            // Another server's number is another game here.
+            if row["rom_id"].is_number() && row["server"] != here.as_str() {
+                row["rom_id"] = json!(0);
+            }
+            row
+        };
+        queue.jobs.iter().rev().take(50).map(row).collect()
     }
 
     pub fn active(&self) -> bool {
@@ -754,9 +766,10 @@ impl DownloadManager {
 
     /// Whether this game is still coming in.
     pub fn installing(&self, rom_id: i64) -> bool {
+        let here = self.0.state.server();
         let queue = lock(&self.0.queue);
         let mut jobs = queue.jobs.iter().filter(|job| job.active());
-        jobs.any(|job| job.row["rom_id"] == rom_id)
+        jobs.any(|job| job.row["rom_id"] == rom_id && job.row["server"] == here.as_str())
     }
 
     /// Drop finished and canceled rows; a failed one stays to be read.
@@ -814,6 +827,7 @@ impl DownloadManager {
         let id = format!("j-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
         for (key, value) in [
             ("id", json!(id)),
+            ("server", json!(self.0.state.server())),
             ("received", json!(0)),
             ("status", json!("queued")),
             ("error", json!("")),
@@ -861,9 +875,12 @@ impl DownloadManager {
             .unwrap_or(0);
         // Checked and added under one lock: two clicks must not make two
         // writers of one file.
+        let files = self.0.state.here();
+        let here = self.0.state.server();
         let mut queue = lock(&self.0.queue);
         let mut running = queue.jobs.iter().filter(|job| job.active());
-        if let Some(job) = running.clone().find(|job| job.row["rom_id"] == rom_id) {
+        let same = |job: &&Job| job.row["rom_id"] == rom_id && job.row["server"] == here.as_str();
+        if let Some(job) = running.clone().find(same) {
             let mut row = job.public();
             row["shared"] = json!(true);
             return Ok(row);
@@ -896,7 +913,26 @@ impl DownloadManager {
                        "existing_name": text(&owner["name"])}),
             ));
         }
-        if let Some(entry) = self.0.state.install_for(rom_id) {
+        let platform = text(&mapping["platform"]);
+        let mut entry = self.0.state.install_for(rom_id);
+        let places = [PathBuf::from(&dest), unpacked(&dest, "")];
+        let other = self.0.state.elsewhere(&places).filter(|_| entry.is_none());
+        if let Some(other) = other {
+            // The same file from two servers is one game, already here.
+            if size == 0 || other["size"].as_u64() != Some(size) {
+                return Err(InstallError::with_payload(
+                    format!(
+                        "{this_game} would overwrite {}, which was installed from another RomM \
+                         server under the same file name. Uninstall it there first.",
+                        shown(&text(&other["name"]), "another game")
+                    ),
+                    json!({"dest_conflict": true, "dest": dest,
+                           "existing_name": text(&other["name"])}),
+                ));
+            }
+            entry = Some(self.0.state.adopt(rom, &other, &platform));
+        }
+        if let Some(entry) = entry {
             let size = entry["size"]
                 .as_u64()
                 .filter(|size| *size > 0)
@@ -924,12 +960,12 @@ impl DownloadManager {
                 gigabytes(size)
             )));
         }
-        let platform = text(&mapping["platform"]);
         let row = json!({"kind": "rom", "name": name, "platform": platform, "dest": dest,
                          "total": size, "rom_id": rom_id});
         let work = Work::Rom {
             rom: rom.clone(),
             platform,
+            files,
         };
         let row = self.add(&mut queue, row, work, client);
         drop(queue);
@@ -1083,7 +1119,11 @@ impl DownloadManager {
             before: 0,
         };
         let ended = match &work {
-            Work::Rom { rom, platform } => fetching.rom(rom, platform, dest, client),
+            Work::Rom {
+                rom,
+                platform,
+                files,
+            } => fetching.rom(rom, platform, files, dest, client),
             Work::Firmware(item) => fetching.firmware(item, dest, client),
             Work::FirmwareSet(items) => fetching.firmware_set(items, client, &self.row(id)),
         };
@@ -1167,6 +1207,7 @@ impl Fetching<'_> {
         &self,
         rom: &Value,
         platform: &str,
+        files: &Files,
         dest: &str,
         client: &RomMClient,
     ) -> Result<(), Stop> {
@@ -1246,7 +1287,7 @@ impl Fetching<'_> {
         self.manager
             .0
             .state
-            .record_install(rom, &installed, size, platform);
+            .record_install_in(files, rom, &installed, size, platform);
         self.manager.log(&format!(
             "installed rom {rom_id} {} -> {installed}",
             rom["name"]
@@ -1767,6 +1808,79 @@ mod tests {
         assert_eq!(add(1, "A.nes").unwrap()["already"], true);
         assert!(!dir.join("roms/B.nes").exists());
         assert_eq!(manager.clear_finished(), 2);
+    }
+
+    #[test]
+    fn two_servers_numbers_are_not_mixed_up_and_one_file_serves_both() {
+        use crate::domain::state::Servers;
+        let stub = stub_server(|_| (200, "x".into(), vec![b'x'; 256 * 1024], true));
+        let dir = temp_dir("two-servers");
+        let active = Arc::new(Mutex::new(("a".to_string(), "http://one".to_string())));
+        let asked = active.clone();
+        let ask = move || Servers {
+            active: asked.lock().unwrap().clone(),
+            ids: vec!["a".into(), "b".into()],
+        };
+        let state = Arc::new(StateStore::new(Some(dir.join("state.json"))).with_servers(ask));
+        let manager =
+            DownloadManager::new(state.clone(), None, Some(dir.join("transfers.json")), 2);
+        let add = |id, file, size| {
+            manager.add_rom(&rom_of(id, file, size), &mapping_of(&dir), client_of(&stub))
+        };
+        let size = 256 * 1024;
+        let first = add(7, "A.nes", size).unwrap();
+        *active.lock().unwrap() = ("b".into(), "http://two".into());
+        // Game 7 here is another game, and not the one that is coming in.
+        assert!(!manager.installing(7));
+        assert_eq!(manager.list()[0]["rom_id"], 0);
+        let second = add(7, "B.nes", size).unwrap();
+        assert_ne!(first["id"], second["id"]);
+        wait_for(|| {
+            [&first, &second].map(|job| status_of(&manager, &job["id"])) == ["done", "done"]
+        });
+        assert!(text(&state.install_for(7).unwrap()["path"]).ends_with("B.nes"));
+
+        // The first server's file: not written over by another game, and not
+        // fetched again for the same one.
+        let refused = add(9, "A.nes", size + 1).unwrap_err();
+        assert_eq!(refused.payload["dest_conflict"], true);
+        assert_eq!(add(9, "A.nes", size).unwrap()["already"], true);
+        assert!(state.install_for(9).is_some());
+        *active.lock().unwrap() = ("a".into(), "http://one".into());
+        assert!(text(&state.install_for(7).unwrap()["path"]).ends_with("A.nes"));
+        assert!(state.install_for(9).is_none());
+    }
+
+    #[test]
+    fn a_game_noted_under_the_wrong_server_moves_to_its_own() {
+        use crate::domain::state::Servers;
+        let stub = stub_server(|_| (200, "x".into(), vec![b'x'; 4], true));
+        let dir = temp_dir("wrong-server");
+        fs::create_dir_all(dir.join("roms")).unwrap();
+        let file = dir.join("roms/A.nes");
+        fs::write(&file, "game").unwrap();
+        let old = StateStore::new(Some(dir.join("state.json")));
+        old.record_install(&rom_of(7, "A.nes", 4), file.to_str().unwrap(), 4, "nes");
+        let active = Arc::new(Mutex::new("a"));
+        let asked = active.clone();
+        let ask = move || {
+            let id = asked.lock().unwrap().to_string();
+            let url = format!("http://{id}");
+            Servers {
+                active: (id, url),
+                ids: vec!["a".into(), "b".into()],
+            }
+        };
+        let state = Arc::new(StateStore::new(Some(dir.join("state.json"))).with_servers(ask));
+        let manager = DownloadManager::new(state.clone(), None, None, 1);
+        assert!(state.install_for(7).is_some());
+        *active.lock().unwrap() = "b";
+        let rom = rom_of(7, "A.nes", 4);
+        let answer = manager.add_rom(&rom, &mapping_of(&dir), client_of(&stub));
+        assert_eq!(answer.unwrap()["already"], true);
+        assert!(state.install_for(7).is_some());
+        *active.lock().unwrap() = "a";
+        assert!(state.install_for(7).is_none());
     }
 
     #[test]
