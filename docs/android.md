@@ -17,6 +17,24 @@ It is a preview: every release carries an APK, and CI builds one on every change
 2. Open it on the phone (Android asks to allow installs from your browser or file manager), or
    install it from a computer with `adb install -r RomMArcade-*-android.apk`.
 
+### With F-Droid
+
+RomMArcade has its own F-Droid repository. It isn't in F-Droid's main catalogue, so add the address once:
+
+1. In the F-Droid app, open **Settings → Repositories** and press **+**.
+2. Scan the QR code on [the repository's page](https://jkoehler11.github.io/RomMArcade/fdroid/repo/), or enter this
+   address:
+
+   ```text
+   https://jkoehler11.github.io/RomMArcade/fdroid/repo?fingerprint=9863d29485e98fb9a873403651f4d3323e659ad66cd281fe6328e192c98675ae
+   ```
+
+3. Search for RomMArcade and install it.
+
+The repository has the version marked **Latest** on the Releases page. On Android 9 and later it installs over a copy
+from there, and the other way round. On Android 7 and 8 the two don't mix: uninstall one before you
+install the other, and update it from where you got it.
+
 ## Updates
 
 RomMArcade looks for a new release by itself, as on the desktop, and offers it when it starts and

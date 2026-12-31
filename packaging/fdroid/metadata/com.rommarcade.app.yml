@@ -1,0 +1,25 @@
+Name: RomMArcade
+AuthorName: James Koehler
+License: MIT
+Categories:
+  - Games
+WebSite: https://jkoehler11.github.io/RomMArcade/
+SourceCode: https://github.com/jkoehler11/RomMArcade
+IssueTracker: https://github.com/jkoehler11/RomMArcade/issues
+Changelog: https://github.com/jkoehler11/RomMArcade/releases
+
+Summary: Play the games on your own RomM server
+Description: |
+  RomMArcade shows the games on your RomM server, installs the ones you pick, starts them in the right emulator and keeps your saves in RomM.
+
+  * Runs on phones, tablets, Google TV and Android TV
+  * Starts games in RetroArch, Dolphin, PPSSPP and other Android emulators
+  * Links to an arcade or a desktop with a QR code, so you can install and play games on it from the phone
+
+  You need your own RomM server and your own games. The Android app is a preview.
+
+AntiFeatures:
+  NonFreeDep:
+    en-US: The QR code scanner uses Google's ML Kit through Play Services.
+  NonFreeAdd:
+    en-US: Some of the emulators it can open or install are not free software.

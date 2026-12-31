@@ -1,0 +1,12 @@
+# fdroidserver's settings. build.sh copies this and adds the keystore's path.
+repo_url: https://jkoehler11.github.io/RomMArcade/fdroid/repo
+repo_name: RomMArcade
+repo_description: >-
+  RomMArcade for Android, from its developer. It has the version marked Latest
+  on GitHub, signed with the same key.
+repo_icon: icon.png
+archive_older: 0
+repo_keyalias: rommarcade
+keystorepass: {env: ANDROID_KEYSTORE_PASSWORD}
+keypass: {env: ANDROID_KEYSTORE_PASSWORD}
+keydname: CN=RomMArcade
