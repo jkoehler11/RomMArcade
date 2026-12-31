@@ -47,7 +47,7 @@ with the reason. Remove it, or use it and correct the address in the form.
 
 ## First-run setup
 
-A computer with no server opens on the setup:
+A computer with no server opens on the setup. A welcome screen says what you need, and then:
 
 1. **How will you play?** Arcade opens in Big Picture every time, Desktop in a window. You can change
    it later in Settings.
@@ -60,8 +60,11 @@ A computer with no server opens on the setup:
    you can try again or go on; if it takes long you can go on while it keeps reading. An empty RomM
    is fine: add games there later. A TV leaves this step out and goes on by itself.
 5. **Game folders.** Keep the folders EmuLibrary found, or choose others.
+6. **The look.** Pick a [theme](themes.md), also from the theme store, and how much the app moves and blurs.
+   **Automatic** decides by this machine's processor. On an arcade the theme is Big Picture's too. A TV
+   leaves this step out.
 
-You can close the window at any step. Once an address is saved, the next start opens on the first
+You can close the window at any step; its close button asks first. Once an address is saved, the next start opens on the first
 step that isn't done.
 
 The setup has a window of its own size. It fills the screen only when you start RomMArcade with
@@ -330,6 +333,7 @@ its default, and a value that isn't allowed is ignored or refused.
 | `emulation.platform_emulators`, `emulation.game_emulators` | none | The emulator you chose for a platform or a game |
 | `library.mode`, `library.root`, `library.bios_root` | `""` | The game folders chosen in the setup |
 | `ui.view`, `ui.sort` | `grid`, `name` | How lists of games open |
+| `ui.perf` | `""` | Effects: `high`, `low`, or empty to decide by this machine's processor |
 | `ui.app_theme`, `ui.big_picture_theme` | `""` | [Themes](themes.md). Empty is the built-in look |
 | `ui.start_big_picture` | `false` | Open in Big Picture every time |
 | `ui.big_picture_videos`, `ui.big_picture_video_sound` | `true`, `false` | Game videos in Big Picture, and their sound |

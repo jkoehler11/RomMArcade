@@ -25,7 +25,9 @@ const props = withDefaults(defineProps<{
   framed?: boolean
   /** False while the window has the whole screen: there is no size to change. */
   sizable?: boolean
-}>(), { movable: false, preview: false, controls: true, framed: false, sizable: true })
+  /** Asked before every close, not only while a download runs. */
+  closeQuestion?: string
+}>(), { movable: false, preview: false, controls: true, framed: false, sizable: true, closeQuestion: '' })
 
 const status = useStatusStore()
 const toasts = useToasts()
@@ -33,6 +35,8 @@ const toasts = useToasts()
 const busy = ref<'' | 'min' | 'max' | 'close'>('')
 const downloads = useDownloadsStore()
 const confirming = ref(false)
+/** What the open question says; a download that ends meanwhile doesn't change it. */
+const asked = ref({ text: '', stay: '', go: '' })
 const notClosed = ref(false)
 const closeBtn = ref<HTMLButtonElement | null>(null)
 const keepRunningBtn = ref<HTMLButtonElement | null>(null)
@@ -220,14 +224,17 @@ function toggleMaximize(): void {
 /**
  * A frameless Close is the app's quit control, so it is as careful as quitting
  * from a menu: a job in flight is named and confirmed, never killed by a stray
- * click (#258).
+ * click (#258).  The first-run setup asks every time (#268).
  */
 function requestClose(): void {
   // A guard belongs above every branch that changes state, not just above the
   // one that sends the request: without this a preview opens a dialog whose
   // confirm button then does nothing.
   if (!props.controls) return
-  if (downloads.busy.value) {
+  if (downloads.busy.value || props.closeQuestion) {
+    asked.value = downloads.busy.value
+      ? { text: 'A download is still running. Close anyway?', stay: 'Keep running', go: 'Close anyway' }
+      : { text: props.closeQuestion, stay: 'Stay here', go: 'Close' }
     confirming.value = true
     // Focus has to be placed inside the dialog or it falls to the document and
     // the next Tab starts at the page top.
@@ -364,9 +371,9 @@ defineExpose({ dragFrom, maximizeFrom, toggleMaximize })
     aria-labelledby="close-confirm-text"
     @keydown.esc.stop.prevent="cancelClose"
   >
-    <span id="close-confirm-text">A download is still running. Close anyway?</span>
-    <button ref="keepRunningBtn" type="button" data-no-drag class="btn" @click="cancelClose">Keep running</button>
-    <button type="button" data-no-drag class="btn primary" @click="confirmClose">Close anyway</button>
+    <span id="close-confirm-text">{{ asked.text }}</span>
+    <button ref="keepRunningBtn" type="button" data-no-drag class="btn" @click="cancelClose">{{ asked.stay }}</button>
+    <button type="button" data-no-drag class="btn primary" @click="confirmClose">{{ asked.go }}</button>
   </div>
   <span v-if="notClosed" class="close-alert" role="alert">{{ props.framed ? NOT_CLOSED_FRAMED : NOT_CLOSED_FRAMELESS }}</span>
   <span v-if="props.preview" class="preview-chip" title="Preview mode">Preview</span>

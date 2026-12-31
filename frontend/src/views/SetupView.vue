@@ -18,6 +18,7 @@ import { takePendingLink } from '@/lib/pendingLink'
 import BadServers from '@/components/setup/BadServers.vue'
 import FirstRunFrame from '@/components/setup/FirstRunFrame.vue'
 import LibraryStep from '@/components/setup/LibraryStep.vue'
+import LookStep from '@/components/setup/LookStep.vue'
 import { said } from '@/lib/said'
 
 const props = withDefaults(defineProps<{
@@ -33,11 +34,16 @@ const route = useRoute()
 const status = useStatusStore()
 const toasts = useToasts()
 
-// 1 is the server and 2 signing in; the first screens are -1 and 0.
+// 1 is the server and 2 signing in; before those come the welcome, how this
+// machine is played (-1) and the phone (0).
+const WELCOME = -2
 const LIBRARY = 3
 const FOLDERS = 4
+const LOOK = 5
 const step = ref(1)
+const onWelcome = computed(() => step.value === WELCOME)
 const onLibrary = computed(() => step.value === LIBRARY)
+const onLook = computed(() => step.value === LOOK)
 // A code scanned before signing in names the machine's RomM server.
 const url = ref(status.server.value.url || String(route.query.server || ''))
 const name = ref(status.server.value.name || '')
@@ -74,15 +80,16 @@ let pairStarted = 0
 type Machine = 'arcade' | 'desktop'
 const machine = ref<Machine | ''>('')
 const tv = isTv()
+const opensBigPicture = computed(() => Boolean(then) || machine.value === 'arcade')
 const machineOffered = !isPhone() && !tv
-// Where the setup is, for the first-run window's dots: how this machine is
-// played, the server (or the phone, which stands in for it), signing in, the
-// library and game folders.  A TV goes on by itself, so it reads its library
-// in Big Picture and has no step for it.
-const dotCount = computed(() => (machineOffered ? 5 : tv ? 3 : 4))
+// Where the setup is, for the first-run window's dots: the welcome, how this
+// machine is played, the server (or the phone, which stands in for it),
+// signing in, the library, game folders and the look.  A TV goes on by itself:
+// it has the server, signing in and file access.
+const dotCount = tv ? 3 : 7
 const dotIndex = computed(() => {
-  const at = step.value === -1 ? 0 : step.value === 0 ? 1 : tv && step.value === FOLDERS ? 3 : step.value
-  return machineOffered ? at : at - 1
+  if (tv) return step.value === FOLDERS ? 2 : Math.max(0, step.value - 1)
+  return step.value < 0 ? step.value - WELCOME : Math.max(1, step.value) + 1
 })
 const wizard = ref<HTMLElement | null>(null)
 const choosing = ref(false)
@@ -102,6 +109,12 @@ async function chooseMachine(choice: Machine): Promise<void> {
   }
 }
 
+async function showWelcome(): Promise<void> {
+  step.value = WELCOME
+  await nextTick()
+  wizard.value?.querySelector<HTMLElement>('[data-test="welcome-start"]')?.focus()
+}
+
 function focusMachine(choice: Machine): void {
   wizard.value?.querySelector<HTMLElement>(`[data-machine="${choice}"]`)?.focus()
 }
@@ -115,12 +128,14 @@ async function showMachine(): Promise<void> {
 
 /** One step back, as B on a pad does. */
 function back(): void {
-  if (step.value === 0) void withoutPhone()
+  if (step.value === -1 && props.firstRun) void showWelcome()
+  else if (step.value === 0) void withoutPhone()
   else if (step.value === 1 && tv && !status.status.value?.configured) void usePhone()
   else if (step.value === 1 && machineOffered && !status.status.value?.configured) void showMachine()
   else if (step.value === 2) step.value = 1
   else if (step.value === LIBRARY) step.value = 2
   else if (step.value === FOLDERS) step.value = tv ? 2 : LIBRARY
+  else if (step.value === LOOK) step.value = FOLDERS
 }
 
 function onMachineKey(event: KeyboardEvent): void {
@@ -505,6 +520,26 @@ async function loadLayout(): Promise<void> {
   }
 }
 
+async function saveFolders(): Promise<void> {
+  // Without file access a TV has nowhere to make the folders yet; the first
+  // install asks again.
+  if (layout.value && preset.value && filesAllowed.value) {
+    await api.setEmulationLayout({ preset: preset.value, root: root.value.trim(), create: true })
+  }
+}
+
+async function showLook(): Promise<void> {
+  busy.value = true
+  try {
+    await saveFolders()
+    step.value = LOOK
+  } catch (error) {
+    toasts.toast(error instanceof Error ? error.message : String(error), 'bad')
+  } finally {
+    busy.value = false
+  }
+}
+
 async function next(): Promise<void> {
   if (step.value === 1) {
     await saveServer()
@@ -524,13 +559,10 @@ async function next(): Promise<void> {
 async function finish(): Promise<void> {
   busy.value = true
   try {
-    // Without file access a TV has nowhere to make the folders yet; the first
-    // install asks again.
-    if (layout.value && preset.value && filesAllowed.value) {
-      await api.setEmulationLayout({ preset: preset.value, root: root.value.trim(), create: true })
-    }
+    if (tv) await saveFolders()
     if (props.firstRun) await api.saveConfig({ setup: { finished: true } })
     await status.load()
+    status.applyDisplayMode?.()
     toasts.toast('RomMArcade is ready', 'good')
     // What the command line asked for comes before what was picked here.
     if (then === 'kiosk') {
@@ -561,7 +593,9 @@ onMounted(async () => {
     return
   }
   if (machineOffered && !status.status.value?.configured && route.query.phone !== '1') {
-    await showMachine()
+    // Closed after the first question: the welcome has been read.
+    if (props.firstRun && !machine.value) await showWelcome()
+    else await showMachine()
     return
   }
   if (phoneOffered && route.query.phone === '1' && !status.status.value?.configured) {
@@ -618,18 +652,33 @@ onBeforeUnmount(() => {
   <div ref="wizard" class="setup-wizard" :class="{ 'first-run-wizard': props.firstRun, 'tv-wizard': tv }">
     <header v-if="!tv" class="setup-head">
       <div v-if="!props.firstRun" class="boot-mark"><span>RomM</span><span>Arcade</span></div>
-      <h1 class="page-title">{{ step === -1 ? 'How will you play?' : 'Let\'s connect your library' }}</h1>
-      <p v-if="step === -1" class="page-sub">Pick one with the mouse, the keyboard or a controller. You can change it later in Settings.</p>
-      <p v-else class="page-sub">Four steps: the RomM address, how RomMArcade signs in, your library, and where games live on this machine.</p>
-      <ol v-if="step !== -1" class="setup-steps">
+      <h1 class="page-title">{{ onWelcome ? 'Welcome to RomMArcade' : step === -1 ? 'How will you play?' : 'Let\'s connect your library' }}</h1>
+      <p v-if="onWelcome" class="page-sub">It shows the games on your RomM server, puts the ones you pick on this machine, and starts them in the right emulator.</p>
+      <p v-else-if="step === -1" class="page-sub">Pick one with the mouse, the keyboard or a controller. You can change it later in Settings.</p>
+      <p v-else class="page-sub">Five steps: the RomM address, how RomMArcade signs in, your library, where games live on this machine, and how it looks.</p>
+      <ol v-if="step >= 0" class="setup-steps">
         <li :class="{ active: step <= 1, done: step > 1 }">Server</li>
         <li :class="{ active: step === 2, done: step > 2 }">Sign in</li>
         <li :class="{ active: onLibrary, done: step > LIBRARY }">Library</li>
-        <li :class="{ active: step === FOLDERS }">Game folders</li>
+        <li :class="{ active: step === FOLDERS, done: step > FOLDERS }">Game folders</li>
+        <li :class="{ active: onLook }">Look</li>
       </ol>
     </header>
 
-    <div v-if="step === -1" class="setup-card machine-cards" role="group" aria-label="How will you play?" @keydown="onMachineKey">
+    <div v-if="onWelcome" class="card setup-card" data-test="welcome">
+      <h2>What you need</h2>
+      <ul class="needs">
+        <li><strong>A RomM server that is running.</strong> Have its address ready, the one you open in a browser.</li>
+        <li><strong>A way to sign in to it.</strong> Your RomM account, a client token, or the RomMArcade app on your phone.</li>
+        <li><strong>Room for the games you install.</strong> The setup shows which folder they go to.</li>
+      </ul>
+      <p class="hint">You can close the setup and finish it later.</p>
+      <div class="row end" style="margin-top:18px">
+        <button class="btn primary" type="button" data-test="welcome-start" @click="showMachine">Get started <AppIcon name="arrow" /></button>
+      </div>
+    </div>
+
+    <div v-else-if="step === -1" class="setup-card machine-cards" role="group" aria-label="How will you play?" @keydown="onMachineKey">
       <button
         type="button"
         class="machine-card"
@@ -767,6 +816,8 @@ onBeforeUnmount(() => {
 
     <LibraryStep v-else-if="onLibrary" @back="back" @next="showFolders" />
 
+    <LookStep v-else-if="onLook" :arcade="opensBigPicture" :busy="busy" @back="back" @done="finish" />
+
     <div v-else-if="isTv()" class="card setup-card files-card" data-test="tv-files">
       <h2>Let emulators open your games</h2>
       <template v-if="!filesAllowed">
@@ -817,8 +868,8 @@ onBeforeUnmount(() => {
 
       <div class="row end" style="margin-top:18px">
         <button class="btn ghost" type="button" @click="back">Back</button>
-        <button class="btn primary" type="button" :disabled="busy" @click="finish">
-          <span v-if="busy" class="spinner" /><AppIcon v-else name="play" /> Enter the arcade
+        <button class="btn primary" type="button" :disabled="busy" @click="showLook">
+          <span v-if="busy" class="spinner" /> Continue <AppIcon name="arrow" />
         </button>
       </div>
     </div>
@@ -838,6 +889,8 @@ onBeforeUnmount(() => {
 .setup-steps li.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 30%, transparent); }
 .setup-card { padding: 24px; }
 .setup-card h2 { margin: 0 0 4px; font-size: 20px; }
+.needs { margin: 14px 0; padding: 0; list-style: none; display: grid; gap: 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.needs strong { display: block; color: var(--text); }
 .pair-box { display: grid; gap: 8px; justify-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--bg) 40%, transparent); }
 .pair-code { font-family: var(--mono); font-size: 30px; letter-spacing: .18em; color: var(--cyan); }
 .pair-url { font-size: 12.5px; color: var(--muted); word-break: break-all; }
