@@ -198,6 +198,22 @@ describe('WindowControls', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
+  it('asks before every close when it is given a question', async () => {
+    const call = vi.spyOn(api, 'windowAction').mockResolvedValue({ supported: true })
+    useDownloadsStore().jobs.value = []
+    const wrapper = mountBar({ closeQuestion: 'Close the setup?' })
+    const close = () => wrapper.get('button[aria-label="Close"]').trigger('click')
+    await close()
+    expect(wrapper.get('.close-confirm').text()).toContain('Close the setup?')
+    expect(call).not.toHaveBeenCalled()
+    await wrapper.findAll('.close-confirm button')[0].trigger('click')
+    expect(wrapper.find('.close-confirm').exists()).toBe(false)
+    expect(call).not.toHaveBeenCalled()
+    await close()
+    await wrapper.findAll('.close-confirm button')[1].trigger('click')
+    expect(call).toHaveBeenCalledExactlyOnceWith('close')
+  })
+
   it('issues no request from any path when the controls cannot act', async () => {
     // Click, double-click and Enter, not just one button: the double-click on
     // the strip was a fourth caller with no capability check of its own.

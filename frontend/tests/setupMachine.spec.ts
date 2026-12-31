@@ -27,6 +27,8 @@ const api = vi.hoisted(() => ({
   removeServer: vi.fn(),
   readLibrary: vi.fn(),
   libraryProgress: vi.fn(),
+  themes: vi.fn(async () => ({ folder: '', themes: [] })),
+  themeStore: vi.fn(async () => ({ themes: [] })),
 }))
 const { ApiError } = vi.hoisted(() => ({
   ApiError: class ApiError extends Error {
@@ -198,12 +200,35 @@ describe('SetupView, how will you play?', () => {
     expect(wrapper.find('[data-test="first-run"]').exists()).toBe(true)
     expect(wrapper.findAll('.boot-mark')).toHaveLength(1)
     const dots = () => wrapper.findAll('[data-test="first-run-dots"] i')
-    expect(dots()).toHaveLength(5)
+    expect(dots()).toHaveLength(7)
     expect(dots()[0].classes()).toContain('on')
-    await wrapper.get('[data-machine="desktop"]').trigger('click')
+    await wrapper.get('[data-test="welcome-start"]').trigger('click')
     await flushPromises()
     expect(dots()[1].classes()).toContain('on')
-    expect(dots()[0].classes()).toContain('past')
+    await wrapper.get('[data-machine="desktop"]').trigger('click')
+    await flushPromises()
+    expect(dots()[2].classes()).toContain('on')
+    expect(dots()[1].classes()).toContain('past')
+  })
+
+  it('the first run opens on the welcome, once, and a controller gets past it', async () => {
+    const wrapper = render({ firstRun: true })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Welcome to RomMArcade')
+    expect((document.activeElement as HTMLElement).dataset.test).toBe('welcome-start')
+    pad.send!('a')
+    await flushPromises()
+    expect(focused()).toBe('arcade')
+    pad.send!('b-release')
+    await flushPromises()
+    expect(wrapper.find('[data-test="welcome"]').exists()).toBe(true)
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+    config.value = { setup: { machine: 'desktop' } }
+    const again = render({ firstRun: true })
+    await flushPromises()
+    expect(again.find('[data-test="welcome"]').exists()).toBe(false)
+    expect(focused()).toBe('desktop')
   })
 
   it('setup opened from the app is a page in it, without the first-run frame', async () => {
@@ -227,6 +252,7 @@ describe('SetupView, signing in', () => {
   async function signInStep(mode = 'pair') {
     const wrapper = render({ firstRun: true })
     await flushPromises()
+    await wrapper.get('[data-test="welcome-start"]').trigger('click')
     await wrapper.get('[data-machine="desktop"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="without-phone"]').trigger('click')
@@ -265,6 +291,7 @@ describe('SetupView, signing in', () => {
   it('an address that does not answer is not saved unless you say so', async () => {
     const wrapper = render({ firstRun: true })
     await flushPromises()
+    await wrapper.get('[data-test="welcome-start"]').trigger('click')
     await wrapper.get('[data-machine="desktop"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="without-phone"]').trigger('click')
@@ -382,7 +409,11 @@ describe('SetupView, signing in', () => {
     expect(wrapper.find('.whole-screen').exists()).toBe(true)
     await press(wrapper)
     await press(wrapper)
-    expect(api.saveConfig).toHaveBeenCalledWith({ setup: { finished: true } })
+    expect(api.setEmulationLayout).toHaveBeenCalledOnce()
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('5 · How it looks')
+    await press(wrapper)
+    expect(api.saveConfig).toHaveBeenCalledExactlyOnceWith({ setup: { finished: true } })
     expect(go).toHaveBeenCalledWith(page)
   })
 })

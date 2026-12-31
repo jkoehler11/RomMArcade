@@ -60,6 +60,7 @@ const dots = computed(() => Array.from({ length: Math.max(0, props.steps) }, (_,
         ref="chrome"
         :movable="tauriShell || Boolean(status.status.value?.window?.movable)"
         :sizable="!props.fullscreen"
+        close-question="Close the setup? You can finish it later."
         :preview="status.windowPreview.value"
         :controls="tauriShell || Boolean(status.status.value?.window?.controls)"
       />
