@@ -25,6 +25,8 @@ const api = vi.hoisted(() => ({
   pairStart: vi.fn(),
   pairPoll: vi.fn(),
   removeServer: vi.fn(),
+  readLibrary: vi.fn(),
+  libraryProgress: vi.fn(),
 }))
 const { ApiError } = vi.hoisted(() => ({
   ApiError: class ApiError extends Error {
@@ -129,7 +131,8 @@ describe('SetupView, how will you play?', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.text()).not.toContain('How will you play?')
-    expect(wrapper.text()).toContain('3 · Where games live')
+    expect(wrapper.text()).toContain('4 · Where games live')
+    expect(api.readLibrary).not.toHaveBeenCalled()
   })
 
   it('a controller alone picks Arcade: the D-pad moves between the cards and A picks', async () => {
@@ -195,7 +198,7 @@ describe('SetupView, how will you play?', () => {
     expect(wrapper.find('[data-test="first-run"]').exists()).toBe(true)
     expect(wrapper.findAll('.boot-mark')).toHaveLength(1)
     const dots = () => wrapper.findAll('[data-test="first-run-dots"] i')
-    expect(dots()).toHaveLength(4)
+    expect(dots()).toHaveLength(5)
     expect(dots()[0].classes()).toContain('on')
     await wrapper.get('[data-machine="desktop"]').trigger('click')
     await flushPromises()
@@ -244,6 +247,8 @@ describe('SetupView, signing in', () => {
     config.value = {}
     server.value = { url: '', name: '' }
     route.query = {}
+    api.readLibrary.mockResolvedValue({ games: 1204, platforms: 23 })
+    api.libraryProgress.mockResolvedValue({ reading: false, read: 0, total: 0 })
     api.saveConfig.mockResolvedValue({ config: {} })
     api.testServer.mockResolvedValue({ ok: true, server: { version: '5.5.0' } })
     api.emulationLayout.mockResolvedValue({ presets: [], preset: 'emulibrary', root: '/r' })
@@ -302,7 +307,9 @@ describe('SetupView, signing in', () => {
     const auth = { mode: 'token', token: 'rmm_1' }
     expect(api.testServer).toHaveBeenCalledWith({ url: 'http://romm:8080', auth })
     expect(api.saveConfig).toHaveBeenCalledWith({ server: { url: 'http://romm:8080', name: '', auth }, setup: { finished: false } })
-    expect(wrapper.text()).toContain('3 · Where games live')
+    expect(wrapper.get('[data-test="library-total"]').text()).toBe('1,204 games on 23 platforms')
+    await press(wrapper)
+    expect(wrapper.text()).toContain('4 · Where games live')
   })
 
   it('a refused account stays on the step, unsaved, and says what to check', async () => {
@@ -316,7 +323,7 @@ describe('SetupView, signing in', () => {
     expect(wrapper.text()).toContain('2 · How RomMArcade signs in')
   })
 
-  it('opens where it was closed: signing in, or the folders once that is done', async () => {
+  it('opens where it was closed: signing in, or the library once that is done', async () => {
     configured.value = true
     server.value = { url: 'http://romm:8080', name: '' }
     const saved = (secret: boolean) => ({
@@ -328,10 +335,10 @@ describe('SetupView, signing in', () => {
     expect(first.text()).toContain('2 · How RomMArcade signs in')
     first.unmount()
     config.value = saved(true)
-    server.value = { url: 'http://romm:8080', name: '', reachable: true, platforms: 0 }
+    api.readLibrary.mockResolvedValue({ games: 0, platforms: 0 })
     const second = render({ firstRun: true })
     await flushPromises()
-    expect(second.text()).toContain('3 · Where games live')
+    expect(second.text()).toContain('3 · Your library')
     expect(second.find('[data-test="empty-library"]').text()).toContain('it has no games yet')
   })
 
@@ -373,6 +380,7 @@ describe('SetupView, signing in', () => {
     const wrapper = render({ firstRun: true })
     await flushPromises()
     expect(wrapper.find('.whole-screen').exists()).toBe(true)
+    await press(wrapper)
     await press(wrapper)
     expect(api.saveConfig).toHaveBeenCalledWith({ setup: { finished: true } })
     expect(go).toHaveBeenCalledWith(page)

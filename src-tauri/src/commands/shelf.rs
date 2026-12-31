@@ -15,6 +15,7 @@ use super::core::{
     play_next_from, virtual_collections_from, visibility_sets, CommandError, CoreState,
     VIRTUAL_KINDS,
 };
+use super::emulation::away;
 use super::platforms::platforms;
 use crate::domain::config::truthy;
 use crate::domain::library::{
@@ -102,6 +103,8 @@ pub struct ShelfState {
     building: Mutex<()>,
     /// Servers whose saved snapshot was already read in this run.
     restored: Mutex<HashSet<String>>,
+    /// The entries read so far and RomM's total, while a build runs.
+    reading: Mutex<Option<(usize, usize)>>,
 }
 
 pub struct Library {
@@ -299,7 +302,11 @@ pub fn library(core: &CoreState) -> Result<Library, CommandError> {
         return Ok(library);
     }
     let client = active_client(core.status.config())?;
-    match library::fetch_library(&client, library::MAX_LIBRARY, None) {
+    *lock(&core.shelf.reading) = Some((0, 0));
+    let progress = |read, total| *lock(&core.shelf.reading) = Some((read, total));
+    let fetched = library::fetch_library(&client, library::MAX_LIBRARY, &progress, None);
+    *lock(&core.shelf.reading) = None;
+    match fetched {
         Ok(report) => {
             let copy = Copy {
                 server,
@@ -355,6 +362,33 @@ fn reload(core: &CoreState) -> Result<Library, CommandError> {
 /// `POST /api/library/refresh`.
 pub fn refresh_from(core: &CoreState) -> Result<Value, CommandError> {
     Ok(json!({"ok": true, "games": reload(core)?.items.len()}))
+}
+
+/// `GET /api/library/read`: read the library from RomM for the setup, and say
+/// what is in it.  A saved copy is no answer here: the question is whether this
+/// address and sign-in can read it now.
+pub fn read_from(core: &CoreState) -> Result<Value, CommandError> {
+    let server = active_server_id(core.status.config());
+    let had = !lock(&core.shelf.restored).insert(server.clone());
+    let library = reload(core).inspect_err(|_| {
+        if !had {
+            lock(&core.shelf.restored).remove(&server);
+        }
+    })?;
+    let platforms: HashSet<String> = library
+        .items
+        .iter()
+        .map(|rom| or_empty(rom.get("platform_fs_slug")))
+        .collect();
+    Ok(json!({"games": library.items.len(), "platforms": platforms.len()}))
+}
+
+/// `GET /api/library/progress`: how far that read is; `total` is 0 until RomM
+/// said how much there is.
+pub fn progress_from(core: &CoreState) -> Value {
+    let reading = *lock(&core.shelf.reading);
+    let (read, total) = reading.unwrap_or_default();
+    json!({"reading": reading.is_some(), "read": read, "total": total})
 }
 
 // -- rows -------------------------------------------------------------------
@@ -854,6 +888,18 @@ pub fn core_library_refresh(core: tauri::State<'_, Arc<CoreState>>) -> Result<Va
     refresh_from(&core)
 }
 
+#[tauri::command]
+pub async fn core_library_read(
+    core: tauri::State<'_, Arc<CoreState>>,
+) -> Result<Value, CommandError> {
+    away(core, |core| read_from(core)).await
+}
+
+#[tauri::command]
+pub fn core_library_progress(core: tauri::State<'_, Arc<CoreState>>) -> Value {
+    progress_from(&core)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -877,6 +923,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rma-shelf-{name}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_setup_reads_from_romm_and_not_from_an_earlier_run() {
+        let games = [game(1, "A", &[]), game(2, "B", &[])];
+        let (core, _) = core("setup-read", vec![page(&games), (401, json!({}))]);
+        assert_eq!(progress_from(&core)["reading"], json!(false));
+        assert_eq!(
+            read_from(&core).unwrap(),
+            json!({"games": 2, "platforms": 1})
+        );
+        assert_eq!(progress_from(&core)["reading"], json!(false));
+        // The copy that read saved is on disk, and does not hide a refusal.
+        core.shelf.forget();
+        lock(&core.shelf.restored).clear();
+        assert_eq!(read_from(&core).unwrap_err().status, 401);
+        assert_eq!(progress_from(&core)["reading"], json!(false));
+        // The library still opens with it.
+        assert_eq!(library(&core).unwrap().items.len(), 2);
     }
 
     /// A core that knows one platform, and whose RomM answers

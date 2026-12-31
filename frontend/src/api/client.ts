@@ -232,6 +232,11 @@ export const api = {
       { timeout: 120_000 },
     ),
 
+  /** Read the whole library from RomM now; a big one on a slow server takes minutes. */
+  readLibrary: (options: Options = {}) =>
+    request<{ games: number; platforms: number }>('/api/library/read', { timeout: 900_000, ...options }),
+  libraryProgress: () =>
+    request<{ reading: boolean; read: number; total: number }>('/api/library/progress'),
   roms: (params: Record<string, unknown>, options: Options & { fresh?: boolean } = {}) => {
     const query = queryString({ ...params, ...(options.fresh ? { fresh: 1 } : {}) })
     return request<import('./types').RomList>(`/api/roms?${query}`, { timeout: 60_000, ...options })

@@ -56,7 +56,10 @@ A computer with no server opens on the setup:
    **Save the address and go on**. Saved addresses that need fixing are listed here with **Remove**.
 3. **Signing in.** Pair, paste a client token, or use an account. A token or an account is saved
    only after RomM accepts it.
-4. **Game folders.** Keep the folders EmuLibrary found, or choose others.
+4. **Your library.** RomMArcade reads the list of games from RomM and shows how far it is. If that fails
+   you can try again or go on; if it takes long you can go on while it keeps reading. An empty RomM
+   is fine: add games there later. A TV leaves this step out and goes on by itself.
+5. **Game folders.** Keep the folders EmuLibrary found, or choose others.
 
 You can close the window at any step. Once an address is saved, the next start opens on the first
 step that isn't done.
@@ -66,7 +69,7 @@ The setup has a window of its own size. It fills the screen only when you start 
 [the command line](building-tauri.md#command-line).
 
 **Settings → Run setup again** opens it on the game folders, or on the server when its address needs
-fixing. **Back** leads to the sign-in and the address. What is saved stays until you save something
+fixing. **Back** leads to the library, the sign-in and the address. What is saved stays until you save something
 else. Servers you added stay in the list, and installed games are never touched.
 
 ## Pairing and credentials
