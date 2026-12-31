@@ -31,9 +31,8 @@ RomMArcade has its own F-Droid repository. It isn't in F-Droid's main catalogue,
 
 3. Search for RomMArcade and install it.
 
-The repository has the version marked **Latest** on the Releases page. On Android 9 and later it installs over a copy
-from there, and the other way round. On Android 7 and 8 the two don't mix: uninstall one before you
-install the other, and update it from where you got it.
+The repository has the version marked **Latest** on the Releases page, and it is the same file. If you already have
+RomMArcade from there, keep it: F-Droid updates that copy, and your settings stay.
 
 ## Updates
 

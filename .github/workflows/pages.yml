@@ -65,7 +65,7 @@ jobs:
           packaging/fdroid/build.sh apk/*-android.apk _site/fdroid/repo
           if [ "$EVENT" != pull_request ]; then
             # The address in the docs carries this fingerprint.
-            grep -q "$(cat packaging/android/release-cert.sha256)" _site/fdroid/repo/index-v2.json
+            grep -qi "fingerprint=$(cat packaging/android/release-cert.sha256)" _site/fdroid/repo/index.html
           fi
 
       - uses: actions/upload-pages-artifact@v5
